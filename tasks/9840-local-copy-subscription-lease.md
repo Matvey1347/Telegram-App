@@ -1,10 +1,10 @@
 ---
-id: 9820
+id: 9840
 title: "Копия прода для локального стенда снова собирается"
 project: nexeloq
 stage: 1
 status: in_progress
-order: 9820
+order: 9840
 depends: []
 links:
 origin: agent
