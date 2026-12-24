@@ -185,7 +185,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
             aria-label={`${action} ${item.question}`} onClick={() => go(item, true)}>{action}</button>;
           if (item.review) return item.review.map((block, i) => <section key={item.id + i} className="nx-review">
             <header><b>{block.title}</b>{i === 0 && button}</header>
-            {block.rows.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
+            {block.rows.map(([caption, value], row) => <div key={row}><span>{caption}</span><span>{value}</span></div>)}
           </section>);
           return <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">
             <div className="min-w-0 wrap-anywhere">

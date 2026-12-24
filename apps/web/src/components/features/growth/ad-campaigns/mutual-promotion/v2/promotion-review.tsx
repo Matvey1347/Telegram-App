@@ -44,23 +44,39 @@ export function promotionReview({ copy, form, postMode, channels, networks, prod
   const title = (id: string) => channels.find((channel) => channel.id === id)?.title ?? "—";
   const plan = [{ settings: exits.publisherSettings, date: exits.date, time: exits.time },
     ...exits.additionalPublisherPosts.map((item) => ({ settings: item.settings, date: exitDate(item), time: exitTime(item) }))];
-  const when = plan.flatMap(({ settings, date, time }) => exits.publisherIds.map((id) => {
-    const format = direct && products[id]?.find((product) => product.id === settings.formatIds[id])?.name;
-    return `${dayLabel(settings.dates?.[id] || date, locale)} ${settings.times[id] || time}${format ? ` · ${format}` : ""}`;
-  }));
+  type Placements = Pick<(typeof plan)[number], "settings" | "date" | "time">;
+  const at = ({ settings, date, time }: Placements, id: string) => `${dayLabel(settings.dates?.[id] || date, locale)} ${settings.times[id] || time}`;
+  // Every placement is listed, equal ones too: the owner must see that a post goes out twice.
+  const when = exits.publisherIds.map((id) => [title(id), plan.map((item) => {
+    const format = direct && products[id]?.find((product) => product.id === item.settings.formatIds[id])?.name;
+    return `${at(item, id)}${format ? ` · ${format}` : ""}`;
+  }).join("\n")] as const);
+  const repeatAt = (item: Placements) => {
+    const times = new Set(exits.publisherIds.map((id) => at(item, id)));
+    return times.size === 1 ? [...times][0] : say("по каналам по-разному", "differs per channel");
+  };
   const post = (id: string) => form.usesOwnPost ? hasCrossPromotionPostContent(form.ownPost) ? say("Свой пост", "Own post") : ""
     : sources[id]?.promos?.find((promo) => promo.id === targets.find((target) => target.telegramChannelId === id)?.promoId)?.title ?? "";
   const postText = (id: string) => !direct && id !== targets[0]?.telegramChannelId ? "" : post(id) || say("решим позже", "decide later");
   const linkOf = (id: string) => sources[id]?.link;
-  const missingLink = say("не выбрана", "not chosen"), side = direct ? say("Партнёр рекламирует", "The partner advertises") : say("Продвигаем", "We advertise");
+  /** What is really sent: a channel with a separate link never uses the shared one. */
+  const links = ({ telegramChannelId: id, publisherInviteLinks }: (typeof targets)[number], none: string, withUrl: boolean) => {
+    const separate = direct ? [] : exits.publisherIds.filter((publisher) => publisherInviteLinks?.[publisher]);
+    const shared = linkOf(id), usesShared = direct || !separate.length || separate.length < exits.publisherIds.length;
+    return [
+      ...(usesShared ? [shared ? shared.name + (withUrl ? `\n${shared.url}` : "") : none] : []),
+      ...separate.map((publisher) => `${title(publisher)}: ${publisherInviteLinks![publisher].url}`),
+    ].join("\n");
+  };
+  const side = direct ? say("Партнёр рекламирует", "The partner advertises") : say("Продвигаем", "We advertise");
   const creative: ReviewBlock[] = targets.length > 2
-    ? [{ title: `${side}: ${channelsCount(copy, targets.length)}`, rows: targets.map(({ telegramChannelId: id }) =>
-      [title(id), [postText(id), linkOf(id)?.name ?? say("ссылка не выбрана", "no link")].filter(Boolean).join("\n")] as const) }]
-    : targets.map(({ telegramChannelId: id }) => ({
-      title: `${direct ? say("У партнёра", "At the partner") : side}: ${title(id)}`,
+    ? [{ title: `${side}: ${channelsCount(copy, targets.length)}`, rows: targets.map((target) =>
+      [title(target.telegramChannelId), [postText(target.telegramChannelId), links(target, say("ссылка не выбрана", "no link"), false)].filter(Boolean).join("\n")] as const) }]
+    : targets.map((target) => ({
+      title: `${direct ? say("У партнёра", "At the partner") : side}: ${title(target.telegramChannelId)}`,
       rows: [
-        ...(postText(id) ? [[say("Пост", "Post"), postText(id)] as const] : []),
-        [say("Ссылка", "Link"), linkOf(id) ? `${linkOf(id)!.name}\n${linkOf(id)!.url}` : missingLink] as const,
+        ...(postText(target.telegramChannelId) ? [[say("Пост", "Post"), postText(target.telegramChannelId)] as const] : []),
+        [say("Ссылка", "Link"), links(target, say("не выбрана", "not chosen"), true)] as const,
       ],
     }));
   const text = exits.post.text.trim().slice(0, 80);
@@ -74,11 +90,11 @@ export function promotionReview({ copy, form, postMode, channels, networks, prod
   return {
     kind,
     where: [{ title: say("Мои каналы", "My channels"), rows: [[say("Где выйдет", "Goes out in"), describeChannels(copy, exits.publisherIds, channels, networks)]] }] as ReviewBlock[],
-    when: [{ title: say("Когда", "When"), rows: [[say("Выходы", "Posts"), [...new Set(when)].join("\n")]] }] as ReviewBlock[],
+    when: [{ title: say("Когда", "When"), rows: when }] as ReviewBlock[],
     creative,
     post: [{ title: say("Пост партнёра у меня", "The partner post on my side"), rows: [
       [say("Пост", "Post"), partnerPost],
-      ...exits.additionalPublisherPosts.map((item, i) => [`${say("Ещё публикация", "One more post")} ${i + 1}`, `${dayLabel(exitDate(item), locale)} ${exitTime(item)}`] as const),
+      ...exits.additionalPublisherPosts.map((item, i) => [`${say("Ещё публикация", "One more post")} ${i + 1}`, repeatAt({ settings: item.settings, date: exitDate(item), time: exitTime(item) })] as const),
     ] }] as ReviewBlock[],
   };
 }
