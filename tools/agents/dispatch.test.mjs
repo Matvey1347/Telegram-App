@@ -116,6 +116,14 @@ test("brief tells executors not to wait for TDD seam confirmation", () => {
   assert.match(text, /не останавливайся с вопросом/);
 });
 
+test("every brief sends heavy checks through the shared lanes with two workers", () => {
+  for (const lane of ["build", "finish", "verify"]) {
+    const text = brief(lane, { id: 1, title: "t", body: "b" }, "abc");
+    assert.match(text, /heavy\.sh/);
+    assert.match(text, /--maxWorkers=2/);
+  }
+});
+
 const AFTER = CLAUDE_BURN_UNTIL;
 test("only every fourth non-critical launch prefers Claude, critical never", () => {
   assert.deepEqual(preferFor(0, false, 0, AFTER), ["--prefer", "claude"]);
