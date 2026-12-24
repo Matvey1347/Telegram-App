@@ -20,7 +20,8 @@ import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-m
 import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
-import { PostStep, postChoiceOf, type PostChoice } from "./post-step";
+import { restorePosts } from "./kept-posts";
+import { PostStep, type PostChoice } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
@@ -91,6 +92,11 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     setEdited(true);
     setTimePending(null);
     setViewingSaved(false);
+    if (form.postMode !== "none") {
+      const kept = restorePosts(form.placements);
+      sale.setPlacements(kept.placements);
+      sale.setPostMode(kept.separate ? "individual" : form.postMode);
+    }
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
@@ -144,7 +150,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     Boolean(sale.externalChannelOwner || sale.externalAmount || sale.leadPricing.price || sale.leadPricing.count);
   const busy = background ? background.pending : props.busy;
   const uncertain = isAdSaleCheckoutUncertain();
-  const postChoice = choice ?? postChoiceOf(sale);
+  const postChoice = sale.postMode === "none" ? "later" : choice ?? "ready";
   const member = members.data?.find(item => item.id === sale.assignedMemberId)?.user.name;
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
     initialAdvertiser: props.initialAdvertiser, member });
@@ -174,7 +180,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
       channels={channels} timezone={timezone} onAccount={chooseAccount} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />,
       sale.externalSale ? { question: t("newSale.question.received") } : undefined)]),
-    ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} choice={postChoice} onChoice={setChoice}
+    ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} workspaceId={background?.workspaceId || selectedWorkspace()}
       bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }} />)]),
   ];
 

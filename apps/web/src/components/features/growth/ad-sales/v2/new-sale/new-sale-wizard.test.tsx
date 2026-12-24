@@ -1,7 +1,7 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
@@ -111,7 +111,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await user.click(await screen.findByRole("option", { name: /Cash/ }));
   await next();
   await question("Where is the post?");
-  expect(screen.getAllByRole("radio").map(item => item.textContent)[0]).toContain("From the bot");
+  expect(screen.getByRole("switch", { name: "No post" })).not.toBeChecked();
   await next();
   await question("Review");
   expect(screen.getByText("Local: 2 channels")).toBeVisible();
@@ -204,25 +204,26 @@ it.each(["@Regular", "Regular", "REGULAR"])("finds an existing client by the typ
   expect(await screen.findByText(/Bought before: 2 deals/)).toBeVisible();
 });
 
-it("sends only the post that is on the screen: a linked post replaces the written one", async () => {
-  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" });
-  await next(); await timesKnown(); await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
-  await next();
-  await user.click(screen.getByRole("radio", { name: /Paste a link/ }));
-  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/5" } });
-  await user.click(button("Attach the post"));
-  expect(await screen.findByText("Attached: Old ad")).toBeVisible();
-  // A wrong second link changes nothing, so the attached post stays on the screen next to the reason.
-  vi.mocked(props.onLoadPublishedPosts).mockResolvedValue([]);
-  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/404" } });
-  await user.click(button("Attach the post"));
-  expect(await screen.findByRole("alert")).toBeVisible();
-  expect(screen.getByText("Attached: Old ad")).toBeVisible();
-  await next();
-  await next("Record the sale");
+it("sends no post when the sale is made without one, and keeps the published post of an older draft", async () => {
+  const saved = (postMode: string) => savedSale({ selectedChannelIds: ["channel-1"], postMode, networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [{ ...savedPlacement("channel-1", "a-24"), telegramPostId: "post-1" }] });
+  const { props } = renderSale({ savedDrafts: saved("individual") });
+  await openSaved();
+  await toPost("100");
+  expect(screen.getByText("Published post")).toBeVisible();
+  await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: "post-1", managedPostDraft: null, scheduledAt: "2026-06-15T09:30:00.000Z" })]);
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: "post-1", managedPostDraft: null })]);
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  cleanup();
+
+  const second = renderSale({ savedDrafts: saved("individual") });
+  await openSaved();
+  await toPost("100");
+  fireEvent.click(screen.getByRole("switch", { name: "No post" }));
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(second.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(second.props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: null, managedPostDraft: null })]);
 });
 
 it("keeps the answers and the reason after a refused sale, and saves the draft on exit", async () => {
@@ -325,27 +326,20 @@ const openSaved = async () => {
   fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
   await question("When and for how long?");
 };
-const toPost = async () => {
+const toPost = async (amount = "400") => {
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue(amount));
   await next();
   await question("Where is the post?");
 };
 
-it("records both written posts after the sale was left on an unpicked published post and reopened", async () => {
-  const first = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
-    placements: [savedPlacement("channel-1", "a-24", "First ad"), savedPlacement("channel-2", "b-24", "Second ad")] }) });
+it("records both written posts of an older draft that was left on an unpicked published post", async () => {
+  const aside = (channelId: string, productId: string, text: string) => ({ ...savedPlacement(channelId, productId),
+    writtenPost: { draft: { title: text, text, imageUrls: [], buttonRows: [] }, separate: true } });
+  const { props } = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
+    placements: [aside("channel-1", "a-24", "First ad"), aside("channel-2", "b-24", "Second ad")] }) });
   await openSaved();
   await toPost();
-  fireEvent.click(screen.getByRole("radio", { name: /Choose a published/ }));
-  first.unmount();
-
-  const { props } = renderSale();
-  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
-  await question("When and for how long?");
-  await toPost();
-  expect(screen.getByRole("radio", { name: /Choose a published/ })).toBeChecked();
-  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
   await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());

@@ -17,11 +17,15 @@ export function TelegramPostDraftEditorLayout({
   preview,
   editor,
   capability = "standard",
+  stacked = false,
 }: {
   preview: ReactNode;
   editor: ReactNode;
   capability?: "standard" | "advanced";
+  /** The preview above the settings at any width, for a narrow window. */
+  stacked?: boolean;
 }) {
+  if (stacked) return <div className="min-w-0 space-y-3">{preview}{editor}</div>;
   return (
     <div
       className={
@@ -65,6 +69,7 @@ export function TelegramPostDraftEditor({
   textPlaceholder = "Write or edit the Telegram post…",
   previewDraft,
   onPreviewTextChange,
+  stacked,
   onChange,
 }: {
   draft: TelegramSystemBotPostDraft;
@@ -81,6 +86,7 @@ export function TelegramPostDraftEditor({
   textPlaceholder?: string;
   previewDraft?: TelegramSystemBotPostDraft;
   onPreviewTextChange?: (text: string) => void;
+  stacked?: boolean;
   onChange: (draft: TelegramSystemBotPostDraft) => void;
 }) {
   const mediaItems = normalizeTelegramPostMediaItems(
@@ -164,6 +170,7 @@ export function TelegramPostDraftEditor({
 
   return (
     <TelegramPostDraftEditorLayout
+      stacked={stacked}
       preview={
         <TelegramPostPreview
           channelTitle={channelTitle}
