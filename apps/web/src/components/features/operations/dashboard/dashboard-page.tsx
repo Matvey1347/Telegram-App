@@ -1,10 +1,11 @@
 "use client";
 
-import { type ReactNode, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import type { DashboardComparisonPeriod, DashboardRequestPrice } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import {
   Button,
   Card,
@@ -15,7 +16,6 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import {
-  getDashboardSummary,
   getDashboardComparison,
   setDashboardRequestPrice,
   type DashboardSummary,
@@ -25,62 +25,35 @@ import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { dashboardKeys } from "@/lib/query-keys";
-import {
-  currentCalendarMonthPeriod,
-  currentCalendarWeekPeriod,
-  type DashboardPeriod,
-} from "./dashboard-period";
 import { DashboardBotConversion } from "./dashboard-bot-conversion";
 import { DashboardCashDifference } from "./dashboard-cash-difference";
 import { DashboardComparison } from "./dashboard-comparison";
 import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
-
-type RangeMode = "week" | "month" | "custom";
+import { type DashboardPeriodState, useDashboardPeriod, useDashboardSummary } from "./use-dashboard-summary";
+import { AnalyticsV2 } from "./v2/analytics-v2";
+import { TodayV2 } from "./v2/today-v2";
 
 export function DashboardPage() {
-  return <AppShell><DashboardPageContent /></AppShell>;
+  const v2 = useIsV2();
+  return <AppShell>{v2 ? <TodayV2 /> : <DashboardPageContent />}</AppShell>;
+}
+
+/** In v2 everything the classic dashboard shows lives here; classic opens the same dashboard. */
+export function AnalyticsPage() {
+  const v2 = useIsV2();
+  return (
+    <AppShell>
+      {v2 ? <AnalyticsV2>{(range) => <DashboardBlocks range={range} />}</AnalyticsV2> : <DashboardPageContent />}
+    </AppShell>
+  );
 }
 
 function DashboardPageContent() {
-  const queryClient = useQueryClient();
-  const displayCurrency = useFinanceValuationCurrency();
   const ru = useOptionalI18n()?.locale === "ru";
-  const month = useMemo(() => currentCalendarMonthPeriod(), []);
-  const week = useMemo(() => currentCalendarWeekPeriod(), []);
-  const [mode, setMode] = useState<RangeMode>("month");
-  const [custom, setCustom] = useState<DashboardPeriod>(month);
-  const period = mode === "week" ? week : mode === "custom" ? custom : month;
-  const valid = Boolean(
-    period.dateFrom && period.dateTo && period.dateFrom <= period.dateTo,
-  );
-  const summary = useQuery({
-    queryKey: dashboardKeys.summary(mode, period.dateFrom, period.dateTo, displayCurrency),
-    queryFn: () => getDashboardSummary(displayCurrency ? { ...period, displayCurrency } : period),
-    enabled: valid,
-    placeholderData: () => undefined,
-    staleTime: 15 * 60_000,
-  });
-  const comparison = useQuery({
-    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo, displayCurrency),
-    queryFn: () => getDashboardComparison(displayCurrency ? { ...period, displayCurrency } : period),
-    enabled: valid,
-    placeholderData: () => undefined,
-    staleTime: 15 * 60_000,
-  });
-  const savePrice = async (price: DashboardRequestPrice) => {
-    const workspace = localStorage.getItem("selected-workspace-id");
-    const saved = await setDashboardRequestPrice(price);
-    if (localStorage.getItem("selected-workspace-id") === workspace) {
-      // The refill estimate in the cash-flow card is priced by the comparison read model.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() }),
-        queryClient.invalidateQueries({ queryKey: dashboardKeys.comparisonRoot() }),
-      ]);
-    }
-    return saved;
-  };
+  const range = useDashboardPeriod();
+  const { mode, setMode, custom, setCustom } = range;
 
   return (
     <>
@@ -125,62 +98,93 @@ function DashboardPageContent() {
           )}
         </div>
       </Card>
-      <div className="mt-6 space-y-6">
-        {summary.isLoading && !summary.data && <DashboardSkeleton />}
-        {summary.isError && (
-          <ErrorState
-            text={
-              ru
-                ? "Не удалось загрузить дашборд"
-                : "Could not load the dashboard"
-            }
-            onRetry={() => void summary.refetch()}
-          />
-        )}
-        <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} comparisonCurrency={comparison.data?.currency}>
-          <DashboardBotConversion
-            periods={comparison.data?.periods}
-            loading={comparison.isLoading}
-          />
-        </DashboardOverview>
-        {summary.data?.displayMoney?.financeMix && (
-          <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
-        )}
-        <DashboardTheories
-          evidence={comparison.data?.postcardTheory}
-          period={period}
-          photos={Object.fromEntries(
-            (comparison.data?.periods ?? []).flatMap((p) =>
-              p.channels.map((c) => [c.id, c.photoUrl] as const),
-            ),
-          )}
-        />
-        {comparison.isLoading && (
-          <Card>
-            <Skeleton className="h-48 w-full" />
-          </Card>
-        )}
-        {comparison.isError && (
-          <ErrorState
-            text={
-              ru
-                ? "Не удалось загрузить сравнение периодов"
-                : "Could not load period comparison"
-            }
-            onRetry={() => void comparison.refetch()}
-          />
-        )}
-        {comparison.data && <DashboardChannelRating data={comparison.data} />}
-        {comparison.data && (
-          <DashboardComparison
-            data={comparison.data}
-            savedPrice={summary.data?.dashboardRequestPrice}
-            canEditPrice={summary.data?.canEditDashboardRequestPrice}
-            onSavePrice={savePrice}
-          />
-        )}
-      </div>
+      <DashboardBlocks range={range} />
     </>
+  );
+}
+
+function DashboardBlocks({ range }: { range: DashboardPeriodState }) {
+  const { period, valid } = range;
+  const queryClient = useQueryClient();
+  const displayCurrency = useFinanceValuationCurrency();
+  const ru = useOptionalI18n()?.locale === "ru";
+  const summary = useDashboardSummary(range);
+  const comparison = useQuery({
+    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo, displayCurrency),
+    queryFn: () => getDashboardComparison(displayCurrency ? { ...period, displayCurrency } : period),
+    enabled: valid,
+    placeholderData: () => undefined,
+    staleTime: 15 * 60_000,
+  });
+  const savePrice = async (price: DashboardRequestPrice) => {
+    const workspace = localStorage.getItem("selected-workspace-id");
+    const saved = await setDashboardRequestPrice(price);
+    if (localStorage.getItem("selected-workspace-id") === workspace) {
+      // The refill estimate in the cash-flow card is priced by the comparison read model.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() }),
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.comparisonRoot() }),
+      ]);
+    }
+    return saved;
+  };
+
+  return (
+    <div className="mt-6 space-y-6">
+      {summary.isLoading && !summary.data && <DashboardSkeleton />}
+      {summary.isError && (
+        <ErrorState
+          text={
+            ru
+              ? "Не удалось загрузить дашборд"
+              : "Could not load the dashboard"
+          }
+          onRetry={() => void summary.refetch()}
+        />
+      )}
+      <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} comparisonCurrency={comparison.data?.currency}>
+        <DashboardBotConversion
+          periods={comparison.data?.periods}
+          loading={comparison.isLoading}
+        />
+      </DashboardOverview>
+      {summary.data?.displayMoney?.financeMix && (
+        <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
+      )}
+      <DashboardTheories
+        evidence={comparison.data?.postcardTheory}
+        period={period}
+        photos={Object.fromEntries(
+          (comparison.data?.periods ?? []).flatMap((p) =>
+            p.channels.map((c) => [c.id, c.photoUrl] as const),
+          ),
+        )}
+      />
+      {comparison.isLoading && (
+        <Card>
+          <Skeleton className="h-48 w-full" />
+        </Card>
+      )}
+      {comparison.isError && (
+        <ErrorState
+          text={
+            ru
+              ? "Не удалось загрузить сравнение периодов"
+              : "Could not load period comparison"
+          }
+          onRetry={() => void comparison.refetch()}
+        />
+      )}
+      {comparison.data && <DashboardChannelRating data={comparison.data} />}
+      {comparison.data && (
+        <DashboardComparison
+          data={comparison.data}
+          savedPrice={summary.data?.dashboardRequestPrice}
+          canEditPrice={summary.data?.canEditDashboardRequestPrice}
+          onSavePrice={savePrice}
+        />
+      )}
+    </div>
   );
 }
 

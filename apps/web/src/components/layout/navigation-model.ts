@@ -102,7 +102,8 @@ const groups: readonly NavigationGroup[] = [
 ];
 
 export function routeIsActive(pathname: string, href: string) {
-  if (href === "/" || href === "/settings") return pathname === href;
+  if (href === "/") return pathname === "/" || pathname === "/analytics";
+  if (href === "/settings") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
