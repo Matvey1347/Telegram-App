@@ -5,6 +5,7 @@ import {
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
   TelegramSourceType,
+  type TelegramChannel,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -16,7 +17,10 @@ import {
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
-import { markMissedNativeSchedule } from './managed-post-missed-native-schedule';
+import {
+  markMissedNativeSchedule,
+  type LoadSenderQueue,
+} from './managed-post-missed-native-schedule';
 import { NATIVE_SCHEDULE_MISSING_GRACE_MS } from './telegram-managed-post-rescheduler-repair';
 import { publishedIdentityMatches } from './managed-post-identity-sequences';
 import {
@@ -44,6 +48,11 @@ export class TelegramManagedPostIdentityReconcileService {
     publishedOnly?: boolean;
     preserveUnresolved?: boolean;
     loadRemote: (channelId: string, posts: any[]) => Promise<IdentityHistory>;
+    /** Scheduled queue of the account that scheduled a post. */
+    loadSenderQueue?: (
+      channel: TelegramChannel,
+      sourceId: string,
+    ) => ReturnType<LoadSenderQueue>;
     repairDependants: (
       workspaceId: string,
       channelId: string,
@@ -155,6 +164,20 @@ export class TelegramManagedPostIdentityReconcileService {
         channelId,
         remote.recentPublished,
       );
+      // One read per sender and pass, however many of its posts are missing.
+      const queues = new Map<string, ReturnType<LoadSenderQueue>>();
+      const { loadSenderQueue } = params;
+      const senderQueue: LoadSenderQueue | undefined =
+        loadSenderQueue &&
+        ((sourceId) => {
+          const queue =
+            queues.get(sourceId) ??
+            loadSenderQueue(channelPosts[0].telegramChannel, sourceId).catch(
+              () => null,
+            );
+          queues.set(sourceId, queue);
+          return queue;
+        });
       for (const post of channelPosts) {
         result.checked += 1;
         // GramJS currently exposes Bot API rich messages without their rich
@@ -317,6 +340,7 @@ export class TelegramManagedPostIdentityReconcileService {
               post,
               remote,
               checkedAt,
+              senderQueue,
             ))
           ) {
             missedNativeSchedule = true;

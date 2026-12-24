@@ -683,6 +683,10 @@ neither the scheduled IDs nor possible matching content. The transition retains
 the accepted time and scheduled IDs for diagnosis. Partial reads, uncertain
 deliveries, active claims and pending moves stay eligible for reconciliation.
 Explicit managed-post sync leaves scheduled LOCAL posts alone.
+The channel is read through its best account, and each account sees only its own
+scheduled queue. For a post scheduled by another account, the pass reads that
+account's queue last, once per account, and settles nothing if it is unavailable
+(task 9580).
 
 After stored-peer resolution, MTProto operations use the peer from the entity
 returned for the connected session. A stored access hash can resolve the

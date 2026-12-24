@@ -22,30 +22,37 @@ export type NativeScheduleEvidence = {
   }>;
 };
 
-/** Finalize only after a bounded history read and the original sender's ID lookup. */
+/** The whole scheduled queue of one account, or null when it cannot be read. */
+export type LoadSenderQueue = (
+  sourceId: string,
+) => Promise<Array<{ id: string }> | null>;
+
+/**
+ * Finalize only after a bounded history read and the original sender's ID lookup.
+ * Each account sees only its own queue, so when another account read the
+ * channel, the sender's queue is asked for last, once everything else agrees.
+ */
 export async function markMissedNativeSchedule(
   prisma: PrismaService,
   post: TelegramManagedPost,
   remote: Partial<NativeScheduleEvidence>,
   checkedAt: Date,
+  loadSenderQueue?: LoadSenderQueue,
 ) {
+  const sameSender = post.sourceId === remote.senderId;
   if (
     post.status !== 'SCHEDULED' ||
     (post.scheduleMode !== 'TELEGRAM_NATIVE' && post.scheduleMode !== null) ||
     post.sourceType !== 'MTPROTO' ||
     !post.sourceId ||
-    post.sourceId !== remote.senderId ||
+    !remote.senderId ||
     !post.scheduledAt ||
     !post.telegramScheduledMessageIds.length ||
-    !remote.scheduledLookupComplete ||
+    (sameSender ? !remote.scheduledLookupComplete : !loadSenderQueue) ||
     !remote.recentPublishedComplete ||
-    !remote.scheduled ||
     !remote.recentPublished
   )
     return false;
-
-  const scheduledIds = new Set(post.telegramScheduledMessageIds);
-  if (remote.scheduled.some(({ id }) => scheduledIds.has(id))) return false;
 
   const scheduledAt = post.scheduledAt;
   const slot = scheduledAt.getTime();
@@ -65,6 +72,12 @@ export async function markMissedNativeSchedule(
     })
   )
     return false;
+
+  const queue = sameSender
+    ? remote.scheduled
+    : await loadSenderQueue!(post.sourceId);
+  const scheduledIds = new Set(post.telegramScheduledMessageIds);
+  if (!queue || queue.some(({ id }) => scheduledIds.has(id))) return false;
 
   const result = await prisma.telegramManagedPost.updateMany({
     where: {

@@ -77,6 +77,7 @@ function reconcileOverdue(params: {
   peers?: PeerRow[];
   movedOrClaimed?: boolean;
   preserveUnresolved?: boolean;
+  loadSenderQueue?: jest.Mock;
 }) {
   const updateMany = jest.fn().mockImplementation(({ where, data }) =>
     Promise.resolve({
@@ -137,6 +138,7 @@ function reconcileOverdue(params: {
       recentPublished: params.recentPublished,
       ...params.evidence,
     }),
+    loadSenderQueue: params.loadSenderQueue,
     repairDependants: jest.fn().mockResolvedValue(undefined),
   });
   const lastWrite = () =>
@@ -310,6 +312,43 @@ describe('overdue scheduled post identity', () => {
             telegramRemoteStatus: 'MISSING',
           });
         }
+      },
+    );
+
+    // The channel is read by its best account; the post was scheduled by another.
+    it.each([
+      ['no longer has it', () => Promise.resolve([{ id: '7' }]), 'FAILED'],
+      ['still has it', () => Promise.resolve([{ id: '41' }]), undefined],
+      [
+        'cannot be read',
+        () => Promise.reject(new Error('not connected')),
+        undefined,
+      ],
+    ])(
+      'settles a post of another account only when that queue %s',
+      async (_label, queue, status) => {
+        const loadSenderQueue = jest.fn().mockImplementation(queue);
+        const { run, lastWrite } = reconcileOverdue({
+          post: {
+            ...overduePost,
+            sourceType: 'MTPROTO',
+            sourceId: 'sender',
+          },
+          recentPublished: [],
+          evidence: {
+            scheduled: [],
+            scheduledLookupComplete: true,
+            recentPublishedComplete: true,
+            senderId: 'channel-owner',
+          },
+          loadSenderQueue,
+        });
+        await run;
+        expect(loadSenderQueue).toHaveBeenCalledWith(
+          expect.objectContaining({ telegramChatId: '-1000000000001' }),
+          'sender',
+        );
+        expect(lastWrite().status).toBe(status);
       },
     );
 
