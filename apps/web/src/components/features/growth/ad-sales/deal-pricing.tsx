@@ -3,6 +3,8 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { FormField, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SegmentedControl as Chips } from "@/components/ui/v2/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DealPricing } from "@/lib/features/growth/telegram-ad-sales-api";
 import { payLeadsSummary } from "./pay-leads-model";
@@ -89,8 +91,9 @@ type FieldProps = { draft: Draft; onChange: (draft: Draft) => void; disabled: bo
 /** Compact «Placement / Leads» switch for the very top of the deal modal. */
 export function DealKindSwitch({ draft, onChange, disabled }: FieldProps) {
   const i18n = useOptionalI18n();
+  const Control = useIsV2() ? Chips : SegmentedControl;
   return (
-    <SegmentedControl
+    <Control
       ariaLabel={i18n?.t("adSale.dealKind") ?? "Deal type"}
       value={draft.kind}
       disabled={disabled}

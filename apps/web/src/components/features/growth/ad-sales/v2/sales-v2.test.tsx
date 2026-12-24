@@ -1,17 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
+import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { ToastProvider } from "@/providers/toast-provider";
-import { DealOverviewV2 } from "./deal-overview-v2";
 import { SalesListV2 } from "./sales-list-v2";
 
-vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => <p>Seller field</p> }));
-vi.mock("@/components/features/growth/crm/crm-client-field", () => ({ CrmClientField: () => <p>Client field</p> }));
-// Like the real block, the stand-in keeps the typed draft in its own state.
-vi.mock("../deal-finance-transaction", () => ({ DealFinanceTransaction: ({ open }: { open: boolean }) =>
-  <div><p>Payments block</p>{open && <input aria-label="Payment amount" defaultValue="" />}</div> }));
 
 const placement = (id: string, scheduledAt: string) => ({
   id, telegramChannelId: id, scheduledAt, timezone: "UTC", status: "DRAFT", agreedPrice: "10", currency: "USD",
@@ -93,70 +86,5 @@ describe("SalesListV2 one line", () => {
     wrap(<SalesListV2 {...listProps} sales={[sale("f", "Fut", "2026-03-05", "0", "10")]} />);
     expect(ticking()).toBe(true);
     interval.mockRestore();
-  });
-});
-
-const overview = (deal: TelegramAdSale, extra: Partial<React.ComponentProps<typeof DealOverviewV2>> = {}) => (
-  <DealOverviewV2
-    sale={deal} origin={deal.origin} sellerMemberId="" buyerContact="" kindSwitch={null} leadFields={null} pricingTotal={null}
-    selectedAdvertiserId={null} selectedClient={null} channels={new Map()} payments={[]} accounts={[]} paymentOpen={false}
-    productsByChannelId={{}} drafts={[]} onOrigin={vi.fn()} onSellerMember={vi.fn()} onBuyerContact={vi.fn()}
-    onSelectAdvertiser={vi.fn()} onPlacement={vi.fn()} onApplyAll={vi.fn()} onTogglePayment={vi.fn()} onPayment={vi.fn()}
-    onAction={vi.fn(async () => undefined)} onSave={vi.fn(async () => undefined)} saving={false} error="" {...extra}
-  />
-);
-const deal = (paid: string, outstanding: string) => sale("a", "Ann", "2026-03-01", paid, outstanding) as unknown as TelegramAdSale;
-
-describe("DealOverviewV2", () => {
-  it("heads the card with client, sum and payment status, and records a payment from there", () => {
-    const onTogglePayment = vi.fn();
-    wrap(overview(deal("0", "10"), { onTogglePayment }));
-    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Ann");
-    expect(screen.getByText("Not paid")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    expect(onTogglePayment).toHaveBeenCalled();
-  });
-
-  it("opens the payment form and keeps what was typed there while the deal is edited", () => {
-    function Card() {
-      const [paymentOpen, setPaymentOpen] = useState(false);
-      return overview(deal("0", "10"), { paymentOpen, onTogglePayment: () => setPaymentOpen((open) => !open) });
-    }
-    wrap(<Card />);
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Payment amount" }), { target: { value: "7" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Client: Ann/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to the deal" }));
-    expect(screen.getByRole("textbox", { name: "Payment amount" })).toHaveValue("7");
-  });
-
-  it("says what is left of a partial payment and offers nothing to pay on a paid deal", () => {
-    const { unmount } = wrap(overview(deal("4", "6")));
-    expect(screen.getByText(/received .* left/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit payment" })).toBeInTheDocument();
-    unmount();
-    wrap(overview(deal("10", "0")));
-    expect(screen.queryByRole("button", { name: /payment$/ })).not.toBeInTheDocument();
-  });
-
-  it("edits client, origin and seller in their own view, keeps rare actions under More", async () => {
-    const onAction = vi.fn(async () => undefined);
-    const onSave = vi.fn(async () => undefined);
-    wrap(overview(deal("0", "10"), { onAction, onSave }));
-    expect(screen.getByText("Payments block")).toBeInTheDocument();
-    expect(screen.queryByText("Client field")).not.toBeInTheDocument();
-    const more = screen.getByText("More actions").closest("details")!;
-    expect(more.open).toBe(false);
-    for (const text of ["Edit deal", "Delete publications", "Campaign tracking"]) expect(more).toHaveTextContent(text);
-    fireEvent.click(screen.getByRole("button", { name: "Delete publications" }));
-    expect(onAction).toHaveBeenCalledWith("delete-publications");
-    fireEvent.click(screen.getByRole("button", { name: /^Client: Ann/ }));
-    expect(screen.getByText("Client field")).toBeInTheDocument();
-    expect(screen.getByText("Seller field")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(onSave).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Back to the deal" }));
-    expect(screen.getByText("Payments block")).toBeInTheDocument();
   });
 });

@@ -2,9 +2,10 @@
 
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
-import { useEffect, useState } from "react";
-import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { TelegramAdProduct, TelegramAdSale, TelegramAdvertiser } from "@telegram-system/shared";
 import { useDealText } from "../use-deal-text";
+import { canonicalTelegramUsername } from "../crm/crm-client-field";
 import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
@@ -17,13 +18,13 @@ import type { DealCurrencyChange } from "./deal-finance-transaction";
 import { DealFinanceTransactionDeleteModal } from "./deal-finance-transaction-delete-modal";
 import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
-import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
+import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementEditorProps, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
-import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
+import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { DealOverviewV2 } from "./v2/deal-overview-v2";
+import { DealCardLoading, DealCardWindow, type DealView } from "./v2/deal-card-window";
 
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
@@ -60,6 +61,8 @@ type SaveDraft = {
   returnComment: string | null;
   freeDeal?: boolean;
   advertiserId: string | null;
+  /** The name of a client chosen from the base; it may have no contact to be named by. */
+  advertiserName?: string;
 };
 
 type SaleDetailsModalProps = {
@@ -96,6 +99,8 @@ type SaleDetailsModalProps = {
     payload: RegisterPaymentPayload,
   ) => Promise<void>;
   onChangeCurrency?: (sale: TelegramAdSale, payload: DealCurrencyChange) => Promise<void>;
+  onPayLeads?: () => void;
+  onDeleteSale?: (sale: TelegramAdSale) => Promise<void>;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
   /** Last price per lead this client paid; prefills the price when the deal becomes a leads deal. */
   onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
@@ -107,8 +112,9 @@ type SaleDetailsModalProps = {
 
 export function SaleDetailsModal(props: SaleDetailsModalProps) {
   const { t } = useDealText();
+  const v2 = useIsV2();
   if (!props.open) return null;
-  if (!props.sale) return (
+  if (!props.sale) return v2 ? <DealCardLoading onClose={props.onClose} /> : (
     <Modal open onClose={props.onClose} title={t("dealCard.title")} size="xl">
       <DealDetailsSkeleton />
     </Modal>
@@ -126,16 +132,23 @@ function saleRevision(sale: TelegramAdSale) {
 
 function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {
   const { t } = useDealText();
-  const Overview = useIsV2() ? DealOverviewV2 : DealOverview;
+  const v2 = useIsV2();
   // Hold the exact revision the operator began editing. Background query
   // refreshes must not overwrite the draft or silently advance its version.
   const [sourceSale, setSourceSale] = useState(props.sale);
   const [sourceTimezone, setSourceTimezone] = useState(props.workspaceTimezone);
   const stale = saleRevision(sourceSale) !== saleRevision(props.sale);
+  // The newest props, also for code that waited for the server. Written before the window's own effects run.
+  const latest = useRef(props);
+  useLayoutEffect(() => { latest.current = props; });
+  const [resets, setResets] = useState(0);
   const reload = () => {
-    setSourceSale(props.sale);
-    setSourceTimezone(props.workspaceTimezone);
+    setSourceSale(latest.current.sale);
+    setSourceTimezone(latest.current.workspaceTimezone);
+    setResets((count) => count + 1);
   };
+  /** After a finished action the classic card closes; the v2 one shows the fresh deal. */
+  const finish = () => v2 ? reload() : props.onClose();
 
   const [placements, setPlacements] = useState<PlacementDraft[]>([]);
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
@@ -153,6 +166,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [freeDeal, setFreeDeal] = useState(false);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
+  const [pickedClient, setPickedClient] = useState<TelegramAdvertiser | null>(null);
   useRememberedLeadPrice({
     draft: priceDraft,
     setDraft: setPriceDraft,
@@ -166,6 +180,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     null,
   );
   const [sharedPostOpen, setSharedPostOpen] = useState(false);
+  const [view, setView] = useState<DealView>("card");
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
 
   useEffect(() => {
@@ -175,16 +190,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setSellerMemberId(
       sourceSale.sellerMemberId ?? sourceSale.assignedMemberId ?? "",
     );
-    setBuyerContact(
-      sourceSale.advertiserId
-        ? sourceSale.advertiserTelegramSnapshot ??
-            sourceSale.advertiserTelegram ??
-            sourceSale.advertiserContact ??
-            sourceSale.advertiserNameSnapshot ??
-            sourceSale.advertiserName ??
-            ""
-        : "",
-    );
+    setBuyerContact(savedBuyer(sourceSale));
     setSelectedAdvertiserId(sourceSale.advertiserId);
     setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
     setReturnComment(sourceSale.returnComment ?? "");
@@ -192,6 +198,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setFreeDeal(false);
     setSelectedId(null);
     setSharedPostOpen(false);
+    setView("card");
     setPaymentOpen(false);
     setPaymentToDelete(null);
     setExplicitAllocationIds(new Set());
@@ -227,9 +234,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         })),
     );
     setInitializedSaleId(sourceSale.id);
-  }, [sourceSale, sourceTimezone]);
+  }, [sourceSale, sourceTimezone, resets]);
   if (initializedSaleId !== sourceSale.id) {
-    return (
+    return v2 ? <DealCardLoading onClose={props.onClose} /> : (
       <Modal open={props.open} onClose={props.onClose} title={t("dealCard.title")} size="xl">
         <DealDetailsSkeleton />
       </Modal>
@@ -274,6 +281,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const applyChangesToAllPlacements = (changes: AdSaleApplyAllChanges) => {
     try {
       const nextPlacements = placements.map((placementDraft) => {
+        if (changes.placementIds && !changes.placementIds.includes(placementDraft.id)) return placementDraft;
         const placement = sale.placements.find(
           (item) => item.id === placementDraft.id,
         );
@@ -295,6 +303,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       });
       setPlacements(nextPlacements);
       setError("");
+      return nextPlacements;
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : t("dealCard.error.apply"),
@@ -304,24 +313,17 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
 
   const refundsPaidDeal = freeDeal && payments.some((p) => toNumber(sale.payments?.find((o) => o.id === p.id)?.amount) > 0);
   // Free deal: every price and payment is saved as 0 and the payment shares are cleared; nothing is converted.
-  const savedPlacements = freeDeal ? placements.map((p) => ({ ...p, agreedPrice: "0" })) : placements;
   const savedPayments = freeDeal ? payments.map((p) => ({ ...p, amount: "0", allocations: [] })) : payments;
 
-  const save = async (
-    placementId?: string,
-    managedPostDraft?: PlacementManagedPostDraft,
-    postAttachment?: { telegramPostUrl?: string; telegramPostId?: string },
-  ) => {
-    const placementsToSave = savedPlacements.filter((placementDraft) => {
+  const placementChanged = (placementDraft: PlacementDraft) => {
       const original = sale.placements.find((item) => item.id === placementDraft.id);
       return !original ||
-        (placementDraft.id === placementId && Boolean(managedPostDraft || postAttachment)) ||
         placementDraft.date !== channelLocalDateKey(original.scheduledAt, original.timezone) ||
         placementDraft.time !== channelLocalTime(original.scheduledAt, original.timezone) ||
         placementDraft.telegramAdProductId !== (original.telegramAdProductId ?? "") ||
         toNumber(placementDraft.agreedPrice) !== toNumber(original.agreedPrice);
-    });
-    const paymentsToSave = savedPayments.filter((payment) => {
+  };
+  const paymentChanged = (payment: PaymentDraft) => {
       const original = sale.payments?.find((item) => item.id === payment.id);
       return !original || payment.accountId !== original.accountId ||
         toNumber(payment.amount) !== toNumber(original.amount) ||
@@ -330,7 +332,30 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         payment.paidDate !== channelLocalDateKey(original.paidAt, paymentTimezone) ||
         payment.paidTime !== channelLocalTime(original.paidAt, paymentTimezone) ||
         payment.notes !== (original.notes ?? "");
-    });
+  };
+  // Only the v2 card asks: it shows «Save» on the first screen once something typed waits for it.
+  const dirty = v2 && (freeDeal || Boolean(pricing.pricing || pricing.error) || origin !== sale.origin ||
+    sellerMemberId !== (sale.sellerMemberId ?? sale.assignedMemberId ?? "") || selectedAdvertiserId !== sale.advertiserId ||
+    buyerContact !== savedBuyer(sale) || placements.some(placementChanged) || payments.some(paymentChanged));
+
+  const picked = pickedClient && pickedClient.id === selectedAdvertiserId && pickedClient.id !== sale.advertiserId ? pickedClient : null;
+  // The v2 client step takes a username without "@", as the sale window does.
+  const newUsername = v2 && !selectedAdvertiserId && buyerContact !== savedBuyer(sale) ? canonicalTelegramUsername(buyerContact) : "";
+
+  // The v2 card stays open after an action and shows the fresh deal, which would drop what was typed.
+  const requireNoDraft = () => { if (dirty) throw new Error(t("dealCard.error.unsaved")); };
+
+  const save = async (
+    placementId?: string | string[],
+    managedPostDraft?: PlacementManagedPostDraft,
+    postAttachment?: { telegramPostUrl?: string; telegramPostId?: string },
+    drafts = placements,
+  ) => {
+    const savedPlacements = freeDeal ? drafts.map((p) => ({ ...p, agreedPrice: "0" })) : drafts;
+    const receivesPost = (id: string) => Array.isArray(placementId) ? placementId.includes(id) : id === placementId;
+    const placementsToSave = savedPlacements.filter((placementDraft) =>
+      placementChanged(placementDraft) || (receivesPost(placementDraft.id) && Boolean(managedPostDraft || postAttachment)));
+    const paymentsToSave = savedPayments.filter(paymentChanged);
     setError("");
     try {
       if (pricing.error) throw new Error(pricing.error);
@@ -385,7 +410,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       const result = await run(() => props.onSave(sale, {
         origin,
         sellerMemberId: sellerMemberId || null,
-        buyerContact: buyerContact.trim(),
+        buyerContact: newUsername || buyerContact.trim(),
+        ...(picked ? { advertiserName: picked.displayName } : {}),
         returnType,
         returnComment: returnComment.trim() || null,
         ...(pricing.pricing ? { pricing: pricing.pricing } : {}),
@@ -408,8 +434,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             currency: original?.currency ?? sale.settlementCurrency,
             manualPriceReason: p.manualPriceReason.trim() || null,
             ...(productId !== (original?.telegramAdProductId ?? null) ? { telegramAdProductId: productId } : {}),
-            ...(managedPostDraft && p.id === placementId ? { managedPostDraft } : {}),
-            ...(postAttachment && p.id === placementId ? { postAttachment } : {}),
+            ...(managedPostDraft && receivesPost(p.id) ? { managedPostDraft } : {}),
+            ...(postAttachment && receivesPost(p.id) ? { postAttachment } : {}),
           };
         }),
         payments: paymentsToSave.map((p) => {
@@ -429,7 +455,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           };
         }),
       }), { successMessage: t("dealCard.saved") });
-      if (result.status === "success") props.onClose();
+      if (result.status === "success") finish();
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : t("dealCard.error.save"),
@@ -441,6 +467,191 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setPriceDraft(next);
     setError("");
   };
+
+  const closeSubview = () => {
+    setSelectedId(null);
+    setSharedPostOpen(false);
+  };
+  const overview: DealOverviewProps = {
+    sale,
+    origin,
+    sellerMemberId,
+    buyerContact,
+    freeDeal,
+    refundsPaidDeal,
+    onFreeDeal: pricing.leads ? undefined : setFreeDeal,
+    kindSwitch: <DealKindSwitch draft={priceDraft} disabled={freeDeal || saving} onChange={changePricing} />,
+    leadFields: pricing.leads ? (
+      <DealLeadFields draft={priceDraft} onChange={changePricing} disabled={freeDeal || saving}
+        currency={currency} total={pricing.total} received={pricing.received} />
+    ) : null,
+    pricingTotal: pricing.total,
+    selectedAdvertiserId,
+    selectedClient: v2 && picked ? picked : sale.advertiserId
+      ? {
+          id: sale.advertiserId,
+          displayName:
+            sale.advertiser?.displayName ??
+            sale.advertiserNameSnapshot ??
+            sale.advertiserName,
+          telegramUsername:
+            sale.advertiser?.telegramUsername ??
+            sale.advertiserTelegramSnapshot ??
+            sale.advertiserTelegram,
+          photoUrl: sale.advertiser?.photoUrl,
+        }
+      : null,
+    onSearchAdvertisers: props.onSearchAdvertisers,
+    onSelectAdvertiser: (advertiser) => {
+      setPickedClient(advertiser);
+      setSelectedAdvertiserId(advertiser?.id ?? null);
+      if (advertiser) {
+        setBuyerContact(
+          advertiser.telegramUsername ??
+            advertiser.email ??
+            advertiser.phone ??
+            "",
+        );
+      }
+    },
+    channels,
+    payments,
+    accounts: props.accounts,
+    paymentTimezone,
+    paymentOpen,
+    onOrigin: setOrigin,
+    onSellerMember: setSellerMemberId,
+    onBuyerContact: setBuyerContact,
+    onPlacement: setSelectedId,
+    onSharedPost: props.onUpdateSharedPost ? () => setSharedPostOpen(true) : undefined,
+    productsByChannelId: props.productsByChannelId,
+    onApplyAll: applyChangesToAllPlacements,
+    drafts: placements,
+    onTogglePayment: () => {
+      // Closing the transaction editor discards the free choice: no hidden state is saved.
+      if (paymentOpen) setFreeDeal(false);
+      setPaymentOpen(!paymentOpen);
+    },
+    onCreatePayment: props.onCreatePayment
+      ? async (payload) => {
+          if (stale) throw new Error(t("dealCard.error.stalePayment"));
+          requireNoDraft();
+          await props.onCreatePayment?.(sale, payload);
+          finish();
+        }
+      : undefined,
+    onDeleteSale: props.onDeleteSale && (async () => props.onDeleteSale?.(sale)),
+    onPayLeads: props.onPayLeads
+      ? () => {
+          if (dirty) setError(t("dealCard.error.unsaved"));
+          else props.onPayLeads?.();
+        }
+      : undefined,
+    onChangeCurrency: props.onChangeCurrency
+      ? async (payload) => {
+          if (stale) throw new Error(t("dealCard.error.staleCurrency"));
+          requireNoDraft();
+          await props.onChangeCurrency?.(sale, payload);
+          finish();
+        }
+      : undefined,
+    onPayment: changePayment,
+    onDeletePayment: props.onDeletePayment ? setPaymentToDelete : undefined,
+    onAction: async (action, placement) => {
+      if (stale) {
+        setError(t("dealCard.error.stalePublications"));
+        return;
+      }
+      try {
+        requireNoDraft();
+        await props.onAction(sale, action, placement);
+        if (v2 || action === "delete-publications") finish();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : t("dealCard.error.publication"));
+      }
+    },
+    onSave: save,
+    saving,
+    error,
+  };
+  const sharedPostEditor = sharedPostOpen ? (
+    <AdSaleSharedPostEditor
+      sale={sale}
+      channelTitle={t("dealCard.post.title")}
+      onSave={async (nextDraft) => {
+        const update = props.onUpdateSharedPost;
+        if (!update) throw new Error(t("dealCard.error.sharedUnavailable"));
+        const result = await run(() => update(sale, nextDraft), { successMessage: t("dealCard.sharedPostSaved") });
+        if (result.status === "success") finish();
+      }}
+      onRecreateViaBot={() =>
+        props.onRecreateSharedPostViaBot
+          ? props.onRecreateSharedPostViaBot(sale)
+          : Promise.reject(new Error(t("dealCard.error.recreateUnavailable")))
+      }
+    />
+  ) : null;
+  const placementEditor: PlacementEditorProps | null = placement && draft ? {
+    sale,
+    placement,
+    draft,
+    currency,
+    channelName: channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"),
+    channelPhotoUrl: channels.get(placement.telegramChannelId)?.photoUrl ?? null,
+    products: props.productsByChannelId[placement.telegramChannelId] ?? [],
+    onChange: changePlacement,
+    onLoadPosts: () => props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([]),
+    onSave: (managedPostDraft, postAttachment) => save(placement.id, managedPostDraft, postAttachment),
+    saving,
+    error,
+    workspaceId: props.systemBotWorkspaceId,
+    systemBotUsername: props.systemBotUsername,
+    systemBotConnected: props.systemBotConnected,
+  } : null;
+  const deletePayment = paymentToDelete ? (
+    <DealFinanceTransactionDeleteModal
+      onClose={() => setPaymentToDelete(null)}
+      dealAmount={sale.totalAgreedAmount ?? "0"}
+      currency={sale.settlementCurrency}
+      onConfirm={async (clearDealAmount) => {
+        if (!props.onDeletePayment) return;
+        // Failures propagate: the delete window shows the alert and stays open.
+        if (stale) throw new Error(t("dealCard.error.staleDelete"));
+        requireNoDraft();
+        await props.onDeletePayment(sale, paymentToDelete, {
+          clearDealAmount,
+          expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,
+        });
+        setPayments((items) => items.filter((payment) => payment.id !== paymentToDelete));
+        setPaymentOpen(false);
+        setPaymentToDelete(null);
+        finish();
+      }}
+    />
+  ) : null;
+  if (v2) return (
+    <DealCardWindow
+      overview={overview}
+      sharedPost={sharedPostEditor}
+      placement={placementEditor}
+      bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }}
+      onSavePost={(placementIds, postDraft) => save(placementIds, postDraft)}
+      onSaveAll={async (changes) => {
+        const drafts = applyChangesToAllPlacements(changes);
+        if (drafts) await save(undefined, undefined, undefined, drafts);
+      }}
+      view={view}
+      onView={(next) => { setError(""); setView(next); }}
+      onLeaveSubview={closeSubview}
+      dirty={dirty}
+      stale={stale}
+      hasNewer={props.sale !== sourceSale}
+      onReload={reload}
+      onClose={props.onClose}
+    >
+      {deletePayment}
+    </DealCardWindow>
+  );
 
   return (
     <Modal
@@ -459,10 +670,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         placement || sharedPostOpen ? (
           <ModalBackButton
             label={t("dealCard.backToDeal")}
-            onClick={() => {
-              setSelectedId(null);
-              setSharedPostOpen(false);
-            }}
+            onClick={closeSubview}
           />
         ) : null
       }
@@ -473,178 +681,21 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           <button type="button" onClick={reload} className="underline">{t("dealCard.reload")}</button>
         </div>
       )}
-      {sharedPostOpen ? (
-        <AdSaleSharedPostEditor
-          sale={sale}
-          channelTitle={t("dealCard.post.title")}
-          onSave={async (nextDraft) => {
-            const update = props.onUpdateSharedPost;
-            if (!update) throw new Error(t("dealCard.error.sharedUnavailable"));
-            const result = await run(() => update(sale, nextDraft), { successMessage: t("dealCard.sharedPostSaved") });
-            if (result.status === "success") props.onClose();
-          }}
-          onRecreateViaBot={() =>
-            props.onRecreateSharedPostViaBot
-              ? props.onRecreateSharedPostViaBot(sale)
-              : Promise.reject(new Error(t("dealCard.error.recreateUnavailable")))
-          }
-        />
-      ) : placement && draft ? (
-        <PlacementEditor
-          key={placement.id}
-          sale={sale}
-          placement={placement}
-          draft={draft}
-          currency={currency}
-          channelName={
-            channels.get(placement.telegramChannelId)?.title ??
-            t("dealCard.channelFallback")
-          }
-          channelPhotoUrl={
-            channels.get(placement.telegramChannelId)?.photoUrl ?? null
-          }
-          products={
-            props.productsByChannelId[placement.telegramChannelId] ?? []
-          }
-          onChange={changePlacement}
-          onLoadPosts={() =>
-            props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([])
-          }
-          onSave={(managedPostDraft, postAttachment) =>
-            save(placement.id, managedPostDraft, postAttachment)
-          }
-          saving={saving}
-          error={error}
-          workspaceId={props.systemBotWorkspaceId}
-          systemBotUsername={props.systemBotUsername}
-          systemBotConnected={props.systemBotConnected}
-        />
-      ) : (
-        <Overview
-          sale={sale}
-          origin={origin}
-          sellerMemberId={sellerMemberId}
-          buyerContact={buyerContact}
-          freeDeal={freeDeal}
-          refundsPaidDeal={refundsPaidDeal}
-          onFreeDeal={pricing.leads ? undefined : setFreeDeal}
-          kindSwitch={<DealKindSwitch draft={priceDraft} disabled={freeDeal || saving} onChange={changePricing} />}
-          leadFields={pricing.leads ? (
-            <DealLeadFields draft={priceDraft} onChange={changePricing} disabled={freeDeal || saving}
-              currency={currency} total={pricing.total} received={pricing.received} />
-          ) : null}
-          pricingTotal={pricing.total}
-          selectedAdvertiserId={selectedAdvertiserId}
-          selectedClient={
-            sale.advertiserId
-              ? {
-                  id: sale.advertiserId,
-                  displayName:
-                    sale.advertiser?.displayName ??
-                    sale.advertiserNameSnapshot ??
-                    sale.advertiserName,
-                  telegramUsername:
-                    sale.advertiser?.telegramUsername ??
-                    sale.advertiserTelegramSnapshot ??
-                    sale.advertiserTelegram,
-                  photoUrl: sale.advertiser?.photoUrl,
-                }
-              : null
-          }
-          onSearchAdvertisers={props.onSearchAdvertisers}
-          onSelectAdvertiser={(advertiser) => {
-            setSelectedAdvertiserId(advertiser?.id ?? null);
-            if (advertiser) {
-              setBuyerContact(
-                advertiser.telegramUsername ??
-                  advertiser.email ??
-                  advertiser.phone ??
-                  "",
-              );
-            }
-          }}
-          channels={channels}
-          payments={payments}
-          accounts={props.accounts}
-          paymentTimezone={paymentTimezone}
-          paymentOpen={paymentOpen}
-          onOrigin={setOrigin}
-          onSellerMember={setSellerMemberId}
-          onBuyerContact={setBuyerContact}
-          onPlacement={setSelectedId}
-          onSharedPost={
-            props.onUpdateSharedPost ? () => setSharedPostOpen(true) : undefined
-          }
-          productsByChannelId={props.productsByChannelId}
-          onApplyAll={applyChangesToAllPlacements}
-          drafts={placements}
-          onTogglePayment={() => {
-            // Closing the transaction editor discards the free choice: no hidden state is saved.
-            if (paymentOpen) setFreeDeal(false);
-            setPaymentOpen(!paymentOpen);
-          }}
-          onCreatePayment={
-            props.onCreatePayment
-              ? async (payload) => {
-                  if (stale) throw new Error(t("dealCard.error.stalePayment"));
-                  await props.onCreatePayment?.(sale, payload);
-                  props.onClose();
-                }
-              : undefined
-          }
-          onChangeCurrency={
-            props.onChangeCurrency
-              ? async (payload) => {
-                  if (stale) throw new Error(t("dealCard.error.staleCurrency"));
-                  await props.onChangeCurrency?.(sale, payload);
-                  props.onClose();
-                }
-              : undefined
-          }
-          onPayment={changePayment}
-          onDeletePayment={
-            props.onDeletePayment ? setPaymentToDelete : undefined
-          }
-          onAction={async (action, placement) => {
-            if (stale) {
-              setError(t("dealCard.error.stalePublications"));
-              return;
-            }
-            try {
-              await props.onAction(sale, action, placement);
-              if (action === "delete-publications") props.onClose();
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : t("dealCard.error.publication"));
-            }
-          }}
-          onSave={save}
-          saving={saving}
-          error={error}
-        />
-      )}
-      {paymentToDelete ? (
-        <DealFinanceTransactionDeleteModal
-          onClose={() => setPaymentToDelete(null)}
-          dealAmount={sale.totalAgreedAmount ?? "0"}
-          currency={sale.settlementCurrency}
-          onConfirm={async (clearDealAmount) => {
-            if (!props.onDeletePayment) return;
-            // Failures propagate: the delete window shows the alert and stays open.
-            if (stale) throw new Error(t("dealCard.error.staleDelete"));
-            await props.onDeletePayment(sale, paymentToDelete, {
-              clearDealAmount,
-              expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,
-            });
-            setPayments((items) => items.filter((payment) => payment.id !== paymentToDelete));
-            setPaymentOpen(false);
-            setPaymentToDelete(null);
-            props.onClose();
-          }}
-        />
-      ) : null}
+      {sharedPostEditor ?? (placement && draft
+        ? <PlacementEditor key={placement.id} {...placementEditor!} />
+        : <DealOverview {...overview} />)}
+      {deletePayment}
     </Modal>
   );
 }
+
+/** The client's contact as the deal stores it; the server compares an edited one with it. */
+function savedBuyer(sale: TelegramAdSale) {
+  if (!sale.advertiserId) return "";
+  return sale.advertiserTelegramSnapshot ?? sale.advertiserTelegram ?? sale.advertiserContact ??
+    sale.advertiserNameSnapshot ?? sale.advertiserName ?? "";
+}
+
 function normalizedPaymentAllocations(payment: PaymentDraft) {
   return (payment.allocations ?? []).map(({ placementId, amount }) => ({ placementId, amount: toNumber(amount) })).filter(({ amount }) => amount > 0);
 }

@@ -19,6 +19,7 @@ import {
   invalidateTelegramAdSaleReads,
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
@@ -44,9 +45,14 @@ export function AdSalesSaleDetailsDialog({
   setPostImages,
   refreshSaleAfterMutation,
   workspaceTimezone,
+  onPayLeads,
+  onDeleteSale,
 }: {
   selectedSale: TelegramAdSale | null;
   workspaceTimezone?: string;
+  /** The page's «Leads paid» window; without it the deal records its own payment. */
+  onPayLeads?: () => void;
+  onDeleteSale?: (sale: Pick<TelegramAdSale, "id">) => Promise<void>;
   selectedSaleId: string | null;
   setSelectedSaleId: Dispatch<SetStateAction<string | null>>;
   accounts: Account[];
@@ -69,7 +75,8 @@ export function AdSalesSaleDetailsDialog({
   ) => Promise<void>;
 }) {
   const { t } = useDealText();
-  const { startOperation } = useAppToast();
+  const { startOperation, pushToast } = useAppToast();
+  const v2 = useIsV2();
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -91,9 +98,18 @@ export function AdSalesSaleDetailsDialog({
       onLoadLeadPrice={(advertiserId, currency) =>
         telegramAdSalesApi.getAdvertiserLastLeadPrice(advertiserId, currency)
       }
+      onDeleteSale={onDeleteSale}
+      onPayLeads={onPayLeads && (() => {
+        setSelectedSaleId(null);
+        onPayLeads();
+      })}
       onCreatePayment={async (sale, payload) => {
         try {
-          await telegramAdSalesApi.createPayment(sale.id, payload);
+          await telegramAdSalesApi.createPayment(sale.id, payload, v2);
+          if (v2) pushToast(t("dealCard.pay.recorded"), "success");
+        } catch (error) {
+          // The v2 form shows the server's reason itself.
+          throw v2 ? new Error(apiErrorMessage(error)) : error;
         } finally {
           await refreshSaleAfterMutation(
             sale.id,
@@ -152,7 +168,7 @@ export function AdSalesSaleDetailsDialog({
             ? {
                 advertiserId: null,
                 advertiserName:
-                  draft.buyerContact.replace(/^@/, "") || "Advertiser",
+                  draft.buyerContact.replace(/^@/, "") || draft.advertiserName || "Advertiser",
                 advertiserContact: draft.buyerContact || null,
                 advertiserTelegram: draft.buyerContact.startsWith("@")
                   ? draft.buyerContact
@@ -292,7 +308,21 @@ export function AdSalesSaleDetailsDialog({
           });
         } else if (action === "cancel") {
           if (placementId) {
-            await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {});
+            const channelIds = sale.placements.map((item) => item.telegramChannelId);
+            try {
+              // Cancelling only marks the placement, so its scheduled post leaves Telegram first:
+              // when that fails the placement stays as it was.
+              if (placement.managedPostId) {
+                await telegramChannelsApi.deleteManagedPost(placement.telegramChannelId, placement.managedPostId, true);
+              }
+              await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {}, true);
+              pushToast(t("dealCard.placement.cancelled"), "success");
+            } catch (error) {
+              await refreshSaleAfterMutation(sale.id, channelIds).catch(() => undefined);
+              throw new Error(apiErrorMessage(error));
+            } finally {
+              void queryClient.invalidateQueries({ queryKey: telegramPostKeys.managedLists(placement.telegramChannelId) });
+            }
           } else {
             await telegramAdSalesApi.cancelSale(sale.id);
           }

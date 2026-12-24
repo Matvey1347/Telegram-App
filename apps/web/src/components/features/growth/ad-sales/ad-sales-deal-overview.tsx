@@ -115,6 +115,9 @@ export type DealOverviewProps = {
   onSharedPost?: () => void;
   onTogglePayment: () => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
+  /** Opens «Leads paid», where all owed leads of a client are paid at once. */
+  onPayLeads?: () => void;
+  onDeleteSale?: () => Promise<void>;
   onChangeCurrency?: (payload: DealCurrencyChange) => Promise<void>;
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onDeletePayment?: (id: string) => void;

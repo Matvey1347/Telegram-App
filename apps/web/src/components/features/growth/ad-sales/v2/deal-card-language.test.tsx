@@ -7,6 +7,7 @@ import adSalesRu from "@/i18n/locales/ru/ad-sales/common";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
+import "@/components/ui/v2/dialog-test";
 import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 import { CrmClientField } from "../../crm/crm-client-field";
 import { SalesListV2 } from "./sales-list-v2";
@@ -37,7 +38,7 @@ function wrap(node: React.ReactNode, design: "classic" | "v2") {
 const openCard = (design: "classic" | "v2") => wrap(<SaleDetailsModal
   open sale={deal} onClose={vi.fn()} accounts={[{ id: "usd", name: "Карта", currency: "USD", isActive: true }] as unknown as Account[]}
   channels={[{ id: "c", title: "Канал" }] as unknown as TelegramChannel[]} productsByChannelId={{ c: [] }} settings={undefined} rates={undefined}
-  onSave={vi.fn(async () => undefined)} onAction={vi.fn(async () => undefined)} onDeletePayment={vi.fn(async () => undefined)}
+  onSave={vi.fn(async () => undefined)} onAction={vi.fn(async () => undefined)} onDeletePayment={vi.fn(async () => undefined)} onCreatePayment={vi.fn(async () => undefined)}
   onChangeCurrency={vi.fn(async () => undefined)} systemBotConnected
 />, design);
 
@@ -51,21 +52,42 @@ const latin = () => screen.getAllByRole("dialog", { hidden: true }).flatMap((dia
 describe("deal card language", () => {
   it("shows no English in the Russian v2 card, its payment, client and placement parts", () => {
     openCard("v2");
-    expect(screen.getByRole("heading", { name: "Сделка · Анна Петрова" })).toBeInTheDocument();
-    // The main button, then the same action on the payment block.
-    fireEvent.click(screen.getAllByRole("button", { name: "Изменить оплату" })[0]);
+    expect(screen.getByRole("heading", { name: "Сделка" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Записать остаток/ })).toBeInTheDocument();
+    expect(latin()).toEqual([]);
+    const edit = (card: string) => fireEvent.click(screen.getByRole("button", { name: `Изменить: ${card}` }));
+    edit("Оплата");
+    fireEvent.click(screen.getByRole("button", { name: /^\+.*Карта, 1 февр\. 10:00/ }));
     expect(screen.getByLabelText("Сумма (USD)")).toHaveValue("5");
     expect(latin()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Удалить оплату" }));
     expect(screen.getByRole("heading", { name: "Удалить оплату" })).toBeInTheDocument();
     expect(latin()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /^Клиент: Анна Петрова Новая \(внутренняя\)/ }));
-    expect(screen.getByText("Не назначен")).toBeInTheDocument();
-    expect(latin().filter((word) => word !== "username")).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "К сделке" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Изменить размещение Канал" })[0]);
-    expect(screen.getByRole("heading", { name: "Размещение" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Новый пост" }));
+    fireEvent.click(within(screen.getAllByRole("dialog")[1]).getByRole("button", { name: "Назад" }));
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Записать остаток/ }));
+    expect(screen.getByRole("heading", { name: "Новая оплата" })).toBeInTheDocument();
+    expect(latin()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    edit("Когда");
+    fireEvent.click(screen.getByRole("button", { name: "Дата, время или формат для всех" }));
+    expect(screen.getByRole("heading", { name: "Для всех размещений" })).toBeInTheDocument();
+    expect(latin()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    edit("Клиент");
+    expect(screen.getByRole("heading", { name: "Кто купил?" })).toBeInTheDocument();
+    // The marketplaces keep their own names.
+    expect(latin().filter((word) => !/^(username|adsell|telega|io|ioCollaborator|Collaborator|pro\w*|protelega)$/.test(word))).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    fireEvent.click(screen.getByRole("button", { name: "Добавить: Пост" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Канал/ })[0]);
+    expect(screen.getByRole("heading", { name: "Где пост?" })).toBeInTheDocument();
+    for (const name of [/^Выбрать готовый/, /^Вставить ссылку/, /^Из бота/]) {
+      fireEvent.click(screen.getByRole("radio", { name }));
+      expect(latin().filter((word) => !/^(MP|WebM|GIF|https|me)$/.test(word))).toEqual([]);
+    }
     expect(screen.getByRole("button", { name: "Получить из бота" })).toBeInTheDocument();
     expect(latin()).toEqual([]);
   });

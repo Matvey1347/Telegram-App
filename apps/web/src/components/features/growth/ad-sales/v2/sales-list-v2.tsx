@@ -10,11 +10,10 @@ import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmDeleteModal, EmptyState, ErrorState, TableLoadingState } from "@/components/ui/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
-import { Button, Card, Input, Row, StatusPill } from "@/components/ui/v2/primitives";
+import { Button, Card, Input, Row } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useSendPublicationConfirmation } from "../../use-send-publication-confirmation";
-import { nativeAdSalePayment } from "../ad-sale-native-payment";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sales-sales-tab";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
@@ -70,7 +69,8 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
   const channelTitles = new Map(props.channels.map((channel) => [channel.id, channel.title]));
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };
   return (
-    <div className="space-y-4">
+    // The prototype's column: on a wide screen neither the button nor the rows run to its edge.
+    <div className="max-w-[1020px] space-y-4">
       {props.onCreateSale && <Button className="w-full" onClick={props.onCreateSale}>
         <Plus size={20} aria-hidden="true" />{ru ? "Продал рекламу" : "Sold an ad"}
       </Button>}

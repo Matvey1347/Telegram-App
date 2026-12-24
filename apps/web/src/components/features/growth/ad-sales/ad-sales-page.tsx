@@ -30,6 +30,7 @@ import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads,
 import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useModalAction } from "@/hooks/use-modal-action";
+import { useDealText } from "@/components/features/growth/use-deal-text";
 import { useAppToast } from "@/providers/toast-provider";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
@@ -65,6 +66,7 @@ function LegacyAdSalesPage() {
   const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { t } = useDealText();
   const { pushToast } = useAppToast();
   const saleAction = useModalAction();
   const tab = routeTabFromPathname(pathname);
@@ -585,6 +587,30 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     });
   }
 
+  async function deleteSale(sale: { id: string }) {
+    // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
+    await saleAction.run(
+      async () => {
+        const result = await telegramAdSalesApi.deleteSale(sale.id);
+        if (selectedSaleId === sale.id) setSelectedSaleId(null);
+        reconcileTelegramAdSaleCache(queryClient, {
+          type: "delete",
+          saleId: sale.id,
+        });
+        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          availability: true,
+          analytics: true,
+          finance: true,
+          recognition: true,
+          channelSummaries: true,
+          publicationCalendar: true,
+          channelIds: result.channelIds,
+        });
+      },
+      { successMessage: t("dealCard.more.deleted"), rethrow: true },
+    );
+  }
+
   const selectedSale =
     selectedSaleQuery.data?.id === selectedSaleId
       ? selectedSaleQuery.data
@@ -680,29 +706,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             setAdSaleSeedSlot(null);
             setAdSaleModalOpen(true);
           }}
-          onDeleteSale={async (sale) => {
-            // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
-            await saleAction.run(
-              async () => {
-                const result = await telegramAdSalesApi.deleteSale(sale.id);
-                if (selectedSaleId === sale.id) setSelectedSaleId(null);
-                reconcileTelegramAdSaleCache(queryClient, {
-                  type: "delete",
-                  saleId: sale.id,
-                });
-                await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-                  availability: true,
-                  analytics: true,
-                  finance: true,
-                  recognition: true,
-                  channelSummaries: true,
-                  publicationCalendar: true,
-                  channelIds: result.channelIds,
-                });
-              },
-              { successMessage: "Deal deleted.", rethrow: true },
-            );
-          }}
+          onDeleteSale={deleteSale}
         />
       ) : null}
       {payLeadsOpen ? (
@@ -745,6 +749,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         setPostText={setPostText}
         setPostImages={setPostImages}
         refreshSaleAfterMutation={refreshSaleAfterMutation}
+        onPayLeads={() => setPayLeadsOpen(true)}
+        onDeleteSale={deleteSale}
       />
       <AdSalesPostLinkDialogs
         pastSlotAssignment={pastSlotAssignment}
