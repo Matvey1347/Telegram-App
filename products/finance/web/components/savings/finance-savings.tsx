@@ -22,6 +22,7 @@ import {
 } from "@consumer-finance/web/components/ui";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSavingsCopy } from "@consumer-finance/web/components/i18n/savings";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceSavingsGoalsApi } from "@consumer-finance/web/lib/api/consumer-finance-savings-goals-api";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -53,6 +54,7 @@ export function FinanceSavings({
 }) {
   const t = financeSavingsCopy(locale);
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const [status, setStatus] = useState<StatusFilter>("ACTIVE");
   const [editing, setEditing] = useState<
     ConsumerFinanceSavingsGoal | "new" | null
@@ -111,7 +113,9 @@ export function FinanceSavings({
     onSuccess: (goal) => {
       reconcile(goal);
       setEditing(null);
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.saveError, "error"),
   });
   const movement = useMutation({
     mutationFn: ({
@@ -168,7 +172,9 @@ export function FinanceSavings({
       patchSavingsMutation(client, botId, result);
       invalidateConsumerAssetDerivations(client, botId);
       setAction(null);
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.actionError, "error"),
   });
   const statusMutation = useMutation({
     mutationFn: ({
@@ -253,10 +259,7 @@ export function FinanceSavings({
               onComplete={() =>
                 statusMutation.mutate({ goal, next: "COMPLETE" })
               }
-              onArchive={() => {
-                if (window.confirm(t.confirmArchive))
-                  statusMutation.mutate({ goal, next: "ARCHIVE" });
-              }}
+              onArchive={() => statusMutation.mutate({ goal, next: "ARCHIVE" })}
             />
           ))}
         </div>
@@ -279,7 +282,6 @@ export function FinanceSavings({
           locale={locale}
           defaultCurrency={defaultCurrency}
           pending={save.isPending}
-          error={save.isError}
           onClose={() => setEditing(null)}
           onSubmit={(payload) => save.mutate(payload)}
         />
@@ -293,7 +295,6 @@ export function FinanceSavings({
           accounts={accountsQuery.data ?? []}
           locale={locale}
           pending={movement.isPending}
-          error={movement.isError}
           onClose={() => {
             movementAttempt.current = null;
             setAction(null);

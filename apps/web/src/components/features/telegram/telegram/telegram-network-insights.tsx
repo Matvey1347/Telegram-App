@@ -8,8 +8,9 @@ import type {
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelTrendMetric,
 } from "@telegram-system/shared";
-import { formatCompactMoney } from "@/lib/features/finance/money";
-import { telegramChannelNetworksApi, type CurrencySettings } from "@/lib/api";
+import { formatDisplayMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { telegramChannelNetworksApi, type CurrencySettings, type ExchangeRate } from "@/lib/api";
 import { telegramChannelNetworkKeys } from "@/lib/query-keys";
 import { TelegramPerformanceHistoryPanel } from "./telegram-performance-history-panel";
 import { TelegramDynamicsModal } from "./telegram-dynamics-modal";
@@ -39,10 +40,11 @@ function money(
   value: number | null | undefined,
   currency: string,
   settings?: CurrencySettings | null,
+  rates?: ExchangeRate[],
 ) {
   return value == null
     ? "—"
-    : formatCompactMoney(value, currency, settings?.currencyDisplayMode);
+    : formatDisplayMoney(value, currency, rates, settings?.currencyDisplayMode, { compact: true });
 }
 
 function trendPresentation(value: number | null | undefined) {
@@ -156,6 +158,7 @@ export function NetworkTrafficAttributionSummary({
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const rates = useFinanceDisplay().rates;
   if (!traffic?.sources.length) return null;
   const attributionPeriod = formatTrafficAttributionPeriod(
     traffic.attributionPeriod,
@@ -167,10 +170,11 @@ export function NetworkTrafficAttributionSummary({
   // Missing historical request counters use the agreed zero baseline. The
   // Network's current request total must still include every channel.
   const startRequests = requests?.previous ?? 0;
-  const currentRequests = requests?.current ?? 0;
-  const requestChange = currentRequests - startRequests;
+  const currentRequests = requests?.current ?? null;
+  const requestChange =
+    currentRequests == null ? null : currentRequests - startRequests;
   const startTotal =
-    subscribers && startRequests != null
+    subscribers
       ? subscribers.previous + startRequests
       : null;
   const currentTotal =
@@ -234,7 +238,7 @@ export function NetworkTrafficAttributionSummary({
                 {number(subscribers.previous)}
               </span>
               <span className="text-right text-neutral-200">
-                {startRequests == null ? "—" : number(startRequests)}
+                {number(startRequests)}
               </span>
               <span className="text-right text-neutral-200">
                 {startTotal == null ? "—" : number(startTotal)}
@@ -258,10 +262,9 @@ export function NetworkTrafficAttributionSummary({
                 {number(subscribers.absoluteChange)}
               </strong>
               <strong
-                className={`text-right ${requestChange > 0 ? "text-emerald-300" : requestChange < 0 ? "text-rose-300" : "text-neutral-300"}`}
+                className={`text-right ${!requestChange ? "text-neutral-300" : requestChange > 0 ? "text-emerald-300" : "text-rose-300"}`}
               >
-                {requestChange > 0 ? "+" : ""}
-                {number(requestChange)}
+                {requestChange == null ? "—" : `${requestChange > 0 ? "+" : ""}${number(requestChange)}`}
               </strong>
               <strong
                 className={`text-right ${currentTotal != null && startTotal != null && currentTotal - startTotal > 0 ? "text-emerald-300" : currentTotal != null && startTotal != null && currentTotal - startTotal < 0 ? "text-rose-300" : "text-neutral-300"}`}
@@ -294,6 +297,7 @@ export function NetworkTrafficAttributionSummary({
                   traffic.retainedSubscriberCost,
                 traffic.currency,
                 currencySettings,
+                rates,
               )}
             </strong>
           </span>

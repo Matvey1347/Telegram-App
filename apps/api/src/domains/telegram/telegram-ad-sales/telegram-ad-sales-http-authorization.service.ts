@@ -17,6 +17,16 @@ export class TelegramAdSalesHttpAuthorizationService {
       await this.authorization.require(userId, 'adSales.sales.registerPayment');
   }
 
+  async paymentScope(userId: string) {
+    await this.authorization.require(userId, 'adSales.sales.view');
+    await this.authorization.require(userId, 'adSales.sales.registerPayment');
+    return this.authorization.scope(
+      userId,
+      'adSales.sales.editOwn',
+      'adSales.sales.editAny',
+    );
+  }
+
   async requireSale(
     userId: string,
     saleId: string,
@@ -49,5 +59,6 @@ export class TelegramAdSalesHttpAuthorizationService {
       select: { id: true },
     });
     if (!sale) throw new NotFoundException('Telegram ad sale not found');
+    return access.workspaceId;
   }
 }

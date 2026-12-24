@@ -1,7 +1,8 @@
 "use client";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { LeadMaterialInput } from "@telegram-system/shared";
 import {
   Button,
@@ -10,6 +11,7 @@ import {
   Input,
   Modal,
   Textarea,
+  TimeInput,
 } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { invalidateLeadResults } from "@/lib/features/growth/lead-discovery-query";
@@ -62,25 +64,53 @@ export function LeadMaterialImport({
   const [validation, setValidation] = useState(false);
   const update = (i: number, patch: Partial<MaterialRow>) =>
     setRows(rows.map((v, n) => (n === i ? { ...v, ...patch } : v)));
-  const mutation = useMutation({
-    mutationFn: (items: LeadMaterialInput[]) =>
-      leadDiscoveryApi.materials(source, items),
-    onSuccess: () => invalidateLeadResults(client, workspace),
-    retry: false,
-  });
+  const action = useModalAction();
+  const submit = async () => {
+    let items: LeadMaterialInput[];
+    try {
+      items = materialRows(rows);
+      setValidation(false);
+    } catch {
+      setValidation(true);
+      return;
+    }
+    const result = await action.run(
+      async () => {
+        const data = await leadDiscoveryApi.materials(source, items);
+        await invalidateLeadResults(client, workspace);
+        return data;
+      },
+      {
+        successMessage: (data) =>
+          `${t("Materials imported.")} Changed ${data.changed} · Unchanged ${data.unchanged} · Filtered ${data.filtered} · ${data.gap ? "Coverage gap remains" : "No gap reported"}`,
+        errorMessage: t(
+          "Materials were not imported. Check source grants, limits and original identities.",
+        ),
+      },
+    );
+    if (result.status === "success") onClose();
+  };
   return (
-    <Modal open title={t("Import permitted materials")} onClose={onClose}>
+    <Modal
+      open
+      title={t("Import permitted materials")}
+      onClose={onClose}
+      loading={action.pending}
+      footer={
+        <Button
+          className="max-w-full !whitespace-normal"
+          loading={action.pending}
+          onClick={() => void submit()}
+        >
+          {t("Import materials")}
+        </Button>
+      }
+    >
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          try {
-            const items = materialRows(rows);
-            setValidation(false);
-            mutation.mutate(items);
-          } catch {
-            setValidation(true);
-          }
+          void submit();
         }}
       >
         <p className="text-sm text-neutral-400">
@@ -122,8 +152,7 @@ export function LeadMaterialImport({
                 />
               </FormField>
               <FormField label={t("Time (UTC)")}>
-                <Input
-                  type="time"
+                <TimeInput
                   aria-label={`Material ${i + 1} time`}
                   value={row.time}
                   onChange={(e) => update(i, { time: e.target.value })}
@@ -155,17 +184,10 @@ export function LeadMaterialImport({
             className="max-w-full !whitespace-normal"
             variant="secondary"
             type="button"
-            disabled={rows.length >= 20 || mutation.isPending}
+            disabled={rows.length >= 20}
             onClick={() => setRows([...rows, empty()])}
           >
             {t("Add material")}
-          </Button>
-          <Button
-            className="max-w-full !whitespace-normal"
-            type="submit"
-            disabled={mutation.isPending}
-          >
-            {t("Import materials")}
           </Button>
         </div>
         {validation ? (
@@ -173,20 +195,6 @@ export function LeadMaterialImport({
             {t(
               "Provide a valid message ID, text and UTC publication date for every material.",
             )}
-          </p>
-        ) : null}
-        {mutation.isError ? (
-          <p role="alert">
-            {t(
-              "Materials were not imported. Check source grants, limits and original identities.",
-            )}
-          </p>
-        ) : null}
-        {mutation.data ? (
-          <p role="status">
-            Changed {mutation.data.changed} · Unchanged{" "}
-            {mutation.data.unchanged} · Filtered {mutation.data.filtered} ·{" "}
-            {mutation.data.gap ? "Coverage gap remains" : "No gap reported"}
           </p>
         ) : null}
       </form>

@@ -250,7 +250,8 @@ export class TelegramCrmInternalNotificationProjector
       for (const fact of workspaceFacts) {
         const contact = snapshot.contact(fact.contactId);
         const recipient = snapshot.recipient(contact);
-        if (!contact || !recipient) continue;
+        if (!contact || !recipient || contact.archivedAt) continue;
+        if (!snapshot.preferences(recipient).crmNotificationsEnabled) continue;
         rows.push({
           workspaceId,
           recipientMemberId: recipient.id,
@@ -261,7 +262,7 @@ export class TelegramCrmInternalNotificationProjector
           title: fact.title,
           body: fact.body,
           metadata: fact.metadata,
-          targetUrl: `/ad-sales/contacts/${encodeURIComponent(contact.id)}?workspaceId=${encodeURIComponent(workspaceId)}`,
+          targetUrl: `/ad-sales/clients/${encodeURIComponent(contact.id)}?workspaceId=${encodeURIComponent(workspaceId)}`,
           publishedAt: new Date(),
           requiredPermissionKey: 'adSales.crm.view',
           ownPermissionKey: 'adSales.crm.viewOwn',

@@ -106,6 +106,7 @@ describe("SalesTab", () => {
         },
       },
       totalPaidAmount: "100",
+      displayReceived: [{ amount: "4300", currency: "UAH" }],
       payments: [
         {
           id: "payment-1",
@@ -149,6 +150,9 @@ describe("SalesTab", () => {
       ],
     } as unknown as TelegramAdSale;
 
+    let finish!: () => void;
+    const remove = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     renderSales(
       <SalesTab
         sales={[sale, {
@@ -192,7 +196,7 @@ describe("SalesTab", () => {
         settings={undefined}
         rates={undefined}
         onOpenSale={onOpenSale}
-        onDeleteSale={vi.fn()}
+        onDeleteSale={remove}
       />,
     );
 
@@ -217,12 +221,12 @@ describe("SalesTab", () => {
     expect(screen.getByText("Booking only")).toBeTruthy();
     expect(screen.queryByText("0/1 posts linked")).toBeNull();
     expect(screen.queryByText("20/08/2026")).toBeNull();
-    expect(buyer.getByText("4,100.00 UAH")).toBeTruthy();
+    expect(buyer.getByText("4,300 UAH")).toBeTruthy();
     expect(buyer.getByLabelText("Views: 2000")).toBeTruthy();
     expect(buyer.getByLabelText("Reactions: 75")).toBeTruthy();
     expect(buyer.getByLabelText("Comments: 10")).toBeTruthy();
     expect(buyer.getByLabelText("Forwards: 30")).toBeTruthy();
-    expect(screen.queryByText(/USD/)).toBeNull();
+    expect(screen.queryByText(/USD|4,100/)).toBeNull();
     expect(screen.queryByText("Untitled Sale")).toBeNull();
     expect(screen.queryByText("Payment status")).toBeNull();
     expect(screen.queryByText("Fulfillment status")).toBeNull();
@@ -235,16 +239,16 @@ describe("SalesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Buyer" }));
     expect(screen.getByRole("menuitem", { name: "Delete deal" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete deal" }));
-    expect(
-      screen.getByText(
-        "The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram.",
-      ),
-    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(remove).toHaveBeenCalledOnce());
+    finish();
   });
 
-  it("collapses multiple placements for one channel into a scheduled range", () => {
+  it.each([false, true])("shows the scheduled range and correct label (leads: %s)", (leads) => {
     const sale = {
       id: "sale-range",
+      dealKind: leads ? "LEADS" : "PLACEMENT",
+      financeSkipped: leads,
       advertiserName: "Range buyer",
       advertiserTelegramSnapshot: null,
       advertiserTelegram: null,
@@ -253,7 +257,7 @@ describe("SalesTab", () => {
       settlementCurrency: "UAH",
       origin: "DIRECT",
       assignedMember: null,
-      totalPaidAmount: "300",
+      totalPaidAmount: leads ? "0" : "300",
       outstandingAmount: "0",
       payments: [],
       createdAt: "2026-08-01T10:00:00.000Z",
@@ -296,6 +300,7 @@ describe("SalesTab", () => {
       />,
     );
 
+    expect(screen.getByText(leads ? "Leads" : "Money received")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Show 1 placement channels"));
     expect(screen.getAllByText("Mentor Self-development")).toHaveLength(1);
     expect(screen.getByText("5 placements")).toBeTruthy();
@@ -305,5 +310,37 @@ describe("SalesTab", () => {
     expect(screen.getByText(/· 1\/24$/)).toBeTruthy();
     expect(screen.queryByLabelText("Publication pending")).toBeNull();
     expect(screen.queryByText(/Publishes in/)).toBeNull();
+  });
+
+  it("highlights a leads deal nobody paid for as not paid, and only that one", () => {
+    const base = {
+      id: "leads-unpaid", title: null, advertiserName: "Lena", advertiserTelegram: null, advertiserContact: null,
+      advertiserNameSnapshot: "Lena", advertiserTelegramSnapshot: null, advertiserSummary: null,
+      settlementCurrency: "UAH", origin: "DIRECT", assignedMember: null, sellerMember: null, status: "CONFIRMED",
+      dealKind: "LEADS", financeSkipped: true, totalPaidAmount: "0", outstandingAmount: "0", payments: [], placements: [],
+      createdAt: "2026-08-20T10:00:00.000Z",
+    };
+    const sales = [
+      base, { ...base, id: "leads-paid", advertiserNameSnapshot: "Paula", financeSkipped: false, totalPaidAmount: "50", payments: [{ id: "p", amount: "50", currency: "UAH", status: "ACTIVE", paidAt: "2026-08-20T11:00:00.000Z" }] },
+      { ...base, id: "ad", advertiserNameSnapshot: "Adam", dealKind: "PLACEMENT" },
+      { ...base, id: "leads-part", advertiserNameSnapshot: "Igor", settlementCurrency: "USD", financeSkipped: false, totalPaidAmount: "8", outstandingAmount: "4" },
+    ] as unknown as TelegramAdSaleListItem[];
+    const { container } = renderSales(
+      <SalesTab sales={sales} channels={[]} loading={false} error={null} page={1} pageSize={25}
+        onPageChange={vi.fn()} onPageSizeChange={vi.fn()} search="" onSearchChange={vi.fn()}
+        settings={undefined} rates={undefined} onOpenSale={vi.fn()} onDeleteSale={vi.fn()} />,
+    );
+    const flagged = container.querySelectorAll("tr[data-unpaid-leads]");
+    expect(flagged).toHaveLength(2);
+    // A count raised after payment shows what is received and what is still owed.
+    expect(within(flagged[1] as HTMLElement).getByText("Igor")).toBeTruthy();
+    expect(within(flagged[1] as HTMLElement).getByTestId("leads-outstanding").textContent).toMatch(/^Not paid.*4.*USD/);
+    expect(flagged[1]!.textContent).toMatch(/8(\.00)?\s*USD/);
+    expect(within(flagged[0] as HTMLElement).getByText("Lena")).toBeTruthy();
+    expect(within(flagged[0] as HTMLElement).getByText("Not paid")).toBeTruthy();
+    // Контейнер скролла для узких экранов (~390px) сохраняется.
+    const table = container.querySelector("table") as HTMLElement;
+    expect(table.parentElement?.className).toContain("table-scroll");
+    expect(table.className).toContain("min-w-[900px]");
   });
 });

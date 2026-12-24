@@ -3,6 +3,8 @@ import type { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite
 import type { TelegramMtprotoAccounts } from './telegram-mtproto-account';
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { BadRequestException } from '@nestjs/common';
+import { readOwnInviteLinks } from './telegram-mtproto-own-invite-links';
+import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import {
@@ -15,11 +17,11 @@ import {
   type ImportableTelegramEntity,
   type StoredTelegramChannelReference,
   type InviteAdminSummary,
-  type ExportedInvitePayload,
   type InviteLinksProgressCallback,
   type InviteLinkLoadedCallback,
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { unwrapExportedChatInvite } from './telegram-mtproto-values';
 
 type Dependencies = {
   asImportableTelegramEntity: TelegramMtprotoChannelResolution['asImportableTelegramEntity'];
@@ -65,32 +67,8 @@ export type InviteLinkLookup = {
 export class TelegramMtprotoInviteLinks {
   constructor(private readonly context: Dependencies) {}
 
-  public unwrapExportedChatInvite(
-    invite: unknown,
-  ): ExportedInvitePayload | null {
-    if (!invite || typeof invite !== 'object') {
-      return null;
-    }
-
-    const raw = invite as ExportedInvitePayload;
-
-    if (typeof raw.link === 'string' && raw.link.trim()) {
-      return raw;
-    }
-
-    const nestedCandidates = [raw.newInvite, raw.invite];
-    for (const candidate of nestedCandidates) {
-      if (
-        candidate &&
-        typeof candidate === 'object' &&
-        typeof (candidate as { link?: unknown }).link === 'string' &&
-        String((candidate as { link?: unknown }).link || '').trim()
-      ) {
-        return candidate;
-      }
-    }
-
-    return raw;
+  public unwrapExportedChatInvite(invite: unknown) {
+    return unwrapExportedChatInvite(invite);
   }
 
   async getAllChannelInviteLinksInternal(
@@ -99,6 +77,7 @@ export class TelegramMtprotoInviteLinks {
     onProgress?: InviteLinksProgressCallback,
     onInviteLinkLoaded?: InviteLinkLoadedCallback,
     createdFrom?: Date | null,
+    isCreator?: boolean,
   ): Promise<TelegramInviteLinksResult> {
     const warnings: string[] = [];
     const channelTelegramId =
@@ -116,14 +95,30 @@ export class TelegramMtprotoInviteLinks {
       phase: 'discovering_invite_admins',
       message: 'Discovering invite-link creators',
     });
-    const adminsResult = (await this.context.withTimeout(
-      client.invoke(
-        new Api.messages.GetAdminsWithInvites({ peer: entity as any }),
-      ),
-      this.context.telegramResolveTimeoutMs,
-      'Telegram admins with invites request',
-    )) as any;
     const knownUsers = new Map<string, Api.User>();
+    let adminsResult: any;
+    try {
+      adminsResult = await this.context.withTimeout(
+        client.invoke(
+          new Api.messages.GetAdminsWithInvites({ peer: entity as any }),
+        ),
+        this.context.telegramResolveTimeoutMs,
+        'Telegram admins with invites request',
+      );
+    } catch (error) {
+      // Owner-only request: an administrator falls back to their own links.
+      const code = this.context.getTelegramErrorCode(error);
+      if (!selfUser || code !== 'CHAT_ADMIN_REQUIRED') throw error;
+      return readOwnInviteLinks(this.context, {
+        client,
+        entity,
+        selfUser,
+        knownUsers,
+        createdFrom,
+        onProgress,
+        onInviteLinkLoaded,
+      });
+    }
     const users = Array.isArray(adminsResult?.users) ? adminsResult.users : [];
     for (const user of users) {
       if (user instanceof Api.User) {
@@ -459,8 +454,9 @@ export class TelegramMtprotoInviteLinks {
 
     const limitedToAdmin =
       entity instanceof Api.Channel &&
-      !entity.creator &&
-      Boolean(entity.adminRights);
+      (isCreator === undefined
+        ? !entity.creator && Boolean(entity.adminRights)
+        : !isCreator);
     return {
       pendingJoinRequestsCount: await livePending(
         client,
@@ -494,6 +490,8 @@ export class TelegramMtprotoInviteLinks {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
+    /** Skip links created before the channel's configured sync cutoff. */
+    createdFrom?: Date | null;
   }) {
     const client = await this.context.createClient(params);
     try {
@@ -508,7 +506,34 @@ export class TelegramMtprotoInviteLinks {
         this.context.asImportableTelegramEntity(entity, 'channel'),
         params.onProgress,
         undefined,
-        null,
+        params.createdFrom ?? null,
+        resolved?.channel.isCreator,
+      );
+    } finally {
+      await this.context.closeClient(client);
+    }
+  }
+
+  /** Joins (also by approved request) and leaves newer than `minEventId`. */
+  async getChannelInviteMembershipEvents(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    minEventId?: string | null;
+  }) {
+    const client = await this.context.createClient(params);
+    try {
+      const resolved = await this.context.resolveStoredChannel(client, params.channel);
+      return await readInviteMembershipEvents(
+        (request) =>
+          this.context.withTimeout(
+            client.invoke(request),
+            this.context.telegramResolveTimeoutMs,
+            'Telegram admin log read',
+          ),
+        resolved.entity,
+        { minEventId: params.minEventId },
       );
     } finally {
       await this.context.closeClient(client);

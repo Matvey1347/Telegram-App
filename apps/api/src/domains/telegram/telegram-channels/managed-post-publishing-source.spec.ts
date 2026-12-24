@@ -82,6 +82,87 @@ describe('selectManagedPostPublishingSource', () => {
     ).toBe(priority);
   });
 
+  describe('publishing order of bots', () => {
+    const bot = (sourceId: string, publishingOrder: number | null) => ({
+      ...source(sourceId, TelegramSourceType.BOT),
+      publishingOrder,
+    });
+
+    it('picks the bot at position 1 even when another bot is listed first', () => {
+      const reserve = bot('reserve', 2);
+      const primary = bot('primary', 1);
+      expect(
+        selectManagedPostPublishingSource([reserve, primary], {
+          requiresBotApi: true,
+        }),
+      ).toBe(primary);
+    });
+
+    it('falls back to the next position when the primary bot cannot post', () => {
+      const primary = {
+        ...bot('primary', 1),
+        permissions: { canPostMessages: false },
+      };
+      const reserve = bot('reserve', 2);
+      expect(
+        selectManagedPostPublishingSource([primary, reserve], {
+          requiresBotApi: true,
+        }),
+      ).toBe(reserve);
+    });
+
+    it('ranks ordered bots ahead of unordered ones and keeps list order among unordered', () => {
+      const unorderedFirst = bot('unordered-first', null);
+      const unorderedSecond = bot('unordered-second', null);
+      const ordered = bot('ordered', 3);
+      expect(
+        selectManagedPostPublishingSource(
+          [unorderedFirst, unorderedSecond, ordered],
+          { requiresBotApi: true },
+        ),
+      ).toBe(ordered);
+      expect(
+        selectManagedPostPublishingSource([unorderedFirst, unorderedSecond], {
+          requiresBotApi: true,
+        }),
+      ).toBe(unorderedFirst);
+    });
+
+    it('keeps an unordered bot as the last resort when every ordered bot cannot post', () => {
+      const primary = {
+        ...bot('primary', 1),
+        permissions: { canPostMessages: false },
+      };
+      const unordered = bot('unordered', null);
+      expect(
+        selectManagedPostPublishingSource([primary, unordered], {
+          requiresBotApi: true,
+        }),
+      ).toBe(unordered);
+    });
+
+    it('still honours the preferred bot over the order', () => {
+      const primary = bot('primary', 1);
+      const preferred = bot('preferred', 2);
+      expect(
+        selectManagedPostPublishingSource([primary, preferred], {
+          requiresBotApi: true,
+          preferredBotSourceId: 'preferred',
+        }),
+      ).toBe(preferred);
+    });
+
+    it('uses the ordered bot as the ordinary-post fallback when no MTProto account can post', () => {
+      const reserve = bot('reserve', 2);
+      const primary = bot('primary', 1);
+      expect(
+        selectManagedPostPublishingSource([reserve, primary], {
+          requiresBotApi: false,
+        }),
+      ).toBe(primary);
+    });
+  });
+
   it('does not silently fall back to MTProto when rich publishing needs a bot', () => {
     expect(
       selectManagedPostPublishingSource([sources[0]], {
@@ -135,6 +216,81 @@ describe('managedPostRequiresBotApi', () => {
         requiresRichMessage: true,
       }),
     ).toBe(true);
+  });
+});
+
+describe('selectManagedPostPublishingSource after a sender refusal', () => {
+  const ordered = (id: string, publishingOrder: number | null) => ({
+    ...source(id, TelegramSourceType.BOT),
+    publishingOrder,
+  });
+
+  it('moves from the refused primary bot to the next reserve in order', () => {
+    const bots = [
+      ordered('reserve', 2),
+      ordered('primary', 1),
+      ordered('free', null),
+    ];
+    expect(
+      selectManagedPostPublishingSource(bots, {
+        requiresBotApi: true,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toMatchObject({ sourceId: 'reserve' });
+    expect(
+      selectManagedPostPublishingSource(bots, {
+        requiresBotApi: true,
+        refusedSenders: new Set(['BOT:primary', 'BOT:reserve']),
+      }),
+    ).toMatchObject({ sourceId: 'free' });
+  });
+
+  it('tries the reserve bot before MTProto once a bot refused an ordinary post', () => {
+    const all = [
+      source('account', TelegramSourceType.MTPROTO),
+      ordered('primary', 1),
+      ordered('reserve', 2),
+    ];
+    expect(
+      selectManagedPostPublishingSource(all, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toMatchObject({ sourceId: 'reserve' });
+    expect(
+      selectManagedPostPublishingSource(all, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['BOT:primary', 'BOT:reserve']),
+      }),
+    ).toMatchObject({ sourceId: 'account' });
+  });
+
+  it('has no source when every bot refused and the post needs Bot API', () => {
+    expect(
+      selectManagedPostPublishingSource([ordered('primary', 1)], {
+        requiresBotApi: true,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toBeUndefined();
+  });
+
+  it('uses MTProto when the bot refused and nothing is left once both refused', () => {
+    const both = [
+      ordered('primary', 1),
+      source('account', TelegramSourceType.MTPROTO),
+    ];
+    expect(
+      selectManagedPostPublishingSource(both, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toMatchObject({ sourceId: 'account' });
+    expect(
+      selectManagedPostPublishingSource(both, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['MTPROTO:account', 'BOT:primary']),
+      }),
+    ).toBeUndefined();
   });
 });
 

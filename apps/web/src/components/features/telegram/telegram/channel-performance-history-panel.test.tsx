@@ -22,6 +22,10 @@ vi.mock("@/lib/api", () => ({
   telegramChannelsApi: { performanceHistory: vi.fn() },
 }));
 
+vi.mock("./channel-period-comparison", () => ({
+  ChannelPeriodComparison: () => null,
+}));
+
 describe("ChannelPerformanceHistoryPanel", () => {
   beforeEach(() => {
     window.localStorage.clear();

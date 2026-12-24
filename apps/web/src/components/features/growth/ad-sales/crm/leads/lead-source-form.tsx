@@ -1,7 +1,9 @@
 "use client";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { LeadSourceInput } from "@telegram-system/shared";
 import {
   Button,
@@ -29,33 +31,55 @@ export function LeadSourceForm({
     processingReference: "",
     allowOwnChannel: false,
   });
-  const mutation = useMutation({
-    mutationFn: () =>
-      leadDiscoveryApi.addSource({
-        ...value,
-        reference: value.reference.trim(),
-        processingReference: value.processingReference.trim(),
-      }),
-    onSuccess: async () => {
-      await client.invalidateQueries({
-        queryKey: leadKeys.sourcesRoot(workspace),
-      });
-      onClose();
-    },
-    retry: false,
-  });
+  const action = useModalAction();
+  const submit = async () => {
+    const result = await action.run(
+      async () => {
+        await leadDiscoveryApi.addSource({
+          ...value,
+          reference: value.reference.trim(),
+          processingReference: value.processingReference.trim(),
+        });
+        await client.invalidateQueries({
+          queryKey: leadKeys.sourcesRoot(workspace),
+        });
+      },
+      {
+        successMessage: t("Source added for review."),
+        errorMessage: t(
+          "Source could not be added. Check reference, grants and access.",
+        ),
+      },
+    );
+    if (result.status === "success") onClose();
+  };
   const valid =
     !!value.reference.trim() &&
     /^(policy|consent):[A-Za-z0-9_.-]{1,80}$/.test(
       value.processingReference.trim(),
     );
   return (
-    <Modal open title={t("Add lead source")} onClose={onClose}>
+    <Modal
+      open
+      title={t("Add lead source")}
+      onClose={onClose}
+      loading={action.pending}
+      footer={
+        <Button
+          className="max-w-full !whitespace-normal"
+          disabled={!valid}
+          loading={action.pending}
+          onClick={() => void submit()}
+        >
+          {t("Add source for review")}
+        </Button>
+      }
+    >
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid && !mutation.isPending) mutation.mutate();
+          if (valid) void submit();
         }}
       >
         <p className="text-sm text-neutral-400">
@@ -74,8 +98,24 @@ export function LeadSourceForm({
               })
             }
           >
-            <option value="TELEGRAM_CHANNEL">{t("Telegram channel")}</option>
-            <option value="MANUAL_IMPORT">{t("Manual material source")}</option>
+            <option
+              value="TELEGRAM_CHANNEL"
+              {...presentationOptionIcon(t("Telegram channel"), {
+                type: "unicode",
+                value: "📣",
+              })}
+            >
+              {t("Telegram channel")}
+            </option>
+            <option
+              value="MANUAL_IMPORT"
+              {...presentationOptionIcon(t("Manual material source"), {
+                type: "unicode",
+                value: "📥",
+              })}
+            >
+              {t("Manual material source")}
+            </option>
           </Select>
         </FormField>
         <FormField
@@ -133,20 +173,6 @@ export function LeadSourceForm({
             }
           />
         ) : null}
-        {mutation.isError ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {t(
-              "Source could not be added. Check reference, grants and access.",
-            )}
-          </p>
-        ) : null}
-        <Button
-          className="max-w-full !whitespace-normal"
-          type="submit"
-          disabled={!valid || mutation.isPending}
-        >
-          {mutation.isPending ? "Adding…" : "Add source for review"}
-        </Button>
       </form>
     </Modal>
   );

@@ -9,7 +9,9 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { IsOptional, Matches } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
+import { TelegramChannelDisplayQueryDto } from '../telegram-channels/dto';
 import { TelegramChannelPerformanceHistoryQueryDto } from '../telegram-channels/telegram-channel-bounded-read.dto';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -18,6 +20,11 @@ import { CreateTelegramChannelNetworkDto } from './dto/create-telegram-channel-n
 import { UpdateTelegramChannelNetworkDto } from './dto/update-telegram-channel-network.dto';
 import { TelegramChannelNetworksService } from './telegram-channel-networks.service';
 import { TelegramChannelNetworkOptionsService } from './telegram-channel-network-options.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+
+class TelegramChannelNetworkListQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
+}
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-channel-networks')
@@ -25,6 +32,7 @@ export class TelegramChannelNetworksController {
   constructor(
     private service: TelegramChannelNetworksService,
     private networkOptions: TelegramChannelNetworkOptionsService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get('options')
@@ -33,7 +41,7 @@ export class TelegramChannelNetworksController {
   }
 
   @Get()
-  list(@CurrentUser() user: JwtUser, @Query() query: PaginationQueryDto) {
+  list(@CurrentUser() user: JwtUser, @Query() query: TelegramChannelNetworkListQueryDto) {
     return this.service.list(user.sub, query);
   }
 
@@ -57,29 +65,32 @@ export class TelegramChannelNetworksController {
   }
 
   @Get(':id')
-  getById(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.getById(user.sub, id);
+  getById(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: TelegramChannelDisplayQueryDto) {
+    return this.service.getById(user.sub, id, query.displayCurrency);
   }
 
   @Post()
-  create(
+  async create(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramChannelNetworkDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.create');
     return this.service.create(user.sub, dto);
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateTelegramChannelNetworkDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.update(user.sub, id, dto);
   }
 
   @Delete(':id')
-  remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'channels.deleteAny');
     return this.service.remove(user.sub, id);
   }
 }

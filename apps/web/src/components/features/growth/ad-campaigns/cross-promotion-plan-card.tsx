@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
+import { CalendarClock, Eye, RefreshCw, Send, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { PromotionTypeBadge } from "./cross-promotion-create-steps";
+import { placementDayMonth, placementDisplayTitle } from "./placement-link-name";
 import { MutualPromotionFolderStatusBadge } from "./mutual-promotion/mutual-promotion-folder-status-badge";
 
 export function CrossPromotionPlanCard({
@@ -21,8 +22,6 @@ export function CrossPromotionPlanCard({
   onSendToBot,
   sendingToBot,
   onOpenPromo,
-  onRefreshInviteLinks,
-  refreshingInviteLinks = false,
 }: {
   plan: CrossPromotionPlan;
   onEdit: (plan: CrossPromotionPlan) => void;
@@ -31,8 +30,6 @@ export function CrossPromotionPlanCard({
   onSendToBot?: (plan: CrossPromotionPlan) => void;
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
-  onRefreshInviteLinks?: (plan: CrossPromotionPlan) => void;
-  refreshingInviteLinks?: boolean;
 }) {
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
@@ -44,6 +41,15 @@ export function CrossPromotionPlanCard({
   }));
   const canEdit = plan.status !== "CANCELLED";
   const advertiser = advertiserPresentation(plan.advertiser);
+    const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
+  const partnerPhotoUrl =
+    advertiser.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
+  const partnerNick =
+    partnerUsername ||
+    plan.advertiser?.displayName?.trim() ||
+    placementDisplayTitle(plan.title)?.split("//")[1] ||
+    plan.title;
+  const showPartnerAvatar = !ownPromotion && Boolean(plan.advertiser || partnerUsername);
   const publisherPlacements = plan.publicationPost.publisherPublications?.length
     ? plan.publicationPost.publisherPublications.flatMap((publication) => publication.placements)
     : (plan.publicationPost.publisherPlacements ?? []);
@@ -58,6 +64,7 @@ export function CrossPromotionPlanCard({
         Date.parse(current) < Date.parse(earliest) ? current : earliest,
       )
     : plan.scheduledAt;
+  const displayTitle = ownPromotion ? null : `${placementDayMonth(cardScheduledAt)}//${partnerNick}`;
   const publisherViews = sumKnown(plan.publisherResults.map((channel) => channel.postViews));
   const targetViews = ownPromotion
     ? plan.targetResults.map((target) => target.publisherChannelId
@@ -70,7 +77,7 @@ export function CrossPromotionPlanCard({
   ) : null;
 
   return (
-    <article className="group relative break-inside-avoid rounded-2xl border border-neutral-800 bg-neutral-950/80 pb-3 transition duration-200 hover:border-neutral-700">
+    <article className="group relative min-w-0 max-w-full break-inside-avoid rounded-2xl border border-neutral-800 bg-neutral-950/80 pb-3 transition duration-200 hover:border-neutral-700">
       {canEdit ? (
         <button
           type="button"
@@ -86,17 +93,27 @@ export function CrossPromotionPlanCard({
         }>
           <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
             <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-              <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
-              <h2 className="truncate font-semibold text-white" title={plan.title}>{plan.title}</h2>
+              {showPartnerAvatar ? (
+                <TelegramEntityAvatar
+                  imageUrl={partnerPhotoUrl}
+                  kind="person"
+                  alt=""
+                  size="xs"
+                  fallback={<span className="text-[10px] font-semibold uppercase leading-none">{Array.from(partnerNick.replace(/^@+/, ""))[0] ?? "?"}</span>}
+                />
+              ) : (
+                <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
+              )}
+              <h2 className="min-w-0 truncate font-semibold text-white" title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               <PromotionTypeBadge kind={plan.kind} />
             </div>
-            <time
+            {displayTitle ? null : <time
               dateTime={cardScheduledAt}
               className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-neutral-400 ${ownPromotion ? "col-start-1 row-start-2 lg:col-start-2 lg:row-start-1" : ""}`}
             >
               <CalendarClock size={13} aria-hidden="true" />
               {formatDateTime(cardScheduledAt, undefined, workspaceTimezone)}
-            </time>
+            </time>}
           </div>
           {ownPromotion && channelList ? (
             <div className="col-start-2 row-start-2 justify-self-end lg:col-start-3 lg:row-start-1">
@@ -104,17 +121,15 @@ export function CrossPromotionPlanCard({
             </div>
           ) : null}
           <div className={`flex shrink-0 items-center gap-1 ${ownPromotion ? "col-start-2 row-start-1 justify-self-end lg:col-start-4" : ""}`}>
-            <MutualPromotionFolderStatusBadge status={plan.status} />
+            {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
             <div className="pointer-events-auto">
-              <CardActionsMenu label={`Actions for ${plan.title}`}>
-              {canEdit ? (
-                <CardMenuAction
-                  label={plan.status === "DRAFT" && !plan.lastError ? "Continue draft" : "Edit promotion"}
-                  icon={<Pencil size={16} />}
-                  onClick={() => onEdit(plan)}
-                />
-              ) : null}
-              {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob ? (
+              <CardActionsMenu
+                label={`Actions for ${plan.title}`}
+                editLabel={plan.status === "DRAFT" && !plan.lastError ? "Continue draft" : "Edit promotion"}
+                onEdit={canEdit ? () => onEdit(plan) : undefined}
+                onDelete={onDelete}
+              >
+              {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob && !plan.additionInterrupted ? (
                 <CardMenuAction
                   label="Continue scheduling"
                   icon={<RefreshCw size={16} />}
@@ -129,22 +144,13 @@ export function CrossPromotionPlanCard({
                   onClick={() => onSendToBot(plan)}
                 />
               ) : null}
-              {onRefreshInviteLinks ? (
-                <CardMenuAction
-                  label="Refresh invite-link data"
-                  icon={<RefreshCw size={16} className={refreshingInviteLinks ? "animate-spin" : undefined} />}
-                  disabled={refreshingInviteLinks}
-                  onClick={() => onRefreshInviteLinks(plan)}
-                />
-              ) : null}
-              <CardMenuAction danger label="Delete" icon={<Trash2 size={16} />} onClick={onDelete} />
             </CardActionsMenu>
             </div>
           </div>
         </div>
-        {!ownPromotion && (plan.advertiser || channelList) ? (
+        {!ownPromotion && ((plan.advertiser && !displayTitle) || channelList) ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            {plan.advertiser ? (
+            {plan.advertiser && !displayTitle ? (
               <div className="flex min-w-0 items-center gap-2">
                 <TelegramEntityAvatar
                   imageUrl={advertiser.photoUrl}
@@ -165,7 +171,11 @@ export function CrossPromotionPlanCard({
         ) : null}
       </div>
 
-      {plan.activeJob ? (
+      {plan.additionInterrupted ? (
+        <p role="alert" className="pointer-events-none relative mx-4 mt-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
+          {i18n?.t("ads.vp_addition_interrupted") ?? "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation."}
+        </p>
+      ) : plan.activeJob ? (
         <WorkspaceJobProgress summary={plan.activeJob} className="pointer-events-none relative mx-4 mt-3" />
       ) : plan.status === "DRAFT" ? (
         <div
@@ -176,6 +186,10 @@ export function CrossPromotionPlanCard({
             {plan.lastError || "Continue it from any device, or delete the draft when it is no longer needed."}
           </p>
         </div>
+      ) : plan.lastError ? (
+        <p role="alert" className="pointer-events-none relative mx-4 mt-3 break-words rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
+          {plan.lastError}
+        </p>
       ) : null}
 
       {plan.targetResults.length ? (
@@ -183,9 +197,9 @@ export function CrossPromotionPlanCard({
           {plan.targetResults.map((target, index) => (
             <div
               key={`target:${target.telegramChannelId}:${target.inviteLinkId}`}
-              className="flex min-w-0 flex-wrap items-center gap-2 px-2.5 py-1.5 text-xs sm:gap-3"
+              className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 text-xs sm:gap-x-3"
             >
-              <div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1" title={target.title}>
+              <div className="flex w-full min-w-0 max-w-full items-center gap-1 sm:w-auto sm:max-w-[45%] sm:shrink-0" title={target.title}>
                 <TelegramEntityAvatar imageUrl={target.photoUrl} kind="channel" alt="" size="xs" />
                 <span className="truncate font-medium text-neutral-100">{target.title}
                   {target.publisherChannelId ? ` · ${plan.publisherResults.find((channel) => channel.telegramChannelId === target.publisherChannelId)?.title ?? ""}` : ""}
@@ -324,10 +338,10 @@ function Stat({
       role="img"
       aria-label={`${label}: ${value}`}
       title={`${label}: ${value}`}
-      className={`inline-flex min-w-0 items-center gap-1 whitespace-nowrap font-medium tabular-nums ${tone}`}
+      className={`inline-flex min-w-0 max-w-full items-center gap-1 font-medium tabular-nums ${tone}`}
     >
       <Icon size={13} aria-hidden="true" className="shrink-0" />
-      <span aria-hidden="true">{showLabel ? <span className="mr-1 text-neutral-400">{label}</span> : null}{value}</span>
+      <span aria-hidden="true" className="min-w-0 break-words">{showLabel ? <span className="mr-1 text-neutral-400">{label}</span> : null}{value}</span>
     </span>
   );
 }

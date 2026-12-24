@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CrmPurchasesPage } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
 import {
@@ -44,6 +45,7 @@ export class TelegramCrmPurchaseContextService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly crmAuthorization: TelegramCrmLegacyAuthorizationService,
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
   ) {}
 
   /** Five compact receipts, without lifetime aggregation or placement fan-out. */
@@ -95,7 +97,7 @@ export class TelegramCrmPurchaseContextService {
   async list(
     userId: string,
     contactId: string,
-    query: { cursor?: string; limit?: number },
+    query: { cursor?: string; limit?: number; displayCurrency?: string },
   ): Promise<CrmPurchasesPage> {
     const workspaceId = await this.crmAuthorization.requireReadContact(
       userId,
@@ -118,6 +120,9 @@ export class TelegramCrmPurchaseContextService {
     };
     const limit = salesContextLimit(query.limit);
     const cursor = decodeSalesContextCursor(query.cursor, 'purchases');
+    const display = query.displayCurrency
+      ? { currency: query.displayCurrency, conversion: this.currencyConversionService }
+      : undefined;
     return this.prisma.$transaction(
       async (tx) => {
         const rows = await tx.telegramAdSale.findMany({
@@ -153,8 +158,9 @@ export class TelegramCrmPurchaseContextService {
             tx,
             scope,
             page.map((row) => row.id),
+            display,
           ),
-          cursor ? Promise.resolve(null) : purchaseSummary(tx, scope),
+          cursor ? Promise.resolve(null) : purchaseSummary(tx, scope, display),
         ]);
         const last = page.at(-1);
         return {

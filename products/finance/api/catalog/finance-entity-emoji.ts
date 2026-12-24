@@ -1,6 +1,7 @@
 import type { ResolvedEmoji } from '@telegram-system/shared';
 import { storedTelegramIconPresentation } from '@api/telegram/shared/bot/telegram-bot-icon-source';
 import { renderTelegramCustomEmojiToken } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
+import { groshlyEmojiForDefault } from './groshly-emoji-set';
 
 export const FINANCE_EMOJI_CHOICES = [
   '💵',
@@ -52,6 +53,11 @@ export function financeIconPresentation(
   emoji: string | null | undefined,
   fallback: string,
 ): ResolvedEmoji {
+  // No chosen icon: use the Groshly custom emoji, the plain emoji stays the fallback.
+  if (!emoji?.trim()) {
+    const custom = groshlyEmojiForDefault(fallback);
+    if (custom) return custom;
+  }
   return storedTelegramIconPresentation(emoji, fallback);
 }
 

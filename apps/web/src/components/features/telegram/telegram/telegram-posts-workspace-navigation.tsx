@@ -3,6 +3,7 @@
 import { Clock3, FileText, Sparkles } from "lucide-react";
 
 import { PageTabHead } from "@/components/layout/page-tab-head";
+import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 
 export type TelegramPostsPageView = "editor" | "calendar" | "ai-posting";
 
@@ -43,12 +44,19 @@ export function TelegramPostsViewNavigation({
   onViewChange: (view: TelegramPostsPageView) => void;
   labels: Record<TelegramPostsPageView, string>;
 }) {
+  const v2 = useIsV2();
   const tabs = [
     { view: "ai-posting" as const, icon: Sparkles },
     { view: "calendar" as const, icon: Clock3 },
     { view: "editor" as const, icon: FileText },
   ];
 
+  if (v2) return (
+    <SectionTabs
+      label="Публикации канала"
+      tabs={tabs.map((tab) => ({ id: tab.view, label: labels[tab.view], active: tab.view === view, onSelect: () => onViewChange(tab.view) }))}
+    />
+  );
   return (
     <div
       role="tablist"

@@ -30,7 +30,8 @@ export async function ensurePromosBelongToChannel(
     where: {
       id: { in: promoIds },
       workspaceId,
-      telegramChannelId: channelId,
+      // A client promo has no channel of ours and can run in any campaign.
+      OR: [{ telegramChannelId: channelId }, { telegramChannelId: null }],
     },
     select: { id: true },
   });

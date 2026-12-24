@@ -208,7 +208,7 @@ describe("ToastProvider", () => {
     expect(screen.getByText("Sync channel")).toBeInTheDocument();
   });
 
-  it("shows live success and failure counts and cancels a loading operation", async () => {
+  it("shows the live success and failure tally compactly and cancels a loading operation", async () => {
     renderWithProviders(<OperationHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: "Cancelable import" }));
@@ -253,6 +253,32 @@ describe("ToastProvider", () => {
     expect(
       screen.getByText(/Code: FORBIDDEN[\s\S]*Correlation ID: corr-1/),
     ).toBeInTheDocument();
+  });
+
+  it("shows an owner-facing refusal in plain words, without code or correlation id", async () => {
+    renderWithProviders(<div />);
+
+    const send = (phase: "start" | "error", extra = {}) =>
+      window.dispatchEvent(
+        new CustomEvent(API_MUTATION_EVENT, {
+          detail: { id: "vp-save", title: "Save", phase, ...extra },
+        }),
+      );
+    act(() => {
+      send("start");
+      send("error", {
+        message: "A publication that has not been sent yet cannot be moved",
+        code: "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
+        correlationId: "corr-9",
+      });
+    });
+
+    // The test has no translation catalog: the key proves the text is translated.
+    expect(
+      await screen.findByText("telegramPosts.errors.crossPromotionUnsentSlotChange"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Correlation ID/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CROSS_PROMOTION_UNSENT_SLOT_CHANGE/)).not.toBeInTheDocument();
   });
 
   it("two parallel operations do not mix", async () => {
@@ -325,6 +351,44 @@ describe("ToastProvider", () => {
     });
 
     expect(screen.queryByText("Channel sync completed")).not.toBeInTheDocument();
+  });
+
+  it("an automatic API request start shows no Processing alert, only the result", () => {
+    renderWithProviders(<OperationHarness />);
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(API_MUTATION_EVENT, {
+          detail: { id: "auto-1", phase: "start", message: "Waiting for the server…" },
+        }),
+      );
+    });
+    expect(screen.queryByText("Waiting for the server…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Processing")).not.toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(API_MUTATION_EVENT, {
+          detail: { id: "auto-1", phase: "success", message: "Created successfully." },
+        }),
+      );
+    });
+    expect(screen.getByText("Created successfully.")).toBeInTheDocument();
+    expect(screen.queryByText("Processing")).not.toBeInTheDocument();
+  });
+
+  it("renders compact alerts: no progress bar, one small row, stack pinned to the top on phones", async () => {
+    renderWithProviders(<OperationHarness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    const alert = (await screen.findByText("Resolving Telegram entity")).closest("[role=status]") as HTMLElement;
+
+    expect(alert.querySelector("[style*='width']")).toBeNull();
+    expect(alert).toHaveClass("rounded-lg", "py-2");
+    const host = document.getElementById("app-notification-stack") as HTMLElement;
+    expect(host.className).toContain("top-[max(0.75rem,env(safe-area-inset-top))]");
+    expect(host.className).toContain("sm:bottom-4");
   });
 
   it("managed mutation events do not create automatic toasts", () => {

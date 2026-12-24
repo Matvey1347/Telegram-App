@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/require-await */
 import {
   Prisma,
@@ -67,6 +68,7 @@ describe('TelegramBotRuntimeService environment isolation', () => {
       create: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     $transaction: jest.fn().mockResolvedValue([]),
   } as any;
@@ -315,6 +317,37 @@ describe('TelegramBotRuntimeService environment isolation', () => {
     });
   });
 
+  it.each([
+    null,
+    TelegramBotRuntimeStatus.DISABLED,
+    TelegramBotRuntimeStatus.ACTIVE,
+  ])(
+    'hides runtime status %s from unauthenticated webhooks',
+    async (runtimeStatus) => {
+      const production = TelegramBotRuntimeEnvironment.PRODUCTION;
+      environment.current.mockReturnValue(production);
+      registry.resolve.mockResolvedValue(
+        runtimeStatus && {
+          runtime: { ...runtime('foreign', production), runtimeStatus },
+          token: 'foreign-token',
+        },
+      );
+
+      await expect(
+        service.handleWebhook('foreign', 'wrong', { update_id: 1 }),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: {
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'Invalid Telegram webhook secret',
+        },
+      });
+      expect(prisma.telegramBotUpdateLog.create).not.toHaveBeenCalled();
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects a LOCAL runtime id in a PRODUCTION process before dispatch', async () => {
     environment.current.mockReturnValue(
       TelegramBotRuntimeEnvironment.PRODUCTION,
@@ -323,7 +356,7 @@ describe('TelegramBotRuntimeService environment isolation', () => {
 
     await expect(
       service.handleWebhook('local-1', 'secret', { update_id: 1 }),
-    ).rejects.toThrow('runtime not found');
+    ).rejects.toThrow('Invalid Telegram webhook secret');
     expect(registry.resolve).toHaveBeenCalledWith(
       'local-1',
       TelegramBotRuntimeEnvironment.PRODUCTION,
@@ -397,7 +430,9 @@ describe('TelegramBotRuntimeService environment isolation', () => {
 
     expect(api.deleteWebhook).not.toHaveBeenCalled();
     expect(prisma.telegramBotRuntimeInstance.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: expect.objectContaining({ botId: '456' }) }),
+      expect.objectContaining({
+        update: expect.objectContaining({ botId: '456' }),
+      }),
     );
     expect(registry.refresh).toHaveBeenCalledWith(production.id, mode);
   });
@@ -406,14 +441,18 @@ describe('TelegramBotRuntimeService environment isolation', () => {
     const mode = TelegramBotRuntimeEnvironment.PRODUCTION;
     environment.current.mockReturnValue(mode);
     prisma.telegramBotIntegration.findUnique.mockResolvedValue(bot);
-    prisma.telegramBotRuntimeInstance.findUnique.mockResolvedValue(runtime('runtime-prod', mode));
+    prisma.telegramBotRuntimeInstance.findUnique.mockResolvedValue(
+      runtime('runtime-prod', mode),
+    );
     api.getMe.mockRejectedValueOnce(new Error('Unauthorized'));
 
-    await expect(service.configureRuntime({
-      botIntegrationId: bot.id,
-      environment: mode,
-      token: 'invalid-token',
-    })).rejects.toThrow('Unauthorized');
+    await expect(
+      service.configureRuntime({
+        botIntegrationId: bot.id,
+        environment: mode,
+        token: 'invalid-token',
+      }),
+    ).rejects.toThrow('Unauthorized');
     expect(api.deleteWebhook).not.toHaveBeenCalled();
     expect(prisma.telegramBotRuntimeInstance.upsert).not.toHaveBeenCalled();
   });
@@ -470,6 +509,103 @@ describe('TelegramBotRuntimeService environment isolation', () => {
     ).resolves.toEqual({ ok: true, duplicate: true });
     expect(dispatcher.dispatch).not.toHaveBeenCalled();
     expect(prisma.telegramBotRuntimeInstance.update).not.toHaveBeenCalled();
+  });
+
+  describe('failed update retries', () => {
+    const duplicate = () =>
+      new Prisma.PrismaClientKnownRequestError('duplicate', {
+        code: 'P2002',
+        clientVersion: 'test',
+      });
+    beforeEach(() => {
+      environment.current.mockReturnValue(TelegramBotRuntimeEnvironment.LOCAL);
+      registry.resolve.mockResolvedValue({
+        runtime: runtime('local-1', TelegramBotRuntimeEnvironment.LOCAL),
+        token: 'local-token',
+      });
+    });
+
+    it('answers 5xx on handler failure, retries FAILED once and processes it once', async () => {
+      prisma.telegramBotUpdateLog.create
+        .mockResolvedValueOnce({ id: 'log-1' })
+        .mockRejectedValueOnce(duplicate());
+      prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
+        id: 'log-1',
+        status: TelegramBotUpdateStatus.FAILED,
+        attempts: 1,
+      });
+      prisma.telegramBotUpdateLog.updateMany.mockResolvedValue({ count: 1 });
+      dispatcher.dispatch
+        .mockRejectedValueOnce(new Error('db down'))
+        .mockResolvedValueOnce({ handled: true });
+
+      await expect(
+        service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(prisma.telegramBotUpdateLog.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: TelegramBotUpdateStatus.FAILED,
+          }),
+        }),
+      );
+
+      await expect(
+        service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),
+      ).resolves.toMatchObject({ ok: true, duplicate: false });
+      expect(dispatcher.dispatch).toHaveBeenCalledTimes(2);
+      expect(prisma.telegramBotUpdateLog.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: TelegramBotUpdateStatus.FAILED,
+            attempts: { lt: 3 },
+          }),
+        }),
+      );
+    });
+
+    it('answers 5xx when another delivery wins the FAILED retry', async () => {
+      prisma.telegramBotUpdateLog.create.mockRejectedValue(duplicate());
+      prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
+        id: 'log-1',
+        status: TelegramBotUpdateStatus.FAILED,
+        attempts: 1,
+      });
+      prisma.telegramBotUpdateLog.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('keeps FAILED after the retry limit without dispatching', async () => {
+      prisma.telegramBotUpdateLog.create.mockRejectedValue(duplicate());
+      prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
+        id: 'log-1',
+        status: TelegramBotUpdateStatus.FAILED,
+        attempts: 3,
+      });
+
+      await expect(
+        service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),
+      ).resolves.toEqual({ ok: true, duplicate: true });
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('answers 5xx for a fresh PROCESSING update', async () => {
+      prisma.telegramBotUpdateLog.create.mockRejectedValue(duplicate());
+      prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
+        id: 'log-1',
+        status: TelegramBotUpdateStatus.PROCESSING,
+      });
+      prisma.telegramBotUpdateLog.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it('accepts the pending secret during a recoverable STARTING transition', async () => {

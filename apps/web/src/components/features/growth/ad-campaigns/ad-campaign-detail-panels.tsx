@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui/primitives";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import type { AdCampaign } from "@/lib/api";
 import { formatDateTime as formatDisplayDateTime } from "@/lib/date-format";
@@ -45,19 +46,22 @@ export function dataQualityClass(status?: string | null) {
   return "border-slate-700 text-slate-300";
 }
 
-export function formatMoneyValue(value: unknown, currency: string) {
-  const parsed = toNumber(value);
-  if (parsed == null) return "-";
-  return `${formatNumber(parsed, 2)} ${currency}`;
-}
-
 function hasMetricValue(value: unknown) {
   const parsed = toNumber(value);
   return parsed != null && parsed !== 0;
 }
 
-function analyticsMetrics(campaign: AdCampaign, currency: string) {
-  const cpa = campaign.cpa ?? campaign.analytics?.costPerJoinedSubscriber;
+function analyticsMetrics(campaign: AdCampaign) {
+  const result = campaign.resultMoney;
+  const cpa = result ? result.cpa : campaign.cpa ?? campaign.analytics?.costPerJoinedSubscriber;
+  const activeCpa = result ? result.activeCpa : campaign.cappedActiveCpa ?? campaign.activeCpa;
+  const money = (amount: number | string | null | undefined) => amount == null ? "-" : (
+    <DisplayMoneyAmount compact={false} money={{ amount: String(amount), currency: result?.currency ?? campaign.currency, rateUnavailable: result?.rateUnavailable }} />
+  );
+  const funnel = campaign.analytics?.funnel;
+  const pct = (value: number | null | undefined) => (value == null ? null : value * 100);
+  const bottleneckStep = campaign.analytics?.bottleneck?.bottleneck;
+  const bottleneckLabel = bottleneckStep ? BOTTLENECK_LABELS[bottleneckStep] : null;
   const rows = [
     {
       label: "New subscribers",
@@ -82,15 +86,30 @@ function analyticsMetrics(campaign: AdCampaign, currency: string) {
     {
       label: "CPA",
       value: cpa,
-      display: formatMoneyValue(cpa, currency),
+      display: money(cpa),
+    },
+    { label: "Funnel views", value: funnel?.views, display: formatNumber(funnel?.views) },
+    { label: "Funnel requests", value: funnel?.requests, display: formatNumber(funnel?.requests) },
+    { label: "Funnel subscribers", value: funnel?.subscribers, display: formatNumber(funnel?.subscribers) },
+    { label: "Cost per request", value: funnel?.costPerRequest, display: money(funnel?.costPerRequest) },
+    { label: "Cost per subscriber", value: funnel?.costPerSubscriber, display: money(funnel?.costPerSubscriber) },
+    { label: "Views → requests", value: funnel?.viewsToRequests, display: formatPercent(pct(funnel?.viewsToRequests)) },
+    { label: "Requests → subscribers", value: funnel?.requestsToSubscribers, display: formatPercent(pct(funnel?.requestsToSubscribers)) },
+    { label: "Views → subscribers", value: funnel?.viewsToSubscribers, display: formatPercent(pct(funnel?.viewsToSubscribers)) },
+    {
+      label: "Funnel bottleneck",
+      value: bottleneckLabel ? 1 : null,
+      display: bottleneckLabel,
+    },
+    {
+      label: "Peak CPA",
+      value: result?.peakCpa,
+      display: money(result?.peakCpa),
     },
     {
       label: "Active CPA",
-      value: campaign.cappedActiveCpa ?? campaign.activeCpa,
-      display: formatMoneyValue(
-        campaign.cappedActiveCpa ?? campaign.activeCpa,
-        currency,
-      ),
+      value: activeCpa,
+      display: money(activeCpa),
     },
     {
       label: "Active rate",
@@ -113,14 +132,18 @@ function analyticsMetrics(campaign: AdCampaign, currency: string) {
   return rows.filter((row) => hasMetricValue(row.value));
 }
 
+export const BOTTLENECK_LABELS = {
+  views_to_requests: "Views → requests",
+  requests_to_subscribers: "Requests → subscribers",
+  subscribers_to_retained: "Subscribers → retained 7d",
+} as const;
+
 export function AnalyticsPanel({
   campaign,
-  currency,
 }: {
   campaign: AdCampaign;
-  currency: string;
 }) {
-  const metrics = analyticsMetrics(campaign, currency);
+  const metrics = analyticsMetrics(campaign);
   if (!metrics.length) {
     return (
       <Card>
@@ -270,7 +293,7 @@ function admissionDataQualityMessage(reason?: string | null) {
   );
 }
 
-export function MetricCard({ title, value }: { title: string; value: string }) {
+export function MetricCard({ title, value }: { title: string; value: ReactNode }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
       <p className="text-xs text-slate-400">{title}</p>

@@ -13,7 +13,10 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
+  ChangeTelegramAdSaleCurrencyDto,
   CreateTelegramAdSalePaymentDto,
+  ConvertDealDto,
+  PayLeadsDto,
   DeleteTelegramAdSalePaymentQueryDto,
   UpdateTelegramAdSalePaymentDto,
   VoidTelegramAdSalePaymentDto,
@@ -31,6 +34,22 @@ export class TelegramAdSalesPaymentsController {
     private readonly paymentDeletion: TelegramAdSalePaymentDeletionService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
   ) {}
+
+  @Patch(':saleId/pricing')
+  async convertDeal(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+    @Body() dto: ConvertDealDto,
+  ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
+    return this.service.convertDeal(user.sub, saleId, dto);
+  }
+
+  @Post('pay-leads')
+  async payLeads(@CurrentUser() user: JwtUser, @Body() dto: PayLeadsDto) {
+    const scope = await this.access.paymentScope(user.sub);
+    return this.service.payLeads(user.sub, dto, scope.assignedMemberId);
+  }
 
   @Post(':saleId/payments')
   async createPayment(
@@ -60,6 +79,16 @@ export class TelegramAdSalesPaymentsController {
   ) {
     await this.access.requireSale(user.sub, saleId, 'edit', true);
     return this.service.updatePayment(user.sub, saleId, paymentId, dto);
+  }
+
+  @Post(':saleId/change-currency')
+  async changeSaleCurrency(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+    @Body() dto: ChangeTelegramAdSaleCurrencyDto,
+  ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
+    return this.service.changeSaleCurrency(user.sub, saleId, dto) as unknown;
   }
 
   @Post(':saleId/payments/:paymentId/void')

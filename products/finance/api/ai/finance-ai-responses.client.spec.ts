@@ -32,6 +32,19 @@ describe('requestFinanceStructuredResponse', () => {
     } as unknown as Response;
   }
 
+  it('routes requests sharing a constant prefix to one prompt cache', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(response(200, { output_text: '{}' }));
+    global.fetch = fetchMock as never;
+    for (const [text, instructions] of [['one', 'Rules'], ['two', 'Rules'], ['one', 'Other rules']])
+      await requestFinanceStructuredResponse({ ...input, instructions, content: [{ type: 'input_text', text }] });
+    const keys = fetchMock.mock.calls.map(
+      ([, init]) => (JSON.parse((init as RequestInit).body as string) as { prompt_cache_key?: string }).prompt_cache_key,
+    );
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it('retries one transient provider failure and returns the recovered response', async () => {
     const requestIds: string[] = [];
     let attempt = 0;

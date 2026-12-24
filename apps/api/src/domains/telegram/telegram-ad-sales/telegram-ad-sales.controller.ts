@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +21,7 @@ import {
   TelegramAdSalesBulkCreateDto,
   UpdateTelegramAdSaleDto,
   TelegramAdSaleEditWorkflowDto,
+  TelegramAdSaleDisplayQueryDto,
 } from './dto';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
@@ -28,6 +30,7 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-ad-sales')
@@ -40,6 +43,7 @@ export class TelegramAdSalesController {
     private readonly botConfirmation: TelegramAdSaleBotNotificationService,
     private readonly streamResponse: StreamResponseService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
+    private readonly campaignTracking: TelegramAdCampaignTrackingService,
   ) {}
 
   @Get(':saleId/bot-notification-preview')
@@ -74,7 +78,10 @@ export class TelegramAdSalesController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
   ) {
-    await this.access.requireCreate(user.sub, !dto.financeSkipped);
+    await this.access.requireCreate(
+      user.sub,
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+    );
     return this.checkoutService.create(user.sub, dto);
   }
 
@@ -84,7 +91,10 @@ export class TelegramAdSalesController {
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
     @Res() res: Response,
   ) {
-    await this.access.requireCreate(user.sub, !dto.financeSkipped);
+    await this.access.requireCreate(
+      user.sub,
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+    );
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.checkout_workflow',
       persistLifecycleLogs: false,
@@ -94,9 +104,26 @@ export class TelegramAdSalesController {
   }
 
   @Get(':id')
-  async getSale(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    await this.access.requireSale(user.sub, id, 'view');
-    return this.service.getSale(user.sub, id) as unknown;
+  async getSale(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: TelegramAdSaleDisplayQueryDto,
+  ) {
+    const workspaceId = await this.access.requireSale(user.sub, id, 'view');
+    return this.service.getSaleForDisplay(
+      workspaceId,
+      id,
+      query.displayCurrency,
+    ) as unknown;
+  }
+
+  @Get('sales/:saleId/campaign-tracking')
+  async getCampaignTracking(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+  ) {
+    const workspaceId = await this.access.requireSale(user.sub, saleId, 'view');
+    return this.campaignTracking.getCampaign(workspaceId, saleId);
   }
 
   @Post()

@@ -1,3 +1,4 @@
+import { NEXELOQ_ICONS } from '@telegram-system/shared';
 import {
   TELEGRAM_BOT_ACTION_TEXT,
   telegramBotActionRow,
@@ -32,5 +33,14 @@ describe('Telegram bot action buttons', () => {
   it('owns the shared edit style', () => {
     expect(telegramBotEditButtonText('Workspace')).toBe('✏️ Workspace');
     expect(telegramBotEditButtonText()).toBe(TELEGRAM_BOT_ACTION_TEXT.edit);
+  });
+});
+
+describe('shared Nexeloq icon vocabulary', () => {
+  it('uses the shared fallback glyphs for confirm and cancel', () => {
+    expect(TELEGRAM_BOT_ACTION_TEXT.confirm).toBe(
+      NEXELOQ_ICONS.successful.fallback,
+    );
+    expect(TELEGRAM_BOT_ACTION_TEXT.cancel).toBe(NEXELOQ_ICONS.failed.fallback);
   });
 });

@@ -27,12 +27,16 @@ import {
   PublishBotAdDto,
   SaveBotAdPromoDto,
 } from './bot-ads.dto';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { BotAdsService } from './bot-ads.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-bots/:botIntegrationId/ads')
 export class BotAdsController {
-  constructor(private readonly ads: BotAdsService) {}
+  constructor(
+    private readonly ads: BotAdsService,
+    private readonly authorization: WorkspaceAuthorizationService,
+  ) {}
 
   @Get('promos')
   promos(
@@ -47,12 +51,13 @@ export class BotAdsController {
   }
 
   @Post('promos')
-  createPromo(
+  async createPromo(
     @CurrentUser() user: JwtUser,
     @Param('botIntegrationId') botIntegrationId: string,
     @Query() scope: BotAdsScopeDto,
     @Body() dto: SaveBotAdPromoDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.ads.savePromo(
       { userId: user.sub, botIntegrationId, ...scope },
       dto,
@@ -60,13 +65,14 @@ export class BotAdsController {
   }
 
   @Patch('promos/:id')
-  savePromo(
+  async savePromo(
     @CurrentUser() user: JwtUser,
     @Param('botIntegrationId') botIntegrationId: string,
     @Query() scope: BotAdsScopeDto,
     @Param('id') id: string,
     @Body() dto: SaveBotAdPromoDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.ads.savePromo(
       { userId: user.sub, botIntegrationId, ...scope },
       dto,
@@ -75,13 +81,14 @@ export class BotAdsController {
   }
 
   @Patch('promos/:id/archive')
-  archivePromo(
+  async archivePromo(
     @CurrentUser() user: JwtUser,
     @Param('botIntegrationId') botIntegrationId: string,
     @Query() scope: BotAdsScopeDto,
     @Param('id') id: string,
     @Body() dto: ArchiveBotAdPromoDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.ads.archivePromo(
       { userId: user.sub, botIntegrationId, ...scope },
       id,
@@ -102,12 +109,13 @@ export class BotAdsController {
   }
 
   @Post('links')
-  createLink(
+  async createLink(
     @CurrentUser() user: JwtUser,
     @Param('botIntegrationId') botIntegrationId: string,
     @Query() scope: BotAdsScopeDto,
     @Body() dto: CreateBotAdLinkDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.ads.createLink(
       { userId: user.sub, botIntegrationId, ...scope },
       dto,
@@ -141,12 +149,13 @@ export class BotAdsController {
   }
 
   @Post('placements')
-  createPlacements(
+  async createPlacements(
     @CurrentUser() user: JwtUser,
     @Param('botIntegrationId') botIntegrationId: string,
     @Query() scope: BotAdsScopeDto,
     @Body() dto: CreateBotAdPlacementsDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.ads.createPlacements(
       { userId: user.sub, botIntegrationId, ...scope },
       dto,
@@ -154,13 +163,14 @@ export class BotAdsController {
   }
 
   @Post('links/:id/publish')
-  publish(
+  async publish(
     @CurrentUser() user: JwtUser,
     @Param('botIntegrationId') botIntegrationId: string,
     @Query() scope: BotAdsScopeDto,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: PublishBotAdDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.ads.publish(
       { userId: user.sub, botIntegrationId, ...scope },
       id,

@@ -5,9 +5,6 @@ const fetchApiStreamMock = vi.hoisted(() => vi.fn());
 vi.mock("./production-confirmation", () => ({
   fetchApiStream: fetchApiStreamMock,
 }));
-vi.mock("../features/identity/auth", () => ({
-  getAccessToken: () => null,
-}));
 vi.mock("./api-client", () => ({
   apiBaseUrl: "http://api.test",
   beginApiRequest: () => "correlation-test",

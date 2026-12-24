@@ -70,7 +70,10 @@ export class TelegramManagedPostScheduledResetService {
       sendOperations: { none: {} },
       OR: [
         { nativeRecovery: { is: null } },
-        { scheduleMode: 'TELEGRAM_NATIVE', nativeRecovery: { is: { status: 'ACKED' } } },
+        {
+          scheduleMode: 'TELEGRAM_NATIVE',
+          nativeRecovery: { is: { status: 'ACKED' } },
+        },
       ],
     };
     const posts = selected.length
@@ -90,20 +93,37 @@ export class TelegramManagedPostScheduledResetService {
     };
     for (const postId of selected) {
       const post = byId.get(postId);
-      const localOnly = post?.scheduleMode === 'LOCAL' && post.telegramRemoteStatus === 'NONE' &&
-        !post.telegramScheduledMessageIds.length && !post.deliveryClaimOwner;
-      const native = post?.scheduleMode === 'TELEGRAM_NATIVE' && post.telegramRemoteStatus === 'SCHEDULED' &&
+      const localOnly =
+        post?.scheduleMode === 'LOCAL' &&
+        post.telegramRemoteStatus === 'NONE' &&
+        !post.telegramScheduledMessageIds.length &&
+        !post.deliveryClaimOwner;
+      const native =
+        post?.scheduleMode === 'TELEGRAM_NATIVE' &&
+        post.telegramRemoteStatus === 'SCHEDULED' &&
         post.telegramScheduledMessageIds.length > 0 &&
-        (!post.deliveryClaimOwner || post.deliveryClaimOwner.startsWith('native-cancel-acked:'));
+        (!post.deliveryClaimOwner ||
+          post.deliveryClaimOwner.startsWith('native-cancel-acked:'));
       if (!post || (!localOnly && !native)) {
-        result.results.push({ postId, status: 'SKIPPED', reason: 'Not an eligible ordinary schedule', remoteDeletedCount: 0 });
+        result.results.push({
+          postId,
+          status: 'SKIPPED',
+          reason: 'Not an eligible ordinary schedule',
+          remoteDeletedCount: 0,
+        });
         continue;
       }
       let remoteDeletedCount = 0;
       try {
-        const owner = native ? await this.publication.cancelScheduledManagedPost(workspaceId, post) : null;
-        if (native && !owner) throw new Error('Telegram cancellation was not acknowledged');
-        remoteDeletedCount = owner && owner !== post.deliveryClaimOwner ? post.telegramScheduledMessageIds.length : 0;
+        const owner = native
+          ? await this.publication.cancelScheduledManagedPost(workspaceId, post)
+          : null;
+        if (native && !owner)
+          throw new Error('Telegram cancellation was not acknowledged');
+        remoteDeletedCount =
+          owner && owner !== post.deliveryClaimOwner
+            ? post.telegramScheduledMessageIds.length
+            : 0;
         result.remoteScheduledDeletedCount += remoteDeletedCount;
         await this.prisma.$transaction(async (tx) => {
           const updated = await tx.telegramManagedPost.updateMany({
@@ -115,7 +135,9 @@ export class TelegramManagedPostScheduledResetService {
               scheduledAt: post.scheduledAt,
               sourceId: post.sourceId,
               sourceType: post.sourceType,
-              telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
+              telegramScheduledMessageIds: {
+                equals: post.telegramScheduledMessageIds,
+              },
               deliveryClaimOwner: owner,
             },
             data: {
@@ -132,12 +154,23 @@ export class TelegramManagedPostScheduledResetService {
               sourceType: null,
               publishMode: null,
               lastError: null,
-              lastTelegramSyncNote: owner ? 'Telegram cancellation acknowledged.' : 'Local schedule cleared.',
+              lastTelegramSyncNote: owner
+                ? 'Telegram cancellation acknowledged.'
+                : 'Local schedule cleared.',
             },
           });
-          if (updated.count !== 1) throw new Error('The schedule changed before reset; reconcile before retrying');
-          await this.revisions.createManagedPostRevisions(tx, [post], 'before_channel_scheduled_reset', userId);
-          if (post.groupId) await this.groups.normalizePostGroupNumbering(tx, post.groupId);
+          if (updated.count !== 1)
+            throw new Error(
+              'The schedule changed before reset; reconcile before retrying',
+            );
+          await this.revisions.createManagedPostRevisions(
+            tx,
+            [post],
+            'before_channel_scheduled_reset',
+            userId,
+          );
+          if (post.groupId)
+            await this.groups.normalizePostGroupNumbering(tx, post.groupId);
         });
         result.postIds.push(postId);
         result.postsReturnedToDraftCount += 1;
@@ -146,12 +179,16 @@ export class TelegramManagedPostScheduledResetService {
         result.results.push({
           postId,
           status: 'FAILED',
-          reason: error instanceof Error ? error.message : 'Could not reset the schedule',
+          reason:
+            error instanceof Error
+              ? error.message
+              : 'Could not reset the schedule',
           remoteDeletedCount,
         });
       }
     }
-    if (selected.length) this.support.invalidateTelegramChannelReadCache(userId, workspaceId);
+    if (selected.length)
+      this.support.invalidateTelegramChannelReadCache(userId, workspaceId);
     return result;
   }
 }

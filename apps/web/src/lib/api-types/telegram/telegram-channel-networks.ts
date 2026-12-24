@@ -4,6 +4,7 @@ import type { TelegramChannelAdFormatPricing } from "./telegram-channel-analytic
 import type {
   TelegramChannelAudienceTrend,
   TelegramChannelTrafficAttributionPreview,
+  TelegramPendingJoinRequestsCount,
 } from "@telegram-system/shared";
 
 export type { TelegramChannelNetworkOption } from "@telegram-system/shared";
@@ -14,10 +15,11 @@ export type TelegramChannelNetworkKpiStatus =
   | "bad"
   | "unknown";
 export type TelegramChannelNetworkSummary = {
+  rateNote?: string;
   currency?: string | null;
   channelsCount: number;
   totalSubscribers: number;
-  pendingJoinRequestsCount?: number;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   activeSubscribersEstimate: number;
   paidActiveSubscribersEstimate: number;
   viewRate: number | null;
@@ -36,6 +38,7 @@ export type TelegramChannelNetworkSummary = {
   trafficAttribution?: TelegramChannelTrafficAttributionPreview | null;
 };
 export type TelegramChannelNetworkAssetEconomics = {
+  rateNote?: string;
   currency: string | null;
   invested: number | null;
   purchasePrice: number | null;
@@ -48,6 +51,7 @@ export type TelegramChannelNetworkAssetEconomics = {
   estimatedAdsRemaining: number | null;
   conversionUnavailable: boolean;
   formatPricing?: {
+    rateNote?: string;
     currency: string;
     cpm: number | null;
     h24: TelegramChannelAdFormatPricing;
@@ -64,11 +68,12 @@ export type TelegramChannelNetworkMember = {
   photoUrl?: string | null;
   accessMode?: TelegramChannelAccessMode;
   subscribersCount?: number | null;
-  pendingJoinRequestsCount?: number | null;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   currentSubscribersCount?: number | null;
   activeSubscribersEstimate?: number | null;
 };
 export type TelegramChannelNetworkChannelSummary = {
+  rateNote?: string;
   currency?: string | null;
   channelId: string;
   id: string;
@@ -77,7 +82,7 @@ export type TelegramChannelNetworkChannelSummary = {
   username?: string | null;
   photoUrl?: string | null;
   subscribersCount?: number | null;
-  pendingJoinRequestsCount?: number | null;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   currentSubscribersCount?: number | null;
   activeSubscribersEstimate?: number | null;
   paidActiveSubscribersEstimate?: number | null;

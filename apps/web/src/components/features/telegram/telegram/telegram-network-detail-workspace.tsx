@@ -4,7 +4,10 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useMemo, useState } from "react";
+import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import {
@@ -36,18 +39,25 @@ const TelegramNetworkFormModal = dynamic(() =>
 );
 
 export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
+  return <AppShell><TelegramNetworkDetailContent id={id} /></AppShell>;
+}
+
+function TelegramNetworkDetailContent({ id }: { id: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
+  const t = useOptionalI18n()?.t;
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { pushToast } = useAppToast();
+  const displayCurrency = useFinanceValuationCurrency();
 
   const {
     data: network,
     isLoading,
     error,
   } = useQuery({
-    queryKey: networkKeys.detail(id),
-    queryFn: () => telegramChannelNetworksApi.get(id),
+    queryKey: networkKeys.detail(id, displayCurrency),
+    queryFn: () => telegramChannelNetworksApi.get(id, displayCurrency),
   });
   const { data: channels = [] } = useQuery({
     queryKey: telegramChannelKeys.select(),
@@ -62,6 +72,9 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
     }) => telegramChannelNetworksApi.update(id, payload),
     onSuccess: (updated) => {
       queryClient.setQueryData(networkKeys.detail(id), updated);
+      void queryClient.invalidateQueries({
+        queryKey: networkKeys.detail(id), predicate: (query) => query.queryKey.length > 2,
+      });
       queryClient.invalidateQueries({ queryKey: networkKeys.list() });
       setFormOpen(false);
       pushToast("Network updated.", "success");
@@ -84,7 +97,7 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
   );
 
   return (
-    <AppShell>
+    <>
       {network ? (
         <PageTabHead title={`Network · ${network.name} · Telegram System`} />
       ) : null}
@@ -112,7 +125,7 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
                   type="button"
                   variant="danger"
                   disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate()}
+                  onClick={() => setConfirmDelete(true)}
                 >
                   Delete
                 </Button>
@@ -179,6 +192,7 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
               </span>
             </EntityCard>
           </section>
+          {summary.rateNote ? <p className="mt-2 text-sm text-amber-300">{summary.rateNote}</p> : null}
           <TelegramNetworkEconomicsPanel summary={summary} />
           <section className="mt-6">
             <EntityCard title="Decision" actions={null}>
@@ -208,6 +222,14 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
           onSubmit={(payload) => updateMutation.mutate(payload)}
         />
       ) : null}
-    </AppShell>
+      <ConfirmActionModal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        entityName={t?.("common.confirm.deleteNetwork.question", { name: network?.name ?? "" }) ?? `delete network ${network?.name ?? ""}`.trim()}
+        label={t?.("common.confirm.deleteNetwork.label") ?? "Delete"}
+        description={t?.("common.confirm.deleteNetwork.description") ?? "Channels stay connected; only the network is removed."}
+        onConfirm={() => deleteMutation.mutateAsync()}
+      />
+    </>
   );
 }

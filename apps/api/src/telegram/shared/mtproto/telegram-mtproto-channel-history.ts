@@ -1,12 +1,12 @@
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
+import { hasTelegramMessageMedia } from './telegram-message-media';
 import {
   readTelegramHistoryFromCutoff,
   type TelegramHistoryCutoff,
 } from './telegram-history-cutoff';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import { BadRequestException } from '@nestjs/common';
-import { TelegramClient } from 'telegram';
-import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
+import { Api, TelegramClient } from 'telegram';
 import { HTMLParser } from 'telegram/extensions/html';
 import {
   type StoredTelegramChannelReference,
@@ -125,6 +125,7 @@ export class TelegramMtprotoChannelHistory {
           dailyMap.set(date, existing);
         }
 
+        let inviteFailure: string | undefined;
         const inviteLinksResult =
           params.syncInviteLinks === false
             ? null
@@ -135,18 +136,17 @@ export class TelegramMtprotoChannelHistory {
                   params.onInviteLinksProgress,
                   params.onInviteLinkLoaded,
                   params.inviteLinksCreatedFrom ?? null,
+                  resolved?.channel.isCreator,
                 )
-                .catch(
-                  (error: unknown): TelegramInviteLinksResult => ({
-                    scope: 'PARTIAL_ADMINS',
-                    expectedTotalLinks: null,
-                    admins: [],
-                    links: [],
-                    warnings: [
-                      `Invite-link visibility could not be verified: ${this.context.getTelegramErrorCode(error).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
-                    ],
-                  }),
-                );
+                .catch((error: unknown) => {
+                  // Standalone invite stages must fail. A combined read can still save posts.
+                  if (params.syncPosts === false) throw error;
+                  inviteFailure =
+                    this.context
+                      .getTelegramErrorCode(error)
+                      .match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE';
+                  return null;
+                });
         const inviteLinks = (inviteLinksResult?.links ?? []).map((inv) => ({
           url: inv.url,
           name: inv.title,
@@ -158,7 +158,10 @@ export class TelegramMtprotoChannelHistory {
           channel: resolved?.channel,
           inviteLinks,
           inviteLinksDetailed: inviteLinksResult?.links,
-          inviteLinkWarnings: inviteLinksResult?.warnings,
+          inviteLinksUnavailable: !!inviteFailure,
+          inviteLinkWarnings: inviteFailure
+            ? [inviteFailure]
+            : inviteLinksResult?.warnings,
           inviteLinksScope: inviteLinksResult?.scope,
           inviteLinksExpectedTotal: inviteLinksResult?.expectedTotalLinks,
           pendingJoinRequestsCount: inviteLinksResult?.pendingJoinRequestsCount,
@@ -282,7 +285,7 @@ export class TelegramMtprotoChannelHistory {
                 String(message.message || ''),
                 message.entities || [],
               ),
-              hasMedia: Boolean(message.media),
+              hasMedia: hasTelegramMessageMedia(message.media),
               mediaKind: message.media?.className
                 ? String(message.media.className)
                 : null,
@@ -329,6 +332,8 @@ export class TelegramMtprotoChannelHistory {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    /** Scheduled messages have their own id space; published history must not be read for them. */
+    scheduled?: boolean;
   }) {
     const uniqueMessageIds = [...new Set(params.messageIds)];
     if (uniqueMessageIds.length > 100)
@@ -353,9 +358,17 @@ export class TelegramMtprotoChannelHistory {
         const chunk = uniqueMessageIds.slice(offset, offset + 25);
         let messages: any[] = [];
         try {
-          messages = (await client.getMessages(entity, {
-            ids: chunk.map(Number),
-          })) as any[];
+          const ids = chunk.map(Number);
+          messages = params.scheduled
+            ? ((
+                (await client.invoke(
+                  new Api.messages.GetScheduledMessages({
+                    peer: resolved ? resolved.peer : entity,
+                    id: ids,
+                  }),
+                )) as { messages?: unknown[] }
+              ).messages ?? [])
+            : ((await client.getMessages(entity, { ids })) as any[]);
         } catch (error) {
           this.context.logger.warn(
             `Telegram media message batch unavailable: count=${chunk.length} reason=${error instanceof Error ? error.message : 'unknown error'}`,

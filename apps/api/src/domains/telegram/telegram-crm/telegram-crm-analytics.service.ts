@@ -5,6 +5,8 @@ import {
   TelegramAdSaleStatus,
 } from '@prisma/client';
 import type { CrmAnalyticsSummary } from '@telegram-system/shared';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueCurrentMoney } from '../../../common/value-dated-money';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { CRM_VISIBLE_TAG_WHERE } from './telegram-crm-system-tags.service';
@@ -14,9 +16,10 @@ export class TelegramCrmAnalyticsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
+    private readonly conversion: CurrencyConversionService,
   ) {}
 
-  async analytics(userId: string): Promise<CrmAnalyticsSummary> {
+  async analytics(userId: string, displayCurrency?: string): Promise<CrmAnalyticsSummary> {
     const access = await this.authorization.require(userId, 'adSales.crm.view');
     const ownership = await this.authorization.scope(
       userId,
@@ -119,6 +122,12 @@ export class TelegramCrmAnalyticsService {
       };
     });
     const buyers = firstPaymentByContact.size;
+    const average = paidSaleIds.size ? revenue.div(paidSaleIds.size) : new Prisma.Decimal(0);
+    const [displayAveragePaidOrderValue] = displayCurrency
+      ? await valueCurrentMoney(this.conversion, access.workspaceId, displayCurrency, [
+          { amount: average.toString(), currency: workspace.primaryCurrency },
+        ])
+      : [];
     return {
       allClients: contacts.length,
       taggedClients: taggedContacts.length,
@@ -127,10 +136,9 @@ export class TelegramCrmAnalyticsService {
       conversionRate: contacts.length
         ? Math.round((buyers / contacts.length) * 1000) / 10
         : 0,
-      averagePaidOrderValue: paidSaleIds.size
-        ? revenue.div(paidSaleIds.size).toFixed(2)
-        : '0.00',
+      averagePaidOrderValue: average.toFixed(2),
       currency: workspace.primaryCurrency,
+      ...(displayAveragePaidOrderValue ? { displayAveragePaidOrderValue } : {}),
       points,
     };
   }

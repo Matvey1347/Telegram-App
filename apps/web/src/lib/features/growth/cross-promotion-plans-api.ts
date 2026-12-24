@@ -2,6 +2,8 @@ import type {
   CreateCrossPromotionPlanPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
+  CrossPromotionSaveReport,
+  CrossPromotionPublicationTimesMoveResponse,
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
@@ -40,47 +42,56 @@ export const crossPromotionPlansApi = {
   scheduleJob: async (
     payload: CreateCrossPromotionPlanPayload,
     idempotencyKey: string,
+    workspaceId?: string,
   ) =>
     (
       await api.post<WorkspaceJobAdmission>(
         `${basePath}/schedule-jobs`,
         payload,
         withFeedback({
-          headers: { "Idempotency-Key": idempotencyKey },
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
           // Accepted is not done: the job's toast reports the posts, and the
           // form shows a refusal itself.
           feedback: { mode: "silent" },
         }),
       )
     ).data,
-  replaceAndSchedule: (
+  /** Takes a saved plan for rescheduling and starts the job that rebuilds it. */
+  rescheduleJob: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
+    workspaceId?: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/schedule-stream`,
-      payload,
-      onProgress,
-    ),
-  replaceAndPublishNow: (
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/reschedule-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
+  /** Takes a saved plan and starts the job that republishes it at once. */
+  publishNowJob: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
+    workspaceId?: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/publish-now-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/publish-now-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   updatePublicationInTelegram: async (
     id: string,
     publicationId: string,
@@ -97,6 +108,10 @@ export const crossPromotionPlansApi = {
       onProgress,
       { method: "PATCH" },
     ),
+  movePublicationTimes: async (planId: string, publicationId: string, from: string, to: string) =>
+    (await api.patch<CrossPromotionPublicationTimesMoveResponse>(
+      `${basePath}/${encodeURIComponent(planId)}/publications/${encodeURIComponent(publicationId)}/times`, { from, to },
+    )).data,
   updatePublicationChannelSchedule: async (
     id: string,
     publicationId: string,
@@ -153,10 +168,16 @@ export const crossPromotionPlansApi = {
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,
     )).data,
+  /** Saves a started promotion; new future partner posts are scheduled in Telegram by the same call. */
   updateCompleted: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-  ) => (await api.patch<CrossPromotionPlan>(`${basePath}/${id}`, payload)).data,
+  ) =>
+    (
+      await api.patch<
+        CrossPromotionPlan & { saveReport?: CrossPromotionSaveReport }
+      >(`${basePath}/${id}`, payload)
+    ).data,
   updateDetails: async (
     id: string,
     details: UpdateCrossPromotionPlanDetails,
@@ -172,12 +193,6 @@ export const crossPromotionPlansApi = {
   rename: async (id: string, title: string) =>
     (await api.patch<CrossPromotionPlan>(`${basePath}/${id}/title`, { title }))
       .data,
-  refreshInviteLinkData: async (id: string) =>
-    (
-      await api.post<CrossPromotionPlan>(
-        `${basePath}/${id}/refresh-invite-links`,
-      )
-    ).data,
   remove: async (id: string, silent = false): Promise<{ id: string }> =>
     (
       await api.delete<{ id: string }>(`${basePath}/${id}`, {

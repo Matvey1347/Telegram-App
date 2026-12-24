@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument */
+import { ServiceUnavailableException } from '@nestjs/common';
 import { TelegramSystemBotRuntimeService } from './telegram-system-bot-runtime.service';
 import { SYSTEM_BOT_COMMANDS } from './telegram-system-bot-menu';
 
@@ -186,7 +187,7 @@ describe('TelegramSystemBotRuntimeService', () => {
 
     await expect(
       service.handleWebhook('secret', { update_id: 1, message: {} }),
-    ).resolves.toEqual({ status: 'DUPLICATE' });
+    ).rejects.toThrow(ServiceUnavailableException);
 
     expect(prisma.telegramSystemBotUpdateLog.updateMany).not.toHaveBeenCalled();
     expect(handler.handle).not.toHaveBeenCalled();
@@ -238,7 +239,7 @@ describe('TelegramSystemBotRuntimeService', () => {
     now.mockRestore();
   });
 
-  it.each(['PROCESSED', 'FAILED'])(
+  it.each(['PROCESSED'])(
     'treats a %s update id as terminal',
     async (status) => {
       config.validatesWebhookSecret.mockReturnValue(true);
@@ -259,6 +260,60 @@ describe('TelegramSystemBotRuntimeService', () => {
     },
   );
 
+  it('retries a FAILED update once and processes it exactly once', async () => {
+    config.validatesWebhookSecret.mockReturnValue(true);
+    const unique = Object.assign(new Error('duplicate'), { code: 'P2002' });
+    const failedAt = new Date('2026-08-27T11:59:00.000Z');
+    prisma.telegramSystemBotUpdateLog.create.mockRejectedValue(unique);
+    prisma.telegramSystemBotUpdateLog.findUnique.mockResolvedValue({
+      id: 'log',
+      status: 'FAILED',
+      attempts: 1,
+      updatedAt: failedAt,
+    });
+
+    await expect(
+      service.handleWebhook('secret', { update_id: 5, message: {} }),
+    ).resolves.toEqual({ status: 'PROCESSED' });
+
+    expect(handler.handle).toHaveBeenCalledTimes(1);
+    expect(
+      prisma.telegramSystemBotUpdateLog.updateMany,
+    ).toHaveBeenNthCalledWith(1, {
+      where: {
+        id: 'log',
+        status: 'FAILED',
+        updatedAt: failedAt,
+        attempts: { lt: 3 },
+      },
+      data: {
+        status: 'PROCESSING',
+        attempts: { increment: 1 },
+        processedAt: null,
+        error: null,
+        updatedAt: expect.any(Date),
+      },
+    });
+  });
+
+  it('keeps a FAILED update failed after the retry limit', async () => {
+    config.validatesWebhookSecret.mockReturnValue(true);
+    const unique = Object.assign(new Error('duplicate'), { code: 'P2002' });
+    prisma.telegramSystemBotUpdateLog.create.mockRejectedValueOnce(unique);
+    prisma.telegramSystemBotUpdateLog.findUnique.mockResolvedValueOnce({
+      id: 'log',
+      status: 'FAILED',
+      attempts: 3,
+      updatedAt: new Date('2026-08-27T11:59:00.000Z'),
+    });
+
+    await expect(
+      service.handleWebhook('secret', { update_id: 5, message: {} }),
+    ).resolves.toEqual({ status: 'DUPLICATE' });
+    expect(prisma.telegramSystemBotUpdateLog.updateMany).not.toHaveBeenCalled();
+    expect(handler.handle).not.toHaveBeenCalled();
+  });
+
   it('allows exactly one concurrent worker to reclaim a stale update', async () => {
     config.validatesWebhookSecret.mockReturnValue(true);
     const unique = Object.assign(new Error('duplicate'), { code: 'P2002' });
@@ -272,17 +327,16 @@ describe('TelegramSystemBotRuntimeService', () => {
       .spyOn(Date, 'now')
       .mockReturnValue(new Date('2026-08-27T12:00:00.000Z').getTime());
 
-    const results = await Promise.all([
+    const results = await Promise.allSettled([
       service.handleWebhook('secret', { update_id: 1, message: {} }),
       service.handleWebhook('secret', { update_id: 1, message: {} }),
     ]);
 
-    expect(results).toEqual(
-      expect.arrayContaining([
-        { status: 'PROCESSED' },
-        { status: 'DUPLICATE' },
-      ]),
-    );
+    expect(results.map((r) => r.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+
     expect(prisma.telegramSystemBotUpdateLog.updateMany).toHaveBeenCalledTimes(
       2,
     );
@@ -337,7 +391,7 @@ describe('TelegramSystemBotRuntimeService', () => {
           update_id: 91,
           message: {},
         }),
-      ).resolves.toEqual({ status: 'DUPLICATE' });
+      ).rejects.toThrow(ServiceUnavailableException);
 
       expect(prisma.telegramSystemBotUpdateLog.create).toHaveBeenCalledTimes(1);
       expect(

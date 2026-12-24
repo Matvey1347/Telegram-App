@@ -1,6 +1,11 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
+  "telegram.posts.autopilotReport.previous": "Предыдущая публикация",
+  "telegram.posts.autopilotReport.next": "Следующая публикация",
+  "telegram.posts.autopilotReport.position": "Публикация {index} из {count}",
+  "telegram.posts.autopilotReport.title": "Публикации из запуска автопилота",
+  "telegram.posts.autopilotReport.unavailable": "Публикации из этого запуска недоступны.",
   "telegram.posts.title": "Публикации Telegram",
   "telegram.posts.subtitle":
     "Создавайте черновики, публикуйте сразу или планируйте публикации в Telegram",
@@ -12,6 +17,8 @@ const messages = {
   "telegram.posts.newPost": "Новая публикация",
   "telegram.posts.newGroup": "Новая группа",
   "telegram.posts.noChannels": "Нет каналов Telegram с доступом к публикации",
+  "telegram.posts.slotChannelUnavailable":
+    "В канале, для которого выбрано это время, нельзя создать публикацию. Выберите другой канал.",
   "telegram.posts.hypotheses": "Контент-гипотезы",
   "telegram.posts.hypotheses.subtitle":
     "Проверяйте теории и сравнивайте результаты публикаций.",
@@ -91,6 +98,7 @@ const messages = {
   "telegramPosts.status.failed": "Ошибка",
   "telegram.posts.status.synced": "Синхронизировано",
   "telegram.posts.remoteStatus.unknown": "Статус в Telegram неизвестен",
+  "telegram.posts.remoteStatus.uncertainPublication": "Результат отправки неизвестен. Перед удалением нужна сверка с Telegram.",
   "telegram.posts.remoteStatus.missing": "Не найдено в Telegram",
   "telegram.posts.remoteStatus.broken": "Ссылка на Telegram не работает",
   "telegram.posts.remoteStatus.autoDeleted":
@@ -111,72 +119,6 @@ const messages = {
   "telegram.posts.bulk.failed":
     "Не удалось выполнить операцию для этой публикации.",
   "telegram.posts.count.posts": "Публикаций: {count}",
-  "telegram.posts.error.generic":
-    "Не удалось выполнить действие с публикациями Telegram.",
-  "telegramPosts.errors.channelNotFound":
-    "Этот Telegram-канал больше не существует.",
-  "telegramPosts.errors.postNotFound": "Эта публикация больше не существует.",
-  "telegramPosts.errors.groupNotFound":
-    "Эта группа публикаций больше не существует.",
-  "telegramPosts.errors.titleRequired": "Укажите внутреннее название.",
-  "telegramPosts.errors.assignedMemberRequired":
-    "Назначьте участника рабочего пространства.",
-  "telegramPosts.errors.contentRequired":
-    "Добавьте текст для Telegram или хотя бы одно изображение.",
-  "telegramPosts.errors.invalidSchedule":
-    "Укажите корректные дату и время публикации.",
-  "telegramPosts.errors.scheduleInPast":
-    "Время публикации должно быть в будущем.",
-  "telegramPosts.errors.publicationSlotInvalid":
-    "Слот публикации недоступен или не соответствует выбранному времени.",
-  "telegramPosts.errors.publicationSlotOccupied":
-    "Этот слот уже занят другой публикацией.",
-  "telegramPosts.errors.invalidTimezone": "Выбран некорректный часовой пояс.",
-  "telegramPosts.errors.alreadyInTargetChannel":
-    "Публикация уже находится в выбранном канале.",
-  "telegramPosts.errors.groupAlreadyInTargetChannel":
-    "Группа уже находится в выбранном канале.",
-  "telegramPosts.errors.imageUnavailable":
-    "Не удалось загрузить изображение. Проверьте ссылку или загрузите изображение заново и повторите попытку.",
-  "telegramPosts.errors.publishFailed":
-    "Telegram не смог опубликовать эту публикацию.",
-  "telegramPosts.errors.importRowInvalid":
-    "Строка импорта содержит некорректные данные.",
-  "telegramPosts.errors.notEditable": "Эту публикацию нельзя изменить.",
-  "telegramPosts.errors.notScheduled": "Эта публикация не запланирована.",
-  "telegramPosts.errors.batchLimitExceeded":
-    "Для одной операции выбрано слишком много публикаций.",
-  "telegramPosts.errors.imagesNotEditable":
-    "После отправки или планирования изображения изменить нельзя.",
-  "telegramPosts.errors.mediaNotReplaceable":
-    "Медиа этой публикации нельзя заменить в Telegram.",
-  "telegramPosts.errors.publishSourceUnavailable":
-    "Подключите аккаунт или бота с правом публикации в этом канале.",
-  "telegramPosts.errors.telegramReferenceMissing":
-    "Не найдена ссылка на сообщение Telegram.",
-  "telegramPosts.errors.plannerRangeInvalid":
-    "Указан некорректный период планирования.",
-  "telegramPosts.errors.plannerNoAssignments":
-    "Планировщик не создал ни одного назначения.",
-  "telegramPosts.errors.plannerFormatNotFound":
-    "Формат планировщика больше не существует.",
-  "telegramPosts.errors.plannerSlotNotFound":
-    "Слот планировщика больше не существует.",
-  "telegramPosts.errors.calendarRangeInvalid":
-    "Выберите корректный диапазон дат календаря.",
-  "telegramPosts.errors.calendarRangeTooLarge":
-    "Выбранный диапазон календаря слишком большой.",
-  "telegramPosts.errors.manualLinkBlocked":
-    "К этой публикации нельзя прикрепить ссылку Telegram.",
-  "telegramPosts.errors.linkInvalid":
-    "Введите корректную ссылку на публикацию Telegram.",
-  "telegramPosts.errors.linkChannelMismatch":
-    "Эта ссылка Telegram относится к другому каналу.",
-  "telegramPosts.errors.mediaUrlInvalid": "Некорректная ссылка на изображение.",
-  "telegramPosts.errors.mediaEmpty": "Изображение пустое.",
-  "telegramPosts.errors.mediaTooLarge": "Изображение слишком большое.",
-  "telegramPosts.errors.mediaInvalid":
-    "Telegram не удалось обработать изображение.",
   "telegram.posts.support.addPosts": "Добавить публикации",
   "telegram.posts.support.planPreview": "Предпросмотр плана",
   "telegram.posts.support.selectedPosts": "Выбранные публикации",
@@ -249,6 +191,7 @@ const messages = {
   "telegram.posts.support.noPostsAvailable":
     "Нет публикаций, которые можно добавить.",
   "telegram.posts.support.addSelected": "Добавить выбранные",
+  "telegram.posts.support.postsAdded": "Посты добавлены в группу",
   "telegram.posts.support.planNotScheduled":
     "Ничего не будет запланировано, пока вы не подтвердите весь план.",
   "telegram.posts.support.scheduleChanges":
@@ -424,106 +367,11 @@ const messages = {
     "Сохраните ссылку перед проверкой идентификатора Telegram.",
   "telegram.posts.telegramLink.checking": "Проверяем…",
   "telegram.posts.telegramLink.check": "Проверить идентификатор Telegram",
+  "telegram.posts.telegramLink.checkQueue": "Сверить очередь Telegram",
+  "telegram.posts.telegramLink.queueChecked":
+    "Telegram проверен: этот пост там не ждёт отправки. Его можно запланировать снова.",
   "telegram.posts.telegramLink.save": "Сохранить ссылку",
   "telegram.posts.telegramLink.remove": "Удалить ссылку",
-  "telegram.posts.batch.addViaBot": "Массовые публикации",
-  "telegram.posts.batch.modalTitle": "Массовые публикации",
-  "telegram.posts.batch.startBotImport": "Отправить через бота",
-  "telegram.posts.batch.sendPostViaBot": "Отправить пост через бота",
-  "telegram.posts.batch.sendPostsViaBot": "Отправить посты через бота",
-  "telegram.posts.batch.writeManually": "Написать вручную",
-  "telegram.posts.batch.createNew": "Создать новый",
-  "telegram.posts.batch.audience": "Опубликовать в",
-  "telegram.posts.batch.createError": "Не удалось создать пакет публикаций.",
-  "telegram.posts.batch.preparingBot": "Подготавливаем бота…",
-  "telegram.posts.batch.waitingForBot": "Ожидаем публикации…",
-  "telegram.posts.batch.checkAgain": "Проверить снова",
-  "telegram.posts.batch.connectBot": "Подключить системного бота",
-  "telegram.posts.batch.connectBotHint":
-    "Подключите системного бота рабочего пространства перед импортом.",
-  "telegram.posts.batch.imported":
-    "Импортированные публикации сохранены как пакет-черновик.",
-  "telegram.posts.batch.importReadError":
-    "Не удалось получить публикации из системного бота.",
-  "telegram.posts.batch.importStartError":
-    "Не удалось запустить импорт через системного бота.",
-  "telegram.posts.batch.recentBatches": "Недавние пакеты",
-  "telegram.posts.batch.createdBatches": "Созданные массовые публикации",
-  "telegram.posts.batch.savedDrafts": "Сохранённые черновики",
-  "telegram.posts.batch.savedDraftsHint":
-    "Продолжите, удалите или начните с чистой формы.",
-  "telegram.posts.batch.noSavedDrafts": "Сохранённых черновиков пока нет.",
-  "telegram.posts.batch.noCreatedBatches":
-    "Отправленных массовых публикаций пока нет.",
-  "telegram.posts.batch.editDraft": "Редактировать черновик",
-  "telegram.posts.batch.editDraftNamed": "Редактировать черновик {title}",
-  "telegram.posts.batch.deleteDraft": "Удалить черновик",
-  "telegram.posts.batch.deleteDraftNamed": "Удалить черновик {title}",
-  "telegram.posts.batch.deleteDraftDescription":
-    "Этот черновик массовой публикации будет удалён без возможности восстановления.",
-  "telegram.posts.batch.deleteDraftError":
-    "Не удалось удалить черновик массовой публикации.",
-  "telegram.posts.batch.backToList": "Назад к массовым публикациям",
-  "telegram.posts.batch.autosavedDrafts": "Автосохранённые черновики",
-  "telegram.posts.batch.untitledDraft": "Незавершённая массовая публикация",
-  "telegram.posts.batch.refreshBatches": "Обновить пакеты",
-  "telegram.posts.batch.noBatches": "Пакетов публикаций пока нет.",
-  "telegram.posts.batch.listError": "Не удалось загрузить недавние пакеты.",
-  "telegram.posts.batch.detailError": "Не удалось загрузить этот пакет.",
-  "telegram.posts.batch.listMeta": "Публикаций: {posts} · каналов: {channels}",
-  "telegram.posts.batch.batchTitle": "Название пакета",
-  "telegram.posts.batch.channels": "Каналы публикации",
-  "telegram.posts.batch.noChannelsSelected": "Каналы не выбраны",
-  "telegram.posts.batch.formatForAll": "Формат для всех",
-  "telegram.posts.batch.mixedFormat": "Смешанный / по умолчанию",
-  "telegram.posts.batch.format": "Формат",
-  "telegram.posts.batch.permanent": "Оставить навсегда",
-  "telegram.posts.batch.postNumber": "Публикация {number}",
-  "telegram.posts.batch.addPost": "Добавить ещё публикацию",
-  "telegram.posts.batch.deletePost": "Удалить {title}",
-  "telegram.posts.batch.publications": "Публикации",
-  "telegram.posts.batch.preview": "Предпросмотр",
-  "telegram.posts.batch.previewChannel": "Telegram-канал",
-  "telegram.posts.batch.icon": "Значок",
-  "telegram.posts.batch.postTitle": "Название публикации",
-  "telegram.posts.batch.telegramText": "Текст для Telegram",
-  "telegram.posts.batch.action": "Действие",
-  "telegram.posts.batch.publishNow": "Опубликовать сейчас",
-  "telegram.posts.batch.schedule": "Запланировать",
-  "telegram.posts.batch.date": "Дата публикации",
-  "telegram.posts.batch.time": "Время публикации",
-  "telegram.posts.batch.channelOverrides": "Настройки каналов ({count})",
-  "telegram.posts.batch.inheritAction": "Использовать действие публикации",
-  "telegram.posts.batch.clearOverride": "Сбросить настройку канала",
-  "telegram.posts.batch.toggleChannelSchedule":
-    "Показать расписание для {channel}",
-  "telegram.posts.batch.overrideDate": "Отдельная дата для {channel}",
-  "telegram.posts.batch.overrideTime": "Отдельное время для {channel}",
-  "telegram.posts.batch.saving": "Сохраняем…",
-  "telegram.posts.batch.saveAndDispatch": "Сохранить и запустить",
-  "telegram.posts.batch.dispatching": "Запускаем…",
-  "telegram.posts.batch.saveError": "Не удалось сохранить пакет.",
-  "telegram.posts.batch.dispatchError": "Не удалось запустить пакет.",
-  "telegram.posts.batch.readOnlyAfterDispatch":
-    "Пакет уже запущен. Состояние его доставок доступно только для чтения.",
-  "telegram.posts.batch.validation.title": "Укажите название пакета.",
-  "telegram.posts.batch.validation.channels": "Выберите хотя бы один канал.",
-  "telegram.posts.batch.validation.postTitle":
-    "Укажите название каждой публикации.",
-  "telegram.posts.batch.validation.schedule":
-    "Укажите корректные дату и время для всех запланированных публикаций и настроек каналов.",
-  "telegram.posts.batch.deliveries": "Статус доставки",
-  "telegram.posts.batch.manualRefreshHint":
-    "Статусы обновляются вручную; фоновый опрос не используется.",
-  "telegram.posts.batch.refreshDeliveries": "Обновить доставки",
-  "telegram.posts.batch.deliveriesError": "Не удалось загрузить доставки.",
-  "telegram.posts.batch.noDeliveries": "Доставки пока не созданы.",
-  "telegram.posts.batch.deliveryStatus":
-    "Доставка: {status} · Telegram: {remote}",
-  "telegram.posts.batch.deletesIn": "Удаление {time}",
-  "telegram.posts.batch.deletionDue": "Пора удалить",
-  "telegram.posts.batch.deleted": "Удалено",
-  "telegram.posts.batch.openTelegram": "Открыть в Telegram",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default messages;

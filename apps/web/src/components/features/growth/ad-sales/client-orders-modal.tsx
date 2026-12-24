@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useQuery } from "@tanstack/react-query";
 import { SalesTab } from "./ad-sales-sales-tab";
 import {
@@ -23,7 +24,8 @@ export function ClientOrdersModal({
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const params = { page, pageSize, advertiserId: client?.id ?? "" };
+  const displayCurrency = useFinanceValuationCurrency();
+  const params = { page, pageSize, advertiserId: client?.id ?? "", displayCurrency };
   const ordersQuery = useQuery({
     queryKey: telegramAdSalesKeys.list(params),
     queryFn: () => telegramAdSalesApi.listSalesPage(params),

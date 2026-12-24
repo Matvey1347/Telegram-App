@@ -78,6 +78,21 @@ describe("TelegramCrmAccountCapabilitiesModal", () => {
     mocks.initialSync.mockReset();
   });
 
+  it("disables shared account settings without management of all accounts", async () => {
+    mocks.me.mockResolvedValue({ workspace: { access: { isOwner: false, permissionKeys: ["adSales.crm.view", "adSales.crm.viewAny", "adSales.crm.editAny", "mtproto.manageOwn"] } } });
+    render(<QueryClientProvider client={new QueryClient()}><TelegramCrmAccountCapabilitiesModal account={account} open onClose={vi.fn()} /></QueryClientProvider>);
+    await waitFor(() => expect(mocks.me).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Priority publishing account" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Default account for invite links" })).toBeDisabled();
+  });
+
+  it("lets manageAny set publication priority without CRM permissions", async () => {
+    mocks.me.mockResolvedValue({ workspace: { access: { isOwner: false, permissionKeys: ["mtproto.manageAny"] } } });
+    render(<QueryClientProvider client={new QueryClient()}><TelegramCrmAccountCapabilitiesModal account={account} open onClose={vi.fn()} /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Priority publishing account" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Default account for invite links" })).toBeDisabled();
+  });
+
   it("offers publication priority without an on or off publishing toggle", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

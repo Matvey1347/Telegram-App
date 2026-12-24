@@ -415,4 +415,19 @@ describe("TabIdentityProvider", () => {
     }
     await waitFor(() => expectEmojiFavicon("💰"));
   });
+
+  it("never rewrites apple-touch-icon, which iOS needs as a static PNG", async () => {
+    currentPathname = "/finance";
+    const before = iconHref("apple-touch-icon");
+
+    render(<TabIdentityProvider>{null}</TabIdentityProvider>);
+
+    await waitFor(() => expectEmojiFavicon("💰"));
+    expect(iconHref("apple-touch-icon")).toBe(before);
+    expect(
+      document
+        .querySelector('link[rel="apple-touch-icon"]')
+        ?.getAttribute("type"),
+    ).not.toBe("image/svg+xml");
+  });
 });

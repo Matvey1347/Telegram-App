@@ -25,13 +25,13 @@ export function DashboardSalesDestinationChart({
             ? "Сделки с размещением в чужих каналах"
             : "Deals including external channels",
           value: external,
-          color: "#a78bfa",
+          color: "var(--nx-chart-violet, #a78bfa)",
           Icon: Radio,
         },
         {
           label: ru ? "Остальные сделки" : "Other deals",
           value: internal,
-          color: "#38bdf8",
+          color: "var(--nx-chart-sky, #38bdf8)",
           Icon: BriefcaseBusiness,
         },
       ]}

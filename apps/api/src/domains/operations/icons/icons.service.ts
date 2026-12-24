@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { assertImageUpload } from '../../../common/security/image-signature';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import {
@@ -13,6 +14,8 @@ import {
   CreateTemporaryImageIconDto,
   ListIconsQueryDto,
 } from './dto';
+
+export const MAX_ICON_BYTES = 10 * 1024 * 1024;
 
 @Injectable()
 export class IconsService {
@@ -160,6 +163,7 @@ export class IconsService {
   }
 
   async uploadImage(file: Express.Multer.File) {
+    const { mime, extension } = assertImageUpload(file, MAX_ICON_BYTES);
     const keyId = this.configService.get<string>('B2_KEY_ID')?.trim();
     const appKey = this.configService.get<string>('B2_APP_KEY')?.trim();
     const bucketName = this.configService.get<string>('B2_BUCKET_NAME')?.trim();
@@ -169,10 +173,6 @@ export class IconsService {
       throw new InternalServerErrorException(
         'B2 env vars missing: B2_KEY_ID, B2_APP_KEY, B2_BUCKET_NAME',
       );
-    }
-
-    if (!file.mimetype?.startsWith('image/')) {
-      throw new BadRequestException('Image file is required');
     }
 
     const authHeader = Buffer.from(`${keyId}:${appKey}`).toString('base64');
@@ -243,12 +243,6 @@ export class IconsService {
       authorizationToken: string;
     };
 
-    const extension =
-      file.originalname
-        ?.split('.')
-        .pop()
-        ?.toLowerCase()
-        .replace(/[^a-z0-9]/g, '') || 'bin';
     const fileName = `icons/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
 
     const uploadRes = await fetch(uploadUrlData.uploadUrl, {
@@ -256,8 +250,8 @@ export class IconsService {
       headers: {
         Authorization: uploadUrlData.authorizationToken,
         'X-Bz-File-Name': encodeURIComponent(fileName),
-        'Content-Type': file.mimetype || 'b2/x-auto',
-        'Content-Length': String(file.size),
+        'Content-Type': mime,
+        'Content-Length': String(file.buffer.length),
         'X-Bz-Content-Sha1': 'do_not_verify',
       },
       body: new Uint8Array(file.buffer),

@@ -451,6 +451,61 @@ describe('TelegramCrmContactReadService', () => {
     expect(prisma.telegramCrmConversation.groupBy).not.toHaveBeenCalled();
   });
 
+  it('only presents workspace and shared icons on linked promotions', async () => {
+    const icons = [
+      { id: 'foreign', workspaceId: 'workspace-2' },
+      { id: 'local', workspaceId: 'workspace-1' },
+      { id: 'shared', workspaceId: null },
+    ].map((icon) => ({ ...icon, type: 'emoji', emoji: '⭐', name: icon.id }));
+    const row = {
+      ...contactRow(),
+      telegramUsername: null,
+      totalSalesCount: 0,
+      sales: [],
+      _count: { sales: 0 },
+      crossPromotionPlans: icons.map(({ id }) => ({
+        id,
+        scheduledAt: date,
+        publicationPost: { iconId: id },
+      })),
+    };
+    const service = new TelegramCrmContactReadService(
+      {
+        $transaction: jest.fn().mockResolvedValue([[row], 1]),
+        telegramAdvertiser: { findMany: jest.fn(), count: jest.fn() },
+        telegramCrmConversation: {
+          findMany: jest.fn().mockResolvedValue([]),
+          groupBy: jest.fn().mockResolvedValue([]),
+        },
+        icon: {
+          findMany: ({
+            where,
+          }: {
+            where: { OR?: { workspaceId: string | null }[] };
+          }) =>
+            icons.filter(
+              (icon) =>
+                !where.OR ||
+                where.OR.some(
+                  (scope) => scope.workspaceId === icon.workspaceId,
+                ),
+            ),
+        },
+      } as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+        scope: jest.fn().mockResolvedValue({}),
+      } as never,
+    );
+
+    const result = await service.list('user-1', { page: 1, pageSize: 12 });
+    expect(result.items[0].crossPromotions).toMatchObject([
+      { id: 'foreign', iconPresentation: null },
+      { id: 'local', iconPresentation: { name: 'local' } },
+      { id: 'shared', iconPresentation: { name: 'shared' } },
+    ]);
+  });
+
   it('skips expensive Deal summaries for a page of contacts without Deals', async () => {
     const row = {
       ...contactRow(),

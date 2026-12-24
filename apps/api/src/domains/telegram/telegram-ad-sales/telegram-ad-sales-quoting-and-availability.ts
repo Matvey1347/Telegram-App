@@ -179,6 +179,7 @@ export async function availability(
     from: dto.from,
     to: dto.to,
     cacheBust: dto.cacheBust,
+    displayCurrency: dto.displayCurrency,
   });
   return operations.responseCache.getOrSet(cacheKey, 30_000, () =>
     operations.availabilityReader.read(workspaceId, dto, channelIds),

@@ -5,10 +5,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { accountKeys } from "@/lib/query-keys";
 import { invalidateTelegramAdSaleReads } from "@/lib/features/growth/telegram-ad-sales-query";
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Transaction } from "@/lib/api";
 import { formatDate } from "@/lib/date-format";
-import { formatFinanceAmount } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
 
 type LinkedPayment = NonNullable<Transaction["adSalePayment"]>;
@@ -29,6 +29,10 @@ export function linkedAdSaleEditable(payment: LinkedPayment) {
   return payment.kind === "payment" && payment.status === "ACTIVE";
 }
 
+export function paymentNeedsReview(payment: LinkedPayment, ledgerDate: string) {
+  return payment.kind === "payment" && Date.parse(ledgerDate) !== Date.parse(payment.paidAt);
+}
+
 function allocationDates(payment: LinkedPayment, timezone?: string) {
   return [...new Set(payment.allocations
     .filter((allocation) => allocation.recognized)
@@ -45,7 +49,7 @@ export function LinkedAdSaleDateSummary({ transaction, timezone }: {
     ? [formatDate(payment.paidAt, undefined, timezone)]
     : allocationDates(payment, timezone);
   const active = linkedAdSaleEditable(payment);
-  const ledgerDateDiffers = payment.kind === "payment" && Date.parse(transaction.date) !== Date.parse(payment.paidAt);
+  const ledgerDateDiffers = paymentNeedsReview(payment, transaction.date);
   return (
     <div className="mt-1 space-y-0.5 text-xs text-neutral-400">
       <Link href={linkedAdSaleHref(payment)} className="block break-words text-sky-300 hover:underline">
@@ -78,10 +82,23 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
   const payment = transaction.adSalePayment;
   const editable = linkedAdSaleEditable(payment);
   const [description, setDescription] = useState(transaction.description ?? "");
+  const formId = useId();
 
   return (
-    <Modal open onClose={onClose} title={editable ? "Edit transaction" : "Transaction details"} size="sm">
-      <form className="space-y-4" onSubmit={(event) => {
+    <Modal
+      open
+      onClose={onClose}
+      title={editable ? "Edit transaction" : "Transaction details"}
+      size="sm"
+      loading={saving}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          {editable && <Button type="submit" form={formId} loading={saving}>Save</Button>}
+        </div>
+      }
+    >
+      <form id={formId} className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (editable && !saving) onSubmit({ description, expectedUpdatedAt: payment.updatedAt });
       }}>
@@ -95,12 +112,14 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
           </p>
           <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
             <dt className="text-neutral-400">Amount</dt>
-            <dd className="text-right tabular-nums">{formatFinanceAmount(Number(transaction.amount), transaction.currency)}</dd>
+            <dd className="text-right tabular-nums">
+              <DisplayMoneyAmount compact={false} money={transaction.displayAmount ?? { amount: String(transaction.amount), currency: transaction.currency }} />
+            </dd>
             <dt className="text-neutral-400">Account</dt>
             <dd className="break-words text-right">{transaction.account?.name ?? "—"}</dd>
             <dt className="text-neutral-400">Payment date</dt>
             <dd className="text-right">{formatDate(payment.paidAt, undefined, timezone)}</dd>
-            {payment.kind === "payment" && Date.parse(transaction.date) !== Date.parse(payment.paidAt) && <>
+            {paymentNeedsReview(payment, transaction.date) && <>
               <dt className="text-amber-300">Ledger date · Requires review</dt>
               <dd className="text-right text-amber-300">{formatDate(transaction.date, undefined, timezone)}</dd>
             </>}
@@ -124,7 +143,9 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
                       }
                     </p>
                   </div>
-                  <span className="shrink-0 tabular-nums">{formatFinanceAmount(allocation.amount, allocation.currency)}</span>
+                  <span className="shrink-0 tabular-nums">
+                    <DisplayMoneyAmount compact={false} money={allocation.displayAmount ?? { amount: String(allocation.amount), currency: allocation.currency }} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -132,7 +153,10 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
             <p className="text-sm text-neutral-400">External advertising: recognized on the actual payment date, without channel allocations.</p>
           ) : <p className="text-sm text-neutral-400">No allocated placements.</p>}
           {payment.unallocatedAmount > 0 && (
-            <p className="text-xs text-amber-300">Unrecognized cash: {formatFinanceAmount(payment.unallocatedAmount, transaction.currency)}. Includes unallocated or excluded amounts; not recognized as advertising revenue.</p>
+            <p className="text-xs text-amber-300">Unrecognized cash: {" "}
+              <DisplayMoneyAmount compact={false} money={payment.displayUnallocatedAmount ?? { amount: String(payment.unallocatedAmount), currency: transaction.currency }} />
+              . Includes unallocated or excluded amounts; not recognized as advertising revenue.
+            </p>
           )}
         </section>
         <FormField label="Description">
@@ -143,10 +167,6 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
             ? "Edit the description here. Change the amount, account, payment date, allocations, or remove this payment through the linked deal."
             : "This transaction is read-only. Its payment history is available in the linked deal."}
         </p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
-          {editable && <Button type="submit" disabled={saving}>Save</Button>}
-        </div>
       </form>
     </Modal>
   );

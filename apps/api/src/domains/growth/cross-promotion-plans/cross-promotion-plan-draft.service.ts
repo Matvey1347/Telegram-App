@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -40,6 +41,17 @@ export class CrossPromotionPlanDraftService {
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const draft = draftObject(dto.draft);
     const post = draftObject(draft.post);
+    const iconId = post.iconId;
+    if (iconId != null && iconId !== '') {
+      if (typeof iconId !== 'string') {
+        throw new BadRequestException('Promotion icon is unavailable');
+      }
+      const icon = await this.prisma.icon.findFirst({
+        where: { id: iconId, OR: [{ workspaceId }, { workspaceId: null }] },
+        select: { id: true },
+      });
+      if (!icon) throw new BadRequestException('Promotion icon is unavailable');
+    }
     const date = asString(draft.date);
     const time = asString(draft.time) || '10:00';
     const parsedAt = date ? new Date(`${date}T${time}:00`) : null;

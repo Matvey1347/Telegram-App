@@ -1,3 +1,4 @@
+import { classifyCampaignCpa } from "@telegram-system/shared";
 import { convertMoney } from "@/lib/features/finance/money";
 import type { AdCampaign, AdCampaignKpiStatus, ExchangeRate } from "@/lib/api";
 
@@ -20,54 +21,24 @@ export function numberOrNull(value: unknown) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function isInRange(value: number, from: number | null, to: number | null) {
-  if (from == null && to == null) return false;
-  if (from != null && value < from) return false;
-  if (to != null && value > to) return false;
-  return true;
-}
-
-function calculatedKpiStatus(
-  value: number | null,
-  channel?: AdCampaign["telegramChannel"],
-): AdCampaignKpiStatus {
-  if (value == null || !channel) return "unknown";
-  const targetFrom = numberOrNull(channel.targetCpaFrom);
-  const target = numberOrNull(channel.targetCpa);
-  const acceptableFrom = numberOrNull(channel.acceptableCpaFrom);
-  const acceptable = numberOrNull(channel.acceptableCpa);
-  const stopFrom =
-    numberOrNull(channel.stopCpaFrom) ?? numberOrNull(channel.stopCpa);
-  if (
-    targetFrom == null &&
-    target == null &&
-    acceptableFrom == null &&
-    acceptable == null &&
-    stopFrom == null
-  ) {
-    return "unknown";
-  }
-  if (target != null || stopFrom != null) {
-    if (target != null && value <= target) return "good";
-    if (stopFrom != null && value >= stopFrom) return "bad";
-    if (target != null && stopFrom != null) return "acceptable";
-  }
-  if (isInRange(value, targetFrom, target)) return "good";
-  if (isInRange(value, acceptableFrom, acceptable)) return "acceptable";
-  if (isInRange(value, stopFrom, null)) return "bad";
-  return "unknown";
-}
-
 export function effectiveCampaignKpiStatus(
   campaign: AdCampaign,
   costPerJoined: number | null,
   rates: ExchangeRate[] | undefined,
 ): AdCampaignKpiStatus {
-  const kpiCurrency = campaign.telegramChannel?.kpiCurrency;
+  const channel = campaign.telegramChannel;
+  if (!channel) return "unknown";
+  const kpiCurrency = channel.kpiCurrency;
   const cpaInKpiCurrency = kpiCurrency
     ? convertMoney(costPerJoined, campaign.currency, kpiCurrency, rates)
     : costPerJoined;
-  return calculatedKpiStatus(cpaInKpiCurrency, campaign.telegramChannel);
+  return classifyCampaignCpa(cpaInKpiCurrency, {
+    targetCpaFrom: numberOrNull(channel.targetCpaFrom),
+    targetCpa: numberOrNull(channel.targetCpa),
+    acceptableCpaFrom: numberOrNull(channel.acceptableCpaFrom),
+    acceptableCpa: numberOrNull(channel.acceptableCpa),
+    stopCpaFrom: numberOrNull(channel.stopCpaFrom) ?? numberOrNull(channel.stopCpa),
+  });
 }
 
 function hasValue(value: unknown) {

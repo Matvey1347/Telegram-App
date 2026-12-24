@@ -10,12 +10,27 @@ import {
 } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadActiveJobSummaries } from '../../operations/workspace-jobs/workspace-job-subject-summaries';
-import { loadPromotionInviteLinkPeaks, observedRequestPeak } from '../promotion-invite-link-peaks';
+import {
+  loadPromotionInviteLinkPeaks,
+  observedRequestPeak,
+} from '../promotion-invite-link-peaks';
 import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
 } from './cross-promotion-plan-input';
-import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
+import {
+  matchRecoveredPost,
+  recoveryWhere,
+  unlinkedSlots,
+} from '../../../common/vp-placement-recovery';
+import {
+  placementViews,
+  POST_VIEWS_SELECT,
+} from '../../../common/telegram-post-views';
+import {
+  promotionAvatarThumbnails,
+  promotionAvatarUrl,
+} from '../promotion-avatar-thumbnails';
 
 // Permanent Telegram posts can outlive the campaign shown in the promotion inbox.
 function maxMeasuredCount(values: Array<number | null>) {
@@ -25,7 +40,9 @@ function maxMeasuredCount(values: Array<number | null>) {
 
 function sumMeasuredCount(values: Array<number | null>) {
   const measured = values.filter((value): value is number => value != null);
-  return measured.length ? measured.reduce((sum, value) => sum + value, 0) : null;
+  return measured.length
+    ? measured.reduce((sum, value) => sum + value, 0)
+    : null;
 }
 
 const OWN_PROMOTION_ACTIVITY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -243,6 +260,7 @@ export class CrossPromotionPlanReadService {
           telegramMessageIds: true,
           telegramRemoteStatus: true,
           publishedAt: true,
+          scheduledAt: true,
         },
       }),
       advertiserIds.length
@@ -301,43 +319,80 @@ export class CrossPromotionPlanReadService {
           select: {
             telegramChannelId: true,
             telegramMessageId: true,
-            viewsCount: true,
+            ...POST_VIEWS_SELECT,
             reactionsCount: true,
           },
         })
       : [];
-    const telegramPostByMessage = new Map(telegramPosts.map((post) =>
-      [`${post.telegramChannelId}:${post.telegramMessageId}`, post] as const,
-    ));
+    const telegramPostByMessage = new Map(
+      telegramPosts.map(
+        (post) =>
+          [
+            `${post.telegramChannelId}:${post.telegramMessageId}`,
+            post,
+          ] as const,
+      ),
+    );
     // A legacy failed re-schedule could clear placementPostIds even though the
     // Telegram posts remain in our import. Recover only an exact post text at
     // its planned channel and time, so we never attribute an arbitrary post.
-    const recoveryByPlan = new Map(rows.flatMap((row) => {
-      const post = publicationPostsByPlan.get(row.id)!;
-      if (placementsByPlan.get(row.id)?.length) return [];
-      const publications = post.publisherPublications?.length
-        ? post.publisherPublications
-        : [{ post, placements: post.publisherPlacements ?? [] }];
-      const candidates = publications.flatMap(({ post: draft, placements }) => {
-        const text = draft.plainText?.trim() || draft.text.trim();
-        if (!text) return [];
-        return placements.flatMap(({ telegramChannelId, scheduledAt }) => {
-          const instant = Date.parse(scheduledAt);
-          if (!Number.isFinite(instant)) return [];
-          return [{
-            telegramChannelId, text, instant,
-            postDate: {
-              gte: new Date(instant - 2 * 3_600_000),
-              lte: new Date(instant + 2 * 3_600_000),
-            },
-          }];
-        });
-      });
-      return [[row.id, candidates] as const];
-    }));
-    const recoveryCandidates = [...recoveryByPlan.values()].flatMap((candidates) =>
-      candidates.map(({ telegramChannelId, text, postDate }) => ({ telegramChannelId, text, postDate })),
+    const managedPostById = new Map(
+      managedPosts.map((post) => [post.id, post]),
     );
+    const recoveryByPlan = new Map(
+      rows.flatMap((row) => {
+        const post = publicationPostsByPlan.get(row.id)!;
+        const publications = post.publisherPublications?.length
+          ? post.publisherPublications
+          : [
+              {
+                id: 'legacy-publisher-publication',
+                post,
+                placements: post.publisherPlacements ?? [],
+              },
+            ];
+        const slots = publications.flatMap((publication) => {
+          const draft = publication.post;
+          const text = draft?.plainText?.trim() || draft?.text?.trim();
+          if (!text) return [];
+          return (publication.placements ?? []).flatMap(
+            ({ telegramChannelId, scheduledAt }) => {
+              const instant = Date.parse(scheduledAt);
+              return Number.isFinite(instant)
+                ? [
+                    {
+                      publicationId: String(publication.id ?? ''),
+                      telegramChannelId,
+                      instant,
+                      text,
+                    },
+                  ]
+                : [];
+            },
+          );
+        });
+        // A slot whose managed post already has Telegram messages is accounted
+        // for; only the other slots look for their post by exact text and time.
+        const linksWithMessages = (placementsByPlan.get(row.id) ?? []).flatMap(
+          (link) => {
+            const managed = managedPostById.get(link.managedPostId);
+            return managed?.telegramMessageIds.length
+              ? [
+                  {
+                    publicationId: link.publicationId,
+                    telegramChannelId: link.telegramChannelId,
+                    at: managed.scheduledAt?.getTime() ?? null,
+                  },
+                ]
+              : [];
+          },
+        );
+        return [[row.id, unlinkedSlots(slots, linksWithMessages)] as const];
+      }),
+    );
+    const recoveryCandidates = [...recoveryByPlan.values()]
+      .flat()
+      .map(recoveryWhere);
     const recoveredTelegramPosts = recoveryCandidates.length
       ? await this.prisma.telegramPost.findMany({
           where: { workspaceId, OR: recoveryCandidates },
@@ -346,7 +401,7 @@ export class CrossPromotionPlanReadService {
             telegramMessageId: true,
             text: true,
             postDate: true,
-            viewsCount: true,
+            ...POST_VIEWS_SELECT,
             reactionsCount: true,
           },
         })
@@ -354,7 +409,6 @@ export class CrossPromotionPlanReadService {
     const channelById = new Map(
       channels.map((channel) => [channel.id, channel]),
     );
-    const managedPostById = new Map(managedPosts.map((post) => [post.id, post]));
     const publishedManagedPostIds = new Set(
       managedPosts
         .filter(
@@ -369,7 +423,9 @@ export class CrossPromotionPlanReadService {
     const thumbnails = compactAvatars
       ? await promotionAvatarThumbnails([
           ...channels.map(({ photoUrl }) => photoUrl),
-          ...advertisers.map(({ crmPeers }) => crmPeers.find((peer) => peer.photoUrl)?.photoUrl),
+          ...advertisers.map(
+            ({ crmPeers }) => crmPeers.find((peer) => peer.photoUrl)?.photoUrl,
+          ),
         ])
       : new Map<string, string | null>();
     const advertiserById = new Map(
@@ -419,11 +475,14 @@ export class CrossPromotionPlanReadService {
         );
       });
       const partnerPlacements = publicationPost.partnerPublications?.length
-        ? publicationPost.partnerPublications.flatMap((publication) => publication.placements)
+        ? publicationPost.partnerPublications.flatMap(
+            (publication) => publication.placements,
+          )
         : (publicationPost.partnerPlacements ?? []);
-      const hasLivePartnerPlacement = partnerPlacements.some((placement) =>
-        Date.parse(placement.scheduledAt) <= now &&
-        (!placement.deleteAt || Date.parse(placement.deleteAt) > now),
+      const hasLivePartnerPlacement = partnerPlacements.some(
+        (placement) =>
+          Date.parse(placement.scheduledAt) <= now &&
+          (!placement.deleteAt || Date.parse(placement.deleteAt) > now),
       );
       const configuredPlacements = publisherPlacements(publicationPost);
       const publicationHasStarted = configuredPlacements.length
@@ -434,7 +493,10 @@ export class CrossPromotionPlanReadService {
       const hasActivePlacement =
         (ownPlacementPublished && publicationHasStarted) ||
         hasLivePartnerPlacement;
-      const campaignPlacements = [...configuredPlacements, ...partnerPlacements];
+      const campaignPlacements = [
+        ...configuredPlacements,
+        ...partnerPlacements,
+      ];
       const allPlacementsEnded =
         campaignPlacements.length > 0 &&
         campaignPlacements.every(
@@ -457,7 +519,10 @@ export class CrossPromotionPlanReadService {
         for (const { managedPostId } of placements) {
           const publishedAt = managedPostById.get(managedPostId)?.publishedAt;
           if (publishedAt) {
-            lastPublicationAt = Math.max(lastPublicationAt, publishedAt.getTime());
+            lastPublicationAt = Math.max(
+              lastPublicationAt,
+              publishedAt.getTime(),
+            );
           }
         }
         ownCampaignWindowEnded =
@@ -512,16 +577,29 @@ export class CrossPromotionPlanReadService {
             );
       return {
         ...row,
-        status: interruptedReschedule ? 'DRAFT' : historicalDraft || trackingEnded
-          ? 'COMPLETED'
-          : row.status === 'ACTIVE' && !hasLiveOwnPlacement && !partnerPlacements.length
-            ? 'DRAFT'
-            : isTrackedPlacement
-              ? (hasActivePlacement ? 'ACTIVE' : 'SCHEDULED')
-              : row.status,
+        additionInterrupted:
+          row.status === 'RESCHEDULING' &&
+          row.claimType === 'ADDITION' &&
+          row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS,
+        status: interruptedReschedule
+          ? 'DRAFT'
+          : historicalDraft || trackingEnded
+            ? 'COMPLETED'
+            : row.status === 'ACTIVE' &&
+                !hasLiveOwnPlacement &&
+                !partnerPlacements.length
+              ? 'DRAFT'
+              : isTrackedPlacement
+                ? hasActivePlacement
+                  ? 'ACTIVE'
+                  : 'SCHEDULED'
+                : row.status,
         lastError: interruptedReschedule
-          ? row.lastError ?? 'Scheduling was interrupted. Open the promotion and schedule it again.'
-          : historicalDraft ? null : row.lastError,
+          ? (row.lastError ??
+            'Scheduling was interrupted. Open the promotion and schedule it again.')
+          : historicalDraft
+            ? null
+            : row.lastError,
         activeJob: activeJobs.get(row.id) ?? null,
         advertiser: row.advertiserId
           ? (advertiserById.get(row.advertiserId) ?? null)
@@ -554,12 +632,21 @@ export class CrossPromotionPlanReadService {
           const inviteLinkTotalRequestedCount = Number(
             link?.requestedCount ?? 0,
           );
-          const currentJoinedCount = currentLink && currentLink.joinedObserved !== false &&
-            currentLink.joinedObservedAt ? currentLink.joinedCount : null;
-          const currentRequestedCount = currentLink && currentLink.requestedObserved !== false &&
-            currentLink.requestedObservedAt ? currentLink.requestedCount : null;
+          const currentJoinedCount =
+            currentLink &&
+            currentLink.joinedObserved !== false &&
+            currentLink.joinedObservedAt
+              ? currentLink.joinedCount
+              : null;
+          const currentRequestedCount =
+            currentLink &&
+            currentLink.requestedObserved !== false &&
+            currentLink.requestedObservedAt
+              ? currentLink.requestedCount
+              : null;
           const peakRequestedCount = observedRequestPeak(
-            peakByLink.get(target.inviteLinkId), currentRequestedCount,
+            peakByLink.get(target.inviteLinkId),
+            currentRequestedCount,
           );
           return {
             currentJoinedCount,
@@ -598,13 +685,19 @@ export class CrossPromotionPlanReadService {
           const channelPlacements = placements.filter(
             (placement) => placement.telegramChannelId === channelId,
           );
-          const managedPostsForChannel = channelPlacements.flatMap((placement) => {
-            const managed = managedPostById.get(placement.managedPostId);
-            const slot = publicationPost.publisherPublications
-              ?.find(({ id }) => id === placement.publicationId)
-              ?.placements.find(({ telegramChannelId }) => telegramChannelId === channelId);
-            return managed && (!slot || Date.parse(slot.scheduledAt) <= now) ? [managed] : [];
-          });
+          const managedPostsForChannel = channelPlacements.flatMap(
+            (placement) => {
+              const managed = managedPostById.get(placement.managedPostId);
+              const slot = publicationPost.publisherPublications
+                ?.find(({ id }) => id === placement.publicationId)
+                ?.placements.find(
+                  ({ telegramChannelId }) => telegramChannelId === channelId,
+                );
+              return managed && (!slot || Date.parse(slot.scheduledAt) <= now)
+                ? [managed]
+                : [];
+            },
+          );
           const scheduledTimes = configuredPlacements
             .filter((placement) => placement.telegramChannelId === channelId)
             .map((placement) => Date.parse(placement.scheduledAt))
@@ -614,34 +707,43 @@ export class CrossPromotionPlanReadService {
           // as an actual campaign reach before its configured publication time.
           const publicationHasStarted =
             !scheduledTimes.length || Math.min(...scheduledTimes) <= now;
-          const resultPosts: Array<{ viewsCount: number | null; reactionsCount: number | null }> = [];
+          const resultPosts: Array<{
+            viewsCount: number | null;
+            performance?: { views72h: number | null } | null;
+            reactionsCount: number | null;
+          }> = [];
           if (publicationHasStarted) {
             const countedMessages = new Set<string>();
             for (const managed of managedPostsForChannel) {
-              const messages = [...new Set(managed.telegramMessageIds)].flatMap((id) => {
-                const post = telegramPostByMessage.get(`${channelId}:${id}`);
-                return post && !countedMessages.has(id) ? [post] : [];
-              });
+              const messages = [...new Set(managed.telegramMessageIds)].flatMap(
+                (id) => {
+                  const post = telegramPostByMessage.get(`${channelId}:${id}`);
+                  return post && !countedMessages.has(id) ? [post] : [];
+                },
+              );
               if (!messages.length) continue;
-              messages.forEach((post) => countedMessages.add(post.telegramMessageId));
+              messages.forEach((post) =>
+                countedMessages.add(post.telegramMessageId),
+              );
               // Telegram media albums can have several message IDs for one placement.
               resultPosts.push({
-                viewsCount: maxMeasuredCount(messages.map((post) => post.viewsCount)),
-                reactionsCount: maxMeasuredCount(messages.map((post) => post.reactionsCount)),
+                viewsCount: maxMeasuredCount(messages.map(placementViews)),
+                reactionsCount: maxMeasuredCount(
+                  messages.map((post) => post.reactionsCount),
+                ),
               });
             }
             for (const candidate of recoveryByPlan.get(row.id) ?? []) {
-              if (candidate.telegramChannelId !== channelId || candidate.instant > now) continue;
-              const match = recoveredTelegramPosts
-                .filter((post) => post.telegramChannelId === channelId &&
-                  post.text === candidate.text &&
-                  post.postDate >= candidate.postDate.gte &&
-                  post.postDate <= candidate.postDate.lte &&
-                  !countedMessages.has(post.telegramMessageId))
-                .sort((left, right) =>
-                  Math.abs(left.postDate.getTime() - candidate.instant) -
-                  Math.abs(right.postDate.getTime() - candidate.instant),
-                )[0];
+              if (
+                candidate.telegramChannelId !== channelId ||
+                candidate.instant > now
+              )
+                continue;
+              const match = matchRecoveredPost(
+                candidate,
+                recoveredTelegramPosts,
+                countedMessages,
+              );
               if (!match) continue;
               countedMessages.add(match.telegramMessageId);
               resultPosts.push(match);
@@ -655,8 +757,12 @@ export class CrossPromotionPlanReadService {
               before == null || after == null
                 ? null
                 : Math.max(0, before - after),
-            postViews: sumMeasuredCount(resultPosts.map((post) => post.viewsCount)),
-            postReactions: sumMeasuredCount(resultPosts.map((post) => post.reactionsCount)),
+            postViews: sumMeasuredCount(
+              resultPosts.map((post) => placementViews(post)),
+            ),
+            postReactions: sumMeasuredCount(
+              resultPosts.map((post) => post.reactionsCount),
+            ),
           };
         }),
         partnerResults: row.partnerChannelIds.map((channelId: string) => {

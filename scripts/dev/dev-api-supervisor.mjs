@@ -91,7 +91,9 @@ export function runApiSupervisor() {
         nestBinary, "start", "--watch", "--config", "nest-cli.dev.json",
         ...(apiPort === 4001
           ? ["--path", "tsconfig.finance-dev.json", "--webpackPath", "webpack.finance-dev.cjs"]
-          : []),
+          : process.env.API_DEV_WEBPACK_PATH
+            ? ["--webpackPath", process.env.API_DEV_WEBPACK_PATH]
+            : []),
       ],
       {
         cwd: apiDirectory,

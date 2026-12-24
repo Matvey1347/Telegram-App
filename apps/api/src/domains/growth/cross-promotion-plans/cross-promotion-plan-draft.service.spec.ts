@@ -2,6 +2,7 @@ import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.ser
 
 function setup() {
   const prisma = {
+    icon: { findFirst: jest.fn() },
     crossPromotionPlan: {
       create: jest.fn(),
       findFirst: jest.fn(),
@@ -26,6 +27,46 @@ function setup() {
 }
 
 describe('CrossPromotionPlanDraftService', () => {
+  it.each([undefined, 'draft-1'])(
+    'rejects inaccessible icons before saving %s',
+    async (id) => {
+      const { service, prisma } = setup();
+      prisma.icon.findFirst.mockResolvedValue(null);
+      await expect(
+        service.save(
+          'user-1',
+          {
+            kind: 'DIRECT_MUTUAL',
+            draft: { post: { iconId: 'foreign' } },
+          },
+          id,
+        ),
+      ).rejects.toThrow('Promotion icon is unavailable');
+      expect(prisma.icon.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: 'foreign',
+          OR: [{ workspaceId: 'workspace-1' }, { workspaceId: null }],
+        },
+        select: { id: true },
+      });
+      expect(prisma.crossPromotionPlan.create).not.toHaveBeenCalled();
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves an accessible icon in the saved post', async () => {
+    const { service, prisma } = setup();
+    prisma.icon.findFirst.mockResolvedValue({ id: 'shared' });
+    prisma.crossPromotionPlan.create.mockResolvedValue({ id: 'draft-1' });
+    await service.save('user-1', {
+      kind: 'DIRECT_MUTUAL',
+      draft: { post: { iconId: 'shared' } },
+    });
+    expect(prisma.crossPromotionPlan.create.mock.calls).toMatchObject([
+      [{ data: { publicationPost: { iconId: 'shared' } } }],
+    ]);
+  });
+
   it('saves an entirely incomplete direct mutual promotion as a database draft', async () => {
     const { service, prisma } = setup();
     prisma.crossPromotionPlan.create.mockResolvedValue({ id: 'draft-1' });

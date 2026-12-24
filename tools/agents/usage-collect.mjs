@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
 import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
-import { normalizeModel, priceUsd } from "./pricing.mjs";
+import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -157,27 +157,65 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
 }
 
 // Per ChatGPT account: latest limits and token spend per working directory.
-export function codexSessions(sessionDir, sinceMs) {
+export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) {
   const accounts = {};
   const spend = [];
-  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
+  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
     let account = null;
     let cwd = null;
     let total = null;
     let first = null;
     let last = null;
+    let context = null;
+    let contextAt = null;
     let model = null;
+    let prompt = "";
+    let priority = false;
+    let usd = 0;
+    let lastPricedTotal = -1;
+    const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
       if (j.type === "turn_context" && p.model) model = p.model;
+      if (j.type === "event_msg" && p.type === "thread_settings_applied" && p.thread_settings) {
+        model = p.thread_settings.model ?? model;
+        priority = p.thread_settings.service_tier === "priority";
+      }
       if (j.type === "session_meta") {
         account = p.creator_account_id ?? null;
         cwd = p.cwd ?? null;
         first = p.timestamp ?? j.timestamp ?? null;
       }
       if (j.timestamp) last = j.timestamp;
+      if (!prompt && j.type === "response_item" && p.type === "message" && p.role === "user") {
+        const text = firstText(p.content).trim();
+        if (text && !/^(# AGENTS\.md|<)/.test(text)) prompt = text.slice(0, 2500);
+      }
       const usage = p.info?.total_token_usage;
       if (usage) total = usage;
+      // Price each request: long-context and priority (fast) tiers cost more
+      // than the flat rate on the session's final totals. A repeated token_count
+      // event (same running total) is not a new request.
+      const turn = p.info?.last_token_usage;
+      if (Number.isFinite(turn?.input_tokens) && newer(j.timestamp, contextAt)) {
+        context = turn.input_tokens;
+        contextAt = j.timestamp;
+      }
+      if (turn && Number.isFinite(usage?.total_tokens) && usage.total_tokens > lastPricedTotal) {
+        const cacheRead = turn.cached_input_tokens ?? 0;
+        const input = Math.max(0, (turn.input_tokens ?? 0) - cacheRead);
+        const output = turn.output_tokens ?? 0;
+        const cost = priceUsd(model, { input, cacheRead, output }, {
+          longContext: input + cacheRead > LONG_CONTEXT_TOKENS, priority,
+        });
+        if (cost > 0) {
+          usd += cost;
+          priced.input += input;
+          priced.cacheRead += cacheRead;
+          priced.output += output;
+          lastPricedTotal = usage.total_tokens;
+        }
+      }
       const rl = p.rate_limits;
       if (rl && account && isSubscriptionLimit(rl.limit_id) && newer(j.timestamp, accounts[account]?.observedAt)) {
         const windows = codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at");
@@ -194,14 +232,23 @@ export function codexSessions(sessionDir, sinceMs) {
     if (total) {
       const cached = total.cached_input_tokens ?? 0;
       const input = Math.max(0, (total.input_tokens ?? 0) - cached);
+      const output = total.output_tokens ?? 0;
+      // Logs may omit individual requests. Estimate only the uncovered tokens;
+      // their per-request context lengths cannot be recovered from session totals.
+      const cost = priced.input <= input && priced.cacheRead <= cached && priced.output <= output
+        ? usd + priceUsd(model, { input: input - priced.input, cacheRead: cached - priced.cacheRead, output: output - priced.output }, { priority })
+        : priceUsd(model, { input, cacheRead: cached, output }, { priority });
       const w = WEIGHTS.codex;
       spend.push({
         provider: "codex",
         account,
         cwd,
+        prompt,
         model: normalizeModel(model),
-        usd: priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }),
+        usd: cost,
         at: last ?? first,
+        context,
+        contextAt,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,
         outputTokens: total.output_tokens ?? 0,
@@ -212,15 +259,21 @@ export function codexSessions(sessionDir, sinceMs) {
   return { accounts, spend };
 }
 
-export function claudeSessions(projectsDir, sinceMs) {
+const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
+
+export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
-  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
+  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
     const seen = new Set();
     let cwd = null;
+    let prompt = "";
     const byModel = new Map();
+    let latestModel = null;
+    let latestAt = null;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
+      if (!prompt && j.type === "user") prompt = firstText(j.message?.content).slice(0, 2500);
       const u = j.message?.usage;
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
@@ -229,6 +282,10 @@ export function claudeSessions(projectsDir, sinceMs) {
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
       const model = normalizeModel(j.message.model);
       if (model === "<synthetic>") continue;
+      if (newer(j.timestamp, latestAt)) {
+        latestAt = j.timestamp;
+        latestModel = model;
+      }
       const parts = {
         input: u.input_tokens ?? 0,
         cacheWrite: u.cache_creation_input_tokens ?? 0,
@@ -236,7 +293,10 @@ export function claudeSessions(projectsDir, sinceMs) {
         output: u.output_tokens ?? 0,
       };
       const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
-      row.at = j.timestamp ?? row.at;
+      if (newer(j.timestamp, row.at)) {
+        row.at = j.timestamp;
+        row.context = parts.input + parts.cacheWrite + parts.cacheRead;
+      }
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
@@ -245,7 +305,7 @@ export function claudeSessions(projectsDir, sinceMs) {
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r });
+      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, prompt, model, ...r, latestContext: model === latestModel });
   }
   return spend;
 }
@@ -253,19 +313,49 @@ export function claudeSessions(projectsDir, sinceMs) {
 // Task attribution from the branch encoded in the worktree folder name.
 // Sub-task branches such as rv-r100o (review of R10.0) carry extra digits, so
 // the longest prefix that is a known task id wins.
-export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App" } = {}) {
+export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App", prompt = "" } = {}) {
   if (!cwd) return { task: null, role: "other" };
   const inRepo = cwd.includes(`/${repo}`);
-  const folder = cwd.includes("/.t3/worktrees/") ? basename(cwd).replace(/-[0-9a-f]{16}$/, "") : "";
+  // The worktree folder is the segment right after `/.t3/worktrees/<repo>/`;
+  // a session may have started in a subfolder such as `.../apps/api`.
+  const wtMatch = /\/\.t3\/worktrees\/[^/]+\/([^/]+)/.exec(cwd);
+  const folder = wtMatch ? wtMatch[1].replace(/-[0-9a-f]{16}$/, "") : "";
   if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
+  if (inRepo && /^t3-/.test(folder)) {
+    const exec = executorPrompt(prompt, taskIds);
+    if (exec) return exec;
+  }
+  if (inRepo && /^(hotfix|fix)-/.test(folder) && !/(?:^|-)r\d/.test(folder)) return { task: null, role: "unassigned-dev" };
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
-  const pr = /(?:^|-)o(\d+)/.exec(folder);
+  const verify = /^v(\d+)-verify-/.exec(folder);
+  if (verify && (!taskIds || taskIds.has(Number(verify[1])))) return { task: Number(verify[1]), role };
+  const pr = /(?:^|-)o(\d+)/.exec(folder) ?? /^review-pr(\d+)$/.exec(folder);
   if (pr && prToTask[pr[1]] !== undefined) return { task: prToTask[pr[1]], role };
+  // rv-37a-<epoch> (review of task 37) and plan-<slug>-27 (planning of task 27).
+  const bare = /^rv-(\d+)[a-z]?-\d{8,}$/.exec(folder) ?? /^plan-.+-(\d+)$/.exec(folder);
+  if (bare && (!taskIds || taskIds.has(Number(bare[1])))) return { task: Number(bare[1]), role };
+  // rv-c<N>-<epoch>: N is a PR number (via links) or, failing that, a task id.
+  const rc = /^rv-c(\d+)[a-z]?-\d{8,}$/.exec(folder);
+  if (rc && prToTask[rc[1]] !== undefined) return { task: prToTask[rc[1]], role };
+  if (rc && taskIds?.has(Number(rc[1]))) return { task: Number(rc[1]), role };
   const r = /(?:^|-)r(\d+)/.exec(folder);
   if (!r) return { task: null, role: inRepo ? "coordination" : "other" };
   let digits = r[1];
   if (taskIds) while (digits.length > 1 && !taskIds.has(Number(digits))) digits = digits.slice(0, -1);
   return { task: Number(digits), role };
+}
+
+// An anonymous `t3-<id>` thread is development, not coordination, when its
+// first prompt is an executor brief ("Ты исполнитель … ЗАДАЧА:\n#N",
+// "Задача владельца …") or a T3 delegation ("Act as the review sub-agent").
+export const DELEGATED_PROMPT = /Act as the [a-z]+ sub-agent/;
+const EXECUTOR_PROMPT = new RegExp(`Ты исполнитель|Задача владельца|${DELEGATED_PROMPT.source}`);
+function executorPrompt(prompt, taskIds) {
+  if (!prompt || !EXECUTOR_PROMPT.test(prompt)) return null;
+  const n = /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
+  const role = prompt.includes("Act as the review sub-agent") ? "review" : "impl";
+  if (n && (!taskIds || taskIds.has(Number(n)))) return { task: Number(n), role };
+  return { task: null, role: "unassigned-dev" };
 }
 
 export function prMap(tasks) {
@@ -293,9 +383,10 @@ export function attribute({ accounts, spend, tasks }) {
   const perTask = {};
   const coordination = blank();
   const otherProjects = blank();
+  const unassignedDev = blank();
   for (const s of spend) {
-    const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
-    const row = task === null ? (role === "other" ? otherProjects : coordination) : (perTask[task] ??= blank());
+    const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds, prompt: s.prompt });
+    const row = task === null ? (role === "other" ? otherProjects : role === "unassigned-dev" ? unassignedDev : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
     const usd = s.usd ?? 0;
@@ -312,6 +403,7 @@ export function attribute({ accounts, spend, tasks }) {
     const details = (row.modelDetails ??= {});
     const modelRow = (details[model] ??= { tokens: 0, reviewUsd: 0 });
     modelRow.tokens += s.tokens;
+    if (priceStatus(model) === "unknown") modelRow.priceStatus = "unknown";
     row.sessions += 1;
     if (role === "review") {
       modelRow.reviewUsd += usd;
@@ -329,10 +421,22 @@ export function attribute({ accounts, spend, tasks }) {
     perTask: Object.fromEntries(Object.entries(perTask).map(([k, v]) => [k, round(v)])),
     coordination: round(coordination),
     otherProjects: round(otherProjects),
+    unassignedDev: round(unassignedDev),
   };
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
+// A reading typed in from the provider's own usage page (config
+// accounts.<id>.manualQuota) wins only while newer than every automatic one.
+// Plans with no 5-hour window (Codex Pro) set noFiveHour.
+export function withManualQuota(latest, manual) {
+  if (!manual || !Number.isFinite(manual.weeklyPct) || !manual.observedAt) return latest;
+  if (latest.observedAt && !latest.error && !newer(manual.observedAt, latest.observedAt)) return latest;
+  const { fiveHourPct, fiveHourResetsAt, error, ...rest } = latest;
+  return { ...rest, weeklyPct: manual.weeklyPct, weeklyResetsAt: manual.weeklyResetsAt ?? rest.weeklyResetsAt,
+    observedAt: manual.observedAt, quotaSource: manual.source ?? "owner-usage-page" };
+}
+
 export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = new Date() }) {
   const policy = config.accounts ?? {};
   const out = [];
@@ -359,10 +463,11 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
       .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
     const freshWeekly = candidates.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
     const freshOther = candidates.filter((reading) => quotaWindowCurrent(reading, "fiveHour", now));
-    const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
+    let latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
     const hold = currentWeeklyReading(candidates, now);
     const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
+    latest = withManualQuota(latest, p.manualQuota);
     out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
@@ -376,27 +481,44 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
       ? { ...BOGDAN_RESERVES, blocked: !instance || route.bogdanAccessConfirmed !== true }
       : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
     if (account) Object.assign(account, { label, ...reserve });
-    else out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
+    else if (!out.some((a) => a.label === label)) out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
   }
   return out;
+}
+
+const DAY_MS = 86_400_000;
+const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+// One usable 30-day report out of a cached summary. Exactly 30 days (the T3
+// default) is taken whole. A broader report is cut to its last 30 calendar days
+// ending at untilDay using its dated daily buckets; undated or too short
+// reports yield nothing rather than an invented or prorated figure.
+function thirtyDaySummary(summary) {
+  const { sinceDay, untilDay, buckets } = summary ?? {};
+  if (!Array.isArray(buckets) || !isDay(sinceDay) || !isDay(untilDay)) return null;
+  const span = Date.parse(untilDay) - Date.parse(sinceDay);
+  if (span < 29 * DAY_MS) return null;
+  if (span === 29 * DAY_MS) return { sinceDay, buckets };
+  const from = new Date(Date.parse(untilDay) - 29 * DAY_MS).toISOString().slice(0, 10);
+  if (!buckets.every((b) => isDay(b?.day))) return null;
+  return { sinceDay: from, buckets: buckets.filter((b) => b.day >= from && b.day <= untilDay) };
 }
 
 export function readT3Spend(home = HOME) {
   try {
     const { entries } = JSON.parse(readFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), "utf8"));
-    const summary = entries.map(({ summary }) => summary)
-      .filter(({ sinceDay, untilDay, buckets }) => Array.isArray(buckets) &&
-        Date.parse(untilDay) - Date.parse(sinceDay) === 29 * 86_400_000)
-      .sort((a, b) => b.readAt.localeCompare(a.readAt))[0];
-    if (!summary?.buckets.length) return null;
+    const usable = entries.map(({ summary }) => ({ summary, window: thirtyDaySummary(summary) }))
+      .filter(({ summary, window }) => window?.buckets.length && typeof summary.readAt === "string")
+      .sort((x, y) => y.summary.readAt.localeCompare(x.summary.readAt))[0];
+    if (!usable) return null;
     const byProvider = {};
-    for (const { provider, costUsd, unpricedRecords } of summary.buckets) {
+    for (const { provider, costUsd, unpricedRecords } of usable.window.buckets) {
       const row = (byProvider[provider] ??= { usd: 0, unpricedRecords: 0 });
       row.usd += costUsd ?? 0;
       row.unpricedRecords += unpricedRecords ?? 0;
     }
-    const { sinceDay, untilDay, readAt } = summary;
-    return { sinceDay, untilDay, readAt, byProvider };
+    const { untilDay, readAt, timeZone } = usable.summary;
+    return { sinceDay: usable.window.sinceDay, untilDay, readAt, ...(typeof timeZone === "string" && timeZone && { timeZone }), byProvider };
   } catch {
     return null;
   }

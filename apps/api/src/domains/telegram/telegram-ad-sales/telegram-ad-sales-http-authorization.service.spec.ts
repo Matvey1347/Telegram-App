@@ -31,6 +31,18 @@ describe('Telegram Ad Sales HTTP financial authorization', () => {
     };
   }
 
+  it('restricts a batch payment to editable sales and requires payment access', async () => {
+    const keys = ['adSales.sales.view', 'adSales.sales.editOwn'];
+    await expect(fixture(keys).service.paymentScope('user')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      fixture([...keys, 'adSales.sales.registerPayment']).service.paymentScope(
+        'user',
+      ),
+    ).resolves.toEqual({ assignedMemberId: 'member' });
+  });
+
   it('requires registerPayment in addition to edit permission', async () => {
     const { service, findFirst } = fixture([
       'adSales.sales.view',
@@ -69,5 +81,23 @@ describe('Telegram Ad Sales HTTP financial authorization', () => {
     await expect(service.requireCreate('user', true)).rejects.toThrow(
       ForbiddenException,
     );
+  });
+
+  it('resolves the workspace only after authorizing sale visibility', async () => {
+    const { service, findFirst } = fixture([
+      'adSales.sales.view',
+      'adSales.sales.editOwn',
+    ]);
+    await expect(service.requireSale('user', 'sale', 'view')).resolves.toBe(
+      'workspace',
+    );
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'sale',
+        workspaceId: 'workspace',
+        assignedMemberId: 'member',
+      },
+      select: { id: true },
+    });
   });
 });

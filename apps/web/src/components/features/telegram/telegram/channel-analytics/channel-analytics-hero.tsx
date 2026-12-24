@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import {
   Button,
   DateRangeInput,
@@ -71,7 +72,7 @@ export function ChannelMetricsDeck({
   metrics: Array<{
     key: string;
     title: string;
-    value: string;
+    value: ReactNode;
     hint?: string;
     tip?: string;
   }>;
@@ -148,7 +149,7 @@ function CompactMetric({
   metric: {
     key?: string;
     title: string;
-    value: string;
+    value: ReactNode;
     hint?: string;
     tip?: string;
   };

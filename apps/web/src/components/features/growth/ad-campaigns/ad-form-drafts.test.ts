@@ -63,6 +63,7 @@ describe("ad form draft meaning", () => {
     ).toEqual({
       telegramChannelId: "channel-1",
       assignedMemberId: null,
+      workspaceCreativeId: null,
       promoIds: ["promo-1"],
       inviteLinkIds: [],
       inviteLinkWindows: {},

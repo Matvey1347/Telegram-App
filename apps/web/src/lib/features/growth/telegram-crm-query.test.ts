@@ -7,6 +7,8 @@ import type {
 import {
   applyCrmReplyMessage,
   patchCrmContactCaches,
+  patchCrmInboxPeer,
+  removeCrmInboxPeer,
   telegramCrmKeys,
 } from "./telegram-crm-query";
 
@@ -77,6 +79,36 @@ describe("CRM live reply summary cache", () => {
       outboundMessageCount: 1,
       muted: false,
     });
+  });
+});
+
+describe("CRM inbox peer cache updates", () => {
+  it("patches and removes the matching peer across inbox lists without changing other rows", () => {
+    const client = new QueryClient();
+    const first = telegramCrmKeys.inboxList({ page: 1, pageSize: 12 });
+    const second = telegramCrmKeys.inboxList({ page: 2, pageSize: 12 });
+    const page = {
+      items: [{ peer: { id: "peer-1" }, unreadCount: 2 }, { peer: { id: "peer-2" }, unreadCount: 4 }],
+      pagination: { totalItems: 2 },
+    };
+    client.setQueryData(first, page);
+    client.setQueryData(second, page);
+
+    patchCrmInboxPeer(client, "peer-1", { unreadCount: 0 });
+    for (const key of [first, second]) {
+      expect(client.getQueryData(key)).toMatchObject({
+        items: [{ peer: { id: "peer-1" }, unreadCount: 0 }, { peer: { id: "peer-2" }, unreadCount: 4 }],
+        pagination: { totalItems: 2 },
+      });
+    }
+    removeCrmInboxPeer(client, "peer-1");
+    for (const key of [first, second]) {
+      expect(client.getQueryData(key)).toMatchObject({
+        items: [{ peer: { id: "peer-2" }, unreadCount: 4 }],
+        pagination: { totalItems: 1 },
+      });
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    }
   });
 });
 

@@ -7,6 +7,7 @@ import type {
   CrmMemberSummary,
 } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { formatDateTime } from "@/lib/date-format";
 import { MasonryGrid, Skeleton } from "@/components/ui/primitives";
 
@@ -24,20 +25,11 @@ export function CrmContactRevenue({
     <span className="flex flex-col gap-0.5 tabular-nums">
       {amounts.map((item) => (
         <span key={item.currency}>
-          {formatAmount(item.amount)} {item.currency}
+          <DisplayMoneyAmount money={item} />
         </span>
       ))}
     </span>
   );
-}
-
-function formatAmount(value: string) {
-  const amount = Number(value);
-  return Number.isFinite(amount)
-    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(
-        amount,
-      )
-    : value;
 }
 
 export function CrmCardPreviewPopover({
@@ -152,6 +144,7 @@ export function CrmMinimizedChatLauncher({
         onClick={onRestore}
         aria-label={`Restore ${count} open ${count === 1 ? "chat" : "chats"}`}
         title="Open chats"
+        data-floating-chats
         className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full border border-blue-500 bg-blue-600 text-white shadow-2xl transition hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 focus:ring-offset-neutral-950"
       >
         <MessageSquare size={24} />

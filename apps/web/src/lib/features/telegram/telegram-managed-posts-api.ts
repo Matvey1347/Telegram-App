@@ -69,6 +69,7 @@ export function createTelegramManagedPostsApi({
         status?: string;
         search?: string;
         all?: boolean;
+        autopilotRunId?: string;
       },
     ) =>
       (

@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import type { ResolvedEmoji } from '@telegram-system/shared';
 import { createCollapsibleReplyKeyboard } from '@api/telegram/shared/markup/telegram-reply-keyboard';
 import { systemBotEmoji } from './telegram-system-bot-presentation';
@@ -6,12 +7,13 @@ const SYSTEM_BOT_ACTIONS: Readonly<Record<string, string>> = {
   Finance: '/finance',
   Posts: '/posts',
   'Ad Sale': '/adsale',
+  [`${nxIcon('add')} Create promo`]: '/promo',
   Settings: '/settings',
   Workspace: '/settings',
-  '💰 Finance': '/finance',
-  '📝 Posts': '/posts',
-  '💼 Ad Sale': '/adsale',
-  '⚙️ Settings': '/settings',
+  [`${nxIcon('money')} Finance`]: '/finance',
+  [`${nxIcon('draft')} Posts`]: '/posts',
+  [`${nxIcon('adsale')} Ad Sale`]: '/adsale',
+  [`${nxIcon('settings')} Settings`]: '/settings',
 };
 
 export const SYSTEM_BOT_COMMANDS = [
@@ -20,12 +22,13 @@ export const SYSTEM_BOT_COMMANDS = [
   { command: 'posts', description: 'Browse and create channel posts' },
   { command: 'post', description: 'Create a new channel post' },
   { command: 'adsale', description: 'Record an advertising sale' },
+  { command: 'promo', description: 'Create a promo' },
   { command: 'finance', description: 'Record income or expense' },
   { command: 'settings', description: 'Bot account and workspace settings' },
 ] as const;
 
 export const SYSTEM_BOT_HELP_TEXT =
-  '🤖 Use the square keyboard icon next to the message field. You can also type these commands:\n📝 /posts — browse and create channel posts\n➕ /post — directly create a new post\n💼 /adsale — quickly record an advertising sale\n💰 /finance — record income or expense\n⚙️ /settings — bot account and workspace settings';
+  `${nxIcon('bot')} Use the square keyboard icon next to the message field. You can also type these commands:\n${nxIcon('draft')} /posts — browse and create channel posts\n${nxIcon('add')} /post — directly create a new post\n${nxIcon('adsale')} /adsale — quickly record an advertising sale\n${nxIcon('money')} /finance — record income or expense\n${nxIcon('settings')} /settings — bot account and workspace settings`;
 
 export function systemBotCommandFor(text: string | undefined) {
   return text ? (SYSTEM_BOT_ACTIONS[text] ?? text) : undefined;
@@ -36,11 +39,12 @@ export function systemBotMenuPayload(workspace: {
   avatarPresentation?: ResolvedEmoji | null;
 }) {
   return {
-    text: `${systemBotEmoji(workspace.avatarPresentation, '🏢')} Workspace: ${workspace.name}`,
+    text: `${systemBotEmoji(workspace.avatarPresentation, nxIcon('workspace'))} Workspace: ${workspace.name}`,
     reply_markup: createCollapsibleReplyKeyboard(
       [
-        [{ text: '📝 Posts' }, { text: '💼 Ad Sale' }],
-        [{ text: '💰 Finance' }, { text: '⚙️ Settings' }],
+        [{ text: `${nxIcon('draft')} Posts` }, { text: `${nxIcon('adsale')} Ad Sale` }],
+        [{ text: `${nxIcon('add')} Create promo` }],
+        [{ text: `${nxIcon('money')} Finance` }, { text: `${nxIcon('settings')} Settings` }],
       ],
       { inputFieldPlaceholder: 'Choose an action or send a message' },
     ),

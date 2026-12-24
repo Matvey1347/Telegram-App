@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readChannelEstimates } from './dashboard-comparison-estimate';
 import {
   readAudienceMovement,
   readReachObservations,
@@ -29,6 +30,24 @@ integration('dashboard native observations in PostgreSQL', () => {
       });
       const date = new Date('2026-10-01T00:00:00.000Z');
       const range = { from: date, to: new Date('2026-10-01T23:59:59.999Z') };
+      await db.telegramChannelAudienceSnapshot.createMany({
+        data: [
+          {
+            workspaceId: workspace.id,
+            telegramChannelId: channel.id,
+            collectedAt: new Date('2026-09-30T00:00:00Z'),
+            subscribersCount: 1000,
+            postsWindow: 0,
+          },
+          {
+            workspaceId: workspace.id,
+            telegramChannelId: channel.id,
+            collectedAt: new Date('2026-09-01T00:00:00Z'),
+            subscribersCount: 500,
+            postsWindow: 0,
+          },
+        ],
+      });
       await db.telegramChannelStatsPoint.createMany({
         data: ['Joined', 'Left'].map((seriesLabel, index) => ({
           workspaceId: workspace.id,
@@ -70,6 +89,34 @@ integration('dashboard native observations in PostgreSQL', () => {
         ],
       });
       const now = new Date('2026-10-06T00:00:00.000Z');
+      const estimate = await readChannelEstimates(
+        db as PrismaService,
+        workspace.id,
+        [channel.id],
+        range,
+        range,
+        now,
+      );
+      expect(estimate.get(channel.id)).toMatchObject({
+        startSubscribers: 1000,
+        left: 24,
+      });
+      const distant = {
+        from: new Date('2026-10-10T00:00:00Z'),
+        to: new Date('2026-10-10T23:59:59Z'),
+      };
+      expect(
+        (
+          await readChannelEstimates(
+            db as PrismaService,
+            workspace.id,
+            [channel.id],
+            distant,
+            distant,
+            now,
+          )
+        ).get(channel.id)?.startSubscribers,
+      ).toBeNull();
       await expect(
         readAudienceMovement(
           db as PrismaService,

@@ -6,7 +6,6 @@ import { Button, Modal } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import type { TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
-import { scheduleProgressDismiss } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
 
@@ -162,15 +161,36 @@ export function ChannelSyncScopeModal({
   postLimit?: number;
   onPostLimitChange?: (value: number) => void;
   statusContent?: ReactNode;
-  onSubmit: () => void;
+  onSubmit: (payload: TelegramChannelSyncSelection & { postLimit?: number }) => void;
   onSyncAll?: () => void;
 }) {
   const selectedCount = SYNC_OPTIONS.filter(
     (option) => selection[option.key],
   ).length;
 
+  const footer = (
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="secondary" onClick={onClose} disabled={isSyncing}>
+        Close
+      </Button>
+      {onSyncAll ? (
+        <Button variant="secondary" onClick={onSyncAll} disabled={isSyncing}>
+          Sync all
+        </Button>
+      ) : null}
+      <Button
+        variant="primary"
+        loading={isSyncing}
+        onClick={() => onSubmit({ ...selection, postLimit })}
+        disabled={isSyncing || selectedCount === 0}
+      >
+        {submitLabel}
+      </Button>
+    </div>
+  );
+
   return (
-    <Modal open={open} onClose={onClose} title={title}>
+    <Modal open={open} onClose={onClose} title={title} loading={isSyncing} footer={footer}>
       <div className="space-y-4">
         <div className="text-sm text-neutral-300">
           <p>{description}</p>
@@ -224,27 +244,6 @@ export function ChannelSyncScopeModal({
             {isSyncing ? "Synchronization in progress…" : "Ready to sync"}
           </span>
         </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} disabled={isSyncing}>
-            Close
-          </Button>
-          {onSyncAll ? (
-            <Button
-              variant="secondary"
-              onClick={onSyncAll}
-              disabled={isSyncing}
-            >
-              Sync all
-            </Button>
-          ) : null}
-          <Button
-            variant="primary"
-            onClick={onSubmit}
-            disabled={isSyncing || selectedCount === 0}
-          >
-            {isSyncing ? "Syncing…" : submitLabel}
-          </Button>
-        </div>
       </div>
     </Modal>
   );
@@ -263,7 +262,7 @@ export function WorkspaceChannelSyncModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { pushToast, setProgress, clearProgress } = useAppToast();
+  const { pushToast } = useAppToast();
   const [selection, setSelection] = useState<TelegramChannelSyncSelection>(
     storedWorkspaceSyncSelection,
   );
@@ -273,45 +272,8 @@ export function WorkspaceChannelSyncModal({
   };
   const mutation = useMutation({
     mutationFn: () =>
-      telegramChannelsApi.syncWorkspaceChannelsWithProgress(
-        selection,
-        (item, current, total) => {
-          const stage =
-            item.stageTotal && item.stageCurrent != null
-              ? ` (${item.stageCurrent}/${item.stageTotal})`
-              : "";
-          setProgress({
-            id: "workspace-channel-sync",
-            title: "Sync all channels",
-            current,
-            total,
-            message: `${item.channelTitle}: ${item.message}${stage}`,
-            successCount: item.successful,
-            failedCount: item.failed,
-            skippedCount: item.skipped,
-          });
-        },
-      ),
-    onMutate: () => {
-      setProgress({
-        id: "workspace-channel-sync",
-        title: "Sync all channels",
-        message: "Synchronizing active channels your workspace can administer…",
-      });
-    },
+      telegramChannelsApi.syncWorkspaceChannelsWithProgress(selection, () => undefined),
     onSuccess: async (result) => {
-      setProgress({
-        id: "workspace-channel-sync",
-        title: "Sync all channels",
-        message:
-          result.summary ||
-          `Synced ${result.successful}/${result.total} channels.`,
-        completed: true,
-        successCount: result.successful,
-        failedCount: result.failed,
-        skippedCount: result.skipped,
-      });
-      scheduleProgressDismiss(clearProgress, "workspace-channel-sync");
       onClose();
       // The aggregate run can update every channel card. Refetch the list
       // family once instead of issuing a browser request per channel.
@@ -332,7 +294,6 @@ export function WorkspaceChannelSyncModal({
       );
     },
     onError: (error: unknown) => {
-      clearProgress("workspace-channel-sync");
       pushToast(
         requestErrorMessage(error, "Workspace channel sync failed."),
         "error",

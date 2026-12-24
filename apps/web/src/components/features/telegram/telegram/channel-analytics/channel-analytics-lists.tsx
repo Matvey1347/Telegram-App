@@ -224,7 +224,7 @@ export function ChannelPostMetricsSection({
                         : null
                     }
                     onSaveManualMetrics={(postId, payload) =>
-                      manualMetricsMutation.mutate({ postId, payload })
+                      manualMetricsMutation.mutateAsync({ postId, payload })
                     }
                   />
                   {postsData?.pagination ? (

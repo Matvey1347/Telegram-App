@@ -28,7 +28,15 @@ import { publicationNotificationKeys } from "@/lib/query-keys";
 
 type Destination = PublicationNotificationDestination | PublicationConfirmationDestination;
 
-function MessagePart({ text, href, strong }: PublicationNotificationPart) {
+function MessagePart({ text, href, strong, icon }: PublicationNotificationPart) {
+  if (icon) {
+    return (
+      <span className="inline-flex items-center gap-1.5 align-middle">
+        <IconAvatar icon={icon} size="xs" decorative />
+        {text && <span className={strong ? "font-semibold" : undefined}>{text}</span>}
+      </span>
+    );
+  }
   return href ? (
     <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-sky-300 underline">
       {text}
@@ -59,10 +67,10 @@ function MessagePreview({
       <div
         className={`space-y-1 rounded-xl p-3 text-sm leading-6 text-white ${destination === "IN_APP" ? "border border-neutral-700 bg-neutral-900" : "bg-[#1e2c3b]"}`}
       >
-        {lines.map(({ icon, parts, indent, ...part }, index) => (
+        {lines.map(({ icon, parts, indent, quote, ...part }, index) => (
           <div
             key={index}
-            className={`flex min-h-5 items-start gap-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${indent ? "pl-5" : ""}`}
+            className={`flex min-h-5 items-start gap-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${indent ? "pl-5" : ""} ${quote ? "ml-1 border-l-2 border-sky-400/60 pl-2" : ""}`}
           >
             {icon && <IconAvatar icon={icon} size="xs" decorative />}
             <div className="min-w-0">

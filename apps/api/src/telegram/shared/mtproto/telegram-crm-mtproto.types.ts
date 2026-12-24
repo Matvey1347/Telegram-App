@@ -5,6 +5,8 @@ export type TelegramCrmMtprotoCredentials = {
   apiId: string;
   apiHash: string;
   session: string;
+  /** Keys per-account transfer limits across reopened handles. */
+  accountId?: string;
 };
 
 export type TelegramCrmMtprotoPeer = {
@@ -264,6 +266,7 @@ export interface TelegramCrmMtprotoHandle {
   onUpdate(
     handler: (update: TelegramCrmMtprotoUpdate) => void,
     onError?: (error: Error) => void,
+    canYield?: () => boolean,
   ): () => void;
   close(): Promise<void>;
 }

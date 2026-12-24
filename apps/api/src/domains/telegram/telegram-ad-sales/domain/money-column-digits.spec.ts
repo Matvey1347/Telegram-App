@@ -43,6 +43,17 @@ describe('money values must fit DECIMAL(65,30) as sent', () => {
     expect(fitsMoneyColumn('0.0000000000000000004')).toBe(true);
   });
 
+  it('rejects values outside the 35 integer digit range', () => {
+    expect(
+      fitsMoneyColumn(
+        '99999999999999999999999999999999999.999999999999999999999999999999',
+      ),
+    ).toBe(true);
+    expect(fitsMoneyColumn('1e35')).toBe(false);
+    expect(fitsMoneyColumn('-1e35')).toBe(false);
+    expect(() => pay(1e35, [])).toThrow('Amounts must be less than 1e35');
+  });
+
   it('rejects shares the column would round, though their exact total fits, in both orders', () => {
     expect(exactSum(finer).eq(100)).toBe(true);
     for (const shares of [finer, [...finer].reverse()]) {
@@ -76,6 +87,9 @@ describe('money values must fit DECIMAL(65,30) as sent', () => {
       );
     const failed = async (errors: ReturnType<typeof validate>) =>
       JSON.stringify(await errors).includes('fitsMoneyColumn');
+    expect(await failed(payment(1e35, 0))).toBe(true);
+    expect(await failed(payment(100, 1e35))).toBe(true);
+    expect(await failed(price(1e35))).toBe(true);
     expect(await failed(payment(100, 5e-31))).toBe(true);
     expect(await failed(payment(5e-31, 0))).toBe(true);
     expect(await failed(price(5e-31))).toBe(true);

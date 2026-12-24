@@ -23,6 +23,7 @@ import {
   TelegramAdAnalyticsSeriesQueryDto,
 } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+import { TelegramAdSalesAnalyticsController } from './telegram-ad-sales-analytics.controller';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 
 const decimal = (value: number | string) => new Prisma.Decimal(value);
@@ -335,6 +336,7 @@ function createService() {
     telegramUserAccountIntegration: { findFirst: jest.fn() },
     telegramChannelAudienceSnapshot: { findFirst: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(async (operation: any) =>
       typeof operation === 'function'
         ? operation(prisma)
@@ -377,6 +379,7 @@ function createService() {
   const currencyConversionService: any = {
     getRate: jest.fn().mockResolvedValue(1),
     convertCurrency: jest.fn(),
+    prepareHistoricalRateSources: jest.fn(),
   };
   const financeCategoriesService: any = {
     ensureSystemCategories: jest.fn().mockResolvedValue(undefined),
@@ -608,6 +611,74 @@ describe('TelegramAdSalesService', () => {
         where: { workspaceId: 'ws-1', advertiserId: 'advertiser-1' },
       }),
     );
+  });
+
+  it.each([
+    ['UAH', 41, { amount: '738', currency: 'UAH' }],
+    ['USD', null, { amount: '18', currency: 'USD' }],
+    ['UAH', null, { amount: '18', currency: 'USD', rateUnavailable: true }],
+  ])('values a USD deal displayed in %s with dated rate %s', async (currency, rate, expected) => {
+    const { service, prisma, currencyConversionService } = createService();
+    const sale = makeSale({ externalAgreedAmount: decimal(18), placements: [] });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
+      new Map([[sale.createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(rate) }]]),
+    );
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, currency);
+
+    expect(result.displayAgreedAmount).toEqual(expected);
+    expect(result.totalAgreedAmount).toBe('18');
+    expect(prisma.telegramAdSale.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: sale.id, workspaceId: sale.workspaceId } }),
+    );
+    if (currency === 'USD') {
+      expect(currencyConversionService.prepareHistoricalRateSources).not.toHaveBeenCalled();
+    } else {
+      expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledWith(sale.workspaceId, [sale.createdAt]);
+    }
+  });
+
+  it('shows a zeroed external deal as free (total 0)', async () => {
+    const { service, prisma } = createService();
+    const sale = makeSale({ externalAgreedAmount: decimal(0), placements: [] });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'USD');
+
+    expect(result.totalAgreedAmount).toBe('0');
+    expect(result.displayAgreedAmount).toEqual({ amount: '0', currency: 'USD' });
+  });
+
+  it('values placement and payment displays on their respective dates and keeps missing-rate amounts', async () => {
+    const { service, prisma, currencyConversionService } = createService();
+    const payment = makePayment();
+    const sale = makeSale({
+      placements: [
+        makePlacement({ agreedPrice: decimal(18) }),
+        makePlacement({ id: 'eur-placement', currency: 'EUR', agreedPrice: decimal(5) }),
+      ],
+      payments: [payment],
+    });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [sale.createdAt.toISOString(), { getRate: (from: string) => from === 'USD' ? 40 : null }],
+      [payment.paidAt.toISOString(), { getRate: () => 41 }],
+    ]));
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'UAH');
+
+    expect(result.displayAgreedByCurrency).toEqual([
+      { amount: '5', currency: 'EUR', rateUnavailable: true },
+      { amount: '720', currency: 'UAH' },
+    ]);
+    expect(result.displayPlacementAmounts).toEqual({
+      'placement-1': [{ amount: '4920', currency: 'UAH' }],
+      'eur-placement': [{ amount: '5', currency: 'EUR', rateUnavailable: true }],
+    });
+    expect(result.displayPaymentAmounts).toEqual({ 'payment-1': { amount: '4920', currency: 'UAH' } });
+    expect(result.payments[0].amount).toBe('120');
+    expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledTimes(1);
   });
 
   it('hydrates deal-detail metrics from the same managed post as the sale list', async () => {
@@ -1176,6 +1247,60 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdvertiser.create).not.toHaveBeenCalled();
   });
 
+  it('serializes advertiser details, contacts, activities and tasks', async () => {
+    const { service, prisma } = createService();
+    const date = new Date('2026-08-07T10:00:00.000Z');
+    prisma.telegramAdvertiser.findFirst.mockResolvedValue({
+      id: 'advertiser-1',
+      workspaceId: 'ws-1',
+      stage: TelegramCrmContactStage.CUSTOMER,
+      totalRevenueInPrimaryCurrency: decimal('1500.25'),
+      averageOrderValueInPrimaryCurrency: decimal('250.05'),
+      createdAt: date,
+      updatedAt: date,
+      contacts: [
+        {
+          id: 'contact-1',
+          type: 'EMAIL',
+          value: 'buyer@example.com',
+          createdAt: date,
+          updatedAt: date,
+        },
+      ],
+      activities: [{ id: 'activity-1', occurredAt: date, createdAt: date }],
+      tasks: [{ id: 'task-1', dueAt: date, createdAt: date, updatedAt: date }],
+    });
+
+    const result = await service.getAdvertiserDetails('user-1', 'advertiser-1');
+    expect(JSON.parse(JSON.stringify(result))).toEqual(
+      expect.objectContaining({
+        id: 'advertiser-1',
+        totalRevenueInPrimaryCurrency: '1500.25',
+        averageOrderValueInPrimaryCurrency: '250.05',
+        contacts: [
+          expect.objectContaining({
+            id: 'contact-1',
+            value: 'buyer@example.com',
+            createdAt: '2026-08-07T10:00:00.000Z',
+          }),
+        ],
+        recentActivities: [
+          expect.objectContaining({
+            id: 'activity-1',
+            occurredAt: '2026-08-07T10:00:00.000Z',
+          }),
+        ],
+        openTasks: [
+          expect.objectContaining({
+            id: 'task-1',
+            dueAt: '2026-08-07T10:00:00.000Z',
+            remindAt: null,
+          }),
+        ],
+      }),
+    );
+  });
+
   it('reuses the existing client when a Telegram username is submitted again', async () => {
     const { service, prisma } = createService();
     const existing = { id: 'advertiser-a20', telegramUsername: 'a20_admin' };
@@ -1288,7 +1413,8 @@ describe('TelegramAdSalesService', () => {
 
   it('schedules every future placement without publishing up to a minute early', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-27T07:30:00.000Z'));
-    const { service, prisma } = createService();
+    const { service, prisma, botConfirmation } = createService();
+    botConfirmation.sendScheduledOnce.mockImplementation(() => new Promise(() => {}));
     const placements = [
       makePlacement({
         id: 'placement-1',
@@ -1328,6 +1454,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(publish).not.toHaveBeenCalled();
     expect(schedule).toHaveBeenCalledTimes(2);
+    expect(botConfirmation.sendScheduledOnce).toHaveBeenCalledTimes(1);
     expect(result.results).toEqual([
       expect.objectContaining({ placementId: 'placement-1', success: true }),
       expect.objectContaining({ placementId: 'placement-2', success: true }),
@@ -2198,6 +2325,7 @@ describe('TelegramAdSalesService', () => {
       telegramIdVerificationStatus: 'VERIFIED',
       publishedAt: new Date('2026-08-01T18:00:00.000Z'),
       telegramMessageIds: ['42'],
+      text: '**Offer**',
     });
     prisma.telegramPost.findFirst.mockResolvedValue({
       id: 'post-1',
@@ -2229,6 +2357,7 @@ describe('TelegramAdSalesService', () => {
         where: { id: 'placement-1' },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
+          creativeSnapshot: { preview: 'Offer', mediaKind: null },
           status: TelegramAdPlacementStatus.PUBLISHED,
           telegramPostId: 'post-1',
           publishedAt: new Date('2026-08-01T18:00:00.000Z'),
@@ -2646,6 +2775,43 @@ describe('TelegramAdSalesService', () => {
     expect(result.telegramChannelNetworkId).toBe('network-1');
   });
 
+  it('gives a new placement the currency the deal has once a currency change in flight has committed', async () => {
+    const { service, prisma } = createService();
+    // Read before the change committed, then again under the deal's currency lock.
+    prisma.telegramAdSale.findFirst
+      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce({ settlementCurrency: 'USD' });
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', workspaceId: 'ws-1', timePosts: [] });
+    prisma.telegramAdSalePlacement.create.mockResolvedValue(makePlacement());
+
+    await service.addPlacement('user-1', 'sale-1', {
+      telegramChannelId: 'channel-1',
+      scheduledAt: '2026-08-02T10:00:00.000Z',
+      timezone: 'UTC',
+    });
+
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.telegramAdSalePlacement.create.mock.invocationCallOrder[0],
+    );
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ currency: 'USD' }) }),
+    );
+
+    // A currency the client, snapshot or product still carries from before the change is refused.
+    prisma.telegramAdSale.findFirst
+      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce({ settlementCurrency: 'USD' });
+    await expect(
+      service.addPlacement('user-1', 'sale-1', {
+        telegramChannelId: 'channel-1',
+        scheduledAt: '2026-08-03T10:00:00.000Z',
+        timezone: 'UTC',
+        currency: 'UAH',
+      }),
+    ).rejects.toThrow('Placement currency (UAH) must match the deal currency (USD)');
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledTimes(1);
+  });
+
   it('creates payment transactions with allocations', async () => {
     const { service, prisma, financeCategoriesService } = createService();
     prisma.telegramAdSale.findFirst.mockResolvedValue(
@@ -2674,6 +2840,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdSalePayment.findFirst.mockResolvedValue(null);
     prisma.$transaction.mockImplementation(async (callback: any) =>
       callback({
+        $queryRaw: jest.fn().mockResolvedValue([{ currency: 'USD' }]),
         account: {
           findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }),
         },
@@ -3291,7 +3458,8 @@ describe('TelegramAdSalesService', () => {
       },
       { channelId: 'channel-1', state: 'PAST', existingPlacement: null },
     ]);
-    const result = await service.analyticsSummary('user-1', {
+    const controller = new TelegramAdSalesAnalyticsController(service);
+    const result = await controller.analyticsSummary({ sub: 'user-1' } as never, {
       dateFrom: '2026-08-01',
       dateTo: '2026-08-31',
       networkId: 'network-1',
@@ -3301,6 +3469,12 @@ describe('TelegramAdSalesService', () => {
     expect(result.currency).toBe('USD');
     expect(result.accountsReceivable).toBe('50');
     expect(result.revenuePreviousMonth).toBe('75');
+    expect(JSON.parse(JSON.stringify(result))).toMatchObject({
+      paidRevenue: '100',
+      accountsReceivable: '50',
+      revenuePreviousMonth: '75',
+      currency: 'USD',
+    });
     expect(result.monthOverMonthChangePercent).toBe(100);
     expect(result.bestChannelByRevenue?.channelId).toBe('channel-1');
     expect(result.paymentOverdueCount).toBe(1);
@@ -3508,6 +3682,11 @@ describe('TelegramAdSalesService', () => {
     expect(result.placements.slotFillRate).toBe(50);
     expect(result.performance.actualViewsFinal).toBe(900);
     expect(result.recentSales[0]?.advertiserName).toBe('Advertiser');
+    expect(JSON.parse(JSON.stringify(result.revenue))).toMatchObject({
+      totalAgreedRevenue: '150',
+      totalPaidRevenue: '120',
+      currency: 'USD',
+    });
   });
 
   it('calculates elapsed plan versus sold revenue only for past selected-period placements', async () => {

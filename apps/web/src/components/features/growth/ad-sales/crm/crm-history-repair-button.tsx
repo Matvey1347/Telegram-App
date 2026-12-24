@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { repairCrmHistory } from "@/lib/features/growth/crm-history-repair";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useAppToast } from "@/providers/toast-provider";
 
 export function CrmHistoryRepairButton({ accountIds, disabled }: { accountIds: string[]; disabled: boolean }) {
+  const client = useQueryClient();
   const { startOperation } = useAppToast();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -31,6 +33,12 @@ export function CrmHistoryRepairButton({ accountIds, disabled }: { accountIds: s
         } else {
           operation.succeed({ title: "Telegram history repair complete", message });
         }
+        await Promise.all([
+          client.invalidateQueries({ queryKey: telegramCrmKeys.messages() }),
+          client.invalidateQueries({ queryKey: telegramCrmKeys.conversations() }),
+          client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() }),
+          client.invalidateQueries({ queryKey: telegramCrmKeys.inboxLists() }),
+        ]);
       } catch (error) {
         operation.fail({
           title: "Telegram history repair stopped",

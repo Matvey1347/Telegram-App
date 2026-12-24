@@ -19,5 +19,6 @@ import { MemberFinanceModule } from '../../finance/member-finance/member-finance
     DashboardReadService,
     DashboardInsightsReadService,
   ],
+  exports: [DashboardService, DashboardInsightsReadService],
 })
 export class DashboardModule {}

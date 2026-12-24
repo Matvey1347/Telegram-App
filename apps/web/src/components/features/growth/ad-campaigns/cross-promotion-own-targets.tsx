@@ -5,7 +5,8 @@ import type { Promo, TelegramChannel, TelegramInviteLinkOption } from "@/lib/api
 import { DateInput, FormField, MultiSelect, TimeInput } from "@/components/ui/primitives";
 import { CrossPromotionTargetEditor } from "./cross-promotion-target-editor";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { OwnPromotionInviteLinks, promotionChannelViews, promotionLinkTitle } from "./own-promotion-invite-links";
+import { OwnPromotionInviteLinks } from "./own-promotion-invite-links";
+import { placementLinkName } from "./placement-link-name";
 import { CommonAdSlotOptions } from "../common-ad-slot-options";
 
 export function CrossPromotionOwnTargets({
@@ -13,6 +14,7 @@ export function CrossPromotionOwnTargets({
   mode = "PROMO",
   onModeChange,
   placementDateFor,
+  exits = 1,
   publisherIds,
   targetIds,
   date,
@@ -28,6 +30,7 @@ export function CrossPromotionOwnTargets({
   mode?: "PROMO" | "CUSTOM";
   onModeChange?: (mode: "PROMO" | "CUSTOM") => void;
   placementDateFor?: (channelId: string) => string;
+  exits?: number;
   publisherIds: string[];
   targetIds: string[];
   date: string;
@@ -43,9 +46,6 @@ export function CrossPromotionOwnTargets({
   ) => void;
 }) {
   const publishers = channels.filter((channel) => publisherIds.includes(channel.id));
-  const sharedViews = publishers.length && publishers.every((channel) => promotionChannelViews(channel) != null)
-    ? publishers.reduce((count, channel) => count + (promotionChannelViews(channel) ?? 0), 0)
-    : null;
   const available = channels.filter(
     (channel) => !publisherIds.includes(channel.id),
   );
@@ -75,6 +75,7 @@ export function CrossPromotionOwnTargets({
       )}
       <FormField label="Channels being promoted" required>
         <MultiSelect
+          compactSelectedAfter={1}
           value={targetIds}
           onChange={onTargetIdsChange}
           options={available.map((channel) => ({
@@ -98,7 +99,7 @@ export function CrossPromotionOwnTargets({
           <div key={channel.id} className="space-y-3">
           <CrossPromotionTargetEditor
             showPromo={mode === "PROMO"}
-            inviteLinkTitle={promotionLinkTitle(channel.title, date, sharedViews)}
+            inviteLinkTitle={placementLinkName({ date, partner: publishers.map((item) => item.title).join(" + ") })}
             channel={channel}
             value={target}
             onChange={(next) =>
@@ -115,6 +116,8 @@ export function CrossPromotionOwnTargets({
               value={target}
               publishers={publishers}
               placementDateFor={placementDateFor ?? (() => date)}
+              promoCount={targets.length}
+              exits={exits}
               onChange={(next) => onTargetsChange(targets.map((item) =>
                 item.telegramChannelId === next.telegramChannelId ? next : item))}
             />

@@ -1,11 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as baseRender, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentType } from "react";
 import type { ConsumerFinanceImportDocumentV2 } from "@telegram-system/shared";
 import { GroshlyApp } from "@finance-web/groshly/main";
 import { initial } from "@finance-web/groshly/data";
 import { GroshlyFinanceApp } from "./groshly-finance-app";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 const api = vi.hoisted(() => ({
   startup: vi.fn(),
@@ -127,8 +131,8 @@ describe("Groshly Finance privacy", () => {
     fireEvent.click(within(importer).getByRole("checkbox"));
     fireEvent.click(within(importer).getByRole("button", { name: "Start import" }));
     await waitFor(() => expect(api.importData).toHaveBeenCalledWith(expect.objectContaining({ botId: "finance-bot", file, mode: "ADD" })));
-    await within(importer).findByText("Imported records: 1");
-    fireEvent.click(within(importer).getByText("Close importer", { selector: "button" }));
+    expect(await screen.findByText(/Imported records: 1/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import Finance data" })).not.toBeInTheDocument());
 
     fireEvent.click(await screen.findByRole("button", { name: "Roll back import" }));
     const confirmation = within(screen.getByRole("dialog", { name: "Confirm action" }));

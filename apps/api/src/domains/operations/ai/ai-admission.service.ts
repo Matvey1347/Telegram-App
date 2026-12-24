@@ -1,107 +1,31 @@
 import { AI_POSTING_SEARCH_CALL_USD, AI_POSTING_SEARCH_MODEL, AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
-import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
+import { AI_POSTING_MODES, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type {
-  AiCategory,
   AiCategoryConfiguration,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
-import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
+import type { SubscriptionAdmission } from './chatgpt-subscription.models';
+import {
+  AI_SIMPLE_MODEL,
+  AiModelRegistry,
+  TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID,
+  TELEGRAM_POSTING_DRAFT_SCHEMA_ID,
+  TELEGRAM_POSTING_REVIEW_SCHEMA_ID,
+} from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { budgetPeriods, reservationCost } from './ai-pricing';
-import { aiTranscriptionWavSeconds } from './ai-transcription-audio';
+import { assertAiSpendGuard } from './ai-spend-guard';
 
-export type AiExecutionRequest = {
-  userId: string;
-  workspaceId: string;
-  category: AiCategory;
-  operationId: string;
-  mode: 'MANUAL' | 'AUTOMATIC';
-  input: string;
-  /** Server-only, transient image; never persisted in operation records. */
-  image?: { mime: 'image/jpeg'; data: Buffer };
-  chatPlan?: boolean;
-  revisionDraft?: boolean;
-  postingDraft?: boolean;
-  postingReview?: boolean;
-  postcardReview?: boolean;
-  postingImageSearch?: { domain?: string };
-  postingImageSize?: '1024x1024' | '1024x1536' | '1536x1024';
-  audio?: { mime: 'audio/wav'; data: Buffer };
-  /** Restricts this experimental manual media batch to one approved source. */
-  mediaPilotSourceId?: string;
-  /** Trusted server instructions; never populated from a client override. */
-  instructions?: string;
-  businessObjectId?: string;
-  aiPosting?: {
-    channelId: string;
-    testRunId?: string;
-    autopilotRunId?: string;
-    publicationIndex?: number;
-    attempt?: number;
-    postingMode: 'TEST' | 'AUTOMATIC';
-    dailyBudget?: string | null;
-    monthlyBudget?: string | null;
-  };
-  /** Opt-in bounded result persistence for explicitly supported business categories. */
-  durableVersion?: string;
-  signal?: AbortSignal;
-  /** Server-only authorization performed within the admission transaction. */
-  admissionGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
-};
-export const operationFingerprint = (request: AiExecutionRequest) =>
-  createHash('sha256')
-    .update(
-      JSON.stringify([
-        request.category,
-        request.mode,
-        request.input,
-        request.chatPlan === true,
-        request.revisionDraft === true,
-        ...(request.postingDraft ? [TELEGRAM_POSTING_DRAFT_SCHEMA_ID] : []),
-        ...(request.postcardReview ? [TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID] : []),
-        ...(request.postingImageSize ? [request.postingImageSize] : []),
-        ...(request.postingReview ? [TELEGRAM_POSTING_REVIEW_SCHEMA_ID] : []),
-        ...(request.postingImageSearch ? [AI_POSTING_SEARCH_PROMPT_VERSION, request.postingImageSearch.domain ?? null] : []),
-        request.businessObjectId ?? null,
-        request.aiPosting
-          ? {
-              channelId: request.aiPosting.channelId,
-              testRunId: request.aiPosting.testRunId ?? null,
-              autopilotRunId: request.aiPosting.autopilotRunId ?? null,
-              publicationIndex: request.aiPosting.publicationIndex ?? null,
-              attempt: request.aiPosting.attempt ?? null,
-              postingMode: request.aiPosting.postingMode,
-            }
-          : null,
-        ...(request.image
-          ? [
-              request.image.mime,
-              createHash('sha256').update(request.image.data).digest('hex'),
-            ]
-          : []),
-        ...(request.audio
-          ? [
-              request.audio.mime,
-              createHash('sha256').update(request.audio.data).digest('hex'),
-            ]
-          : []),
-        ...(request.mediaPilotSourceId ? [request.mediaPilotSourceId] : []),
-        ...(request.instructions !== undefined ? [request.instructions] : []),
-        ...(request.durableVersion !== undefined
-          ? [request.durableVersion]
-          : []),
-      ]),
-    )
-    .digest('hex');
+import { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
+export { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
 
 @Injectable()
 export class AiAdmissionService {
@@ -141,14 +65,24 @@ export class AiAdmissionService {
       throw new ConflictException('AI_REPLAY_UNAVAILABLE');
     return operation;
   }
-  async admit(request: AiExecutionRequest) {
-    if (!request.aiPosting) return this.admitOperation(request);
+  /** The one of these ids that already has an operation. */
+  async existingId(workspaceId: string, operationIds: string[]) {
+    const found = await this.prisma.aiOperation.findFirst({
+      where: { workspaceId, operationId: { in: operationIds } },
+      orderBy: { createdAt: 'desc' },
+      select: { operationId: true },
+    });
+    return found?.operationId ?? null;
+  }
+  /** `configured`: a provider key exists for this workspace, its own or the server one. */
+  async admit(request: AiExecutionRequest, configured = this.deployment.configured, subscription?: SubscriptionAdmission) {
+    if (!request.aiPosting) return this.admitOperation(request, configured, subscription);
 
     // Queue before opening a transaction. Parallel slots otherwise spend their
     // transaction time waiting for the same workspace advisory lock.
     const previous = this.postingAdmissions.get(request.workspaceId) ??
       Promise.resolve();
-    const admission = previous.then(() => this.admitOperation(request));
+    const admission = previous.then(() => this.admitOperation(request, configured, subscription));
     const tail = admission.then(() => undefined, () => undefined);
     this.postingAdmissions.set(request.workspaceId, tail);
     try {
@@ -164,33 +98,22 @@ export class AiAdmissionService {
     }
   }
 
-  private async admitOperation(request: AiExecutionRequest) {
+  private async admitOperation(request: AiExecutionRequest, configured: boolean, subscription?: SubscriptionAdmission) {
     const now = new Date();
     if (request.category === 'SALES_TEXT_PROOFREADING' && (
       request.mode !== 'MANUAL' || request.durableVersion !== 'crm-proofread-v1'
     )) throw new BadRequestException('AI_REQUEST_INVALID');
     if (request.postingImageSearch && (
-      request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || request.image || request.audio ||
+      request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || request.image ||
       request.postingReview || request.durableVersion || request.input.length > 2400 ||
       (request.postingImageSearch.domain !== undefined && !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/u.test(request.postingImageSearch.domain))
     )) throw new BadRequestException('AI_POSTING_IMAGE_SEARCH_INVALID');
-    if (
-      request.chatPlan &&
-      (request.category !== 'TELEGRAM_POSTING_PLAN' ||
-        request.mode !== 'MANUAL' ||
-        !request.aiPosting ||
-        request.image ||
-        request.audio)
-    )
-      throw new BadRequestException('AI_CHAT_PLAN_INVALID');
     if (
       request.revisionDraft &&
       (request.category !== 'TELEGRAM_POSTING_TEXT' ||
         request.mode !== 'MANUAL' ||
         !request.aiPosting ||
-        request.image ||
-        request.audio ||
-        request.chatPlan)
+        request.image)
     )
       throw new BadRequestException('AI_REVISION_DRAFT_INVALID');
     if (
@@ -198,28 +121,16 @@ export class AiAdmissionService {
       (request.category !== 'TELEGRAM_POSTING_TEXT' ||
         !request.aiPosting ||
         request.image ||
-        request.audio ||
-        request.chatPlan ||
         request.revisionDraft)
     )
       throw new BadRequestException('AI_POSTING_DRAFT_CATEGORY_INVALID');
     if (request.postingReview && (
       request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting ||
-      request.image || request.audio || request.chatPlan || request.revisionDraft || request.postingDraft
+      request.image || request.revisionDraft || request.postingDraft
     ))
       throw new BadRequestException('AI_POSTING_REVIEW_CATEGORY_INVALID');
     if (request.postcardReview && (request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || !request.image))
       throw new BadRequestException('AI_POSTCARD_REVIEW_CATEGORY_INVALID');
-    const audioInvalid =
-      request.audio !== undefined &&
-      (request.category !== 'TELEGRAM_POSTING_PLAN' ||
-        request.mode !== 'MANUAL' ||
-        !request.aiPosting ||
-        !!request.image ||
-        !!request.durableVersion ||
-        !!request.mediaPilotSourceId ||
-        request.audio.mime !== 'audio/wav' ||
-        aiTranscriptionWavSeconds(request.audio.data) === null);
     const imagePayloadInvalid =
       request.image !== undefined &&
       (![
@@ -267,12 +178,11 @@ export class AiAdmissionService {
             (!Number.isInteger(request.aiPosting.attempt) ||
               request.aiPosting.attempt < 1 ||
               request.aiPosting.attempt > 20)) ||
-          !['TEST', 'AUTOMATIC'].includes(request.aiPosting.postingMode))) ||
+          !AI_POSTING_MODES.includes(request.aiPosting.postingMode))) ||
       Buffer.byteLength(request.input, 'utf8') +
         Buffer.byteLength(request.instructions ?? '', 'utf8') >
         256 * 1024 ||
       imagePayloadInvalid ||
-      audioInvalid ||
       (request.durableVersion === 'lead-media-vision-v1' && !request.image) ||
       (request.image !== undefined &&
         request.category === 'LEAD_AD_CLASSIFICATION' &&
@@ -338,18 +248,14 @@ export class AiAdmissionService {
           },
         }),
       ]);
-      const configured = this.registry.resolve(request.category, persisted);
+      const resolved = this.registry.resolve(request.category, persisted);
+      const simple = (request.simple || request.postingReview) &&
+        !request.image && !request.postingImageSearch;
+      const configured = simple ? { ...resolved, modelId: AI_SIMPLE_MODEL } : resolved;
       if (!this.registry.supports(request.category, configured.modelId))
         throw new ConflictException('AI_MODEL_CATEGORY_UNSUPPORTED');
-      const config = request.postingImageSearch
+      const apiConfig = request.postingImageSearch
         ? { ...configured, modelId: AI_POSTING_SEARCH_MODEL, promptVersion: AI_POSTING_SEARCH_PROMPT_VERSION, maxOutputTokens: 512 }
-        : request.audio
-        ? {
-            ...configured,
-            modelId: 'gpt-transcribe',
-            schemaId: 'telegram_posting_chat_audio_v1',
-            promptVersion: 'telegram-posting-chat-audio-v1',
-          }
         : request.image && request.category === 'LEAD_AD_CLASSIFICATION'
           ? {
               ...configured,
@@ -377,14 +283,18 @@ export class AiAdmissionService {
                 : request.postingReview
                   ? { ...configured, schemaId: TELEGRAM_POSTING_REVIEW_SCHEMA_ID, promptVersion: 'telegram-posting-editorial-review-v1' }
                   : configured;
+      // The subscription changes the model and the time allowed, never the prompt or the schema.
+      const config = subscription ? { ...apiConfig, modelId: subscription.modelId } : apiConfig;
       if (
         !this.deployment.enabled ||
-        !this.deployment.configured ||
+        !configured ||
         !workspace?.enabled ||
         !config.enabled
       )
         throw new ServiceUnavailableException('AI_DISABLED');
-      const unlimitedPosting =
+      // The workspace month is the only money limit. Until it is set, only AI
+      // Posting that was explicitly allowed to run without one may spend.
+      const postingWithoutLimit =
         workspace.aiPostingUnlimited === true &&
         request.aiPosting !== undefined &&
         [
@@ -393,18 +303,12 @@ export class AiAdmissionService {
           'TELEGRAM_POSTING_REVIEW',
           'TELEGRAM_POSTING_IMAGE',
         ].includes(request.category);
-      if (
-        !unlimitedPosting &&
-        (!workspace.dailyBudget ||
-          !workspace.monthlyBudget ||
-          !workspace.maxRequestCost)
-      )
+      // A subscription run costs no API money, so the money limit does not apply to it.
+      if (!workspace.monthlyBudget && !postingWithoutLimit && !subscription)
         throw new ConflictException('AI_BUDGET_REQUIRED');
       if (
         request.mode === 'AUTOMATIC' &&
-        (!workspace.automaticEnabled ||
-          !config.automaticEnabled ||
-          (!unlimitedPosting && (!config.dailyBudget || !config.monthlyBudget)))
+        (!workspace.automaticEnabled || !config.automaticEnabled)
       )
         throw new ConflictException('AI_AUTOMATIC_DISABLED');
       if (
@@ -418,14 +322,10 @@ export class AiAdmissionService {
         config.concurrencyLimit > 8
       )
         throw new ConflictException('AI_CONFIG_INVALID');
-      const price = request.audio
-        ? this.registry.transcriptionPrice()
-        : this.registry.price(config.modelId);
+      const price = subscription?.price ?? this.registry.price(config.modelId);
       if (!price) throw new ConflictException('AI_MODEL_UNPRICED');
-      const reservedCost = request.audio
-        ? new Prisma.Decimal('0.0045')
-        : reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
-            .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
+      const reservedCost = subscription ? new Prisma.Decimal(0) : reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
+        .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
       if (request.image && request.category === 'LEAD_AD_CLASSIFICATION') {
         // The existing workspace advisory lock also fences settlement and concurrent admissions.
         // Uncertain and still-running operations retain their entire reservation.
@@ -445,20 +345,6 @@ export class AiAdmissionService {
         )
           throw new ConflictException('AI_MEDIA_PILOT_BUDGET_EXHAUSTED');
       }
-      // An explicitly configured image limit replaces the workspace per-request
-      // cap; workspace and category daily/monthly budgets still apply.
-      const requestLimit =
-        request.category === 'TELEGRAM_POSTING_IMAGE' && config.maxRequestCost
-          ? config.maxRequestCost
-          : workspace.maxRequestCost;
-      if (
-        !unlimitedPosting &&
-        (reservedCost.gt(requestLimit!) ||
-          (request.category !== 'TELEGRAM_POSTING_IMAGE' &&
-            config.maxRequestCost &&
-            reservedCost.gt(config.maxRequestCost)))
-      )
-        throw new ConflictException('AI_REQUEST_BUDGET_EXCEEDED');
       const [active, categoryActive] = await Promise.all([
         tx.aiOperation.count({
           where: {
@@ -476,21 +362,18 @@ export class AiAdmissionService {
           },
         }),
       ]);
-      if (active >= 8 || categoryActive >= config.concurrencyLimit)
+      if (active >= 8 || (!subscription && categoryActive >= config.concurrencyLimit))
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
-      const budgetScopes: Array<{ scope: string; limit?: string | null }> = [
-        { scope: 'WORKSPACE' },
-        { scope: request.category },
-      ];
-      if (request.aiPosting)
-        budgetScopes.push({
-          scope: `TELEGRAM_CHANNEL:${request.aiPosting.channelId}`,
-          limit:
-            request.aiPosting.dailyBudget === undefined
-              ? null
-              : request.aiPosting.dailyBudget,
-        });
-      for (const { scope, limit: channelDailyLimit } of budgetScopes)
+      await assertAiSpendGuard(tx, {
+        workspaceId: request.workspaceId,
+        userId: request.userId,
+        now,
+      });
+      // Every scope keeps its spend for the statistics; only one of them limits it.
+      const budgetScopes = subscription ? [] : ['WORKSPACE', request.category as string];
+      if (request.aiPosting && !subscription)
+        budgetScopes.push(`TELEGRAM_CHANNEL:${request.aiPosting.channelId}`);
+      for (const scope of budgetScopes)
         for (const period of budgetPeriods(now)) {
           const key = {
             workspaceId: request.workspaceId,
@@ -503,26 +386,14 @@ export class AiAdmissionService {
             create: { ...key, periodEnd: period.periodEnd },
             update: {},
           });
-          const limit =
-            scope === 'WORKSPACE'
-              ? period.period === 'DAY'
-                ? workspace.dailyBudget
-                : workspace.monthlyBudget
-              : scope.startsWith('TELEGRAM_CHANNEL:')
-                ? period.period === 'DAY'
-                  ? channelDailyLimit
-                  : (request.aiPosting?.monthlyBudget ?? null)
-                : period.period === 'DAY'
-                  ? config.dailyBudget
-                  : config.monthlyBudget;
           if (
-            (!unlimitedPosting || (request.aiPosting?.autopilotRunId && scope.startsWith('TELEGRAM_CHANNEL:'))) &&
-            limit !== null &&
-            limit !== undefined &&
+            scope === 'WORKSPACE' &&
+            period.period === 'MONTH' &&
+            workspace.monthlyBudget &&
             bucket.spent
               .add(bucket.reserved)
               .add(reservedCost)
-              .gt(new Prisma.Decimal(limit.toString()))
+              .gt(workspace.monthlyBudget)
           )
             throw new ConflictException('AI_BUDGET_EXHAUSTED');
           await tx.aiBudgetPeriod.update({
@@ -537,7 +408,7 @@ export class AiAdmissionService {
           operationId: request.operationId,
           actorUserId: request.userId,
           category: request.category,
-          provider: 'openai',
+          provider: subscription ? 'chatgpt' : 'openai',
           model: config.modelId,
           mode: request.mode,
           fingerprint,
@@ -555,7 +426,7 @@ export class AiAdmissionService {
           pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,
           pricingEffectiveAt: new Date(price.effectiveAt),
-          deadlineAt: new Date(now.getTime() + config.timeoutMs),
+          deadlineAt: new Date(now.getTime() + (subscription?.timeoutMs ?? config.timeoutMs)),
           expiresAt: new Date(now.getTime() + 90 * 86400000),
           createdAt: now,
         },

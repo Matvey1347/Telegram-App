@@ -1,5 +1,7 @@
 import { isExternalAdSaleClientContact } from "@telegram-system/shared";
 import { useEffect, useMemo, useState } from "react";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
+import { getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useQuery } from "@tanstack/react-query";
 import { telegramAdSalesApi } from "@/lib/api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
@@ -8,7 +10,9 @@ import {
   toNumber,
   zonedDateTimeToUtc,
   isValidZonedDateTimeInput,
+  sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
 import type { QuoteRequestDraft, SalePlacementDraft } from "./ad-sale-types";
@@ -40,7 +44,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   const {
     open, onClose, accounts, channels, networks,
     productsByChannelId: providedProductsByChannelId,
-    defaultCurrency, workspaceTimezone,
+    defaultCurrency, workspaceTimezone, initialTime,
     onLoadPublishedPosts, onRequestQuotePreview, onSubmit,
   } = options;
   const [postMode, setPostMode] = useState<"shared" | "individual" | "none">(
@@ -48,11 +52,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   );
   const [placements, setPlacements] = useState<SalePlacementDraft[]>([]);
   const placementAmount = useMemo(
-    () =>
-      placements.reduce(
-        (sum, placement) => sum + toNumber(placement.agreedPrice),
-        0,
-      ),
+    () => sumMoneyAmounts(placements.map((placement) => placement.agreedPrice)),
     [placements],
   );
   const networkPricing = useAdSaleNetworkPricing({
@@ -62,7 +62,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   });
   // prettier-ignore
   const {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
@@ -86,7 +86,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     setPlacements,
     networkPricing,
   });
-  const financeSkipped = !externalSale && skipPlacementFinance;
+  const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
   const effectiveChannelIds = useMemo(
     () =>
@@ -198,7 +198,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       const inheritedTime =
         current.length && current.every((item) => item.time === current[0].time)
           ? current[0].time
-          : "12:00";
+          : (initialTime ?? "12:00");
       const sharedDraft =
         postMode === "shared"
           ? current.find((placement) => placement.managedPostDraft)
@@ -257,6 +257,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     setPlacements,
     postMode,
     workspaceTimezone,
+    initialTime,
   ]);
 
   const { loadPublishedPosts } = useAdSalePlacementLoaders({
@@ -291,7 +292,11 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
 
   const paymentInstant = financeSkipped ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
   const validPaymentDate = financeSkipped || paymentInstant !== null;
-  const canSubmit = validPaymentDate && (externalSale ? Boolean(
+  // Planned price and count of a leads deal are optional, but a half-filled or invalid pair blocks saving.
+  const leadFilled = leads && (leadPricing.price.trim() !== "" || leadPricing.count.trim() !== "");
+  const leadSummary = payLeadsSummary(leadPricing.price, { lead: leadPricing.count });
+  const leadPricingInvalid = leadFilled && leadSummary.invalid;
+  const canSubmit = validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
     externalChannelOwner.trim() && selectedAccount?.isActive &&
     /^\d+(?:[.,]\d{1,2})?$/.test(externalAmount.trim()) && Number.isFinite(paymentAmount) && paymentAmount > 0 &&
     (selectedAdvertiserId || isExternalAdSaleClientContact(advertiserContact))
@@ -320,7 +325,17 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       Math.round(paymentAmount * 100) ===
         Math.round(networkPricing.allocation.totalAmount * 100)));
 
+  const background = useOptionalBackgroundModal();
   async function submit() {
+    if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
+      setSubmissionError("Switch back to the original workspace to submit this sale.");
+      return false;
+    }
+    const workspaceId = background?.workspaceId || getAdSaleCheckoutWorkspace();
+    if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId));
+    return performSubmit(workspaceId);
+  }
+  async function performSubmit(workspaceId: string) {
     setSubmissionError("");
     try {
       const normalizedContact = advertiserContact.trim();
@@ -329,7 +344,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       );
       const derivedAdvertiserName =
         selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
-      const result = await onSubmit({
+      const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
         advertiserId: selectedAdvertiserId,
         createAdvertiser: !selectedAdvertiserId && hasAdvertiserDetails,
@@ -339,7 +354,9 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
             ? normalizedContact
             : advertiserTelegram.trim() || undefined,
         advertiserContact: normalizedContact || undefined,
-        origin: saleOrigin,
+        ...(leads ? { dealKind: "LEADS" as const } : {}),
+        ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
+        origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || null,
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
@@ -381,7 +398,9 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
               ? undefined
               : placement.inviteLinkUrl?.trim() || undefined,
         })),
-      });
+      };
+      const result = background ? await onSubmit(payload, workspaceId) : await onSubmit(payload);
+      if (!background && !isAdSaleCheckoutWorkspace(workspaceId)) return false;
       if (result.conflicts?.length) {
         const byPlacementId = new Map(
           result.conflicts.map((conflict) => [
@@ -409,9 +428,10 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
         return false;
       }
       clearCurrentDraft();
-      onClose();
+      if (background) background.close(); else onClose();
       return true;
     } catch (error) {
+      if (!background && !isAdSaleCheckoutWorkspace(workspaceId)) return false;
       setSubmissionError(
         error instanceof Error ? error.message : "Could not create sale",
       );
@@ -427,7 +447,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     );
   // prettier-ignore
   return {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
@@ -441,7 +461,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, submit, sharedPostActive, continueDraft, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, restoreDraft,
   };
 }

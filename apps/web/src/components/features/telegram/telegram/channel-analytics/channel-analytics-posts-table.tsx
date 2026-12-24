@@ -433,7 +433,7 @@ function PostManualMetricsEditor({
     manualOwnViews?: number;
     manualOwnReactions?: number;
     excludeFromAnalytics?: boolean;
-  }) => void;
+  }) => Promise<unknown> | void;
 }) {
   const [open, setOpen] = useState(false);
   const [manualOwnViews, setManualOwnViews] = useState(
@@ -451,13 +451,17 @@ function PostManualMetricsEditor({
   const ownViews = toNumber(post.manualOwnViews);
   const ownReactions = toNumber(post.manualOwnReactions);
   const hasCorrection = ownViews > 0 || ownReactions > 0;
-  const save = () => {
-    onSave({
-      manualOwnViews: Math.max(0, toNumber(manualOwnViews)),
-      manualOwnReactions: Math.max(0, toNumber(manualOwnReactions)),
-      excludeFromAnalytics: true,
-    });
-    setOpen(false);
+  const save = async () => {
+    try {
+      await onSave({
+        manualOwnViews: Math.max(0, toNumber(manualOwnViews)),
+        manualOwnReactions: Math.max(0, toNumber(manualOwnReactions)),
+        excludeFromAnalytics: true,
+      });
+      setOpen(false);
+    } catch {
+      // The failure alert is shown by the mutation; the window stays open.
+    }
   };
 
   return (
@@ -490,26 +494,8 @@ function PostManualMetricsEditor({
         open={open}
         onClose={() => setOpen(false)}
         title="Manual correction"
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Own views">
-              <Input
-                type="number"
-                min={0}
-                value={manualOwnViews}
-                onChange={(event) => setManualOwnViews(event.target.value)}
-              />
-            </FormField>
-            <FormField label="Own reactions">
-              <Input
-                type="number"
-                min={0}
-                value={manualOwnReactions}
-                onChange={(event) => setManualOwnReactions(event.target.value)}
-              />
-            </FormField>
-          </div>
+        loading={isSaving}
+        footer={
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -518,10 +504,29 @@ function PostManualMetricsEditor({
             >
               Cancel
             </Button>
-            <Button type="button" disabled={isSaving} onClick={save}>
-              {isSaving ? "Saving..." : "Save"}
+            <Button type="button" loading={isSaving} onClick={() => void save()}>
+              Save
             </Button>
           </div>
+        }
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField label="Own views">
+            <Input
+              type="number"
+              min={0}
+              value={manualOwnViews}
+              onChange={(event) => setManualOwnViews(event.target.value)}
+            />
+          </FormField>
+          <FormField label="Own reactions">
+            <Input
+              type="number"
+              min={0}
+              value={manualOwnReactions}
+              onChange={(event) => setManualOwnReactions(event.target.value)}
+            />
+          </FormField>
         </div>
       </Modal>
     </>

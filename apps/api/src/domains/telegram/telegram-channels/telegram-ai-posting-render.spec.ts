@@ -1,15 +1,105 @@
 import { appendChannelEndingSignature } from '@telegram-system/shared';
 import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import {
+  formatTelegramAiPostingArticle,
   renderTelegramAiPostingText,
   validateTelegramAiPostingCaption,
 } from './telegram-ai-posting-render';
 
 describe('Telegram AI posting renderer', () => {
+  describe('occasional source footer', () => {
+    const post = (url: string) => `Факт із програми.\n\n🔗 [єОселя](${url})`;
+    // /a..: the URL decides, so a re-render gives the same result
+    const rendered = Array.from({ length: 30 }, (_, index) =>
+      renderTelegramAiPostingText(post(`https://example.com/p${index}`), { singleSourceFooter: true }));
+
+    it('keeps the footer for about one source in three', () => {
+      const kept = rendered.filter((text) => text.includes('[Джерело]('));
+      expect(kept).toHaveLength(10);
+      expect(rendered.filter((text) => text === 'Факт із програми.')).toHaveLength(20);
+      expect(kept.map((text) => renderTelegramAiPostingText(text, { singleSourceFooter: true }))).toEqual(kept);
+    });
+
+    it('drops a headed list of sources', () => {
+      const headed = 'Факт.\n\nДжерела:\n[А](https://example.com/a)\n[Б](https://example.com/b)';
+      expect(renderTelegramAiPostingText(headed, { singleSourceFooter: true })).toBe('Факт.');
+    });
+
+    it('never lists several sources and keeps in-text links, photo credit and the default behaviour', () => {
+      const list = 'За [умовами](https://example.com/a) діє пільга.\n\n🔗 [А](https://example.com/a)\n🔗 [Б](https://example.com/b)';
+      expect(renderTelegramAiPostingText(list, { singleSourceFooter: true }))
+        .toBe('За [умовами](https://example.com/a) діє пільга.');
+      const credit = 'Факт.\n\n📷 [Автор](https://example.com/photo)';
+      expect(renderTelegramAiPostingText(credit, { singleSourceFooter: true })).toBe(credit);
+      expect(renderTelegramAiPostingText(list, {})).toBe(list);
+    });
+  });
+
   it('converts model markdown into deterministic editor formatting', () => {
     const result = renderTelegramAiPostingText('**Жирный** и _курсив_', {});
     expect(result).toBe('**Жирный** и __курсив__');
     expect(result).not.toMatch(/<\/?[a-z][^>]*>/i);
+  });
+
+  it.each(['mailto:news@example.com', 'javascript:void(0)'])(
+    'keeps unsupported destinations as non-clickable text in the default format: %s',
+    (destination) => {
+      const input = `Read [source](${destination}).`;
+      expect(telegramMarkupToHtml(renderTelegramAiPostingText(input, {}))).toBe(input);
+    },
+  );
+
+  it('preserves nested URL parentheses and rejects credential-bearing links', () => {
+    const input = '[source](https://example.com/Research_(Part_(2026))) and [private](https://user@example.com/Research_(Part_(2026)))';
+    const result = renderTelegramAiPostingText(input, { articleFormat: true });
+    expect(telegramMarkupToHtml(result))
+      .toBe('<a href="https://example.com/Research_%28Part_%282026%29%29">source</a> and private');
+  });
+
+  it.each([
+    '[source](mailto:news@example.com)',
+    '[source](javascript:void(0))',
+    '[source](tg://user?id=invalid)',
+    '[source](https://example.com/Research_(2026)',
+    '[source](https://example.com/Research_2026',
+  ])('renders only the label for a generated source with an invalid destination: %s', (source) => {
+    const result = renderTelegramAiPostingText(`Read ${source} for details.`, { articleFormat: true });
+    expect(telegramMarkupToHtml(result)).toBe('Read source for details.');
+  });
+
+  it('preserves Telegram mentions in generated text', () => {
+    const result = renderTelegramAiPostingText('Ask [Ada](tg://user?id=42).', { articleFormat: true });
+    expect(telegramMarkupToHtml(result)).toBe('Ask <a href="tg://user?id=42">Ada</a>.');
+  });
+
+  it('preserves a nested source link inside bold text', () => {
+    const result = renderTelegramAiPostingText('Read **[source](https://example.com/Research_(2026))**.', { articleFormat: true });
+    expect(telegramMarkupToHtml(result))
+      .toBe('Read <b><a href="https://example.com/Research_%282026%29">source</a></b>.');
+  });
+
+  it.each([
+    ['**A** — License; **B** — Subscribe.', '<b>А</b> — License\n<b>Б</b> — Subscribe.'],
+    ['**A — License**; **B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
+    ['**A — License; B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
+    ['A — [A](https://example.com/options;2026); B — [B](tg://user?id=42).', 'А — <a href="https://example.com/options;2026">A</a>\nБ — <a href="tg://user?id=42">B</a>.'],
+    ['A — [Ліцензія](https://example.com/Research_(2026); B — Підписка.', 'А — Ліцензія\nБ — Підписка.'],
+  ])('preserves authored bold spans in adjacent A/B options: %s', (options, expected) => {
+    const article = formatTelegramAiPostingArticle('Choose a plan', `Choices?\n\n${options}`);
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, { articleFormat: true })))
+      .toBe(`<b>Choose a plan</b>\n\nChoices?\n${expected}`);
+  });
+
+  it('preserves a linked first line that matches the article title', () => {
+    const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](https://example.com/Research_(2026)).\n\nДеталі.');
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, { articleFormat: true })))
+      .toBe('<b>Вибір</b>\n\n<a href="https://example.com/Research_%282026%29">Вибір</a>.\n\nДеталі.');
+  });
+
+  it('removes a duplicate title when its link destination is rejected', () => {
+    const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](mailto:news@example.com).\n\nДеталі.');
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, { articleFormat: true })))
+      .toBe('<b>Вибір</b>\n\nДеталі.');
   });
 
   it('keeps a multiword hashtag intact in the ending', () => {
