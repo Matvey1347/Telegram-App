@@ -187,3 +187,54 @@ it("marks coverage carried from Sunday only until the promised top ends and resp
   expect(week.getByRole("button", { name: /19:00.*free/ })).toBeDisabled();
   expect(week.queryByText(/Custom time/)).toBeNull();
 });
+
+it.each([
+  ["within the server's 30-second tolerance", { publishedAt: "2026-12-22T10:00:30.000Z" }, "11:00"],
+  ["after the ad was deleted", { deletedAt: at("10:15") }, "10:16"],
+  ["after an overdue placement never published", { publishedAt: null, reason: "UNPUBLISHED" }, "10:16"],
+] as const)("does not flag a post %s", async (_, change, time) => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [ad(change)], publications: [post("news", time)], adSlotsByChannel: {},
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByLabelText(/post news/)).toHaveAttribute("data-bad", "false");
+});
+
+it("keeps delayed deliveries in their reservations and labels them with actual times", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [ad()], publications: [post("late", "12:01")], adSlotsByChannel: { city: [slot("10:00", "OCCUPIED")] },
+  });
+  reads.occurrences.mockResolvedValue([{ ...slot("12:00", "OCCUPIED"), kind: "CONTENT", postId: "late" }]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  await week.findByText("12:00");
+  expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["10:00", "12:00"]);
+  expect(within(week.getByRole("row", { name: /10:00/ })).getByLabelText(/10:04, Ad/)).toBeVisible();
+  expect(within(week.getByRole("row", { name: /12:00/ })).getByLabelText(/12:01, post late/)).toBeVisible();
+});
+
+it("distinguishes simultaneous ad and post times by channel, local date, time and kind", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [], adSlotsByChannel: { city: [slot("18:30")] } });
+  reads.occurrences.mockResolvedValue([{ ...slot("18:30"), kind: "CONTENT", slotId: "regular" }]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByRole("button", { name: "City, Dec 22, 18:30: free" })).toBeVisible();
+  expect(week.getByRole("button", { name: "City, Dec 22, 18:30: post time" })).toBeVisible();
+});
+
+it("keeps a late ad visible when its reservation was outside the displayed week", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [ad({ scheduledAt: at("23:59", 20), publishedAt: at("00:01", 21) })],
+    publications: [], adSlotsByChannel: {},
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByRole("rowheader", { name: "00:01" })).toBeVisible();
+});

@@ -1,12 +1,12 @@
-import type { TelegramDashboardCalendar } from "@telegram-system/shared";
+import type { TelegramDashboardCalendar, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import type { DayItem } from "./day-calendar-model";
 
 export type BoardMode = "ads" | "all";
-type Slot = { state: "AVAILABLE" | "OCCUPIED" | "PAST"; at: string };
+type Slot = Pick<TelegramPublicationSlotOccurrence, "state" | "kind" | "slotId"> & { at: string };
 /** `underTop`: the place is free, but another ad was promised the top at that moment. */
 /** `taken`: the slot is occupied by something this view has no entry for. */
-export type BoardCell = { items: DayItem[]; free: { at: string; underTop: boolean }[]; taken: boolean; past: boolean };
+export type BoardCell = { items: DayItem[]; free: (Omit<Slot, "state"> & { underTop: boolean })[]; taken: boolean; past: boolean };
 export type Board = { columns: string[]; rows: { channelId: string; cells: BoardCell[] }[]; free: number };
 
 /**
@@ -30,9 +30,25 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   };
   const onDay = (at: string) => channelLocalDateKey(at, timezone) === day;
   // An ad belongs to the slot it was sold for, even when it was published a few minutes later.
-  const placeOf = (item: DayItem) => (mode === "ads" ? item.ad?.scheduledAt ?? item.at : item.at);
+  // Reserve by identity, never proximity. A history-only post a minute later is still its own row.
+  const reservations = new Map<string, string>();
+  const weekSlots = new Set<number>();
+  if (mode === "week") {
+    for (const id of channelIds) {
+      for (const slot of slots?.[id] ?? []) {
+        weekSlots.add(Date.parse(slot.scheduledAt));
+        if (slot.postId) reservations.set(slot.postId, slot.scheduledAt);
+      }
+    }
+  }
+  const placeOf = (item: DayItem) => {
+    if (mode === "all") return item.at;
+    if (mode === "ads") return item.ad?.scheduledAt ?? item.at;
+    if (item.ad && weekSlots.has(Date.parse(item.ad.scheduledAt))) return item.ad.scheduledAt;
+    return (item.managedPostId && reservations.get(item.managedPostId)) || item.at;
+  };
   const byChannel = new Map(channelIds.map((id) => [id, (slots?.[id] ?? [])
-    .filter((slot) => onDay(slot.scheduledAt)).map(({ state, scheduledAt }) => ({ state, at: scheduledAt }))]));
+    .filter((slot) => onDay(slot.scheduledAt)).map(({ state, scheduledAt, slotId, kind }) => ({ state, at: scheduledAt, slotId, kind }))]));
   const slotsOf = (channelId: string): Slot[] => byChannel.get(channelId) ?? [];
   const inSlot = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${Date.parse(slot.at)}`)));
   const shown = items.filter((item) => onDay(placeOf(item))
@@ -55,7 +71,7 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
       free += open.length;
       return {
         items: cellItems,
-        free: open.map(({ at, time }) => ({ at, underTop: tops.some((top) => time >= top.from && time < top.to) })),
+        free: open.map(({ at, time, kind, slotId }) => ({ at, kind, slotId, underTop: tops.some((top) => time >= top.from && time < top.to) })),
         taken: cellSlots.some((slot) => slot.state === "OCCUPIED" && Date.parse(slot.at) > now.getTime()),
         past: cellSlots.length > 0,
       };
@@ -65,11 +81,18 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   return { columns, rows, free };
 }
 
+// Same delivery grace as telegram-dashboard-calendar. Deletion ends visibility immediately.
+const DELIVERY_TOLERANCE_MS = 30_000;
+
 export function channelTops(channelId: string, items: DayItem[], carriedTops: TelegramDashboardCalendar["carriedTops"] = []) {
   return [
-    ...items.flatMap(({ ad, at, channelId: owner }) =>
-      ad?.topMinutes && owner === channelId ? [{ from: Date.parse(at), to: Date.parse(at) + ad.topMinutes * 60_000 }] : []),
+    ...items.flatMap(({ ad, at, channelId: owner }) => {
+      if (!ad?.topMinutes || owner !== channelId || ad.reason === "UNPUBLISHED") return [];
+      const from = Date.parse(at);
+      const promised = from + ad.topMinutes * 60_000 - DELIVERY_TOLERANCE_MS;
+      return [{ from, to: ad.deletedAt ? Math.min(promised, Date.parse(ad.deletedAt)) : promised }];
+    }),
     // Yesterday's late ads are not on the board, but their time on top reaches into it.
-    ...carriedTops.filter((top) => top.channelId === channelId).map(({ until }) => ({ from: -Infinity, to: Date.parse(until) })),
+    ...carriedTops.filter((top) => top.channelId === channelId).map(({ until }) => ({ from: -Infinity, to: Date.parse(until) - DELIVERY_TOLERANCE_MS })),
   ];
 }

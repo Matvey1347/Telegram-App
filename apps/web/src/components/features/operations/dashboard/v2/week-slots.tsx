@@ -71,14 +71,14 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
 
   return <SlideSheet id="v2-week" open heading={ru ? "Календарь слотов" : "Slot calendar"} onClose={onClose}>
     <div className={styles.board}>
-      <Select aria-label={ru ? "Канал" : "Channel"} value={id} onChange={(event) => setSelected(event.target.value)}>
+      <Select className={styles.weekSelect} aria-label={ru ? "Канал" : "Channel"} value={id} onChange={(event) => setSelected(event.target.value)}>
         {channels.map((channel) => <option key={channel.id} value={channel.id}
           data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={initials(channel.title)}>{channel.title}</option>)}
       </Select>
       <div className={styles.weekNav}>
-        <button type="button" aria-label={ru ? "Предыдущая неделя" : "Previous week"} onClick={() => setOffset(offset - 1)}><ChevronLeft /></button>
+        <button type="button" aria-label={ru ? "Предыдущая неделя" : "Previous week"} onClick={() => setOffset(offset - 1)}><ChevronLeft size={20} /></button>
         <b aria-live="polite">{date(days[0], short)} – {date(days[6], short)}</b>
-        <button type="button" aria-label={ru ? "Следующая неделя" : "Next week"} onClick={() => setOffset(offset + 1)}><ChevronRight /></button>
+        <button type="button" aria-label={ru ? "Следующая неделя" : "Next week"} onClick={() => setOffset(offset + 1)}><ChevronRight size={20} /></button>
       </div>
       {failed ? <button type="button" className={styles.link} onClick={() => {
         if (dashboard.isError) void dashboard.refetch();
@@ -88,27 +88,30 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
       : !grid.times.length ? <p className={styles.empty}>{ru ? "Нет слотов и публикаций" : "No slots or publications"}</p>
       : <table className={styles.week}>
         <thead><tr><th />{days.map((key) => <th scope="col" key={key} aria-current={key === calendar.days[0] ? "date" : undefined}>
-          {date(key, { weekday: "short" })}<br />{Number(key.slice(8))}
+          {date(key, { weekday: "short" }).replace(/^./, (c) => c.toUpperCase())}<br />{Number(key.slice(8))}
         </th>)}</tr></thead>
         <tbody>{grid.times.map((time) => <tr key={time}><th scope="row">{time}</th>
           {grid.columns.map((column, i) => {
             const cell = column.get(time);
-            const regular = grid.regular.has(days[i] + time);
+            const postTime = grid.regular.has(days[i] + time);
             return <td key={days[i]}>
               {cell?.items.map((item) => {
                 const at = Date.parse(item.at);
                 return entry(item, title, grid.tops.some((top) => at > top.from && at < top.to));
               })}
-              {cell?.free.map(({ at, underTop }) => {
-                const label = underTop ? (ru ? "рядом чужой топ" : "another ad is on top")
-                  : regular ? (ru ? "время поста" : "post time") : (ru ? "свободно" : "free");
-                return <button key={at} type="button" className={styles.entry} disabled={!enabled}
+              {cell?.free.map(({ at, underTop, slotId, kind }) => {
+                const regular = kind === "CONTENT";
+                const status = regular ? (ru ? "время поста" : "post time") : (ru ? "свободно" : "free");
+                const warning = underTop ? (ru ? ", рядом чужой топ" : ", another ad is on top") : "";
+                const label = `${title}, ${date(days[i], short)}, ${time}: ${status}${warning}`;
+                return <button key={`${slotId} ${at}`} type="button" className={styles.entry} disabled={!enabled}
                   data-tone={underTop ? "top" : regular ? "plain" : "free"}
-                  aria-label={`${days[i]}, ${time}: ${label}`} title={label} onClick={() => onCreate({ channelId: id, at })}>
-                  {underTop ? (ru ? "топ" : "top") : regular ? (ru ? "пост" : "post") : <Plus size={15} />}
+                  aria-label={label} title={label} onClick={() => onCreate({ channelId: id, at })}>
+                  {regular ? (ru ? "пост" : "post") : <Plus size={15} />}
+                  {underTop && <small>{ru ? "топ" : "top"}</small>}
                 </button>;
               })}
-              {cell && !cell.items.length && !cell.free.length && <span className={styles.past}>{cell.taken ? "•" : regular ? (ru ? "пост" : "post") : ""}</span>}
+              {cell && !cell.items.length && !cell.free.length && <span className={styles.past}>{cell.taken ? "•" : postTime ? (ru ? "пост" : "post") : ""}</span>}
             </td>;
           })}
         </tr>)}</tbody>

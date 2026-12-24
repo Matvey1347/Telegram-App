@@ -41,12 +41,15 @@
 @media (prefers-reduced-motion: reduce) { .entry { transition: none; } }
 
 .weekNav, .custom { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
-.weekNav button { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; color: var(--color-blue-300); }
+.weekSelect { min-height: 46px; font-size: 16px; border-radius: 12px; }
+.weekNav { margin: 10px 0 6px; font-size: 15px; }
+.weekNav button { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; color: var(--nx-ink); }
 .week { width: calc(100% + 6px); margin-inline: -3px; table-layout: fixed; border-collapse: separate; border-spacing: 3px; text-align: center; }
-.week th { color: var(--color-neutral-400); font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
-.week th:first-child { width: 36px; font-size: 11px; }
+.week th { height: 46px; background: var(--soft); border-radius: 10px; color: var(--color-neutral-300); font-size: 11px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.week th:first-child { width: 40px; }
+.week td:empty { background: color-mix(in srgb, var(--soft) 50%, transparent); border-radius: 10px; }
 .week th[aria-current] { background: var(--color-blue-950); color: var(--color-blue-300); border-radius: 9px; }
-.week .entry, .week .past { min-height: 44px; font-size: 11px; }
+.week .entry, .week .past { min-height: 46px; font-size: 11px; }
 .week .entry + .entry { margin-top: 3px; }
 .week .past { display: grid; place-items: center; color: var(--color-neutral-500); }
 .week [data-bad="true"] { background: var(--color-rose-950); color: var(--color-rose-300); }
