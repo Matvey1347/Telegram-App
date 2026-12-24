@@ -1,0 +1,102 @@
+/* Shared look of every Telegram post preview: a phone chat in the light theme.
+   The wallpaper is our own drawing. Text colours are variables, because
+   `.telegram-preview-text` is also used by the dark CRM message editor. */
+.telegram-preview-wallpaper {
+  background-color: #8fc48f;
+  background-image:
+    url("./telegram-preview-doodles.svg"),
+    radial-gradient(ellipse at 0% 0%, #dbe191 0%, transparent 55%),
+    radial-gradient(ellipse at 100% 88%, #d3deae 0%, transparent 58%),
+    radial-gradient(ellipse at 0% 68%, #63b48d 0%, transparent 62%),
+    linear-gradient(160deg, #a5cb87, #7dc08f 55%, #6cb78f);
+  background-size: 224px 224px, auto, auto, auto, auto;
+}
+
+.telegram-preview-header {
+  background: rgb(255 255 255 / 72%);
+  color: #101512;
+  box-shadow: 0 1px 4px rgb(31 90 55 / 18%);
+}
+
+.telegram-preview-header small { color: #4b5b52; }
+
+.telegram-preview-date { background: rgb(52 122 67 / 82%); color: #fff; }
+
+/* Bubble column + the round "forward" control beside it. */
+.telegram-message {
+  --tg-text: #000;
+  --tg-link: #0a5bb5;
+  --tg-muted: #66727c;
+  --tg-line: #e3e8eb;
+  --tg-quote: #2f8a3b;
+  --tg-block: #edf4fa;
+  --tg-block-head: #d3e4f3;
+  --tg-block-line: #3f8fd0;
+  --tg-cell: #e4eef6;
+  --tg-cell-line: #c3d2de;
+  --tg-spoiler: 90 104 116;
+  display: grid;
+  grid-template-columns: minmax(0, auto) 32px;
+  column-gap: 8px;
+  row-gap: 4px;
+  justify-content: start;
+  align-items: end;
+}
+
+.telegram-message[data-wide="true"] { grid-template-columns: minmax(0, 1fr) 32px; }
+
+/* No `filter` here: it would re-anchor the fixed table editor opened from the text. */
+.telegram-message-shell { position: relative; min-width: 0; }
+
+.telegram-message-shell::before {
+  position: absolute;
+  bottom: 0;
+  left: -6px;
+  width: 18px;
+  height: 18px;
+  content: "";
+  background: #fff;
+  clip-path: path("M6 0C6 9 5 14 0 17.5C6 18.5 13 17 18 12V0Z");
+}
+
+.telegram-message-bubble {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(31 90 55 / 22%);
+  color: var(--tg-text);
+}
+
+.telegram-message-meta { color: var(--tg-muted); }
+
+.telegram-message-comment { border-top: 1px solid var(--tg-line); color: var(--tg-link); }
+
+.telegram-message-forward {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgb(52 122 67 / 62%);
+  color: #fff;
+}
+
+.telegram-inline-button {
+  position: relative;
+  border-radius: 10px;
+  background: rgb(45 105 60 / 78%);
+  color: #fff;
+}
+
+.telegram-inline-button[data-style="primary"] { background: #2678b5; }
+.telegram-inline-button[data-style="success"] { background: #277e4b; }
+.telegram-inline-button[data-style="danger"] { background: #b9434d; }
+
+.telegram-preview-panel {
+  background: rgb(255 255 255 / 90%);
+  color: #101512;
+}
+.telegram-preview-panel [data-muted] { color: #52605a; }
+.telegram-preview-panel [data-chip] { background: #e8f1ea; }
