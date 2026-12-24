@@ -24,7 +24,8 @@ export function ChannelCatalogMenu({
   onRestore?: (channelId: string) => void;
   onArchive?: (channelId: string) => void;
   onDelete?: (channel: TelegramChannel) => void;
-  onSync: (channel: TelegramChannel) => void;
+  /** Omitted without channels.editAny: hides sync and channel settings. */
+  onSync?: (channel: TelegramChannel) => void;
   onRefreshPublicData?: (username: string) => void;
 }) {
   const isOwned = Boolean(channel.adminLinks?.length);
@@ -36,6 +37,7 @@ export function ChannelCatalogMenu({
       currencySettings={currencySettings}
       archived={Boolean(channel.archivedAt)}
       canArchive={isOwned}
+      canConfigure={Boolean(onSync)}
       onRestore={onRestore ? () => onRestore(channel.id) : undefined}
       onArchive={onArchive ? () => onArchive(channel.id) : undefined}
       onDelete={onDelete ? () => onDelete(channel) : undefined}
@@ -47,7 +49,7 @@ export function ChannelCatalogMenu({
           icon={<ArrowUpRight size={17} />}
         />
       ) : null}
-      {isOwned && !channel.archivedAt ? (
+      {isOwned && !channel.archivedAt && onSync ? (
         <ChannelMenuAction
           label="Sync channel"
           icon={<RefreshCw size={17} />}

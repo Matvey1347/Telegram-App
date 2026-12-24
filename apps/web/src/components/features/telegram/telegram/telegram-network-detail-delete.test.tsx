@@ -4,6 +4,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { telegramChannelNetworksApi } from "@/lib/api";
 import { TelegramNetworkDetailWorkspace } from "./telegram-network-detail-workspace";
 
+const auth = vi.hoisted(() => ({ keys: ["channels.editAny", "channels.deleteAny"] }));
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { access: { isOwner: false, permissionKeys: auth.keys } } }),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -39,4 +43,16 @@ it("deletes a network only after confirmation", async () => {
   const buttons = await screen.findAllByRole("button", { name: "Delete" });
   fireEvent.click(buttons[buttons.length - 1]);
   await waitFor(() => expect(remove).toHaveBeenCalledWith("n1"));
+});
+
+it("shows a view-only member no edit or delete", async () => {
+  auth.keys = ["channels.view"];
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TelegramNetworkDetailWorkspace id="n1" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("ZZ-net")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
 });

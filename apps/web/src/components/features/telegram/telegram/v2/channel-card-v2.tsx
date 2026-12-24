@@ -60,6 +60,7 @@ function PaybackBar({ economics, currency }: { economics: Economics; currency: s
 export function ChannelCardV2({
   channel,
   currencySettings,
+  onCreateAnalysis,
   onEditAnalysis,
   onDeleteAnalysis,
   ...actions
@@ -118,8 +119,9 @@ export function ChannelCardV2({
       {!isOwned ? (
         <ExternalChannelAdAnalysis
           channel={channel}
-          onEdit={(analysis) => onEditAnalysis(channel, analysis)}
-          onDelete={(analysis) => onDeleteAnalysis(channel, analysis)}
+          onCreate={onCreateAnalysis ? () => onCreateAnalysis(channel) : undefined}
+          onEdit={onEditAnalysis ? (analysis) => onEditAnalysis(channel, analysis) : undefined}
+          onDelete={onDeleteAnalysis ? (analysis) => onDeleteAnalysis(channel, analysis) : undefined}
         />
       ) : null}
       <div className="mt-auto flex flex-wrap justify-between gap-x-3 gap-y-1 text-[13px]">

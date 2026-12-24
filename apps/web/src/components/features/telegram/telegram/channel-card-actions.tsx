@@ -55,6 +55,7 @@ export function ChannelActionsMenu({
   currencySettings,
   archived,
   canArchive,
+  canConfigure = true,
   onArchive,
   onRestore,
   onDelete,
@@ -64,6 +65,8 @@ export function ChannelActionsMenu({
   currencySettings?: CurrencySettings | null;
   archived: boolean;
   canArchive: boolean;
+  /** Channel settings are write-only: hidden without channels.editAny. */
+  canConfigure?: boolean;
   /** Omitted handlers hide the action (member lacks the permission). */
   onArchive?: () => void;
   onRestore?: () => void;
@@ -99,44 +102,59 @@ export function ChannelActionsMenu({
     />
   ) : null;
 
+  const indicator = (
+    setupPercent === 100 ? (
+      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-400">
+        <Check size={11} strokeWidth={3} aria-hidden="true" />
+      </span>
+    ) : (
+      <span
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full"
+        style={{
+          background: `conic-gradient(var(--nx-chart-blue, rgb(59 130 246)) ${setupPercent}%, var(--nx-chart-track, rgb(64 64 64)) ${setupPercent}% 100%)`,
+        }}
+      >
+        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-neutral-900 text-[9px] font-semibold leading-none text-neutral-200">
+          {setupPercent}
+        </span>
+      </span>
+    )
+  );
+
   return (
     <>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          aria-label={setupLabel}
-          title={setupLabel}
-          onClick={() => setSettingsOpen(true)}
-          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-            setupPercent === 100
-              ? "text-emerald-950 hover:bg-emerald-400/10"
-              : "hover:bg-neutral-800"
-          }`}
-        >
-          {setupPercent === 100 ? (
-            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-400">
-              <Check size={11} strokeWidth={3} aria-hidden="true" />
-            </span>
-          ) : (
-            <span
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full"
-              style={{
-                background: `conic-gradient(var(--nx-chart-blue, rgb(59 130 246)) ${setupPercent}%, var(--nx-chart-track, rgb(64 64 64)) ${setupPercent}% 100%)`,
-              }}
-            >
-              <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-neutral-900 text-[9px] font-semibold leading-none text-neutral-200">
-                {setupPercent}
-              </span>
-            </span>
-          )}
-        </button>
+        {canConfigure ? (
+          <button
+            type="button"
+            aria-label={setupLabel}
+            title={setupLabel}
+            onClick={() => setSettingsOpen(true)}
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              setupPercent === 100
+                ? "text-emerald-950 hover:bg-emerald-400/10"
+                : "hover:bg-neutral-800"
+            }`}
+          >
+            {indicator}
+          </button>
+        ) : (
+          <span
+            title={`Channel setup ${setupPercent}%`}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-emerald-950"
+          >
+            {indicator}
+          </span>
+        )}
         <TelegramCardActionsMenu label={`Actions for ${channel.title}`}>
           {menuChildren.slice(0, editEconomicsIndex)}
-          <ChannelMenuAction
-            label="Settings"
-            icon={<Settings size={17} />}
-            onClick={() => setSettingsOpen(true)}
-          />
+          {canConfigure ? (
+            <ChannelMenuAction
+              label="Settings"
+              icon={<Settings size={17} />}
+              onClick={() => setSettingsOpen(true)}
+            />
+          ) : null}
           {menuChildren.slice(editEconomicsIndex)}
           {lifecycleAction || onDelete ? (
             <div className="my-1 border-t border-neutral-800" />

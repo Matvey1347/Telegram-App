@@ -22,12 +22,15 @@ function formatLocalDate(value?: string | Date | null) {
 
 export function ExternalChannelAdAnalysis({
   channel,
+  onCreate,
   onEdit,
   onDelete,
 }: {
   channel: TelegramChannel;
-  onEdit: (analysis?: TelegramChannelAdAnalysis) => void;
-  onDelete: (analysis: TelegramChannelAdAnalysis) => void;
+  /** Omitted handlers hide the action (member lacks the permission). */
+  onCreate?: () => void;
+  onEdit?: (analysis: TelegramChannelAdAnalysis) => void;
+  onDelete?: (analysis: TelegramChannelAdAnalysis) => void;
 }) {
   const summary = channel.preview?.adAnalysis;
   const latest = summary?.latest;
@@ -35,9 +38,11 @@ export function ExternalChannelAdAnalysis({
     return (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2">
         <span className="text-xs text-slate-400">No ad analysis yet</span>
-        <Button type="button" variant="secondary" onClick={() => onEdit()}>
-          Analyze
-        </Button>
+        {onCreate ? (
+          <Button type="button" variant="secondary" onClick={onCreate}>
+            Analyze
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -84,19 +89,23 @@ export function ExternalChannelAdAnalysis({
       </span>
       <MemberBadge member={latest.assignedMember} />
       <div className="ml-auto flex items-center gap-2">
-        <IconButton
-          type="button"
-          aria-label="Edit analysis"
-          title="Edit analysis"
-          onClick={() => onEdit(latest)}
-        />
-        <IconButton
-          type="button"
-          kind="delete"
-          aria-label="Delete analysis"
-          title="Delete analysis"
-          onClick={() => onDelete(latest)}
-        />
+        {onEdit ? (
+          <IconButton
+            type="button"
+            aria-label="Edit analysis"
+            title="Edit analysis"
+            onClick={() => onEdit(latest)}
+          />
+        ) : null}
+        {onDelete ? (
+          <IconButton
+            type="button"
+            kind="delete"
+            aria-label="Delete analysis"
+            title="Delete analysis"
+            onClick={() => onDelete(latest)}
+          />
+        ) : null}
       </div>
       {(summary?.historyCount ?? 0) > 1 ? (
         <span className="text-xs text-slate-500">

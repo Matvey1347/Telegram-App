@@ -100,4 +100,19 @@ describe("ChannelCardV2", () => {
     );
     expect(screen.getByText(/120 000 subscribers · 100 channels/)).toBeInTheDocument();
   });
+
+  it("shows a view-only member the numbers without sync, settings or analysis actions", async () => {
+    render(
+      <>
+        <ChannelCardV2 channel={channel("1")} />
+        <ChannelCardV2 channel={channel("2", { adminLinks: [] })} />
+      </>,
+    );
+    expect(screen.getAllByRole("meter", { name: "Payback" })).toHaveLength(2);
+    expect(screen.getAllByTitle(/^Channel setup \d+%$/)).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Open settings|Analyze/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Channel 1" }));
+    expect(screen.queryByText("Sync channel")).not.toBeInTheDocument();
+    expect(screen.queryByText("Settings")).not.toBeInTheDocument();
+  });
 });

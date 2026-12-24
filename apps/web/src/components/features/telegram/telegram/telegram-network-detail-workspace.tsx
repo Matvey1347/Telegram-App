@@ -8,6 +8,7 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useMemo, useState } from "react";
 import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useAuth } from "@/hooks/use-auth";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import {
@@ -32,6 +33,7 @@ import {
   NetworkMetricCard,
   TelegramNetworkChannelsTable,
 } from "@/components/features/telegram/telegram/telegram-network-detail-presentation";
+import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 const TelegramNetworkFormModal = dynamic(() =>
   import("@/components/features/telegram/telegram/telegram-network-form-modal").then(
     (module) => module.TelegramNetworkFormModal,
@@ -43,6 +45,7 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
 }
 
 function TelegramNetworkDetailContent({ id }: { id: string }) {
+  const can = telegramChannelsPermissions(useAuth().workspace?.access);
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
@@ -114,6 +117,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
             </Link>
             {network && !network.isSystem ? (
               <>
+                {can.canEdit ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -121,6 +125,8 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
                 >
                   Edit
                 </Button>
+                ) : null}
+                {can.canDelete ? (
                 <Button
                   type="button"
                   variant="danger"
@@ -129,6 +135,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
                 >
                   Delete
                 </Button>
+                ) : null}
               </>
             ) : null}
           </div>
