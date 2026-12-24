@@ -32,9 +32,9 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
           <DateInput aria-label={label(t("newSale.day"))} value={placement.date} onChange={event => update(placement.key, item => ({
             ...item, date: event.target.value, inventoryOpportunityKey: null, telegramPostId: null,
             // A suggested time was free on the old day only.
-            autoTime: isTimeOpen(item) ? { time: item.time, free: false } : undefined }))} />
+            autoTime: isTimeOpen(item) ? { time: item.time, free: false } : null }))} />
           <TimeInput aria-label={label(t("newSale.time"))} value={isTimeUnanswered(placement) ? "" : placement.time}
-            onChange={event => update(placement.key, item => ({ ...item, time: event.target.value, autoTime: undefined }))} />
+            onChange={event => update(placement.key, item => ({ ...item, time: event.target.value, autoTime: null }))} />
           <Select aria-label={label(t("newSale.format"))} value={placement.productId} onChange={event => update(placement.key,
             item => applyProductToPlacement(item, products.find(product => product.id === event.target.value)))}>
             <option value="">{t("newSale.defaultFormat")}</option>

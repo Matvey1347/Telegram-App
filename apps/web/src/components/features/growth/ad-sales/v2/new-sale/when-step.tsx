@@ -56,7 +56,7 @@ export function WhenStep({ sale, channels, timezone, onTimePending, onEdit }: {
   const chooseTime = (time: string, date?: string) => {
     onEdit();
     if (date) setTimesByDay(true);
-    sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, time, autoTime: undefined } : item));
+    sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, time, autoTime: null } : item));
   };
   const setFormat = (name: string, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => {
     const product = !date || item.date === date ? productsByChannelId[item.channelId]?.find(candidate => candidate.name === name) : undefined;

@@ -108,7 +108,7 @@ export function createPlacementDraft(params: {
     channelId: params.channelId,
     date: params.date,
     time: params.time,
-    ...(params.autoTime ? { autoTime: params.autoTime } : {}),
+    ...(params.autoTime === undefined ? {} : { autoTime: params.autoTime }),
     timezone: params.timezone,
     productId: params.product?.id ?? "",
     expectedViews: params.product?.estimatedViews ?? 0,

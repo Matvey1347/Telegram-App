@@ -501,6 +501,56 @@ it("still has no time in a draft that was left before one was chosen", async () 
   expect(screen.getByLabelText("Own time")).toHaveValue("");
 });
 
+/** Rewrites the saved draft the way the window kept it before it remembered who chose the time. */
+const makeOlder = (time: string) => {
+  const key = Object.keys(localStorage).find(name => localStorage.getItem(name)?.includes('"placements"'))!;
+  const saved = JSON.parse(localStorage.getItem(key)!);
+  for (const draft of saved.drafts) for (const placement of draft.form.placements) { delete placement.autoTime; placement.time = time; }
+  localStorage.setItem(key, JSON.stringify(saved));
+};
+const reopenDraft = async () => {
+  const view = renderSale();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?");
+  await timesKnown();
+  return view;
+};
+
+it.each([["asks again for the default 12:00", "12:00", ""], ["keeps another time", "15:45", "15:45"]])("%s of an older draft on a full day", async (_name, time, shown) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00")] });
+  const first = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  first.unmount();
+  makeOlder(time);
+  await reopenDraft();
+  expect(screen.getByLabelText("Own time")).toHaveValue(shown);
+  await next();
+  if (shown) await question("How much is it?");
+  else expect(screen.getByRole("alert")).toHaveTextContent("No free slots that day");
+});
+
+it("keeps 12:00 typed by hand after the draft is opened again", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00")] });
+  const first = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  first.unmount();
+  const { props } = await reopenDraft();
+  expect(screen.getByLabelText("Own time")).toHaveValue("12:00");
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next(); await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [sent] = vi.mocked(props.onSubmit).mock.calls[0][0].placements;
+  expect(sent.scheduledAt).toBe("2026-06-15T12:00:00.000Z");
+  expect(sent).not.toHaveProperty("autoTime");
+});
+
 it("checks the suggested time again for a channel added from the review", async () => {
   const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1" });
   await atPrice();

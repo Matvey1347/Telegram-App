@@ -77,10 +77,16 @@ export function normalizeAdSaleModalDraft(
   };
 }
 
-/** A half-typed time comes back as the default one, and then nobody has chosen it. */
-function restoredTime({ time, autoTime }: SalePlacementDraft): Pick<SalePlacementDraft, "time" | "autoTime"> {
+const DEFAULT_TIME = "12:00";
+
+/**
+ * A half-typed time comes back as the default one, and then nobody has chosen it. Neither has anybody chosen
+ * the default of a draft older than the mark: there it cannot be told from an answer, so it is asked again.
+ */
+function restoredTime({ time, autoTime, telegramPostId }: SalePlacementDraft): Pick<SalePlacementDraft, "time" | "autoTime"> {
   const valid = normalizeDraftTime(time);
-  return valid ? { time: valid, ...(autoTime ? { autoTime } : {}) } : { time: "12:00", autoTime: { time: "12:00", free: false } };
+  const unknown = autoTime === undefined && valid === DEFAULT_TIME && !telegramPostId;
+  return valid && !unknown ? { time: valid, autoTime: autoTime ?? null } : { time: DEFAULT_TIME, autoTime: { time: DEFAULT_TIME, free: false } };
 }
 
 function normalizeDraftTime(value: string | null | undefined) {

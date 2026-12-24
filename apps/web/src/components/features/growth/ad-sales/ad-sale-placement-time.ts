@@ -29,7 +29,7 @@ export function inheritedPlacementTime({ current, channelId, date, slot, byDay }
   const chosen = source.length
     ? day.length > 0 && !day.some(isTimeOpen)
     : !current.length && Boolean(slot.time) && date === slot.date && (!slot.channelId || slot.channelId === channelId);
-  return chosen ? { time } : { time, autoTime: { time, free: false } };
+  return { time, autoTime: chosen ? null : { time, free: false } };
 }
 
 /** Checks the open times against the free ones and moves them where needed; a chosen time is never touched. */
