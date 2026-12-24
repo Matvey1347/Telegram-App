@@ -8,6 +8,7 @@ import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
+import type { SalePlacementDraft } from "../../ad-sale-types";
 
 // The whole window is walked through: on a loaded machine a step may take longer than the default second.
 configure({ asyncUtilTimeout: 5_000 });
@@ -502,10 +503,13 @@ it("still has no time in a draft that was left before one was chosen", async () 
 });
 
 /** Rewrites the saved draft the way the window kept it before it remembered who chose the time. */
-const makeOlder = (time: string) => {
+const makeOlder = (times: string[], more: Partial<SalePlacementDraft> = {}) => {
   const key = Object.keys(localStorage).find(name => localStorage.getItem(name)?.includes('"placements"'))!;
   const saved = JSON.parse(localStorage.getItem(key)!);
-  for (const draft of saved.drafts) for (const placement of draft.form.placements) { delete placement.autoTime; placement.time = time; }
+  for (const draft of saved.drafts) draft.form.placements.forEach((placement: Partial<SalePlacementDraft>, i: number) => {
+    delete placement.autoTime;
+    Object.assign(placement, more, { time: times[i] });
+  });
   localStorage.setItem(key, JSON.stringify(saved));
 };
 const reopenDraft = async () => {
@@ -518,12 +522,19 @@ const reopenDraft = async () => {
 
 const free = (time: string) => ({ ...sold(time), state: "AVAILABLE" });
 const storedDrafts = () => JSON.stringify(Object.entries(localStorage).filter(([, value]) => value.includes('"placements"')));
-/** A draft with a client and channel-1 for today, saved by the older window. */
-const leaveOlderDraft = (time: string) => {
+const storedPlacements = () => JSON.parse(Object.values(localStorage).find(value => value.includes('"placements"'))!).drafts[0].form.placements as SalePlacementDraft[];
+/** A draft with a client and channel-1, one day for each time, saved by the older window. */
+const leaveOlderDraft = async (...times: string[]) => {
   const first = renderSale({ initialChannelId: "channel-1" });
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  if (times.length > 1) {
+    await next();
+    await question("When and for how long?");
+    fireEvent.click(button(/16/));
+    await waitFor(() => expect(storedPlacements()).toHaveLength(2));
+  }
   first.unmount();
-  makeOlder(time);
+  makeOlder(times);
 };
 
 it.each([
@@ -533,7 +544,7 @@ it.each([
   ["another time, still free", "18:00", null],
 ])("asks once to confirm the time of an older draft: %s", async (_name, time, taken) => {
   schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00"), sold("15:45"), free("18:00"), free("21:00")] });
-  leaveOlderDraft(time);
+  await leaveOlderDraft(time);
   const first = await reopenDraft();
   const region = screen.getByRole("region", { name: "Time, UTC" });
   expect(region).toHaveTextContent(`The draft had ${time}`);
@@ -552,17 +563,97 @@ it.each([
   await question("How much is it?");
 });
 
-it("does not change or save an older draft again only because it was opened", async () => {
+it("still asks after the first opening has filled in the prices and saved the older draft by itself", async () => {
   schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [free("18:00")] });
-  leaveOlderDraft("15:45");
-  // The prices are filled in on the first visit.
-  (await reopenDraft()).unmount();
-  makeOlder("15:45");
-  const before = storedDrafts();
+  await leaveOlderDraft("15:45");
+  makeOlder(["15:45"], { expectedViews: null, recommendedPrice: "", agreedPrice: "" });
+  const older = storedDrafts();
+  const first = await reopenDraft();
+  await waitFor(() => expect(storedDrafts()).not.toBe(older));
+  await waitFor(() => expect(storedPlacements()).toEqual([expect.objectContaining({ time: "15:45", expectedViews: 100, agreedPrice: "100" })]));
+  expect(storedPlacements()[0]).not.toHaveProperty("autoTime");
+  await waitFor(() => expect(button("Keep 15:45")).toBeEnabled());
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("Confirm the time from the draft");
+  first.unmount();
+  // With the prices in place, another opening has nothing to save.
+  const filled = storedDrafts();
   vi.setSystemTime(new Date("2026-06-15T10:05:00.000Z"));
   await reopenDraft();
   await waitFor(() => expect(button("Keep 15:45")).toBeEnabled());
-  expect(storedDrafts()).toBe(before);
+  expect(storedDrafts()).toBe(filled);
+});
+
+it("keeps the different times of the days of an older draft with one tap", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("15:45"), free("21:00")] });
+  await leaveOlderDraft("15:45", "18:00");
+  await reopenDraft();
+  await waitFor(() => expect(button("Keep 15:45, 18:00")).toBeEnabled());
+  expect(screen.getAllByRole("button", { name: /^Keep/ })).toHaveLength(1);
+  expect(screen.getByRole("region", { name: "Time, UTC" })).toHaveTextContent(/Already taken: City, Today 15:45\./);
+  expect(screen.getByRole("region", { name: /^Time, UTC · .*16/ })).toHaveTextContent("The draft had 18:00");
+  fireEvent.click(button("Keep 15:45, 18:00"));
+  expect(screen.queryByText(/The draft had/)).toBeNull();
+  await next();
+  await question("How much is it?");
+  expect(storedPlacements().map(({ time, autoTime }) => [time, autoTime])).toEqual([["15:45", null], ["18:00", null]]);
+});
+
+it("keeps the other days with one tap after one of them got another time", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [free("21:00")] });
+  await leaveOlderDraft("15:45", "18:00");
+  await reopenDraft();
+  const today = within(await screen.findByRole("region", { name: "Time, UTC · Today" }));
+  fireEvent.click(await today.findByRole("button", { name: "21:00" }));
+  fireEvent.click(button("Keep 18:00"));
+  await next();
+  await question("How much is it?");
+  expect(storedPlacements().map(({ time }) => time)).toEqual(["21:00", "18:00"]);
+});
+
+const inClassic = async (edit: () => void | Promise<void>) => {
+  const classic = renderSale({}, "classic");
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await edit();
+  classic.unmount();
+};
+const type = (input: HTMLElement, value: string) => { fireEvent.change(input, { target: { value } }); };
+
+it.each<[string, string[], () => Promise<void>]>([
+  ["for the whole sale", ["12:00"], async () => type(await screen.findByLabelText("Time"), "15:45")],
+  ["for each day", ["12:00", "13:00"], async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Set by date" }));
+    for (const day of ["2026-06-15", "2026-06-16"]) type(screen.getByLabelText(`Time ${day}`), "15:45");
+  }],
+  ["for one placement", ["12:00"], async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Show placements" }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for City" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit channel settings" }));
+    type(screen.getAllByLabelText("Time").at(-1)!, "15:45");
+  }],
+])("does not ask again about a time typed in the classic window %s", async (_name, times, edit) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [free("18:00")] });
+  await leaveOlderDraft(...times);
+  await inClassic(edit);
+  expect(storedPlacements().map(({ time }) => time)).toEqual(times.map(() => "15:45"));
+  await reopenDraft();
+  expect(screen.queryByRole("button", { name: /^Keep/ })).toBeNull();
+  await next();
+  await question("How much is it?");
+});
+
+it("never replaces a time that the classic window changed and put back", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [free("18:00")] });
+  const first = renderSale({ initialChannelId: "channel-1" });
+  type(screen.getByRole("textbox", { name: /Client/ }), "@newclient");
+  await next();
+  await waitFor(() => expect(button("18:00")).toHaveAttribute("aria-pressed", "true"));
+  first.unmount();
+  await inClassic(async () => { for (const time of ["15:45", "18:00"]) type(await screen.findByLabelText("Time"), time); });
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("18:00"), free("21:00")] });
+  await reopenDraft();
+  await screen.findByRole("button", { name: "21:00" });
+  expect(screen.getByLabelText("Own time")).toHaveValue("18:00");
 });
 
 it("keeps 12:00 typed by hand after the draft is opened again", async () => {
