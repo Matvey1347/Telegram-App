@@ -1,6 +1,7 @@
 import type { CrmTagSummary } from "@telegram-system/shared";
 import type { ReactNode } from "react";
 import { MultiSelect } from "@/components/ui/primitives";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import {
   CrmTagIcon,
   CrmTelegramFolderBadge,
@@ -35,6 +36,7 @@ export function CrmTagMultiSelect({
   /** Keep selected tag names readable instead of collapsing them into icons. */
   compactSelectedAfter?: number | null;
 }) {
+  const t = useCrmSalesCopy();
   return (
     <MultiSelect
       fitMenuContent
@@ -54,7 +56,7 @@ export function CrmTagMultiSelect({
         ),
       }))}
       placeholder={placeholder}
-      searchPlaceholder="Search tags"
+      searchPlaceholder={t("crmClients.filters.searchTags")}
       canCreateOption={canCreateOption}
       createOptionLabel={createOptionLabel}
       onCreateOption={onCreateOption}

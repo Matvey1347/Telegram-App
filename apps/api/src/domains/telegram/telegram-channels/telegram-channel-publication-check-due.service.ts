@@ -1,5 +1,6 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
-import { TelegramManagedPostStatus } from '@prisma/client';
+import { type Prisma, TelegramManagedPostStatus } from '@prisma/client';
+import type { PublicationConfirmationDestination } from '@telegram-system/shared';
 import { createHash } from 'node:crypto';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -24,7 +25,19 @@ import {
 const DAY = 86_400_000;
 /** A failed report is retried hourly instead of on every scheduler wake. */
 export const PUBLICATION_CHECK_RETRY_MS = 60 * 60_000;
-const linked = { telegramNotificationChatId: { not: null } } as const;
+// Armed only while the selected route can actually receive the report.
+const routed = {
+  OR: [
+    {
+      publicationCheckDestination: 'TELEGRAM_GROUP',
+      telegramNotificationChatId: { not: null },
+    },
+    {
+      publicationCheckDestination: 'TELEGRAM_PRIVATE',
+      telegramNotificationUserChatId: { not: null },
+    },
+  ],
+} satisfies Prisma.WorkspaceWhereInput;
 const NOT_PUBLISHED = [
   TelegramManagedPostStatus.SCHEDULED,
   TelegramManagedPostStatus.PUBLISHING,
@@ -34,6 +47,7 @@ const NOT_PUBLISHED = [
 type DueWorkspace = {
   id: string;
   timezone: string | null;
+  publicationCheckDestination: PublicationConfirmationDestination;
   publicationNotificationExcludedChannelIds: string[];
   publicationCheckSentKeys: string[];
 };
@@ -53,7 +67,7 @@ export class TelegramChannelPublicationCheckDueService {
 
   async nextDueAt() {
     const row = await this.prisma.workspace.findFirst({
-      where: { ...linked, publicationCheckDueAt: { not: null } },
+      where: { ...routed, publicationCheckDueAt: { not: null } },
       orderBy: { publicationCheckDueAt: 'asc' },
       select: { publicationCheckDueAt: true },
     });
@@ -62,12 +76,13 @@ export class TelegramChannelPublicationCheckDueService {
 
   async processDueActions(now = new Date()) {
     const workspaces = await this.prisma.workspace.findMany({
-      where: { ...linked, publicationCheckDueAt: { lte: now } },
+      where: { ...routed, publicationCheckDueAt: { lte: now } },
       orderBy: [{ publicationCheckDueAt: 'asc' }, { id: 'asc' }],
       take: 30,
       select: {
         id: true,
         timezone: true,
+        publicationCheckDestination: true,
         publicationCheckDueAt: true,
         publicationCheckSentKeys: true,
         publicationNotificationExcludedChannelIds: true,
@@ -198,7 +213,10 @@ export class TelegramChannelPublicationCheckDueService {
           .map(({ text }) => text)
           .join('\n'),
         telegramHtml: publicationNotificationHtml(lines),
-        destination: 'TELEGRAM_GROUP',
+        destination:
+          workspace.publicationCheckDestination === 'TELEGRAM_PRIVATE'
+            ? 'TELEGRAM_PRIVATE'
+            : 'TELEGRAM_GROUP',
       });
       if (!delivered) continue;
       sent += 1;

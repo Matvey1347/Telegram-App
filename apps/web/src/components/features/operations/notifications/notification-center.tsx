@@ -27,12 +27,18 @@ import {
   type NotificationCacheSnapshot,
 } from "@/lib/features/operations/operations-notifications-query";
 import { operationsNotificationKeys } from "@/lib/query-keys";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useNotificationRealtime } from "./use-notification-realtime";
 
 const PAGE_SIZE = 25;
 const NotificationPanel = dynamic(
   () =>
     import("./notification-panel").then((module) => module.NotificationPanel),
+  { loading: () => null },
+);
+const NotificationSheet = dynamic(
+  () =>
+    import("./v2/notification-sheet").then((module) => module.NotificationSheet),
   { loading: () => null },
 );
 
@@ -46,6 +52,7 @@ export function NotificationCenter({
   compact?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { appearance } = useAppearance();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties>();
@@ -151,6 +158,11 @@ export function NotificationCenter({
 
   if (!enabled || !workspaceId) return null;
   const unread = unreadQuery.data?.unread ?? 0;
+  // The panel is anchored to the bell only on wide screens.
+  const Panel =
+    appearance.design === "v2" && !anchorStyle
+      ? NotificationSheet
+      : NotificationPanel;
   const badge = unread > 99 ? "99+" : String(unread);
   return (
     <div className="relative shrink-0">
@@ -177,7 +189,7 @@ export function NotificationCenter({
         ) : null}
       </button>
       {open ? (
-        <NotificationPanel
+        <Panel
           open={open}
           onClose={close}
           unread={unread}

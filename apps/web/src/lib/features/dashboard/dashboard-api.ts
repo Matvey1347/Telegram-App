@@ -45,6 +45,8 @@ export function createDashboardApi(api: AxiosInstance) {
           input,
         )
       ).data,
+    reopenTheory: async (id: string) =>
+      (await api.post<DashboardTheoryTest>(`/dashboard/theories/${encodeURIComponent(id)}/reopen`)).data,
     setRequestPrice: async (price: DashboardRequestPrice) =>
       (await api.put<DashboardRequestPrice>("/dashboard/request-price", price))
         .data,

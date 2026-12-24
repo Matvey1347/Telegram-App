@@ -90,6 +90,18 @@ export function useCrossPromotionPublishNowJob() {
   );
 }
 
+/** Edits partner posts of a saved plan in place, as a job. */
+export function useCrossPromotionUpdatePublicationsJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string, publicationIds: string[], payload: CreateCrossPromotionPlanPayload) =>
+      admit(`${planId}:${publicationIds.join()}:${JSON.stringify(payload)}`, (key) =>
+        crossPromotionPlansApi.updatePublicationsJob(planId, publicationIds, payload, key),
+      ),
+    [admit],
+  );
+}
+
 /** Creates the posts a saved draft still lacks as a job. */
 export function useCrossPromotionResumeJob() {
   const admit = useJobAdmission();

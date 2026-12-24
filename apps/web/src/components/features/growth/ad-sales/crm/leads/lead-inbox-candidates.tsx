@@ -1,6 +1,6 @@
 "use client";
 import { useLeadText } from "./lead-copy";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";

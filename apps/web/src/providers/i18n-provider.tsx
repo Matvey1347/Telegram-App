@@ -8,7 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import { usePathname } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import {
   initialCommonEnglishCatalog,
   initialNavigationEnglishCatalog,
@@ -51,7 +51,7 @@ export function I18nProvider({
   initialLocale: AppLocale;
   preloadedCatalogs?: PreloadedI18nCatalogs;
 }>) {
-  const pathname = usePathname() || "/";
+  const pathname = useAppPathname() || "/";
   const [locale, setLocaleState] = useState(initialLocale);
   const [catalogs, setCatalogs] = useState<
     Partial<Record<AppLocale, Partial<Record<I18nNamespace, Readonly<Record<string, string>>>>>>
