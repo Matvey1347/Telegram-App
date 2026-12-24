@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 import { MoreVertical, Plus } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { Button, PageHeader } from "@/components/ui/v2/primitives";
-import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useI18n } from "@/providers/i18n-provider";
 import type { Account } from "@/lib/api";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { FinancePagination } from "../finance-pagination";
@@ -25,7 +25,7 @@ const go = (id: string) => { window.location.hash = id; };
 const WINDOWS: Record<string, string> = { manage: "accounts", categories: "accounts", result: "accounts", transfers: "transactions" };
 
 export function Money({ model }: { model: FinanceOverview }) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const { t } = useI18n();
   const hash = useSyncExternalStore(subscribe, section, () => "accounts");
   const [opened, setOpened] = useState<"cash" | "more" | null>(null);
   const close = () => setOpened(null);
@@ -42,22 +42,22 @@ export function Money({ model }: { model: FinanceOverview }) {
     model.transactionFilters.setAccountId(account.id);
     switchTo("transactions");
   };
-  const title = ru ? "Деньги" : "Money";
-  const record = ru ? "Записать деньги" : "Record money";
-  const names = ru ? ["Счета", "Операции", "Аналитика"] : ["Accounts", "Operations", "Analytics"];
+  const title = t("money.title");
+  const record = t("money.record");
+  const names = [t("money.accounts"), t("money.operations"), t("money.analytics")];
   const actions = [
-    ["income", ru ? "Доход" : "Income"], ["expense", ru ? "Расход" : "Expense"],
-    ["transfer", ru ? "Перевод между счетами" : "Transfer between accounts"],
+    ["income", t("money.income")], ["expense", t("money.expense")],
+    ["transfer", t("money.betweenAccounts")],
   ] as const;
   const switchTo = (id: string) => {
     close();
     go(id);
   };
-  const transfersRow = <WindowRow title={ru ? "Все переводы" : "All transfers"} onClick={() => show("transfers")} />;
-  const categoriesRow = <WindowRow title={ru ? "Категории" : "Categories"} onClick={() => show("categories")} />;
+  const transfersRow = <WindowRow title={t("money.allTransfers")} onClick={() => show("transfers")} />;
+  const categoriesRow = <WindowRow title={t("money.categories")} onClick={() => show("categories")} />;
   return <div className={styles.page}>
     <PageHeader title={title} action={<button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
-      aria-label={ru ? "Ещё" : "More"} onClick={() => setOpened("more")}><MoreVertical size={20} /></button>} />
+      aria-label={t("money.more")} onClick={() => setOpened("more")}><MoreVertical size={20} /></button>} />
     <SectionTabs label={title} tabs={[
       { id: "accounts", label: names[0], active: !ledger, onSelect: () => switchTo("accounts") },
       { id: "transactions", label: names[1], active: ledger, onSelect: () => switchTo("transactions") },
@@ -67,10 +67,10 @@ export function Money({ model }: { model: FinanceOverview }) {
     <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>
     {ledger ? <Ledger model={model} /> : <>
         <h2 className="mt-[22px] text-lg font-semibold">{names[0]}</h2>
-        {accounts.error ? <p role="alert">{ru ? "Не удалось загрузить счета" : "Could not load accounts"}</p> :
+        {accounts.error ? <p role="alert">{t("money.accountsFailed")}</p> :
           accounts.isLoading || accounts.isPlaceholderData ? <p role="status">…</p> :
           !accounts.data?.items.length ? <Button variant="secondary" onClick={() => setEditor({ kind: "account" })}>
-            <Plus size={18} />{ru ? "Новый счёт" : "New account"}</Button> :
+            <Plus size={18} />{t("money.newAccount")}</Button> :
           <AccountList items={accounts.data.items} complete={accounts.data.pagination.totalPages <= 1}
             onOpen={openAccount} />}
         {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching}
@@ -84,10 +84,10 @@ export function Money({ model }: { model: FinanceOverview }) {
     </Window>}
     {opened === "more" && (ledger ? <FilterWindow model={model} onClose={close}>{transfersRow}{categoriesRow}</FilterWindow> :
       <Window title={title} onClose={close}>
-        <WindowRow title={ru ? "Счета и итоги" : "Accounts and totals"} onClick={() => show("manage")}
-          caption={ru ? "мои, системные, архив" : "mine, system, archived"} />
+        <WindowRow title={t("money.totals")} onClick={() => show("manage")}
+          caption={t("money.totalsHint")} />
         {transfersRow}{categoriesRow}
-        <WindowRow title={ru ? "Как считается результат" : "How the result is counted"} onClick={() => show("result")} />
+        <WindowRow title={t("money.how")} onClick={() => show("result")} />
         <div className="mt-3"><WindowRow title={actions[2][1]} onClick={() => { close(); setEditor({ kind: "transfer" }); }} /></div>
       </Window>)}
     {second === "manage" && <AccountsWindow model={model} onClose={hide} onOperations={openAccount} />}

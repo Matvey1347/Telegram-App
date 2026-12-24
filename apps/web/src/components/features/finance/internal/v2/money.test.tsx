@@ -1,10 +1,13 @@
 import "@/components/ui/v2/dialog-test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { accountsApi, transactionsApi, transfersApi } from "@/lib/api";
 import { InternalFinanceOverview } from "../internal-finance-overview";
+import styles from "./money.module.css";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD" } }) }));
@@ -31,9 +34,9 @@ vi.mock("@/lib/api", () => {
     telegramChannelsApi: { select: async () => [] }, workspaceMembersApi: { select: async () => [] },
     withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
     getDashboardSummary: async () => ({ primaryCurrency: "USD", advertisingRevenueForPeriod: 100, cashFlowForPeriod: { expenses: 150 } }),
-    accountsApi: { listPage: vi.fn(page([account])), update: vi.fn(), balances: async () => [account], list: async () => [account] },
+    accountsApi: { listPage: vi.fn(({ scope }: { scope?: string }) => page([scope === "archived" ? archived : account])()), update: vi.fn(), balances: async () => [account], list: async () => [account] },
     transactionCategoriesApi: { listAll: async () => categories },
-    transfersApi: { listPage: page([transfer]), update: vi.fn(), remove: vi.fn() }, currenciesApi: { getSettings: vi.fn() },
+    transfersApi: { listPage: vi.fn(page([transfer])), update: vi.fn(), remove: vi.fn() }, currenciesApi: { getSettings: vi.fn() },
     transactionsApi: { update: vi.fn(), remove: vi.fn(), listPage: vi.fn(page([...operations, ...receipts.map(adSalePayment => ({
       id: adSalePayment.saleTitle, account, type: adSalePayment.kind === "reversal" ? "expense" : "income",
       amount: 12, currency: "USD", date: "2026-01-03", adSalePayment,
@@ -103,6 +106,24 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   await waitFor(() => expect(transactionsApi.remove).toHaveBeenCalledWith(type));
 });
 
+it("opens the calendar from any point of the period control", async () => {
+  openMoney("transactions");
+  expect((await screen.findByText(/^Received/)).textContent).toMatch(/^Received \S+ \$, spent \S+ \$$/);
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const button = within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Select From" });
+  // The styles are not loaded here, so the size comes from the rule of the class the button really has.
+  expect(styles.dateButton).toBeTruthy();
+  expect(button).toHaveClass(styles.dateButton);
+  const css = readFileSync(resolve(__dirname, "money.module.css"), "utf8");
+  const rule = (name: string) => css.match(new RegExp(`${name} \\{([^}]*)\\}`))![1];
+  expect(Number(rule("\\.dateButton").match(/min-height: (\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
+  // The name lies over the button without taking its presses, and nothing else around it has a size of its own.
+  expect(rule("\\.date > span")).toContain("pointer-events: none");
+  expect(rule("\\.date")).not.toMatch(/padding|height/);
+  fireEvent.click(button);
+  expect(screen.getByRole("dialog", { name: "Select start date" })).toBeInTheDocument();
+});
+
 it("filters operations from the window and clears each choice by its own chip", async () => {
   openMoney("transactions");
   await screen.findByText("Manual income");
@@ -143,12 +164,50 @@ it("archives an account and opens its operations from the totals window", async 
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
   await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("bank", { isActive: false }));
   fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  await waitFor(() => expect(accountsApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "archived" })));
-  fireEvent.click(await within(list).findByRole("button", { name: /Bank/ }));
-  expect(screen.getByRole("button", { name: "Restore from archive" })).toBeVisible();
+  const old = () => within(list).findByText("Archived", { selector: "span" });
+  fireEvent.click(await old());
+  fireEvent.click(screen.getByRole("button", { name: "Restore from archive" }));
+  await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("old", { isActive: true }));
+  fireEvent.click(await old());
   fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
-  expect(await screen.findByRole("button", { name: "Remove filter: Bank" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Remove filter: Archived" })).toBeVisible();
   expect(window.location.hash).toBe("#transactions");
+});
+
+it("offers what fits the account itself while the list of another scope is loading", async () => {
+  openMoney("manage");
+  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
+  await within(list).findByRole("button", { name: /Bank/ });
+  vi.mocked(accountsApi.listPage).mockReturnValueOnce(new Promise(() => {}));
+  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
+  fireEvent.click(within(list).getByRole("button", { name: /Bank/ }));
+  expect(screen.getByRole("button", { name: "Archive" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Restore from archive" })).toBeNull();
+});
+
+it("offers to restore an archived account while the active ones are loading", async () => {
+  openMoney("manage");
+  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
+  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
+  const old = await within(list).findByText("Archived", { selector: "span" });
+  vi.mocked(accountsApi.listPage).mockReturnValueOnce(new Promise(() => {}));
+  fireEvent.click(within(list).getByRole("button", { name: "Mine" }));
+  fireEvent.click(old);
+  expect(screen.getByRole("button", { name: "Restore from archive" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+});
+
+it("keeps transfers of the previous page out of reach until the next ones come", async () => {
+  const first = await transfersApi.listPage();
+  vi.mocked(transfersApi.listPage).mockResolvedValueOnce({ ...first, pagination: { page: 1, pageSize: 10, totalItems: 11, totalPages: 2, hasNextPage: true, hasPreviousPage: false } } as never)
+    .mockReturnValueOnce(new Promise(() => {}));
+  openMoney("transfers");
+  const row = await screen.findByRole("button", { name: /Archived → Bank/ });
+  expect(row).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: /next/i }));
+  await waitFor(() => expect(row).toBeDisabled());
+  fireEvent.click(row);
+  expect(screen.queryByRole("button", { name: "Delete transfer" })).toBeNull();
 });
 
 it("explains the result with the same month figures as Overview", async () => {

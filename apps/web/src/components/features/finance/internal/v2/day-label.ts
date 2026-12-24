@@ -1,6 +1,7 @@
 import { formatDate } from "@/lib/date-format";
+import type { useI18n } from "@/providers/i18n-provider";
 
-const DAY = 86_400_000;
+type MoneyText = Pick<ReturnType<typeof useI18n>, "t" | "locale">;
 
 /** "19 Dec"; the year only when it is not the current one. */
 export function shortDate(value: string | Date, ru: boolean, timezone?: string, now = new Date()) {
@@ -12,10 +13,15 @@ export function shortDate(value: string | Date, ru: boolean, timezone?: string, 
   return year(date) === year(now) ? text : `${text} ${year(date)}`;
 }
 
-/** "today", "yesterday", then the date. */
-export function dayLabel(value: string | Date, ru: boolean, timezone?: string, now = new Date()) {
-  const day = (date: string | Date) => formatDate(date, "en", timezone);
-  if (day(value) === day(now)) return ru ? "сегодня" : "today";
-  if (day(value) === day(new Date(now.getTime() - DAY))) return ru ? "вчера" : "yesterday";
-  return shortDate(value, ru, timezone, now);
+const DAY = 86_400_000;
+
+/** "today", "yesterday" by the calendar of the timezone, then the date. A day with a clock change is not 24 hours long. */
+export function dayLabel(value: string | Date, { t, locale }: MoneyText, timezone?: string, now = new Date()) {
+  // DD/MM/YYYY of the local calendar, as a day number.
+  const day = (date: string | Date) => {
+    const [d, m, y] = formatDate(date, "en", timezone).split("/").map(Number);
+    return Date.UTC(y, m - 1, d) / DAY;
+  };
+  const ago = day(now) - day(value);
+  return ago === 0 ? t("money.today") : ago === 1 ? t("money.yesterday") : shortDate(value, locale === "ru", timezone, now);
 }
