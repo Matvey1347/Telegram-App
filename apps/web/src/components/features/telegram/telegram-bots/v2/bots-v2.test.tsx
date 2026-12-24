@@ -1,0 +1,122 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { telegramBotsApi, type TelegramBot } from "@/lib/api";
+import { configuredBotsApi } from "@/lib/features/telegram/configured-bots-api";
+import { TelegramBotsPage } from "../telegram-bots-page";
+
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+vi.mock("@/components/layout/app-shell", () => ({
+  AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+vi.mock("../telegram-support-inbox", () => ({
+  useTelegramSupport: () => ({ data: [{ product: "GROSHLY", configured: true, open: 3, needsReply: 1 }] }),
+  TelegramSupportInbox: () => <div>inbox</div>,
+  BotSupportPanel: () => null,
+}));
+
+const TOKEN = "123456:SECRET-MASKED";
+
+function bot(id: string, applicationType: "FINANCE" | "NONE", name: string): TelegramBot {
+  return {
+    id,
+    workspaceId: "w",
+    label: name,
+    isActive: true,
+    applicationType,
+    channelAccessSummary: { totalChannels: 2, canPost: 1, canManageInviteLinks: 1, canViewStats: 0 },
+    applicationSummary: null,
+    applications: [],
+    runtimes: [
+      {
+        id: `${id}-prod`,
+        environment: "PRODUCTION",
+        isProcessOwner: true,
+        firstName: name,
+        username: `${id}_bot`,
+        botTokenMasked: TOKEN,
+        tokenState: "SAVED",
+        runtimeStatus: "ACTIVE",
+        webhookStatus: "CONFIGURED",
+        webhookConnectionStatus: "CONNECTED",
+        webApp: { status: "NOT_CONFIGURED", url: null },
+        miniApp: { status: "NOT_CONFIGURED", actualUrl: null },
+      },
+    ],
+  };
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <TelegramBotsPage />
+    </QueryClientProvider>,
+  );
+}
+
+describe("Telegram bots in v2", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([
+      bot("access", "NONE", "Access bot"),
+      bot("fin", "FINANCE", "Groshly"),
+    ]);
+    vi.spyOn(configuredBotsApi, "overview").mockResolvedValue({
+      financeBot: null,
+      systemBot: {
+        analytics: { registeredUsers: 7, enabledUsers: 7, activeUsers: 5 },
+        runtimes: [
+          { environment: "PRODUCTION", name: "Nexeloq System", username: "sys_bot", description: null, avatarUrl: null, configured: true, selected: true },
+        ],
+      },
+    });
+  });
+
+  it("lists bots as rows without tokens", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: /@access_bot/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Nexeloq System/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Support · 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect bot" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(TOKEN);
+  });
+
+  it("offers every action on the bot card", async () => {
+    const check = vi.spyOn(telegramBotsApi, "checkRuntime").mockResolvedValue(bot("access", "NONE", "Access bot"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /@access_bot/ }));
+    for (const name of ["Refresh", "Edit token", "Add local version", "Edit bot", "Change app", "Delete bot"])
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    expect(document.body.textContent).not.toContain(TOKEN);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(check).toHaveBeenCalledWith("access", "PRODUCTION");
+    await userEvent.click(screen.getByRole("button", { name: "Local" }));
+    expect(screen.getByRole("button", { name: "Connect local test bot" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "All bots" }));
+    expect(screen.getByRole("button", { name: /@access_bot/ })).toBeInTheDocument();
+  });
+
+  it("opens Groshly management and support from its card", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
+    expect(screen.getByRole("link", { name: "Open Groshly" })).toHaveAttribute(
+      "href",
+      "/telegram-bots/fin/finance?environment=PRODUCTION",
+    );
+    expect(screen.getByRole("button", { name: /Requests.*3 open/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete bot" })).toBeNull();
+    expect(document.body.textContent).not.toContain(TOKEN);
+  });
+
+  it("keeps the system bot actions", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Nexeloq System/ }));
+    expect(screen.getByRole("button", { name: "Refresh from Telegram" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit bot" })).toBeInTheDocument();
+  });
+});
