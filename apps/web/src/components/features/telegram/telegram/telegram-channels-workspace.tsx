@@ -104,7 +104,8 @@ function TelegramChannelsContent() {
     allowedValues: TELEGRAM_CHANNEL_TAB_OPTIONS.all,
     defaultValue: "channels",
   });
-  const lifecycleTab = parseChannelLifecycleTab(searchParams.get("lifecycle"));
+  // The new design has no archive: an old link to it shows the active channels.
+  const lifecycleTab = v2 ? "active" : parseChannelLifecycleTab(searchParams.get("lifecycle"));
   const [deleting, setDeleting] = useState<TelegramChannel | null>(null);
 
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
@@ -232,8 +233,8 @@ function TelegramChannelsContent() {
   };
   const cardActions = {
     currencySettings,
-    onRestore: can.canEdit ? (channelId: string) => restoreMutation.mutate(channelId) : undefined,
-    onArchive: can.canEdit ? (channelId: string) => archiveMutation.mutate(channelId) : undefined,
+    onRestore: can.canEdit && !v2 ? (channelId: string) => restoreMutation.mutate(channelId) : undefined,
+    onArchive: can.canEdit && !v2 ? (channelId: string) => archiveMutation.mutate(channelId) : undefined,
     onDelete: can.canDelete ? setDeleting : undefined,
     onSync: (target: TelegramChannel) => {
       setSyncTargetChannel(target);
@@ -259,15 +260,9 @@ function TelegramChannelsContent() {
         <ChannelsHeadV2
           tab={tab}
           onTab={(next) => updateTabs({ tab: next })}
-          lifecycle={lifecycleTab}
-          onLifecycle={(lifecycle) => updateTabs({ lifecycle })}
-          archivedCount={channelCounts?.archived}
           sort={sort}
           onSort={setSort}
           onAdd={addV2}
-          onSyncAll={() => setWorkspaceSyncOpen(true)}
-          onExport={channels?.length ? () => setExportOpen(true) : undefined}
-          onConnectAccount={canConnectAccount ? () => setMtprotoCreateOpen(true) : undefined}
         />
       ) : <>
       <PageHeader
@@ -305,7 +300,6 @@ function TelegramChannelsContent() {
           channels={filteredChannels}
           loading={channelsInitialLoading}
           failed={channelsInitialError}
-          archive={lifecycleTab === "archive"}
           sort={sort}
           {...cardActions}
         />

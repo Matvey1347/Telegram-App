@@ -14,7 +14,7 @@ vi.mock("./channel-window-v2", () => ({
   ChannelWindowV2: ({ channel }: { channel: { title: string } }) => <div role="dialog">{channel.title}</div>,
 }));
 
-const list = { loading: false, failed: false, archive: false, sort: "subscribers" as const, onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
+const list = { loading: false, failed: false, sort: "subscribers" as const, onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 
 describe("ChannelCardV2", () => {
@@ -90,33 +90,30 @@ it("ranks payback by its exact value and rounds it only on the screen", () => {
 });
 
 describe("ChannelsHeadV2", () => {
-  const head = { tab: "channels" as const, onTab: vi.fn(), lifecycle: "active" as const, onLifecycle: vi.fn(), archivedCount: 3, sort: "subscribers" as const, onSort: vi.fn(), onSyncAll: vi.fn() };
+  const head = { tab: "channels" as const, onTab: vi.fn(), sort: "subscribers" as const, onSort: vi.fn() };
 
-  it("keeps sorting, sync, archive, export and accounts in the window and hides adding without the permission", async () => {
-    const onConnectAccount = vi.fn();
-    const view = render(<ChannelsHeadV2 {...head} onExport={vi.fn()} onConnectAccount={onConnectAccount} />);
+  it("opens the sorting from one button, marks the current order and offers nothing else", async () => {
+    const view = render(<ChannelsHeadV2 {...head} />);
     expect(screen.queryByRole("button", { name: "Add channel" })).not.toBeInTheDocument();
-    const open = () => userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+    const open = () => userEvent.click(screen.getByRole("button", { name: "Sorting" }));
     await open();
-    expect(screen.getByRole("button", { name: "Sync all channels" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Export channels/ })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: /^Show archive\s*3$/ }));
-    expect(head.onLifecycle).toHaveBeenCalledWith("archive");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await open();
-    await userEvent.click(screen.getByRole("button", { name: "Connect a Telegram account" }));
-    expect(onConnectAccount).toHaveBeenCalledOnce();
-    await open();
-    await userEvent.click(screen.getByRole("button", { name: "Payback" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Subscribers", "Payback", "Decline", "Few posts"]);
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Subscribers");
+    await userEvent.click(screen.getByRole("option", { name: "Payback" }));
     expect(head.onSort).toHaveBeenCalledWith("payback");
+    expect(screen.queryByRole("dialog")).toBeNull();
     view.rerender(<ChannelsHeadV2 {...head} sort="payback" />);
+    await open();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Payback");
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "first: payback" }));
     expect(head.onSort).toHaveBeenLastCalledWith("subscribers");
   });
 
-  it("shows the archive as a filter that can be cleared", async () => {
-    render(<ChannelsHeadV2 {...head} lifecycle="archive" onAdd={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "archive" }));
-    expect(head.onLifecycle).toHaveBeenCalledWith("active");
+  it("sorts only the list of channels", () => {
+    render(<ChannelsHeadV2 {...head} tab="networks" sort="payback" />);
+    expect(screen.queryByRole("button", { name: "Sorting" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "first: payback" })).toBeNull();
   });
 });

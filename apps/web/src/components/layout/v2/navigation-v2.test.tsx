@@ -59,6 +59,19 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
     expect(activeSubPage("/telegram-posts", "/telegram-posts/c1/calendar", none, "campaigns")).toBe("calendar");
-    expect(activeSubPage("/telegram-channels", "/telegram-channels", new URLSearchParams("tab=networks"), "campaigns")).toBe("networks");
+  });
+
+  it("opens resources without sub-pages and keeps the item lit on every old tab link", () => {
+    for (const search of ["", "tab=channels", "tab=networks", "tab=accounts", "tab=channels&lifecycle=archive"]) {
+      route.search = search;
+      const view = show("/telegram-channels");
+      expect(link("Resources")).toHaveAttribute("href", "/telegram-channels?tab=channels");
+      expect(link("Resources")).toHaveAttribute("aria-current", "page");
+      expect(screen.queryByRole("button", { name: /^Resources/ })).toBeNull();
+      for (const name of ["Channels", "Networks", "Telegram accounts"]) expect(screen.queryByRole("link", { name })).toBeNull();
+      view.unmount();
+    }
+    show("/", { canViewAdmin: false, effectiveFeatureIds: ["dashboard", "posts"] });
+    expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
   });
 });

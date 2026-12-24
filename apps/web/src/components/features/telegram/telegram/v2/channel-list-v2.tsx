@@ -9,11 +9,10 @@ import { ChannelWindowV2, type ChannelWindowActions } from "./channel-window-v2"
 import styles from "./channels-v2.module.css";
 import { useChannelText } from "./use-channel-text";
 
-export function ChannelListV2({ channels, loading, failed, archive, sort, ...actions }: {
+export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
   channels: readonly TelegramChannel[];
   loading: boolean;
   failed: boolean;
-  archive: boolean;
   sort: ChannelSort;
 } & ChannelWindowActions) {
   const { t, num, subscribers, channels: count } = useChannelText();
@@ -26,7 +25,7 @@ export function ChannelListV2({ channels, loading, failed, archive, sort, ...act
   const Item = brief ? ChannelRowV2 : ChannelCardV2;
   if (loading) return <LoadingState />;
   if (failed) return <ErrorState text={t("Не удалось загрузить каналы", "Failed to load channels")} />;
-  if (!channels.length) return <EmptyState text={archive ? t("В архиве пусто", "The archive is empty") : t("Каналов пока нет", "No channels yet")} />;
+  if (!channels.length) return <EmptyState text={t("Каналов пока нет", "No channels yet")} />;
   return (
     <>
       <div className={styles.summary}>
