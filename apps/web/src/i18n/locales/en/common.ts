@@ -1,8 +1,8 @@
 import type { TranslationCatalog } from "@/i18n/types";
 import actions from "./common-actions";
+import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
-import channelsV2 from "./channels-v2";
 import agents from "./agents";
 
 const common = {

@@ -1,5 +1,5 @@
-import en from "@/i18n/locales/en/common";
 import channelsV2 from "./channels-v2";
+import en from "@/i18n/locales/en/common";
 import agents from "./agents";
 
 const common = {
