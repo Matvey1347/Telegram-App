@@ -1,5 +1,5 @@
 import "@/components/ui/v2/dialog-test";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -8,26 +8,31 @@ import type { PlacementManagedPostDraft } from "../../placement-post/placement-p
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { titledPost } from "./bot-post";
 import { restorePosts } from "./kept-posts";
-import { withPostLink } from "./post-link";
+import { postLinks, withPostLink } from "./post-link";
 import { PostStep } from "./post-step";
+import { saleProblem } from "./sale-problems";
 import type { NewSale } from "./shared";
 
-const flows = vi.hoisted(() => ({ imported: [] as ((draft: unknown) => void)[], start: vi.fn(), createInviteLink: vi.fn() }));
+const flows = vi.hoisted(() => ({ imported: [] as ((draft: unknown) => void)[], start: vi.fn(), drop: vi.fn(), createInviteLink: vi.fn() }));
 vi.mock("@/hooks/use-telegram-system-bot-post-flow", () => ({ useTelegramSystemBotPostFlow: ({ onImported }: { onImported: (draft: unknown) => void }) => {
   flows.imported.push(onImported);
-  return { importStatus: "idle", sendStatus: "idle", error: "", startImport: flows.start, send: vi.fn() };
+  return { importStatus: "idle", sendStatus: "idle", error: "", startImport: flows.start, dropImport: flows.drop, send: vi.fn() };
 } }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange }: { value: string; onChange: (text: string) => void }) =>
   <textarea aria-label="Text" value={value} onChange={event => onChange(event.target.value)} /> }));
 vi.mock("@/hooks/use-workspace-creative-options", () => ({ useWorkspaceCreativeOptions: (workspaceId?: string) => ({ loading: false, failed: false, items: workspaceId !== "workspace-1" ? [] : [
-  { id: "cr1", title: "Best one", text: "", attachment: null, post: { text: "Join t.me/+old now", imageUrls: [], buttonRows: [[{ text: "Go", url: "https://t.me/+old" }]] } }] }) }));
+  { id: "cr1", title: "Best one", text: "", attachment: null, post: { text: "Join t.me/+old now", imageUrls: [], buttonRows: [[{ text: "Go", url: "https://t.me/+old" }]] } },
+  { id: "cr2", title: "Second one", text: "", attachment: null, post: { text: "Second https://t.me/+second", imageUrls: [], buttonRows: [] } },
+  { id: "cr3", title: "Open place", text: "", attachment: null, post: { text: "Go {{invite_link}}", imageUrls: [], buttonRows: [] } }] }) }));
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramChannelsApi: { createInviteLink: flows.createInviteLink } }));
 
 const written = (text: string) => ({ title: text, text, imageUrls: [], buttonRows: [] }) as PlacementManagedPostDraft;
 const placement = (channelId: string, post: string | null, more: Partial<SalePlacementDraft> = {}) => ({ key: channelId, channelId, date: "2099-06-15", time: "12:00", timezone: "UTC",
   managedPostDraft: post && written(post), ...more }) as SalePlacementDraft;
 const channels = [{ id: "c1", title: "City" }, { id: "c2", title: "News" }, { id: "c3", title: "Client channel" }] as never;
+const onCreative = vi.fn();
+const problem = () => screen.getByTestId("problem").textContent;
 const state = () => screen.getByTestId("state").textContent;
 
 function Step({ items, mode = "shared", leads = false }: { items: SalePlacementDraft[]; mode?: NewSale["postMode"]; leads?: boolean }) {
@@ -35,13 +40,19 @@ function Step({ items, mode = "shared", leads = false }: { items: SalePlacementD
   const sale = { placements, setPlacements, postMode, setPostMode, leads, advertiserContact: "@client", effectiveChannelIds: items.map(item => item.channelId) } as unknown as NewSale;
   const post = useAdSaleSharedPost({ placements, setPlacements });
   return <>
+    <output data-testid="problem">{saleProblem(sale, "post")}</output>
     <output data-testid="state">{[postMode, ...placements.map(item => item.telegramPostId ?? item.managedPostDraft?.text ?? "none")].join()}</output>
     <output data-testid="buttons">{placements[0].managedPostDraft?.buttonRows.flat().map(item => item.url).join()}</output>
-    <PostStep sale={sale} post={post} channels={channels} bot={{ connected: true, username: "bot", workspaceId: "bot-workspace" }} workspaceId="workspace-1" />
+    <PostStep sale={sale} post={post} channels={channels} bot={{ connected: true, username: "bot", workspaceId: "bot-workspace" }} workspaceId="workspace-1" onCreative={onCreative} />
   </>;
 }
+const chooseCreative = async (name: string) => {
+  fireEvent.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
+  fireEvent.click(await screen.findByRole("option", { name }));
+};
 const receive = (text: string) => { const last = flows.imported.at(-1)!; fireEvent.click(document.body); return waitFor(() => { last(written(text)); expect(state()).toContain(text); }); };
-beforeEach(() => { flows.imported.length = 0; vi.clearAllMocks(); });
+beforeEach(() => { flows.imported.length = 0; vi.clearAllMocks(); localStorage.clear(); });
 
 it("offers an ordinary sale only the bot, and shows the received post with nothing but Edit", async () => {
   renderWithI18n(<Step items={[placement("c1", null)]} />);
@@ -94,9 +105,7 @@ it("puts the link into a saved creative of a leads deal, created by itself for a
   flows.createInviteLink.mockResolvedValue({ url: "https://t.me/+ours" });
   renderWithI18n(<Step items={[placement("c1", null)]} leads />);
   expect(screen.getAllByRole("radio").map(item => item.textContent)).toEqual([expect.stringContaining("From the bot"), expect.stringContaining("Saved creative")]);
-  fireEvent.click(screen.getByRole("radio", { name: /Saved creative/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Best one" }));
+  await chooseCreative("Best one");
   const link = screen.getByRole("textbox", { name: /Link in the post/ });
   expect(link).toHaveValue("https://t.me/+old");
   fireEvent.change(link, { target: { value: "t.me/+client" } });
@@ -111,8 +120,13 @@ it("puts the link into a saved creative of a leads deal, created by itself for a
 });
 
 it("changes only the link of the client and names the post by its first line", () => {
-  const post = { ...written("[Join](https://t.me/client) and https://t.me/client/5, https://t.me/other"), buttonRows: [[{ text: "Site", url: "https://example.com", style: "primary" as const }]] };
-  expect(withPostLink(post, "https://t.me/+new")).toMatchObject({ text: "[Join](https://t.me/+new) and https://t.me/client/5, https://t.me/other", buttonRows: post.buttonRows });
+  const text = (link: string) => `[Join](${link}) and __${link}__, https://t.me/client/5. https://not.me/client, https://example.com/?to=https://t.me/client, not.t.me/client`;
+  const post = { ...written(text("https://t.me/client")), formattedHtml: '<a href="https://t.me/client">x</a><a href="https://not.me/client">y</a>',
+    buttonRows: [[{ text: "Site", url: "https://not.me/client", style: "primary" as const }, { text: "Go", url: "T.me/client", style: "primary" as const }]] };
+  expect(postLinks(post)).toEqual(["https://t.me/client", "https://t.me/client/5"]);
+  expect(withPostLink(post, "https://t.me/client", "https://t.me/+new")).toMatchObject({ text: text("https://t.me/+new"),
+    formattedHtml: '<a href="https://t.me/+new">x</a><a href="https://not.me/client">y</a>',
+    buttonRows: [[{ url: "https://not.me/client" }, { url: "https://t.me/+new" }]] });
   expect(titledPost(written("\n**Big sale**\nmore")).title).toBe("Big sale");
 });
 
@@ -123,4 +137,67 @@ it("does not take a new post for a time that has passed, but keeps the one the s
   unmount();
   renderWithI18n(<Step items={[placement("c1", "late", { date: "2020-01-01" })]} />);
   expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+});
+
+it("gives up the post still on its way from the bot when another choice is made", async () => {
+  renderWithI18n(<Step items={[placement("c1", null), placement("c2", null)]} leads />);
+  await chooseCreative("Best one");
+  expect(flows.drop).toHaveBeenCalledOnce();
+  expect(onCreative).toHaveBeenCalledOnce();
+  localStorage.setItem("telegram-system-bot-post-import:bot-workspace:single", "w1");
+  localStorage.setItem("telegram-system-bot-post-import:bot-workspace:single:owner", "ad-sale-placement:c2");
+  fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));
+  expect(flows.drop).toHaveBeenCalledTimes(2);
+  expect(localStorage.getItem("telegram-system-bot-post-import:bot-workspace:single")).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: "No post" }));
+  expect(flows.drop).toHaveBeenCalledTimes(3);
+});
+
+it("never puts a late link into another post, and uses it when it is asked for again", async () => {
+  let answer!: (link: { url: string }) => void;
+  flows.createInviteLink.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  renderWithI18n(<Step items={[placement("c1", null)]} leads />);
+  await chooseCreative("Best one");
+  const lead = async () => { fireEvent.click(screen.getByRole("button", { name: "Where the ad leads" })); fireEvent.click(await screen.findByRole("option", { name: /Client channel/ })); };
+  await lead();
+  await chooseCreative("Second one");
+  await act(async () => answer({ url: "https://t.me/+ours" }));
+  expect(state()).toBe("shared,Second https://t.me/+second");
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toHaveValue("https://t.me/+second");
+  await lead();
+  expect(state()).toBe("shared,Second https://t.me/+ours");
+  expect(flows.createInviteLink).toHaveBeenCalledOnce();
+});
+
+it("forgets a link that comes after the step was left", async () => {
+  let answer!: (link: { url: string }) => void;
+  flows.createInviteLink.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  renderWithI18n(<Step items={[placement("c1", null), placement("c2", null)]} leads />);
+  await chooseCreative("Best one");
+  fireEvent.click(screen.getByRole("button", { name: "Where the ad leads" }));
+  fireEvent.click(await screen.findByRole("option", { name: /Client channel/ }));
+  fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));
+  await act(async () => answer({ url: "https://t.me/+ours" }));
+  expect(state()).toBe("individual,Join t.me/+old now,Join t.me/+old now");
+});
+
+it("asks which link is the client's when the post has several", async () => {
+  renderWithI18n(<Step items={[placement("c1", "Go https://t.me/client or https://t.me/partner")]} leads />);
+  expect(screen.queryByRole("textbox", { name: /Link in the post/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Which link leads to the client" }));
+  fireEvent.click(await screen.findByRole("option", { name: "https://t.me/client" }));
+  const link = screen.getByRole("textbox", { name: /Link in the post/ });
+  fireEvent.change(link, { target: { value: "https://t.me/+new" } });
+  fireEvent.blur(link);
+  expect(state()).toBe("shared,Go https://t.me/+new or https://t.me/partner");
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toHaveValue("https://t.me/+new");
+});
+
+it("does not fill a new creative with the link of the client from an old draft", async () => {
+  const kept = restorePosts([placement("c1", "Go {{invite_link}}", { inviteLinkUrl: "https://t.me/+previous" })]).placements;
+  expect(kept[0]).toMatchObject({ inviteLinkUrl: "", managedPostDraft: { text: "Go https://t.me/+previous" } });
+  renderWithI18n(<Step items={kept} leads />);
+  await chooseCreative("Open place");
+  expect(state()).toBe("shared,Go {{invite_link}}");
+  expect(problem()).toBe("newSale.problem.link");
 });
