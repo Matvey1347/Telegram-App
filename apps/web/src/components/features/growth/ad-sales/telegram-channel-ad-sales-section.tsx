@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { ReactNode } from "react";
 import type { DisplayMoney } from "@telegram-system/shared";
 import { useQuery } from "@tanstack/react-query";
