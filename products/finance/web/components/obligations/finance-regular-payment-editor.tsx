@@ -252,12 +252,11 @@ export function FinanceRegularPaymentEditor({
         <FormField label={t.intervalCount}>
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
             <Input
-              type="number"
-              min={1}
-              max={3650}
               inputMode="numeric"
               value={intervalCount}
-              onChange={(event) => setIntervalCount(event.target.value)}
+              onChange={(event) => {
+                if (/^\d*$/.test(event.target.value)) setIntervalCount(event.target.value);
+              }}
             />
             <Select
               uiLocale={locale}

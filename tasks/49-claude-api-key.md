@@ -3,7 +3,7 @@ id: 49
 title: API-ключ Claude для AI-агентов продукта
 project: nexeloq
 stage: 3
-status: blocked
+status: done
 order: 105
 depends: [9]
 links: 
@@ -19,3 +19,7 @@ estimate: 2
 3. AI-шлюз продукта сейчас только OpenAI: `INTERNAL_AI_OPENAI_API_KEY`, `provider: 'openai'` в `ai-model-registry.ts`, цены и леджер под OpenAI. Одна переменная Railway вызов Claude не включит. Нужна отдельная задача «провайдер Anthropic в AI-шлюзе» (реестр моделей, цены, леджер, вызов, evals), вероятно больше одного PR.
 
 Разблокировка: владелец создаёт ключ и подтверждает выкладку; затем сначала задача на провайдер Anthropic, потом переменная в Railway и проверка вызова.
+
+## Решение владельца (2026-12-22)
+
+Отменена без реализации: «оставляем только гпт». Ключ Claude и провайдер Anthropic не делаются.

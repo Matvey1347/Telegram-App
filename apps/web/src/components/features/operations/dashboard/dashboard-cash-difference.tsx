@@ -22,6 +22,16 @@ export function operatingResult(
   return round2(earned - spent);
 }
 
+/** The result in the currency the server valued the headline in; both designs show this number. */
+export function shownOperatingResult(data: DashboardSummary): DisplayMoney | null {
+  const result = operatingResult(data);
+  if (result === null) return null;
+  const earned = data.displayMoney?.advertisingRevenue;
+  const spent = data.displayMoney?.cashFlow?.expenses;
+  const shown = earned && spent ? round2(Number(earned.amount) - Number(spent.amount)) : result;
+  return { ...(earned ?? { currency: data.primaryCurrency ?? "USD" }), amount: String(shown) };
+}
+
 /** Departures of the period and what it takes to win them back at the current request price. */
 export function channelRecovery(
   overall: Pick<DashboardComparisonMetrics, "unsubscribed" | "requestPrice" | "breakEvenInvestment"> | undefined,
@@ -54,18 +64,14 @@ export function DashboardCashDifference({
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [open, setOpen] = useState(false);
-  const result = operatingResult(data);
+  const resultMoney = shownOperatingResult(data);
   const cash = data.cashFlowForPeriod;
-  if (result === null || !cash) return null;
+  if (!resultMoney || !cash) return null;
   const headline = data.displayMoney;
   const currency = data.primaryCurrency ?? "USD";
   const valuedEarned = headline?.advertisingRevenue;
   const valuedSpent = headline?.cashFlow?.expenses;
-  // Headline amounts are valued by the server; rebuild the result in the same display currency.
-  const shown =
-    valuedEarned && valuedSpent
-      ? round2(Number(valuedEarned.amount) - Number(valuedSpent.amount))
-      : result;
+  const shown = Number(resultMoney.amount);
   const tone = shown > 0 ? "text-emerald-300" : shown < 0 ? "text-rose-300" : "text-white";
   const recovery = channelRecovery(comparison?.overall);
   const noData = ru ? "Нет данных" : "No data";
@@ -97,7 +103,7 @@ export function DashboardCashDifference({
       >
         {shown > 0 ? "+" : ""}
         <DisplayMoneyAmount
-          money={{ ...(valuedEarned ?? { currency }), amount: String(shown) }}
+          money={resultMoney}
           compact={false}
         />
       </div>

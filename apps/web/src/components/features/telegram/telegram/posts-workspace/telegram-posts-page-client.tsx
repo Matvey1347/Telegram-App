@@ -1,5 +1,6 @@
 "use client";
 
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -144,6 +145,13 @@ export function TelegramPostsPageClient({
     searchParams,
   ]);
 
+  const startNewPost = () => {
+    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor" }));
+    setNewPostToken((value) => value + 1);
+  };
+  // Wait for the channel route: `/telegram-posts` first redirects to the last used channel.
+  useCreateRequest(["post"], startNewPost, Boolean(routeChannelIdValue && channel));
+
   const navigateToChannel = (nextChannelId: string) => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(
@@ -169,14 +177,16 @@ export function TelegramPostsPageClient({
 
   return (
     <AppShell>
-      <TelegramPostsHeaderWorkflows
-        channel={channel}
-        channels={availableChannels}
-        importMode={importMode}
-        importTranslationsReady={importTranslationsReady}
-        onChannelChange={navigateToChannel}
-        onImportModeChange={setImportMode}
-      />
+      {autopilotRunId === null ? (
+        <TelegramPostsHeaderWorkflows
+          channel={channel}
+          channels={availableChannels}
+          importMode={importMode}
+          importTranslationsReady={importTranslationsReady}
+          onChannelChange={navigateToChannel}
+          onImportModeChange={setImportMode}
+        />
+      ) : null}
       {channels.isLoading || (autopilotRunId === null && !channel && availableChannels.length > 0) ? <LoadingState /> : null}
       {channels.isError ? (
         <EmptyState text={t("common.error.generic")} />
@@ -188,7 +198,11 @@ export function TelegramPostsPageClient({
         <EmptyState text={t("telegram.posts.noChannels")} />
       ) : null}
       {channel && autopilotRunId !== null ? (
-        <AutopilotReportDrafts channelId={channel.id} runId={autopilotRunId} />
+        <AutopilotReportDrafts
+          key={JSON.stringify([channel.id, autopilotRunId])}
+          channel={channel}
+          runId={autopilotRunId}
+        />
       ) : null}
       {channel && autopilotRunId === null ? (
         <div>
@@ -208,15 +222,7 @@ export function TelegramPostsPageClient({
             initialPostId={postId}
             initialPostView={currentRoutePostView}
             channels={availableChannels}
-            onRequestNewPost={() => {
-              router.replace(
-                buildTelegramPostsUrl({
-                  channelId: channel.id,
-                  postView: "editor",
-                }),
-              );
-              setNewPostToken((value) => value + 1);
-            }}
+            onRequestNewPost={startNewPost}
             onPostSelect={(selectedPostId) => {
               router.replace(
                 buildTelegramPostsUrl({

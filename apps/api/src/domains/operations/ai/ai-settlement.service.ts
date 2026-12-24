@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   Optional,
   NotFoundException,
 } from '@nestjs/common';
@@ -13,10 +14,26 @@ import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisor
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { EMPTY_USAGE, priceUsage } from './ai-pricing';
 import { settleAiBuckets, writeAiRollup } from './ai-rollup';
-import type { AiProviderOutcome } from './ai-provider';
+import { loneSurrogate, type AiProviderOutcome } from './ai-provider';
+
+/** Answers kept only so that a repeated request finds them. Retention drops them after a day. */
+export const KEPT_RESULT_VERSION = 'subscription-route-v1';
+/** Covers the largest picture posting accepts, in base64. */
+const MAX_KEPT_RESULT = 17 * 1024 * 1024;
+
+/** Null when it cannot be stored: keeping an answer never changes how its operation is settled. */
+function keepable(outcome: AiProviderOutcome) {
+  if (outcome.errorCategory || outcome.result === undefined || outcome.result === null) return null;
+  const encoded = JSON.stringify(outcome.result);
+  if (Buffer.byteLength(encoded, 'utf8') > MAX_KEPT_RESULT) return null;
+  // Postgres JSONB refuses NUL characters and halves of an emoji.
+  return JSON.parse(encoded, (_key, value: unknown) =>
+    typeof value === 'string' ? value.replaceAll('\0', '').replace(loneSurrogate, '') : value) as Prisma.InputJsonValue;
+}
 
 @Injectable()
 export class AiSettlementService {
+  private readonly logger = new Logger(AiSettlementService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
@@ -26,7 +43,25 @@ export class AiSettlementService {
     operation: AiOperation,
     outcome: AiProviderOutcome,
     durableVersion?: string,
+    keepResult = false,
   ) {
+    const kept = keepResult && !durableVersion ? keepable(outcome) : null;
+    // Before and outside the ledger transaction: a large picture must neither hold the workspace lock
+    // nor turn a paid operation into an unsettled one.
+    const stored = kept === null || await this.keep(operation.id, kept);
+    const settled = await this.settleOperation(operation, outcome, durableVersion);
+    // The caller has the answer in hand, so a storage failure does not take it away; a repeat is then
+    // told that the answer is gone.
+    if (!stored && !await this.keep(operation.id, kept))
+      this.logger.warn(`AI_RESULT_NOT_KEPT operation=${operation.id}`);
+    return settled;
+  }
+  private keep(operationDbId: string, output: Prisma.InputJsonValue) {
+    return this.prisma.aiOperationResult
+      .createMany({ data: [{ operationDbId, version: KEPT_RESULT_VERSION, output }], skipDuplicates: true })
+      .then(() => true, () => false);
+  }
+  private async settleOperation(operation: AiOperation, outcome: AiProviderOutcome, durableVersion?: string) {
     return this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(
         tx,
@@ -58,11 +93,15 @@ export class AiSettlementService {
           outputUnavailable = true;
         }
       }
-      const price = fresh.pricingSnapshot as unknown as AiPrice & { webSearchCallUsd?: string };
+      const price = fresh.pricingSnapshot as unknown as AiPrice & { webSearchCallUsd?: string; imageUsd?: string };
       const modelCompatible = outcome.providerModel === fresh.model;
       const tokenCost =
         outcome.usage && modelCompatible ? priceUsage(price, outcome.usage) : null;
-      const actualCost = price.webSearchCallUsd === undefined ? tokenCost
+      // Nothing was reserved or charged for a subscription run, so there is no money left to confirm:
+      // without usage it closes as FAILED/UNPRICED instead of waiting for reconciliation.
+      const subscription = fresh.provider === 'chatgpt';
+      const actualCost = price.imageUsd !== undefined ? tokenCost && !outcome.errorCategory ? tokenCost.plus(price.imageUsd) : tokenCost
+        : price.webSearchCallUsd === undefined ? tokenCost
         : outcome.webSearchCalls === undefined || !tokenCost ? null
           : tokenCost.plus(new Prisma.Decimal(price.webSearchCallUsd).mul(outcome.webSearchCalls));
       const knownNotSent = !outcome.generationStarted;
@@ -70,7 +109,7 @@ export class AiSettlementService {
         durableVersion && knownNotSent && !outcome.errorCategory,
       );
       const resolved =
-        !outputUnavailable && (actualCost !== null || knownNotSent);
+        !outputUnavailable && (actualCost !== null || knownNotSent || subscription);
       const status = resolved
         ? outcome.errorCategory || notSentWithoutError
           ? 'FAILED'
@@ -80,7 +119,7 @@ export class AiSettlementService {
         ? 'NOT_SENT'
         : actualCost !== null
           ? 'PRICED'
-          : outcome.usage
+          : outcome.usage || subscription
             ? 'UNPRICED'
             : 'UNKNOWN';
       if (durableOutput !== undefined)
@@ -123,6 +162,12 @@ export class AiSettlementService {
       await writeAiRollup(tx, updated);
       return updated;
     });
+  }
+  async readKeptResult(operation: AiOperation) {
+    const row = await this.prisma.aiOperationResult.findUnique({
+      where: { operationDbId: operation.id },
+    });
+    return row?.version === KEPT_RESULT_VERSION ? row.output : undefined;
   }
   async readDurableResult(operation: AiOperation, version: string) {
     if (

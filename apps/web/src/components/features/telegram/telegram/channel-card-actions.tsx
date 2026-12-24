@@ -64,9 +64,10 @@ export function ChannelActionsMenu({
   currencySettings?: CurrencySettings | null;
   archived: boolean;
   canArchive: boolean;
-  onArchive: () => void;
-  onRestore: () => void;
-  onDelete: () => void;
+  /** Omitted handlers hide the action (member lacks the permission). */
+  onArchive?: () => void;
+  onRestore?: () => void;
+  onDelete?: () => void;
   children: ReactNode;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -82,6 +83,21 @@ export function ChannelActionsMenu({
     includeBot: canArchive,
   }).percent;
   const setupLabel = `Channel setup ${setupPercent}%. Open settings`;
+  const lifecycleAction = archived ? (
+    onRestore ? (
+      <ChannelMenuAction
+        label="Restore channel"
+        icon={<RotateCcw size={17} />}
+        onClick={onRestore}
+      />
+    ) : null
+  ) : canArchive && onArchive ? (
+    <ChannelMenuAction
+      label="Archive channel"
+      icon={<Archive size={17} />}
+      onClick={onArchive}
+    />
+  ) : null;
 
   return (
     <>
@@ -105,7 +121,7 @@ export function ChannelActionsMenu({
             <span
               className="inline-flex h-7 w-7 items-center justify-center rounded-full"
               style={{
-                background: `conic-gradient(rgb(59 130 246) ${setupPercent}%, rgb(64 64 64) ${setupPercent}% 100%)`,
+                background: `conic-gradient(var(--nx-chart-blue, rgb(59 130 246)) ${setupPercent}%, var(--nx-chart-track, rgb(64 64 64)) ${setupPercent}% 100%)`,
               }}
             >
               <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-neutral-900 text-[9px] font-semibold leading-none text-neutral-200">
@@ -122,28 +138,18 @@ export function ChannelActionsMenu({
             onClick={() => setSettingsOpen(true)}
           />
           {menuChildren.slice(editEconomicsIndex)}
-          <div className="my-1 border-t border-neutral-800" />
-          {archived ? (
-            <ChannelMenuAction
-              label="Restore channel"
-              icon={<RotateCcw size={17} />}
-              onClick={onRestore}
-            />
-          ) : canArchive ? (
-            <>
-              <ChannelMenuAction
-                label="Archive channel"
-                icon={<Archive size={17} />}
-                onClick={onArchive}
-              />
-            </>
+          {lifecycleAction || onDelete ? (
+            <div className="my-1 border-t border-neutral-800" />
           ) : null}
-          <ChannelMenuAction
-            label="Delete channel"
-            icon={<Trash2 size={17} />}
-            onClick={onDelete}
-            danger
-          />
+          {lifecycleAction}
+          {onDelete ? (
+            <ChannelMenuAction
+              label="Delete channel"
+              icon={<Trash2 size={17} />}
+              onClick={onDelete}
+              danger
+            />
+          ) : null}
         </TelegramCardActionsMenu>
       </div>
       {settingsOpen ? (

@@ -38,7 +38,7 @@ const InternalTransactionModal = dynamic(
 
 export type FinanceEditor =
   | { kind: "account"; item?: Account }
-  | { kind: "transaction"; item?: Transaction }
+  | { kind: "transaction"; item?: Transaction; type?: Transaction["type"] }
   | { kind: "category"; item?: TransactionCategory }
   | { kind: "transfer"; item?: Transfer }
   | null;
@@ -102,6 +102,7 @@ export function FinanceOverviewEditors({
           open
           title={editor.item ? "Edit transaction" : "Create transaction"}
           initial={editor.item}
+          initialType={editor.type}
           accounts={accounts}
           categories={categories}
           members={members}

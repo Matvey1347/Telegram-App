@@ -1,4 +1,5 @@
 "use client";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -97,8 +98,24 @@ export function LeadSourceForm({
               })
             }
           >
-            <option value="TELEGRAM_CHANNEL">{t("Telegram channel")}</option>
-            <option value="MANUAL_IMPORT">{t("Manual material source")}</option>
+            <option
+              value="TELEGRAM_CHANNEL"
+              {...presentationOptionIcon(t("Telegram channel"), {
+                type: "unicode",
+                value: "📣",
+              })}
+            >
+              {t("Telegram channel")}
+            </option>
+            <option
+              value="MANUAL_IMPORT"
+              {...presentationOptionIcon(t("Manual material source"), {
+                type: "unicode",
+                value: "📥",
+              })}
+            >
+              {t("Manual material source")}
+            </option>
           </Select>
         </FormField>
         <FormField

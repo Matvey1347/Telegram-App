@@ -78,6 +78,27 @@ describe("TelegramPostsHeaderWorkflows", () => {
     expect(onImportModeChange).toHaveBeenCalledWith("unified");
   });
 
+  it("opens the calendar import window from the header, not only from tabs", () => {
+    const onImportModeChange = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TestI18nProvider>
+          <TelegramPostsHeaderWorkflows
+            channel={channel}
+            channels={[channel]}
+            importMode={null}
+            importTranslationsReady={false}
+            onChannelChange={vi.fn()}
+            onImportModeChange={onImportModeChange}
+          />
+        </TestI18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(onImportModeChange).toHaveBeenCalledWith("calendar");
+  });
+
   it("renders no header buttons while the route channel is unresolved", () => {
     renderHeader(undefined);
 
@@ -107,4 +128,13 @@ describe("TelegramPostsHeaderWorkflows", () => {
     expect(actions).not.toBeNull();
     expect(actions?.className).not.toMatch(/min-w-\[\d+px\]/);
   });
+});
+
+it("keeps the channel select and import buttons on one row from sm up", () => {
+  const { container } = renderHeader(channel);
+  const actions = container.querySelector(
+    "[data-app-page-header] > div:last-child > div",
+  );
+
+  expect(actions?.className).toContain("sm:flex-nowrap");
 });

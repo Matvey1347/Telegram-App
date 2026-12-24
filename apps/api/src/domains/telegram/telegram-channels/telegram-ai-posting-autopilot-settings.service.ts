@@ -16,6 +16,7 @@ import {
   automaticPostingAiAvailable,
   readAutopilotCadence,
   readAutopilotStockTarget,
+  usesAutopilotStockOnly,
 } from './telegram-ai-posting-autopilot-policy';
 
 @Injectable()
@@ -111,9 +112,11 @@ export class TelegramAiPostingAutopilotSettingsService {
     const now = new Date();
     const settings = await this.prisma.telegramAiPostingSettings.findFirst({
       where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
-      select: { id: true, autopilotLastSummary: true, updatedAt: true },
+      select: { id: true, configuration: true, autopilotLastSummary: true, updatedAt: true },
     });
     if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
+    if (usesAutopilotStockOnly(settings.configuration))
+      throw new ConflictException('AI_POSTING_AUTOPILOT_STOCK_ONLY');
     const previous = settings.autopilotLastSummary;
     if (readAutopilotBatchRequest(previous))
       throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
@@ -192,6 +195,7 @@ export class TelegramAiPostingAutopilotSettingsService {
     const targetReadyDrafts = cadence.weeklySlotsMax
       ? readAutopilotStockTarget(settings?.configuration)
       : 0;
+    const stockOnly = usesAutopilotStockOnly(settings?.configuration);
     const now = new Date();
     const [
       drafts,
@@ -206,6 +210,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         where: autopilotReadyDraftWhere(
           scope,
           new Date(+now - (settings?.draftExpirationDays ?? 30) * 86_400_000),
+          settings?.configuration,
         ),
       }),
       this.prisma.telegramManagedPost.findFirst({
@@ -220,7 +225,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         select: { scheduledAt: true },
         orderBy: { scheduledAt: 'desc' },
       }),
-      automaticPostingAiAvailable(this.prisma, scope.workspaceId),
+      !stockOnly && automaticPostingAiAvailable(this.prisma, scope.workspaceId),
     ]);
     const active = settings?.autopilotEnabled &&
       settings.autopilotLeaseExpiresAt &&
@@ -263,8 +268,9 @@ export class TelegramAiPostingAutopilotSettingsService {
     return {
       enabled: settings?.autopilotEnabled ?? false,
       automaticGenerationAvailable,
+      stockOnly,
       drafts,
-      draftsToGenerate: Math.max(0, targetReadyDrafts - readyDrafts),
+      draftsToGenerate: stockOnly ? 0 : Math.max(0, targetReadyDrafts - readyDrafts),
       nextRunAt: settings?.autopilotNextRunAt?.toISOString() ?? null,
       lastStatus: settings?.autopilotLastStatus ?? null,
       lastError: settings?.autopilotLastError ?? null,

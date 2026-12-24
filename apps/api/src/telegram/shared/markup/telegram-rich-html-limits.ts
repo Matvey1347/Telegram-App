@@ -1,6 +1,6 @@
 import { parseTelegramHtml } from './telegram-html-parser';
 
-const blockTags = /^(?:aside|blockquote|h[1-6]|img|pre|table|tr)$/;
+const blockTags = /^(?:aside|blockquote|h[1-6]|img|p|pre|table|tr)$/;
 
 /** Counts the blocks emitted by telegramMarkupToRichHtml, including attached photos. */
 export function fitsTelegramRichHtmlLimits(html: string) {

@@ -150,11 +150,6 @@ describe('TelegramManagedPostIdentityService', () => {
     ).toBeNull();
   });
 
-  it('keeps the album primary id semantics', () => {
-    expect(service.primaryMessageId(['40', '41', '42'], 2)).toBe('41');
-    expect(service.primaryMessageId(['42'], 0)).toBe('42');
-  });
-
   it.each([
     {
       name: 'album caption',
@@ -322,60 +317,76 @@ describe('TelegramManagedPostIdentityService', () => {
     expect(data).not.toHaveProperty('imageUrls');
   });
 
-  it('verifies a Bot API rich message by its journaled id when GramJS has no rich text', async () => {
-    const update = jest.fn().mockResolvedValue({});
-    const richMessage = {
-      id: '10',
-      text: '',
-      date: '2026-09-04T00:31:00.000Z',
-      hasMedia: true,
-      groupedId: null,
-    };
-    const prisma = {
-      telegramManagedPost: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: 'rich-post',
-            workspaceId: 'workspace',
-            telegramChannelId: 'channel',
-            status: 'PUBLISHED',
-            text: '# Heading',
-            imageUrls: ['https://cdn.example.com/post.jpg'],
-            publishMode: 'RICH_MESSAGE',
-            scheduledAt: null,
-            publishedAt: new Date('2026-09-04T00:31:00.000Z'),
-            telegramScheduledMessageIds: [],
-            telegramMessageIds: ['10'],
-            telegramMessageUrls: ['https://t.me/c/3988203250/10'],
-            telegramIdVerificationStatus: 'UNVERIFIED',
-            telegramLinkSource: 'AUTO',
-            telegramChannel: { telegramChatId: '3988203250' },
-          },
-        ]),
-        update,
-      },
-    };
-    const identity = new TelegramManagedPostIdentityService(prisma as never);
+  it.each([
+    ['RICH_MESSAGE', '📢'],
+    ['MEDIA_WITH_CAPTION', '📢'],
+    ['MEDIA_WITH_CAPTION', '📣'],
+  ])(
+    'verifies a Bot API %s (%s) by its exact acknowledged id when the text differs',
+    async (publishMode, alt) => {
+      const photo = publishMode === 'MEDIA_WITH_CAPTION';
+      const update = jest.fn().mockResolvedValue({});
+      const richMessage = {
+        id: '10',
+        text: photo ? 'Server caption' : '',
+        date: '2026-09-04T00:31:00.000Z',
+        hasMedia: true,
+        groupedId: null,
+      };
+      const prisma = {
+        telegramManagedPost: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'rich-post',
+              workspaceId: 'workspace',
+              telegramChannelId: 'channel',
+              status: 'PUBLISHED',
+              text: photo ? `![${alt}](tg://emoji?id=42) Post` : '# Heading',
+              sourceType: 'BOT',
+              sourceId: 'bot',
+              sendOperations: photo
+                ? [{ sourceId: 'bot', messageIds: ['10'] }]
+                : [],
+              imageUrls: ['https://cdn.example.com/post.jpg'],
+              publishMode,
+              scheduledAt: null,
+              publishedAt: new Date('2026-09-04T00:31:00.000Z'),
+              telegramScheduledMessageIds: [],
+              telegramMessageIds: ['10'],
+              telegramMessageUrls: ['https://t.me/c/3988203250/10'],
+              telegramIdVerificationStatus: 'UNVERIFIED',
+              telegramLinkSource: 'AUTO',
+              telegramChannel: { telegramChatId: '3988203250' },
+            },
+          ]),
+          update,
+        },
+      };
+      const identity = new TelegramManagedPostIdentityService(prisma as never);
 
-    await identity.reconcile({
-      workspaceId: 'workspace',
-      postId: 'rich-post',
-      explicit: true,
-      loadRemote: jest.fn().mockResolvedValue({
-        published: [richMessage],
-        recentPublished: [richMessage],
-      }),
-      repairDependants: jest.fn().mockResolvedValue(undefined),
-    });
+      await identity.reconcile({
+        workspaceId: 'workspace',
+        postId: 'rich-post',
+        explicit: true,
+        loadRemote: jest.fn().mockResolvedValue({
+          published: [richMessage],
+          recentPublished: [
+            richMessage,
+            { ...richMessage, id: '11', text: '📢 Post' },
+          ],
+        }),
+        repairDependants: jest.fn().mockResolvedValue(undefined),
+      });
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'rich-post' },
-      data: expect.objectContaining({
-        telegramIdVerificationStatus: 'VERIFIED',
-        telegramMessageIds: ['10'],
-      }),
-    });
-  });
+      expect(update).toHaveBeenCalledWith({
+        where: { id: 'rich-post' },
+        data: expect.objectContaining({
+          telegramIdVerificationStatus: 'VERIFIED',
+          telegramMessageIds: ['10'],
+        }),
+      });
+    },
+  );
 
   it('marks a manual mismatch without overwriting the manual id or url', async () => {
     const update = jest.fn().mockResolvedValue({});

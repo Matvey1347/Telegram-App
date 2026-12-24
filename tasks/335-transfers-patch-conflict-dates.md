@@ -4,7 +4,7 @@ title: Переводы: конфликт параллельного PATCH и г
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: done
 order: 335
 depends: [333]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-07, backend-14
@@ -36,3 +36,5 @@ estimate: 5
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 UTC, версия d6306f42530a794a18f3bb4eb8aaa1397b74dc51, коммит PR c6de6719c (#1311) входит в SHA деплоя (merge-base --is-ancestor), api/health и www/health отдают этот SHA, www.nexeloq.com открывается (200); тестовых записей на проде не создавалось.

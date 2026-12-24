@@ -20,6 +20,11 @@ import {
   Select,
 } from "@/components/ui/primitives";
 import { IconPicker } from "@/components/icons/icon-picker";
+import {
+  channelOptionIcon,
+  entityOptionIcon,
+  memberOptionIcon,
+} from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
@@ -99,50 +104,10 @@ export function transactionCategoryPurpose(
   return "standard";
 }
 
-function iconOptionProps(item: {
-  name: string;
-  iconPresentation?:
-    | { type: "image"; url: string }
-    | { type: "unicode"; value: string }
-    | null;
-}) {
-  return {
-    "data-icon-url":
-      item.iconPresentation?.type === "image"
-        ? item.iconPresentation.url
-        : undefined,
-    "data-icon-emoji":
-      item.iconPresentation?.type === "unicode"
-        ? item.iconPresentation.value
-        : undefined,
-    "data-icon-fallback": item.name,
-  };
-}
-
-function memberOptionProps(member: WorkspaceMember) {
-  return {
-    "data-icon-url":
-      member.avatarPresentation?.type === "image"
-        ? member.avatarPresentation.url
-        : undefined,
-    "data-icon-emoji":
-      member.avatarPresentation?.type === "unicode"
-        ? member.avatarPresentation.value
-        : undefined,
-    "data-icon-fallback": member.user.name,
-  };
-}
-
-function channelOptionProps(channel: TelegramChannel) {
-  return {
-    "data-icon-url": channel.photoUrl ?? undefined,
-    "data-icon-fallback": channel.title,
-  };
-}
-
 function transactionDefaults(
   initial?: Transaction,
   categories?: TransactionCategory[],
+  newType: InternalTransactionValues["type"] = "expense",
 ): InternalTransactionValues {
   const legacyCategoryId = initial
     ? categories?.find((category) => {
@@ -178,7 +143,7 @@ function transactionDefaults(
       }
     : {
         accountId: "",
-        type: "expense",
+        type: newType,
         amount: 0,
         categoryId: "",
         memberId: "",
@@ -198,6 +163,7 @@ export function InternalTransactionModal({
   categories,
   members,
   initial,
+  initialType,
   saving = false,
 }: {
   open: boolean;
@@ -209,6 +175,8 @@ export function InternalTransactionModal({
   categories?: TransactionCategory[];
   members: WorkspaceMember[];
   initial?: Transaction;
+  /** Type of a new transaction; ignored while editing. */
+  initialType?: InternalTransactionValues["type"];
 }) {
   const formId = useId();
   const {
@@ -220,7 +188,7 @@ export function InternalTransactionModal({
     getValues,
     formState: { errors },
   } = useForm<InternalTransactionValues>({
-    defaultValues: transactionDefaults(initial, categories),
+    defaultValues: transactionDefaults(initial, categories, initialType),
   });
   const lastAutoMemberIdRef = useRef("");
   const type = watch("type");
@@ -264,8 +232,8 @@ export function InternalTransactionModal({
   useEffect(() => {
     if (!open) return;
     lastAutoMemberIdRef.current = "";
-    reset(transactionDefaults(initial, categories));
-  }, [open, initial, categories, reset]);
+    reset(transactionDefaults(initial, categories, initialType));
+  }, [open, initial, initialType, categories, reset]);
 
   useEffect(() => {
     if (!requiresMember) {
@@ -377,7 +345,7 @@ export function InternalTransactionModal({
                   <option
                     key={category.id}
                     value={category.id}
-                    {...iconOptionProps(category)}
+                    {...entityOptionIcon(category)}
                   >
                     {category.name}
                   </option>
@@ -408,7 +376,7 @@ export function InternalTransactionModal({
                   <option
                     key={account.id}
                     value={account.id}
-                    {...iconOptionProps(account)}
+                    {...entityOptionIcon(account)}
                   >
                     {accountDisplayName(account)} ({account.currency})
                   </option>
@@ -450,7 +418,7 @@ export function InternalTransactionModal({
                     <option
                       key={member.id}
                       value={member.id}
-                      {...memberOptionProps(member)}
+                      {...memberOptionIcon(member)}
                     >
                       {member.user.name}
                     </option>
@@ -486,7 +454,7 @@ export function InternalTransactionModal({
                     <option
                       key={channel.id}
                       value={channel.id}
-                      {...channelOptionProps(channel)}
+                      {...channelOptionIcon(channel)}
                     >
                       {channel.title}
                       {channel.username ? ` (@${channel.username})` : ""}

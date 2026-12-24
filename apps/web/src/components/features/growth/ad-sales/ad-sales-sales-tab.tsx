@@ -16,6 +16,7 @@ import {
   Button,
   ConfirmDeleteModal,
   Input,
+  Table,
   TableLoadingState,
 } from "@/components/ui/primitives";
 import {
@@ -176,8 +177,7 @@ export function SalesTab(props: {
       {props.error ? <ErrorState text="Could not load ad sales." /> : null}
       {!props.loading && !props.error ? (
         <div className={`${panelClass} overflow-hidden`}>
-          <div className="table-scroll w-full">
-            <table className="min-w-[900px] w-full text-left text-sm">
+          <Table tableClassName="min-w-[900px] w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-950/60 text-xs uppercase text-neutral-500">
                 <tr>
                   <th className="px-4 py-3">Client</th>
@@ -281,7 +281,7 @@ export function SalesTab(props: {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {isUnpaidLeadsDeal(sale) ? (
+                        {isUnpaidLeadsDeal(sale) && !(Number(sale.totalPaidAmount || 0) > 0) ? (
                           <span className="text-sm font-semibold text-amber-300">
                             {i18n?.t("adSale.notPaid") ?? "Not paid"}
                           </span>
@@ -303,7 +303,17 @@ export function SalesTab(props: {
                             className="whitespace-nowrap font-semibold text-white"
                           />
                         )}
-                        {!sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
+                        {isUnpaidLeadsDeal(sale) && Number(sale.totalPaidAmount || 0) > 0 ? (
+                          <p data-testid="leads-outstanding" className="mt-1 text-xs font-semibold text-amber-300">
+                            {i18n?.t("adSale.notPaid") ?? "Not paid"}{" "}
+                            <NativeMoney
+                              amount={sale.outstandingAmount}
+                              currency={sale.settlementCurrency}
+                              displayMode="code"
+                              className="whitespace-nowrap"
+                            />
+                          </p>
+                        ) : !sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
                           <p
                             className={`mt-1 text-xs ${
                               Number(sale.totalPaidAmount || 0) > 0
@@ -384,8 +394,7 @@ export function SalesTab(props: {
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+          </Table>
           {!props.sales.length ? (
             <div className="p-5">
               <EmptyState text="No deals found." />

@@ -4,6 +4,7 @@ import type {
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
+import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 
 // Runtime behavior is tested as the owner, independent of a developer's relay environment.
@@ -104,6 +105,53 @@ describe('TelegramCrmRuntimeManager', () => {
     expect(handle.close).toHaveBeenCalledTimes(1);
     await manager.onApplicationShutdown();
     intervalSpy.mockRestore();
+  });
+
+  it('resumes CRM recovery only after the operator releases the session', async () => {
+    jest.useFakeTimers();
+    const handle = {
+      onUpdate: jest
+        .fn<() => void, [unknown, (error: Error) => void]>()
+        .mockReturnValue(jest.fn()),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const recover = jest.fn().mockResolvedValue({
+      outcome: 'SUCCESS',
+      checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 },
+    });
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never,
+      {
+        startupAccounts: async () => [account],
+        credentials: jest.fn(),
+      } as never,
+      adapter,
+      {} as never,
+      new TelegramAccountRuntimeNotifier(),
+      { recover } as never,
+    );
+    let finish!: () => void;
+    const handoff = new TelegramOperatorSessionHandoff(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    try {
+      await manager.onApplicationBootstrap();
+      handle.onUpdate.mock.calls[0][1](handoff);
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(handle.close).toHaveBeenCalledTimes(1);
+      expect(adapter.open).toHaveBeenCalledTimes(1);
+
+      finish();
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(adapter.open).toHaveBeenCalledTimes(2);
+      expect(recover).toHaveBeenCalledTimes(2);
+    } finally {
+      finish();
+      await manager.onApplicationShutdown();
+    }
   });
 
   it('replaces the live transport when encrypted API credentials rotate', async () => {
@@ -254,7 +302,9 @@ describe('TelegramCrmRuntimeManager', () => {
     };
     const sessions = {
       startupAccounts: jest.fn().mockResolvedValue([account]),
-      credentials: jest.fn().mockReturnValue({ apiId: '1', apiHash: 'hash', session: 'session' }),
+      credentials: jest
+        .fn()
+        .mockReturnValue({ apiId: '1', apiHash: 'hash', session: 'session' }),
     };
     const adapter = { open: jest.fn().mockResolvedValue(handle) };
     const lease = {
@@ -268,7 +318,14 @@ describe('TelegramCrmRuntimeManager', () => {
       adapter,
       {} as never,
       new TelegramAccountRuntimeNotifier(),
-      { recover: jest.fn().mockResolvedValue({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 } }) } as never,
+      {
+        recover: jest
+          .fn()
+          .mockResolvedValue({
+            outcome: 'SUCCESS',
+            checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 },
+          }),
+      } as never,
       undefined,
       undefined,
       lease as never,
@@ -284,7 +341,10 @@ describe('TelegramCrmRuntimeManager', () => {
 
   it('cancels the startup lease retry on shutdown', async () => {
     jest.useFakeTimers();
-    const lease = { acquire: jest.fn().mockResolvedValue(false), release: jest.fn() };
+    const lease = {
+      acquire: jest.fn().mockResolvedValue(false),
+      release: jest.fn(),
+    };
     const manager = new TelegramCrmRuntimeManager(
       {} as never,
       { startupAccounts: jest.fn().mockResolvedValue([account]) } as never,
@@ -304,7 +364,10 @@ describe('TelegramCrmRuntimeManager', () => {
 
   it('does not poll or connect when the runtime lease remains owned', async () => {
     jest.useFakeTimers();
-    const lease = { acquire: jest.fn().mockResolvedValue(false), release: jest.fn() };
+    const lease = {
+      acquire: jest.fn().mockResolvedValue(false),
+      release: jest.fn(),
+    };
     const adapter = { open: jest.fn() };
     const manager = new TelegramCrmRuntimeManager(
       {} as never,
@@ -507,6 +570,103 @@ describe('TelegramCrmRuntimeManager', () => {
     );
     expect(recovery.recover).toHaveBeenCalledTimes(2);
     await manager.onApplicationShutdown();
+  });
+
+  const queueHarness = () => {
+    let onUpdate: ((update: TelegramCrmMtprotoUpdate) => void) | undefined;
+    const handle = {
+      onUpdate: jest.fn(
+        (handler: (update: TelegramCrmMtprotoUpdate) => void) => {
+          onUpdate = handler;
+          return jest.fn();
+        },
+      ),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    const batchStore = {
+      applyUpdates: jest.fn().mockResolvedValue({ needsRecovery: false }),
+    };
+    const recovery = {
+      recover: jest.fn().mockResolvedValue({
+        outcome: 'SUCCESS',
+        checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 },
+      }),
+      setMarker: jest.fn().mockResolvedValue(undefined),
+    };
+    const manager = new TelegramCrmRuntimeManager(
+      { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+      {
+        startupAccounts: jest.fn().mockResolvedValue([account]),
+        credentials: jest
+          .fn()
+          .mockReturnValue({ apiId: '1', apiHash: 'hash', session: 'session' }),
+      } as never,
+      { open: jest.fn().mockResolvedValue(handle) },
+      batchStore as never,
+      new TelegramAccountRuntimeNotifier(),
+      recovery as never,
+    );
+    return {
+      manager,
+      handle,
+      batchStore,
+      recovery,
+      push: (u: TelegramCrmMtprotoUpdate) => onUpdate?.(u),
+    };
+  };
+  const activity = (n: number) =>
+    ({ type: 'peer.activity', n }) as unknown as TelegramCrmMtprotoUpdate;
+
+  it('characterization: flushes queued updates in arrival order, 100 per batch', async () => {
+    jest.useFakeTimers();
+    const { manager, batchStore, push } = queueHarness();
+    await manager.onApplicationBootstrap();
+    for (let i = 0; i < 150; i += 1) push(activity(i));
+    await jest.advanceTimersByTimeAsync(50);
+    const batches = batchStore.applyUpdates.mock.calls.map(
+      (call) => (call[0] as { updates: unknown[] }).updates,
+    );
+    expect(batches.map((b) => b.length)).toEqual([100, 50]);
+    expect(batches.flat()).toEqual(
+      Array.from({ length: 150 }, (_, i) => activity(i)),
+    );
+    await manager.onApplicationShutdown();
+  });
+
+  it('characterization: overflow past the account limit marks QUEUE_OVERFLOW and closes the transport', async () => {
+    jest.useFakeTimers();
+    const { manager, handle, batchStore, recovery, push } = queueHarness();
+    batchStore.applyUpdates.mockReturnValue(new Promise(() => undefined));
+    await manager.onApplicationBootstrap();
+    handle.close.mockClear();
+    // A stuck batch write keeps the queue from draining to the account limit (256).
+    for (let i = 0; i < 360; i += 1) push(activity(i));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(recovery.setMarker).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'account-1' }),
+      'QUEUE_OVERFLOW',
+    );
+    expect(handle.close).toHaveBeenCalled();
+    await manager.onApplicationShutdown();
+  });
+
+  it('characterization: a failed batch is restored at the queue head and global budget is released on shutdown', async () => {
+    jest.useFakeTimers();
+    const { manager, batchStore, push } = queueHarness();
+    batchStore.applyUpdates.mockRejectedValueOnce(new Error('db down'));
+    await manager.onApplicationBootstrap();
+    for (let i = 0; i < 3; i += 1) push(activity(i));
+    await jest.advanceTimersByTimeAsync(50);
+    const first = batchStore.applyUpdates.mock.calls[0][0] as {
+      updates: unknown[];
+    };
+    expect(first.updates).toEqual([activity(0), activity(1), activity(2)]);
+    const internal = manager as unknown as {
+      accounts: Map<string, { queue: { length: number } }>;
+    };
+    expect(internal.accounts.get('account-1')?.queue.length).toBe(3);
+    await manager.onApplicationShutdown();
+    expect(internal.accounts.size).toBe(0);
   });
 
   it('marks a revoked session as error, closes it, and records a failure marker', async () => {

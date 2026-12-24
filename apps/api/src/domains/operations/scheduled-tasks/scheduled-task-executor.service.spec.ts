@@ -1,3 +1,4 @@
+import { TelegramAiPostingAutopilotRetentionService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot-retention.service';
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
 import { WorkspaceJobRetentionService } from '../workspace-jobs/workspace-job-retention.service';
 import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-discovery/lead-retention.service';
@@ -17,6 +18,7 @@ import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-
 import { TelegramCrmInitialSyncService } from '../../telegram/telegram-crm/telegram-crm-initial-sync.service';
 import { MutualPromotionLifecycleService } from '../../growth/mutual-promotion-folders/mutual-promotion-lifecycle.service';
 import { CrossPromotionPlanLifecycleService } from '../../growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service';
+import { TelegramPublisherRightsPrecheckService } from '../../telegram/telegram-channels/telegram-publisher-rights-precheck.service';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 
@@ -118,6 +120,10 @@ describe('scheduled task registry executors', () => {
       [
         WorkspaceJobRetentionService,
         { cleanup: jest.fn().mockResolvedValue({ deleted: 12, orphaned: 1 }) },
+      ],
+      [
+        TelegramAiPostingAutopilotRetentionService,
+        { cleanup: jest.fn().mockResolvedValue(7) },
       ],
       [CurrenciesService, {}],
       [TelegramAdSalesService, {}],
@@ -315,6 +321,8 @@ describe('scheduled task registry executors', () => {
     expect(result.summary).toContain(
       '12 finished workspace jobs and ended 1 of unsupported kinds',
     );
+    // Independent of the autopilot lane: runs with no channel due (task 368).
+    expect(result.summary).toContain('7 expired autopilot runs');
   });
 
   it('registers the required workspace and maintenance definitions', () => {
@@ -385,5 +393,28 @@ describe('scheduled task registry executors', () => {
       dueDriven: true,
       scheduleEditable: false,
     });
+  });
+
+  it('runs the bot-rights pre-check apart from the overdue report', async () => {
+    const alerts = {
+      processOverdue: jest.fn().mockRejectedValue(new Error('report is stuck')),
+    };
+    const precheck = {
+      processUpcoming: jest.fn().mockResolvedValue({ checked: 1, warned: 1 }),
+    };
+    const executor = new ScheduledTaskExecutorService({
+      resolve: (token: unknown) =>
+        Promise.resolve(
+          token === TelegramPublisherRightsPrecheckService ? precheck : alerts,
+        ),
+    } as never);
+    await expect(
+      executor.executors['telegram.managed_posts.rights_precheck'](),
+    ).resolves.toMatchObject({ skipped: false });
+    expect(alerts.processOverdue).not.toHaveBeenCalled();
+    await expect(
+      executor.executors['telegram.managed_posts.overdue_alert'](),
+    ).rejects.toThrow('report is stuck');
+    expect(precheck.processUpcoming).toHaveBeenCalledTimes(1);
   });
 });

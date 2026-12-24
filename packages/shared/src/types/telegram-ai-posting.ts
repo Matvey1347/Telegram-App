@@ -1,3 +1,4 @@
+import type { AiPostingUsageMode } from "./ai-usage";
 export type TelegramChannelAiPostingSummary = {
   autopilot: 'OFF' | 'ON' | 'REVIEW';
   newAutopilotPostsRequireBot: boolean;
@@ -44,7 +45,7 @@ export type TelegramAiPostingAnalytics = {
     unpricedOperations: number;
   }>;
   byMode: Array<{
-    mode: 'TEST' | 'AUTOMATIC' | 'OTHER';
+    mode: AiPostingUsageMode;
     knownCost: string;
     operations: number;
     unpricedOperations: number;
@@ -166,6 +167,8 @@ export type TelegramAiPostingImageSearch = {
 };
 
 export type TelegramAiPostingOperationContext = {
+  /** 'chatgpt': done on the subscription, the cost is an API-tariff equivalent. */
+  provider?: string;
   cachedInputTokens?: number | null;
   mediaStep?: TelegramAiPostingMediaStep;
   textStep?: 'SHORTEN';
@@ -225,6 +228,7 @@ export type TelegramAiPostingAutopilotState = {
   lastError: string | null;
   activeStage: string | null;
   automaticGenerationAvailable: boolean;
+  stockOnly?: boolean;
   weeklySlotsMin: number;
   weeklySlotsMax: number;
   drafts: number;

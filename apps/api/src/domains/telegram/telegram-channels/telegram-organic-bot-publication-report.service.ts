@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
+import { nexeloqIconHtml } from '@api/telegram/shared/bot/nexeloq-icon-html';
 import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 import {
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
@@ -9,6 +10,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { sendWithScheduledConfirmationClaim } from '../telegram-system-bot/scheduled-confirmation-claim';
 import { TelegramSystemBotNotificationsService } from '../telegram-system-bot/telegram-system-bot-notifications.service';
+import { escapeSystemBotHtml } from '../telegram-system-bot/telegram-system-bot-post-preview';
 import {
   ADVERTISE_SYSTEM_GROUP_KEY,
   MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
@@ -108,7 +110,11 @@ export class TelegramOrganicBotPublicationReportService {
           },
           async () => {
             if (!bot || !text) return { status: 'SKIPPED' };
-            const result = await bot.sendToWorkspace(report.workspaceId, text);
+            const result = await bot.sendToWorkspace(
+              report.workspaceId,
+              text,
+              'HTML',
+            );
             if (result.status === 'SENT') sent++;
             else failed++;
             return result;
@@ -162,13 +168,15 @@ export class TelegramOrganicBotPublicationReportService {
         return 'Production System Bot';
       return bots.find((bot) => bot.id === id)?.label ?? id;
     };
+    const senderLabels = sourceIds.map(label).join(', ').slice(0, 500);
+    const postUrl = report.telegramMessageUrls[0];
     return [
-      `Опубліковано · ${report.telegramChannel.title.slice(0, 200)}`,
-      report.title.slice(0, 200),
-      `Заплановано: ${report.organicBotPublicationAcceptedSlot?.toISOString() ?? 'без розкладу'}`,
-      `Опубліковано: ${publishedAt.toISOString()}`,
-      `Транспорт: Bot API (${sourceIds.map(label).join(', ').slice(0, 500)})`,
-      report.telegramMessageUrls[0],
+      `${nexeloqIconHtml('successful')} Опубліковано · ${escapeSystemBotHtml(report.telegramChannel.title.slice(0, 200))}`,
+      escapeSystemBotHtml(report.title.slice(0, 200)),
+      `${nexeloqIconHtml('schedule')} Заплановано: ${report.organicBotPublicationAcceptedSlot?.toISOString() ?? 'без розкладу'}`,
+      `${nexeloqIconHtml('clock')} Опубліковано: ${publishedAt.toISOString()}`,
+      `${nexeloqIconHtml('bot')} Транспорт: Bot API (${escapeSystemBotHtml(senderLabels)})`,
+      postUrl && `${nexeloqIconHtml('link')} ${escapeSystemBotHtml(postUrl)}`,
     ]
       .filter(Boolean)
       .join('\n');

@@ -93,12 +93,17 @@ export async function verifyMissingNativeDraft(
 export async function missingNativeDraftGuard(
   tx: Prisma.TransactionClient,
   post: TelegramManagedPost,
+  verifiedPublishedPostId?: string,
 ) {
   const candidates = await tx.telegramManagedPost.findMany({
     where: {
       workspaceId: post.workspaceId,
       telegramChannelId: post.telegramChannelId,
-      id: { not: post.id },
+      id: {
+        notIn: verifiedPublishedPostId
+          ? [post.id, verifiedPublishedPostId]
+          : [post.id],
+      },
       OR: [
         { status: { in: ['DRAFT', 'SCHEDULED', 'PUBLISHING'] } },
         { status: 'PUBLISHED', publishedAt: { gte: post.createdAt } },

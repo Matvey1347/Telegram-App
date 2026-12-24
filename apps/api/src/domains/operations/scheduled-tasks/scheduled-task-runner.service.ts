@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   ScheduledTaskRunSummary,
   ScheduledTaskSchedule,
@@ -40,8 +41,36 @@ export class ScheduledTaskRunnerService {
     const acquired = await this.acquireLock(definition, config);
     if (!acquired) return null;
     try {
-      const claimTime = new Date();
-      const claimed = await this.prisma.scheduledTaskConfig.updateMany({
+      const run = await this.claimAttempt(definition, config, scheduledFor);
+      if (!run) return null;
+      if (run.status !== 'RUNNING') {
+        await this.advanceOccurrence(definition, config, scheduledFor);
+        return toRunSummary(run);
+      }
+      return await this.executeClaimed(definition, config, run, scheduledFor);
+    } catch (error) {
+      // The claim must not outlive a failed run (closed pool, lost write):
+      // other owners would otherwise wait out the whole claim TTL.
+      await this.releaseClaim(config.id);
+      throw error;
+    } finally {
+      await this.locks.release(config.lockKey, this.ownerId).catch(() => {});
+    }
+  }
+
+  /**
+   * Claims the occurrence and its run attempt in one commit, so an executor
+   * never holds, or picks up later, an attempt that belongs to another claim.
+   * Lock order is config, then run, the same as on completion.
+   */
+  private claimAttempt(
+    definition: ScheduledTaskDefinition,
+    config: ScheduledConfig,
+    scheduledFor: Date,
+  ) {
+    const claimTime = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.scheduledTaskConfig.updateMany({
         where: {
           id: config.id,
           updatedAt: config.updatedAt,
@@ -58,8 +87,7 @@ export class ScheduledTaskRunnerService {
         },
       });
       if (claimed.count !== 1) return null;
-
-      const existing = await this.prisma.scheduledTaskRun.findUnique({
+      const existing = await tx.scheduledTaskRun.findUnique({
         where: {
           scheduledTaskConfigId_scheduledFor: {
             scheduledTaskConfigId: config.id,
@@ -67,34 +95,25 @@ export class ScheduledTaskRunnerService {
           },
         },
       });
-      if (existing && existing.status !== 'RUNNING') {
-        await this.advanceOccurrence(definition, config, scheduledFor);
-        return toRunSummary(existing);
+      if (!existing) {
+        return tx.scheduledTaskRun.create({
+          data: {
+            taskKey: definition.key,
+            workspaceId: config.workspaceId,
+            scheduledTaskConfigId: config.id,
+            scheduledFor,
+            trigger: 'SCHEDULE',
+            status: 'RUNNING',
+          },
+        });
       }
-      const run = existing
-        ? await this.prisma.scheduledTaskRun.update({
-            where: { id: existing.id },
-            data: { startedAt: new Date(), finishedAt: null, error: null },
-          })
-        : await this.prisma.scheduledTaskRun.create({
-            data: {
-              taskKey: definition.key,
-              workspaceId: config.workspaceId,
-              scheduledTaskConfigId: config.id,
-              scheduledFor,
-              trigger: 'SCHEDULE',
-              status: 'RUNNING',
-            },
-          });
-      return await this.executeClaimed(definition, config, run, scheduledFor);
-    } catch (error) {
-      // The claim must not outlive a failed run (closed pool, lost write):
-      // other owners would otherwise wait out the whole claim TTL.
-      await this.releaseClaim(config.id);
-      throw error;
-    } finally {
-      await this.locks.release(config.lockKey, this.ownerId).catch(() => {});
-    }
+      if (existing.status !== 'RUNNING') return existing;
+      // Fails if the previous attempt has just finished: the claim rolls back.
+      return tx.scheduledTaskRun.update({
+        where: { id: existing.id, status: 'RUNNING' },
+        data: { startedAt: new Date(), finishedAt: null, error: null },
+      });
+    });
   }
 
   private async releaseClaim(configId: string) {
@@ -126,7 +145,11 @@ export class ScheduledTaskRunnerService {
           status: 'RUNNING',
         },
       });
-      return await this.executeClaimed(definition, config, run, null);
+      const summary = await this.executeClaimed(definition, config, run, null);
+      if (!summary) {
+        throw new ConflictException('Scheduled task run was taken over');
+      }
+      return summary;
     } finally {
       await this.locks.release(config.lockKey, this.ownerId);
     }
@@ -159,7 +182,7 @@ export class ScheduledTaskRunnerService {
       );
     }, RENEWAL_INTERVAL_MS);
     renewal.unref?.();
-    let persisted: RunShape;
+    let persisted: RunShape | null;
     let executionDetails: unknown;
     let continueAfterMs: number | undefined;
     let continuationClaimed = false;
@@ -173,7 +196,7 @@ export class ScheduledTaskRunnerService {
       continueAfterMs = result?.continueAfterMs;
       const status = result?.skipped ? 'SKIPPED' : 'SUCCESS';
       const finished = {
-        where: { id: run.id },
+        where: attemptOf(run),
         data: {
           status,
           finishedAt: new Date(),
@@ -189,11 +212,11 @@ export class ScheduledTaskRunnerService {
       ) {
         // One transaction: a restart cannot record the run as done yet lose
         // the pause that continues its unfinished work.
-        const [updated, claim] = await this.prisma.$transaction([
-          this.prisma.scheduledTaskRun.update(finished),
+        const [claim, updated] = await this.prisma.$transaction([
           this.prisma.scheduledTaskConfig.updateMany(
             this.advanceArgs(config, scheduledFor, continueAfterMs),
           ),
+          this.prisma.scheduledTaskRun.update(finished),
         ]);
         persisted = updated;
         continuationClaimed = claim.count === 1;
@@ -206,17 +229,16 @@ export class ScheduledTaskRunnerService {
         persisted = await this.prisma.scheduledTaskRun.update(finished);
       }
     } catch (error) {
-      persisted = await this.prisma.scheduledTaskRun.update({
-        where: { id: run.id },
-        data: {
-          status: 'FAILED',
-          finishedAt: new Date(),
-          durationMs: Date.now() - startedAt,
-          error: sanitizeOperationalError(error),
-        },
-      });
+      // A refused success write lands here too and is refused again.
+      persisted = await this.failAttempt(run, startedAt, error);
     } finally {
       clearInterval(renewal);
+    }
+    if (!persisted) {
+      // Another executor owns the run now: its outcome, schedule and
+      // notification are the only ones that count.
+      this.logger.warn(`Stale attempt of run ${run.id} was discarded`);
+      return null;
     }
     let advancementError: unknown;
     if (scheduledFor && !continuationClaimed) {
@@ -229,6 +251,29 @@ export class ScheduledTaskRunnerService {
     await this.notifySafely(definition, config, persisted, executionDetails);
     if (advancementError) throw advancementError;
     return toRunSummary(persisted);
+  }
+
+  private async failAttempt(run: RunShape, startedAt: number, error: unknown) {
+    try {
+      return await this.prisma.scheduledTaskRun.update({
+        where: attemptOf(run),
+        data: {
+          status: 'FAILED',
+          finishedAt: new Date(),
+          durationMs: Date.now() - startedAt,
+          error: sanitizeOperationalError(error),
+        },
+      });
+    } catch (writeError) {
+      // P2025 from this write means the attempt token has moved.
+      if (
+        writeError instanceof Prisma.PrismaClientKnownRequestError &&
+        writeError.code === 'P2025'
+      ) {
+        return null;
+      }
+      throw writeError;
+    }
   }
 
   private async renewClaim(config: ScheduledConfig, scheduledFor: Date | null) {
@@ -323,6 +368,11 @@ export class ScheduledTaskRunnerService {
       );
     }
   }
+}
+
+/** `startedAt` identifies the attempt: every takeover moves it forward. */
+function attemptOf(run: { id: string; startedAt: Date }) {
+  return { id: run.id, startedAt: run.startedAt };
 }
 
 export type ScheduledConfig = {

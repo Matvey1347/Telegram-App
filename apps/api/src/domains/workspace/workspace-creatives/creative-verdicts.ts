@@ -1,12 +1,13 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { campaignBotRequestShares } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
 import {
   MIN_BENCHMARK_PEERS,
   evaluateCreativeFromCampaigns,
   type CreativeVerdict,
 } from '../../growth/creative-performance';
-import { creativeBottleneck, type BottleneckResult } from '../../growth/campaign-bottleneck';
-import { retainedAfterAdmission } from '../../growth/campaign-funnel';
+import { creativeBottleneck, retentionShare, type BottleneckResult } from '../../growth/campaign-bottleneck';
+import { retainedAfterAdmission, totalApplications } from '../../growth/campaign-funnel';
 
 export type CreativePerformance = {
   verdict: CreativeVerdict;
@@ -28,6 +29,7 @@ export async function creativeVerdicts(
   const campaigns = await prisma.adCampaign.findMany({
     where: { workspaceId, workspaceCreativeId: { in: creativeIds } },
     select: {
+      id: true,
       workspaceCreativeId: true,
       telegramChannelId: true,
       telegramChannel: { select: { title: true } },
@@ -62,6 +64,7 @@ export async function creativeVerdicts(
       },
     },
   });
+  const botShares = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
   type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
   const byCreative = new Map<string, Array<Funnel & { retention7d: number | null; channelId: string; channelTitle: string }>>();
   for (const row of campaigns) {
@@ -73,15 +76,16 @@ export async function creativeVerdicts(
     );
     const joined = row.inviteLinks.length ? counts.joined : row.joinedCount;
     const list = byCreative.get(row.workspaceCreativeId) ?? [];
+    const subscribers = retainedAfterAdmission({ estimatedActive: null, joined });
     list.push({
       channelId: row.telegramChannelId,
       channelTitle: row.telegramChannel?.title ?? '',
       cost: Number(row.price),
       currency: row.currency,
       views: row.sourcePostViews ?? null,
-      retention7d: row.retention7d ?? null,
-      requests: counts.pending,
-      subscribers: retainedAfterAdmission({ estimatedActive: null, joined }),
+      retention7d: retentionShare(row.retention7d),
+      requests: totalApplications(counts.pending == null ? null : counts.pending + (botShares.get(row.id) ?? 0), subscribers),
+      subscribers,
     });
     byCreative.set(row.workspaceCreativeId, list);
   }

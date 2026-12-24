@@ -25,7 +25,7 @@ const lovedImageSizes = [
 ] as const;
 
 export function postcardImageSize(card: PostcardLettering) {
-  return card.profile === 'loved'
+  return card.profile === 'loved' || (card.profile === 'daily' && card.styled)
     ? lovedImageSizes[card.ordinal % lovedImageSizes.length]
     : card.ordinal % 4 === 3 ? '1024x1024' : '1024x1536';
 }
@@ -35,7 +35,16 @@ function darkInk(card: PostcardLettering) {
 }
 
 export function usesEmbeddedPostcardGreeting(card?: PostcardLettering) {
-  return card?.profile === 'loved' && card.letteringMode !== 'overlay';
+  return Boolean(card) && card!.letteringMode !== 'overlay' &&
+    (card!.profile === 'loved' || (card!.profile === 'daily' && card!.styled === true));
+}
+
+/**
+ * A styled daily card is lettered by the image model in the typeface, colour and place its visual direction names,
+ * so it gets no fixed lettering band (that sameness is what the shared overlay produced).
+ */
+function freeLettering(card: PostcardLettering) {
+  return card.profile === 'daily' && usesEmbeddedPostcardGreeting(card);
 }
 
 function letteringLayout(card: PostcardLettering, width: number, height: number) {
@@ -61,6 +70,12 @@ function letteringZone(card: PostcardLettering) {
   const [width, height] = postcardImageSize(card).split('x').map(Number);
   const { edge, inset, band, watermark } = letteringLayout(card, width, height);
   const percent = (value: number, total: number) => Math.round(100 * value / total);
+  if (freeLettering(card)) {
+    return [
+      'the lettering placement named by the selected visual direction (any part of the card, not a fixed band), with strong contrast behind every letter and no letters over faces or the main subject',
+      watermark && `Reserve a separate empty area for the channel watermark, positioned ${percent(watermark.left, width)}% from the left and ${percent(watermark.top, height)}% from the top, ${percent(watermark.ringSize, width)}% wide and ${percent(watermark.ringSize, height)}% tall. Leave a clear gap around it. The app adds the watermark later.`,
+    ].filter(Boolean).join('. ');
+  }
   return [
     `a quiet lettering band starting ${percent(inset, height)}% in from the ${edge} edge, extending up to another ${percent(band, height)}% towards the center`,
     watermark && `Reserve a separate empty area for the channel watermark, positioned ${percent(watermark.left, width)}% from the left and ${percent(watermark.top, height)}% from the top, ${percent(watermark.ringSize, width)}% wide and ${percent(watermark.ringSize, height)}% tall. Leave a clear gap around it. The app adds the watermark later.`,
@@ -81,7 +96,7 @@ export function postcardOccasionScene(card?: PostcardLettering) {
 const lovedSceneRule = 'Every prominent object must support the greeting or belong naturally in the scene. Reject unrelated fruit or oversized props on a bed or pillow. For Saint Nicholas keep the greeting clear of the face, mitre, staff and lantern.';
 
 export function postcardArtDirection(card: PostcardLettering) {
-  if (card.profile === 'loved' && card.styled)
+  if (card.styled)
     return 'Make a Ukrainian greeting card (листівка) people forward to family in Telegram. Render it strictly in the selected visual direction: its medium, palette, lighting, composition and typography outrank any default greeting-card look. Use one clear focal subject that fits the greeting and season.';
   return card.profile === 'daily'
     ? 'Expressive, richly detailed folk or storybook imagery, with a strong focal subject. For night use a luminous moon, stars or an endearing animal against deep indigo. For mornings or daytime use vivid seasonal foliage, berries, a flower garden or a playful animal. Use ornamental gold or blue accents only when they belong to the occasion.'
@@ -89,7 +104,7 @@ export function postcardArtDirection(card: PostcardLettering) {
 }
 
 function postcardLetteringStyle(card: PostcardLettering) {
-  if (card.profile === 'loved' && card.styled)
+  if (card.styled)
     return 'Letter it in the typeface, colour and placement named by the selected visual direction, as large display lettering spanning most of the card width.';
   const generic = 'Design expressive lettering that fits the visual medium, such as bold hand lettering, calligraphy or display serif.';
   return card.profile === 'loved'
@@ -106,7 +121,9 @@ export function postcardGenerationInstruction(card: PostcardLettering) {
     embedded
       ? `Render exactly this Ukrainian greeting once as part of the finished illustration: ${JSON.stringify(card.wish)}. Preserve spelling, apostrophes and punctuation. ${postcardLetteringStyle(card)} Use large strokes and natural line breaks that read clearly in a phone-sized Telegram preview. This greeting is the only visible text.`
       : 'Produce artwork without letters. The app will add large lettering separately.',
-    `Use ${letteringZone(card)}. Keep the main subject and important details outside the lettering band. Use strong, uniform contrast behind the full greeting; integrate the space using paper, sky, a solid field or soft light as appropriate.`,
+    freeLettering(card)
+      ? `Use ${letteringZone(card)}. Keep the main subject and important details clear of the letters.`
+      : `Use ${letteringZone(card)}. Keep the main subject and important details outside the lettering band. Use strong, uniform contrast behind the full greeting; integrate the space using paper, sky, a solid field or soft light as appropriate.`,
     !embedded && `Prepare the lettering band for ${darkInk(card) ? 'dark ink over a naturally pale area' : 'warm ivory lettering over a naturally dark area'}.`,
     'Show the specific occasion through tangible visual details. Keep night motifs for night greetings. Include a cup only if integral to the requested scene. Omit logos, signatures, borders and watermarks.',
   ].filter(Boolean).join(' ');
@@ -195,7 +212,9 @@ export function postcardReviewInstruction(card: PostcardLettering, topic: string
     card.profile === 'loved' && lovedSceneRule,
     postcardOccasionScene(card),
     'Inspect what is actually visible. Reject the candidate immediately if it violates any required scene exclusion.',
-    `Accept only a sharp, coherent scene with a relevant subject and ${letteringZone(card)}. The whole lettering band must have an even, low-detail background and be fully clear of faces, characters, and important objects.`,
+    freeLettering(card)
+      ? `Accept only a sharp, coherent scene with a relevant subject and ${letteringZone(card)}. Every letter must stay clear of faces, characters and important objects and read well on its background.`
+      : `Accept only a sharp, coherent scene with a relevant subject and ${letteringZone(card)}. The whole lettering band must have an even, low-detail background and be fully clear of faces, characters, and important objects.`,
     embedded
       ? `Accept only if the greeting reads exactly ${JSON.stringify(card.wish)} and every line is large, clear and well contrasted at phone size. Reject merged strokes, text over faces or important details, and text inside the reserved watermark area. Transcribe the actual greeting into visibleGreeting and set embeddedGreeting true when lettering is visible.`
       : 'Reject existing text. For blank artwork explicitly return embeddedGreeting false and visibleGreeting "".',

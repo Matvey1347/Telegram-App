@@ -1,3 +1,4 @@
+import { CHANNEL_AVATAR_EMOJI_ALT } from '@api/telegram/shared/emoji/channel-avatar-emoji-alt';
 import { createHash } from 'crypto';
 import {
   channelAvatarEmojiManagedChannelWhere,
@@ -258,7 +259,10 @@ export class ChannelAvatarEmojiProcessorService {
             workspaceId,
             type: 'emoji',
             name: `channel-avatar:${asset.hash}`,
-            emoji: renderTelegramCustomEmojiToken('📢', asset.customEmojiId!),
+            emoji: renderTelegramCustomEmojiToken(
+              CHANNEL_AVATAR_EMOJI_ALT,
+              asset.customEmojiId!,
+            ),
             imageUrl: image.imageUrl,
           },
           update: {},

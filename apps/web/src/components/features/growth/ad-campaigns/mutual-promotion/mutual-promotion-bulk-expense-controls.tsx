@@ -1,11 +1,8 @@
 "use client";
 
 import type { Account } from "@/lib/api";
-import {
-  CustomSelect,
-  FormField,
-  Input,
-} from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { CustomSelect, FormField } from "@/components/ui/primitives";
 import type { BulkExpenseDraft } from "./mutual-promotion-form-types";
 
 export function MutualPromotionBulkExpenseControls({
@@ -58,8 +55,12 @@ export function MutualPromotionBulkExpenseControls({
             />
           </FormField>
           <FormField label="Total expense" required>
-            <Input
+            <CurrencyAmountInput
               type="number"
+              currency={
+                accounts.find((account) => account.id === value.accountId)
+                  ?.currency
+              }
               min="0"
               step="0.01"
               value={value.totalAmount}

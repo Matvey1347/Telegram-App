@@ -8,7 +8,12 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
-import { APP_LOCALES, type AppLocale } from '@telegram-system/shared';
+import {
+  APP_APPEARANCE_KEYS,
+  APP_LOCALES,
+  type AppAppearanceKey,
+  type AppLocale,
+} from '@telegram-system/shared';
 
 export class UpdateMeDto {
   @IsOptional()
@@ -46,6 +51,11 @@ export class UpdateMeDto {
 export class UpdateLocaleDto {
   @IsIn(APP_LOCALES)
   locale!: AppLocale;
+}
+
+export class UpdateAppearanceDto {
+  @IsIn(APP_APPEARANCE_KEYS)
+  appearance!: AppAppearanceKey;
 }
 
 export class UpdatePasswordDto {

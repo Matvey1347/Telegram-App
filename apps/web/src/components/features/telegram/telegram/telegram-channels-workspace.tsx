@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useMemo, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import dynamic from "next/dynamic";
@@ -55,6 +56,7 @@ import {
   requestErrorMessage,
   isOwnChannel,
 } from "./telegram-channels-workspace-utils";
+import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 
@@ -78,9 +80,11 @@ export function TelegramChannelsWorkspace() {
 }
 
 function TelegramChannelsContent() {
+  const v2 = useIsV2();
   const { workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
+  const can = telegramChannelsPermissions(access);
   const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
@@ -218,6 +222,7 @@ function TelegramChannelsContent() {
       tab={tab}
       hasChannels={Boolean(channels?.length)}
       canConnectAccount={canConnectAccount}
+      canCreateChannels={can.canCreate}
       onCreateNetwork={() => {
         setEditingNetwork(null);
         setNetworkFormOpen(true);
@@ -235,7 +240,14 @@ function TelegramChannelsContent() {
         subtitle="Channels, networks and Telegram accounts"
         action={headerAction}
       />
-      <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
+      {v2 ? (
+        <SectionTabs
+          label="Telegram"
+          tabs={TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => ({
+            id: item, label: TELEGRAM_CHANNEL_TAB_LABELS[item], active: tab === item, onSelect: () => updateTabs({ tab: item }),
+          }))}
+        />
+      ) : <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
         {TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => (
           <button
             key={item}
@@ -246,7 +258,7 @@ function TelegramChannelsContent() {
             {TELEGRAM_CHANNEL_TAB_LABELS[item]}
           </button>
         ))}
-      </div>
+      </div>}
       {tab === "channels" ? (
         <>
           <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
@@ -275,19 +287,19 @@ function TelegramChannelsContent() {
                 key={channel.id}
                 channel={channel}
                 currencySettings={currencySettings}
-                onRestore={(channelId) => restoreMutation.mutate(channelId)}
-                onArchive={(channelId) => archiveMutation.mutate(channelId)}
-                onDelete={setDeleting}
+                onRestore={can.canEdit ? (channelId) => restoreMutation.mutate(channelId) : undefined}
+                onArchive={can.canEdit ? (channelId) => archiveMutation.mutate(channelId) : undefined}
+                onDelete={can.canDelete ? setDeleting : undefined}
                 onSync={(target) => {
                   setSyncTargetChannel(target);
                   setSyncSelection(syncSelectionFromChannel(target));
                   setSyncPostLimit(target.postSyncLimit ?? 50);
                 }}
-                onRefreshPublicData={(username) =>
+                onRefreshPublicData={can.canCreate ? (username) =>
                   importMutation.mutate({
                     input: `@${username}`,
                     mode: "refresh",
-                  })
+                  }) : undefined
                 }
                 onEditAnalysis={(target, analysis) =>
                   setAnalysisEditor({ channel: target, analysis })

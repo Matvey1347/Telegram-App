@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
+import { CalendarClock, Eye, RefreshCw, Send, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
@@ -123,14 +123,12 @@ export function CrossPromotionPlanCard({
           <div className={`flex shrink-0 items-center gap-1 ${ownPromotion ? "col-start-2 row-start-1 justify-self-end lg:col-start-4" : ""}`}>
             {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
             <div className="pointer-events-auto">
-              <CardActionsMenu label={`Actions for ${plan.title}`}>
-              {canEdit ? (
-                <CardMenuAction
-                  label={plan.status === "DRAFT" && !plan.lastError ? "Continue draft" : "Edit promotion"}
-                  icon={<Pencil size={16} />}
-                  onClick={() => onEdit(plan)}
-                />
-              ) : null}
+              <CardActionsMenu
+                label={`Actions for ${plan.title}`}
+                editLabel={plan.status === "DRAFT" && !plan.lastError ? "Continue draft" : "Edit promotion"}
+                onEdit={canEdit ? () => onEdit(plan) : undefined}
+                onDelete={onDelete}
+              >
               {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob && !plan.additionInterrupted ? (
                 <CardMenuAction
                   label="Continue scheduling"
@@ -146,7 +144,6 @@ export function CrossPromotionPlanCard({
                   onClick={() => onSendToBot(plan)}
                 />
               ) : null}
-              <CardMenuAction danger label="Delete" icon={<Trash2 size={16} />} onClick={onDelete} />
             </CardActionsMenu>
             </div>
           </div>
@@ -189,6 +186,10 @@ export function CrossPromotionPlanCard({
             {plan.lastError || "Continue it from any device, or delete the draft when it is no longer needed."}
           </p>
         </div>
+      ) : plan.lastError ? (
+        <p role="alert" className="pointer-events-none relative mx-4 mt-3 break-words rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
+          {plan.lastError}
+        </p>
       ) : null}
 
       {plan.targetResults.length ? (

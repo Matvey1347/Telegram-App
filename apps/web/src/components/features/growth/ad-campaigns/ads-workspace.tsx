@@ -8,7 +8,7 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import { CampaignsTableSkeleton } from "@/components/features/growth/ad-campaigns/campaigns-table-skeleton";
 import { AdsFiltersPanel } from "@/components/features/growth/ad-campaigns/ads-filters-panel";
-import { AdsFilterSurface, useAdsFilterPresentation } from "@/components/features/growth/ad-campaigns/ads-filter-presentation";
+import { FilterSurface, useFilterPresentation } from "@/components/ui/filter-presentation";
 import { useAdsChannelScopeState } from "@/components/features/growth/ad-campaigns/ads-channel-scope-filter";
 import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/promo-preview-modal";
 import { PromoFormModal } from "@/components/features/growth/ad-campaigns/promo-form-modal";
@@ -20,6 +20,7 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
 import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAppToast } from "@/providers/toast-provider";
@@ -48,7 +49,7 @@ export function AdCampaignsPage({
 }: {
   sectionTabs: ReactNode;
   topSection: "campaigns" | "hypotheses" | "promo";
-  filtersOpen: boolean; filterPresentation: ReturnType<typeof useAdsFilterPresentation>;
+  filtersOpen: boolean; filterPresentation: ReturnType<typeof useFilterPresentation>;
 }) {
   const { t } = useI18n();
   const displayCurrency = useFinanceValuationCurrency();
@@ -62,6 +63,7 @@ export function AdCampaignsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const { workspace: authWorkspace } = useAuth();
   const canCreateCampaign = workspaceCan(authWorkspace?.access, "advertising.create");
+  useCreateRequest(["purchase"], () => setCreateOpen(true), canCreateCampaign);
   const canEditCampaign = workspaceCan(authWorkspace?.access, "advertising.editAny");
   const canDeleteCampaign = workspaceCan(authWorkspace?.access, "advertising.deleteAny");
   const [editing, setEditing] = useState<any | null>(null);
@@ -119,14 +121,14 @@ const requestedPromoId = searchParams.get("promoId") || "";
   );
 
   useEffect(() => {
-    if (viewMode !== "promos" || !requestedPromoId) return;
+    if (viewMode !== "promos" || !requestedPromoId || !canEditCampaign) return;
     const requestedPromo = promoDeepLink.data;
     if (!requestedPromo) return;
     setEditingPromo((current) =>
       current?.id === requestedPromo.id ? current : requestedPromo,
     );
     setPromoFormOpen(true);
-  }, [promoDeepLink.data, requestedPromoId, viewMode]);
+  }, [promoDeepLink.data, requestedPromoId, viewMode, canEditCampaign]);
 
   const { createMutation, updateMutation, deleteMutation } =
     useAdCampaignMutations();
@@ -265,7 +267,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         subtitle={sectionHeader.subtitle}
         action={
           <AdsHeaderActions>
-            {viewMode !== "campaigns" || canCreateCampaign ? (
+            {viewMode === "hypotheses" || canCreateCampaign ? (
               <Button onClick={openCreateForCurrentView}>
                 {sectionHeader.actionLabel}
               </Button>
@@ -274,7 +276,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }
       />
       {sectionTabs}
-      <AdsFilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
+      <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
           <AdsFiltersPanel
             viewMode={viewMode}
             networks={channelNetworks ?? []}
@@ -295,7 +297,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             sort={sort}
             setSort={setSort}
           />
-      </AdsFilterSurface>
+      </FilterSurface>
 
       {showCampaignsInitialLoading ? <CampaignsTableSkeleton /> : null}
       {viewMode === "campaigns" && error ? (
@@ -432,6 +434,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       ) : null}
       {viewMode === "promos" ? (
         <PromosSection
+          access={authWorkspace?.access}
           promos={showPromosLoading ? [] : visiblePromos}
           loading={showPromosLoading}
           error={promosError}

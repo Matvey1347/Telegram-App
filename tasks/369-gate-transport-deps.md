@@ -4,7 +4,7 @@ title: Зависимости: дерево транспорта Telegram и cla
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: done
 order: 369
 depends: [368]
 links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01
@@ -36,3 +36,7 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+сделано: 2026-12-23. В дереве транспорта Telegram был один high-пакет: `ip-address` 10.2.0 (`telegram` (teleproto) → `socks` → `ip-address`), critical в `--prod` 0. Lock обновлён до 10.7.7 (диапазон `socks` `^10.1.1`, `package.json` не менялся), advisory `ip-address` в аудите не осталось. Вне этой карточки остались high в CLI-дереве `prisma` (`mysql2`, `effect`, `deepmerge-ts`, `hono`, `fast-uri`; необязательный peer `@prisma/client`, claims их не импортируют) и HTTP-сервера (`body-parser`).
+
+проверено: 2026-12-23 12:50 UTC, версия 670b2f4b2701646dc8020b916b7d86007a87644a; health api/www/groshly отдают эту версию и она содержит коммит d34ec6006 (в lock деплоя ip-address 10.7.7); тест prod-deps-critical-lock прошёл, в `pnpm audit --prod` нет ip-address и critical; preflight (2 канала) ok; под Test Agent в workspace Test открылись дашборд, каналы «Test Hi Bot» и «Test 2», календарь и вкладка MTProto (@tgManage770), без 5xx и ошибок страницы. Только чтение, тестовые данные не создавались; отправка и новое MTProto-подключение на проде не запускались (сценарий этого не требует).
