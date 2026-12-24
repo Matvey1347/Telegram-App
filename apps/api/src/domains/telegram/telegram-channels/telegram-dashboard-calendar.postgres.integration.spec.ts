@@ -145,11 +145,7 @@ integration('rights on the day board calendar in PostgreSQL', () => {
           {
             [telegramChannelId]: [slot('10:10'), slot('14:10'), slot('18:10')],
           },
-          {
-            channelIds: telegramChannelId,
-            from: from.toISOString(),
-            to: to.toISOString(),
-          },
+          { from: from.toISOString(), to: to.toISOString() },
           { sales, promotions },
         );
       const titles = async (sales: boolean, promotions: boolean) =>

@@ -13,7 +13,10 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
-import { readProtectedHistory } from './telegram-dashboard-protected-history';
+import {
+  readProtectedHistory,
+  type ProtectedMessage,
+} from './telegram-dashboard-protected-history';
 import {
   partnerPresenter,
   partnerSelect,
@@ -155,7 +158,9 @@ export async function readDashboardCalendar(
       WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
       canReadSales ? readCarriedTops(db, workspaceId, ids, from) : [],
-      seesAll ? [] : readProtectedHistory(db, workspaceId, ids, from, range.lt),
+      seesAll
+        ? ([] as ProtectedMessage[])
+        : readProtectedHistory(db, workspaceId, ids, from, range.lt),
     ]);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(
