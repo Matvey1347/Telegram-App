@@ -3,7 +3,7 @@ id: 9720
 title: "Новый дизайн: настройки, команда, уведомления, профиль, вход"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 21
 depends: [9702, 9704]
 links:
@@ -15,3 +15,5 @@ estimate: 4
 Спецификация: `docs/design-system/nexeloq-v2/SPEC.md` (правила двух дизайнов в разделе 1). Группа 3; файлы: `workspace/**/v2/*, operations/notifications/v2/*, identity/auth/v2/*`.
 
 Приёмка: Изменить пространство, роль, уведомление и профиль на тестовом пользователе; вход, регистрация и сброс пароля работают на 390 и 1440 px.
+
+Сделано: PR #2010 (влит 24.12, 14:13 UTC). Проверяющему: сценарий приёмки на проде в workspace `Test`, открывать `/new/...`.
