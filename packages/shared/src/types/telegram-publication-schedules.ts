@@ -178,6 +178,8 @@ export type DashboardAdPlacement = {
   /** Null means the format cannot yet be verified. */
   violation: boolean | null;
   reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "UNPUBLISHED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
+  /** What ended a TOP_SHORT top. Null when the ad was deleted first or the reader may not see that post. */
+  coveredBy?: Pick<DashboardPublication, "at" | "kind" | "title" | "status"> | null;
 };
 
 /** Sales, their tops and VPs come only to a reader with the right: for others such a slot is OCCUPIED without a post. */

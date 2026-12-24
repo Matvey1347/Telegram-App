@@ -430,6 +430,11 @@ it.each([
   ['an ad post without a deal', [], [adPost]],
   ['a VP', [], [vpPost]],
   ['a VP that came out seconds later', [], [outPost]],
+  [
+    'a VP that came out minutes later',
+    [],
+    [{ ...outPost, publishedAt: after(5) }],
+  ],
 ])(
   'tells a reader without the rights only that a slot is taken by %s',
   async (_, ads, posts) => {
@@ -439,6 +444,9 @@ it.each([
       posts,
       history: [content],
       permissions: ['dashboard.view'],
+      plans: [
+        { id: 'plan', managedPostId: 'post', plannedAt: start.toISOString() },
+      ],
       tops: [{ channelId: 'a', until: after(20) }],
     });
     expect(result.adSlotsByChannel.a).toMatchObject([
@@ -589,7 +597,11 @@ it('keeps VPs out of the calendar with access to sales alone, but still counts t
     posts: [{ ...outPost, publishedAt: after(10) }],
   });
   expect(publications.map((row) => row.kind)).toEqual(['AD']);
-  expect(placements[0]).toMatchObject({ reason: 'TOP_SHORT', violation: true });
+  expect(placements[0]).toMatchObject({
+    reason: 'TOP_SHORT',
+    violation: true,
+    coveredBy: null,
+  });
 });
 
 it('keeps the planned time of a VP that came out, the same in every channel', async () => {
@@ -630,4 +642,35 @@ it('keeps the planned time of a VP that came out, the same in every channel', as
   ]);
   expect(publications[1].promotion).toEqual(publications[2].promotion);
   expect(publications[1].promotion).not.toHaveProperty('plannedAt');
+});
+
+it('names the post a short top was counted to, never an overdue one or one after a deletion', async () => {
+  const overdue = {
+    ...scheduledPost,
+    id: 'overdue',
+    title: 'Overdue',
+    status: 'SCHEDULED',
+    scheduledAt: after(20),
+  };
+  const history = [{ ...cover, title: 'News' }];
+  const covered = await read({ posts: [overdue], history });
+  expect(covered.placements[0]).toMatchObject({
+    actualTopMinutes: 30,
+    reason: 'TOP_SHORT',
+    coveredBy: {
+      at: next.toISOString(),
+      kind: 'CONTENT',
+      title: 'News',
+      status: 'PUBLISHED',
+    },
+  });
+  const deleted = await read({
+    ads: [{ ...ad, deletedAt: after(10) }],
+    history,
+  });
+  expect(deleted.placements[0]).toMatchObject({
+    actualTopMinutes: 10,
+    reason: 'TOP_SHORT',
+    coveredBy: null,
+  });
 });

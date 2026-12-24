@@ -161,15 +161,18 @@ export async function readDashboardCalendar(
   const isVp = (post: (typeof managed)[number]) =>
     post.group?.systemKey === MUTUAL_PROMOTION_SYSTEM_GROUP_KEY ||
     Boolean(post.mutualPromotionDelivery);
-  const vps = access.promotions ? managed.filter(isVp) : [];
+  const vps = managed.filter(isVp);
   const [promotions, usualViews, presentPartner] = await Promise.all([
     readDashboardPromotions(
       db,
       workspaceId,
       vps.map((post) => post.id),
+      access.promotions,
     ),
     readUsualViews(db, workspaceId, [
-      ...new Set(vps.map((post) => post.telegramChannelId)),
+      ...new Set(
+        access.promotions ? vps.map((post) => post.telegramChannelId) : [],
+      ),
     ]),
     partnerPresenter(canReadSales ? ads.map((ad) => ad.sale.advertiser) : []),
   ]);
@@ -255,7 +258,7 @@ export async function readDashboardCalendar(
       continue;
     const at = (post.publishedAt ?? post.scheduledAt)!.toISOString();
     const kind = kindOf(post);
-    const vp = kind === 'VP' && access.promotions ? promotionOf(post) : null;
+    const vp = kind === 'VP' ? promotionOf(post) : null;
     // Publishing clears the post's own time. One sent before its plan stands where it came out.
     const planned =
       vp?.plannedAt && post.publishedAt && vp.plannedAt <= post.publishedAt
@@ -269,15 +272,14 @@ export async function readDashboardCalendar(
       scheduledAt: (post.scheduledAt ?? planned)?.toISOString() ?? null,
       kind,
       managedPostId: post.id,
-      ...(kind === 'VP' &&
-        access.promotions && {
-          promotion: vp && {
-            id: vp.id,
-            partner: vp.partner,
-            arrivals: vp.arrivals,
-          },
-          expectedViews: usualViews.get(channelId) ?? null,
-        }),
+      ...(kind === 'VP' && {
+        promotion: vp && {
+          id: vp.id,
+          partner: vp.partner,
+          arrivals: vp.arrivals,
+        },
+        expectedViews: usualViews.get(channelId) ?? null,
+      }),
       status: post.publishedAt
         ? 'PUBLISHED'
         : post.status === 'PUBLISHING'
@@ -349,7 +351,8 @@ export async function readDashboardCalendar(
   });
   publications.sort((a, b) => a.at.localeCompare(b.at));
   for (const p of publications)
-    occupy(p.channelId, p.at, p.kind, p.id, p.title);
+    for (const at of [p.scheduledAt, p.at])
+      if (at) occupy(p.channelId, at, p.kind, p.id, p.title);
   const coverage = new Map(
     channels.map((c) => {
       const source = buildChannelSourceHealth(c).syncIncludePostMetrics;
@@ -455,6 +458,16 @@ export async function readDashboardCalendar(
       projectedTopMinutes: actual ? null : duration,
       violation,
       reason,
+      // The very post the minutes were counted to, not one the reader would have to guess.
+      coveredBy:
+        reason === 'TOP_SHORT' && next && until === covered && canSee(next.kind)
+          ? {
+              at: next.at,
+              kind: next.kind,
+              title: next.title,
+              status: next.status,
+            }
+          : null,
     });
   }
   return {
