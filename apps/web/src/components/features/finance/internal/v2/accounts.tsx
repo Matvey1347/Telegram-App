@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { Landmark } from "lucide-react";
-import { currencyPresentation, type DisplayMoney } from "@telegram-system/shared";
+import type { DisplayMoney } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { toDisplayMoney } from "@/lib/features/finance/money";
-import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { Amount } from "@/components/ui/v2/amount";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAccountTotal } from "../finance-account-total";
 import type { AccountScope } from "../account-groups";
@@ -16,14 +15,7 @@ export function nativeBalance(account: Account): DisplayMoney | undefined {
   return balance == null ? undefined : { currency: account.currency, amount: String(balance) };
 }
 
-export function Amount({ money }: { money: DisplayMoney }) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  const shown = toDisplayMoney(money.amount, money.currency, useFinanceDisplay().rates);
-  const number = shown.amount.toLocaleString(ru ? "ru" : "en", { maximumFractionDigits: 2 });
-  return <>{number} {currencyPresentation(shown.currency).symbol}
-    {(shown.rateUnavailable || money.rateUnavailable) && <small> · {ru ? "Курс недоступен" : "Rate unavailable"}</small>}
-  </>;
-}
+export { Amount };
 
 export function BalanceHero({ scope }: { scope: AccountScope }) {
   const ru = useOptionalI18n()?.locale === "ru";

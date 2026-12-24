@@ -456,8 +456,8 @@ it.each([
   },
 );
 
-it('tells a paid, part-paid, free and unpaid deal apart and hides it without sales access', async () => {
-  const deal = (id: string, payments: number[], financeSkipped = false) => ({
+it('takes one payment as settling the deal, a deal per request by its rest, and hides it without sales access', async () => {
+  const deal = (id: string, payments: number[], financeSkipped = false, dealKind = 'PLACEMENT') => ({
     ...ad,
     id,
     managedPostId: id === 'paid' ? 'post' : null,
@@ -466,13 +466,15 @@ it('tells a paid, part-paid, free and unpaid deal apart and hides it without sal
     sale: {
       title: id,
       financeSkipped,
+      dealKind,
       placements: [{ agreedPrice: 60 }, { agreedPrice: 40.5 }],
       payments: payments.map((amount) => ({ amount })),
     },
   });
   const ads = [
     deal('paid', [60, 40.5]),
-    deal('part', [100]),
+    deal('lower', [100]),
+    deal('leads', [100], false, 'LEADS'),
     deal('free', [], true),
     deal('unpaid', []),
   ];
@@ -482,7 +484,8 @@ it('tells a paid, part-paid, free and unpaid deal apart and hides it without sal
     Object.fromEntries(placements.map((p) => [p.id, [p.paid, p.hasPost]])),
   ).toEqual({
     paid: [true, true],
-    part: [false, false],
+    lower: [true, false],
+    leads: [false, false],
     free: [true, false],
     unpaid: [false, false],
   });
@@ -492,6 +495,7 @@ it('tells a paid, part-paid, free and unpaid deal apart and hides it without sal
     permissions: ['dashboard.view'],
   });
   expect(hidden.placements.map((p) => p.paid)).toEqual([
+    null,
     null,
     null,
     null,
