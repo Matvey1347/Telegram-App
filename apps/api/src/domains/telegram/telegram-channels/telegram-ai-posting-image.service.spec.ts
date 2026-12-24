@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import {
   ConflictException,
   InternalServerErrorException,
-  ServiceUnavailableException,
+  HttpException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { buildTelegramAiPostingImagePrompt, TelegramAiPostingImageService } from './telegram-ai-posting-image.service';
 
@@ -1061,6 +1061,47 @@ describe('TelegramAiPostingImageService', () => {
 
       expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED' });
       expect(media.persistImageBytes).not.toHaveBeenCalled();
+    });
+
+    it('rejects a verdict that counts three hands but reports nothing', async () => {
+      inspector.mockResolvedValue(inspection('{"people":[{"who":"man","arms":2,"hands":3}],"defects":[]}'));
+
+      const result = await service.resolve(request('ai'));
+
+      expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' });
+      expect(media.persistImageBytes).not.toHaveBeenCalled();
+    });
+
+    it('keeps the rate limit code, so autopilot retries soon', async () => {
+      inspector.mockRejectedValue(new HttpException('AI_BUDGET_RATE_LIMITED', 429));
+
+      await expect(service.resolve(request('ai'))).resolves.toMatchObject({ failureCode: 'AI_BUDGET_RATE_LIMITED' });
+    });
+
+    it('rejects an animation, whose later frames the inspector would not see', async () => {
+      const frame = (background: string) => sharp({ create: { width: 400, height: 400, channels: 3, background } }).png().toBuffer();
+      const frames = await sharp([await frame('#111111'), await frame('#eeeeee')], { join: { animated: true } })
+        .webp({ loop: 0, delay: [100, 100] })
+        .toBuffer();
+      gateway.execute.mockResolvedValue(aiResponse(frames.toString('base64')));
+
+      const result = await service.resolve(request('ai'));
+
+      expect(result.readiness).toBe('FAILED');
+      expect(inspector).not.toHaveBeenCalled();
+      expect(media.persistImageBytes).not.toHaveBeenCalled();
+    });
+
+    it('generates a picture in place of a defective search result in hybrid mode', async () => {
+      const found = await sharp({ create: { width: 480, height: 480, channels: 3, background: '#bb5522' } }).png().toBuffer();
+      sources.searchOpenImages.mockResolvedValue([{ url: 'https://example.org/slop.png', sourceId: 'openverse', sourceType: 'image-search' }]);
+      sources.downloadImage.mockResolvedValue(found);
+      inspector.mockResolvedValueOnce(inspection(threeHands));
+
+      const result = await service.resolve(request('hybrid'));
+
+      expect(result.readiness).toBe('READY');
+      expect(gateway.execute).toHaveBeenCalled();
     });
 
     it('rejects a downloaded picture with defects too', async () => {

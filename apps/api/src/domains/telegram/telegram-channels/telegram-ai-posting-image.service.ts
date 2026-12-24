@@ -35,6 +35,7 @@ import {
 } from './telegram-ai-posting-image-reference';
 import {
   parseTelegramAiPostingDefects,
+  telegramAiPostingAnimated,
   telegramAiPostingDefectImage,
   telegramAiPostingDefectInstruction,
 } from './telegram-ai-posting-image-defects';
@@ -289,7 +290,10 @@ export class TelegramAiPostingImageService {
       : undefined;
     const search = {
       ...referenceReview, ...searched,
-      ...(found && !found.passed ? { selected: undefined, failureCode: found.failureCode, costUnknown: found.costUnknown } : {}),
+      // A defective find is replaced by a generated picture where the channel allows one.
+      ...(found && !found.passed
+        ? { selected: undefined, failureCode: found.defects && fallback ? undefined : found.failureCode, costUnknown: found.costUnknown }
+        : {}),
       referenceDirection: searched?.referenceDirection ?? referenceReview?.referenceDirection,
       referenceIndex: searched?.referenceIndex ?? referenceReview?.referenceIndex,
     };
@@ -714,6 +718,8 @@ export class TelegramAiPostingImageService {
     await input.assertActive?.();
     const unchecked = { passed: false, failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED' };
     try {
+      if (await telegramAiPostingAnimated(bytes))
+        return { passed: false, failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID', defects: ['animated picture'] };
       const response = await (input.execute ?? this.gateway.execute.bind(this.gateway))({
         userId: input.userId,
         workspaceId: input.workspaceId,
@@ -737,7 +743,7 @@ export class TelegramAiPostingImageService {
       if (error instanceof TelegramAiPostingRunStopped) throw error;
       const code = imageGatewayErrorCode(error);
       if (code === 'AI_SETTLEMENT_UNCERTAIN') return { ...unchecked, costUnknown: true };
-      return ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED'].includes(code)
+      return ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(code)
         ? { passed: false, failureCode: code }
         : unchecked;
     }

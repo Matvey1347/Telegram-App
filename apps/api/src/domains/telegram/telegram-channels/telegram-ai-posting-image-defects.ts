@@ -12,7 +12,7 @@ export const telegramAiPostingAnatomyRule =
 export const telegramAiPostingDefectInstruction = [
   'You are a quality inspector of generated or downloaded pictures for a magazine.',
   'Report only obvious defects that an ordinary reader would notice at a glance on a phone and call AI slop, whatever the art style.',
-  'First list every person and animal; trace every visible hand and arm back to a shoulder and count them.',
+  'First list every single person and animal, one entry each; trace every visible hand and arm back to a shoulder and count them.',
   'Defects: a third hand or extra arm or leg; a limb or hand that belongs to nobody or is detached; clearly more or fewer than five fingers on a fully visible open hand; a distorted, duplicated or melted face or eyes; bodies or objects fused into each other or physically impossible by mistake; garbled lettering.',
   'NOT defects: simplified, small or soft hands typical of illustration, watercolor, collage or line art; fingers hidden, overlapping or curled in a natural grip; open or minimal outlines in line drawings; a deliberate surreal idea; style, mood or topic.',
   'In reply return one JSON object only: {"people":[{"who":"","arms":0,"hands":0}],"defects":["short description"]}.',
@@ -34,11 +34,24 @@ export function telegramAiPostingDefectImage(bytes: Buffer) {
     .toBuffer();
 }
 
+/** An animation is stored whole, while the inspector would see its first frame only. */
+export async function telegramAiPostingAnimated(bytes: Buffer) {
+  return ((await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata()).pages ?? 1) > 1;
+}
+
 /** `null` means the answer is unusable: the picture was not checked and must not be used. */
 export function parseTelegramAiPostingDefects(reply: unknown): string[] | null {
   if (typeof reply !== 'string') return null;
-  const defects: unknown = parseTelegramAiPostingJson(reply)?.defects;
-  return Array.isArray(defects)
-    ? defects.map((item) => String(item).slice(0, 160))
-    : null;
+  const verdict = parseTelegramAiPostingJson(reply);
+  const defects: unknown = verdict?.defects;
+  if (!Array.isArray(defects)) return null;
+  // A model can count a third hand and still approve: its own counts overrule the verdict.
+  const people: unknown[] = Array.isArray(verdict?.people) ? verdict.people : [];
+  const miscounted = people.flatMap((person) => {
+    const { who, arms, hands } = (person ?? {}) as Record<string, unknown>;
+    return Number(arms) > 2 || Number(hands) > 2
+      ? [`${String(who || 'a figure').slice(0, 60)} has more than two arms or hands`]
+      : [];
+  });
+  return [...defects.map((item) => String(item).slice(0, 160)), ...miscounted];
 }
