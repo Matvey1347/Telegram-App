@@ -9,9 +9,18 @@ import "./nexeloq-v2/charts.css";
 import "./nexeloq-v2/components.css";
 import "./nexeloq-v2/crm.css";
 
-/** An app installed from `/new` starts in the new design. */
+const GREEN_ICONS: Metadata["icons"] = {
+  icon: [{ url: "/brand/v2/app-icon-192.png", sizes: "192x192", type: "image/png" }],
+  shortcut: "/brand/v2/app-icon-192.png",
+  apple: [{ url: "/brand/v2/app-icon-180.png", sizes: "180x180", type: "image/png" }],
+};
+
+/** The new design has the green icon, classic the blue one. An app installed from the new design starts in it. */
 export async function generateMetadata(): Promise<Metadata> {
-  return (await headers()).has(NEW_DESIGN_HEADER) ? { manifest: "/new.webmanifest" } : {};
+  const cookieStore = await cookies();
+  const newDesign = (await headers()).has(NEW_DESIGN_HEADER);
+  const { design } = resolveAppearance(cookieStore.get(APPEARANCE_COOKIE)?.value, cookieStore.get(DESIGN_OVERRIDE_COOKIE)?.value);
+  return newDesign || design === "v2" ? { manifest: "/new.webmanifest", icons: GREEN_ICONS } : {};
 }
 
 export default async function InternalLayout({ children }: { children: React.ReactNode }) {
