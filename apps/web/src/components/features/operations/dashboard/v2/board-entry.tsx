@@ -83,7 +83,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
     <span className={styles.facts}>
       {showTime && <small>{time}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
-      {money && <small className={closes && styles.roomy}>{money}</small>}
+      {money && <small className={closes ? styles.roomy : undefined}>{money}</small>}
       {views != null && <small className={styles.more}>≈ {shortCount(views, ru)}</small>}
       {format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
       {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
