@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { TelegramEntityAvatar } from "../telegram-entity-avatar";
 import { type ChannelFigures, type Payback, PRICE_SAMPLE } from "./channel-figures";
 import styles from "./channels-v2.module.css";
@@ -84,3 +87,29 @@ export const autopilotSay = ({ autopilot, botMissing }: ChannelFigures, { t }: C
     : autopilot === "ON" ? t("автопилот вкл", "autopilot on")
     : autopilot === "REVIEW" ? t("автопилот на проверке", "autopilot in review")
     : autopilot === "OFF" ? t("автопилот выкл", "autopilot off") : "";
+
+export type Tone = "good" | "bad" | "low" | undefined;
+export const toneOf = (value: number | null | undefined): Tone => (!value ? undefined : value > 0 ? "good" : "bad");
+
+/** One "name: value" line of a block; an unknown value is said in words. */
+export function Fact({ label, tone, children }: { label: string; tone?: Tone; children: ReactNode }) {
+  return <div className={styles.kv}><span>{label}</span><span data-tone={tone}>{children}</span></div>;
+}
+
+export function Block({ title, children }: { title: string; children: ReactNode }) {
+  return <section><h3 className={styles.heading}>{title}</h3><div className={styles.block}>{children}</div></section>;
+}
+
+/** A line that opens another window (`onClick`) or page (`href`). */
+export function ActionRow({ title, caption, danger, href, onClick }: { title: string; caption?: ReactNode; danger?: boolean; href?: string; onClick?: () => void }) {
+  const content = <>
+    <span className={styles.grow}>
+      <span className={styles.name} data-tone={danger ? "bad" : undefined}>{title}</span>
+      {caption ? <small className={styles.caption}>{caption}</small> : null}
+    </span>
+    {danger ? null : <ChevronRight size={18} aria-hidden />}
+  </>;
+  return href
+    ? <Link href={href} className={styles.row}>{content}</Link>
+    : <button type="button" onClick={onClick} className={styles.row}>{content}</button>;
+}

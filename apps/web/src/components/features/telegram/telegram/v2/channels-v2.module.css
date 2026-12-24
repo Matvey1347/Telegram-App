@@ -28,7 +28,7 @@
 
 .pay { display: block; margin-bottom: 10px; }
 .kv { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 0; color: var(--color-neutral-300); font-size: 14px; }
-.kv > :last-child { flex: none; max-width: 66%; color: var(--nx-ink); font-weight: 620; text-align: right; font-variant-numeric: tabular-nums; }
+.kv > :where(:last-child) { flex: none; max-width: 66%; color: var(--nx-ink); font-weight: 620; text-align: right; font-variant-numeric: tabular-nums; }
 .pay .kv { padding: 0 0 6px; }
 .meter { display: block; height: 6px; margin-bottom: 6px; overflow: hidden; border-radius: 6px; background: var(--nx-line); }
 .meter i { display: block; height: 100%; border-radius: 6px; background: var(--color-blue-500); }
@@ -49,8 +49,25 @@
 .facts > span + span::before { content: "·"; margin: 0 6px; color: var(--color-neutral-500); }
 :is(.card, .row, .link):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
+.head { display: flex; align-items: center; gap: 14px; margin: 4px 0 12px; }
+.head b { display: block; color: var(--nx-ink); font-size: 15px; font-weight: 640; }
+.caption, .head small { display: block; color: var(--color-neutral-500); font-size: 13px; font-weight: 450; }
+.sheet > :global(.nx-tabs) { margin-bottom: 16px; }
+.sheet .prices { margin-top: 0; }
+.heading { margin: 22px 0 6px; color: var(--nx-ink); font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
+.block { margin: 6px 1px 14px; padding: 10px 16px; border-radius: 18px; box-shadow: 0 0 0 1px var(--nx-line); }
+.note { margin-bottom: 12px; color: var(--color-neutral-400); font-size: 14px; }
+.more { margin: 12px 1px 2px; border-radius: 14px; box-shadow: 0 0 0 1px var(--nx-line); }
+.more summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 14px; color: var(--nx-ink); font-size: 15px; font-weight: 640; cursor: pointer; list-style: none; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary svg { transition: rotate 200ms; }
+.more[open] summary svg { rotate: 180deg; }
+.more > div { padding: 0 14px 6px; }
+.sell { width: 100%; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
 @media (hover: hover) and (pointer: fine) {
   .card:hover { box-shadow: 0 0 0 1px var(--color-neutral-700), 0 1px 2px #07190f0f; }
-  button.row:hover { background: var(--color-neutral-950); }
+  .row:hover { background: var(--color-neutral-950); }
 }
-@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card, .more summary svg { transition: none; } }
