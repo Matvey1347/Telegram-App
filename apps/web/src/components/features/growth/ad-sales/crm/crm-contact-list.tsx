@@ -1,7 +1,8 @@
 "use client";
 
 import { useDeferredValue, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Download } from "lucide-react";
 import {
   useQuery,
@@ -67,7 +68,7 @@ export function CrmContactList({
   renderFilters?: (props: CrmContactFiltersV2Props) => React.ReactNode;
 } = {}) {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const [deepInfoOpen,setDeepInfoOpen] = useState(!!initialContactId && !initialConversationId);
   const [search, setSearch] = useState("");

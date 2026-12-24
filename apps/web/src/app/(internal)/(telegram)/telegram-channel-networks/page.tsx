@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirectKeepingDesign } from "@/lib/redirect-keeping-design";
 
-export default function TelegramChannelNetworksPage() {
-  redirect("/telegram-channels?tab=networks");
+export default async function TelegramChannelNetworksPage() {
+  await redirectKeepingDesign("/telegram-channels?tab=networks");
 }

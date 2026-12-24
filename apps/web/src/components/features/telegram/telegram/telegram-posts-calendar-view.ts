@@ -115,6 +115,6 @@ export function calendarStatusTone(status: "SCHEDULED" | "PUBLISHED") {
     : "bg-emerald-500/12 text-neutral-50 ring-1 ring-white/5";
 }
 
-export function calendarStatusIcon(status: "SCHEDULED" | "PUBLISHED") {
-  return status === "SCHEDULED" ? "🕒" : "✅";
+export function calendarStatusIcon(status: "SCHEDULED" | "PUBLISHED" | "FAILED") {
+  return status === "SCHEDULED" ? "🕒" : status === "FAILED" ? "⚠️" : "✅";
 }

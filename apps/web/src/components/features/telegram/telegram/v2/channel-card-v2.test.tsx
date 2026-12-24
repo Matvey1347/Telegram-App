@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import type { TelegramChannel } from "@/lib/api";
 import { channelSpend } from "../channel-economics-summary";
 import { ChannelCardV2, ChannelsSummaryV2 } from "./channel-card-v2";
@@ -80,6 +81,13 @@ describe("ChannelCardV2", () => {
     for (const item of ["Open channel", "Sync channel", "Settings", "Posts", "Archive channel", "Delete channel"]) {
       expect(screen.getAllByText(item).length).toBeGreaterThan(0);
     }
+  });
+
+  it("gives a copied channel link the /new address of the new design", async () => {
+    render(<NewDesignNavigation active><ChannelCardV2 channel={channel("1")} {...handlers} /></NewDesignNavigation>);
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Channel 1" }));
+    const link = screen.getAllByText("Open channel").map((node) => node.closest("a")).find(Boolean);
+    expect(link).toHaveAttribute("href", "/new/telegram/channels/1");
   });
 
   it("opens the old metrics on demand", async () => {

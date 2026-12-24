@@ -70,21 +70,6 @@ export function paymentLabel(sale: TelegramAdSaleListItem) {
   return "Money received";
 }
 
-/** A linked post still waiting for publication or deletion: only then the list ticks every second. */
-export function hasActiveCountdown(sales: TelegramAdSaleListItem[]) {
-  return sales.some((sale) =>
-    sale.placements.some(
-      (placement) =>
-        hasLinkedPlacementPost(placement) &&
-        (!placement.publishedAt ||
-          Date.now() - new Date(placement.publishedAt).getTime() < 3_000 ||
-          Boolean(placement.plannedDeleteAt &&
-            !placement.deletedAt &&
-            new Date(placement.plannedDeleteAt).getTime() > Date.now())),
-    ),
-  );
-}
-
 export function SalesTab(props: {
   sales: TelegramAdSaleListItem[];
   channels: TelegramChannel[];
@@ -119,7 +104,6 @@ export function SalesTab(props: {
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(
     null,
   );
-  const [now, setNow] = useState(() => Date.now());
   const botConfirmation = useSendPublicationConfirmation(telegramAdSalesApi.sendToBot);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -137,11 +121,6 @@ export function SalesTab(props: {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [menuSaleId]);
-  useEffect(() => {
-    if (!hasActiveCountdown(props.sales)) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [props.sales]);
   const channelsById = new Map(
     props.channels.map((channel) => [channel.id, channel]),
   );
@@ -278,7 +257,6 @@ export function SalesTab(props: {
                           <AdSalePlacementLifecyclePreview
                             placements={sale.placements}
                             channelsById={channelsById}
-                            now={now}
                           />
                         ) : (
                           "—"
