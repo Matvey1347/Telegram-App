@@ -146,7 +146,7 @@ export async function readDashboardCalendar(
         "rawMessage"->>'groupedId' AS album FROM "TelegramPost"
       WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
-    readCarriedTops(db, workspaceId, ids, from),
+    canReadSales ? readCarriedTops(db, workspaceId, ids, from) : [],
   ]);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(
@@ -168,10 +168,18 @@ export async function readDashboardCalendar(
     ]),
     partnerPresenter(canReadSales ? ads.map((ad) => ad.sale.advertiser) : []),
   ]);
-  // An untitled VP post is named after its plan, and the plan after the partner.
-  const hiddenVps = new Set(
-    access.promotions ? [] : managed.filter(isVp).map((post) => post.id),
-  );
+  const linked = new Set(ads.map((a) => a.managedPostId));
+  const kindOf = (post: (typeof managed)[number]) =>
+    linked.has(post.id)
+      ? 'AD'
+      : isVp(post)
+        ? 'VP'
+        : post.group?.systemKey === ADVERTISE_SYSTEM_GROUP_KEY
+          ? 'AD'
+          : 'CONTENT';
+  // Without the right a reader learns only that a slot is taken: no deal, exact time or kind.
+  const canSee = (kind: DashboardPublication['kind']) =>
+    kind === 'CONTENT' || (kind === 'AD' ? canReadSales : access.promotions);
   const promotionOf = (post: (typeof managed)[number]) => {
     const folder = post.mutualPromotionDelivery;
     if (!folder) return promotions.get(post.id) ?? null;
@@ -184,14 +192,36 @@ export async function readDashboardCalendar(
   };
 
   const publications: DashboardPublication[] = [];
+  const byId = new Map(managed.map((p) => [p.id, p]));
+  // By the minute: a post comes out a few seconds after its slot begins.
+  const slotKey = (channelId: string, at: string) =>
+    channelId + ':' + at.slice(0, 16);
   const slots = new Map(
     Object.entries(adSlotsByChannel).flatMap(([id, rows]) =>
-      rows.map((row) => [id + ':' + row.scheduledAt, row] as const),
+      rows.map((row) => [slotKey(id, row.scheduledAt), row] as const),
     ),
   );
-  for (const slot of slots.values())
-    if (slot.postId && hiddenVps.has(slot.postId)) slot.postTitle = '';
-  const linked = new Set(ads.map((a) => a.managedPostId));
+  const occupy = (
+    channelId: string,
+    at: string,
+    kind: DashboardPublication['kind'],
+    postId: string | null,
+    postTitle: string,
+  ) => {
+    const slot = slots.get(slotKey(channelId, at));
+    if (slot)
+      Object.assign(slot, {
+        state: 'OCCUPIED',
+        postId: canSee(kind) ? postId : null,
+        postTitle: canSee(kind) ? postTitle : null,
+      });
+  };
+  // The schedule names every post it finds. One unknown here may be a sale or a VP as well.
+  for (const slot of slots.values()) {
+    const post = byId.get(slot.postId ?? '');
+    if (post ? !canSee(kindOf(post)) : !(canReadSales && access.promotions))
+      Object.assign(slot, { postId: null, postTitle: null });
+  }
   const mirrored = new Set([...ads, ...managed].map((p) => p.telegramPostId));
   const byPost = new Map(history.map((m) => [m.id, m.postDate]));
   const byMessage = new Map(
@@ -218,18 +248,11 @@ export async function readDashboardCalendar(
     )
       continue;
     const at = (post.publishedAt ?? post.scheduledAt)!.toISOString();
-    const kind = isVp(post)
-      ? 'VP'
-      : post.group?.systemKey === ADVERTISE_SYSTEM_GROUP_KEY
-        ? 'AD'
-        : 'CONTENT';
+    const kind = kindOf(post);
     publications.push({
       id: post.id,
       channelId,
-      title:
-        (kind === 'AD' && !canReadSales) || hiddenVps.has(post.id)
-          ? ''
-          : post.title,
+      title: post.title,
       at,
       scheduledAt: post.scheduledAt?.toISOString() ?? null,
       kind,
@@ -271,7 +294,6 @@ export async function readDashboardCalendar(
       status: 'PUBLISHED',
     });
   }
-  const byId = new Map(managed.map((p) => [p.id, p]));
   const timed = ads.map((ad) => {
     const post = ad.managedPostId ? byId.get(ad.managedPostId) : null;
     const published =
@@ -281,13 +303,13 @@ export async function readDashboardCalendar(
     const at = published ?? ad.scheduledAt;
     const channelId = ad.telegramChannelId;
     const title = canReadSales ? (ad.sale.title ?? ad.sale.advertiserName) : '';
-    const slot = slots.get(channelId + ':' + ad.scheduledAt.toISOString());
-    if (slot)
-      Object.assign(slot, {
-        state: 'OCCUPIED',
-        postId: ad.managedPostId,
-        postTitle: title,
-      });
+    occupy(
+      channelId,
+      ad.scheduledAt.toISOString(),
+      'AD',
+      ad.managedPostId,
+      title,
+    );
     const publishing = post?.status === 'PUBLISHING';
     const scheduled = ad.status === 'SCHEDULED' || post?.status === 'SCHEDULED';
     if (
@@ -310,15 +332,8 @@ export async function readDashboardCalendar(
     return { ad, channelId, at, published, title, post };
   });
   publications.sort((a, b) => a.at.localeCompare(b.at));
-  for (const p of publications) {
-    const slot = slots.get(p.channelId + ':' + p.at);
-    if (slot)
-      Object.assign(slot, {
-        state: 'OCCUPIED',
-        postId: p.id,
-        postTitle: p.title,
-      });
-  }
+  for (const p of publications)
+    occupy(p.channelId, p.at, p.kind, p.id, p.title);
   const coverage = new Map(
     channels.map((c) => {
       const source = buildChannelSourceHealth(c).syncIncludePostMetrics;
@@ -336,9 +351,9 @@ export async function readDashboardCalendar(
   // Sweep backwards once so lookahead is channel-local and linear after sorting.
   let index = publications.length - 1;
   const upcoming = new Map<string, DashboardPublication>();
-  for (const { ad, channelId, at, published, title, post } of timed.sort(
-    (a, b) => +b.at - +a.at,
-  )) {
+  for (const { ad, channelId, at, published, title, post } of canReadSales
+    ? timed.sort((a, b) => +b.at - +a.at)
+    : []) {
     if (
       (at >= to || at < from) &&
       (ad.scheduledAt >= to || ad.scheduledAt < from)
@@ -402,16 +417,13 @@ export async function readDashboardCalendar(
     placements.push({
       id: ad.id,
       title,
-      paid: canReadSales ? isSalePaid(ad.sale) : null,
-      price: canReadSales ? ad.agreedPrice.toFixed(2) : null,
-      currency: canReadSales ? ad.currency : null,
-      partner: canReadSales
-        ? (presentPartner(ad.sale.advertiser, ad.sale.advertiserTelegram) ?? {
-            name: title,
-            username: null,
-            photoUrl: null,
-          })
-        : null,
+      paid: isSalePaid(ad.sale),
+      price: ad.agreedPrice.toFixed(2),
+      currency: ad.currency,
+      partner: presentPartner(
+        ad.sale.advertiser,
+        ad.sale.advertiserTelegram,
+      ) ?? { name: title, username: null, photoUrl: null },
       expectedViews: ad.expectedViews == null ? null : Number(ad.expectedViews),
       hasPost: Boolean(ad.managedPostId ?? ad.telegramPostId ?? published),
       adSaleId: ad.telegramAdSaleId,
@@ -434,7 +446,8 @@ export async function readDashboardCalendar(
     placements: placements.reverse(),
     carriedTops,
     publications: publications.filter(
-      (p) => Date.parse(p.at) >= +from && Date.parse(p.at) < +to,
+      (p) =>
+        canSee(p.kind) && Date.parse(p.at) >= +from && Date.parse(p.at) < +to,
     ),
   };
 }
