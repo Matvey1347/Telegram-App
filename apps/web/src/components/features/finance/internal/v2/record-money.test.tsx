@@ -135,6 +135,18 @@ describe("a transfer between currencies", () => {
     await sent({ ...typed, fromAccountId: "Bank", fromAmount: 95, toAmount: 85 });
   });
 
+  it.each([["Income", "90", "Expense", "100"], ["Expense", "100", "Income", "90"]])("puts first amounts typed on %s and the other tab on their own sides", async (first, firstAmount, second, secondAmount) => {
+    type("Amount", "");
+    type("Received", "");
+    tab(first);
+    type("Amount", firstAmount);
+    tab(second);
+    type("Amount", secondAmount);
+    tab("Transfer");
+    save();
+    await sent(typed);
+  });
+
   it("does not turn a received amount typed first into the sent one", () => {
     type("Amount", "");
     tab("Income");

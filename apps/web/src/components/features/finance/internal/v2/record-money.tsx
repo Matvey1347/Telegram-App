@@ -14,8 +14,9 @@ function toTransfer({ transaction, transfer }: MoneyValues, entered: MoneyValues
   const { type = "expense", accountId, amount, date, description } = transaction ?? {};
   const side = SIDES[type];
   const next = { ...transfer, date, description };
-  // Until the transfer has an amount there is one amount, not two sides.
-  if (!transfer?.fromAmount && !transfer?.toAmount) next.fromAmount = amount || undefined;
+  // One amount, not two sides, until the transfer has both its accounts or an amount.
+  const twoSides = transfer?.fromAmount || transfer?.toAmount || (transfer?.fromAccountId && transfer.toAccountId);
+  if (!twoSides) next.fromAmount = amount || undefined;
   else if ((amount || 0) !== (entered?.amount || 0)) next[side.amount] = amount || undefined;
   if (accountId && (!transfer || accountId !== entered?.accountId)) {
     next[side.account] = accountId;
