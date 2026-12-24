@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Columns3, LayoutGrid, Radar } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
@@ -20,7 +21,7 @@ export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId
   const v2 = useIsV2();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const ru = useOptionalI18n()?.locale === "ru";
   const [selectedView, setView] = useState<"board" | "cards" | "leads">(
     canViewLeads && (searchParams.get("view") === "leads" || !canViewContacts) ? "leads" : "board",

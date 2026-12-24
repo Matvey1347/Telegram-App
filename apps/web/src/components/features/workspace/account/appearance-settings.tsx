@@ -2,6 +2,7 @@
 
 import { Check } from "lucide-react";
 import { useAppearancePreference } from "@/components/layout/use-appearance-preference";
+import { useNewDesignUrl } from "@/components/navigation/new-design-context";
 import { Card } from "@/components/ui/primitives";
 import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { DESIGNS, THEMES } from "@/lib/appearance";
@@ -20,6 +21,7 @@ export function AppearanceSettings() {
   const { t } = useI18n();
   const { appearance } = useAppearance();
   const { choose } = useAppearancePreference();
+  const newDesignUrl = useNewDesignUrl();
 
   return (
     <Card className="mt-4 max-w-3xl space-y-4">
@@ -27,7 +29,7 @@ export function AppearanceSettings() {
         <h3 className="font-semibold text-white">{t("account.appearance.title")}</h3>
         <p className="mt-0.5 text-xs text-neutral-500">{t("account.appearance.description")}</p>
       </div>
-      <div role="group" aria-label={t("account.appearance.title")} className="grid gap-2 sm:grid-cols-2">
+      {!newDesignUrl && <div role="group" aria-label={t("account.appearance.title")} className="grid gap-2 sm:grid-cols-2">
         {DESIGNS.map((design) => {
           const selected = appearance.design === design;
           return (
@@ -42,7 +44,7 @@ export function AppearanceSettings() {
             </button>
           );
         })}
-      </div>
+      </div>}
       {appearance.design === "v2" && (
         <div role="group" aria-label={t("account.appearance.theme")} className="grid grid-cols-3 gap-2">
           {THEMES.map((theme) => (

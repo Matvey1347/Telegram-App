@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { useQueryClient } from "@tanstack/react-query";
 import { withFreshApiReads } from "@/lib/api";
 import { runProgressSequence } from "@/lib/progress";
@@ -10,7 +10,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 
 export function useGlobalRefresh() {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const qc = useQueryClient();
   const { t } = useI18n();
   const { pushToast, setProgress, clearProgress } = useAppToast();
