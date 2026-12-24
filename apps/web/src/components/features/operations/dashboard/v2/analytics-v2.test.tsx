@@ -100,7 +100,9 @@ describe("v2 Analytics", () => {
     const ranking = within(await block("Where to send requests"));
     const names = () => ranking.getAllByRole("listitem").map((item) => item.textContent!.match(/Channel \d/)![0]);
     expect(names()).toEqual(["Channel 2", "Channel 4", "Channel 5", "Channel 3"]);
-    expect(ranking.getAllByRole("listitem")[0]).toHaveTextContent("best");
+    const first = ranking.getAllByRole("listitem")[0];
+    expect(first).toHaveTextContent(/best.*Views—Payback—Unsubscribes1%Replacement cost per 1,000—/);
+    expect(first.querySelector("details")).not.toHaveAttribute("open");
     fireEvent.click(ranking.getByRole("button", { name: "All channels: 5" }));
     expect(names()).toHaveLength(5);
     expect(ranking.getAllByRole("listitem")[4]).toHaveTextContent("worst");

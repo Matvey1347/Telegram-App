@@ -52,10 +52,15 @@ export function AnalyticsBotRequests({ data }: { data: DashboardComparison }) {
 
 const TOP = 4;
 
-/** The channel rating as a short list; how each score is built stays in the detailed view. */
+/** The channel rating as a short list; a row opens the figures behind its score, the formula is in the detailed view. */
 export function AnalyticsChannelRanking({ data }: { data: DashboardComparison }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [all, setAll] = useState(false);
+  const locale = ru ? "ru-RU" : "en-US";
+  const number = (value: number | null, options?: Intl.NumberFormatOptions) =>
+    value == null ? null : new Intl.NumberFormat(locale, { maximumFractionDigits: 1, ...options }).format(value);
+  const percent = (value: number | null, signDisplay?: "exceptZero") =>
+    value == null ? null : `${number(100 * value, { signDisplay })}%`;
   const rows = scoreChannels(data).filter((row) => row.score != null);
   return (
     <section className={styles.block}>
@@ -66,16 +71,28 @@ export function AnalyticsChannelRanking({ data }: { data: DashboardComparison })
       <ol className={styles.rating}>
         {(all ? rows : rows.slice(0, TOP)).map((row) => (
           <li key={row.id}>
-            <span className={styles.avatar}><IconAvatar icon={row.avatar} label={row.title} decorative /></span>
-            <span className={styles.name}>
-              {row.title}
-              {row.channelStatsHealth?.autoSyncEnabled && row.channelStatsHealth.isStale &&
-                <small>{ru ? "Данные канала устарели" : "Channel data is stale"}</small>}
-              <span className={styles.track} aria-hidden><span style={{ width: `${row.score}%` }} /></span>
-            </span>
-            {row.rank === "best" && <StatusPill tone="paid" value={ru ? "лучший" : "best"} />}
-            {row.rank === "worst" && <StatusPill tone="error" value={ru ? "худший" : "worst"} />}
-            <b>{row.score}</b>
+            <details>
+              <summary>
+                <span className={styles.avatar}><IconAvatar icon={row.avatar} label={row.title} decorative /></span>
+                <span className={styles.name}>
+                  {row.title}
+                  {row.channelStatsHealth?.autoSyncEnabled && row.channelStatsHealth.isStale &&
+                    <small>{ru ? "Данные канала устарели" : "Channel data is stale"}</small>}
+                  <span className={styles.track} aria-hidden><span style={{ width: `${row.score}%` }} /></span>
+                </span>
+                {row.rank === "best" && <StatusPill tone="paid" value={ru ? "лучший" : "best"} />}
+                {row.rank === "worst" && <StatusPill tone="error" value={ru ? "худший" : "worst"} />}
+                <b>{row.score}</b>
+              </summary>
+              <dl className={styles.rows}>
+                {[
+                  [ru ? "Просмотры" : "Views", percent(row.raw.viewsChange, "exceptZero")],
+                  [ru ? "Окупаемость" : "Payback", row.raw.payback == null ? null : `${number(row.raw.payback)}×`],
+                  [ru ? "Отписки" : "Unsubscribes", percent(row.raw.unsubShare)],
+                  [ru ? "Цена замещения на 1000" : "Replacement cost per 1,000", number(row.raw.costPer1000, { maximumFractionDigits: 0 })],
+                ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}
+              </dl>
+            </details>
           </li>
         ))}
       </ol>
