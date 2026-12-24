@@ -4,6 +4,12 @@ import {
   type DeploymentEnvironment,
 } from './deployment-config';
 
+/**
+ * @nexeloq_dev_bot, the only bot a local stand may use. The id is public. It is written here and not only in the env
+ * file, because there the two bots can be swapped as a whole: tokens, ids and names. The env file can only forbid it.
+ */
+export const DEV_BOT_ID = '8781524029';
+
 const list = (value: string | undefined) =>
   (value ?? '')
     .split(',')
@@ -24,7 +30,7 @@ function databaseIsLocal(url: string | undefined) {
  * The one bot that may be used while the Telegram transport is closed, and the people it may talk to.
  * Every condition is needed, and an empty setting refuses:
  * - this process is a local stand: development, a database on this machine, no hosting platform;
- * - the bot plays the LOCAL role and its id is on the given list of dev bots and is not the production bot's;
+ * - the bot plays the LOCAL role, is `DEV_BOT_ID`, is on the given list of dev bots and is not the production bot;
  * - its owner's Telegram ids are given.
  */
 export function localDevBot(environment: DeploymentEnvironment = process.env) {
@@ -44,6 +50,7 @@ export function localDevBot(environment: DeploymentEnvironment = process.env) {
     !localStand ||
     environment.TELEGRAM_SYSTEM_BOT_ENVIRONMENT !== 'LOCAL' ||
     environment.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim() !== token ||
+    botId !== DEV_BOT_ID ||
     !list(environment.TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS).includes(botId) ||
     !productionBotId ||
     productionBotId === botId ||

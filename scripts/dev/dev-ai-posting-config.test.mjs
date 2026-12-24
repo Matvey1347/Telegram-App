@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  DEV_BOT_ID,
   aiPostingEnvironment,
+  assertLocalMachine,
   blankedEnvironment,
   cleanBaseEnvironment,
   ENV_FILE_CANDIDATES,
@@ -129,8 +133,8 @@ test("the local secrets survive launcher restarts, so sign-ins and saved connect
 });
 
 const devBot = {
-  TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: " 777:AAA ", TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: "dev_bot", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB",
-  TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: "777", TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: "42",
+  TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: ` ${DEV_BOT_ID}:AAA `, TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: "dev_bot", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB",
+  TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: DEV_BOT_ID, TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: "42",
 };
 
 test("only the LOCAL dev system bot is let through the closed Telegram transport", () => {
@@ -140,8 +144,8 @@ test("only the LOCAL dev system bot is let through the closed Telegram transport
   });
   assert.equal(api.TELEGRAM_TRANSPORT_DISABLED, "true");
   assert.equal(api.TELEGRAM_SYSTEM_BOT_ENVIRONMENT, "LOCAL");
-  assert.equal(api.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN, "777:AAA");
-  assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "777:AAA");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN, `${DEV_BOT_ID}:AAA`);
+  assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, `${DEV_BOT_ID}:AAA`);
   assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID, "123456");
   assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, "");
 });
@@ -154,12 +158,30 @@ test("a token that is not surely the dev bot's never opens the transport", () =>
     [{ TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "typo" }, /cannot be told apart/u],
     [{ TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: undefined }, /not listed/u],
     [{ TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: "778" }, /not listed/u],
+    // The two bots swapped as a whole.
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:BBB", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: `${DEV_BOT_ID}:AAA`, TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: "123456" }, /not the token of the Nexeloq dev bot/u],
     [{ TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: "@me" }, /no Telegram user id/u],
   ]) {
     assert.match(localDevBotProblem({ ...devBot, ...change }), reason);
     assert.deepEqual(localSystemBotEnvironment({ ...devBot, ...change }, { NEXELOQ_LOCAL_PREVIEW: "1" }), {});
   }
   assert.equal(localDevBotProblem(devBot), null);
+});
+
+test("the API and the launcher know the same dev bot", () => {
+  const api = readFileSync(new URL("../../apps/api/src/config/local-dev-bot.ts", import.meta.url), "utf8");
+  assert.equal(/DEV_BOT_ID = '(\d+)'/u.exec(api)?.[1], DEV_BOT_ID);
+});
+
+test("the stand does not start on a server, whatever its children would be told", () => {
+  for (const hosted of [{ RAILWAY_ENVIRONMENT_NAME: "production" }, { RAILWAY_PROJECT_ID: "" }, { NODE_ENV: "production" }]) {
+    // Without the refusal it would stop at the missing env file, still before any port or database.
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL("./dev-ai-posting.mjs", import.meta.url))], { encoding: "utf8", timeout: 30_000,
+      env: { PATH: process.env.PATH, HOME: tmpdir(), NEXELOQ_LOCAL_ENV_FILE: "/nonexistent", ...hosted } });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /not a local machine/u);
+  }
+  assert.doesNotThrow(() => assertLocalMachine({ NODE_ENV: "development" }));
 });
 
 test("only the owner's preview reads what is sent to the dev bot", () => {

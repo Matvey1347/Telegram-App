@@ -172,6 +172,15 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
   return { jwt: saved.jwt, botEncryption: saved.botEncryption };
 }
 
+/** @nexeloq_dev_bot, as in apps/api/src/config/local-dev-bot.ts. Env files can swap the two bots as a whole, this cannot. */
+export const DEV_BOT_ID = "8781524029";
+
+/** The children get a clean development environment, so only the launcher itself can still see that this is a server. */
+export function assertLocalMachine(environment = process.env) {
+  if (environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_")))
+    throw new Error("this is not a local machine: NODE_ENV=production or RAILWAY_* is set");
+}
+
 /** Why the LOCAL token must not be used, or null. An empty setting refuses: nothing would prove whose bot it is. */
 export function localDevBotProblem(envFileContents) {
   const value = (key) => String(envFileContents[key] ?? "").trim();
@@ -181,6 +190,7 @@ export function localDevBotProblem(envFileContents) {
   if (!local) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not set";
   if (!production) return "TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN is not set, so the two bots cannot be told apart";
   if (local === production) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is the production bot";
+  if (local !== DEV_BOT_ID) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not the token of the Nexeloq dev bot";
   if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS").includes(local)) return "the LOCAL bot is not listed in TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS";
   if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS").length) return "TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS has no Telegram user id";
   return null;

@@ -9,7 +9,7 @@ import {
   TelegramBotApiError,
 } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
-import { localDevBot } from '../../../config/local-dev-bot';
+import { DEV_BOT_ID, localDevBot } from '../../../config/local-dev-bot';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import type { TelegramSystemBotUpdate } from './telegram-system-bot-handler.service';
 import { TelegramSystemBotRuntimeService } from './telegram-system-bot-runtime.service';
@@ -76,7 +76,11 @@ export class TelegramSystemBotLocalPollingService
   private async listen(bot: DevBot) {
     const expected = this.config.username?.replace(/^@/, '').toLowerCase();
     const me = await this.api.getMe(bot.token);
-    if (!expected || me.username?.toLowerCase() !== expected) {
+    if (
+      String(me.id) !== DEV_BOT_ID ||
+      !expected ||
+      me.username?.toLowerCase() !== expected
+    ) {
       this.report('the token belongs to another bot than the configured one');
       return;
     }

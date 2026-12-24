@@ -6,6 +6,7 @@ import {
   DEFAULT_AI_POSTING_DATABASE,
   ENV_FILE_CANDIDATES,
   aiPostingEnvironment,
+  assertLocalMachine,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
   localDevBotProblem,
@@ -84,6 +85,7 @@ async function main() {
     await stopRegisteredDevLaunchers([ports.api, ports.web]);
     return;
   }
+  assertLocalMachine();
   const envFile = process.env.NEXELOQ_LOCAL_ENV_FILE || ".env";
   const envFileContents = readEnvFile(envFile);
   const sourceDatabaseUrl = envFileContents.DATABASE_URL || process.env.DATABASE_URL;

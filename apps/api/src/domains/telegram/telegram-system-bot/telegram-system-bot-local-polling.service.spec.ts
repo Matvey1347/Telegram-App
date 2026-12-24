@@ -1,4 +1,5 @@
 import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { DEV_BOT_ID } from '../../../config/local-dev-bot';
 import { TelegramSystemBotLocalPollingService } from './telegram-system-bot-local-polling.service';
 
 describe('TelegramSystemBotLocalPollingService', () => {
@@ -15,9 +16,13 @@ describe('TelegramSystemBotLocalPollingService', () => {
   });
   let service: TelegramSystemBotLocalPollingService;
 
-  const setup = (webhook = '', username = 'dev_bot') => {
+  const setup = (
+    webhook = '',
+    username = 'dev_bot',
+    token = `${DEV_BOT_ID}:dev`,
+  ) => {
     const api = {
-      getMe: jest.fn().mockResolvedValue({ id: 777, username }),
+      getMe: jest.fn().mockResolvedValue({ id: Number(DEV_BOT_ID), username }),
       getWebhookInfo: jest.fn().mockResolvedValue({ url: webhook }),
       // The first read answers at once; the next one waits and never ends in these tests.
       getUpdates: jest
@@ -30,7 +35,7 @@ describe('TelegramSystemBotLocalPollingService', () => {
       processUpdate: jest.fn().mockResolvedValue({ status: 'PROCESSED' }),
     };
     service = new TelegramSystemBotLocalPollingService(
-      { token: '777:dev', username: '@Dev_bot' } as never,
+      { token, username: '@Dev_bot' } as never,
       api as never,
       runtime as never,
     );
@@ -46,10 +51,10 @@ describe('TelegramSystemBotLocalPollingService', () => {
       DATABASE_ENV: 'local',
       DATABASE_URL: 'postgresql://u:p@localhost:5433/x',
       TELEGRAM_TRANSPORT_DISABLED: 'true',
-      TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: '777:dev',
+      TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: `${DEV_BOT_ID}:dev`,
       TELEGRAM_SYSTEM_BOT_ENVIRONMENT: 'LOCAL',
-      TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: '777:dev',
-      TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '777',
+      TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: `${DEV_BOT_ID}:dev`,
+      TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: DEV_BOT_ID,
       TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '123',
       TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '42',
       TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: 'true',
@@ -160,6 +165,24 @@ describe('TelegramSystemBotLocalPollingService', () => {
     expect(api.getUpdates).not.toHaveBeenCalled();
   });
 
+  it('does not read before Telegram has said whose token it is, and asks again later', async () => {
+    const { api, runtime } = setup();
+    api.getMe
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ id: 123, username: 'dev_bot' });
+    service.onModuleInit();
+    await flush();
+    jest.advanceTimersByTime(15_000);
+    await flush();
+    expect(api.getMe).toHaveBeenCalledTimes(2);
+    expect(api.getWebhookInfo).not.toHaveBeenCalled();
+    expect(api.getUpdates).not.toHaveBeenCalled();
+    expect(runtime.polling).toBe(false);
+    jest.advanceTimersByTime(15_000);
+    await flush();
+    expect(api.getUpdates).toHaveBeenCalled();
+  });
+
   it('breaks off the current read when the stand stops', async () => {
     const { api } = setup();
     service.onModuleInit();
@@ -169,15 +192,31 @@ describe('TelegramSystemBotLocalPollingService', () => {
     expect(signal.aborted).toBe(true);
   });
 
-  it.each([
+  it.each<[string, Record<string, string>]>([
     ['no flag', { TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: '' }],
     ['an open transport', { TELEGRAM_TRANSPORT_DISABLED: 'false' }],
     ['no owner', { TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '' }],
     ['production', { NODE_ENV: 'production' }],
-    ['the production bot', { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '777' }],
+    [
+      'the two bots swapped as a whole',
+      {
+        TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: '123:real',
+        TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: '123:real',
+        TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '123',
+        TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: DEV_BOT_ID,
+      },
+    ],
+    [
+      'the production bot',
+      { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: DEV_BOT_ID },
+    ],
   ])('does nothing with %s', async (_name, environment) => {
     Object.assign(process.env, environment);
-    const { api } = setup();
+    const { api } = setup(
+      '',
+      'dev_bot',
+      process.env.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN,
+    );
     service.onModuleInit();
     await flush();
     expect(api.getMe).not.toHaveBeenCalled();

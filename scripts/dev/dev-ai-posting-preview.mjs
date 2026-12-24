@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { previewHome, resolveAiPostingPorts } from "./dev-ai-posting-config.mjs";
+import { assertLocalMachine, previewHome, resolveAiPostingPorts } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   classifyChanges,
@@ -80,6 +80,7 @@ function mainCheckoutEnvFile() {
 
 /** Starts (or restarts) the hot-reload stack from the preview worktree; only the AI-posting launcher is stopped. */
 async function startStack({ restart }) {
+  assertLocalMachine();
   const root = runningStackRoot();
   const fromPreview = Boolean(root) && realpathSync(root) === realpathSync(WORKTREE);
   if (fromPreview && !restart) return say(`стек уже идёт из превью: ${webUrl}`);

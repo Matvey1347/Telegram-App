@@ -1,6 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { TelegramBotApiClient } from '../bot/telegram-bot-api.client';
 import { createTelegramMtprotoSession } from '../mtproto/telegram-mtproto-session.factory';
+import { DEV_BOT_ID } from '../../../config/local-dev-bot';
 import { assertTelegramTransportEnabled } from './telegram-transport-guard';
 
 describe('Telegram transport guard', () => {
@@ -26,10 +27,10 @@ describe('Telegram transport guard', () => {
     DATABASE_ENV: 'local',
     DATABASE_URL: 'postgresql://u:p@localhost:5433/x',
     TELEGRAM_TRANSPORT_DISABLED: 'true',
-    TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: '777:dev',
+    TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: `${DEV_BOT_ID}:dev`,
     TELEGRAM_SYSTEM_BOT_ENVIRONMENT: 'LOCAL',
-    TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: '777:dev',
-    TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '777',
+    TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: `${DEV_BOT_ID}:dev`,
+    TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: DEV_BOT_ID,
     TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '123',
     TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '42',
   };
@@ -38,7 +39,7 @@ describe('Telegram transport guard', () => {
     environment: Record<string, string>,
     method: string,
     chatId?: unknown,
-    token = '777:dev',
+    token = `${DEV_BOT_ID}:dev`,
   ) => {
     try {
       assertTelegramTransportEnabled(environment, { token, method, chatId });
@@ -80,13 +81,25 @@ describe('Telegram transport guard', () => {
     ['a hosted process', { RAILWAY_ENVIRONMENT_NAME: 'production' }],
     ['a remote database', { DATABASE_URL: 'postgresql://u:p@db.example/x' }],
     ['an unknown role', { TELEGRAM_SYSTEM_BOT_ENVIRONMENT: 'STAGING' }],
-    ['the production token in LOCAL', { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '777' }],
+    ['the production token in LOCAL', { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: DEV_BOT_ID }],
     ['nothing to compare the bot with', { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '' }],
     ['an empty list of dev bots', { TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '' }],
     ['an empty list of owners', { TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '' }],
   ])('keeps everything closed for %s', (_name, change) => {
     for (const method of ['sendMessage', ...receiving, ...chatting])
       expect(allows({ ...reading, ...change }, method, '42')).toBe(false);
+  });
+
+  it('keeps everything closed when the two bots are swapped as a whole', () => {
+    const swapped = {
+      ...reading,
+      TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: '123:real',
+      TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: '123:real',
+      TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '123',
+      TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: DEV_BOT_ID,
+    };
+    for (const method of ['sendMessage', ...receiving, ...chatting, ...never])
+      expect(allows(swapped, method, '42', '123:real')).toBe(false);
   });
 
   it('keeps file downloads closed for the dev bot too', async () => {
