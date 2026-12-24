@@ -75,3 +75,36 @@ it("requires a new receipt when switching an automatic transfer to another curre
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(submit).not.toHaveBeenCalled();
 });
+
+it("starts a new record with the richest account and an ordinary category, amount empty", async () => {
+  vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([{ id: "city", title: "City" }] as never);
+  const submit = vi.fn();
+  const [bank, wallet] = accounts;
+  const form = (list: Account[]) => <QueryClientProvider client={client}>
+    <RecordTransaction open title="Income" accounts={list} members={[]} initialType="income" onSubmit={submit} onClose={vi.fn()}
+      categories={categories} />
+  </QueryClientProvider>;
+  const client = new QueryClient();
+  const categories = [{ id: "inv", name: "Investment", key: "investment", type: "income" as const, isSystem: true },
+    { id: "ads", name: "Ad Sales", key: "channel_advertising_revenue", type: "income" as const, isSystem: true }];
+  // Accounts load after the window opens.
+  const view = render(form([]));
+  view.rerender(form([{ ...bank, balance: 5 }, { ...wallet, balance: 90 }]));
+  expect(screen.getAllByRole("button", { name: /Wallet|Bank/ }).map(button => button.textContent)).toEqual(
+    [expect.stringContaining("Wallet"), expect.stringContaining("Bank")]);
+  expect(screen.getByRole("button", { name: /Wallet/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "40" } });
+  fireEvent.click(await screen.findByRole("button", { name: "City" }));
+  fireEvent.click(screen.getByText("Record income"));
+  await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({
+    accountId: "Wallet", categoryId: "ads", telegramChannelId: "city", amount: 40 }));
+});
+
+it("warns when the account holds less than is spent", () => {
+  render(<RecordTransfer open accounts={[{ ...accounts[0], balance: 20 }, accounts[1]]} onSubmit={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "20" } });
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "21" } });
+  expect(screen.getByRole("status")).toHaveTextContent("Bank: 20 $");
+});

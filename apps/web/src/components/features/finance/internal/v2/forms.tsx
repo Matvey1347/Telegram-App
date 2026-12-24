@@ -1,16 +1,19 @@
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { ChevronDown } from "lucide-react";
-import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { channelOptionIcon, memberOptionIcon } from "@/components/ui/option-icon";
+import { currencyPresentation } from "@telegram-system/shared";
+import { NameAvatar } from "@/components/features/operations/dashboard/v2/name-avatar";
+import { memberOptionIcon } from "@/components/ui/option-icon";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { DateInput, Modal } from "@/components/ui/primitives";
+import { DateInput, Input as TextInput, Modal } from "@/components/ui/primitives";
 import { Button, Input, SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
+import { toDisplayMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
-import { useTransactionForm, type TransactionModalProps } from "../transaction-modal";
+import { transactionCategoryPurpose, useTransactionForm, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
 import styles from "./forms.module.css";
 
@@ -30,12 +33,24 @@ function Sheet({ title, question, form, action, saving, onClose, children }: {
   </Modal>;
 }
 
-function MoneyInput({ currency, label, ...input }: ComponentProps<"input"> & { currency?: string; label: string }) {
-  return <label className="block rounded-xl border border-neutral-700 px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500">
-    <span className="block text-xs text-neutral-500">{label}</span>
-    <CurrencyAmountInput currency={currency} type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0" aria-label={label}
-      className="!border-0 !bg-transparent !py-0 !pl-0 font-bold" onFocus={e => e.currentTarget.select()} {...input} />
+function MoneyInput({ currency, label, hidden, big = true, placeholder, ...input }:
+  ComponentProps<"input"> & { currency?: string; label: string; big?: boolean }) {
+  return <label className={styles.money} data-big={big}>
+    {!hidden && <span>{label}</span>}
+    <TextInput type="number" inputMode="decimal" min="0.01" step="0.01" aria-label={label}
+      placeholder={placeholder ?? `0 ${currency ? currencyPresentation(currency).symbol : ""}`.trim()}
+      onFocus={e => e.currentTarget.select()} {...input} />
   </label>;
+}
+
+/** The richest account first: it is also the one a new record starts with. */
+function useRichestFirst(accounts: Account[]) {
+  const { rates } = useFinanceDisplay();
+  const value = (account: Account) => {
+    const money = account.displayBalance ?? nativeBalance(account);
+    return money ? toDisplayMoney(money.amount, money.currency, rates).amount : Number.NEGATIVE_INFINITY;
+  };
+  return [...accounts].sort((a, b) => value(b) - value(a) || 0);
 }
 
 function Accounts({ label, accounts, value, choose }: {
@@ -49,6 +64,15 @@ function Accounts({ label, accounts, value, choose }: {
           icon: money && <small className="block"><Amount money={money} /></small> };
       })} />
   </fieldset>;
+}
+
+/** Spending more than the account holds is allowed, but said aloud. */
+function LowBalance({ account, amount }: { account?: Account; amount?: number }) {
+  const ru = useOptionalI18n()?.locale === "ru";
+  const money = account && nativeBalance(account);
+  if (!money || !amount || amount <= Number(money.amount)) return null;
+  return <p role="status" className={styles.low}><b>{ru ? "На счёте меньше" : "The account holds less"}</b>
+    {accountDisplayName(account)}: <Amount money={money} />. {ru ? "Записать всё равно можно." : "You can still record it."}</p>;
 }
 
 function Details({ date, description, children }: { date: string; description?: string; children: ReactNode }) {
@@ -73,12 +97,25 @@ export function RecordTransaction(props: TransactionModalProps) {
   const action = income ? (ru ? "Записать доход" : "Record income") : (ru ? "Записать расход" : "Record expense");
   const change = (key: "accountId" | "categoryId" | "memberId" | "telegramChannelId", value: string) =>
     setValue(key, value, { shouldValidate: true, shouldDirty: true });
-  const choices = initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts;
+  const choices = useRichestFirst(initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts);
+  const account = choices.find(a => a.id === f.accountId);
+  const firstAccount = initial || f.accountId ? undefined : choices[0]?.id;
+  // Income starts as ad revenue, an expense as the first own category; never silently as an investment or a salary.
+  const purposeOf = (match: (purpose: string) => boolean) => f.availableCategories.find(c => match(transactionCategoryPurpose(c)));
+  const starter = (income ? purposeOf(purpose => purpose === "channel-advertising-revenue") : f.availableCategories.find(c => !c.isSystem))
+    ?? purposeOf(purpose => purpose !== "investment" && purpose !== "salary") ?? f.availableCategories[0];
+  const firstCategory = initial || f.categoryId ? undefined : starter?.id;
+  // The lists arrive after the window opens; a new record starts with their first items and an empty amount.
+  useEffect(() => { if (firstAccount) setValue("accountId", firstAccount); }, [firstAccount, setValue]);
+  useEffect(() => { if (firstCategory) setValue("categoryId", firstCategory); }, [firstCategory, setValue]);
+  const amount = watch("amount");
+  useEffect(() => { if (!initial && amount === 0) setValue("amount", Number.NaN); }, [initial, amount, setValue]);
   return <Sheet title={title} question={question} onClose={onClose} saving={saving} form={formId}
     action={initial ? (ru ? "Сохранить изменения" : "Save changes") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
-      <MoneyInput label={ru ? "Сумма" : "Amount"} currency={choices.find(a => a.id === f.accountId)?.currency}
+      <MoneyInput label={ru ? "Сумма" : "Amount"} currency={account?.currency}
         {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
+      {!income && !initial && <LowBalance account={account} amount={amount} />}
       <input type="hidden" {...register("accountId", { required: true })} />
       <Accounts accounts={choices} value={f.accountId} choose={id => change("accountId", id)}
         label={income ? (ru ? "На какой счёт" : "To account") : (ru ? "С какого счёта" : "From account")} />
@@ -96,10 +133,11 @@ export function RecordTransaction(props: TransactionModalProps) {
       </fieldset>}
       {f.showsTelegramChannel && <fieldset><legend>{ru ? "Канал" : "Channel"}</legend>
         <input type="hidden" {...register("telegramChannelId", { required: f.requiresTelegramChannel })} />
-        <Select value={f.telegramChannelId} onChange={e => change("telegramChannelId", e.target.value)}>
-          <option value="">{ru ? "Без канала" : "No channel"}</option>
-          {f.ownChannels.map(c => <option key={c.id} value={c.id} {...channelOptionIcon(c)}>{c.title}{c.username && " @" + c.username}</option>)}
-        </Select>
+        <SegmentedControl ariaLabel={ru ? "Канал" : "Channel"} value={f.telegramChannelId}
+          onChange={id => change("telegramChannelId", id === f.telegramChannelId ? "" : id)}
+          options={f.ownChannels.map(c => ({ value: c.id, label: c.title,
+            icon: <span className={styles.channel}><NameAvatar name={c.title} photoUrl={c.photoUrl} channel /></span> }))} />
+        {!f.requiresTelegramChannel && <small className={styles.hint}>{ru ? "Можно не выбирать." : "Optional."}</small>}
       </fieldset>}
       <Details date={watch("date")} description={watch("description")}>
         <DateInput {...register("date", { required: true })} value={watch("date")} />
@@ -116,7 +154,7 @@ export function RecordTransaction(props: TransactionModalProps) {
 export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }: ComponentProps<typeof TransferModal>) {
   const ru = useOptionalI18n()?.locale === "ru";
   const id = useId();
-  const choices = mergeTransferAccounts(accounts, initial);
+  const choices = useRichestFirst(mergeTransferAccounts(accounts, initial));
   const { register, handleSubmit, control, setValue, formState: { errors } } = useForm<TransferFormValues>({
     defaultValues: {
       fromAccountId: initial?.fromAccountId ?? "", toAccountId: initial?.toAccountId ?? "",
@@ -130,6 +168,10 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
   const currency = (key: string) => choices.find(a => a.id === key)?.currency;
   const fromCurrency = currency(from) ?? (from === initial?.fromAccountId ? initial?.fromCurrency : undefined);
   const toCurrency = currency(to) ?? (to === initial?.toAccountId ? initial?.toCurrency : undefined);
+  const firstFrom = initial || from ? undefined : choices[0]?.id;
+  const firstTo = initial || to ? undefined : choices.find(a => a.id !== (from || choices[0]?.id))?.id;
+  useEffect(() => { if (firstFrom) setValue("fromAccountId", firstFrom); }, [firstFrom, setValue]);
+  useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
   const different = fromCurrency !== toCurrency;
   // A saved fee or FX conversion is already an explicit receipt.
   const [manualReceipt, setManualReceipt] = useState(Boolean(initial && (initial.fromCurrency !== initial.toCurrency ||
@@ -144,18 +186,21 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
       <MoneyInput label={ru ? "Сумма" : "Amount"} currency={fromCurrency}
         {...register("fromAmount", { required: true, valueAsNumber: true, min: 0.01 })} />
+      {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
       <input type="hidden" {...register("fromAccountId", { required: true })} />
       <Accounts label={ru ? "С какого счёта" : "From account"} accounts={choices} value={from}
         choose={key => setValue("fromAccountId", key, { shouldValidate: true })} />
       <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
       <Accounts label={ru ? "На какой счёт" : "To account"} accounts={choices} value={to}
         choose={key => setValue("toAccountId", key, { shouldValidate: true })} />
-      <MoneyInput label={ru ? "Сколько пришло" : "Received"} currency={toCurrency}
-        placeholder={different ? "0" : ru ? "Столько же" : "Same amount"}
-        {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
-          onChange: () => setManualReceipt(true),
-        })} />
-      <small>{ru ? "Впиши, если банк взял комиссию или поменял валюту." : "Enter for a fee or currency conversion."}</small>
+      <fieldset><legend>{ru ? "Сколько пришло" : "Received"}</legend>
+        <MoneyInput hidden big={false} label={ru ? "Сколько пришло" : "Received"} currency={toCurrency}
+          placeholder={different ? undefined : ru ? "столько же" : "same amount"}
+          {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
+            onChange: () => setManualReceipt(true),
+          })} />
+        <small className={styles.hint}>{ru ? "Впиши, если банк взял комиссию или поменял валюту." : "Enter for a fee or currency conversion."}</small>
+      </fieldset>
       <Details date={date} description={description}>
         <DateInput {...register("date", { required: true })} value={date} />
         <Input aria-label={ru ? "Описание" : "Description"} placeholder={ru ? "Описание" : "Description"} {...register("description")} />

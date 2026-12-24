@@ -10,11 +10,28 @@
 :global([data-app-modal]):has(.sheet) h3 { text-align: center; padding-right: 60px; font-size: 18px; }
 :global([data-modal-overlay]):has(.sheet) { backdrop-filter: blur(4px); background: color-mix(in srgb, var(--nx-ink) 35%, transparent); }
 .sheet :global(.nx-chips) button:has(small) { flex-direction: column-reverse; gap: 1px; align-items: flex-start; }
-.sheet input[type="number"] { font-size: 24px; line-height: 1.2; min-height: 32px; }
-.sheet :global(.nx-chips) button { font-weight: 500; }
-.sheet :global(.nx-chips) small { font-weight: 400; }
+.money { display: flex; flex-direction: column; justify-content: center; min-height: 56px; padding: 7px 13px; border: 1px solid var(--color-neutral-700); border-radius: 12px; }
+.money:focus-within { border-color: var(--action); }
+.money > span { color: var(--text-muted); font-size: 12.5px; line-height: 1.4; }
+.money[data-big="true"] { min-height: 66px; }
+.sheet .money input { min-height: 30px !important; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; line-height: 1.2; }
+.sheet .money[data-big="true"] input { font-size: 24px; font-weight: 700; }
+.sheet .money input { appearance: textfield; }
+.sheet .money input::-webkit-inner-spin-button { appearance: none; }
+.hint { display: block; margin-top: 7px; color: var(--text-muted); font-size: 13px; }
+.low { padding: 10px 13px; border-radius: 12px; font-size: 13px; background: var(--color-amber-950); color: var(--color-amber-300); }
+.low b { display: block; }
+.channel { margin-left: -7px; }
+.channel > span { width: 24px; height: 24px; border-radius: 7px; font-size: 10px; }
+.sheet :global(.nx-chips) button { font-weight: 530; }
+.sheet :global(.nx-chips) [aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); }
+.sheet :global(.nx-chips) small { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.sheet :global(.nx-chips) [aria-pressed="true"] small { color: inherit; }
 :global([data-app-modal]):has(.sheet) footer { padding-inline: 18px; }
-:global([data-app-modal]):has(.sheet) footer button { min-height: 50px; }
+:global([data-app-modal]):has(.sheet) footer button { min-height: 50px; font-weight: 600; }
 @media (min-width: 768px) {
   :global([data-app-modal]):has(.sheet) { max-width: min(600px, calc(100vw - 2rem)) !important; border-radius: 22px; }
+}
+@media (max-width: 767px) {
+  :global([data-app-modal]):has(.sheet)::before { content: ""; position: absolute; left: 50%; top: 7px; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); translate: -50% 0; }
 }
