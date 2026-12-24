@@ -166,6 +166,8 @@ describe("nothing typed is lost without a question", () => {
   });
 
   it.each([["the cross", () => fireEvent.click(button("Close"))], ["Escape", () => fireEvent.keyDown(screen.getByRole("heading", { name: "100 USD" }), { key: "Escape" })],
+    ["the backdrop", () => { const layer = screen.getByRole("dialog"); fireEvent.pointerDown(layer); fireEvent.click(layer); }],
+    ["the system's back gesture", () => fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }))],
     ["the cross inside a step", () => { if (screen.queryByRole("button", { name: "Edit: Client" })) edit("Client"); fireEvent.click(button("Close the deal")); }]])("asks on %s", async (_name, leave) => {
     open();
     change();
