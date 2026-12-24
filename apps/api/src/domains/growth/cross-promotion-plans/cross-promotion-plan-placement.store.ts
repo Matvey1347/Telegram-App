@@ -26,7 +26,6 @@ import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 import { claimAddition } from './cross-promotion-addition-claim';
 import {
   channelReplacement,
-  json,
   publicationReplacement,
 } from './cross-promotion-placement-mappers';
 import {
@@ -438,7 +437,33 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     channelId: string,
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
-    // RESCHEDULING links the post and keeps the claim.
+    status: 'SCHEDULED' | 'ACTIVE',
+    claimToken: string,
+  ) {
+    const updated = await this.writeChannelReplacement(
+      workspaceId,
+      id,
+      publicationId,
+      channelId,
+      dto,
+      replacement,
+      status,
+      claimToken,
+    );
+    return this.readService.shape(workspaceId, updated);
+  }
+
+  /**
+   * The same write without the read model. RESCHEDULING links the post and keeps
+   * the claim: a slow read must not stand between a removed post and the new one.
+   */
+  async writeChannelReplacement(
+    workspaceId: string,
+    id: string,
+    publicationId: string,
+    channelId: string,
+    dto: CreateCrossPromotionPlanDto,
+    replacement: ScheduledPlacement,
     status: 'SCHEDULED' | 'ACTIVE' | 'RESCHEDULING',
     claimToken: string,
   ) {
@@ -477,19 +502,20 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
         });
       if (!updated) continue;
       notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
-      return this.readService.shape(workspaceId, updated);
+      return updated;
     }
     throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
   }
 
-  /** Whether the plan, whoever holds it now, still leads to this post. */
-  async linksPost(workspaceId: string, id: string, managedPostId: string) {
+  /** Whether any plan leads to this post: a merge moves links to another one. */
+  async linksPost(workspaceId: string, managedPostId: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId },
-      select: { placementPostIds: true },
+      where: {
+        workspaceId,
+        placementPostIds: { array_contains: [{ managedPostId }] },
+      },
+      select: { id: true },
     });
-    return json<ScheduledPlacement[]>(row?.placementPostIds, []).some(
-      (placement) => placement.managedPostId === managedPostId,
-    );
+    return Boolean(row);
   }
 }

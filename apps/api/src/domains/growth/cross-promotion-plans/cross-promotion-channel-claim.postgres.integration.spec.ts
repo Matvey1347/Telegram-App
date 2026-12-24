@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 
 const connection = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -41,6 +42,7 @@ integration('channel rescheduling claim on PostgreSQL', () => {
   };
 
   beforeEach(async () => {
+    await db.crossPromotionPlan.deleteMany({ where: { workspaceId } });
     planId = (
       await db.crossPromotionPlan.create({
         data: {
@@ -75,7 +77,7 @@ integration('channel rescheduling claim on PostgreSQL', () => {
     status: 'SCHEDULED' | 'RESCHEDULING' = 'SCHEDULED',
     target = store,
   ) =>
-    target.replacePublicationChannelPlacement(
+    target.writeChannelReplacement(
       workspaceId,
       planId,
       'p1',
@@ -113,18 +115,73 @@ integration('channel rescheduling claim on PostgreSQL', () => {
 
   it('links the new post first and keeps the claim until the end', async () => {
     const token = await store.claimChannelRescheduling(workspaceId, planId);
-    expect(await store.linksPost(workspaceId, planId, 'new')).toBe(false);
+    expect(await store.linksPost(workspaceId, 'new')).toBe(false);
 
     await finish(token, 'RESCHEDULING');
 
-    expect(await store.linksPost(workspaceId, planId, 'new')).toBe(true);
-    expect(await store.linksPost(workspaceId, planId, 'old')).toBe(false);
+    expect(await store.linksPost(workspaceId, 'new')).toBe(true);
+    expect(await store.linksPost(workspaceId, 'old')).toBe(false);
     expect(await read()).toMatchObject({
       status: 'RESCHEDULING',
       claimToken: token,
     });
     await finish(token);
     expect(await read()).toMatchObject({ status: 'SCHEDULED' });
+  });
+
+  it('finds the new post in the plan that a merge moved it to', async () => {
+    const token = await store.claimChannelRescheduling(workspaceId, planId);
+    await finish(token, 'RESCHEDULING');
+    const { id, revision, ...source } = await read();
+    expect([id, revision]).toEqual([planId, expect.any(Number)]);
+    await db.crossPromotionPlan.create({
+      data: {
+        workspaceId,
+        kind: source.kind,
+        title: 'merged',
+        targets: [],
+        publicationPost,
+        placementPostIds: source.placementPostIds as object[],
+        scheduledAt: source.scheduledAt,
+        createdByUserId: 'test',
+      },
+    });
+    await db.crossPromotionPlan.delete({ where: { id: planId } });
+
+    expect(await store.linksPost(workspaceId, 'new')).toBe(true);
+    expect(await store.linksPost('another-workspace', 'new')).toBe(false);
+  });
+
+  it('does not delete a plan that got a new post after cancellation read it', async () => {
+    const token = await store.claimChannelRescheduling(workspaceId, planId);
+    const plans = new CrossPromotionPlansService(
+      {
+        crossPromotionPlan: {
+          findFirst: async (
+            args: Parameters<typeof db.crossPromotionPlan.findFirst>[0],
+          ) => {
+            const row = await db.crossPromotionPlan.findFirst(args);
+            await finish(token);
+            return row;
+          },
+        },
+        $transaction: db.$transaction.bind(db),
+      } as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(plans.remove('user', planId)).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+    expect(await read()).toMatchObject({
+      status: 'SCHEDULED',
+      placementPostIds: [expect.objectContaining({ managedPostId: 'new' })],
+    });
   });
 
   it('keeps the time that a neighbouring slot got between the read and the write', async () => {

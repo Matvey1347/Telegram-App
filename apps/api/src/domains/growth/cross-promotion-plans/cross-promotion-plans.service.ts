@@ -37,6 +37,7 @@ import { CrossPromotionPlanPlacementStore, type ReschedulingClaim } from './cros
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
 import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
 import { cancelledUnsent } from './cross-promotion-placement-mappers';
+import { saveRefusal } from './cross-promotion-save-refusal';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -313,7 +314,7 @@ export class CrossPromotionPlansService {
     channelId: string,
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
-    status: 'SCHEDULED' | 'ACTIVE' | 'RESCHEDULING',
+    status: 'SCHEDULED' | 'ACTIVE',
     claimToken: string,
   ) {
     const workspaceId = await this.workspace(userId);
@@ -449,8 +450,22 @@ export class CrossPromotionPlansService {
     return this.readService.shape(workspaceId, row);
   }
 
-  linksPost(userId: string, id: string, managedPostId: string) {
-    return this.workspace(userId).then((ws) => this.placements.linksPost(ws, id, managedPostId));
+  async linkChannelReplacement(
+    userId: string,
+    id: string,
+    publicationId: string,
+    channelId: string,
+    dto: CreateCrossPromotionPlanDto,
+    replacement: ScheduledPlacement,
+    claimToken: string,
+  ) {
+    await this.placements.writeChannelReplacement(
+      await this.workspace(userId), id, publicationId, channelId, dto, replacement, 'RESCHEDULING', claimToken,
+    );
+  }
+
+  linksPost(userId: string, managedPostId: string) {
+    return this.workspace(userId).then((ws) => this.placements.linksPost(ws, managedPostId));
   }
 
   claimChannelRescheduling(userId: string, id: string) {
@@ -533,7 +548,11 @@ export class CrossPromotionPlansService {
       if (await tx.telegramManagedPost.findFirst({ where: linkedPosts, select: { id: true } })) {
         throw new ConflictException('A linked publication is still in progress or awaiting confirmation from Telegram.');
       }
-      await tx.crossPromotionPlan.delete({ where: { id: row.id } });
+      // A replacement may have linked a new post since the read: keep the plan that leads to it.
+      const { count } = await tx.crossPromotionPlan.deleteMany({
+        where: { id: row.id, placementPostIds: { equals: row.placementPostIds as Prisma.InputJsonValue } },
+      });
+      if (!count) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
     });
     return { id: row.id };
   }

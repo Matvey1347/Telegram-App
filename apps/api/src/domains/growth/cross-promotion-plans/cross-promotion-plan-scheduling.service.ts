@@ -592,17 +592,6 @@ export class CrossPromotionPlanSchedulingService {
     );
     const token = await this.plans.claimChannelRescheduling(userId, id);
     let created: ScheduledPost | undefined;
-    const record = (post: ScheduledPost, status: 'RESCHEDULING' | 'SCHEDULED') =>
-      this.plans.replacePublicationChannelPlacement(
-        userId,
-        id,
-        publicationId,
-        channelId,
-        dto,
-        post,
-        status,
-        token,
-      );
     try {
       const context = await this.plans.removalContext(userId, id);
       const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
@@ -646,7 +635,15 @@ export class CrossPromotionPlanSchedulingService {
       };
       // Linked before Telegram gets it: a stop or a takeover from here on
       // leaves a post that the plan and its next owner know about.
-      await record(created, 'RESCHEDULING');
+      await this.plans.linkChannelReplacement(
+        userId,
+        id,
+        publicationId,
+        channelId,
+        dto,
+        created,
+        token,
+      );
       await this.telegramChannels.scheduleManagedPost(
         userId,
         channelId,
@@ -655,7 +652,16 @@ export class CrossPromotionPlanSchedulingService {
           scheduledAt: nextPlacement.scheduledAt,
         },
       );
-      return await record(created, 'SCHEDULED');
+      return await this.plans.replacePublicationChannelPlacement(
+        userId,
+        id,
+        publicationId,
+        channelId,
+        dto,
+        created,
+        'SCHEDULED',
+        token,
+      );
     } catch (error) {
       if (created && planTaken(error))
         await this.removeUnlinked(userId, id, created);
@@ -673,7 +679,8 @@ export class CrossPromotionPlanSchedulingService {
 
   /**
    * Somebody else holds the plan, or it is gone. A post it does not link would
-   * go out beside the one the new owner schedules; a linked one is theirs.
+   * go out beside the one the new owner schedules; a linked one is theirs, also
+   * when a merge moved the link to another plan.
    */
   private async removeUnlinked(
     userId: string,
@@ -681,8 +688,13 @@ export class CrossPromotionPlanSchedulingService {
     post: ScheduledPost,
   ) {
     const linked = await this.plans
-      .linksPost(userId, id, post.managedPostId)
-      .catch(() => true);
+      .linksPost(userId, post.managedPostId)
+      .catch(() => {
+        this.logger.error(
+          `Replacement post ${post.managedPostId} of plan ${id} was kept: its plan could not be checked`,
+        );
+        return true;
+      });
     if (linked) return;
     const [retained] = await rollbackPlacements(this.telegramChannels, userId, [
       post,

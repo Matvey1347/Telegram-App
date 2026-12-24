@@ -92,6 +92,7 @@ function setup() {
     claimRescheduling: jest.fn().mockResolvedValue(1),
     claimChannelRescheduling: jest.fn().mockResolvedValue('token-1'),
     linksPost: jest.fn().mockResolvedValue(false),
+    linkChannelReplacement: jest.fn().mockResolvedValue(undefined),
     saveReschedulingPlacements: jest
       .fn()
       .mockImplementation(async (_user, _id, _post, revision: number) => revision + 1),
@@ -588,9 +589,11 @@ describe('CrossPromotionPlanSchedulingService', () => {
     const error = taken
       ? saveRefusal('CROSS_PROMOTION_PLAN_CHANGED')
       : new Error('connection lost');
-    if (failing === 2)
-      plans.replacePublicationChannelPlacement.mockResolvedValueOnce({});
-    plans.replacePublicationChannelPlacement.mockRejectedValueOnce(error);
+    const write =
+      failing === 1
+        ? plans.linkChannelReplacement
+        : plans.replacePublicationChannelPlacement;
+    write.mockRejectedValueOnce(error);
     plans.linksPost.mockResolvedValue(linked);
 
     await expect(
