@@ -116,7 +116,7 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, memb
         </Select>
       </StepField>}
       <p className="mb-1 text-[13px] text-neutral-500">{t("newSale.seller")}</p>
-      <MemberSelect value={sale.assignedMemberId} onChange={sale.setAssignedMemberId} defaultToCurrent unassignedLabel={t("newSale.noSeller")} />
+      <div className="[&_button]:min-h-11"><MemberSelect value={sale.assignedMemberId} onChange={sale.setAssignedMemberId} defaultToCurrent unassignedLabel={t("newSale.noSeller")} /></div>
     </StepFold>
   </>;
 }
