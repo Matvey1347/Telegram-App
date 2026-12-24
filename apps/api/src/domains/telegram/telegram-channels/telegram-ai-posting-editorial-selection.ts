@@ -119,26 +119,30 @@ export function telegramAiPostingEditorialSelection(
   );
   const varietyOrder = [usableLengths[0], usableLengths.at(-1), ...usableLengths.slice(1, -1)]
     .filter((length, index, list) => length && list.indexOf(length) === index);
-  const selectedLength = config.variedLength !== false && varietyOrder.length
-    ? varietyOrder[lengthIndex % varietyOrder.length] : null;
+  const editorialRotation = config.variedLength !== false && Array.isArray(config.editorialRotation)
+    ? config.editorialRotation : [];
+  const step = editorialRotation.length ? editorialRotation[lengthIndex % editorialRotation.length] : undefined;
+  const selectedLength = lengths.find(({ id }) => id === step?.lengthId) ??
+    (config.variedLength !== false && varietyOrder.length ? varietyOrder[lengthIndex % varietyOrder.length] : null);
   const compatibleRubrics = selectedLength ? rubrics.filter((rubric) => acceptsLength(rubric, selectedLength)) : rubrics;
+  const scheduledRubric = compatibleRubrics.find(({ id }) => id === step?.rubricId);
   const compactRubrics = typeof selectedLength?.maxCharacters === 'number' && selectedLength.maxCharacters <= 99
     ? compatibleRubrics.filter((rubric) => (!weighted || scopedRubrics.includes(rubric)) && rubric.lengthIds?.length &&
       rubric.lengthIds.every((id: string) => lengths.find((length) => length.id === id)?.maxCharacters < 300)) : [];
-  const compactRubric = leastUsed(compactRubrics, 'rubric', rotation);
-  if (compactRubric?.sphereId) {
-    const compactSphere = spheres.find(({ id }) => id === compactRubric.sphereId);
-    if (compactSphere) {
-      parent = compactSphere.parentId
-        ? roots.find(({ id }) => id === compactSphere.parentId) ?? null
-        : compactSphere;
-      selectedSphere = compactSphere;
+  const assignedRubric = scheduledRubric ?? leastUsed(compactRubrics, 'rubric', rotation);
+  if (assignedRubric?.sphereId) {
+    const assignedSphere = spheres.find(({ id }) => id === assignedRubric.sphereId);
+    if (assignedSphere) {
+      parent = assignedSphere.parentId
+        ? roots.find(({ id }) => id === assignedSphere.parentId) ?? null
+        : assignedSphere;
+      selectedSphere = assignedSphere;
     }
   }
   const choices = compatibleRubrics.filter((rubric) =>
     !rubric.sphereId || [selectedSphere?.id, parent?.id].includes(rubric.sphereId),
   );
-  const rubric = compactRubric ?? leastUsed(choices, 'rubric', editorialIndex);
+  const rubric = assignedRubric ?? leastUsed(choices, 'rubric', editorialIndex);
   return {
     sphere: selectedSphere,
     parentSphere: selectedSphere?.parentId ? parent : null,

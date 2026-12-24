@@ -489,7 +489,13 @@ export class TelegramAiPostingGeneratorService {
               rubricId: holidayRubric.id,
               lengthId: holidayRubric.lengthIds?.[0],
             })
-          : telegramAiPostingEditorialSelection(currentConfig, index, index, recent, inventory?.rubricBoost);
+          : telegramAiPostingEditorialSelection(
+              currentConfig,
+              index,
+              mode === 'MANUAL' && Array.isArray(currentConfig.editorialRotation) && currentConfig.editorialRotation.length ? offset : index,
+              recent,
+              inventory?.rubricBoost,
+            );
         const rootId = selection.parentSphere?.id ?? selection.sphere?.id;
         if (isPostcard && rootId) postcardSpheresUsed.add(rootId);
         recent.push(selection);

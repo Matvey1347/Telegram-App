@@ -43,6 +43,32 @@ describe('AI Posting editorial rotation', () => {
     expect(morning.filter((id) => id === 'quote').length).toBeLessThanOrEqual(Math.ceil(morning.length / 3) + 1);
   });
 
+  it('keeps the configured four-format order and assigns the daily technique to medium posts', () => {
+    const psychology = {
+      ...config,
+      sphereWeights: { s1: 100 },
+      rubrics: [
+        ...config.rubrics.map((rubric) => ({ ...rubric, sphereId: 's1' })),
+        { id: 'technique', name: 'Прийом дня', lengthIds: ['medium'] },
+      ],
+      editorialRotation: [
+        { lengthId: 'ultra-short' },
+        { lengthId: 'medium', rubricId: 'technique' },
+        { lengthId: 'short' },
+        { lengthId: 'long' },
+      ],
+    };
+    const recent: Array<ReturnType<typeof telegramAiPostingEditorialSelection>> = [];
+    for (let index = 0; index < 12; index++) {
+      const selection = telegramAiPostingEditorialSelection(psychology, index, index, recent);
+      recent.push(selection);
+      expect(selection.lengths[0].id).toBe(psychology.editorialRotation[index % 4].lengthId);
+      if (index % 4 === 1) expect(selection.rubric?.id).toBe('technique');
+    }
+    expect(new Set(recent.filter((_, index) => index % 4 === 0).map((slot) => slot.rubric?.id)).size)
+      .toBeGreaterThan(1);
+  });
+
   it('orders saved drafts and test runs oldest first, keeping publications inside a run ascending', () => {
     const inventory = [{ rubric: { id: 'inv-new' } }, { rubric: { id: 'inv-old' } }]; // newest first
     const runs = [

@@ -120,7 +120,7 @@ export class TelegramAiPostingService {
     const editorial = await this.contentModel.read(workspaceId, channelId, this.prisma);
     const mode = saved?.mode === 'REVIEW' ? 'REVIEW' : 'TEST';
     const retainedKeys = [
-      'historyMode', 'historyFrom', 'variedLength', 'emojiPolicy', 'ending',
+      'historyMode', 'historyFrom', 'variedLength', 'editorialRotation', 'emojiPolicy', 'ending',
       'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass', 'channelAvatarWatermarkLook',
@@ -297,6 +297,7 @@ export class TelegramAiPostingService {
     const supportedFields = new Set([
       'autopilotStockTarget', 'autopilotCoverageDays',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
+      'editorialRotation',
       'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'spheres', 'rubrics', 'lengths', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
@@ -447,6 +448,15 @@ export class TelegramAiPostingService {
       historyMode: configuration.historyMode,
       historyFrom: typeof configuration.historyFrom === 'string' ? configuration.historyFrom : '',
       variedLength: configuration.variedLength !== false,
+      editorialRotation: Array.isArray(configuration.editorialRotation)
+        ? configuration.editorialRotation.slice(0, 8).flatMap((step) =>
+            step && typeof step.lengthId === 'string' && step.lengthId.length <= 100
+              ? [{
+                  lengthId: step.lengthId,
+                  ...(typeof step.rubricId === 'string' && step.rubricId.length <= 100 ? { rubricId: step.rubricId } : {}),
+                }]
+              : [])
+        : [],
       singleSourceFooter: configuration.singleSourceFooter === true,
       emojiPolicy: configuration.emojiPolicy === 'start' || configuration.emojiPolicy === 'end' ? configuration.emojiPolicy : 'contextual',
       ending: typeof configuration.ending === 'string' ? configuration.ending.slice(0, 4000) : '',
