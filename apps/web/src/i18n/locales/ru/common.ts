@@ -1,4 +1,5 @@
 import en from "@/i18n/locales/en/common";
+import moneyForms from "./money-forms";
 import agents from "./agents";
 
 const common = {
@@ -637,6 +638,7 @@ const common = {
     "Не удалось убрать старые посты из Telegram. Повторите попытку.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "Страница устарела. Обновите её и повторите.",
+  ...moneyForms,
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;

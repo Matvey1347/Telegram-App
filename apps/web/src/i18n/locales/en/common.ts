@@ -1,4 +1,5 @@
 import type { TranslationCatalog } from "@/i18n/types";
+import moneyForms from "./money-forms";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
@@ -571,6 +572,7 @@ const common = {
     "Old posts could not be removed from Telegram. Try again.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "This page is out of date. Refresh the page and try again.",
+  ...moneyForms,
 } as const satisfies TranslationCatalog;
 
 export default common;
