@@ -342,6 +342,22 @@ export class TelegramManagedPostReconciliationService {
           requirePostingAccess: true,
         });
       },
+      loadPublishedSince: async (channel, since) => {
+        const account =
+          await this.telegramChannelAccessService.connectedAccount(
+            params.workspaceId,
+            channel.id,
+          );
+        const history = await this.mtprotoClient.getManagedPostMessages({
+          ...this.telegramChannelAccessService.accountCredentials(account),
+          channel:
+            this.telegramChannelAccessService.mtprotoChannelReference(channel),
+          publishedMessageIds: [],
+          scheduledMessageIds: [],
+          recentPublishedFrom: since,
+        });
+        return history.recentPublishedComplete ? history.recentPublished : null;
+      },
       repairDependants: (workspaceId, channelId, postId, publishedAt) =>
         this.repairScheduledPostDependants(
           workspaceId,

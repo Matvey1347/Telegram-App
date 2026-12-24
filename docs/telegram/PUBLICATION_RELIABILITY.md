@@ -689,8 +689,12 @@ first reads the queue of each account that scheduled one (accounts in parallel,
 one request per account, channel and pass), and only then the history: a post
 published between the two reads is still found in the history. A post of another
 account is settled only if that queue was read and holds neither its IDs nor
-matching content (task 9580). An account row reauthorized as a different Telegram
-user cannot show the original queue; the complete history is then the evidence.
+matching content (task 9580). Before any settlement the pass also reads the
+channel since the post was created (once per channel and pass): a post moved in
+Telegram itself can go out far from its slot. A partial read, or matching content
+that identifies no other post, settles nothing. A connection cannot be signed in
+as a different Telegram user while posts it scheduled wait in Telegram: the new
+user would not see that queue.
 
 After stored-peer resolution, MTProto operations use the peer from the entity
 returned for the connected session. A stored access hash can resolve the
@@ -700,8 +704,8 @@ The existing R89 task reports the new cause through its normal 24-hour horizon
 and deduplication. Reconciliation reuses its bounded reads and wakes the report
 task once per pass that settles any missed slots. At 100 channels, each proven
 miss adds one conditional post update and ends that post's recurring identity
-checks. The sender queues above are extra Telegram reads only while an overdue
-native post is unresolved. Idle scheduling, retention and process count are
+checks. The sender queues and the read since creation are extra Telegram reads only
+while an overdue native post is unresolved. Idle scheduling, retention and process count are
 unchanged.
 
 ## Reserve bot after a confirmed 429 (task 9163)

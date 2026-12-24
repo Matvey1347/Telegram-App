@@ -23,6 +23,16 @@ export type NativeScheduleEvidence = {
   }>;
 };
 
+/**
+ * What the channel published since the post was created and no other post owns;
+ * null if the read is partial.
+ */
+export type LoadPublishedSince = () => Promise<Array<{
+  id: string;
+  text: string;
+  hasMedia: boolean;
+}> | null>;
+
 export type SenderQueue = Array<{
   id: string;
   text: string;
@@ -74,8 +84,12 @@ export async function markMissedNativeSchedule(
   post: TelegramManagedPost,
   remote: Partial<NativeScheduleEvidence>,
   checkedAt: Date,
-  senderQueues?: ReadonlyMap<string, SenderQueue>,
+  evidence: {
+    senderQueues?: ReadonlyMap<string, SenderQueue>;
+    loadPublishedSince?: LoadPublishedSince;
+  } = {},
 ) {
+  const { senderQueues, loadPublishedSince } = evidence;
   const sameSender = post.sourceId === remote.senderId;
   if (
     post.status !== 'SCHEDULED' ||
@@ -122,6 +136,9 @@ export async function markMissedNativeSchedule(
     queue.some(matchesContent)
   )
     return false;
+  // Moved in Telegram itself, the post may have gone out far from its slot.
+  const published = await loadPublishedSince?.();
+  if (!published || published.some(matchesContent)) return false;
 
   const result = await prisma.telegramManagedPost.updateMany({
     where: {

@@ -79,6 +79,8 @@ function reconcileOverdue(params: {
   preserveUnresolved?: boolean;
   loadSenderQueue?: jest.Mock;
   loadRemote?: jest.Mock;
+  /** The channel since the post was created; null when it cannot be read whole. */
+  publishedSince?: ManagedPostIdentityMessage[] | null;
 }) {
   const updateMany = jest.fn().mockImplementation(({ where, data }) =>
     Promise.resolve({
@@ -114,6 +116,7 @@ function reconcileOverdue(params: {
           mediaItems: [],
           publishMode: null,
           publishedAt: null,
+          createdAt: new Date('2026-10-01T00:00:00.000Z'),
           deleteAfterHours: null,
           telegramScheduledMessageIds: ['41'],
           telegramMessageIds: [],
@@ -140,6 +143,11 @@ function reconcileOverdue(params: {
       ...params.evidence,
     }),
     loadSenderQueue: params.loadSenderQueue,
+    loadPublishedSince: jest
+      .fn()
+      .mockResolvedValue(
+        params.publishedSince === undefined ? [] : params.publishedSince,
+      ),
     repairDependants: jest.fn().mockResolvedValue(undefined),
   });
   const lastWrite = () =>
@@ -360,6 +368,37 @@ describe('overdue scheduled post identity', () => {
           expect.objectContaining({ telegramChatId: '-1000000000001' }),
           'sender',
         );
+        expect(lastWrite().status).toBe(status);
+      },
+    );
+
+    // Moved from 10:10 to the evening or the day before in Telegram itself.
+    const moved = message(955, caption, after(slots[1], 8 * HOUR), true);
+    it.each([
+      ['went out far from its slot', [moved], [], undefined],
+      ['cannot be ruled out in a partial history', null, [], undefined],
+      [
+        'was not that message, which is another post',
+        [moved],
+        [peer('neighbour', { telegramMessageIds: ['955'] })],
+        'FAILED',
+      ],
+    ])(
+      'reads the channel since the creation: the post %s',
+      async (_label, publishedSince, peers, status) => {
+        const { run, lastWrite } = reconcileOverdue({
+          post: { ...overduePost, sourceType: 'MTPROTO', sourceId: 'sender' },
+          recentPublished: [],
+          evidence: {
+            scheduled: [],
+            scheduledLookupComplete: true,
+            recentPublishedComplete: true,
+            senderId: 'sender',
+          },
+          publishedSince,
+          peers,
+        });
+        await run;
         expect(lastWrite().status).toBe(status);
       },
     );

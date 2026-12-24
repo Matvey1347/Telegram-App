@@ -23,6 +23,11 @@ estimate: 2
 история канала и очередь его отправителя не содержат этого поста. Если очередь прочитать нельзя, статус не
 меняется. Ничего не отправляется и не удаляется.
 
+Пост, перенесённый в самом Telegram и вышедший далеко от слота, пропавшим не считается: перед решением сверка
+читает канал с момента создания поста и пропускает сообщения, которые уже принадлежат другим постам. В
+существующее подключение нельзя войти под другим пользователем Telegram, пока в его очереди ждут отложенные посты.
+
 ## Регрессионный тест
 
-`telegram-managed-post-identity-overdue.spec.ts`: «settles a post of another account only when that queue …».
+`telegram-managed-post-identity-overdue.spec.ts`: «settles a post of another account only when that queue …»,
+«reads the channel since the creation …»; `telegram-user-account-login-finalizer.spec.ts`: вход под другим пользователем.

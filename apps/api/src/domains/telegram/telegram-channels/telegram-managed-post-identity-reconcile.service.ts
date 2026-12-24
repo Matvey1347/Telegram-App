@@ -32,6 +32,7 @@ import {
 } from './managed-post-identity-match';
 import type {
   IdentityHistory,
+  ManagedPostIdentityMessage,
   TelegramManagedPostIdentityService,
 } from './telegram-managed-post-identity.service';
 
@@ -54,6 +55,11 @@ export class TelegramManagedPostIdentityReconcileService {
       channel: TelegramChannel,
       sourceId: string,
     ) => Promise<SenderQueue>;
+    /** Channel history from a moment until now, or null when it is partial. */
+    loadPublishedSince?: (
+      channel: TelegramChannel,
+      since: Date,
+    ) => Promise<ManagedPostIdentityMessage[] | null>;
     repairDependants: (
       workspaceId: string,
       channelId: string,
@@ -172,6 +178,31 @@ export class TelegramManagedPostIdentityReconcileService {
         channelId,
         remote.recentPublished,
       );
+      // Read at most once per channel and pass, only for a post about to be
+      // settled, and therefore always after the sender queues.
+      let publishedSince: ReturnType<typeof readPublishedSince> | undefined;
+      const readPublishedSince = async () => {
+        const messages = await params.loadPublishedSince?.(
+          channelPosts[0].telegramChannel,
+          new Date(
+            Math.min(...channelPosts.map((post) => post.createdAt.getTime())),
+          ),
+        );
+        return (
+          messages && {
+            messages,
+            owners: await loadChannelPeers(this.prisma!, channelId, messages),
+          }
+        );
+      };
+      const unownedSince = async (postId: string) => {
+        const history = await (publishedSince ??= readPublishedSince().catch(
+          () => null,
+        ));
+        if (!history) return null;
+        const owned = claimedMessageIds(history.owners, postId);
+        return history.messages.filter(({ id }) => !owned.has(id));
+      };
       for (const post of channelPosts) {
         result.checked += 1;
         // GramJS currently exposes Bot API rich messages without their rich
@@ -334,7 +365,10 @@ export class TelegramManagedPostIdentityReconcileService {
               post,
               remote,
               checkedAt,
-              senderQueues,
+              {
+                senderQueues,
+                loadPublishedSince: () => unownedSince(post.id),
+              },
             ))
           ) {
             missedNativeSchedule = true;
