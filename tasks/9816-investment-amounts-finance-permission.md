@@ -3,7 +3,7 @@ id: 9816
 title: "Суммы вложений участников видны только с правом на финансы"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: agent
 estimate: 1
