@@ -313,7 +313,7 @@ export class CrossPromotionPlansService {
     channelId: string,
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
-    status: 'SCHEDULED' | 'ACTIVE',
+    status: 'SCHEDULED' | 'ACTIVE' | 'RESCHEDULING',
     claimToken: string,
   ) {
     const workspaceId = await this.workspace(userId);
@@ -447,6 +447,10 @@ export class CrossPromotionPlansService {
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
     return this.readService.shape(workspaceId, row);
+  }
+
+  linksPost(userId: string, id: string, managedPostId: string) {
+    return this.workspace(userId).then((ws) => this.placements.linksPost(ws, id, managedPostId));
   }
 
   claimChannelRescheduling(userId: string, id: string) {

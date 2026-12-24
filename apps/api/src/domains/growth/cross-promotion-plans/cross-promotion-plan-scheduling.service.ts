@@ -13,6 +13,7 @@ import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import {
   assertFuturePublisherTimes,
+  REPLACEMENT_LEAD_MS,
   managedPostPayload,
   publisherPublications,
   withImmediatePublisherTimes,
@@ -585,9 +586,23 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
-    assertFuturePublisherTimes([Date.parse(nextPlacement.scheduledAt)]);
+    assertFuturePublisherTimes(
+      [Date.parse(nextPlacement.scheduledAt)],
+      REPLACEMENT_LEAD_MS,
+    );
     const token = await this.plans.claimChannelRescheduling(userId, id);
     let created: ScheduledPost | undefined;
+    const record = (post: ScheduledPost, status: 'RESCHEDULING' | 'SCHEDULED') =>
+      this.plans.replacePublicationChannelPlacement(
+        userId,
+        id,
+        publicationId,
+        channelId,
+        dto,
+        post,
+        status,
+        token,
+      );
     try {
       const context = await this.plans.removalContext(userId, id);
       const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
@@ -629,6 +644,9 @@ export class CrossPromotionPlanSchedulingService {
         postGroupId: group.id,
         publicationId,
       };
+      // Linked before Telegram gets it: a stop or a takeover from here on
+      // leaves a post that the plan and its next owner know about.
+      await record(created, 'RESCHEDULING');
       await this.telegramChannels.scheduleManagedPost(
         userId,
         channelId,
@@ -637,21 +655,10 @@ export class CrossPromotionPlanSchedulingService {
           scheduledAt: nextPlacement.scheduledAt,
         },
       );
-      return await this.plans.replacePublicationChannelPlacement(
-        userId,
-        id,
-        publicationId,
-        channelId,
-        dto,
-        created,
-        'SCHEDULED',
-        token,
-      );
+      return await record(created, 'SCHEDULED');
     } catch (error) {
-      // Somebody else holds the plan, or it is gone: nothing links the new
-      // post, so it would go out beside the one the new owner schedules.
       if (created && planTaken(error))
-        await rollbackPlacements(this.telegramChannels, userId, [created]);
+        await this.removeUnlinked(userId, id, created);
       await this.plans
         .markRescheduling(
           userId,
@@ -662,5 +669,27 @@ export class CrossPromotionPlanSchedulingService {
         .catch(() => undefined);
       throw error;
     }
+  }
+
+  /**
+   * Somebody else holds the plan, or it is gone. A post it does not link would
+   * go out beside the one the new owner schedules; a linked one is theirs.
+   */
+  private async removeUnlinked(
+    userId: string,
+    id: string,
+    post: ScheduledPost,
+  ) {
+    const linked = await this.plans
+      .linksPost(userId, id, post.managedPostId)
+      .catch(() => true);
+    if (linked) return;
+    const [retained] = await rollbackPlacements(this.telegramChannels, userId, [
+      post,
+    ]);
+    if (retained)
+      this.logger.error(
+        `Replacement post ${retained.managedPostId} of plan ${id} could not be removed and may be published`,
+      );
   }
 }

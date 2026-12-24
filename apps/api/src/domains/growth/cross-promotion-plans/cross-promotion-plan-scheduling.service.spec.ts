@@ -91,6 +91,7 @@ function setup() {
     markRescheduling: jest.fn().mockResolvedValue(undefined),
     claimRescheduling: jest.fn().mockResolvedValue(1),
     claimChannelRescheduling: jest.fn().mockResolvedValue('token-1'),
+    linksPost: jest.fn().mockResolvedValue(false),
     saveReschedulingPlacements: jest
       .fn()
       .mockImplementation(async (_user, _id, _post, revision: number) => revision + 1),
@@ -565,9 +566,12 @@ describe('CrossPromotionPlanSchedulingService', () => {
   });
 
   it.each([
-    ['removes the new post when the plan was taken over', true],
-    ['keeps the new post when only the answer was lost', false],
-  ])('%s', async (_name, taken) => {
+    // [name, write that fails, taken over, still linked, expected removals]
+    ['removes the new post when the plan was taken before the link', 1, true, false, ['old-post', 'post-1']],
+    ['leaves a linked post to the new owner of the plan', 2, true, true, ['old-post']],
+    ['removes the new post when the plan is gone at the end', 2, true, false, ['old-post', 'post-1']],
+    ['keeps the new post when only the answer was lost', 2, false, true, ['old-post']],
+  ] as const)('%s', async (_name, failing, taken, linked, removals) => {
     const { service, plans, telegram, remoteDeletion } = setup();
     plans.placementsForReschedule.mockResolvedValue([
       {
@@ -584,7 +588,10 @@ describe('CrossPromotionPlanSchedulingService', () => {
     const error = taken
       ? saveRefusal('CROSS_PROMOTION_PLAN_CHANGED')
       : new Error('connection lost');
+    if (failing === 2)
+      plans.replacePublicationChannelPlacement.mockResolvedValueOnce({});
     plans.replacePublicationChannelPlacement.mockRejectedValueOnce(error);
+    plans.linksPost.mockResolvedValue(linked);
 
     await expect(
       service.replacePublicationChannelSchedule(
@@ -599,7 +606,46 @@ describe('CrossPromotionPlanSchedulingService', () => {
     const removed = telegram.deleteManagedPost.mock.calls.map(
       ([, , postId]: unknown[]) => postId,
     );
-    expect(removed).toEqual(taken ? ['old-post', 'post-1'] : ['old-post']);
+    expect(removed).toEqual(removals);
+    // Telegram never gets a post that the plan does not link yet.
+    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(failing - 1);
+  });
+
+  it('refuses to replace a post when the new time may pass before the old one is removed', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.placementsForReschedule.mockResolvedValue([
+      {
+        telegramChannelId: 'channel-1',
+        managedPostId: 'old-post',
+        postGroupId: 'old-group',
+        publicationId: 'legacy-publisher-publication',
+      },
+    ]);
+    const [first] = payload.publicationPost.publisherPlacements;
+
+    await expect(
+      service.replacePublicationChannelSchedule(
+        'user-1',
+        'plan-1',
+        'legacy-publisher-publication',
+        'channel-1',
+        {
+          ...payload,
+          publicationPost: {
+            ...payload.publicationPost,
+            publisherPlacements: [
+              { ...first, scheduledAt: '2026-09-14T08:00:30.000Z' },
+            ],
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_POST_SCHEDULE_IN_PAST' },
+    });
+
+    expect(plans.claimChannelRescheduling).not.toHaveBeenCalled();
+    expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
   });
 
   it('reconciles an overdue native post before deleting the promotion', async () => {

@@ -26,6 +26,7 @@ import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 import { claimAddition } from './cross-promotion-addition-claim';
 import {
   channelReplacement,
+  json,
   publicationReplacement,
 } from './cross-promotion-placement-mappers';
 import {
@@ -34,6 +35,9 @@ import {
 } from './cross-promotion-placement-read.store';
 
 export { acceptedStatuses };
+
+/** Other writers may change a held plan; more collisions than this is a fault. */
+const MAX_LINK_ATTEMPTS = 5;
 
 /** Who holds a plan in RESCHEDULING: a job by revision, a channel change by token. */
 export type ReschedulingClaim = (
@@ -434,7 +438,8 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     channelId: string,
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
-    status: 'SCHEDULED' | 'ACTIVE',
+    // RESCHEDULING links the post and keeps the claim.
+    status: 'SCHEDULED' | 'ACTIVE' | 'RESCHEDULING',
     claimToken: string,
   ) {
     const held = {
@@ -443,28 +448,48 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
       status: 'RESCHEDULING' as const,
       claimToken,
     };
+    for (let attempt = 1; attempt <= MAX_LINK_ATTEMPTS; attempt += 1) {
+      const row = await this.prisma.crossPromotionPlan.findFirst({
+        where: held,
+        select: {
+          placementPostIds: true,
+          publicationPost: true,
+          revision: true,
+        },
+      });
+      if (!row) break;
+      const [updated] =
+        await this.prisma.crossPromotionPlan.updateManyAndReturn({
+          // The same claim with another revision: a neighbouring slot moved or
+          // the title changed. Take that version instead of writing over it.
+          where: { ...held, revision: row.revision },
+          data: {
+            ...channelReplacement(
+              row,
+              publicationId,
+              channelId,
+              dto,
+              replacement,
+            ),
+            status,
+            lastError: null,
+          },
+        });
+      if (!updated) continue;
+      notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+      return this.readService.shape(workspaceId, updated);
+    }
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
+  }
+
+  /** Whether the plan, whoever holds it now, still leads to this post. */
+  async linksPost(workspaceId: string, id: string, managedPostId: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: held,
-      select: { placementPostIds: true, publicationPost: true },
+      where: { id, workspaceId },
+      select: { placementPostIds: true },
     });
-    if (!row) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
-    const data = channelReplacement(
-      row,
-      publicationId,
-      channelId,
-      dto,
-      replacement,
+    return json<ScheduledPlacement[]>(row?.placementPostIds, []).some(
+      (placement) => placement.managedPostId === managedPostId,
     );
-    const [updated] = await this.prisma.crossPromotionPlan.updateManyAndReturn({
-      where: held,
-      data: {
-        ...data,
-        status,
-        lastError: null,
-      },
-    });
-    if (!updated) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
-    notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
-    return this.readService.shape(workspaceId, updated);
   }
 }

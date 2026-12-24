@@ -70,8 +70,12 @@ integration('channel rescheduling claim on PostgreSQL', () => {
     await db?.$disconnect();
   });
 
-  const finish = (token: string) =>
-    store.replacePublicationChannelPlacement(
+  const finish = (
+    token: string,
+    status: 'SCHEDULED' | 'RESCHEDULING' = 'SCHEDULED',
+    target = store,
+  ) =>
+    target.replacePublicationChannelPlacement(
       workspaceId,
       planId,
       'p1',
@@ -83,7 +87,7 @@ integration('channel rescheduling claim on PostgreSQL', () => {
         postGroupId: 'g',
         publicationId: 'p1',
       },
-      'SCHEDULED',
+      status,
       token,
     );
   const read = () =>
@@ -103,6 +107,67 @@ integration('channel rescheduling claim on PostgreSQL', () => {
     expect(await read()).toMatchObject({
       status: 'SCHEDULED',
       title: 'renamed',
+      placementPostIds: [expect.objectContaining({ managedPostId: 'new' })],
+    });
+  });
+
+  it('links the new post first and keeps the claim until the end', async () => {
+    const token = await store.claimChannelRescheduling(workspaceId, planId);
+    expect(await store.linksPost(workspaceId, planId, 'new')).toBe(false);
+
+    await finish(token, 'RESCHEDULING');
+
+    expect(await store.linksPost(workspaceId, planId, 'new')).toBe(true);
+    expect(await store.linksPost(workspaceId, planId, 'old')).toBe(false);
+    expect(await read()).toMatchObject({
+      status: 'RESCHEDULING',
+      claimToken: token,
+    });
+    await finish(token);
+    expect(await read()).toMatchObject({ status: 'SCHEDULED' });
+  });
+
+  it('keeps the time that a neighbouring slot got between the read and the write', async () => {
+    const neighbour = (scheduledAt: string) => ({
+      ...publicationPost,
+      publisherPublications: [
+        ...publicationPost.publisherPublications,
+        { id: 'p2', placements: [{ telegramChannelId: 'c2', scheduledAt }] },
+      ],
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { publicationPost: neighbour('2030-01-02T10:00:00.000Z') },
+    });
+    const token = await store.claimChannelRescheduling(workspaceId, planId);
+    const plans = db.crossPromotionPlan;
+    let moved = false;
+    const racing = new CrossPromotionPlanPlacementStore(
+      {
+        crossPromotionPlan: {
+          findFirst: async (args: Parameters<typeof plans.findFirst>[0]) => {
+            const row = await plans.findFirst(args);
+            if (!moved)
+              await plans.update({
+                where: { id: planId },
+                data: {
+                  publicationPost: neighbour('2030-01-03T10:00:00.000Z'),
+                },
+              });
+            moved = true;
+            return row;
+          },
+          updateManyAndReturn: plans.updateManyAndReturn.bind(plans),
+        },
+      } as never,
+      { shape: (_: string, plan: object) => Promise.resolve(plan) } as never,
+      {} as never,
+    );
+
+    await finish(token, 'SCHEDULED', racing);
+
+    expect(await read()).toMatchObject({
+      publicationPost: neighbour('2030-01-03T10:00:00.000Z'),
       placementPostIds: [expect.objectContaining({ managedPostId: 'new' })],
     });
   });
