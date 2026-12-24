@@ -5,6 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { Modal } from "@/components/ui/modal";
 import { testChannel } from "./channel-fixture";
 import { ChannelWindowV2 } from "./channel-window-v2";
+import { TrafficBlockV2 } from "./traffic-block-v2";
+import { useChannelText } from "./use-channel-text";
 
 const session = vi.hoisted(() => ({ role: "OWNER" }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
@@ -34,7 +36,7 @@ it("opens on the overview with payback, prices, today and selling", () => {
   expect(screen.getByRole("link", { name: "Sell an ad" })).toHaveAttribute("href", expect.stringContaining("create-channel=1"));
 });
 
-it("keeps every action of the old menu and asks before deleting", async () => {
+it("keeps every action of the old menu and leaves the delete question to the screen", async () => {
   const channel = testChannel("1");
   show(channel);
   await userEvent.click(screen.getByText("More actions"));
@@ -44,12 +46,8 @@ it("keeps every action of the old menu and asks before deleting", async () => {
   expect(actions.onSync).toHaveBeenCalledWith(channel);
   await userEvent.click(screen.getByRole("button", { name: "Archive" }));
   expect(actions.onArchive).toHaveBeenCalledWith("1");
+  // The screen's delete window is the only question; this one must not ask first.
   await userEvent.click(screen.getByRole("button", { name: "Delete channel" }));
-  const question = within(screen.getByRole("dialog", { name: /Delete the channel/ }));
-  await userEvent.click(question.getByRole("button", { name: "Keep" }));
-  expect(actions.onDelete).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Delete channel" }));
-  await userEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(actions.onDelete).toHaveBeenCalledWith(channel);
 });
 
@@ -119,4 +117,15 @@ it("opens each group of settings on its own part; Escape closes only that window
     expect(screen.queryByText(`settings ${part}`)).toBeNull();
   }
   expect(onClose).not.toHaveBeenCalled();
+});
+
+function WaitingWithoutHistory() {
+  const traffic = { currency: "UAH", acquired: 0, unsubscribed: 0, sources: [], allTimePaid: null, attributionPeriod: null };
+  return <TrafficBlockV2 traffic={traffic as never} trend={null} requests={7} text={useChannelText()} />;
+}
+
+it("has no change to report for waiting requests when there is nothing to compare with", () => {
+  const { container } = render(<WaitingWithoutHistory />);
+  expect(text(container)).toContain("Join requestsno data");
+  expect(text(container)).not.toContain("+7");
 });
