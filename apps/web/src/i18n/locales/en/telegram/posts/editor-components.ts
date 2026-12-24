@@ -124,7 +124,7 @@ export const messages = {
   "telegram.posts.editorComponents.preview.loadExternalImage": "Load external image from",
   "telegram.posts.editorComponents.preview.empty": "Start typing or upload images to preview your Telegram post.",
   "telegram.posts.editorComponents.preview.internalPostLink": "Internal post link",
-  "telegram.posts.editorComponents.preview.leaveComment": "Leave a Comment",
+  "telegram.posts.editorComponents.preview.leaveComment": "Comment",
   "telegram.posts.editorComponents.preview.mediaAttached": "Media attached in Telegram",
   "telegram.posts.editorComponents.pullQuote.authorHelp": "Telegram publishes the author as the pull quote credit.",
   "telegram.posts.editorComponents.pullQuote.authorPlaceholder": "Author name",
