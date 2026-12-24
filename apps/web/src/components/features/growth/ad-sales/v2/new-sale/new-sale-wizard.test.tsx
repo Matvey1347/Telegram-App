@@ -49,8 +49,13 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 async function next(name: string | RegExp = /^Next/) {
   vi.advanceTimersByTime(400);
   fireEvent.click(button(name));
+  vi.advanceTimersByTime(400);
 }
-const question = (name: string) => screen.findByRole("heading", { name });
+async function question(name: string) {
+  const heading = await screen.findByRole("heading", { name });
+  vi.advanceTimersByTime(400);
+  return heading;
+}
 
 beforeEach(() => {
   localStorage.clear();

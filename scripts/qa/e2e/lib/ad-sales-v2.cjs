@@ -7,9 +7,14 @@ async function sellAdV2(ctx, { advertiser, channelTitles, dates, paidDay, total 
   await page.context().addCookies([{ ...cookie, value: 'v2.light' }]);
   await page.goto(ORIGIN + '/ad-sales/sales?create-new=sale');
   const window = page.locator('dialog[open]').filter({ hasText: 'Ad sale' });
-  const question = (name) => window.getByRole('heading', { name, exact: true }).waitFor({ timeout: 60000 });
+  // The window ignores a double tap: for 350 ms after a new question neither the answer nor the footer reacts.
+  const settle = () => page.waitForTimeout(400);
+  const question = async (name) => {
+    await window.getByRole('heading', { name, exact: true }).waitFor({ timeout: 60000 });
+    await settle();
+  };
   const next = async (name) => {
-    await page.waitForTimeout(400); // the window ignores a double tap right after a new question
+    await settle();
     await window.getByRole('button', { name }).click();
   };
   await question('Who bought it?');

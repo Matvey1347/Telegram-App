@@ -121,13 +121,13 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
     initialAdvertiser: props.initialAdvertiser, member });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
-    id, content, question: t(`newSale.question.${id}`), title: t(`newSale.card.${id}`), summary: summary[id], validate: () => problem(id), ...more,
+    id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });
   const steps: WindowStep[] = [
-    step("who", next => <>
+    step("who", ({ advance }) => <>
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
-      <WhoStep sale={sale} next={next} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member}
+      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),
     ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")}>
