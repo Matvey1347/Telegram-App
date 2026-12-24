@@ -146,7 +146,7 @@ export type DashboardPublication = {
   scheduledAt?: string | null;
   /** The post this app manages; null for a message known only from Telegram history. */
   managedPostId: string | null;
-  /** VP only, with access to promotions. */
+  /** VP only. */
   promotion?: DashboardPromotion | null;
   /** VP only: the channel's usual views. */
   expectedViews?: number | null;
@@ -157,10 +157,10 @@ export type DashboardAdPlacement = {
   channelId: string;
   adSaleId: string;
   title: string;
-  /** Whole deal: received at least the agreed sum, or agreed as free. Null without access to sales. */
+  /** Whole deal: received at least the agreed sum, or agreed as free. */
   paid: boolean | null;
   hasPost: boolean;
-  /** The agreed price of this placement. Null without access to sales, like the client. */
+  /** The agreed price of this placement. */
   price?: string | null;
   currency?: string | null;
   partner?: DashboardPartner | null;
@@ -180,6 +180,7 @@ export type DashboardAdPlacement = {
   reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "UNPUBLISHED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
 };
 
+/** Sales, their tops and VPs come only to a reader with the right: for others such a slot is OCCUPIED without a post. */
 export type TelegramDashboardCalendar = {
   adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
   publications: DashboardPublication[];

@@ -65,7 +65,7 @@ function read({
   range = query,
   permissions = ['dashboard.view', 'adSales.sales.view'],
   plans = [] as object[],
-  features = ['dashboard', 'adSales.sales'],
+  tops = [] as object[],
 } = {}) {
   const rows = (items: object[]) => ({
     findMany: () => Promise.resolve(items),
@@ -96,8 +96,9 @@ function read({
     $queryRaw: (sql: TemplateStringsArray) => {
       const text = sql.join('');
       if (text.includes('CrossPromotionPlan')) return Promise.resolve(plans);
+      if (text.includes('AudienceSnapshot')) return Promise.resolve([]);
       return Promise.resolve(
-        /TelegramAdSalePlacement|AudienceSnapshot/.test(text) ? [] : history,
+        text.includes('TelegramAdSalePlacement') ? tops : history,
       );
     },
   };
@@ -113,7 +114,12 @@ function read({
       permissions.includes(key)
         ? Promise.resolve({
             permissionKeys: permissions,
-            featureIds: features,
+            featureIds: [
+              'dashboard',
+              'adSales.sales',
+              'advertising',
+              'channels',
+            ],
             isOwner: false,
           })
         : Promise.reject(new ForbiddenException()),
@@ -202,6 +208,12 @@ it('counts albums once, excludes the ad mirror and forecasts VP separately', asy
       },
     ],
     range,
+    permissions: [
+      'dashboard.view',
+      'adSales.sales.view',
+      'advertising.view',
+      'channels.view',
+    ],
   });
   expect(result.publications.map((p) => p.kind)).toEqual(['AD', 'VP']);
   expect(result.publications[1].scheduledAt).toBe(next.toISOString());
@@ -385,7 +397,7 @@ it.each([
   },
 );
 
-it('requires dashboard access and protects sale names on every surface', async () => {
+it('requires dashboard access and names an untitled sale after the advertiser', async () => {
   await expect(
     read({ permissions: ['adSales.sales.view'] }),
   ).rejects.toMatchObject({ status: 403 });
@@ -396,12 +408,62 @@ it('requires dashboard access and protects sale names on every surface', async (
     },
   ];
   expect((await read({ ads })).placements[0].title).toBe('Private advertiser');
-  for (const rows of [[ad], ads]) {
-    const result = await read({ ads: rows, permissions: ['dashboard.view'] });
-    expect(result.placements[0].title).toBe('');
-    expect(result.publications[0].title).toBe('');
-    expect(result.adSlotsByChannel.a[0].postTitle).toBe('');
-  }
+});
+
+const vpPost = {
+  ...scheduledPost,
+  title: 'Partner · 5/12',
+  status: 'SCHEDULED',
+  scheduledAt: start,
+  group: { systemKey: 'MUTUAL_PROMOTION' },
+};
+const outPost = {
+  ...vpPost,
+  status: 'PUBLISHED',
+  scheduledAt: null,
+  publishedAt: after(0.05),
+};
+const adPost = { ...vpPost, group: { systemKey: 'ADVERTISE' } };
+it.each([
+  ['a sale', [{ ...ad, publishedAt: after(4) }], []],
+  ['a sale with its post', [{ ...ad, managedPostId: 'post' }], [vpPost]],
+  ['an ad post without a deal', [], [adPost]],
+  ['a VP', [], [vpPost]],
+  ['a VP that came out seconds later', [], [outPost]],
+])(
+  'tells a reader without the rights only that a slot is taken by %s',
+  async (_, ads, posts) => {
+    const content = { ...cover, title: 'News', postDate: after(8) };
+    const result = await read({
+      ads,
+      posts,
+      history: [content],
+      permissions: ['dashboard.view'],
+      tops: [{ channelId: 'a', until: after(20) }],
+    });
+    expect(result.adSlotsByChannel.a).toMatchObject([
+      { state: 'OCCUPIED', postId: null, postTitle: null },
+    ]);
+    expect(result.placements).toEqual([]);
+    expect(result.carriedTops).toEqual([]);
+    // Ordinary posts stay with their times.
+    expect(result.publications).toMatchObject([
+      { id: 'cover', kind: 'CONTENT', at: after(8).toISOString() },
+    ]);
+  },
+);
+
+it('says nothing about a sale or a VP outside the slots without the rights', async () => {
+  const result = await read({
+    ads: [{ ...ad, scheduledAt: after(-90), publishedAt: null }],
+    posts: [{ ...vpPost, scheduledAt: after(-60) }],
+    permissions: ['dashboard.view'],
+  });
+  expect(result).toMatchObject({
+    publications: [],
+    placements: [],
+    adSlotsByChannel: { a: [{ state: 'PAST', postId: null }] },
+  });
 });
 
 it('includes an in-flight post without presenting it as confirmed delivery', async () => {
@@ -465,7 +527,7 @@ it.each([
   },
 );
 
-it('tells a paid, part-paid, free and unpaid deal apart and hides it without sales access', async () => {
+it('tells a paid, part-paid, free and unpaid deal apart', async () => {
   const deal = (id: string, payments: number[], financeSkipped = false) => ({
     ...ad,
     id,
@@ -495,20 +557,9 @@ it('tells a paid, part-paid, free and unpaid deal apart and hides it without sal
     free: [true, false],
     unpaid: [false, false],
   });
-  const hidden = await read({
-    ads,
-    range: wide,
-    permissions: ['dashboard.view'],
-  });
-  expect(hidden.placements.map((p) => p.paid)).toEqual([
-    null,
-    null,
-    null,
-    null,
-  ]);
 });
 
-it('says who bought the ad, for how much and the expected views, and hides the client without sales access', async () => {
+it('says who bought the ad, for how much and the expected views', async () => {
   const photoUrl = 'https://example.test/anna.jpg';
   const ads = [
     {
@@ -531,35 +582,14 @@ it('says who bought the ad, for how much and the expected views, and hides the c
     expectedViews: 1700,
     partner: { name: 'Anna Kim', username: 'annaads', photoUrl },
   });
-  const hidden = await read({ ads, permissions: ['dashboard.view'] });
-  expect(hidden.placements[0]).toMatchObject({
-    price: null,
-    currency: null,
-    partner: null,
-  });
 });
 
-it('keeps VP partners out of the calendar without access to promotions', async () => {
-  const { publications, adSlotsByChannel } = await read({
-    ads: [],
-    posts: [
-      {
-        ...scheduledPost,
-        title: 'Partner · 5/12',
-        status: 'SCHEDULED',
-        scheduledAt: start,
-        group: { systemKey: 'MUTUAL_PROMOTION' },
-      },
-    ],
+it('keeps VPs out of the calendar with access to sales alone, but still counts them', async () => {
+  const { placements, publications } = await read({
+    posts: [{ ...outPost, publishedAt: after(10) }],
   });
-  // The plan, and so its untitled post, is named after the partner.
-  expect(publications[0]).toMatchObject({ kind: 'VP', title: '' });
-  expect(publications[0]).not.toHaveProperty('promotion');
-  expect(
-    Object.values(adSlotsByChannel)
-      .flat()
-      .map((slot) => slot.postTitle),
-  ).not.toContain('Partner · 5/12');
+  expect(publications.map((row) => row.kind)).toEqual(['AD']);
+  expect(placements[0]).toMatchObject({ reason: 'TOP_SHORT', violation: true });
 });
 
 it('keeps the planned time of a VP that came out, the same in every channel', async () => {
@@ -590,7 +620,6 @@ it('keeps the planned time of a VP that came out, the same in every channel', as
       arrivals: null,
       plannedAt: start.toISOString(),
     })),
-    features: ['dashboard', 'advertising', 'channels'],
     permissions: ['dashboard.view', 'advertising.view', 'channels.view'],
   });
   expect(publications.map((row) => [row.id, row.scheduledAt])).toEqual([
