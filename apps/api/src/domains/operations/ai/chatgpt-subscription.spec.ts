@@ -198,8 +198,9 @@ ${scenario}`);
       getuid.mockRestore();
       return codexHost.localHome;
     };
-    expect([resolve({}), resolve({ DATABASE_ENV: 'production' }), resolve({ NODE_ENV: 'production' }), resolve({ CODEX_LOCAL_HOME: '' })])
-      .toEqual(['/tmp/codex-local', null, null, null]);
+    expect([resolve({}), resolve({ DATABASE_ENV: 'production' }), resolve({ NODE_ENV: 'production' }), resolve({ CODEX_LOCAL_HOME: '' }),
+      resolve({ RAILWAY_ENVIRONMENT_NAME: 'production' })])
+      .toEqual(['/tmp/codex-local', null, null, null, null]);
   });
 
   it('requires root on a real server', () => {

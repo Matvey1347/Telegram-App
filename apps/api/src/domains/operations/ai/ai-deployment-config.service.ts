@@ -28,10 +28,14 @@ export class AiDeploymentConfig {
     this.configured = Boolean(this.apiKey);
     codexHost.localHome =
       config.get<string>('DATABASE_ENV') === 'local' &&
-      runtimeEnvironment !== 'production' &&
+      this.usageSource !== 'PRODUCTION' &&
       process.getuid?.() !== 0
         ? config.get<string>('CODEX_LOCAL_HOME') || null
         : null;
+  }
+  /** Codex runs share the developer's user on this process. */
+  get codexShared() {
+    return codexHost.localHome !== null;
   }
   key() {
     return this.apiKey;

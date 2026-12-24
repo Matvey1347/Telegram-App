@@ -159,13 +159,16 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
   const candidate = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") };
   mkdirSync(dirname(file), { recursive: true });
   try {
-    rmSync(file, { force: true });
+    // Only an unusable file is removed; another launcher's good one was returned above.
+    if (!read()) rmSync(file, { force: true });
     // Exclusive create: of two launchers started together only one wins, and both then read the winner's secrets.
     writeFileSync(file, JSON.stringify(candidate), { mode: 0o600, flag: "wx" });
   } catch {
     // Lost the race to another launcher.
   }
-  const saved = read() ?? candidate;
+  const saved = read();
+  // An unsaved key would be lost on restart together with every connection encrypted by it.
+  if (!saved) throw new Error(`Cannot save the local secrets to ${file}`);
   return { jwt: saved.jwt, botEncryption: saved.botEncryption };
 }
 
