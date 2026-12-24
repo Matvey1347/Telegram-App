@@ -1,6 +1,7 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { formatDate } from "@/lib/date-format";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../use-deal-text";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
@@ -13,6 +14,7 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
   onChange: (allocations: NonNullable<PaymentDraft["allocations"]>) => void;
 }) {
   const { t, locale } = useDealText();
+  const currency = currencyLabel(payment.currency, locale);
   const allocations = payment.allocations ?? [];
   const original = sale.payments?.find((item) => item.id === payment.id);
   // Exact, as the server keeps and sums it: a remainder of any size is shown, never rounded to 0.00.
@@ -20,12 +22,12 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
   const amount = kept(original?.amount, payment.amount);
   const allocated = sum(allocations.map((allocation) => kept(storedShares.get(allocation.placementId), allocation.amount)));
   const exceeds = allocated > amount;
-  const gap = `${text(exceeds ? allocated - amount : amount - allocated)} ${payment.currency}`;
+  const gap = `${text(exceeds ? allocated - amount : amount - allocated)} ${currency}`;
   const stored = new Map((original?.allocations ?? [])
     .map((allocation) => [allocation.telegramAdSalePlacementId, toNumber(allocation.amount)]));
   const draft = new Map(allocations.map((allocation) => [allocation.placementId, toNumber(allocation.amount)]));
   // Exact values: the money format can hide fractional changes (e.g. fractions of JPY).
-  const showChange = (before: number, after: number) => `${before} → ${after} ${payment.currency}`;
+  const showChange = (before: number, after: number) => `${before} → ${after} ${currency}`;
   const pendingChanges = sale.placements.filter((placement) => (stored.get(placement.id) ?? 0) !== (draft.get(placement.id) ?? 0));
   return (
     <div className="space-y-2">
@@ -49,7 +51,7 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
               <CurrencyAmountInput
                 aria-label={t("dealCard.allocation.field", { channel, date })}
                 value={allocations.find((allocation) => allocation.placementId === placement.id)?.amount ?? ""}
-                currency={payment.currency}
+                currency={currency}
                 disabled={(placement.currency !== sale.settlementCurrency || payment.currency !== sale.settlementCurrency) && !allocations.some((allocation) => allocation.placementId === placement.id && toNumber(allocation.amount) > 0)}
                 onChange={(event) => onChange([
                   ...allocations.filter((allocation) => allocation.placementId !== placement.id),

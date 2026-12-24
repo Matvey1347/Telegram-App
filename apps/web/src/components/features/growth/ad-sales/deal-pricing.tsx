@@ -7,6 +7,8 @@ import { SegmentedControl as Chips } from "@/components/ui/v2/primitives";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DealPricing } from "@/lib/features/growth/telegram-ad-sales-api";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
+import { useDealText } from "../use-deal-text";
 import { payLeadsSummary } from "./pay-leads-model";
 
 export function pricingDraft(sale: TelegramAdSale) {
@@ -109,13 +111,14 @@ export function DealKindSwitch({ draft, onChange, disabled }: FieldProps) {
 }
 
 /** Price per lead and lead count; replaces «Sale origin» while the deal is a leads deal. */
-export function DealLeadFields({ draft, onChange, disabled, total, currency, received }: FieldProps & {
+export function DealLeadFields({ draft, onChange, disabled, total, currency: code, received }: FieldProps & {
   total: string | null;
   currency: string;
   /** Money already received for the deal; repricing never changes it. */
   received: number;
 }) {
   const i18n = useOptionalI18n();
+  const currency = currencyLabel(code, useDealText().locale);
   const price = i18n?.t("adSale.pricePerLead") ?? "Price per lead";
   const count = i18n?.t("adSale.leadCount") ?? "Lead count";
   return (

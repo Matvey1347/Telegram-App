@@ -1,6 +1,6 @@
 "use client";
 
-import { Banknote, CalendarCheck, CalendarClock, Eye, FileClock, FileText, Forward, Gift, Megaphone, MessageCircle, Smile, Tag, UserPlus, UserRound, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Banknote, CalendarCheck, CalendarClock, Eye, FileText, Forward, Gift, Megaphone, MessageCircle, Smile, Tag, UserPlus, UserRound, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
@@ -27,7 +27,6 @@ import { PaymentStatus } from "./payment-status";
 import { draftProduct, withDraftTime } from "./placement-draft";
 import { useMinuteClock } from "./placement-rows";
 import { OverlapWarning } from "./placement-view";
-import { placementStage } from "./placement-stage";
 import { activePlacements, placementStateText } from "./sales-list-model";
 import { useDealMoney } from "./use-deal-money";
 import type { DealOverlaps } from "./use-deal-overlaps";
@@ -75,7 +74,6 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
 
   const sold = [...new Set(shown.map((placement) => placement.telegramChannelId))].map((id) => channels.get(id) ?? { id, title: d("dealCard.channelFallback"), photoUrl: null });
   const titles = sold.map((channel) => channel.title);
-  const states = shown.map((placement) => d(`dealCard.placements.${placementStage(placement)}`));
   const formatOf = (placement: typeof shown[number]) => {
     const draft = drafts.find((item) => item.id === placement.id);
     const product = draftProduct(placement, draft, props.productsByChannelId);
@@ -112,7 +110,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   return <>
     <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <h3 tabIndex={-1} data-initial-focus className="text-2xl font-[640] leading-tight tracking-[-.04em] tabular-nums outline-none">
-        {priced ? <DisplayMoneyAmounts amounts={value} /> : d("dealCard.noSum")}</h3>
+        {priced ? <DisplayMoneyAmounts amounts={value} locale={i18n.locale} /> : d("dealCard.noSum")}</h3>
       <PaymentStatus sale={paid} ru={ru} mixed={foreign.length > 0} />
     </div>
     {overlapped && <OverlapWarning overlap={overlaps.get(overlapped.id)!} timezone={overlapped.timezone}
@@ -130,7 +128,6 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       <ReviewCard title={t("newSale.card.where")} action={edit} onOpen={opens("where")} rows={[
         [t("newSale.channelsLabel"), <SummaryValue key="channels" icon={<SummaryChannels channels={sold} />}>
           {titles.length > 3 ? t("newSale.andMore", { names: titles.slice(0, 2).join(", "), count: titles.length - 2 }) : titles.join(", ")}</SummaryValue>],
-        [d("dealCard.summary.state"), [...new Set(states)].map((state) => states.length === 1 ? state : `${state}: ${states.filter((item) => item === state).length}`).join(", ")],
       ]} />
       <ReviewCard title={t("newSale.card.when")} action={edit} onOpen={opens("when")} rows={[
         [t("newSale.outings"), outings.length > 4 ? withIcon(CalendarClock, counted(i18n, "placements", shown.length)) : lines(outings.map((item) => withIcon(CalendarClock, item, item)))],
@@ -138,7 +135,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ]} />
     </>}
     <ReviewCard title={t("newSale.card.price")} action={edit} onOpen={opens("price")} rows={[
-      [t("newSale.total"), withIcon(free ? Gift : Banknote, free ? t("newSale.free") : priced ? <DisplayMoneyAmounts amounts={value} /> : d("dealCard.noSum"))],
+      [t("newSale.total"), withIcon(free ? Gift : Banknote, free ? t("newSale.free") : priced ? <DisplayMoneyAmounts amounts={value} locale={i18n.locale} /> : d("dealCard.noSum"))],
       ...(props.leadDraft && Number(props.leadDraft.count) > 0 ? [
         [t("adSale.pricePerLead"), withIcon(Tag, format(props.leadDraft.price.replace(",", "."), currency))] as const,
         [t("adSale.leadCount"), withIcon(Users, props.leadDraft.count)] as const] : []),
@@ -151,9 +148,9 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
         : payments.length ? [[d("dealCard.summary.payments"), lines(payments.map((payment) => <SummaryValue key={payment.id} icon={accountPicture(payment)}>
           {`${format(props.freeDeal ? "0" : payment.amount, payment.currency)} · ${paidAt(payment)}`}</SummaryValue>))] as const] : []),
     ]} />
-    {shown.length > 0 && <ReviewCard title={t("newSale.card.post")} action={withPost.length ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={[
-      [t("newSale.post"), withIcon(withPost.length ? FileText : FileClock, !withPost.length ? t("newSale.noPost")
-        : withPost.length < shown.length ? t("newSale.ofTotal", { count: withPost.length, total: shown.length })
+    {/* Without a post the card is its name and «Add»: that there is none needs no words. */}
+    {shown.length > 0 && (withPost.length > 0 || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={!withPost.length ? [] : [
+      [t("newSale.post"), withIcon(FileText, withPost.length < shown.length ? t("newSale.ofTotal", { count: withPost.length, total: shown.length })
           : shown.length === 1 && shown[0].managedPost?.title || t("newSale.postReady"))]]} />}
     {published && <ReviewCard title={d("dealCard.metrics.title")} rows={[
       [d("dealCard.metrics.views"), metric(Eye, "viewsCount")], [d("dealCard.metrics.reactions"), metric(Smile, "reactionsCount")],

@@ -7,6 +7,7 @@ import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Select, StatusPill } from "@/components/ui/v2/primitives";
 import { Chip, StepAvatar, StepChoice, StepField, StepFold, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { sumMoneyAmounts } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
@@ -46,7 +47,8 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
   const format = useDealMoney();
   const post = usePlacementPost(props);
   const now = useMinuteClock(props.sale);
-  const { sale, placement, draft, currency, channelName } = props;
+  const { sale, placement, draft, channelName } = props;
+  const currency = currencyLabel(props.currency, locale);
   const [source, setSource] = useState<Source | "">("");
   const [confirming, setConfirming] = useState(false);
   const stage = placementStage(placement);

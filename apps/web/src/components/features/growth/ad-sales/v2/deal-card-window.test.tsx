@@ -146,7 +146,7 @@ describe("v2 deal window", () => {
     expect(review("Where")).not.toHaveTextContent("Dropped");
     expect(review("When")).toHaveTextContent("Fri 1 Mar 10:00");
     expect(review("Payment")).toHaveTextContent(/Amount10 USDReceived4 USDAccount.*Card/);
-    expect(review("Post")).toHaveTextContent("No post");
+    expect(review("Post").textContent).toBe("PostAdd");
     expect(button("Add: Post")).toBeInTheDocument();
   });
 

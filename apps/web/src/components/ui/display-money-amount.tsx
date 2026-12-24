@@ -2,17 +2,19 @@
 
 import type { DisplayMoney } from "@telegram-system/shared";
 import { Fragment } from "react";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { formatCompactMoney, formatFinanceAmount, formatMoney, toDisplayMoney } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
-export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMoney; compact?: boolean }) {
+/** `locale` writes the sum in that language («200 грн»); without it the currency stays a code. */
+export function DisplayMoneyAmount({ money, compact = true, locale }: { money: DisplayMoney; compact?: boolean; locale?: string }) {
   const i18n = useOptionalI18n();
   const shown = toDisplayMoney(money.amount, money.currency, useFinanceDisplay().rates);
   return (
     <>
       {compact
-        ? formatCompactMoney(shown.amount, shown.currency)
+        ? locale ? moneyLabel(shown.amount, shown.currency, locale) : formatCompactMoney(shown.amount, shown.currency)
         : shown.rateUnavailable
           ? formatMoney(shown.amount, shown.currency, "code")
           : formatFinanceAmount(shown.amount, shown.currency)}
@@ -25,11 +27,11 @@ export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMo
   );
 }
 
-export function DisplayMoneyAmounts({ amounts, compact = true }: { amounts: DisplayMoney[]; compact?: boolean }) {
+export function DisplayMoneyAmounts({ amounts, compact = true, locale }: { amounts: DisplayMoney[]; compact?: boolean; locale?: string }) {
   return amounts.map((money, index) => (
     <Fragment key={money.currency}>
       {index > 0 ? " + " : null}
-      <DisplayMoneyAmount money={money} compact={compact} />
+      <DisplayMoneyAmount money={money} compact={compact} locale={locale} />
     </Fragment>
   ));
 }

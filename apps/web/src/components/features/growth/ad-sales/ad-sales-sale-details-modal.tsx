@@ -10,6 +10,7 @@ import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
 import { currenciesApi } from "@/lib/api";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey, channelLocalTime, isValidZonedDateTimeInput, toNumber, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { AdSaleSharedPostEditor } from "./ad-sale-shared-post-editor";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
@@ -133,7 +134,7 @@ function saleRevision(sale: TelegramAdSale) {
 }
 
 function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {
-  const { t } = useDealText();
+  const { t, locale } = useDealText();
   const v2 = useIsV2();
   // Hold the exact revision the operator began editing. Background query
   // refreshes must not overwrite the draft or silently advance its version.
@@ -396,7 +397,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         throw new Error(t("dealCard.error.allocations"));
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
-        throw new Error(t("dealCard.error.currency", { currency: sale.settlementCurrency }));
+        throw new Error(t("dealCard.error.currency", { currency: currencyLabel(sale.settlementCurrency, locale) }));
       }
       if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).some((allocation) =>
         sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {
