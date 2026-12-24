@@ -80,7 +80,8 @@ it("restores an archived channel", async () => {
 
 it("shows the figures of the old card and says when there is no data", async () => {
   const sheet = show(testChannel("1", { adBaseCpm: 200, adBaseCurrency: "UAH" }, {
-    trafficAttribution: { currency: "UAH", acquired: 30, unsubscribed: 12, sources: [{ id: "s" }], retainedSubscriberCost: 4,
+    trafficAttribution: { currency: "UAH", acquired: 30, unsubscribed: 12, sources: [{ id: "s" }], retainedSubscriberCost: 9, allTimePaid: { spend: 400, acquired: 120, retained: 100, averageSubscriberCost: 3.33, retainedSubscriberCost: 4 },
+      attributionPeriod: { startsAt: "2026-01-20T12:00:00Z", endsAt: "2026-02-19T12:00:00Z" },
       observedAudience: { baselineAt: "2026-02-01T12:00:00Z", currentAt: "2026-03-01T12:00:00Z", metrics: { subscribers: { current: 1200, previous: 1250, absoluteChange: -50, percentChange: -4 }, pendingJoinRequests: { current: 27, previous: 20 } } } },
   }));
   await tab("Numbers");
@@ -88,12 +89,24 @@ it("shows the figures of the old card and says when there is no data", async () 
   expect(text(sheet)).toContain("Views in 24 hours−10%");
   expect(text(sheet)).toContain("Earned500 ₴Spent1,000 ₴");
   expect(text(sheet)).toContain("Cost per active readerno data");
-  expect(text(sheet)).toContain("Subscribers−50Join requests+7Total−43");
-  expect(text(sheet)).toContain("Acquired+30Lost12Paid request cost4 ₴");
+  // Each group is under its own period: snapshots, the links' window, and all time for the cost.
+  expect(text(sheet)).toMatch(/Audience change, Feb 1( 2026)? – Mar 1( 2026)?Subscribers−50Join requests\+7Total−43/);
+  expect(text(sheet)).toMatch(/Where people come from, Jan 20( 2026)? – Feb 19( 2026)?Came through links\+30Of them unsubscribed12/);
+  expect(text(sheet)).toContain("Paid ads, all timeCost per kept subscriber or request4 ₴");
   await userEvent.click(screen.getByRole("button", { name: /^Sources and links/ }));
   expect(await screen.findByText("sources window")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /^Charts/ }));
   expect(await screen.findByText("charts window")).toBeInTheDocument();
+});
+
+it("shows no dates for links without a period and no window cost as a lifetime one", async () => {
+  const sheet = show(testChannel("1", {}, {
+    trafficAttribution: { currency: "UAH", acquired: 30, unsubscribed: 12, sources: [{ id: "s" }], retainedSubscriberCost: 9, attributionPeriod: null,
+      observedAudience: { baselineAt: "2026-02-01T12:00:00Z", currentAt: "2026-03-01T12:00:00Z", metrics: { subscribers: null } } },
+  }));
+  await tab("Numbers");
+  expect(text(sheet)).toContain("Where people come fromCame through links+30");
+  expect(text(sheet)).toContain("Cost per kept subscriber or requestno data");
 });
 
 it("opens each group of settings on its own part; Escape closes only that window", async () => {
