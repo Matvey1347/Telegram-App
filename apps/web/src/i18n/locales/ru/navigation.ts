@@ -56,6 +56,8 @@ const navigation = {
   "navigation.subPages": "страницы раздела",
   "navigation.collapseMenu": "Свернуть меню",
   "navigation.expandMenu": "Развернуть меню",
+  "navigation.sub.today": "Сегодня",
+  "navigation.sub.analytics": "Аналитика",
   "navigation.sub.channels": "Каналы",
   "navigation.sub.networks": "Сети",
   "navigation.sub.accounts": "Аккаунты Telegram",
