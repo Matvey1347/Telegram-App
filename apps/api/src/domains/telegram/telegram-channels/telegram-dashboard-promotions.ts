@@ -75,8 +75,8 @@ export async function readDashboardPromotions(
       plan."advertiserId", plan."partnerTelegramUsername",
       CASE WHEN plan."scheduledAt" <= now() AND COALESCE(plan."trackingEndsAt", now()) >= now() THEN (
         SELECT CASE WHEN bool_and(baseline IS NOT NULL) THEN
-          sum(GREATEST(0, link."joinedCount" - (baseline->>'joinedCount')::numeric
-            + COALESCE(link."requestedCount", 0) - COALESCE((baseline->>'requestedCount')::numeric, 0)))::int END
+          LEAST(2147483647, sum(GREATEST(0, link."joinedCount" - (baseline->>'joinedCount')::numeric
+            + COALESCE(link."requestedCount", 0) - COALESCE((baseline->>'requestedCount')::numeric, 0))))::int END
         FROM jsonb_array_elements(plan.targets) target
         JOIN "TelegramInviteLink" link ON link.id = target->>'inviteLinkId' AND link."workspaceId" = plan."workspaceId"
         LEFT JOIN LATERAL (
