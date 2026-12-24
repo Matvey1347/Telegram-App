@@ -21,6 +21,7 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
 function Metric({
   label,
@@ -41,6 +42,7 @@ function Metric({
 }
 
 export function CrmAnalytics() {
+  const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
   const query = useQuery({
     queryKey: telegramCrmKeys.analytics(displayCurrency),
@@ -56,50 +58,50 @@ export function CrmAnalytics() {
         ))}
       </div>
     );
-  if (query.error) return <ErrorState text="Could not load CRM analytics." />;
+  if (query.error) return <ErrorState text={t("crmClients.analytics.failed")} />;
   const data = query.data;
-  if (!data) return <EmptyState text="No CRM analytics are available yet." />;
+  if (!data) return <EmptyState text={t("crmClients.analytics.empty")} />;
   return (
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Metric
-          label="All clients"
+          label={t("crmClients.segment.all")}
           value={data.allClients}
-          hint="Every active CRM contact"
+          hint={t("crmClients.analytics.allHint")}
         />
         <Metric
-          label="Clients with tags"
+          label={t("crmClients.analytics.tagged")}
           value={data.taggedClients}
-          hint="Contacts assigned at least one tag"
+          hint={t("crmClients.analytics.taggedHint")}
         />
         <Metric
-          label="Clients without tags"
+          label={t("crmClients.analytics.untagged")}
           value={data.untaggedClients}
-          hint="Contacts assigned no tags"
+          hint={t("crmClients.analytics.untaggedHint")}
         />
         <Metric
-          label="Buyer conversion"
+          label={t("crmClients.analytics.conversion")}
           value={`${data.conversionRate}%`}
-          hint="Buyers of all unique clients"
+          hint={t("crmClients.analytics.conversionHint")}
         />
         <Metric
-          label="Buyers"
+          label={t("crmClients.analytics.buyers")}
           value={data.buyers}
-          hint="Clients with a first purchase"
+          hint={t("crmClients.analytics.buyersHint")}
         />
         <Metric
-          label="Average paid per order"
+          label={t("crmClients.analytics.average")}
           value={data.displayAveragePaidOrderValue ? (
             <DisplayMoneyAmount compact={false} money={data.displayAveragePaidOrderValue} />
           ) : `${data.averagePaidOrderValue} ${data.currency}`}
-          hint="Recorded payments divided by paid orders"
+          hint={t("crmClients.analytics.averageHint")}
         />
       </div>
       <Card className="border-neutral-800 bg-[#171717] p-5">
         <div className="mb-4">
-          <h2 className="font-semibold text-white">Client growth</h2>
+          <h2 className="font-semibold text-white">{t("crmClients.analytics.growth")}</h2>
           <p className="text-sm text-neutral-500">
-            Cumulative active contacts by segment over the last 12 months.
+            {t("crmClients.analytics.growthHint")}
           </p>
         </div>
         {data.points.length ? (
@@ -122,28 +124,28 @@ export function CrmAnalytics() {
                 <Area
                   type="monotone"
                   dataKey="allClients"
-                  name="All clients"
+                  name={t("crmClients.segment.all")}
                   stroke="var(--nx-chart-blue, #60a5fa)"
                   fill="var(--nx-chart-blue-fill, #2563eb33)"
                 />
                 <Area
                   type="monotone"
                   dataKey="taggedClients"
-                  name="With tags"
+                  name={t("crmClients.segment.tagged")}
                   stroke="var(--nx-chart-amber, #fbbf24)"
                   fill="var(--nx-chart-amber-fill, #f59e0b22)"
                 />
                 <Area
                   type="monotone"
                   dataKey="untaggedClients"
-                  name="Without tags"
+                  name={t("crmClients.segment.untagged")}
                   stroke="var(--nx-chart-violet, #a78bfa)"
                   fill="var(--nx-chart-violet-fill, #8b5cf622)"
                 />
                 <Area
                   type="monotone"
                   dataKey="buyers"
-                  name="Buyers"
+                  name={t("crmClients.analytics.buyers")}
                   stroke="var(--nx-chart-green, #34d399)"
                   fill="var(--nx-chart-green-fill, #10b98122)"
                 />
@@ -151,7 +153,7 @@ export function CrmAnalytics() {
             </ResponsiveContainer>
           </div>
         ) : (
-          <EmptyState text="Client growth will appear after the first client is added." />
+          <EmptyState text={t("crmClients.analytics.growthEmpty")} />
         )}
       </Card>
     </div>

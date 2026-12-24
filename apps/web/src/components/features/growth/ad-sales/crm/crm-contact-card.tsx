@@ -38,6 +38,7 @@ import {
 } from "./crm-contact-channel-mark";
 
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
 export function CrmContactCard({
   contact,
@@ -56,6 +57,7 @@ export function CrmContactCard({
   onMoveStatus?: (status: CrmBoardManualStatus | null) => void;
   onAction: (action: CrmContactAction) => void;
 }) {
+  const t = useCrmSalesCopy();
   const telegramUsername = contact.telegramUsername?.replace(/^@+/, "") || null;
   const displayName = contact.displayName.replace(/^@+/, "").trim();
   const hasDeals = contact.salesSummary.totalSalesCount > 0;
@@ -72,7 +74,7 @@ export function CrmContactCard({
         {contact.isUnassignedClient ? (
           <div className="flex min-w-0 items-center gap-2.5">
             <span
-              aria-label="Unassigned client icon"
+              aria-label={t("crmClients.card.unassignedIcon")}
               className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-800/70 bg-amber-950/30 text-amber-300"
             >
               <UserRound size={22} aria-hidden="true" />
@@ -85,10 +87,10 @@ export function CrmContactCard({
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="truncate text-sm font-semibold text-white">
-                Client not specified
+                {t("crmClients.card.unassigned")}
               </h3>
               <p className="truncate text-xs text-amber-200/70">
-                Deals created without selecting a client
+                {t("crmClients.card.unassignedHint")}
               </p>
             </div>
           </div>
@@ -118,14 +120,14 @@ export function CrmContactCard({
                 {cardTags.length ? (
                   <div
                     className="flex shrink-0 items-center gap-1"
-                    aria-label="Contact tags"
+                    aria-label={t("crmClients.card.tags")}
                   >
                     {cardTags.slice(0, 2).map((tag) => (
                       <ContactTag key={tag.id} tag={tag} />
                     ))}
                     {cardTags.length > 2 ? (
                       <CrmCardPreviewPopover
-                        label={`Show all ${cardTags.length} contact tags`}
+                        label={t("crmClients.card.allTags", { count: cardTags.length })}
                         trigger={
                           <span className="inline-flex shrink-0 items-center rounded-full border border-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-400">
                             +{cardTags.length - 2}
@@ -163,7 +165,7 @@ export function CrmContactCard({
       {contact.crossPromotions?.length ? (
         <div
           className="mt-2 flex gap-1 overflow-hidden"
-          aria-label="Mutual promotions"
+          aria-label={t("crmClients.card.promotions")}
         >
           {contact.crossPromotions.slice(0, 2).map((plan) => (
             <Link
@@ -208,11 +210,12 @@ function ContactTag({ tag }: { tag: CrmTagSummary }) {
 }
 
 function PurchasedChannels({ contact }: { contact: CrmContactListItem }) {
+  const t = useCrmSalesCopy();
   const channels = contact.salesSummary.purchasedChannels ?? [];
   return (
     channels.length ? (
       <CrmCardPreviewPopover
-        label={`View ${channels.length} purchased channels`}
+        label={t(channels.length === 1 ? "crmClients.card.purchasedChannel" : "crmClients.card.purchasedChannels", { count: channels.length })}
         trigger={
           <span className="flex -space-x-1 rounded-full">
           {channels.slice(0, 3).map((channel) => (
@@ -302,25 +305,27 @@ function ContactActionsMenu({ contact, canEdit, onMoveStatus, onAction }: {
   onMoveStatus?: (status: CrmBoardManualStatus | null) => void;
   onAction: (action: CrmContactAction) => void;
 }) {
-  return <ActionMenu label={`Actions for ${contact.displayName}`}
+  const t = useCrmSalesCopy();
+  return <ActionMenu label={t("crmClients.card.actions", { name: contact.displayName })}
     triggerClassName="grid size-8 place-items-center rounded-md text-neutral-300 hover:bg-neutral-800">
-    {canEdit ? <ActionSubmenu label="Назначить теги" icon={<Tags size={17} />}>
+    {canEdit ? <ActionSubmenu label={t("crmClients.card.assignTags")} icon={<Tags size={17} />}>
       <div className="p-1.5"><CrmContactTagsEditor contact={contact} canEdit inline /></div>
-    </ActionSubmenu> : <ActionMenuItem icon={<Tags size={17} />} onClick={() => onAction("tags")}>Теги</ActionMenuItem>}
-    <ActionMenuItem icon={<Contact size={17} />} onClick={() => onAction("info")}>О клиенте</ActionMenuItem>
+    </ActionSubmenu> : <ActionMenuItem icon={<Tags size={17} />} onClick={() => onAction("tags")}>{t("crmClients.card.tagsAction")}</ActionMenuItem>}
+    <ActionMenuItem icon={<Contact size={17} />} onClick={() => onAction("info")}>{t("crmClients.card.info")}</ActionMenuItem>
     {onMoveStatus && <CrmMoveStatusMenu status={contact.manualSalesStatus} effectiveStatus={deriveCrmBoardStatus(contact)} onMove={onMoveStatus} closeOnMove />}
   </ActionMenu>;
 }
 
 function OwnerPreview({ contact }: { contact: CrmContactListItem }) {
+  const t = useCrmSalesCopy();
   if (!contact.ownerMember) return null;
   return (
     <CrmCardPreviewPopover
-      label={`Show contact manager: ${contact.ownerMember.name}`}
+      label={t("crmClients.card.showManager", { name: contact.ownerMember.name })}
       trigger={
         <span
           className="flex shrink-0"
-          title={`Contact manager: ${contact.ownerMember.name}. Maintains this client relationship.`}
+          title={t("crmClients.card.managerTitle", { name: contact.ownerMember.name })}
         >
           <IconAvatar
             icon={contact.ownerMember.avatarPresentation}
@@ -338,9 +343,9 @@ function OwnerPreview({ contact }: { contact: CrmContactListItem }) {
         />
         <div>
           <p className="whitespace-nowrap text-xs text-neutral-200">
-            Contact manager: {contact.ownerMember.name}
+            {t("crmClients.card.manager", { name: contact.ownerMember.name })}
           </p>
-          <p className="text-[11px] text-neutral-500">Maintains this client relationship</p>
+          <p className="text-[11px] text-neutral-500">{t("crmClients.card.managerHint")}</p>
         </div>
       </div>
     </CrmCardPreviewPopover>
@@ -348,18 +353,22 @@ function OwnerPreview({ contact }: { contact: CrmContactListItem }) {
 }
 
 function ContactChannelsStatus({ contact }: { contact: CrmContactListItem }) {
+  const t = useCrmSalesCopy();
   const channels = contact.contactChannels;
   const contactChannels = channels.length ? (
     <>
         {channels.slice(0, 4).map((channel) => {
           const name = channelName(channel);
+          const label = t(channel.isPrimary ? "crmClients.card.activeContact" : "crmClients.card.contact", {
+            name: name === "Other" ? t("crmClients.card.otherChannel") : name,
+          });
           return (
             <a
               key={channel.id}
               href={channelHref(channel)}
               target="_blank"
               rel="noreferrer"
-              title={`${channel.type === "OTHER" && name === "Instagram" ? "Legacy unverified · " : ""}${channel.isPrimary ? "Active contact: " : "Contact: "}${name}`}
+              title={channel.type === "OTHER" && name === "Instagram" ? t("crmClients.card.legacyContact", { contact: label }) : label}
               className={`inline-flex rounded-full p-0.5 transition-opacity hover:opacity-100 ${channel.isPrimary ? "opacity-100" : "opacity-40"}`}
             >
               <CrmContactChannelMark channel={name} className="h-4 w-4" />
@@ -368,13 +377,13 @@ function ContactChannelsStatus({ contact }: { contact: CrmContactListItem }) {
         })}
     </>
   ) : contact.replySummary.hasTelegramConversation ? (
-    <span title="Telegram contact">
+    <span title={t("crmClients.card.telegramContact")}>
       <CrmContactChannelMark channel="Telegram" className="h-3.5 w-3.5" />
     </span>
   ) : null;
   if (!contact.ownerMember && !contactChannels) return null;
   return (
-    <div className="mt-1 flex items-center gap-1.5" aria-label="Contact manager and channels">
+    <div className="mt-1 flex items-center gap-1.5" aria-label={t("crmClients.card.channels")}>
       <OwnerPreview contact={contact} />
       {contact.ownerMember && contactChannels ? (
         <span aria-hidden="true" className="text-neutral-600">—</span>
