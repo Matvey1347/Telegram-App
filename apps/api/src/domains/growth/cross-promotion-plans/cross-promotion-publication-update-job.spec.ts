@@ -69,7 +69,7 @@ function setup() {
       payload: {
         publicationIds: ['publication-1'],
         dto,
-        base: {
+        base: <Record<string, string>>{
           'publication-1': stableJson(
             dto.publicationPost.publisherPublications![0],
           ),
