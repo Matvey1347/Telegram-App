@@ -31,7 +31,7 @@ export function TelegramInlineKeyboardPreview({
               type="button"
               onClick={(event) => event.preventDefault()}
               data-style={button.style}
-              className="telegram-inline-button min-w-0 flex-1 px-5 py-2.5 text-center text-[15px] font-medium leading-tight"
+              className="telegram-inline-button min-w-0 flex-1 px-3 py-2.5 text-center text-[15px] font-medium leading-tight"
               title={button.text}
             >
               <span className="flex items-center justify-center gap-1 break-words">

@@ -100,3 +100,7 @@
 }
 .telegram-preview-panel [data-muted] { color: #52605a; }
 .telegram-preview-panel [data-chip] { background: #e8f1ea; }
+
+/* A wide table scrolls inside the bubble instead of being cut off. */
+.telegram-message .telegram-preview-text .tg-rich-table { display: block; max-width: 100%; overflow-x: auto; }
+.telegram-message .telegram-preview-text .tg-rich-table tbody { display: table; width: 100%; border-collapse: collapse; }
