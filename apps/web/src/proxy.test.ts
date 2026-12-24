@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { proxy } from "./proxy";
+import { unstable_doesMiddlewareMatch as doesProxyMatch } from "next/experimental/testing/server";
+import nextConfig from "../next.config";
+import { config, proxy } from "./proxy";
 
 describe("reset password locale hint", () => {
   it("makes a supported email locale available to SSR and persists it", () => {
@@ -24,5 +26,49 @@ describe("reset password locale hint", () => {
     );
 
     expect(response.cookies.get("telegram-system-locale")).toBeUndefined();
+  });
+});
+
+const visit = (path: string, headers: Record<string, string> = {}) =>
+  proxy(new NextRequest(`https://app.example.test${path}`, { headers: { "sec-fetch-dest": "document", ...headers } }));
+const from = (page: string, extra = {}) => ({ referer: `https://app.example.test${page}`, ...extra });
+
+describe("the new design address", () => {
+  it("serves the same page behind /new and tells the server render about it", () => {
+    for (const [path, page] of [["/new", "/"], ["/new/finance?tab=a", "/finance?tab=a"], ["/new//evil", "/evil"]]) {
+      const response = visit(path);
+      expect(response.headers.get("x-middleware-rewrite")).toBe(`https://app.example.test${page}`);
+      expect(response.headers.get("x-middleware-request-x-nexeloq-new-design")).toBe("1");
+    }
+  });
+
+  it("ends the visit that /old started and keeps the reset-password language", () => {
+    const response = visit("/new/reset-password?locale=ru", { cookie: "nexeloq-design-override=classic" });
+    expect(response.cookies.get("nexeloq-design-override")?.value).toBe("");
+    expect(response.cookies.get("telegram-system-locale")?.value).toBe("ru");
+  });
+
+  it("brings back a request that lost the prefix on the way from a /new page", () => {
+    expect(visit("/finance?tab=a", from("/new/ai")).headers.get("location")).toBe("https://app.example.test/new/finance?tab=a");
+    expect(visit("/ai", { ...from("/new"), rsc: "1", "sec-fetch-dest": "empty" }).status).toBe(307);
+  });
+
+  it("leaves the old design, /old visits, data requests and Groshly alone", () => {
+    expect(visit("/finance", from("/ai")).headers.get("location")).toBeNull();
+    expect(visit("/finance", from("/newsletter")).headers.get("location")).toBeNull();
+    expect(visit("/finance", from("/new/ai", { cookie: "nexeloq-design-override=classic" })).headers.get("location")).toBeNull();
+    expect(visit("/finance", from("/new/ai", { "sec-fetch-dest": "empty" })).headers.get("location")).toBeNull();
+    expect(visit("/finance/bot-1", from("/new/ai")).headers.get("location")).toBeNull();
+    expect(visit("/new/finance/bot-1").headers.get("location")).toBe("https://app.example.test/finance/bot-1");
+  });
+
+  it("runs for /new and for pages opened from it, never for plain pages, the API or files", () => {
+    const runs = (url: string, headers = {}) => doesProxyMatch({ config, nextConfig, url, headers });
+    expect(runs("/new")).toBe(true);
+    expect(runs("/new/finance")).toBe(true);
+    expect(runs("/finance", from("/new/ai?x=1"))).toBe(true);
+    expect(runs("/finance")).toBe(false);
+    expect(runs("/finance", from("/ai"))).toBe(false);
+    for (const url of ["/api/health", "/old/finance", "/sw.js", "/_next/static/a.js"]) expect(runs(url, from("/new"))).toBe(false);
   });
 });

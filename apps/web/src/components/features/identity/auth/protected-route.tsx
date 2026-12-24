@@ -1,8 +1,10 @@
 "use client";
 
 import { PropsWithChildren, useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { useAuth } from "@/hooks/use-auth";
+import { isNewDesignPath, withNewDesign, withoutNewDesign } from "@/lib/new-design-url";
 import { isApiNetworkError } from "@/lib/api";
 import {
   consumeAuthReturnTo,
@@ -22,7 +24,7 @@ import {
 import { NotificationNavigationCoordinator } from "@/providers/notification-navigation-coordinator";
 
 export function ProtectedRoute({ children }: PropsWithChildren) {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const router = useRouter();
   const {
     isTokenReady,
@@ -75,7 +77,8 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     if (isAuthPage) {
       if (isEntryAuthPage && !isLoading && isAuthenticated) {
         const requestedPath = consumeAuthReturnTo(getAuthRedirectParam());
-        router.replace(resolveWorkspacePath(requestedPath, workspace?.access, workspace?.id));
+        const target = resolveWorkspacePath(withoutNewDesign(requestedPath), workspace?.access, workspace?.id);
+        router.replace(isNewDesignPath(requestedPath) ? withNewDesign(target) : target);
       }
       return;
     }

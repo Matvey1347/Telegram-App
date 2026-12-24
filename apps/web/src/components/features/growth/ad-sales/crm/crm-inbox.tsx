@@ -9,7 +9,7 @@ import { ChatShell } from "@/components/chat/chat-shell";
 import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { CustomSelect, ErrorState, Input, Tooltip } from "@/components/ui/primitives";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
@@ -21,6 +21,7 @@ import { CrmBulkDeleteDialog } from "./crm-bulk-delete-dialog";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
 import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
+import { keepDesign } from "@/lib/new-design-url";
 import { crmMessagesOptions, reconcileDeletedConversation } from "@/lib/features/growth/crm-chat-cache";
 import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
 import { useCrmInboxConversations } from "@/lib/features/growth/use-crm-inbox-conversations";
@@ -126,22 +127,22 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     detailNavigated.current = false;
     // Replacing subsequent selections makes one browser Back return to the list.
     const href = `/ad-sales/inbox?conversationId=${encodeURIComponent(id)}`;
-    if (conversationId) window.history.replaceState(null, "", href);
-    else window.history.pushState(null, "", href);
+    if (conversationId) window.history.replaceState(null, "", keepDesign(href));
+    else window.history.pushState(null, "", keepDesign(href));
   };
   const closeDetails = () => {
     if (detailNavigated.current) { detailNavigated.current = false; window.history.back(); }
-    else window.history.replaceState(null, "", `/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}`);
+    else window.history.replaceState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}`));
   };
   const openDetails = () => {
     if (!conversationId) return;
     if (detailsOpen) { closeDetails(); return; }
     detailNavigated.current = true;
-    window.history.pushState(null, "", `/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId)}&details=1`);
+    window.history.pushState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId)}&details=1`));
   };
   const back = () => {
     if (navigated.current) { navigated.current = false; window.history.back(); }
-    else window.history.replaceState(null, "", "/ad-sales/inbox");
+    else window.history.replaceState(null, "", keepDesign("/ad-sales/inbox"));
   };
   const selectedItem = items.find((item) => item.id === conversationId);
   const previewItem = items.find(({ id }) => id === previewId);
@@ -256,7 +257,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
     {bulkChats && <CrmBulkDeleteDialog chats={bulkChats} pending={pendingDeletions}
       onClose={() => setBulkChats(null)} onFinished={(confirmed) => {
-        if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", "/ad-sales/inbox"); }
+        if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", keepDesign("/ad-sales/inbox")); }
         setPreviewId((current) => current && confirmed.includes(current) ? null : current);
         if (confirmed.length) selection.remove(confirmed);
       }} />}
@@ -265,7 +266,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         if (state === "IGNORED" && conversationId === deleteTarget.id) {
           navigated.current = false;
           detailNavigated.current = false;
-          window.history.replaceState(null, "", "/ad-sales/inbox");
+          window.history.replaceState(null, "", keepDesign("/ad-sales/inbox"));
         }
         setPreviewId((current) => current === deleteTarget.id ? null : current);
         void reconcileDeletedConversation(client, deleteTarget.id, state);
