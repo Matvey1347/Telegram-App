@@ -21,7 +21,7 @@ const money: Record<keyof typeof en, string> = {
   "money.reversal": "Сторно оплаты",
   "money.voided": "Оплата отменена",
   "money.needsReview": "Требует проверки",
-  "money.paymentDetails": "Детали оплаты",
+  "money.paymentNote": "примечание",
   "money.operation": "Операция",
   "money.deleteOperation": "Удалить операцию",
   "money.edit": "Изменить",
@@ -76,6 +76,18 @@ const money: Record<keyof typeof en, string> = {
   "money.allExpenses": "Все расходы",
   "money.result": "Результат",
   "money.resultNote": "Инвестиции и переводы между счетами сюда не входят: это не заработок.",
+  "money.adSale": "Реклама",
+  "money.openingInvestment": "Начальная инвестиция",
+  "money.investmentFrom": "Инвестиция: {name}",
+  "money.commissionTo": "Комиссия за продажи: {name}",
+  "money.reinvestmentBy": "Вывод реинвестиции: {name}",
+  "money.mutualPromotion": "Взаимопиар: {name}",
+  "money.categoryAdSales": "Продажа рекламы",
+  "money.categoryReversal": "Возврат за рекламу",
+  "money.categoryInvestment": "Инвестиция",
+  "money.categoryAdvertising": "Закупка рекламы",
+  "money.categoryChannels": "Покупка каналов",
+  "money.categorySalary": "Зарплата",
 };
 
 export default money;

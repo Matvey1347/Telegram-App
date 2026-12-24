@@ -13,6 +13,7 @@ import { localDate, mergeTransferAccounts, type TransferFormValues, type Transfe
 import { useTransactionForm, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
 import { Direction } from "./direction";
+import { categoryName } from "./names";
 import styles from "./forms.module.css";
 
 function Sheet({ kind, title, question, form, action, saving, onClose, children }: {
@@ -64,7 +65,9 @@ function Details({ date, description, children }: { date: string; description?: 
 }
 
 export function RecordTransaction(props: TransactionModalProps) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const i18n = useOptionalI18n();
+  const t = i18n?.t;
+  const ru = i18n?.locale === "ru";
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
   const f = useTransactionForm(props);
   const { register, watch, setValue, type, formId, errors } = f;
@@ -86,7 +89,7 @@ export function RecordTransaction(props: TransactionModalProps) {
       <fieldset><legend>{income ? (ru ? "За что" : "For what") : (ru ? "На что" : "Spent on")}</legend>
         <input type="hidden" {...register("categoryId", { required: true })} />
         <SegmentedControl value={f.categoryId} onChange={id => change("categoryId", id)}
-          options={f.availableCategories.map(c => ({ value: c.id, label: c.name }))} />
+          options={f.availableCategories.map(c => ({ value: c.id, label: t ? categoryName(c, t) : c.name }))} />
       </fieldset>
       {f.requiresMember && <fieldset><legend>{f.isInvestment ? (ru ? "Инвестор" : "Investor") : (ru ? "Участник" : "Member")}</legend>
         <input type="hidden" {...register("memberId", { required: true })} />

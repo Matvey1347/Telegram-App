@@ -6,6 +6,7 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useI18n } from "@/providers/i18n-provider";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { shortDate } from "./day-label";
+import { categoryName } from "./names";
 import { Heading, Window } from "./window";
 import styles from "./money.module.css";
 
@@ -37,7 +38,7 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
   const categories = (m.categories ?? []).filter(item => f.type === "all" || item.type === f.type);
   // "Other" exists among both income and expenses, so the same name says which one it is.
   const label = (item: typeof categories[number]) => categories.some(other => other !== item && other.name === item.name)
-    ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: item.name }) : item.name;
+    ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: categoryName(item, t) }) : categoryName(item, t);
   const dates = [["from", t("money.from")], ["to", t("money.to")]] as const;
   return <Window title={t("money.operations")} onClose={onClose}>
     <Input type="search" aria-label={search} placeholder={search} value={f.search} onChange={e => f.setSearch(e.target.value)} />
@@ -72,7 +73,7 @@ export function FilterChips({ model: m, transfers }: { model: FinanceOverview; t
     if (f.accountId) chips.push([account ? accountDisplayName(account) : t("money.account"), () => f.setAccountId("")]);
     if (f.type !== "all") chips.push([f.type === "income" ? t("money.incomeOnly")
       : t("money.expensesOnly"), () => f.setType("all")]);
-    if (f.categoryId) chips.push([category?.name ?? t("money.category"), () => f.setCategoryId("")]);
+    if (f.categoryId) chips.push([category ? categoryName(category, t) : t("money.category"), () => f.setCategoryId("")]);
     if (f.search) chips.push([`«${f.search}»`, () => f.setSearch("")]);
   }
   if (from) chips.push([t("money.fromDate", { date: shortDate(from, ru, "UTC") }), () => setPeriod({ from: "", to })]);

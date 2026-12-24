@@ -37,14 +37,14 @@ export function WindowRow({ icon, title, caption, value, disabled, onClick }: {
 /** One chosen item: what it is, delete, then edit. */
 export function Detail({ title, onClose, children, remove, edit }: {
   title: string; onClose: () => void; children?: ReactNode;
-  remove?: { label: string; onClick: () => void }; edit: { caption?: string; onClick: () => void };
+  remove?: { label: string; onClick: () => void }; edit?: { caption?: string; onClick: () => void };
 }) {
   const { t } = useI18n();
   return <Window title={title} onClose={onClose}>
     {children}
     {remove && <button type="button" className={styles.remove} onClick={() => { onClose(); remove.onClick(); }}>{remove.label}</button>}
-    <WindowRow icon={<span className={styles.icon}><Pencil strokeWidth={1.6} /></span>} title={t("money.edit")}
-      caption={edit.caption} onClick={() => { onClose(); edit.onClick(); }} />
+    {edit && <WindowRow icon={<span className={styles.icon}><Pencil strokeWidth={1.6} /></span>} title={t("money.edit")}
+      caption={edit.caption} onClick={() => { onClose(); edit.onClick(); }} />}
   </Window>;
 }
 

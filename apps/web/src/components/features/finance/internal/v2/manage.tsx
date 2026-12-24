@@ -10,6 +10,7 @@ import { AccountList, Amount, nativeBalance } from "./accounts";
 import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
 import { FilterChips } from "./filters";
+import { categoryName } from "./names";
 import { Detail, EntityIcon, Figures, Heading, Window, WindowRow } from "./window";
 import styles from "./money.module.css";
 
@@ -90,8 +91,8 @@ export function Categories({ model: m }: { model: FinanceOverview }) {
       return <section key={type} aria-label={title}>
         <Heading>{title}</Heading>
         <State query={m.currentCategories} empty={!items.length} />
-        {items.map(item => <WindowRow key={item.id} title={item.name} onClick={() => item.isSystem ? edit(item) : choose(item)}
-          icon={<EntityIcon label={item.name} icon={item.iconPresentation} />}
+        {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={() => item.isSystem ? edit(item) : choose(item)}
+          icon={<EntityIcon label={categoryName(item, t)} icon={item.iconPresentation} />}
           value={item.isSystem ? <span className="text-[13px] font-medium">{t("money.system")}</span> : undefined} />)}
         <button type="button" className={styles.add} onClick={() => { m.setCategoryType(type); m.setEditor({ kind: "category" }); }}>{add}</button>
       </section>;

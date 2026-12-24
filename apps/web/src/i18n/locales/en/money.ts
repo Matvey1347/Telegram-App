@@ -19,7 +19,7 @@ const money = {
   "money.reversal": "Payment reversal",
   "money.voided": "Voided payment",
   "money.needsReview": "Requires review",
-  "money.paymentDetails": "Payment details",
+  "money.paymentNote": "note",
   "money.operation": "Operation",
   "money.deleteOperation": "Delete operation",
   "money.edit": "Edit",
@@ -74,6 +74,18 @@ const money = {
   "money.allExpenses": "All expenses",
   "money.result": "Result",
   "money.resultNote": "Investments and transfers between accounts are not included: they are not earnings.",
+  "money.adSale": "Ad sale",
+  "money.openingInvestment": "Opening investment",
+  "money.investmentFrom": "Investment from {name}",
+  "money.commissionTo": "Sales commission: {name}",
+  "money.reinvestmentBy": "Reinvestment withdrawn: {name}",
+  "money.mutualPromotion": "Mutual promotion: {name}",
+  "money.categoryAdSales": "Ad Sales",
+  "money.categoryReversal": "Telegram Ad Sales Reversal",
+  "money.categoryInvestment": "Investment",
+  "money.categoryAdvertising": "Advertising",
+  "money.categoryChannels": "Buy Channels",
+  "money.categorySalary": "Salary",
 } as const;
 
 export default money;

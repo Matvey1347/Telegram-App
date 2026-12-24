@@ -2,11 +2,13 @@ import "@/components/ui/v2/dialog-test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { accountsApi, transactionsApi, transfersApi } from "@/lib/api";
-import { InternalFinanceOverview } from "../internal-finance-overview";
+import { InternalFinanceOverview, type SaleWindowProps } from "../internal-finance-overview";
+import ruCommon from "@/i18n/locales/ru/common";
+import { I18nProvider } from "@/providers/i18n-provider";
 import styles from "./money.module.css";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
@@ -45,14 +47,21 @@ vi.mock("@/lib/api", () => {
 });
 
 afterEach(() => {
+  dealGone = false;
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
-function openMoney(hash = "accounts") {
+function openMoney(hash = "accounts", locale?: "ru") {
   window.history.replaceState(null, "", "/finance#" + hash);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  render(<QueryClientProvider client={new QueryClient()}><InternalFinanceOverview /></QueryClientProvider>);
+  const page = <QueryClientProvider client={new QueryClient()}><InternalFinanceOverview saleWindow={SaleWindow} /></QueryClientProvider>;
+  if (locale) renderPlain(<I18nProvider initialLocale={locale} preloadedCatalogs={{ common: ruCommon }}>{page}</I18nProvider>);
+  else render(page);
+}
+let dealGone = false;
+function SaleWindow({ saleId, onClose, fallback }: SaleWindowProps) {
+  return dealGone ? fallback : <div role="dialog" aria-label={"Deal " + saleId}><button onClick={onClose}>Close deal</button></div>;
 }
 
 it.each([
@@ -84,20 +93,60 @@ it("gives every icon of a list one size and no plate", () => {
   expect(rules).not.toMatch(/background|radius|border/);
 });
 
-it("opens account operations, links to the sale and offers all three recording paths", async () => {
+it("opens account operations, marks payments of deals and offers all three recording paths", async () => {
   openMoney();
   fireEvent.click(await screen.findByText("Bank"));
   fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
   await waitFor(() => expect(transactionsApi.listPage).toHaveBeenCalledWith(expect.objectContaining({ accountId: "bank" })));
-  expect(await screen.findByRole("link", { name: /Sale invoice/ })).toHaveAttribute("href", "/ad-sales/sales?saleId=a+b");
-  expect(screen.getByRole("link", { name: /Void invoice/ })).toHaveTextContent("Voided payment");
-  expect(screen.getByRole("link", { name: /Refund/ })).toHaveTextContent("Payment reversal");
-  expect(screen.getByRole("link", { name: /Mismatch/ })).toHaveTextContent("Requires review");
+  expect(await screen.findByRole("button", { name: /Void invoice/ })).toHaveTextContent("Voided payment");
+  expect(screen.getByRole("button", { name: /Refund/ })).toHaveTextContent("Payment reversal");
+  expect(screen.getByRole("button", { name: /Mismatch/ })).toHaveTextContent("Requires review");
   expect(screen.getAllByText(/Requires review/)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Record money" }));
   for (const name of ["Income", "Expense", "Transfer between accounts"]) {
     expect(within(screen.getByRole("dialog")).getByRole("button", { name })).toBeVisible();
   }
+});
+
+it("opens the deal of an advertising payment and returns to the same list and filters", async () => {
+  openMoney("transactions");
+  await screen.findByText("Manual income");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Income" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Sale invoice/ }));
+  expect(screen.getByRole("dialog", { name: "Deal a b" })).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "Operation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close deal" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.hash).toBe("#transactions");
+  expect(screen.getByRole("button", { name: "Remove filter: income only" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: /Sale invoice/ })).toHaveFocus());
+});
+
+it("keeps the plain window for an advertising payment whose deal cannot be opened", async () => {
+  dealGone = true;
+  openMoney("transactions");
+  fireEvent.click(await screen.findByRole("button", { name: /Sale invoice/ }));
+  const plain = screen.getByRole("dialog", { name: "Operation" });
+  expect(plain).toHaveTextContent("Sale invoice");
+  // The payment belongs to the deal: Finance cannot delete it.
+  expect(within(plain).queryByRole("button", { name: "Delete operation" })).toBeNull();
+});
+
+it("names what the system recorded in the language of the interface and leaves the rest as written", async () => {
+  const page = await transactionsApi.listPage({} as never);
+  const base = page.items[0];
+  const system = (id: string, name: string, description?: string, saleTitle?: string) => ({ ...base, id, description, category: name,
+    categoryRef: { id, name, type: "income", isSystem: true }, adSalePayment: saleTitle ? { ...page.items.at(-1)!.adSalePayment, saleTitle } : null });
+  vi.mocked(transactionsApi.listPage).mockResolvedValueOnce({ ...page, items: [
+    system("1", "Ad Sales", undefined, "Ad sale"), system("2", "Investment", "Opening investment"),
+    system("3", "Investment", "Investment from Mary"), system("4", "Investment"),
+    { ...system("5", "Investment"), categoryRef: { id: "5", name: "Investment", type: "income", isSystem: false } },
+  ] } as never);
+  openMoney("transactions", "ru");
+  for (const name of ["Реклама", "Начальная инвестиция", "Инвестиция: Mary", "Инвестиция", "Investment"])
+    expect(await screen.findByText(name)).toBeVisible();
 });
 
 it("edits both sides of a matching transfer and deletes it from the transfers list", async () => {

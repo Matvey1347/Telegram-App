@@ -5,7 +5,7 @@ import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { Button, PageHeader } from "@/components/ui/v2/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import type { Account } from "@/lib/api";
-import type { FinanceOverview } from "../internal-finance-overview";
+import type { FinanceOverview, InternalFinanceOverviewProps } from "../internal-finance-overview";
 import { BalanceHero } from "./accounts";
 import { FilterWindow } from "./filters";
 import { Ledger } from "./ledger";
@@ -24,7 +24,7 @@ const TABS = ["accounts", "categories", "transactions"];
 /** Windows with their own address and the tab an old link opens them over; inside the page it is `#tab/window`. */
 const WINDOWS: Record<string, string> = { result: "accounts", transfers: "transactions" };
 
-export function Money({ model }: { model: FinanceOverview }) {
+export function Money({ model, saleWindow }: { model: FinanceOverview } & InternalFinanceOverviewProps) {
   const { t } = useI18n();
   const hash = useSyncExternalStore(subscribe, section, () => "accounts");
   const [opened, setOpened] = useState<"cash" | "more" | null>(null);
@@ -62,7 +62,7 @@ export function Money({ model }: { model: FinanceOverview }) {
     <SectionTabs label={title} tabs={TABS.map((id, i) => ({ id, label: names[i], active: id === tab, onSelect: () => switchTo(id) }))} />
     {tab === "accounts" && <BalanceHero scope={model.accountScope} />}
     {tab !== "categories" && <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>}
-    {ledger ? <Ledger model={model} /> : tab === "categories" ? <Categories model={model} /> :
+    {ledger ? <Ledger model={model} saleWindow={saleWindow} /> : tab === "categories" ? <Categories model={model} /> :
       <Accounts model={model} onOperations={openAccount} />}
     {opened === "cash" && <Window title={record} onClose={close}>
       {actions.map(([kind, label]) => <WindowRow key={kind} icon={<Direction kind={kind} />} title={label} onClick={() => {
