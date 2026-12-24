@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsFingerprint, payLeadsSummary, remainingLeads, resolvePaidAt } from "./pay-leads-model";
+import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 describe("pay leads model", () => {
   it("totals by cents without float drift", () => {
@@ -14,16 +14,6 @@ describe("pay leads model", () => {
     expect(payLeadsSummary("5", { a: "2" }).invalid).toBe(false);
     expect(payLeadsSummary("0", { a: "2" }).invalid).toBe(true);
     expect(payLeadsSummary("5", {}).invalid).toBe(true);
-  });
-
-  it("asks for the rest of a partly paid deal, not for the whole of it again", () => {
-    const deal = { leadCount: 40, leadUnitPrice: "2.00", totalPaidAmount: "0", outstandingAmount: "80" };
-    expect(remainingLeads(deal)).toBe(40);
-    expect(remainingLeads({ ...deal, totalPaidAmount: "30", outstandingAmount: "50" })).toBe(25);
-    expect(remainingLeads({ ...deal, totalPaidAmount: "79.5", outstandingAmount: "0.5" })).toBe(1);
-    expect(remainingLeads({ ...deal, totalPaidAmount: "80", outstandingAmount: "0" })).toBe(0);
-    expect(remainingLeads({ ...deal, leadUnitPrice: null, totalPaidAmount: "30", outstandingAmount: "50" })).toBe(0);
-    expect(remainingLeads({})).toBe(0);
   });
 
   it("recognizes the same payment however it was typed, and a different one", () => {

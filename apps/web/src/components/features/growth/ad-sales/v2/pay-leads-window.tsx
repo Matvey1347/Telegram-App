@@ -13,7 +13,6 @@ import { formatCompactMoney } from "@/lib/features/finance/money";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
-import { remainingLeads } from "../pay-leads-model";
 import { usePayLeads } from "../use-pay-leads";
 import { AccountField, PaidAtFields } from "./new-sale/price-step";
 import { dayLabel } from "./new-sale/shared";
@@ -31,16 +30,16 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
 
   const row = (sale: TelegramAdSaleListItem) => {
     const name = adSaleClientLabel(sale), count = form.counts[sale.id] ?? "", on = count.trim() !== "";
-    const first = sale.placements?.[0], rest = remainingLeads(sale);
+    // Money for a deal that was already paid is a top-up: the server adds it on top, it closes no debt.
+    const first = sale.placements?.[0], agreed = paidBefore(sale) ? 0 : sale.leadCount ?? 0;
     const caption = [
       [...new Set(sale.placements?.map(item => channels.find(channel => channel.id === item.telegramChannelId)?.title).filter(Boolean))].join(", "),
       first?.scheduledAt && dayLabel(i18n, channelLocalDateKey(first.scheduledAt, first.timezone), channelLocalDateKey(new Date(), first.timezone)),
       sale.leadCount ? t("newSale.pay.agreed", { count: sale.leadCount }) : "",
-      rest > 0 && paidBefore(sale) ? t("newSale.pay.rest", { count: rest }) : "",
     ].filter(Boolean).join(", ");
     return <div key={sale.id} className="flex min-h-16 items-center gap-3 border-b border-neutral-800 py-2.5 last:border-0">
       <button type="button" role="checkbox" aria-checked={on} aria-label={name} className="nx-line flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
-        onClick={() => setCount(sale.id, on ? "" : String(rest || 1))}>
+        onClick={() => setCount(sale.id, on ? "" : String(agreed || 1))}>
         <span aria-hidden className="nx-mark" data-mark="checkbox" data-on={on || undefined} />
         <StepAvatar name={name} url={advertiserAvatarUrl(sale)} />
         <span className="min-w-0 flex-1 wrap-anywhere">

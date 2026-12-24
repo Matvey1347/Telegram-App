@@ -162,7 +162,6 @@ const newSale = {
   "newSale.pay.open": "сразу по нескольким сделкам",
   "newSale.pay.note": "Одна цена на всех. Отметь, кто оплатил, и впиши, сколько заявок. Остальные сделки не трогаем.",
   "newSale.pay.agreed": "договор на {count}",
-  "newSale.pay.rest": "осталось оплатить {count}",
   "newSale.pay.unpaid": "Не оплачены",
   "newSale.pay.paid": "Оплачены раньше",
   "newSale.pay.paidHint": "Новые заявки добавятся к прежним. Старые поступления не меняются.",

@@ -191,6 +191,12 @@ it("sends only the post that is on the screen: a linked post replaces the writte
   fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/5" } });
   await user.click(button("Attach the post"));
   expect(await screen.findByText("Attached: Old ad")).toBeVisible();
+  // A wrong second link changes nothing, so the attached post stays on the screen next to the reason.
+  vi.mocked(props.onLoadPublishedPosts).mockResolvedValue([]);
+  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/404" } });
+  await user.click(button("Attach the post"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.getByText("Attached: Old ad")).toBeVisible();
   await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
