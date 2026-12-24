@@ -263,4 +263,5 @@ export const getDashboardIntakeTest = dashboardApi.getIntakeTest;
 export const getDashboardTheories = dashboardApi.getTheories;
 export const setDashboardTheoryStart = dashboardApi.setTheoryStart;
 export const completeDashboardTheory = dashboardApi.completeTheory;
+export const reopenDashboardTheory = dashboardApi.reopenTheory;
 export const setDashboardRequestPrice = dashboardApi.setRequestPrice;

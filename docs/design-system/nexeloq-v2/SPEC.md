@@ -90,14 +90,23 @@ the same groups, items and addresses as the classic one; the prototype's split (
 Posts, Money as whole screens) is not used.
 
 **Phone:** header 62 px (menu, logo, calendar, search, notifications). The menu is a panel that
-slides in from the left; language, currency and refresh sit at its bottom.
+slides in from the left; the same currency, language and theme popover as on desktop, refresh and
+the signed-in account sit at its bottom. The account is also the last button of the bar.
 
 **Desktop (≥ 1024 px):** pale sidebar 246 px that collapses to a 68 px icon rail; hovering the
-rail slides the full menu out. The bar above the page has currency, refresh, calendar, search
-and notifications.
+rail slides the full menu out. The bar above the page has currency, language and theme (one popover,
+`LanguageSwitcher` with `ThemeChoice` inside), refresh, calendar, search, notifications and the
+account.
+
+**Order of the menu** (`sections-v2.ts`): Analytics is its own item right after Overview, and AI is a
+group (Spending, Limits, Agents, AI settings). The classic menu does not change. `/ai/limits` is a
+page only in v2; in classic it leads to `/ai/usage`, which shows the limit itself.
+
+**Notifications:** wide screens keep our side panel at the bell; phones open the big sheet
+(`notifications/v2/notification-sheet.tsx`). Both show the same `NotificationList`.
 
 **Sub-pages:** groups and sections fold; the open section shows its sub-pages in the menu
-(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
+(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM).
 What the user folded by hand is remembered on the device.
 
 **Section tabs** (`section-tabs.tsx`): the same sub-pages above the content as underlined text
@@ -109,8 +118,10 @@ the list and the bottom bar below it; an open chat hides both.
 A section the member may not open gives its place to the next allowed one. The bar is hidden
 while a chat is open.
 
-**＋** (bar on phones, "Add" button in the menu on desktop) lists sale, purchase, mutual promotion,
-post, expense, income and transfer. Each row links to the page that owns the window with
+**＋** (bar on phones, "Add" button in the menu on desktop) has exactly four rows
+(`createMenuFor`): sale, leads paid, mutual promotion and finance. Finance is one window with
+expense, income and transfer inside; what was typed stays on a switch. A free slot and the calendar
+have their own rows (`createActionsFor`). Each row links to the page that owns the window with
 `?create-new=<kind>`; `useCreateRequest` opens the window there and drops the parameter. Rows
 follow the same create permissions as the API; with none allowed the ＋ is not shown.
 
