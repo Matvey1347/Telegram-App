@@ -159,6 +159,7 @@ const newSale = {
   "newSale.problem.owner": "Enter the channel owner.",
   "newSale.problem.channels": "Choose at least one channel.",
   "newSale.problem.day": "Choose a day.",
+  "newSale.problem.timeOpen": "The time for a new day or channel is not chosen yet. Check it.",
   "newSale.problem.time": "Enter the time as HH:MM.",
   "newSale.problem.tooMany": "Too many placements at once. Choose fewer channels or days.",
   "newSale.problem.quote": "Could not calculate the price.",
