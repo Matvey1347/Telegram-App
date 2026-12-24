@@ -54,8 +54,8 @@ export function LabelledInput({ label, ...input }: ComponentProps<"input"> & { l
   return <label className={styles.input}><span>{label}</span><input autoComplete="off" {...input} /></label>;
 }
 
-export function Fold({ title, children }: { title: string; children: ReactNode }) {
-  return <details className={styles.fold}>
+export function Fold({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+  return <details className={styles.fold} open={open}>
     <summary>{title}<ChevronDown size={18} aria-hidden /></summary>
     <div className="pb-3">{children}</div>
   </details>;

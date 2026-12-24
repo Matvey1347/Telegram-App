@@ -86,6 +86,19 @@ it("asks for one post only when own channels are advertised together", () => {
   expect(screen.getAllByText("A separate link per channel")).toHaveLength(2);
 });
 
+it("shows and removes a separate link that is still sent after only its channel is left", async () => {
+  const user = userEvent.setup(), own = { id: "own-x", url: "https://t.me/+own-x" };
+  const spies = creative(["a"], { onePost: true, publishers: [channel("x")],
+    targets: [{ telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a", publisherInviteLinks: { x: own, gone: { id: "g", url: "https://t.me/+gone" } } }],
+    sources: { a: { ...source("a"), promos: [{ id: "p-a", title: "Promo a", text: "Read {{invite_link}}" } as Promo] } } });
+  const row = screen.getByRole("button", { name: /Channel x.*own-x.*Remove/ });
+  expect(row).toBeVisible();
+  expect(screen.getByRole("button", { name: /Link a.*not used/ })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Promo a" })).toHaveTextContent("Read https://t.me/+own-x");
+  await user.click(row);
+  expect(spies.onTarget).toHaveBeenCalledWith("a", { publisherInviteLinks: { gone: { id: "g", url: "https://t.me/+gone" } } });
+});
+
 it("adds and removes one more publication on the next day", async () => {
   const user = userEvent.setup(), onExits = vi.fn(), onMode = vi.fn();
   const settings = { formatIds: {}, times: { a: "10:00" }, dates: { a: "2026-12-22" } };

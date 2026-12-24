@@ -57,9 +57,12 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
   const postName = (target: Target) => own.on ? ownReady ? say("Свой пост", "Own post") : ""
     : sources[target.telegramChannelId]?.promos?.find((promo) => promo.id === target.promoId)?.title ?? "";
   const picked = channelOf(picking);
+  /** Separate links in use. Once every channel has one, the shared link is not sent at all. */
+  const separate = (target: Target) => publishers.flatMap(({ id }) => target.publisherInviteLinks?.[id] ?? []);
+  const sharedUnused = (target: Target) => publishers.length > 0 && separate(target).length === publishers.length;
 
   const cards = (target: Target, channel: TelegramChannel) => {
-    const source = sources[channel.id], url = source?.link?.url;
+    const source = sources[channel.id], url = sharedUnused(target) ? separate(target)[0].url : source?.link?.url;
     const full = own.on ? ownReady ? own.post : undefined : source?.promo && renderSelectedPromoDraft(source.promo, url ?? "");
     return <>
       <div role="radiogroup" aria-label={`${say("Пост для", "Post for")} «${channel.title}»`} className={styles.cards}>
@@ -86,12 +89,12 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
     return <div className={shared.group}>
       <PickRow left={<RowIcon tone="bg-blue-950 text-blue-300"><Link2 size={20} /></RowIcon>}
         title={chosen?.name || (target.inviteLinkId ? "…" : say("Выбрать ссылку", "Choose a link"))}
-        caption={chosen?.url ?? say("без неё не посчитать, кто пришёл", "without it arrivals cannot be counted")}
+        caption={sharedUnused(target) ? say("не используется: у каналов свои ссылки", "not used: the channels have separate links") : chosen?.url ?? say("без неё не посчитать, кто пришёл", "without it arrivals cannot be counted")}
         right={<span className="text-sm text-blue-300">{chosen ? say("Сменить", "Change") : ""}</span>} onClick={() => setPicking(channel.id)} />
       {targets.length === 1 && <PickRow left={<RowIcon tone="bg-neutral-800"><Plus size={20} /></RowIcon>} title={say("Создать новую ссылку", "Create a new link")}
         caption={say("аккаунт, заявки, срок, лимит", "account, requests, term, limit")} right={<ChevronRight size={18} />}
         onClick={() => setCreating([{ channel, key: `${channel.id}|` }])} />}
-      {publishers.length > 1 && <Fold title={say("Своя ссылка для каждого канала", "A separate link per channel")}>
+      {(publishers.length > 1 || separate(target).length > 0) && <Fold open={separate(target).length > 0} title={say("Своя ссылка для каждого канала", "A separate link per channel")}>
         {publishers.map((publisher) => {
           const unique = target.publisherInviteLinks?.[publisher.id];
           return <PickRow key={publisher.id} title={publisher.title} caption={unique?.url ?? say("общая ссылка", "shared link")}
@@ -111,7 +114,7 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
     const chosen = sources[channel.id]?.link, name = postName(target), picksPost = !onePost || index === 0;
     if (folded && open !== channel.id) return <PickRow key={channel.id} aria-expanded={false} left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />}
       title={channel.title} caption={<>{picksPost && <>{name || (target.promoId === null ? say("пост позже", "post later") : <em className={styles.miss}>{say("выбери пост", "choose a post")}</em>)}<br /></>}
-        {chosen?.name ?? <em className={styles.miss}>{say("нет ссылки", "no link")}</em>}</>}
+        {sharedUnused(target) ? say("свои ссылки каналов", "separate links") : chosen?.name ?? <em className={styles.miss}>{say("нет ссылки", "no link")}</em>}</>}
       right={<ChevronDown size={18} />} onClick={() => setOpen(channel.id)} />;
     return <section key={channel.id} className={folded ? styles.fold : styles.section}>
       <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channel.title}</b>
