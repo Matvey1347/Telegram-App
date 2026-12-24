@@ -25,7 +25,11 @@ type PlanWithoutPost = {
   title: string;
   undated: boolean;
   scheduledAt: Date;
+  total: number;
 };
+/** `items` stop at the limit, `total` counts all of them. */
+type Counted = { items: DashboardTodo[]; total: number };
+const none: Counted = { items: [], total: 0 };
 type Content = { text?: unknown; imageUrls?: unknown; mediaItems?: unknown };
 
 const record = (value: unknown) =>
@@ -64,8 +68,8 @@ export class DashboardTodosService {
     );
     const [unpaid, ads, promotions, botPosts] = await Promise.all([
       access.sales ? this.unpaid(workspaceId, now) : ([] as Unpaid[]),
-      access.sales ? this.adsWithoutPost(workspaceId, today) : [],
-      access.traffic ? this.promotionsWithoutPost(workspaceId, today) : [],
+      access.sales ? this.adsWithoutPost(workspaceId, today) : none,
+      access.traffic ? this.promotionsWithoutPost(workspaceId, today) : none,
       this.botPosts(workspaceId, userId, now),
     ]);
     const debts = unpaid.map(
@@ -82,10 +86,14 @@ export class DashboardTodosService {
         at: sale.at?.toISOString() ?? null,
       }),
     );
-    const items = [...debts, ...ads, ...promotions, ...botPosts];
+    const items = [...debts, ...ads.items, ...promotions.items, ...botPosts];
     return {
       items,
-      total: items.length - debts.length + (unpaid[0]?.total ?? 0),
+      total:
+        (unpaid[0]?.total ?? 0) +
+        ads.total +
+        promotions.total +
+        botPosts.length,
     };
   }
 
@@ -113,17 +121,21 @@ export class DashboardTodosService {
       LIMIT ${LIMIT}`;
   }
 
-  private async adsWithoutPost(workspaceId: string, today: Date) {
+  private async adsWithoutPost(
+    workspaceId: string,
+    today: Date,
+  ): Promise<Counted> {
+    const where = {
+      workspaceId,
+      scheduledAt: { gte: today },
+      status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
+      sale: { status: { notIn: ['CANCELLED', 'DRAFT'] } },
+      managedPostId: null,
+      telegramPostId: null,
+      publishedAt: null,
+    } satisfies Prisma.TelegramAdSalePlacementWhereInput;
     const rows = await this.prisma.telegramAdSalePlacement.findMany({
-      where: {
-        workspaceId,
-        scheduledAt: { gte: today },
-        status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
-        sale: { status: { notIn: ['CANCELLED', 'DRAFT'] } },
-        managedPostId: null,
-        telegramPostId: null,
-        publishedAt: null,
-      },
+      where,
       orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
       take: LIMIT,
       select: {
@@ -151,26 +163,44 @@ export class DashboardTodosService {
       });
       sales.set(saleId, todo);
     }
-    return [...sales.values()];
+    // One item is one sale, so the places beyond the limit are counted by sale too.
+    const total =
+      rows.length < LIMIT
+        ? sales.size
+        : (
+            await this.prisma.telegramAdSalePlacement.groupBy({
+              by: ['telegramAdSaleId'],
+              where,
+            })
+          ).length;
+    return { items: [...sales.values()], total };
   }
 
   /** A promotion is scheduled with its post, so only saved drafts and empty folders can lack one. */
-  private async promotionsWithoutPost(workspaceId: string, today: Date) {
+  private async promotionsWithoutPost(
+    workspaceId: string,
+    today: Date,
+  ): Promise<Counted> {
+    const where = {
+      workspaceId,
+      status: { in: ['DRAFT', 'SCHEDULED'] },
+      startsAt: { gte: today },
+      posts: { none: {} },
+    } satisfies Prisma.MutualPromotionFolderWhereInput;
     const [plans, folders] = await Promise.all([
       this.plansWithoutPost(workspaceId, today),
       this.prisma.mutualPromotionFolder.findMany({
-        where: {
-          workspaceId,
-          status: { in: ['DRAFT', 'SCHEDULED'] },
-          startsAt: { gte: today },
-          posts: { none: {} },
-        },
+        where,
         orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
         take: LIMIT,
         select: { id: true, title: true, startsAt: true },
       }),
     ]);
-    return [
+    const folderTotal =
+      folders.length < LIMIT
+        ? folders.length
+        : await this.prisma.mutualPromotionFolder.count({ where });
+    const items = [
       ...plans.map(
         (plan): DashboardTodo => ({
           kind: 'VP_WITHOUT_POST',
@@ -190,16 +220,19 @@ export class DashboardTodosService {
         }),
       ),
     ];
+    return { items, total: (plans[0]?.total ?? 0) + folderTotal };
   }
 
   /**
    * Filtered before the limit, so drafts with a post never push out the empty ones.
    * A draft without a chosen date only stores a placeholder in "scheduledAt" and never expires.
-   * An own-channels draft publishes its first target's promo unless the form is set to a custom post.
+   * An own-channels draft publishes its first target's promo unless the form is set to a custom post;
+   * the promo counts only while PromosService.findOne would open it. Markup around nothing is not a text.
    */
   private plansWithoutPost(workspaceId: string, today: Date) {
     return this.prisma.$queryRaw<PlanWithoutPost[]>`
-      SELECT p.id, p.title, p."scheduledAt", draft.undated
+      SELECT p.id, p.title, p."scheduledAt", draft.undated,
+        (COUNT(*) OVER ())::int AS total
       FROM "CrossPromotionPlan" p
       CROSS JOIN LATERAL (
         SELECT p."publicationPost" AS post, p."publicationPost"->'formDraft' AS form
@@ -210,9 +243,13 @@ export class DashboardTodosService {
             AND COALESCE(form->>'outboundMode', 'PROMO') = 'PROMO'
           THEN EXISTS (
             SELECT 1 FROM "Promo" promo
+            LEFT JOIN "TelegramChannel" channel ON channel.id = promo."telegramChannelId"
             WHERE promo.id = p.targets->0->>'promoId' AND promo."workspaceId" = p."workspaceId"
+              AND (promo."telegramChannelId" IS NULL
+                OR (channel."workspaceId" = p."workspaceId" AND channel."archivedAt" IS NULL))
           )
-          ELSE COALESCE(post->>'text', '') ~ '[^[:space:]]'
+          ELSE regexp_replace(COALESCE(post->>'text', ''),
+              '</?[a-z][^>]*>|&nbsp;|&#160;|[*]{2}|_{2}|[+]{2}|~{2}|[|]{2}', '', 'gi') ~ '[^[:space:]\u00a0\u200b\ufeff]'
             OR COALESCE(post->'imageUrls', '[]') NOT IN ('[]', 'null')
             OR COALESCE(post->'mediaItems', '[]') NOT IN ('[]', 'null')
           END AS "hasPost"
