@@ -15,6 +15,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => ({}),
   useFinanceValuationCurrency: () => undefined,
 }));
+vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),

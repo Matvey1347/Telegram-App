@@ -1,0 +1,82 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { DashboardIntakeTest, DashboardPostcardEvidence, DashboardTheoryTest } from "@telegram-system/shared";
+import { completeDashboardTheory, getDashboardIntakeTest, getDashboardTheories, getDashboardTheoryEvidence } from "@/lib/api";
+import { AnalyticsTests } from "./analytics-tests";
+
+vi.mock("@/providers/finance-display-provider", () => ({ useFinanceDisplay: () => ({}) }));
+vi.mock("@/lib/api", () => ({
+  completeDashboardTheory: vi.fn(),
+  getDashboardIntakeTest: vi.fn(),
+  getDashboardTheories: vi.fn(),
+  getDashboardTheoryEvidence: vi.fn(),
+  setDashboardTheoryStart: vi.fn(),
+}));
+
+const vp: DashboardTheoryTest = { id: "vp", title: "VP", startedOn: "2026-12-12", endedOn: null, outcome: null };
+const intake = (reachedAt: string | null) => ({
+  sample: 100, startedAt: null, missing: [],
+  channels: [{ id: "a", title: "Channel A", avatarPresentation: null, admitted: 40, reachedAt, day1: null, week: null }],
+}) as DashboardIntakeTest;
+const evidence = (viewsReason: string | null, views: number | null = null) =>
+  ({ channels: [], periodReport: { views, viewsReason, currency: "USD" } }) as unknown as DashboardPostcardEvidence;
+
+const onDetails = vi.fn();
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>
+    <AnalyticsTests period={{ dateFrom: "2026-12-01", dateTo: "2026-12-31" }} onDetails={onDetails} />
+  </QueryClientProvider>);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue(intake(null));
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "vp", tests: [vp] });
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(evidence("no_posts"));
+});
+
+it("shows both running tests and says there is nothing to count before the first post", async () => {
+  show();
+  expect(await screen.findByText("Test: admit 100 requests")).toBeVisible();
+  expect(screen.getByText("40 of 100")).toBeVisible();
+  expect(await screen.findByText("Dec 12 – today, running")).toBeVisible();
+  expect(await screen.findByText(/Nothing to count yet/)).toBeVisible();
+  expect(screen.queryByText("Compare the results")).toBeNull();
+});
+
+it("lists the figures once there are posts and explains the missing ones", async () => {
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(evidence(null, 1234));
+  show();
+  expect(await screen.findByText("1,234")).toBeVisible();
+  expect(screen.getAllByText(/^No data:/).length).toBeGreaterThan(0);
+});
+
+it("saves the verdict and then shows how the test ended", async () => {
+  vi.mocked(completeDashboardTheory).mockResolvedValue({ ...vp, endedOn: "2026-12-20", outcome: "FAILURE" });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Unsuccessful" }));
+  expect(await screen.findByText("Dec 12 – Dec 20, unsuccessful")).toBeVisible();
+  expect(completeDashboardTheory).toHaveBeenCalledWith("vp", expect.objectContaining({ outcome: "FAILURE" }));
+  expect(screen.queryByRole("button", { name: "Successful" })).toBeNull();
+});
+
+it("gives a member without the right no verdict buttons and says when saving failed", async () => {
+  vi.mocked(completeDashboardTheory).mockRejectedValue(new Error("offline"));
+  const first = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Successful" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the experiment.");
+  first.unmount();
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: false, vpTestId: "vp", tests: [vp] });
+  show();
+  await screen.findByText("Dec 12 – today, running");
+  expect(screen.queryByRole("button", { name: "Successful" })).toBeNull();
+});
+
+it("leads to the comparison when every channel took its requests", async () => {
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue(intake("2026-12-20T10:00:00.000Z"));
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Compare the results" }));
+  expect(onDetails).toHaveBeenCalledOnce();
+});
