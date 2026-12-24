@@ -13,6 +13,7 @@ import {
   persistedLocalSecrets,
   readEnvFile,
   resolveAiPostingPorts,
+  scheduledSyncHours,
 } from "./dev-ai-posting-config.mjs";
 import { assertDockerDatabase, psql, psqlValue } from "./dev-ai-posting-docker.mjs";
 import {
@@ -160,7 +161,7 @@ async function main() {
       syncing = false;
     }
   };
-  const hours = Number(process.env.NEXELOQ_LOCAL_SYNC_HOURS ?? 6);
+  const hours = scheduledSyncHours(process.cwd());
   if (hasProduction && hours > 0) setInterval(() => void cycle(false), hours * 3_600_000).unref();
   // Preview mode (task 180): follow origin/main and the tracked agent branches without a manual step.
   const refreshMinutes = Number(process.env.NEXELOQ_LOCAL_PREVIEW_REFRESH_MINUTES ?? 5);

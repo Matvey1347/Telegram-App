@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   localDatabaseTarget,
   persistedLocalSecrets,
   resolveAiPostingPorts,
+  scheduledSyncHours,
 } from "./dev-ai-posting-config.mjs";
 
 test("ports default to a unique pair and honour overrides", () => {
@@ -174,4 +175,16 @@ test("a secret that cannot be saved stops the launcher", () => {
   } finally {
     chmodSync(folder, 0o700);
   }
+});
+
+test("the scheduled sync that replaces the database is off in the preview worktree unless set on purpose", () => {
+  const home = mkdtempSync(join(tmpdir(), "nexeloq-preview-"));
+  const worktree = join(home, "worktree");
+  mkdirSync(worktree);
+  const environment = { NEXELOQ_LOCAL_PREVIEW_HOME: home };
+  assert.equal(scheduledSyncHours(worktree, environment), 0);
+  assert.equal(scheduledSyncHours(worktree, { ...environment, NEXELOQ_LOCAL_SYNC_HOURS: " " }), 0);
+  assert.equal(scheduledSyncHours(worktree, { ...environment, NEXELOQ_LOCAL_SYNC_HOURS: "12" }), 12);
+  assert.equal(scheduledSyncHours(tmpdir(), environment), 6);
+  assert.equal(scheduledSyncHours(tmpdir(), { ...environment, NEXELOQ_LOCAL_SYNC_HOURS: "0" }), 0);
 });

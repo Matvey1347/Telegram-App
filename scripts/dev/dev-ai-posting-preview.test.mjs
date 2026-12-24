@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
+import { findRegisteredDevLaunchers, stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 import { conflictLines, removeWebCache, settle } from "./dev-ai-posting-preview-steps.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -15,6 +15,7 @@ const put = (root, file, text) => {
   mkdirSync(dirname(join(root, file)), { recursive: true });
   writeFileSync(join(root, file), text);
 };
+const noLsof = process.platform === "win32" || Boolean(spawnSync("lsof", ["-v"]).error);
 const freePort = () => new Promise((resolve) => {
   const server = createServer().listen(0, "127.0.0.1", () => {
     const { port } = server.address();
@@ -24,17 +25,28 @@ const freePort = () => new Promise((resolve) => {
 
 /** Stands in for the real stack: registers as a launcher and serves the web port from apps/web. */
 const FAKE_LAUNCHER = `
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerDevLauncher } from ${JSON.stringify(new URL("./dev-launcher-ownership.mjs", import.meta.url).href)};
 const ports = [Number(process.env.NEXELOQ_LOCAL_API_PORT), Number(process.env.NEXELOQ_LOCAL_WEB_PORT)];
 const cached = existsSync("apps/web/.next/old");
 registerDevLauncher(ports, process.cwd());
+mkdirSync("apps/web/.next", { recursive: true });
 process.chdir("apps/web");
-mkdirSync(".next", { recursive: true });
 writeFileSync("../../../boot.json", JSON.stringify({ cached, syncHours: process.env.NEXELOQ_LOCAL_SYNC_HOURS }));
-process.on("SIGTERM", () => process.exit(0));
-createServer((_, response) => response.end("ok")).listen(ports[1]);
+const server = createServer((_, response) => response.end("ok")).listen(ports[1]);
+// With a "takeover" file another checkout grabs the port the moment this stack stops.
+process.on("SIGTERM", async () => {
+  if (!existsSync("../../../takeover")) process.exit(0);
+  const cwd = readFileSync("../../../takeover", "utf8");
+  server.closeAllConnections();
+  server.close(async () => {
+    spawn(process.execPath, ["scripts/dev/dev-ai-posting.mjs"], { cwd, detached: true, stdio: "ignore" }).unref();
+    while (!(await fetch("http://localhost:" + ports[1]).catch(() => null))) await new Promise((done) => setTimeout(done, 50));
+    process.exit(0);
+  });
+});
 `;
 
 /** A temporary preview home with its own origin, ports and a recording \`pnpm\`; the real stand is never reached. */
@@ -73,7 +85,15 @@ async function previewFixture() {
   };
   const state = () => JSON.parse(readFileSync(join(root, "home/state.json"), "utf8"));
   const pnpmLog = () => (existsSync(join(root, "pnpm.log")) ? readFileSync(join(root, "pnpm.log"), "utf8") : "");
-  return { root, worktree, ports, preview, push, state, pnpmLog };
+  /** Another checkout with the same launcher, outside the preview home. */
+  const otherCopy = () => {
+    const other = join(root, "elsewhere", "copy");
+    put(other, "scripts/dev/dev-ai-posting.mjs", FAKE_LAUNCHER);
+    mkdirSync(join(other, "apps/web"), { recursive: true });
+    return other;
+  };
+  const boot = () => JSON.parse(readFileSync(join(root, "home/boot.json"), "utf8"));
+  return { root, worktree, ports, env, preview, push, state, pnpmLog, otherCopy, boot };
 }
 
 test("--status lists conflicting branches apart from the merged ones and exits 2", { concurrency: true }, async () => {
@@ -117,10 +137,9 @@ test("a shared change is rebuilt before success; a failed build stays pending an
   assert.equal(run(worktree, "status", "--porcelain"), "");
 });
 
-test("--clean-web stops the launcher, deletes only the web cache and starts the stack again", { concurrency: true, skip: process.platform === "win32" || spawnSync("lsof", ["-v"]).error }, async (t) => {
-  const { root, worktree, ports, preview } = await previewFixture();
+test("--clean-web stops the launcher, deletes only the web cache and starts the stack again", { concurrency: true, skip: noLsof }, async (t) => {
+  const { root, worktree, ports, preview, boot } = await previewFixture();
   t.after(() => stopRegisteredDevLaunchers(ports, worktree));
-  const boot = () => JSON.parse(readFileSync(join(root, "home/boot.json"), "utf8"));
   put(worktree, "apps/web/.next/old", "stale");
   put(root, "home/keep.txt", "keep");
   assert.equal(preview("--start").status, 0);
@@ -133,17 +152,91 @@ test("--clean-web stops the launcher, deletes only the web cache and starts the 
   assert.equal(run(worktree, "status", "--porcelain"), "");
 });
 
-test("the web cache is kept while Next still runs and a symlink is never followed", async () => {
-  const worktree = mkdtempSync(join(tmpdir(), "preview-web-"));
+test("every start and restart of the stand keeps the scheduled database sync off", { concurrency: true, skip: noLsof }, async (t) => {
+  const { root, worktree, ports, env, preview, push, boot } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  const bootedBy = (...args) => {
+    rmSync(join(root, "home/boot.json"), { force: true });
+    const result = preview(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return boot().syncHours;
+  };
+  assert.equal(bootedBy("--start"), "0");
+  push("feat-deps", "pnpm-lock.yaml", "lock\n");
+  assert.equal(bootedBy("feat-deps"), "0", "restart after a dependency change");
+  push("feat-prisma", "apps/api/prisma/schema.prisma", "model\n");
+  assert.equal(bootedBy("feat-prisma"), "0", "restart after a Prisma change");
+  env.NEXELOQ_LOCAL_SYNC_HOURS = "12";
+  assert.equal(bootedBy("--start"), "12", "an explicit value still wins");
+});
+
+test("a copy that grabs the port between the cleanup and the start is refused, not stopped", { concurrency: true, skip: noLsof }, async (t) => {
+  const { root, worktree, ports, preview, otherCopy } = await previewFixture();
+  const other = otherCopy();
+  t.after(async () => {
+    rmSync(join(root, "home/takeover"), { force: true });
+    for (const path of [worktree, other]) await stopRegisteredDevLaunchers(ports, path);
+  });
+  put(worktree, "apps/web/.next/old", "stale");
+  assert.equal(preview("--start").status, 0);
+  writeFileSync(join(root, "home/takeover"), other);
+  const cleaned = preview("--clean-web");
+  assert.equal(cleaned.status, 1, cleaned.stdout);
+  assert.match(cleaned.stderr, /занят стеком не из превью \(.*elsewhere\/copy\), он не остановлен/u);
+  const running = findRegisteredDevLaunchers(ports, other);
+  assert.equal(running.length, 1);
+  // From the start the port is foreign: nothing is touched. Only an explicit --start switches the stand.
+  assert.match(preview("--clean-web").stderr, /ничего не тронуто/u);
+  assert.deepEqual(findRegisteredDevLaunchers(ports, other), running);
+  rmSync(join(root, "home/takeover"));
+  assert.equal(preview("--start").status, 0);
+  assert.deepEqual(findRegisteredDevLaunchers(ports, other), []);
+  assert.equal(findRegisteredDevLaunchers(ports, worktree).length, 1);
+});
+
+/** A preview home with a real worktree, and another copy whose cache must survive. */
+function cacheFixture(branch = "local-preview") {
+  const home = mkdtempSync(join(tmpdir(), "preview-web-"));
+  const worktree = join(home, "worktree");
+  mkdirSync(worktree);
+  run(worktree, "init", "-b", branch);
+  const other = join(home, "other");
+  put(other, "apps/web/.next/x", "x");
+  return { home, worktree, other, survived: () => existsSync(join(other, "apps/web/.next/x")) };
+}
+const idle = { inUse: () => false };
+
+test("the web cache is deleted only once Next has let it go", async () => {
+  const { home, worktree } = cacheFixture();
   put(worktree, "apps/web/.next/x", "x");
-  await assert.rejects(removeWebCache(worktree, { inUse: () => true, timeoutMs: 20, intervalMs: 5 }), /ещё держит/u);
+  await assert.rejects(removeWebCache(home, { inUse: () => true, timeoutMs: 20, intervalMs: 5 }), /ещё держит/u);
   assert.ok(existsSync(join(worktree, "apps/web/.next/x")));
-  assert.equal(await removeWebCache(worktree, { inUse: () => false }), true);
-  assert.equal(await removeWebCache(worktree, { inUse: () => false }), false);
-  put(worktree, "elsewhere/x", "x");
-  symlinkSync(join(worktree, "elsewhere"), join(worktree, "apps/web/.next"));
-  await assert.rejects(removeWebCache(worktree, { inUse: () => false }), /ничего не удалено/u);
-  assert.ok(existsSync(join(worktree, "elsewhere/x")));
+  assert.equal(await removeWebCache(home, idle), true);
+  assert.equal(existsSync(join(worktree, "apps/web/.next")), false);
+  assert.equal(await removeWebCache(home, idle), false);
+});
+
+test("a link anywhere on the way to the web cache never deletes the cache of another copy", async () => {
+  for (const linked of ["apps", "apps/web", "apps/web/.next"]) {
+    const { home, worktree, other, survived } = cacheFixture();
+    mkdirSync(dirname(join(worktree, linked)), { recursive: true });
+    symlinkSync(join(other, linked), join(worktree, linked));
+    await assert.rejects(removeWebCache(home, idle), /не обычная папка/u, linked);
+    assert.ok(survived(), linked);
+  }
+  const { home, worktree, other, survived } = cacheFixture();
+  rmSync(worktree, { recursive: true });
+  run(other, "init", "-b", "local-preview");
+  symlinkSync(other, worktree);
+  await assert.rejects(removeWebCache(home, idle), /не worktree превью/u);
+  assert.ok(survived());
+});
+
+test("a folder that is not the preview worktree is refused", async () => {
+  const { home, worktree } = cacheFixture("feature");
+  put(worktree, "apps/web/.next/x", "x");
+  await assert.rejects(removeWebCache(home, idle), /не worktree превью/u);
+  assert.ok(existsSync(join(worktree, "apps/web/.next/x")));
 });
 
 test("steps run in order install, shared, restart; a restart replaces the API reload", async () => {

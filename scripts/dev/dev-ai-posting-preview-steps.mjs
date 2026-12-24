@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { classifyChanges, targetLabel } from "./dev-ai-posting-preview-git.mjs";
+import { PREVIEW_BRANCH, classifyChanges, git, targetLabel } from "./dev-ai-posting-preview-git.mjs";
 
 // What the local preview does around a merge: follow-up steps a hot reload
 // cannot do, the conflict banner and the explicit web cache cleanup (task 9819).
@@ -50,20 +50,41 @@ export function conflictLines(state) {
   ];
 }
 
+/** The real path of the preview worktree in `home`; throws when it is a link, another repository copy or another branch. */
+export function assertPreviewWorktree(home) {
+  const root = join(realpathSync(home), "worktree");
+  const isOwn = lstatSync(root, { throwIfNoEntry: false })?.isDirectory() &&
+    git(root, ["rev-parse", "--show-toplevel"], { allowFail: true }).out === root &&
+    git(root, ["symbolic-ref", "--short", "HEAD"], { allowFail: true }).out === PREVIEW_BRANCH;
+  if (!isOwn) throw new Error(`${root} не worktree превью (ссылка, другая копия или не ветка ${PREVIEW_BRANCH}), ничего не остановлено и не удалено`);
+  return root;
+}
+
+/** apps/web/.next of the preview, or null when absent. Every part must be a real folder: a link leads into another copy. */
+export function previewWebCache(home) {
+  let path = assertPreviewWorktree(home);
+  for (const part of ["apps", "web", ".next"]) {
+    path = join(path, part);
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (!stat.isDirectory()) throw new Error(`${path} не обычная папка (ссылка?), ничего не удалено`);
+  }
+  return path;
+}
+
 /**
  * Deletes only apps/web/.next of the preview worktree. `inUse` must turn false
  * first: deleting the cache under a running Next breaks Turbopack.
  */
-export async function removeWebCache(worktree, { inUse, timeoutMs = 15_000, intervalMs = 250 }) {
-  const cache = join(realpathSync(worktree), "apps", "web", ".next");
+export async function removeWebCache(home, { inUse, timeoutMs = 15_000, intervalMs = 250 }) {
   const deadline = Date.now() + timeoutMs;
   while (inUse()) {
-    if (Date.now() >= deadline) throw new Error(`${cache} ещё держит запущенный Next, кэш не удалён. Останови этот процесс и повтори --clean-web`);
+    if (Date.now() >= deadline) throw new Error("apps/web/.next превью ещё держит запущенный Next, кэш не удалён. Останови этот процесс и повтори --clean-web");
     await delay(intervalMs);
   }
-  const stat = lstatSync(cache, { throwIfNoEntry: false });
-  if (!stat) return false;
-  if (!stat.isDirectory()) throw new Error(`${cache} не обычная папка, ничего не удалено`);
+  // Checked after the wait, right before the deletion.
+  const cache = previewWebCache(home);
+  if (!cache) return false;
   rmSync(cache, { recursive: true, force: true });
   return true;
 }

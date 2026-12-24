@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { previewHome, resolveAiPostingPorts } from "./dev-ai-posting-config.mjs";
+import { previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   ensureClean,
@@ -20,7 +20,7 @@ import {
   worktreeExists,
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
-import { conflictLines, removeWebCache, settle as settleSteps, touchApiEntry } from "./dev-ai-posting-preview-steps.mjs";
+import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps, touchApiEntry } from "./dev-ai-posting-preview-steps.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 import { waitForHttpReady } from "./dev-service-readiness.mjs";
 
@@ -75,10 +75,17 @@ const webCacheInUse = () => {
   return stackRunsFromPreview() || Boolean(existsSync(lock) && spawnSync("lsof", ["-t", lock], { encoding: "utf8" }).stdout?.trim());
 };
 
+const isPreviewRoot = (root) => existsSync(root) && realpathSync(root) === realpathSync(WORKTREE);
 const stackRunsFromPreview = () => {
   const root = runningStackRoot();
-  return Boolean(root) && realpathSync(root) === realpathSync(WORKTREE);
+  return Boolean(root) && isPreviewRoot(root);
 };
+
+/** Refuses when the web port belongs to another checkout: its stack is never stopped by a restart or a cleanup. */
+function assertPortNotForeign(consequence) {
+  const root = runningStackRoot();
+  if (root && !isPreviewRoot(root)) throw new Error(`Порт ${ports.web} занят стеком не из превью (${root}), он не остановлен; ${consequence}. Переключить стенд на превью: --start`);
+}
 
 function mainCheckoutEnvFile() {
   if (process.env.NEXELOQ_LOCAL_ENV_FILE) return process.env.NEXELOQ_LOCAL_ENV_FILE;
@@ -87,17 +94,24 @@ function mainCheckoutEnvFile() {
   return existsSync(candidate) ? candidate : "";
 }
 
-/** Starts (or restarts) the hot-reload stack from the preview worktree; only the AI-posting launcher is stopped. */
-async function startStack({ restart, environment = {} }) {
+/**
+ * Starts (or restarts) the hot-reload stack from the preview worktree. Only
+ * launchers registered for this very worktree are stopped. Another checkout is
+ * stopped only by an explicit `--start` (`takeover`), whose purpose is the switch.
+ */
+async function startStack({ takeover = false } = {}) {
+  const worktree = assertPreviewWorktree(HOME);
+  if (!takeover) assertPortNotForeign("стек превью не перезапущен");
   const root = runningStackRoot();
-  const fromPreview = Boolean(root) && realpathSync(root) === realpathSync(WORKTREE);
-  if (fromPreview && !restart) return say(`стек уже идёт из превью: ${webUrl}`);
-  if (root) {
+  if (takeover && root && !isPreviewRoot(root)) {
     // Seed the sync snapshot state once so the scheduled sync cannot overwrite local settings.
-    if (!fromPreview && existsSync(join(root, SYNC_STATE)) && !existsSync(join(HOME, SYNC_STATE))) copyFileSync(join(root, SYNC_STATE), join(HOME, SYNC_STATE));
-    say(`останавливаю только лаунчер AI-постинга (${root}); незакоммиченное там не трогаю`);
+    if (existsSync(join(root, SYNC_STATE)) && !existsSync(join(HOME, SYNC_STATE))) copyFileSync(join(root, SYNC_STATE), join(HOME, SYNC_STATE));
+    say(`--start: останавливаю лаунчер AI-постинга другой копии (${root}); незакоммиченное там не трогаю`);
     await stopRegisteredDevLaunchers([ports.api, ports.web], realpathSync(root));
   }
+  await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
+  const left = runningStackRoot();
+  if (left) throw new Error(`Порт ${ports.web} всё ещё занят (${left}), стек превью не запущен. Останови этот процесс и повтори --start`);
   const log = openSync(join(HOME, "stack.log"), "a");
   const child = spawn(process.execPath, ["scripts/dev/dev-ai-posting.mjs"], {
     cwd: WORKTREE,
@@ -105,27 +119,27 @@ async function startStack({ restart, environment = {} }) {
     stdio: ["ignore", log, log],
     env: {
       ...process.env,
-      ...environment,
       NEXELOQ_LOCAL_PREVIEW: "1",
       NEXELOQ_LOCAL_STATE_DIR: HOME,
       NEXELOQ_LOCAL_PREVIEW_HOME: HOME,
+      NEXELOQ_LOCAL_SYNC_HOURS: String(scheduledSyncHours(worktree)),
       ...(mainCheckoutEnvFile() ? { NEXELOQ_LOCAL_ENV_FILE: mainCheckoutEnvFile() } : {}),
     },
   });
   child.unref();
   say(`стек запускается из превью (лог ${join(HOME, "stack.log")})`);
   await waitForHttpReady(webUrl, { timeoutMs: 8 * 60_000 });
+  assertPortNotForeign("стек превью не запустился");
   say(`стек готов: ${webUrl}`);
 }
 
 /** Stops the preview launcher, deletes only the preview's apps/web/.next and starts the stack again. */
 async function cleanWeb() {
-  const root = runningStackRoot();
-  if (root && !stackRunsFromPreview()) throw new Error(`Порт ${ports.web} занят стеком не из превью (${root}), ничего не тронуто. Переключить стенд на превью: --start`);
-  await stopRegisteredDevLaunchers([ports.api, ports.web], realpathSync(WORKTREE));
-  say((await removeWebCache(WORKTREE, { inUse: webCacheInUse })) ? "удалён apps/web/.next превью" : "apps/web/.next превью уже нет");
-  // Clearing a web cache must not switch on the scheduled replacement of the local database.
-  await startStack({ restart: true, environment: { NEXELOQ_LOCAL_SYNC_HOURS: process.env.NEXELOQ_LOCAL_SYNC_HOURS ?? "0" } });
+  previewWebCache(HOME);
+  assertPortNotForeign("ничего не тронуто");
+  await stopRegisteredDevLaunchers([ports.api, ports.web], assertPreviewWorktree(HOME));
+  say((await removeWebCache(HOME, { inUse: webCacheInUse })) ? "удалён apps/web/.next превью" : "apps/web/.next превью уже нет");
+  await startStack();
 }
 
 const settle = (state, files) =>
@@ -135,7 +149,7 @@ const settle = (state, files) =>
     buildShared: () => pnpm(["--filter", "@telegram-system/shared", "build"], "изменился packages/shared"),
     reloadApi: () => touchApiEntry(WORKTREE),
     restart: async () => {
-      if (stackRunsFromPreview()) await startStack({ restart: true });
+      if (stackRunsFromPreview()) await startStack();
     },
   });
 
@@ -187,7 +201,7 @@ async function main() {
       await cleanWeb();
     } else if (startOnly) {
       await settle(state, []);
-      await startStack({ restart: true });
+      await startStack({ takeover: true });
     } else {
       if (!positional[0]) throw new Error("Укажи ветку или номер PR: pnpm dev:ai-posting:preview -- <branch|PR#> (также --refresh, --reset, --start, --status, --clean-web)");
       const target = parseTarget(positional[0]);

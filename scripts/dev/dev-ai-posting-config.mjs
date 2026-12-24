@@ -10,6 +10,14 @@ const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json",
 export const previewHome = (environment = process.env) =>
   environment.NEXELOQ_LOCAL_PREVIEW_HOME || join(homedir(), ".config", "nexeloq-agents", "local-preview");
 
+function isPreviewWorktree(repoRoot, environment) {
+  try {
+    return realpathSync(repoRoot) === realpathSync(join(previewHome(environment), "worktree"));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Sync state and requests live next to the preview when the repository root is
  * the preview worktree (so a manual `pnpm dev:ai-posting:sync` there talks to
@@ -17,11 +25,18 @@ export const previewHome = (environment = process.env) =>
  */
 export function syncStateDirectory(repoRoot, environment = process.env) {
   if (environment.NEXELOQ_LOCAL_STATE_DIR) return environment.NEXELOQ_LOCAL_STATE_DIR;
-  try {
-    return realpathSync(repoRoot) === realpathSync(join(previewHome(environment), "worktree")) ? previewHome(environment) : ".";
-  } catch {
-    return ".";
-  }
+  return isPreviewWorktree(repoRoot, environment) ? previewHome(environment) : ".";
+}
+
+/**
+ * Hours between scheduled syncs, which REPLACE the local database; 0 is off.
+ * The preview holds the owner's manual settings, so there it is off however the
+ * stack was started, unless NEXELOQ_LOCAL_SYNC_HOURS is set on purpose.
+ */
+export function scheduledSyncHours(repoRoot, environment = process.env) {
+  const configured = environment.NEXELOQ_LOCAL_SYNC_HOURS?.trim();
+  if (configured) return Number(configured);
+  return isPreviewWorktree(repoRoot, environment) ? 0 : 6;
 }
 
 export const DEFAULT_AI_POSTING_API_PORT = 4310;
