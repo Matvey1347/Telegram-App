@@ -132,9 +132,7 @@ export class TelegramChannelMessageTemplatesService {
         row.excludedProductNames.map(currentName),
       ),
       showProductViews: row.showProductViews,
-      viewProductNames: uniqueIds(
-        row.viewProductNames.map(currentName),
-      ),
+      viewProductNames: uniqueIds(row.viewProductNames.map(currentName)),
       showTotalViews: row.showTotalViews,
       viewsEmoji: row.viewsEmoji,
       totalViewsLabel: row.totalViewsLabel,
@@ -479,7 +477,10 @@ export class TelegramChannelMessageTemplatesService {
           username: channel.username || null,
           photoUrl: channel.photoUrl || null,
           tgStatUrl: channel.tgStatUrl || null,
-          emojiSource: channel.avatarEmojiIcon?.emoji || channel.presentationIcon?.emoji || '📣',
+          emojiSource:
+            channel.avatarEmojiIcon?.emoji ||
+            channel.presentationIcon?.emoji ||
+            '📣',
           subscribersCount:
             channel.currentSubscribersCount != null &&
             channel.currentSubscribersCount > 0

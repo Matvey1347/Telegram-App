@@ -27,7 +27,10 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
-import { currentAdSalesProduct, soldAdSalesProduct } from './telegram-ad-sales-format-aliases';
+import {
+  currentAdSalesProduct,
+  soldAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
