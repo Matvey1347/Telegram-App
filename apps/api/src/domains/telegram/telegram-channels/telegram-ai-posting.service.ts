@@ -454,6 +454,7 @@ export class TelegramAiPostingService {
               ? [{
                   lengthId: step.lengthId,
                   ...(typeof step.rubricId === 'string' && step.rubricId.length <= 100 ? { rubricId: step.rubricId } : {}),
+                  ...(typeof step.visualDirection === 'string' && step.visualDirection.length <= 20 ? { visualDirection: step.visualDirection } : {}),
                 }]
               : [])
         : [],

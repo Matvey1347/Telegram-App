@@ -216,6 +216,10 @@ export class TelegramAiPostingTestRunService {
       if (!settings)
         throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
       const config = settings.configuration as Record<string, unknown>;
+      const visualStep = Array.isArray(config.editorialRotation)
+        ? config.editorialRotation.find((step) => step?.lengthId === item.editorialMetadata?.length?.id)
+        : undefined;
+      const configuredVisualDirection = readTelegramAiPostingVisualDirection(visualStep?.visualDirection);
       const priorAvoidances = Array.isArray(config.imageAvoidances)
         ? config.imageAvoidances.filter(
             (value): value is string =>
@@ -273,7 +277,9 @@ export class TelegramAiPostingTestRunService {
           fallbackToGeneration: true,
           usePhotoDirectory: false,
           referenceImageUrls: preference?.references ?? [],
-          visualDirection: typeof value === 'string' && value.trim() ? undefined : readTelegramAiPostingVisualDirection(item.visualDirection),
+          visualDirection: configuredVisualDirection ??
+            (typeof value === 'string' && value.trim() ? undefined : readTelegramAiPostingVisualDirection(item.visualDirection)),
+          requireVisualConnection: Boolean(configuredVisualDirection),
           preferencePurpose: preference?.purpose,
           visualPreference: preference?.description || preference?.name,
           generationDescription: preference?.generationDescription,

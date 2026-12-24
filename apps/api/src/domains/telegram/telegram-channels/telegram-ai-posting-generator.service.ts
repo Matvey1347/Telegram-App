@@ -37,7 +37,7 @@ import {
   telegramAiPostingGenerationErrorReasons,
   telegramAiPostingSourceDiagnosticsFromError,
 } from './telegram-ai-posting-generation-outcome';
-import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingChronologicalUses, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
+import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingChronologicalUses, telegramAiPostingEditorialSelection, telegramAiPostingEditorialStep, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
 import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
@@ -52,7 +52,7 @@ import {
   settleTelegramAiPostingRetrySlot, type TelegramAiPostingRetrySlot,
 } from './telegram-ai-posting-generation-store';
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
-import { telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
+import { readTelegramAiPostingVisualDirection, telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
 import { telegramAiPostingHybridMediaMode } from './telegram-ai-posting-hybrid-media';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 const normalize = (value: string) =>
@@ -465,6 +465,9 @@ export class TelegramAiPostingGeneratorService {
       if (recoveryRubricIds && !recoveryRubrics.length)
         throw new ConflictException('AI_POSTING_POSTCARD_RUBRIC_UNAVAILABLE');
       const postcardSpheresUsed = new Set<string>();
+      const rotationIndex = (offset: number) => mode === 'MANUAL'
+        ? retrySlot?.publicationIndex ?? offset
+        : editorialOffset + offset;
       const editorialSelections = Array.from({ length: count }, (_, offset) => {
         if (retrySlot?.editorialAssignment || retrySlot?.legacyVote)
           return restoreTelegramAiPostingEditorialSelection(generationConfig, retrySlot.editorialAssignment ?? {}, retrySlot.legacyVote);
@@ -492,7 +495,7 @@ export class TelegramAiPostingGeneratorService {
           : telegramAiPostingEditorialSelection(
               currentConfig,
               index,
-              mode === 'MANUAL' && Array.isArray(currentConfig.editorialRotation) && currentConfig.editorialRotation.length ? offset : index,
+              telegramAiPostingEditorialStep(currentConfig, rotationIndex(offset)) ? rotationIndex(offset) : index,
               recent,
               inventory?.rubricBoost,
             );
@@ -506,8 +509,12 @@ export class TelegramAiPostingGeneratorService {
       const rotatePostcardStyles = postcardProfile === 'loved' &&
         generationConfig.visualVariety === true && generationConfig.imageMode === 'ai';
       const postcardStyles = preferences.filter(({ purpose }) => purpose !== 'SEARCH');
+      const configuredVisualDirections = editorialSelections.map((_, index) =>
+        readTelegramAiPostingVisualDirection(telegramAiPostingEditorialStep(generationConfig, rotationIndex(index))?.visualDirection),
+      );
       const visualDirections = editorialSelections.map((_, index) =>
         retrySlot?.editorialAssignment?.visualDirection ??
+        configuredVisualDirections[index] ??
         (generationConfig.visualVariety === true && !rotatePostcardStyles ? telegramAiPostingVisualDirection(editorialOffset + (retrySlot?.publicationIndex ?? index)) : undefined),
       );
       const assignedPreferences = editorialSelections.map(({ sphere, parentSphere }, index) =>
@@ -545,7 +552,7 @@ export class TelegramAiPostingGeneratorService {
             // The planner may correct a form that cannot illustrate its topic (food is not a landscape).
             if (!retrySlot?.editorialAssignment?.visualDirection)
               readTelegramAiPostingPlannedForms(reply, count).forEach((form, index) => {
-                if (form && visualDirections[index]) visualDirections[index] = form;
+                if (form && visualDirections[index] && !configuredVisualDirections[index]) visualDirections[index] = form;
               });
             break;
           } catch (error) {
@@ -652,6 +659,7 @@ export class TelegramAiPostingGeneratorService {
               occasionDate: holiday && offset === count - 1 ? holiday.date : undefined,
               imageMode,
               visualDirection,
+              requireVisualConnection: Boolean(configuredVisualDirections[offset]),
               visualMotif,
               assignedPreferenceId: assignedPreferences[offset]?.id,
               fallbackToGeneration: true,
