@@ -177,6 +177,11 @@ function layBlocks(cells: BoardCell[], blockKey: (item: DayItem) => string | nul
       place.span++;
     }
   }
+  // The room left beside a block reads as an empty cell, not as a hole in the grid.
+  cells.forEach((cell, row) => {
+    const lane = [...Array(lanes).keys()].find((index) => !used[row].has(index));
+    if (!cell.place && lane !== undefined) cell.place = { lane, span: 1 };
+  });
   return lanes;
 }
 

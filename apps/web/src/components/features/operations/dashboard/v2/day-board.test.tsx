@@ -242,6 +242,9 @@ describe("day board", () => {
       expect(screen.getByRole("button", { name: /^NEWS, 15:00, Ad Oleg/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 1" });
       expect(screen.getByText("15:00", { selector: "span" })).toHaveStyle({ gridColumn: "2 / span 2" });
       expect(screen.getByRole("button", { name: "CITY, 18:30: free" }).closest("div")).toHaveStyle({ gridColumn: "4" });
+      // The rows without that sale keep an empty cell there.
+      expect([...vp.parentElement!.querySelectorAll<HTMLElement>("div:empty")].map(({ style }) => [style.gridColumn, style.gridRow]))
+        .toEqual([["3", "2 / span 1"], ["3", "4 / span 1"]]);
     });
 
     it("lays two VPs of one minute side by side and gives the rows without both the whole width", () => {
