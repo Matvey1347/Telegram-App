@@ -77,10 +77,9 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     const time = channelLocalTime(item.at, timezone);
     const name = { AD: ru ? "Реклама" : "Ad", VP: ru ? "ВП" : "VP", CONTENT: ru ? "пост" : "post" }[kind];
     const paid = ad?.paid == null ? null : ad.paid ? (ru ? "оплачено" : "paid") : (ru ? "ждёт оплату" : "unpaid");
-    const noPost = ad?.hasPost === false;
-    const label = [channel, time, off && offText, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, covers && (ru ? "перекрывает топ рекламы" : "covers ad"), noPost && (ru ? "поста ещё нет" : "no post yet")].filter(Boolean).join(", ");
+    const label = [channel, time, off && offText, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, covers && (ru ? "перекрывает топ рекламы" : "covers ad")].filter(Boolean).join(", ");
     const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-    const props = { className: styles.entry, "data-tone": tone, "data-bad": covers || check?.state === "bad", "data-no-post": noPost, "data-off": off || undefined, "aria-label": label, title: label };
+    const props = { className: styles.entry, "data-tone": tone, "data-bad": covers || check?.state === "bad", "data-off": off || undefined, "aria-label": label, title: label };
     const content = <>
       {(off || (mode === "all" && covers === undefined)) && <small>{time}</small>}
       <b>{kind === "AD" && covers !== undefined ? (ru ? "Рекл." : "Ad") : kind === "AD" && item.title ? initials(item.title) : name}</b>
@@ -145,7 +144,6 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <span><i data-tone="waiting" />{ru ? "ждёт оплату" : "unpaid"}</span>
         <span><i data-tone="vp" />{ru ? "ВП" : "VP"}</span>
         {mode === "all" && <span><i data-tone="post" />{ru ? "пост" : "post"}</span>}
-        <span><i data-no-post="true" />{ru ? "поста ещё нет" : "no post yet"}</span>
         {hasOff && <span><i data-off="true" />{offText}</span>}
         {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>

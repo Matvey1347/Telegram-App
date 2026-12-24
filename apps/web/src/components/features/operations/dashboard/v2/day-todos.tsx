@@ -19,10 +19,9 @@ import styles from "./today-v2.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
 const FIRST_TODOS = 3;
-const FIRST_PLACES = 3;
 const ADS_PAGE = "/ad-campaigns?section=mutual-promotion";
 
-/** "To do": debts, ads and VPs without a post, bot posts without a channel. One read; a row opens the thing itself. */
+/** "To do": debts, VPs without a post, bot posts without a channel. One read; a row opens the thing itself. */
 export function DayTodos({ calendar: { days, timezone }, onOpenSale }: { calendar: Pick<DayCalendar, "days" | "timezone">; onOpenSale: (saleId: string) => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
@@ -48,12 +47,7 @@ export function DayTodos({ calendar: { days, timezone }, onOpenSale }: { calenda
     }
     if (todo.kind === "BOT_POST")
       return { Icon: Send, tone: "vp", text: ru ? "Пост из бота ждёт канал" : "A post from the bot waits for a channel", caption: todo.text || (ru ? "без текста" : "no text") };
-    const noPost = ru ? "Нет поста" : "No post";
-    if (todo.kind === "VP_WITHOUT_POST")
-      return { Icon: FileText, tone: "post", text: `${noPost}: ${ru ? "ВП" : "VP"} · ${todo.title}`, caption: todo.at ? `${ru ? "выход" : "out"} ${when(todo.at)}` : ru ? "дата не выбрана" : "no date yet" };
-    const more = todo.places.length - FIRST_PLACES;
-    const places = todo.places.slice(0, FIRST_PLACES).map(({ channel, at }) => `${channel}, ${when(at)}`).join("; ");
-    return { Icon: FileText, tone: "post", text: `${noPost}: ${ru ? "Реклама" : "Ad"} · ${todo.title}`, caption: more > 0 ? `${places}; ${ru ? "ещё" : "more:"} ${more}` : places };
+    return { Icon: FileText, tone: "post", text: `${ru ? "Нет поста: ВП" : "No post: VP"} · ${todo.title}`, caption: todo.at ? `${ru ? "выход" : "out"} ${when(todo.at)}` : ru ? "дата не выбрана" : "no date yet" };
   };
 
   const row = (todo: DashboardTodo) => {
@@ -81,7 +75,7 @@ export function DayTodos({ calendar: { days, timezone }, onOpenSale }: { calenda
       <h2 className={styles.blockTitle}>{title}</h2>
       {isLoading ? <Skeleton className={styles.todosSkeleton} />
         : isError && !data ? <ErrorState text={ru ? "Не удалось загрузить список дел" : "Could not load the to-do list"} onRetry={() => void refetch()} />
-        : !items.length ? <p className={styles.empty}>{!workspace?.access?.isOwner ? (ru ? "Всё сделано." : "All done.") : ru ? "Всё сделано: долгов и рекламы без поста нет." : "All done: no debts and no ads without a post."}</p>
+        : !items.length ? <p className={styles.empty}>{!workspace?.access?.isOwner ? (ru ? "Всё сделано." : "All done.") : ru ? "Всё сделано: долгов нет." : "All done: no debts."}</p>
         : items.slice(0, FIRST_TODOS).map(row)}
       {data && data.total > FIRST_TODOS && (
         <button type="button" className={styles.all} aria-haspopup="dialog" onClick={() => setListOpen(true)}>{ru ? "Показать все" : "Show all"}: {data.total}</button>

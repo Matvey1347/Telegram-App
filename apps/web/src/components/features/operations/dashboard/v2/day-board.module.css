@@ -30,14 +30,12 @@
 .board .entry[data-tone="free"] { color: var(--color-blue-300); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-blue-300) 25%, transparent); }
 .board .entry[data-tone="top"] { color: var(--color-amber-300); font-weight: 560; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-amber-300) 35%, transparent); }
 .board [data-bad="true"] { box-shadow: inset 0 0 0 2px var(--color-rose-500); }
-.board [data-no-post="true"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-rose-500); }
 /* Outside the channel's schedule: the same colours, a dashed frame and the real time inside. */
 .board [data-off="true"] { border: 1.5px dashed currentColor; }
 .past { height: 46px; border-radius: 10px; background: repeating-linear-gradient(-45deg, var(--soft) 0 5px, transparent 5px 10px); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--color-neutral-500); font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { position: relative; width: 12px; height: 12px; border-radius: 4px; }
-.legend i[data-no-post="true"]::after { top: 2px; right: 2px; }
 .board :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .entry[data-tone="free"]:enabled:hover { background: var(--color-blue-950); } }
 @media (prefers-reduced-motion: reduce) { .entry { transition: none; } }

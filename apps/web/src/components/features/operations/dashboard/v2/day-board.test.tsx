@@ -55,7 +55,7 @@ describe("day board", () => {
     ], [post("swap", "15:05", "VP")]);
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "18:30"]);
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
-    const deal = screen.getByRole("button", { name: /^City, 13:17, outside the schedule, Ad Oleg Berg.*unpaid, no post yet$/ });
+    const deal = screen.getByRole("button", { name: /^City, 13:17, outside the schedule, Ad Oleg Berg.*unpaid$/ });
     expect(deal).toHaveTextContent("13:17");
     expect(deal).toHaveAttribute("data-tone", "waiting");
     expect(deal).toHaveAttribute("data-off", "true");
@@ -136,7 +136,7 @@ describe("day board", () => {
     for (const over of [{ reason: "UNSYNCED" }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
       expect(shortFormat(ad({ violation: null, ...over }), false)).toEqual(["1/24", "→?"]);
     show({}, [ad({ violation: null, reason: "UNSYNCED", paid: false, hasPost: false })]);
-    const cell = screen.getByRole("button", { name: /time on top unknown: no fresh data.*unpaid, no post yet/ });
+    const cell = screen.getByRole("button", { name: /time on top unknown: no fresh data.*unpaid$/ });
     expect(cell).toHaveTextContent("→?");
     expect(within(cell).getByText("→?")).toHaveAttribute("data-check", "unknown");
   });

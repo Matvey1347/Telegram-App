@@ -16,7 +16,7 @@ const debt = (saleId: string, more: object = {}): DashboardTodo =>
 const all: DashboardTodo[] = [
   debt("s1"),
   debt("s2", { amount: null, at: null, partlyPaid: true }),
-  { kind: "AD_WITHOUT_POST", saleId: "s3", title: "Studio", places: ["A", "B", "C", "D"].map((channel) => ({ channel, at: "2026-12-23T10:00:00.000Z" })) },
+  debt("s3", { title: "Studio", leads: true, partlyPaid: true, at: "2026-12-23T10:00:00.000Z" }),
   { kind: "VP_WITHOUT_POST", id: "f1", folder: true, title: "Swap", at: "2026-12-25T08:10:00.000Z" },
   { kind: "VP_WITHOUT_POST", id: "p1", folder: false, title: "Own", at: null },
   { kind: "BOT_POST", id: "b1", text: "Morning news" },
@@ -44,7 +44,7 @@ describe("v2 to-do block", () => {
     expect((await within(block).findAllByRole("button")).map((row) => row.textContent)).toEqual([
       "Not paid: Buyer s1left: 300 UAH, out today 16:30",
       "Paid in part: Buyer s2no amount set",
-      "No post: Ad · StudioA, tomorrow 10:00; B, tomorrow 10:00; C, tomorrow 10:00; more: 1",
+      "Requests not paid: Studioleft: 300 UAH, out tomorrow 10:00",
       "Show all: 6",
     ]);
     fireEvent.click(within(block).getByRole("button", { name: "Show all: 6" }));
@@ -70,7 +70,7 @@ describe("v2 to-do block", () => {
 
   it("promises no debts only to the owner, who sees them all", async () => {
     show([]);
-    expect(await screen.findByText("All done: no debts and no ads without a post.")).toBeInTheDocument();
+    expect(await screen.findByText("All done: no debts.")).toBeInTheDocument();
     cleanup();
     access.isOwner = false;
     show([]);

@@ -109,12 +109,23 @@ integration('dashboard to-do list in PostgreSQL', () => {
       } as unknown as WorkspaceAuthorizationService,
     ).todos(userId);
 
-  it('lists debts, ads and promotions without a post and bot posts, and nothing that is settled', async () => {
+  it('lists debts, promotions without a post and bot posts, and nothing that is settled', async () => {
     const posted = { place: { publishedAt: inDays(-1) } };
     await sale('No amount', { days: -12, ...posted });
-    await sale('Half paid', { days: -1, price: 500, paid: 200, ...posted });
+    await sale('Not paid', { days: -1, price: 500, ...posted });
     await sale('Leads', { days: -20, dealKind: 'LEADS', ...posted });
+    await sale('Half of the leads', {
+      days: -25,
+      dealKind: 'LEADS',
+      price: 500,
+      paid: 200,
+      ...posted,
+    });
+    // The post goes out through another service: not a thing to do.
     await sale('Paid, no post', { days: 2, price: 500, paid: 500 });
+    // What came in is what the deal brought: nobody chases the last hryvnia.
+    await sale('A little less', { days: 1, price: 200, paid: 199 });
+    await sale('Split sums', { days: 1, price: 1650, paid: 1649.9999999999998 });
     await sale('Paid', { days: -2, price: 500, paid: 500, ...posted });
     await sale('Free', { days: -2, financeSkipped: true, ...posted });
     await sale('Cancelled', { status: 'CANCELLED' });
@@ -168,13 +179,14 @@ integration('dashboard to-do list in PostgreSQL', () => {
 
     const { items, total } = await read([]);
     expect(items).toMatchObject([
-      { kind: 'UNPAID', title: 'Half paid', partlyPaid: true, amount: '300' },
+      { kind: 'UNPAID', title: 'Not paid', partlyPaid: false, amount: '500' },
       { kind: 'UNPAID', title: 'No amount', partlyPaid: false, amount: null },
       { kind: 'UNPAID', title: 'Leads', leads: true },
       {
-        kind: 'AD_WITHOUT_POST',
-        title: 'Paid, no post',
-        places: [{ channel: 'City' }],
+        kind: 'UNPAID',
+        title: 'Half of the leads',
+        partlyPaid: true,
+        amount: '300',
       },
       { kind: 'VP_WITHOUT_POST', title: 'VP dated', folder: false },
       { kind: 'VP_WITHOUT_POST', title: 'VP undated', at: null },
