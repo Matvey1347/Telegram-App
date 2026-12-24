@@ -9,6 +9,8 @@ import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { canOpenNavigationPath } from "./navigation-model";
 import { useLastPageMemory } from "@/hooks/use-last-page-memory";
 import { useAccountAppearanceSync } from "./use-appearance-preference";
+import { useDesignIcons } from "./use-design-icons";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { useGlobalRefresh } from "./use-global-refresh";
@@ -65,6 +67,7 @@ export function useAppShellState() {
     }
   }, [currentAccount?.locale, locale, setLocale]);
   useAccountAppearanceSync(currentAccount);
+  useDesignIcons(useAppearance().appearance.design);
   const handleLogout = () => {
     qc.clear();
     clearPersistedQueryCache();
