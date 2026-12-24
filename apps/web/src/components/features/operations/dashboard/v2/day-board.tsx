@@ -18,8 +18,6 @@ import { initials, NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
-/** The owner wants every channel at once; only a very large workspace folds the rest. */
-const FIRST_CHANNELS = 20;
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
@@ -34,7 +32,6 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const [picked, setPicked] = useState(days[0]);
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
-  const [showAll, setShowAll] = useState(false);
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<CreateSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
@@ -68,7 +65,6 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const broken = board.rows.some(({ cells }) => cells.some((cell) => [...cell.items, ...cell.off].some(({ ad }) => ad?.violation)));
   const hasOff = board.rows.some(({ cells }) => cells.some((cell) => cell.off.length > 0));
   const offText = ru ? "вне расписания" : "outside the schedule";
-  const rows = showAll ? board.rows : board.rows.slice(0, FIRST_CHANNELS);
 
   const create = (slot: CreateSlot) => {
     setWeek(false);
@@ -114,7 +110,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
           <span className={styles.corner} />
           {board.columns.map((time, index) => <span key={time} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{time || offText}</span>)}
-          {rows.map(({ channelId, cells }) => {
+          {board.rows.map(({ channelId, cells }) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             return [
               <Link key={channelId} href={`/telegram/channels/${channelId}`} prefetch={false} className={styles.who} aria-label={channel.title} title={channel.title}>
@@ -143,11 +139,6 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
             ];
           })}
         </div>
-      )}
-      {channels.length > FIRST_CHANNELS && (
-        <button type="button" className={styles.link} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-          {showAll ? (ru ? "Свернуть" : "Show fewer") : `${ru ? "Показать все каналы" : "Show all channels"}: ${channels.length}`}
-        </button>
       )}
       <p className={styles.legend}>
         <span><i data-tone="paid" />{ru ? "оплачено" : "paid"}</span>

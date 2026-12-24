@@ -173,17 +173,12 @@ describe("day board", () => {
     expect(screen.getByRole("heading", { name: "No free slots" })).toBeInTheDocument();
   });
 
-  it("shows every channel at once, folds only a very long list, and changes the day", () => {
+  it("shows every channel at once in the given order, however many there are, and changes the day", () => {
     const many = (length: number) => ({ channels: Array.from({ length }, (_, index) => ({ id: index ? `c${index}` : "city", title: `Channel ${index}` })) as never });
-    const shown = () => screen.getAllByRole("link", { name: /^Channel \d+$/ }).length;
-    show(many(20));
-    expect(shown()).toBe(20);
-    expect(screen.queryByRole("button", { name: /Show all channels/ })).toBeNull();
-    cleanup();
-    show(many(21));
-    expect(shown()).toBe(20);
-    fireEvent.click(screen.getByRole("button", { name: "Show all channels: 21" }));
-    expect(shown()).toBe(21);
+    show(many(40));
+    expect(screen.getAllByRole("link", { name: /^Channel \d+$/ }).map((link) => link.textContent && link.getAttribute("aria-label")))
+      .toEqual(Array.from({ length: 40 }, (_, index) => `Channel ${index}`));
+    expect(screen.queryByRole("button", { name: /channels|fewer/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
     expect(columns()).toEqual(["09:00"]);
   });

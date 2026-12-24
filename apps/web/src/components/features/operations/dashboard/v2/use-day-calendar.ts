@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAdSalesChannels } from "@/components/features/growth/ad-sales/use-ad-sales-channels";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { telegramChannelNetworksApi } from "@/lib/api";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
+import { networkKeys } from "@/lib/query-keys";
+import { orderChannels } from "./channel-order";
 import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
 
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days. */
@@ -22,9 +26,12 @@ export function useDayCalendar() {
   const days = useMemo(() => boardDays("UTC", new Date(`${today}T12:00:00Z`)), [today]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
+  const networks = useQuery({ queryKey: networkKeys.options(), queryFn: telegramChannelNetworksApi.listOptions, staleTime: 5 * 60_000 });
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
-  const channels = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
-  const channelIds = useMemo(() => channels.map((channel) => channel.id), [channels]);
+  const sold = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
+  const channels = useMemo(() => orderChannels(sold, networks.data ?? []), [sold, networks.data]);
+  // Not the board's order: that one changes when the networks arrive and would read the calendar twice.
+  const channelIds = useMemo(() => sold.map((channel) => channel.id), [sold]);
   const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
   const items = useMemo(() => (calendar.data ? calendarItems(calendar.data) : []), [calendar.data]);
   return {
@@ -32,7 +39,8 @@ export function useDayCalendar() {
     postableChannels: saleableChannels,
     slots: calendar.data?.adSlotsByChannel,
     carriedTops: calendar.data?.carriedTops,
-    loading: channelsQuery.isLoading || calendar.isLoading,
+    // Rows must not jump under a finger. Without networks the board still works, ordered by size.
+    loading: channelsQuery.isLoading || networks.isLoading || calendar.isLoading,
     failed: channelsQuery.isError || calendar.isError,
     retry: () => void (channelsQuery.isError ? channelsQuery.refetch() : calendar.refetch()),
   };

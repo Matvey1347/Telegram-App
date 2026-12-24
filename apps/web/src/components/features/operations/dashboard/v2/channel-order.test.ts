@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { orderChannels } from "./channel-order";
+
+const channel = (id: string, currentSubscribersCount?: number) => ({ id, currentSubscribersCount });
+const network = (id: string, ...ids: string[]) => ({ id, channels: ids.map((channelId) => ({ id: channelId })) });
+const ids = (channels: { id: string }[]) => channels.map(({ id }) => id);
+
+describe("board channel order", () => {
+  it("keeps a topic together, larger topics and channels first, whatever wide networks exist", () => {
+    const channels = [channel("biz-small", 745), channel("cards", 8569), channel("mentor", 7710), channel("tips", 28680),
+      channel("biz", 1937), channel("cards-small", 2707), channel("freud", 12125), channel("day", 25321)];
+    const psychology = ["mentor", "freud", "tips", "day"];
+    const cards = ["cards", "cards-small"];
+    expect(ids(orderChannels(channels, [
+      network("system-all", ...ids(channels)),
+      network("traffic", ...psychology, ...cards),
+      network("psychology", ...psychology),
+      network("cards", ...cards),
+      network("business", "biz-small", "biz"),
+    ]))).toEqual(["tips", "day", "freud", "mentor", "cards", "cards-small", "biz", "biz-small"]);
+  });
+
+  it("puts channels without a topic last and ones of unknown size after the known", () => {
+    const channels = [channel("new"), channel("huge", 90_000), channel("a", 10), channel("b", 20)];
+    expect(ids(orderChannels(channels, [network("topic", "a", "b", "gone")]))).toEqual(["b", "a", "huge", "new"]);
+  });
+
+  it("orders by size alone when there are no networks", () => {
+    expect(ids(orderChannels([channel("a", 10), channel("b", 20)], [network("system-all", "a", "b")]))).toEqual(["b", "a"]);
+    expect(orderChannels([], [])).toEqual([]);
+  });
+});

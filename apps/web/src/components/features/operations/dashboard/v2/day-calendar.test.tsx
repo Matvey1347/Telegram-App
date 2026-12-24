@@ -1,15 +1,20 @@
 import type { DashboardAdPlacement, DashboardPublication } from "@telegram-system/shared";
-import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
 import { useDayCalendar } from "./use-day-calendar";
 
 const read = vi.hoisted(() => vi.fn(() => ({})));
+const listOptions = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ telegramChannelNetworksApi: { listOptions } }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws" } }) }));
 vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
 vi.mock("@/lib/features/telegram/use-dashboard-calendar", () => ({ useDashboardCalendar: read }));
 vi.mock("@/components/features/growth/ad-sales/use-ad-sales-channels", () => {
-  const channels = [{ id: "city", title: "City" }, { id: "lab", title: "Lab", isTest: true }, { id: "sea", title: "Test drive", isTest: false }];
+  const channels = [{ id: "city", title: "City", currentSubscribersCount: 9 }, { id: "lab", title: "Lab", isTest: true },
+    { id: "sea", title: "Test drive", isTest: false, currentSubscribersCount: 5 }, { id: "town", title: "Town", currentSubscribersCount: 1 }];
   return { useAdSalesChannels: () => ({ query: {}, channels, saleableChannels: channels }) };
 });
 
@@ -64,8 +69,28 @@ describe("day calendar", () => {
   });
 });
 
-it("leaves channels marked as test ones out of the board, whatever their name is", () => {
-  const { result } = renderHook(() => useDayCalendar());
-  expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea"]);
-  expect(read).toHaveBeenCalledWith("ws", ["city", "sea"], expect.anything());
+describe("board channels", () => {
+  const board = () => renderHook(() => useDayCalendar(), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
+  });
+  beforeEach(() => { listOptions.mockReset(); read.mockClear(); });
+
+  it("leaves channels marked as test ones out, whatever their name is, and keeps a network together", async () => {
+    listOptions.mockResolvedValue([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }, { id: "lab" }] }]);
+    const { result } = board();
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBeFalsy());
+    expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "town", "sea"]);
+    // The same read before and after the networks arrive.
+    expect(new Set(read.mock.calls.map((call: unknown[]) => String(call[1])))).toEqual(new Set(["city,sea,town"]));
+  });
+
+  it("still opens, ordered by size, when the networks could not be read", async () => {
+    listOptions.mockRejectedValue(new Error("offline"));
+    const { result } = board();
+    await waitFor(() => expect(result.current.loading).toBeFalsy());
+    expect(result.current.failed).toBeFalsy();
+    expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+  });
 });
