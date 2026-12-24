@@ -1,0 +1,22 @@
+const { ORIGIN, assert } = require('../lib/harness.cjs');
+
+const PHONE = { width: 390, height: 844 };
+
+module.exports = {
+  // The overflow was found in the Russian UI: its labels are the widest.
+  slug: 'v2-posts-narrow', name: 'New design at 390 px: the Posts page is not wider than the screen',
+  fixtures: { channels: ['Alpha'], adProducts: false, locale: 'ru' },
+  async run({ page, db, channels: [channel] }) {
+    await db.telegramChannel.update({ where: { id: channel.id }, data: { title: 'Test 2' } });
+    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.setViewportSize(PHONE);
+    await page.goto(`${ORIGIN}/telegram-posts/${channel.id}/editor`);
+    const reschedule = page.getByRole('button', { name: 'Перепланировать запланированные публикации' });
+    await reschedule.waitFor({ timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready);
+    const box = await reschedule.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= PHONE.width, `"reschedule" spans ${box.x}..${box.x + box.width}px`);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= PHONE.width, `the page is ${width}px wide`);
+  },
+};
