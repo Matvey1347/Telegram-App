@@ -169,6 +169,7 @@ export function useAdSaleModalSession(
             ),
           )
         : "",
+      priceTyped: false,
     };
   }, [
     accounts,
@@ -222,6 +223,7 @@ export function useAdSaleModalSession(
       setPlacements(draft.placements);
       networkPricing.setMode(draft.networkPricingMode);
       networkPricing.setTotalPrice(draft.networkTotalPrice);
+      networkPricing.setTyped(draft.priceTyped ?? true);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
@@ -249,6 +251,7 @@ export function useAdSaleModalSession(
       placements,
       networkPricingMode: networkPricing.mode,
       networkTotalPrice: networkPricing.totalPrice,
+      priceTyped: networkPricing.typed,
     }),
     [
       leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
@@ -259,6 +262,7 @@ export function useAdSaleModalSession(
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
+      networkPricing.typed,
       placementDateRange,
       placementDates,
       dayChosen,

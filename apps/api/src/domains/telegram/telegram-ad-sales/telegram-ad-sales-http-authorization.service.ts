@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
@@ -29,6 +33,21 @@ export class TelegramAdSalesHttpAuthorizationService {
       'adSales.sales.editOwn',
       'adSales.sales.editAny',
     );
+  }
+
+  /** Whether the member may open this sale. */
+  async canView(userId: string, saleId: string): Promise<boolean> {
+    try {
+      await this.requireSale(userId, saleId, 'view');
+      return true;
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof NotFoundException
+      )
+        return false;
+      throw error;
+    }
   }
 
   async requireSale(

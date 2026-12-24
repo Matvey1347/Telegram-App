@@ -170,28 +170,49 @@ describe('StreamResponseService', () => {
 
     await run(() => Promise.resolve({ ok: true }));
     expect(applicationLogger.writeStructured).not.toHaveBeenCalled();
-    await run(() => Promise.reject(new Error('No exchange rate')));
-    expect(applicationLogger.writeStructured).toHaveBeenCalledTimes(1);
-    expect(applicationLogger.writeStructured).toHaveBeenCalledWith(
-      expect.objectContaining({
-        level: 'error',
-        event: 'test.checkout.failed',
-        message: 'No exchange rate',
-      }),
+    // An unexpected failure: its text may name a client, so only its kind is kept.
+    await run(() =>
+      Promise.reject(
+        Object.assign(new Error('Insert failed for @client'), {
+          code: 'P2002',
+        }),
+      ),
     );
-    // The browser left before the answer: the reason would be lost with it.
+    expect(applicationLogger.writeStructured).toHaveBeenCalledTimes(1);
+    expect(applicationLogger.writeStructured).toHaveBeenLastCalledWith({
+      level: 'error',
+      kind: 'application',
+      source: 'StreamResponseService',
+      event: 'test.checkout.failed',
+      message: 'Stream failed for test.checkout',
+      durationMs: expect.any(Number) as number,
+      statusCode: 500,
+      errorName: 'Error',
+      errorCode: 'P2002',
+    });
+    // An expected refusal is a warning, also when the browser left before the answer.
     const gone = responseHarness().response;
     await service.stream(gone, {
       eventPrefix: 'test.checkout',
       persistLifecycleLogs: 'failures',
       action: () => {
         gone.emit('close');
-        return Promise.reject(new Error('The slot is taken'));
+        return Promise.reject(
+          new BadRequestException('The slot of @client is taken'),
+        );
       },
     });
     expect(applicationLogger.writeStructured).toHaveBeenLastCalledWith(
-      expect.objectContaining({ message: 'The slot is taken' }),
+      expect.objectContaining({
+        level: 'warn',
+        event: 'test.checkout.refused',
+        statusCode: 400,
+        errorName: 'BadRequestException',
+      }),
     );
+    expect(
+      JSON.stringify(applicationLogger.writeStructured.mock.calls),
+    ).not.toMatch(/@client|stack/);
   });
 
   it('preserves machine error codes and parameters in stream errors', async () => {

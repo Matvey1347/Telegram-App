@@ -1,6 +1,5 @@
 "use client";
 
-import type { RefObject } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Select } from "@/components/ui/v2/primitives";
@@ -40,10 +39,8 @@ export function PaidAtFields({ date, time, timezone, invalid, onDate, onTime }:
   </StepFold>;
 }
 
-export function PriceStep({ sale, accounts, channels, timezone, onAccount, priceTouchedRef, onEdit }:
-  { sale: NewSale; accounts: Account[]; channels: TelegramChannel[]; timezone: string; onAccount: (id: string) => void;
-    /** Set by a total typed here: from then on it does not follow the price list. */
-    priceTouchedRef: RefObject<boolean>; onEdit: () => void }) {
+export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdit }:
+  { sale: NewSale; accounts: Account[]; channels: TelegramChannel[]; timezone: string; onAccount: (id: string) => void; onEdit: () => void }) {
   const i18n = useI18n(), { t } = i18n;
   const { externalSale, financeSkipped, networkPricing, quotePreview, paymentCurrency: currency } = sale;
   const ready = quotePreview.hasResolvedQuote;
@@ -58,7 +55,7 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, price
     : <StepField label={t("newSale.total")} big invalid={wrongTotal} hint={!ready ? quotePreview.errors.length ? undefined : t("newSale.quoting")
       : networkPricing.recommendedTotal > 0 ? undefined : t("newSale.noListPrice")}>
       <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
-        onChange={event => { priceTouchedRef.current = true; onEdit(); networkPricing.setTotalPrice(event.target.value); }} />
+        onChange={event => { onEdit(); networkPricing.setTotalPrice(event.target.value); }} />
     </StepField>;
   const paid = <>
     <AccountField accounts={accounts} value={sale.accountId} invalid={wrongAccount} onChange={onAccount} />

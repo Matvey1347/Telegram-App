@@ -31,6 +31,28 @@ describe('Telegram Ad Sales HTTP financial authorization', () => {
     };
   }
 
+  it('lets a member who edits only their own sales open only a sale assigned to them (#9854)', async () => {
+    const { service, findFirst } = fixture([
+      'adSales.sales.view',
+      'adSales.sales.editOwn',
+    ]);
+    await expect(service.canView('user', 'sale')).resolves.toBe(true);
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'sale',
+          workspaceId: 'workspace',
+          assignedMemberId: 'member',
+        },
+      }),
+    );
+    findFirst.mockResolvedValue(null);
+    await expect(service.canView('user', 'sale')).resolves.toBe(false);
+    await expect(fixture([]).service.canView('user', 'sale')).resolves.toBe(
+      false,
+    );
+  });
+
   it('restricts a batch payment to editable sales and requires payment access', async () => {
     const keys = ['adSales.sales.view', 'adSales.sales.editOwn'];
     await expect(fixture(keys).service.paymentScope('user')).rejects.toThrow(

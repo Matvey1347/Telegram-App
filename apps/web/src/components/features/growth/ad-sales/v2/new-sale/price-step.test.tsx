@@ -56,7 +56,7 @@ it("takes the client's remembered price in the new currency, even when the numbe
 it("asks for the sum when the price list has no price for the format", () => {
   const sale = { advertiserContact: "", quotePreview: { hasResolvedQuote: true, errors: [] }, paymentCurrency: "UAH", placements: [], productsByChannelId: {}, commonFormats: [],
     networkPricing: { mode: "total", totalPrice: "0", recommendedTotal: 0, setTotalPrice: vi.fn() } } as unknown as NewSale;
-  renderWithI18n(<PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} priceTouchedRef={{ current: false }} onEdit={vi.fn()} />);
+  renderWithI18n(<PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} onEdit={vi.fn()} />);
   expect(screen.getByText("The price list has no price for this format: enter the sum.")).toBeVisible();
 });
 

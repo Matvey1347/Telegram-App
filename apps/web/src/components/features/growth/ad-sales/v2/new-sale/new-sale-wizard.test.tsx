@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { clearAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -78,6 +78,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
   api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
   api.listProductsByChannels.mockResolvedValue(products);
+  api.findCheckoutAttempt.mockReset().mockResolvedValue({ recorded: false, saleId: null });
   const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
   // 18:00 is sold in one of the channels, so it is not a common free time.
   schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [slot("14:00"), slot("18:00")], "channel-2": [slot("14:00"), slot("18:00", "OCCUPIED")] });
@@ -164,7 +165,8 @@ it("sends exactly what the classic window sends for the same answers", async () 
   await question("Review");
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual(vi.mocked(classic.props.onSubmit).mock.calls[0][0]);
+  // Besides, a first sending asks the server to refuse a key that already has a deal.
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({ ...vi.mocked(classic.props.onSubmit).mock.calls[0][0], rejectReplay: true });
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
@@ -684,7 +686,7 @@ it("sends the sale when the search fails, and a late answer does not change the 
   expect(screen.getByText("regular")).toBeVisible();
   expect(screen.queryByText(/Regular/)).toBeNull();
   // Refused: the form is the user's again, and the next try goes to the client that was found.
-  refuse(new Error("The slot is taken"));
+  refuse(Object.assign(new Error("The slot is taken"), { code: "BAD_REQUEST" }));
   expect(await screen.findByText(/Regular/)).toBeVisible();
 });
 
@@ -820,33 +822,192 @@ it("hides everything about money behind «Free»", async () => {
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ financeSkipped: true, placements: [{ agreedPrice: 0 }, { agreedPrice: 0 }] });
 });
 
-it("lets a sale with a lost answer go again without a warning about a possible copy", async () => {
-  api.findCheckoutAttempt.mockResolvedValue({ saleId: null });
-  const onSubmit = vi.fn().mockImplementationOnce(async () => { markAdSaleCheckoutUncertain(); throw new Error("Failed to fetch"); }).mockResolvedValue({ sale: {} });
-  const { props } = await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit });
+/** The server: one deal per key, a repeat of it returns the same deal, other answers under the key are refused. */
+function saleServer() {
+  type Sent = Parameters<Props["onSubmit"]>[0];
+  const deals = new Map<string, { id: string; sent: Sent; postReady: boolean }>();
+  const server = {
+    deals, link: "ok" as "ok" | "lost" | "late" | "silent", postsWork: true, late: undefined as (() => void) | undefined,
+    paid: () => [...deals.values()].map(deal => deal.sent.paymentAmount),
+    record(key: string, sent: Sent) {
+      const known = deals.get(key), terms = (item: Sent) => JSON.stringify([item.paymentAmount, item.placements.map(place => place.scheduledAt)]);
+      if (known && (sent.rejectReplay || terms(known.sent) !== terms(sent))) throw Object.assign(new Error("Key used"), { code: "AD_SALE_CHECKOUT_KEY_USED" });
+      const deal = known ?? { id: `sale-${deals.size + 1}`, sent, postReady: false };
+      deal.postReady = server.postsWork;
+      deals.set(key, deal);
+      return { sale: { id: deal.id } as never };
+    },
+    onSubmit: vi.fn(async (sent: Sent) => {
+      const { key } = markAdSaleCheckoutUncertain();
+      if (server.link === "late") { server.late = () => void server.record(key, sent); throw new Error("Failed to fetch"); }
+      const answer = server.record(key, sent);
+      if (server.link !== "ok") throw new Error("Failed to fetch");
+      clearAdSaleCheckoutAttempt(key);
+      return answer;
+    }),
+  };
+  api.findCheckoutAttempt.mockImplementation(async (key: string) => {
+    if (server.link === "silent") throw new Error("Network Error");
+    const deal = deals.get(key);
+    return deal ? { recorded: true, saleId: deal.id, placements: deal.sent.placements.map(({ channelId, scheduledAt }) => ({ channelId, scheduledAt, postReady: deal.postReady })) }
+      : { recorded: false, saleId: null };
+  });
+  return server;
+}
+const soldNow = () => schedule.occurrencesByChannels.mockResolvedValue(Object.fromEntries(["channel-1", "channel-2"].map(id => [id, [{ ...ad("2026-06-15T14:00"), adSold: true }, ad("2026-06-15T18:10")]])));
+async function toRecord(server: ReturnType<typeof saleServer>) {
+  const view = await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: server.onSubmit });
   await waitFor(() => expect(amount()).toHaveValue("400"));
-  await next(); await next(); await next("Record the sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("the deal was not recorded");
+  await next(); await next();
+  return view;
+}
+
+it("lets a sale with a lost answer go again without a warning about a possible copy", async () => {
+  const server = saleServer(), { props } = await toRecord(server);
+  server.link = "late";
+  await next("Record the sale");
+  expect(await screen.findByRole("alert")).toHaveTextContent("the server has no deal yet");
   expect(screen.queryByText(/may have been created/)).toBeNull();
+  server.link = "ok";
   await next("Try again");
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
-  expect(onSubmit).toHaveBeenCalledTimes(2);
+  expect(server.paid()).toEqual([400]);
 });
 
-it("does not take its own recorded deal for a slot sold to somebody else", async () => {
-  // The answer is lost and the server is silent; the deal is there and its slot is no longer free.
-  api.findCheckoutAttempt.mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue({ saleId: "sale-1" });
-  const onSubmit = vi.fn(async () => { markAdSaleCheckoutUncertain(); throw new Error("Failed to fetch"); });
-  const { props, client } = await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit });
-  await waitFor(() => expect(amount()).toHaveValue("400"));
-  await next(); await next(); await next("Record the sale");
+it.each(["before the next press", "while its time is being checked"])("does not take its own deal, recorded %s, for a slot sold to somebody else", async when => {
+  const server = saleServer(), { props } = await toRecord(server);
+  server.link = "late";
+  await next("Record the sale");
   await screen.findByRole("alert");
-  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [{ ...ad("2026-06-15T14:00"), adSold: true }], "channel-2": [{ ...ad("2026-06-15T14:00"), adSold: true }] });
+  server.link = "ok";
+  if (when === "before the next press") { server.late!(); soldNow(); }
+  else schedule.occurrencesByChannels.mockImplementation(async () => { server.late!(); soldNow(); return schedule.occurrencesByChannels(); });
+  await next("Try again");
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect([...server.deals.values()].map(deal => deal.sent.placements[0].scheduledAt)).toEqual(["2026-06-15T14:00:00.000Z"]);
+});
+
+it("keeps its suggested time while it is not known what became of the sale", async () => {
+  const server = saleServer(), { client } = await toRecord(server);
+  server.link = "silent";
+  await next("Record the sale");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+  soldNow();
   await act(async () => { await client.invalidateQueries(); await new Promise(resolve => setTimeout(resolve)); });
   expect(screen.getByText("Today 14:00 · 1/24")).toBeVisible();
   await next("Try again");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+  expect(server.onSubmit).toHaveBeenCalledOnce();
+});
+
+/** From the review to the price and back. */
+async function changeAmount(value: string) {
+  fireEvent.click(button("Step 4"));
+  vi.advanceTimersByTime(400);
+  fireEvent.change(amount(), { target: { value } });
+  fireEvent.click(button("Step 6"));
+  vi.advanceTimersByTime(400);
+}
+
+it("keeps the answers changed after a sale that got through, and makes a second deal only when asked to", async () => {
+  const server = saleServer(), { props } = await toRecord(server);
+  server.link = "silent";
+  await next("Record the sale");
+  await screen.findByRole("alert");
+  server.link = "ok";
+  await changeAmount("500");
+  // However many times it is pressed, there is one paid deal and the changed form.
+  for (let press = 0; press < 3; press++) {
+    await next("Try again");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("already recorded with the earlier answers"));
+    await waitFor(() => expect(button("Try again")).toBeEnabled());
+  }
+  expect(server.paid()).toEqual([400]);
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Open the deal" })).toHaveAttribute("href", "/ad-sales/sales?saleId=sale-1");
+  fireEvent.click(button("Record as a new one"));
+  await next("Record the sale");
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
-  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(server.paid()).toEqual([400, 500]);
+});
+
+it("does not call a sale done while its post is not scheduled, and the next press schedules it", async () => {
+  const server = saleServer();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-06-16T14:00")] });
+  const { props } = renderSale({ onSubmit: server.onSubmit, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100", placements: [savedPlacement("channel-1", "a-24", "First ad")] }) });
+  await openSaved(); await timesKnown();
+  await next();
+  await waitFor(() => expect(amount()).toHaveValue("100"));
+  await next(); await next();
+  server.link = "lost"; server.postsWork = false;
+  await next("Record the sale");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The deal is recorded, but its post is not scheduled");
+  expect(props.onClose).not.toHaveBeenCalled();
+  server.link = "ok"; server.postsWork = true;
+  await next("Try again");
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect([...server.deals.values()]).toMatchObject([{ postReady: true, sent: { paymentAmount: 100 } }]);
+});
+
+it.each([["the same answers", "100"], ["other answers", "150"]])("records one deal for a draft open in two tabs, with %s in the second", async (_, sum) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-06-15T14:00")] });
+  const server = saleServer(), first = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next(); await timesKnown();
+  await waitFor(() => expect(chosen()).toEqual(["Today", "14:00", "1/24"]));
+  first.unmount();
+  const name = Object.keys(localStorage).find(item => item.startsWith("telegram-ad-sales:draft"))!, draft = localStorage.getItem(name)!;
+  const tab = async (value: string) => {
+    // Each tab has a session of its own and the draft it opened.
+    sessionStorage.clear(); localStorage.setItem(name, draft);
+    const view = renderSale({ onSubmit: server.onSubmit });
+    fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+    await question("When and for how long?"); await timesKnown();
+    await next();
+    await waitFor(() => expect(amount()).toBeEnabled());
+    fireEvent.change(amount(), { target: { value } });
+    await next(); await next();
+    await next("Record the sale");
+    return view;
+  };
+  const one = await tab("100");
+  await waitFor(() => expect(one.props.onClose).toHaveBeenCalled());
+  one.unmount();
+  const two = await tab(sum);
+  if (sum === "100") await waitFor(() => expect(two.props.onClose).toHaveBeenCalled());
+  else expect(await screen.findByRole("alert")).toHaveTextContent("already recorded with the earlier answers");
+  expect(server.paid()).toEqual([100]);
+});
+
+it.each([["typed equal to the price list", "400", "400"], ["erased", "", ""], ["not typed", undefined, "600"]])("a total %s comes back from a draft as it was when the price list changes", async (_, typed, expected) => {
+  const first = await toPrice({ "a-24": "100", "b-24": "300" });
+  await waitFor(() => expect(amount()).toHaveValue("400"));
+  if (typed !== undefined) { fireEvent.change(amount(), { target: { value: "1" } }); fireEvent.change(amount(), { target: { value: typed } }); }
+  first.unmount();
+  const quotes = (requests: { requestId: string }[]) => Promise.resolve({ items: requests.map(({ requestId }) => ({ requestId, quote: { expectedViews: 100, targetCpm: "100", recommendedPrice: "300", minimumPrice: "0", warnings: [] } })) });
+  renderSale({ onRequestQuotePreview: quotes as never });
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next(); await next("Next: 2 channels"); await timesKnown();
+  await next();
+  await waitFor(() => expect(amount()).toBeEnabled());
+  await waitFor(() => expect(amount()).toHaveValue(expected));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  expect(amount()).toHaveValue(expected);
+});
+
+it("sends the price and the account again after «Free» was switched on and off", async () => {
+  const { props } = await toPrice({ "a-24": "100", "b-24": "300" });
+  await waitFor(() => expect(amount()).toHaveValue("400"));
+  fireEvent.change(amount(), { target: { value: "380" } });
+  fireEvent.click(screen.getByRole("switch", { name: "Free" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Free" }));
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(amount()).toHaveValue("380");
+  await next(); await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ financeSkipped: false, accountId: "account-1", paymentAmount: 380, paymentCurrency: "UAH",
+    priceAllocation: { totalAmount: 380 }, placements: [{ agreedPrice: 95 }, { agreedPrice: 285 }] });
 });
 
 it("marks the refused field itself, and only until the answer is right", async () => {

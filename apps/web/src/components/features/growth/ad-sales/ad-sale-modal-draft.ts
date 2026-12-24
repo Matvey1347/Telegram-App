@@ -29,6 +29,8 @@ export type AdSaleModalDraft = {
   placements: SalePlacementDraft[];
   networkPricingMode: "total" | "per-placement";
   networkTotalPrice: string;
+  /** The total was typed or erased by hand; otherwise it follows the price list. */
+  priceTyped?: boolean;
 };
 
 export function normalizeAdSaleModalDraft(
@@ -78,6 +80,8 @@ export function normalizeAdSaleModalDraft(
     placements,
     networkPricingMode: draft.networkPricingMode ?? "per-placement",
     networkTotalPrice: draft.networkTotalPrice ?? "",
+    // An older draft does not say it: its total stays, also an erased one.
+    priceTyped: draft.priceTyped ?? (Boolean(draft.networkTotalPrice) || placements.some((item) => Number(item.recommendedPrice) > 0)),
   };
 }
 

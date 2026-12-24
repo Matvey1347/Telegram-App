@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AD_SALE_CHECKOUT_KEY_USED } from "@telegram-system/shared";
-import { getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain, rememberAdSaleCheckoutDrafts } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { AdSalePostFailure, getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { saveAdSaleAttempt, untoldAdSaleAttempts } from "@/lib/features/growth/ad-sale-sent-attempts";
+import { ApiStreamError } from "@/lib/http/api-progress";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { useCheckoutAttempt } from "./use-checkout-attempt";
 
@@ -10,77 +12,145 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: ()
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
 vi.mock("@/lib/api", () => ({ telegramAdSalesApi: { findCheckoutAttempt } }));
 
-const payload = {} as never;
+const at = "2026-06-15T14:00:00.000Z";
+const sale = (more: object = {}) => ({ advertiserName: "Client", placements: [], ...more }) as never;
+const withPost = sale({ placements: [{ channelId: "c1", scheduledAt: at, managedPostDraft: { text: "Ad" } }] });
+const none = { recorded: false, saleId: null };
+const found = (postReady = true) => ({ recorded: true, saleId: "sale-1", placements: [{ channelId: "c1", scheduledAt: at, postReady }] });
 const refusal = (code: string) => Object.assign(new Error("Refused"), { code });
+const keys: string[] = [];
 /** What the request does: it marks the attempt before it leaves and a lost answer keeps the mark. */
-const sending = (outcome: () => unknown) => vi.fn(async () => { markAdSaleCheckoutUncertain(); return await outcome() as never; });
+const sending = (outcome: () => unknown) => vi.fn(async (payload: { rejectReplay?: boolean }) => {
+  void payload;
+  keys.push(markAdSaleCheckoutUncertain().key);
+  return await outcome() as never;
+});
 const lost = () => { throw new Error("Failed to fetch"); };
-const mount = (onSubmit: ReturnType<typeof sending>) =>
-  renderHook(() => useCheckoutAttempt({ open: true, onSubmit }), { wrapper: TestI18nProvider }).result;
+const mount = (onSubmit: ReturnType<typeof sending>, draftIds = ["draft-1"], savedDraftId?: string) => {
+  const { result, unmount } = renderHook(() => useCheckoutAttempt({ open: true, onSubmit: onSubmit as never }), { wrapper: TestI18nProvider });
+  result.current.formRef.current = { draftIds, savedDraftId, contact: "@client" };
+  return { get current() { return result.current; }, unmount };
+};
+const press = (result: ReturnType<typeof mount>, payload = sale()) => act(async () => { await result.current.onSubmit(payload); });
+const refused = (result: ReturnType<typeof mount>, reason: string | RegExp, payload = sale()) =>
+  act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow(reason); });
 
 beforeEach(() => {
-  localStorage.clear(); sessionStorage.clear();
+  localStorage.clear(); sessionStorage.clear(); keys.length = 0;
   localStorage.setItem("selected-workspace-id", "workspace-1");
-  findCheckoutAttempt.mockReset(); push.mockReset(); pushToast.mockReset();
+  findCheckoutAttempt.mockReset().mockResolvedValue(none); push.mockReset(); pushToast.mockReset();
 });
 
-it("opens the deal that was recorded although its answer was lost, and the next sale gets a key of its own", async () => {
-  const key = getAdSaleCheckoutAttempt(), result = mount(sending(lost));
-  findCheckoutAttempt.mockResolvedValue({ saleId: "sale-1" });
-  await act(async () => { expect(await result.current.onSubmit(payload)).toEqual({ sale: { id: "sale-1" } }); });
-  expect(findCheckoutAttempt).toHaveBeenCalledWith(key, "workspace-1");
+it("opens the deal that was recorded although its answer was lost, and another sale gets a key of its own", async () => {
+  const send = sending(lost), result = mount(send);
+  findCheckoutAttempt.mockResolvedValue(found());
+  await press(result);
+  expect(findCheckoutAttempt).toHaveBeenCalledWith(keys[0], "workspace-1");
   expect(push).toHaveBeenCalledWith("/ad-sales/sales?saleId=sale-1");
   expect(pushToast.mock.calls).toEqual([["The deal is recorded.", "success"]]);
-  expect(getAdSaleCheckoutAttempt()).not.toBe(key);
-});
-
-it("lets the sale that was not recorded go again under the same key", async () => {
-  const keys: string[] = [], key = getAdSaleCheckoutAttempt();
-  let answers = false;
-  const result = mount(sending(() => { keys.push(getAdSaleCheckoutAttempt()); return answers ? { sale: { id: "sale-1" } } : lost(); }));
-  findCheckoutAttempt.mockResolvedValue({ saleId: null });
-  await act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow("the deal was not recorded"); });
   expect(isAdSaleCheckoutUncertain()).toBe(false);
-  answers = true;
-  await act(async () => { await result.current.onSubmit(payload); });
-  expect(keys).toEqual([key, key]);
+  findCheckoutAttempt.mockResolvedValue(none);
+  result.current.formRef.current.draftIds = ["draft-2"];
+  await refused(result, "no deal yet");
+  expect(keys[1]).not.toBe(keys[0]);
 });
 
-it("shows the reason of a refusal that came inside the answer and does not block the next try", async () => {
-  const result = mount(sending(() => { throw refusal("BAD_REQUEST"); }));
-  findCheckoutAttempt.mockResolvedValue({ saleId: null });
-  await act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow("Refused"); });
+it("repeats the same sale under the same key, and lets the server refuse it once it was changed", async () => {
+  let answers = false;
+  const send = sending(() => answers ? { sale: { id: "sale-1" } } : lost()), result = mount(send);
+  await refused(result, "the server has no deal yet");
+  await refused(result, "the server has no deal yet");
+  answers = true;
+  await press(result, sale({ assignedMemberId: "member-2" }));
+  expect(new Set(keys).size).toBe(1);
+  expect(send.mock.calls.map(([payload]) => payload.rejectReplay)).toEqual([true, undefined, true]);
+});
+
+it("shows the reason of a refusal that came inside the answer or before it, and does not hold the form", async () => {
+  for (const error of [refusal("BAD_REQUEST"), new ApiStreamError("Refused", { status: 400 })]) {
+    const result = mount(sending(() => { throw error; }));
+    await refused(result, "Refused");
+    expect(result.current.sentContact(["draft-1"])).toBeUndefined();
+    result.unmount();
+  }
   expect(isAdSaleCheckoutUncertain()).toBe(false);
 });
 
 it("sends nothing while the server cannot say what became of the first try", async () => {
   const send = sending(lost), result = mount(send);
   findCheckoutAttempt.mockRejectedValue(new Error("Network Error"));
-  await act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow("The server did not answer"); });
-  await act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow("The server did not answer"); });
+  await refused(result, "The server did not answer");
+  await refused(result, "The server did not answer");
   expect(send).toHaveBeenCalledOnce();
-  // The server is back: the first try did get through, so it is shown instead of being sent again.
-  result.current.draftIdsRef.current = ["draft-1"];
-  rememberAdSaleCheckoutDrafts(["draft-1"]);
-  findCheckoutAttempt.mockResolvedValue({ saleId: "sale-1" });
-  await act(async () => { await result.current.onSubmit(payload); });
+  findCheckoutAttempt.mockResolvedValue(found());
+  await press(result);
   expect(send).toHaveBeenCalledOnce();
   expect(push).toHaveBeenCalledWith("/ad-sales/sales?saleId=sale-1");
 });
 
-it("asks about an earlier attempt when the window opens", async () => {
-  markAdSaleCheckoutUncertain(); rememberAdSaleCheckoutDrafts(["draft-1"]);
-  findCheckoutAttempt.mockResolvedValue({ saleId: "sale-1" });
+it.each([["its reason", () => { throw new AdSalePostFailure("1 failed", "The bot is not an admin"); }, "(The bot is not an admin)"], ["a lost answer", lost, "its post is not scheduled. Press"]])(
+  "says that the post is missing with %s, and the next press sends the same sale to finish it", async (_, outcome, reason) => {
+    const send = sending(outcome), result = mount(send);
+    findCheckoutAttempt.mockResolvedValue(found(false));
+    await refused(result, reason, withPost);
+    expect(result.current.recorded).toMatchObject({ kind: "noPost", saleId: "sale-1" });
+    expect(pushToast).not.toHaveBeenCalled();
+    await refused(result, reason, withPost);
+    expect(send.mock.calls[1][0].rejectReplay).toBeUndefined();
+    expect(new Set(keys).size).toBe(1);
+  });
+
+it("keeps the key after the server refused other answers, until the seller says it is another sale", async () => {
+  const send = sending(() => { throw refusal(AD_SALE_CHECKOUT_KEY_USED); }), result = mount(send);
+  findCheckoutAttempt.mockResolvedValue(found());
+  // Another device sent the same saved draft: this one knows nothing about it.
+  result.current.formRef.current.savedDraftId = "saved-1";
+  await waitFor(() => expect(untoldAdSaleAttempts("workspace-1")).toEqual([]));
+  for (let count = 0; count < 3; count++) await refused(result, "already recorded with the earlier answers");
+  expect(new Set(keys)).toEqual(new Set(["draft-saved-1"]));
+  expect(result.current.recorded).toMatchObject({ kind: "changed", saleId: "sale-1" });
+  act(() => result.current.startAnother());
+  expect(result.current.recorded).toBeUndefined();
+  findCheckoutAttempt.mockResolvedValue(none);
+  await refused(result, "Refused");
+  expect(keys.at(-1)).not.toBe("draft-saved-1");
+});
+
+it("does not name a deal that the member may not open", async () => {
   const result = mount(sending(lost));
-  await waitFor(() => expect(result.current.recorded).toEqual({ saleId: "sale-1", draftIds: ["draft-1"] }));
-  expect(isAdSaleCheckoutUncertain()).toBe(false);
+  findCheckoutAttempt.mockResolvedValue({ ...found(), saleId: null });
+  await press(result);
+  expect(push).not.toHaveBeenCalled();
+  expect(pushToast).toHaveBeenCalledWith("The deal is recorded.", "success");
+});
+
+const earlier = { key: "key-1", draftIds: ["draft-1"], sent: "x", posts: [`c1 ${at}`], at: Date.now() };
+it.each([[true, "earlier"], [false, "earlierNoPost"]])("tells once about an earlier attempt when the window opens; its post is ready: %s", async (ready, kind) => {
+  saveAdSaleAttempt(earlier, "workspace-1");
+  findCheckoutAttempt.mockResolvedValue(found(ready));
+  const result = mount(sending(lost));
+  await waitFor(() => expect(result.current.recorded).toMatchObject({ kind, saleId: "sale-1" }));
+  expect(untoldAdSaleAttempts("workspace-1")).toEqual([]);
   expect(push).not.toHaveBeenCalled();
 });
 
-it("keeps the changed form when the deal was already recorded with the earlier answers", async () => {
-  const result = mount(sending(() => { throw refusal(AD_SALE_CHECKOUT_KEY_USED); }));
-  findCheckoutAttempt.mockResolvedValue({ saleId: "sale-1" });
-  await act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow("already recorded with the earlier answers"); });
-  expect(result.current.recorded).toEqual({ saleId: "sale-1", draftIds: [] });
-  expect(push).not.toHaveBeenCalled();
+it.each(["closed", "in another workspace"])("drops the answer about an earlier attempt when the window is %s", async how => {
+  saveAdSaleAttempt(earlier, "workspace-1");
+  let answer: (value: unknown) => void = () => undefined;
+  findCheckoutAttempt.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  const result = mount(sending(lost));
+  if (how === "closed") result.unmount(); else localStorage.setItem("selected-workspace-id", "workspace-2");
+  await act(async () => { answer(found()); await Promise.resolve(); });
+  expect(result.current.recorded).toBeUndefined();
+  expect(untoldAdSaleAttempts("workspace-1")).toHaveLength(1);
+});
+
+it("does not make a second deal of a sale the classic window left without an answer", async () => {
+  const key = getAdSaleCheckoutAttempt();
+  markAdSaleCheckoutUncertain();
+  findCheckoutAttempt.mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found());
+  const send = sending(lost), result = mount(send);
+  await refused(result, "already recorded with the earlier answers");
+  expect(findCheckoutAttempt).toHaveBeenLastCalledWith(key, "workspace-1");
+  expect(send).not.toHaveBeenCalled();
 });

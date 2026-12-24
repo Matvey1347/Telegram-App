@@ -26,7 +26,7 @@ import { routeTabFromPathname, sameStringArray, tabRouteMap } from "@/components
 import { accountsApi, authApi, currenciesApi, getTelegramChannelPosts, telegramAdSalesApi, telegramSystemBotApi, telegramChannelNetworksApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
 import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
-import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
@@ -37,6 +37,7 @@ import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
+import { useSelectedSale } from "./use-selected-sale";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
 
 const adSalesDataCacheOptions = {
@@ -60,7 +61,6 @@ function LegacyAdSalesPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
-  const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
@@ -74,9 +74,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [salesPageSize, setSalesPageSize] = useState(25);
   const [saleSearch, setSaleSearch] = useState("");
   const deferredSaleSearch = useDeferredValue(saleSearch.trim());
-  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(
-    requestedSaleId,
-  );
+  const [selectedSaleId, setSelectedSaleId] = useSelectedSale();
   const [payLeadsOpen, setPayLeadsOpen] = useState(false);
   useCreateRequest(["pay-leads"], () => setPayLeadsOpen(true));
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
@@ -222,9 +220,8 @@ const { data: settings } = useQuery({
     retry: false,
   });
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (selectedSaleQuery.isError) setSelectedSaleId(null);
-  }, [selectedSaleQuery.isError]);
+  }, [selectedSaleQuery.isError, setSelectedSaleId]);
 
   const saleableChannelIdsList = useMemo(
     () => saleableChannels.map((channel) => channel.id),
@@ -374,6 +371,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         assignedMemberId: payload.assignedMemberId,
         financeSkipped: payload.financeSkipped,
         idempotencyKey: payload.financeSkipped ? idempotencyKey : undefined,
+        rejectReplay: payload.rejectReplay,
         priceAllocation: payload.priceAllocation,
         placements: payload.placements.map((placement) => ({
           telegramChannelId: placement.channelId,
@@ -408,8 +406,9 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     try {
       if (workflow.failures.length) {
         const firstFailure = workflow.failures[0];
-        throw new Error(
+        throw new AdSalePostFailure(
           `${workflow.summary.successful} successful · ${workflow.summary.failed} failed · ${workflow.summary.skipped} skipped. ${firstFailure.operation}: ${firstFailure.message}. Check the saved sale.`,
+          firstFailure.message,
         );
       }
       clearAdSaleCheckoutAttempt(idempotencyKey, attempt.workspaceId);

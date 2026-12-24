@@ -468,7 +468,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
-    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts, currentDraftId,
+    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, currentDraftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,

@@ -33,6 +33,8 @@ export function useAdSaleNetworkPricing({
   const [mode, setMode] = useState<"total" | "per-placement">("total");
   const [totalPrice, setTotalPrice] = useState("");
   const [totalEdited, setTotalEdited] = useState(false);
+  /** The total was typed by hand; unlike `totalEdited`, a restored draft and a window's own total do not set it. */
+  const [typed, setTyped] = useState(false);
   const recommendedTotal = useMemo(
     () =>
       placements.reduce(
@@ -49,6 +51,7 @@ export function useAdSaleNetworkPricing({
     setMode("total");
     setTotalPrice("");
     setTotalEdited(false);
+    setTyped(false);
   }, [open]);
 
   useEffect(() => {
@@ -141,33 +144,42 @@ export function useAdSaleNetworkPricing({
       ? ({ mode: "PROPORTIONAL_BY_AUDIENCE", totalAmount: total } as const)
       : undefined;
 
+  const writeTotal = (value: string) => {
+    setTotalEdited(true);
+    setMode("total");
+    setTotalPrice(value);
+    // For one channel, the total is the placement price. Previously this
+    // field changed only the allocation target, leaving the actual placement
+    // at its old quote; the mismatch correctly disabled Create sale but gave
+    // the user no useful way to resolve it.
+    if (placements.length !== 1) return;
+    setPlacements((current) => {
+      const placement = current[0];
+      if (!placement || placement.agreedPrice === value) return current;
+      return [
+        {
+          ...placement,
+          agreedPrice: value,
+          agreedPriceManuallyEdited: true,
+        },
+      ];
+    });
+  };
+
   return {
     mode,
+    typed,
+    setTyped,
     totalPrice,
     recommendedTotal,
     allocatedTotal,
     allocation,
     setTotalPrice: (value: string) => {
-      setTotalEdited(true);
-      setMode("total");
-      setTotalPrice(value);
-      // For one channel, the total is the placement price. Previously this
-      // field changed only the allocation target, leaving the actual placement
-      // at its old quote; the mismatch correctly disabled Create sale but gave
-      // the user no useful way to resolve it.
-      if (placements.length !== 1) return;
-      setPlacements((current) => {
-        const placement = current[0];
-        if (!placement || placement.agreedPrice === value) return current;
-        return [
-          {
-            ...placement,
-            agreedPrice: value,
-            agreedPriceManuallyEdited: true,
-          },
-        ];
-      });
+      setTyped(true);
+      writeTotal(value);
     },
+    /** The window's own total, not a typed one. */
+    suggestTotal: writeTotal,
     setMode,
   };
 }

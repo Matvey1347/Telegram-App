@@ -69,6 +69,8 @@ export type TelegramAdSaleCheckoutRequest = {
   financeSkipped?: boolean;
   /** Required by paymentless checkout retries. */
   idempotencyKey?: string;
+  /** The same request was not sent before, so a sale already recorded under its key is refused, not returned. */
+  rejectReplay?: boolean;
   payment?: {
     accountId: string;
     amount: number;
@@ -101,8 +103,14 @@ export type TelegramAdSaleCheckoutWorkflowFailure = {
 /** Error code: the key was already used by a sale with other answers. */
 export const AD_SALE_CHECKOUT_KEY_USED = "AD_SALE_CHECKOUT_KEY_USED";
 
-/** What became of a checkout, by the key the browser sent; null when nothing was recorded. */
-export type TelegramAdSaleCheckoutAttempt = { saleId: string | null };
+/** What became of a checkout, by the key the browser sent. */
+export type TelegramAdSaleCheckoutAttempt = {
+  recorded: boolean;
+  /** Null when nothing was recorded or the member may not open the deal. */
+  saleId: string | null;
+  /** Only of a deal the member made or may open. */
+  placements?: { channelId: string; scheduledAt: string; postReady: boolean }[];
+};
 
 export type TelegramAdSaleCheckoutWorkflowResponse = {
   sale: TelegramAdSale;

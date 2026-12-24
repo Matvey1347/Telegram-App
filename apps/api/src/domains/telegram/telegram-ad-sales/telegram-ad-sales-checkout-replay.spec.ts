@@ -81,4 +81,14 @@ describe('checkout replay price allocation (#342)', () => {
       assertCheckoutReplayMatches(sale([0.015, 0.005]), dto(), 'k'),
     ).toThrow(ConflictException);
   });
+
+  it('refuses even an equal deal when the sender did not expect one (#9854)', () => {
+    expect(() =>
+      assertCheckoutReplayMatches(
+        sale([0.01, 0.01]),
+        { ...(dto() as object), rejectReplay: true } as never,
+        'k',
+      ),
+    ).toThrow(ConflictException);
+  });
 });

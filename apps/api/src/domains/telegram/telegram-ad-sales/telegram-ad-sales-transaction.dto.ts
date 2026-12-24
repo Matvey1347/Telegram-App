@@ -408,6 +408,10 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
   @IsString()
   idempotencyKey?: string;
 
+  @IsOptional()
+  @IsBoolean()
+  rejectReplay?: boolean;
+
   @ValidateIf(
     (dto: CreateTelegramAdSaleCheckoutDto) =>
       !dto.financeSkipped && dto.dealKind !== 'LEADS',

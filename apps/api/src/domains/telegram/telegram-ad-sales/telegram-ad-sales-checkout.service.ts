@@ -10,6 +10,7 @@ import {
   assertCheckoutReplayMatches,
   checkoutAgreedPrices,
   normalizeCheckoutPayment,
+  findCheckoutAttempt,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -94,8 +95,8 @@ export class TelegramAdSalesCheckoutService {
     private readonly advertiserResolver: TelegramAdvertiserCheckoutResolverService = new TelegramAdvertiserCheckoutResolverService(),
   ) {}
 
-  findSaleIdByKey(workspaceId: string, key: string): Promise<string | null> {
-    return findCheckoutReplayId(this.prisma, workspaceId, key.trim());
+  findAttempt(workspaceId: string, key: string) {
+    return findCheckoutAttempt(this.prisma, workspaceId, key);
   }
 
   async create(

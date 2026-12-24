@@ -17,7 +17,7 @@ import {
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
@@ -81,6 +81,7 @@ export function CrmAdSaleLauncher({
             assignedMemberId: payload.assignedMemberId,
             financeSkipped: payload.financeSkipped,
             idempotencyKey: payload.financeSkipped ? key : undefined,
+            rejectReplay: payload.rejectReplay,
             priceAllocation: payload.priceAllocation,
             placements: payload.placements.map((placement) => ({
               telegramChannelId: placement.channelId,
@@ -113,7 +114,7 @@ export function CrmAdSaleLauncher({
         );
         if (result.failures.length) {
           if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
-          throw new Error(result.failures[0]?.message);
+          throw new AdSalePostFailure(result.failures[0].message, result.failures[0].message);
         }
         clearAdSaleCheckoutAttempt(key, attempt.workspaceId);
         if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) return result;

@@ -30,17 +30,20 @@ export function clearAdSaleCheckoutAttempt(attempt: string, workspaceId = curren
   if (sessionStorage.getItem(scope) === attempt) {
     sessionStorage.removeItem(scope);
     sessionStorage.removeItem(`${scope}:uncertain`);
-    sessionStorage.removeItem(`${scope}:drafts`);
   }
 }
 
-/** The drafts the attempt was sent from, so a recorded deal does not stay behind as an unfinished one. */
-export function rememberAdSaleCheckoutDrafts(draftIds: string[], workspaceId = currentWorkspaceId()) {
-  sessionStorage.setItem(`${storageKey(workspaceId)}:drafts`, JSON.stringify(draftIds));
+/** The next request goes out under this key. */
+export function setAdSaleCheckoutAttempt(key: string, workspaceId = currentWorkspaceId()) {
+  sessionStorage.setItem(storageKey(workspaceId), key);
 }
 
-export function getAdSaleCheckoutDrafts(workspaceId = currentWorkspaceId()): string[] {
-  return JSON.parse(sessionStorage.getItem(`${storageKey(workspaceId)}:drafts`) ?? "[]") as string[];
+/** The deal is recorded, but a post of it was not created or planned. */
+export class AdSalePostFailure extends Error {
+  constructor(message: string, readonly reason: string) {
+    super(message);
+    this.name = "AdSalePostFailure";
+  }
 }
 
 export function markAdSaleCheckoutUncertain(workspaceId = currentWorkspaceId()) {

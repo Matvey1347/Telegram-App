@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -112,8 +113,16 @@ export class TelegramAdSalesController {
     @Param('key') key: string,
   ): Promise<TelegramAdSaleCheckoutAttempt> {
     const workspaceId = await this.access.requireCreate(user.sub);
+    if (!/^[\w-]{8,128}$/.test(key))
+      throw new BadRequestException('Invalid checkout key');
+    const found = await this.checkoutService.findAttempt(workspaceId, key);
+    if (!found) return { recorded: false, saleId: null };
+    const { saleId, createdByUserId, placements } = found;
+    const visible = await this.access.canView(user.sub, saleId);
     return {
-      saleId: await this.checkoutService.findSaleIdByKey(workspaceId, key),
+      recorded: true,
+      saleId: visible ? saleId : null,
+      ...(visible || createdByUserId === user.sub ? { placements } : {}),
     };
   }
 

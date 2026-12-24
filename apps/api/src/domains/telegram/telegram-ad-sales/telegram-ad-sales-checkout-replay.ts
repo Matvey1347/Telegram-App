@@ -93,6 +93,42 @@ export async function findCheckoutReplayId(
   return payment?.telegramAdSaleId ?? null;
 }
 
+/** The deal recorded under a checkout key, and which of its placements will go
+ * out with a post. Keys of later payments are not checkout keys. */
+export async function findCheckoutAttempt(
+  prisma: PrismaService,
+  workspaceId: string,
+  key: string,
+) {
+  const sale = await prisma.telegramAdSale.findFirst({
+    where: { workspaceId, idempotencyKey: key },
+    select: {
+      id: true,
+      createdByUserId: true,
+      placements: {
+        select: {
+          telegramChannelId: true,
+          scheduledAt: true,
+          managedPostId: true,
+          status: true,
+        },
+      },
+    },
+  });
+  if (!sale) return null;
+  return {
+    saleId: sale.id,
+    createdByUserId: sale.createdByUserId,
+    placements: sale.placements.map((item) => ({
+      channelId: item.telegramChannelId,
+      scheduledAt: item.scheduledAt.toISOString(),
+      postReady:
+        item.managedPostId !== null &&
+        ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(item.status),
+    })),
+  };
+}
+
 export function assertCheckoutReplayMatches(
   sale: TelegramAdSale,
   dto: CheckoutIntent,
@@ -143,6 +179,7 @@ export function assertCheckoutReplayMatches(
       existing.notes === (dto.payment.notes?.trim() || null)
     : sale.financeSkipped === true && !payments.length;
   if (
+    dto.rejectReplay ||
     (sale.dealKind ?? 'PLACEMENT') !== (dto.dealKind ?? 'PLACEMENT') ||
     sale.settlementCurrency !== dto.settlementCurrency ||
     (sale.externalChannelOwner ?? null) !==
