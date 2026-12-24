@@ -139,4 +139,15 @@ describe('AdPlacementObservationService', () => {
       orderBy: [{ messageDate: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
     }));
   });
+
+  it('refreshes the channel name on every saved post, clearing a dropped username', async () => {
+    await service.refreshChannel('w', '-1001', {
+      observedChannelTitle: 'News',
+      observedChannelUsername: null,
+    });
+    expect(prisma.adPlacementObservation.updateMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w', observedChannelTgId: '-1001' },
+      data: { observedChannelTitle: 'News', observedChannelUsername: null },
+    });
+  });
 });

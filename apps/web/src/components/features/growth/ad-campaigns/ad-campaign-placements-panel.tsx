@@ -16,6 +16,12 @@ const errors: Record<string, string> = {
   AD_PLACEMENT_ACCOUNT_MISSING: "Connect a Telegram account to read partner channels.",
 };
 
+const sources: Record<AdPlacementObservationItem["source"], string> = {
+  SEARCH: "Found in channel posts",
+  PUBLIC_FORWARD: "Public forward",
+  MANUAL_LINK: "Added by hand",
+};
+
 function checkError(error: unknown) {
   const code = (error as { response?: { data?: { message?: unknown } } }).response?.data?.message;
   return (typeof code === "string" && errors[code]) || "The channels could not be checked.";
@@ -102,6 +108,9 @@ export function PlacementsPanel({ campaignId }: { campaignId: string }) {
             <span className="text-slate-400">
               {item.messageDate ? new Date(item.messageDate).toLocaleString() : "date unknown"}
               {item.availability === "UNAVAILABLE" ? " · no longer available" : ""}
+            </span>
+            <span className="w-full text-xs text-slate-500">
+              {`${sources[item.source]} · last seen ${new Date(item.lastObservedAt).toLocaleString()}`}
             </span>
           </li>
         ))}

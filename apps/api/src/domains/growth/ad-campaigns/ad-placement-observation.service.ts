@@ -18,8 +18,8 @@ export interface RecordAdPlacementObservation {
   source: AdPlacementEvidenceSource;
   observedChannelTgId: string;
   observedMessageId: number;
-  observedChannelTitle?: string;
-  observedChannelUsername?: string;
+  observedChannelTitle?: string | null;
+  observedChannelUsername?: string | null;
   messageDate?: Date;
 }
 
@@ -45,6 +45,21 @@ export class AdPlacementObservationService {
       where: { workspaceId_adCampaignId_observedChannelTgId_observedMessageId: { workspaceId, adCampaignId: input.adCampaignId, observedChannelTgId, observedMessageId } },
       create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, ...channel, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
       update: { lastObservedAt: now, ...channel, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
+    });
+  }
+
+  /** Names of a channel that was just read; null clears a dropped one. */
+  refreshChannel(
+    workspaceId: string,
+    observedChannelTgId: string,
+    names: {
+      observedChannelTitle: string | null;
+      observedChannelUsername: string | null;
+    },
+  ) {
+    return this.prisma.adPlacementObservation.updateMany({
+      where: { workspaceId, observedChannelTgId },
+      data: names,
     });
   }
 

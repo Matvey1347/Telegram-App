@@ -49,6 +49,8 @@ describe("PlacementsPanel", () => {
     renderPanel(false);
     const link = await screen.findByRole("link", { name: "Partner News" });
     expect(link.getAttribute("href")).toBe("https://t.me/partner/7");
+    const seen = new Date(item.lastObservedAt).toLocaleString();
+    expect(screen.getByText(`Found in channel posts · last seen ${seen}`)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check channels" })).toBeNull();
     expect(placementPostUrl({ ...item, observedChannelUsername: null })).toBe("https://t.me/c/1234/7");
   });
