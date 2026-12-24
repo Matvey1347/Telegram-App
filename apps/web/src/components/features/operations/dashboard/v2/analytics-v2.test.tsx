@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardComparison } from "@telegram-system/shared";
-import { getDashboardComparison, getDashboardSummary, type DashboardSummary } from "@/lib/api";
+import { getDashboardComparison, getDashboardSummary, workspaceMembersApi, type DashboardSummary } from "@/lib/api";
 import { AnalyticsV2 } from "./analytics-v2";
 import { requestsText } from "./analytics-money";
 
@@ -12,7 +12,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceValuationCurrency: () => undefined,
 }));
 vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
-vi.mock("@/lib/api", () => ({ getDashboardSummary: vi.fn(), getDashboardComparison: vi.fn() }));
+vi.mock("@/lib/api", () => ({ getDashboardSummary: vi.fn(), getDashboardComparison: vi.fn(), workspaceMembersApi: { investmentsSummary: vi.fn() } }));
 
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
 const summary = (mix = [300, 700, 50, 150]) => ({
@@ -41,6 +41,9 @@ const comparison = (now: number | null, before: number | null, channels = [chann
   ],
 }) as unknown as DashboardComparison;
 
+const investor = (name: string, totalInvestedPrimary: number) =>
+  ({ member: { id: name, user: { id: name, name, email: `${name}@example.test` } }, totalInvestedPrimary });
+
 function show(node: ReactNode = <AnalyticsV2>{() => <p>Classic blocks</p>}</AnalyticsV2>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
@@ -50,6 +53,7 @@ const block = async (name: string) => (await screen.findByRole("heading", { name
 beforeEach(() => {
   vi.mocked(getDashboardSummary).mockReset().mockResolvedValue(summary());
   vi.mocked(getDashboardComparison).mockReset().mockResolvedValue(comparison(0.25, 0.1));
+  vi.mocked(workspaceMembersApi.investmentsSummary).mockReset().mockResolvedValue([]);
 });
 
 describe("v2 Analytics", () => {
@@ -57,14 +61,31 @@ describe("v2 Analytics", () => {
     show();
     const card = await screen.findByRole("region", { name: "Revenue minus expenses" });
     await within(card).findByText("Unsubscribes");
-    expect(card).toHaveTextContent(/−600\.00.*earned400\.00.*Expenses1,000\.00.*Unsubscribes1,500.*To win people back100 requests, 200\.00/);
+    expect(card).toHaveTextContent(/−600 \$.*earned400 \$.*Expenses1,000 \$.*Unsubscribes1,500.*To win people back100 requests, 200 \$/);
     expect(screen.queryByText("Classic blocks")).toBeNull();
   });
 
   it("splits spending and capital with shares", async () => {
     show();
-    expect(await block("All spending")).toHaveTextContent(/1,000\.00.*Channels300\.00 \$ 30%.*Everything else700\.00 \$ 70%/);
-    expect(await block("Capital contributions")).toHaveTextContent(/200\.00.*Investments50\.00 \$ 25%.*Reinvestments150\.00 \$ 75%/);
+    expect(await block("All spending")).toHaveTextContent(/1,000 \$.*Channels300 \$ 30%.*Everything else700 \$ 70%/);
+    expect(await block("Capital contributions")).toHaveTextContent(/200 \$.*Investments50 \$ 25%.*Reinvestments150 \$ 75%/);
+  });
+
+  it("says who invested how much for all time and leads to the team", async () => {
+    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000.5), investor("Bob", 2000), investor("Eve", 0)]);
+    show();
+    const row = await screen.findByRole("link", { name: /Who invested how much/ });
+    expect(row).toHaveAttribute("href", "/workspace-members");
+    expect(row).toHaveTextContent(/all time3,000\.5 \$/);
+    expect(within(row).getByRole("img", { name: "Bob, Ann" })).toBeVisible();
+  });
+
+  it("keeps cents and says when the investors fail to load", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue(summary([300.25, 700, 50, 150]));
+    vi.mocked(workspaceMembersApi.investmentsSummary).mockRejectedValue(new Error("offline"));
+    show();
+    expect(await block("All spending")).toHaveTextContent(/1,000\.25 \$.*300\.25 \$/);
+    expect(await screen.findByText("Could not load who invested how much")).toBeVisible();
   });
 
   it("shows no shares when a part is negative or there is nothing to split", async () => {
@@ -80,6 +101,7 @@ describe("v2 Analytics", () => {
     expect(screen.queryByRole("region", { name: "Revenue minus expenses" })).toBeNull();
     expect(screen.queryByText("To win people back")).toBeNull();
     expect(screen.queryByRole("heading", { name: "All spending" })).toBeNull();
+    expect(workspaceMembersApi.investmentsSummary).not.toHaveBeenCalled();
   });
 
   it("shows no bot block without traffic access instead of claiming zero requests", async () => {
@@ -96,7 +118,7 @@ describe("v2 Analytics", () => {
     vi.mocked(getDashboardComparison).mockRejectedValue(new Error("offline"));
     show();
     expect(await screen.findByText("Could not load requests and channels")).toBeVisible();
-    expect(await screen.findByRole("region", { name: "Revenue minus expenses" })).toHaveTextContent("−600.00");
+    expect(await screen.findByRole("region", { name: "Revenue minus expenses" })).toHaveTextContent("−600 $");
   });
 
   it("marks only the estimated figures of a channel and shows the replacement cost in its currency", async () => {
@@ -106,9 +128,9 @@ describe("v2 Analytics", () => {
     vi.mocked(getDashboardComparison).mockResolvedValue(data);
     show();
     const [measured, estimated] = within(await block("Where to send requests")).getAllByRole("listitem");
-    expect(measured).toHaveTextContent("Unsubscribes1%Replacement cost per 1,00050.00 $");
+    expect(measured).toHaveTextContent("Unsubscribes1%Replacement cost per 1,00050 $");
     expect(measured).not.toHaveTextContent("≈");
-    expect(estimated).toHaveTextContent(/≈ \d+Views—.*Unsubscribes≈ 2%Replacement cost per 1,000≈ 50\.00 \$≈ Estimated from incomplete history/);
+    expect(estimated).toHaveTextContent(/≈ \d+Views—.*Unsubscribes≈ 2%Replacement cost per 1,000≈ 50 \$≈ Estimated from incomplete history/);
   });
 
   it.each([
