@@ -124,10 +124,7 @@ export class TelegramAdSalesCatalogController {
   }
 
   @Delete('products/:id')
-  async deactivateProduct(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-  ) {
+  async deactivateProduct(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.deactivateProduct(user.sub, id);
   }

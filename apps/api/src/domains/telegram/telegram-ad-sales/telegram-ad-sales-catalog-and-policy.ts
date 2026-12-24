@@ -1,13 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import {
-  Prisma,
-  TelegramAdPricingMode,
-  TelegramAdSlotStrategy,
-} from '@prisma/client';
-import {
-  createPaginatedResponse,
-  normalizePagination,
-} from '../../../common/pagination/pagination.utils';
+import { Prisma, TelegramAdPricingMode, TelegramAdSlotStrategy } from '@prisma/client';
+import { createPaginatedResponse, normalizePagination } from '../../../common/pagination/pagination.utils';
 import {
   CreateTelegramAdProductDto,
   RecommendTelegramAdPolicyDto,
@@ -19,10 +12,7 @@ import {
 } from './dto';
 import { recommendPolicyFromOrganicPosts } from './domain/policy-recommendation';
 import { decimal, decimalOrNull, decimalToString } from './domain/decimal';
-import {
-  pricingSettingsForChannel,
-  pricingWindowSummary,
-} from './telegram-ad-sales-pricing-reader';
+import { pricingSettingsForChannel, pricingWindowSummary } from './telegram-ad-sales-pricing-reader';
 import {
   loadAdSalesProductsForChannelsWithDefaults,
   materializeDefaultAdSalesProducts,
@@ -46,9 +36,7 @@ export function mapProduct(_operations: unknown, product: any) {
 export function mapPolicy(_operations: unknown, policy: any) {
   return {
     ...policy,
-    expectedOrganicPostsPerDay: decimalToString(
-      policy.expectedOrganicPostsPerDay,
-    ),
+    expectedOrganicPostsPerDay: decimalToString(policy.expectedOrganicPostsPerDay),
     createdAt: policy.createdAt.toISOString(),
     updatedAt: policy.updatedAt.toISOString(),
   };
@@ -85,10 +73,7 @@ export function policyDefaults(_operations: unknown, timezone: string) {
   };
 }
 
-export function mapAdSalesMemberPreferences(
-  _operations: unknown,
-  preferences: any,
-) {
+export function mapAdSalesMemberPreferences(_operations: unknown, preferences: any) {
   return {
     ...preferences,
     createdAt: preferences.createdAt.toISOString(),
@@ -136,19 +121,13 @@ export async function resolvePolicy(
 }
 
 export async function getChannelBaseline(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'findWorkspaceChannel' | 'pricingReader' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'findWorkspaceChannel' | 'pricingReader' | 'workspace'>,
   userId: string,
   channelId: string,
 ) {
   const workspaceId = await operations.workspace(userId);
   const channel = await operations.findWorkspaceChannel(workspaceId, channelId);
-  const sources = await operations.pricingReader.sourcesForChannels(
-    workspaceId,
-    [channel],
-  );
+  const sources = await operations.pricingReader.sourcesForChannels(workspaceId, [channel]);
   const source = sources.get(channelId)!;
   const baseline = operations.pricingReader.expectedViews(source, null);
   const h24 = operations.pricingReader.expectedViews(source, 24);
@@ -182,10 +161,7 @@ export async function getChannelBaseline(
 }
 
 export async function getChannelSetup(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'getChannelBaseline' | 'getPolicy' | 'listChannelProducts'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'getChannelBaseline' | 'getPolicy' | 'listChannelProducts'>,
   userId: string,
   channelId: string,
 ) {
@@ -200,10 +176,7 @@ export async function getChannelSetup(
 export async function updateChannelPricing(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'findWorkspaceChannel'
-    | 'invalidateAvailabilityCache'
-    | 'prisma'
-    | 'workspace'
+    'findWorkspaceChannel' | 'invalidateAvailabilityCache' | 'prisma' | 'workspace'
   >,
   userId: string,
   channelId: string,
@@ -215,12 +188,8 @@ export async function updateChannelPricing(
     const updated = await tx.telegramChannel.update({
       where: { id: channelId },
       data: {
-        ...(dto.baseCpm === undefined
-          ? {}
-          : { adBaseCpm: decimalOrNull(dto.baseCpm) }),
-        ...(dto.currency === undefined
-          ? {}
-          : { adBaseCurrency: dto.currency.toUpperCase() }),
+        ...(dto.baseCpm === undefined ? {} : { adBaseCpm: decimalOrNull(dto.baseCpm) }),
+        ...(dto.currency === undefined ? {} : { adBaseCurrency: dto.currency.toUpperCase() }),
       },
       select: {
         id: true,
@@ -246,10 +215,7 @@ export async function updateChannelPricing(
 }
 
 export async function listProducts(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'mapProduct' | 'prisma' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'mapProduct' | 'prisma' | 'workspace'>,
   userId: string,
   query: TelegramAdProductsQueryDto,
 ) {
@@ -257,19 +223,13 @@ export async function listProducts(
   const pagination = normalizePagination(query);
   const where: Prisma.TelegramAdProductWhereInput = {
     workspaceId,
-    ...(query.telegramChannelId
-      ? { telegramChannelId: query.telegramChannelId }
-      : {}),
+    ...(query.telegramChannelId ? { telegramChannelId: query.telegramChannelId } : {}),
     ...(query.isActive === undefined ? {} : { isActive: query.isActive }),
   };
   const [items, totalItems] = await operations.prisma.$transaction([
     operations.prisma.telegramAdProduct.findMany({
       where,
-      orderBy: [
-        { telegramChannelId: 'asc' },
-        { position: 'asc' },
-        { createdAt: 'asc' },
-      ],
+      orderBy: [{ telegramChannelId: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }],
       skip: pagination.skip,
       take: pagination.take,
     }),
@@ -285,11 +245,7 @@ export async function listProducts(
 export async function listChannelProducts(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'findWorkspaceChannel'
-    | 'mapProduct'
-    | 'pricingReader'
-    | 'prisma'
-    | 'workspace'
+    'findWorkspaceChannel' | 'mapProduct' | 'pricingReader' | 'prisma' | 'workspace'
   >,
   userId: string,
   channelId: string,
@@ -305,10 +261,7 @@ export async function listChannelProducts(
     where: { workspaceId, telegramChannelId: channelId },
     orderBy: [{ isActive: 'desc' }, { position: 'asc' }, { createdAt: 'asc' }],
   });
-  const sources = await operations.pricingReader.sourcesForChannels(
-    workspaceId,
-    [channel],
-  );
+  const sources = await operations.pricingReader.sourcesForChannels(workspaceId, [channel]);
   const source = sources.get(channel.id)!;
   return products.map((product) => {
     const preview = operations.pricingReader.previewFromSource(source, product);
@@ -323,10 +276,7 @@ export async function listChannelProducts(
 }
 
 export async function listProductsByChannels(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'mapProduct' | 'pricingReader' | 'prisma' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'mapProduct' | 'pricingReader' | 'prisma' | 'workspace'>,
   userId: string,
   requestedChannelIds: string[],
 ) {
@@ -339,26 +289,15 @@ export async function listProductsByChannels(
   if (channels.length !== channelIds.length) {
     throw new NotFoundException('One or more Telegram channels were not found');
   }
-  const products = await loadAdSalesProductsForChannelsWithDefaults(
-    operations.prisma,
-    {
-      workspaceId,
-      channels,
-    },
-  );
-  const channelsById = new Map(
-    channels.map((channel) => [channel.id, channel]),
-  );
-  const pricingSources = await operations.pricingReader.sourcesForChannels(
+  const products = await loadAdSalesProductsForChannelsWithDefaults(operations.prisma, {
     workspaceId,
     channels,
-  );
+  });
+  const channelsById = new Map(channels.map((channel) => [channel.id, channel]));
+  const pricingSources = await operations.pricingReader.sourcesForChannels(workspaceId, channels);
   const mappedProducts = products.map((product) => {
     const channel = channelsById.get(product.telegramChannelId)!;
-    const preview = operations.pricingReader.previewFromSource(
-      pricingSources.get(channel.id)!,
-      product,
-    );
+    const preview = operations.pricingReader.previewFromSource(pricingSources.get(channel.id)!, product);
     return operations.mapProduct({
       ...product,
       pricingWindowHours: preview.pricingWindowHours,
@@ -370,9 +309,7 @@ export async function listProductsByChannels(
   return Object.fromEntries(
     channelIds.map((channelId) => [
       channelId,
-      mappedProducts.filter(
-        (product) => product.telegramChannelId === channelId,
-      ),
+      mappedProducts.filter((product) => product.telegramChannelId === channelId),
     ]),
   );
 }
@@ -380,11 +317,7 @@ export async function listProductsByChannels(
 export async function createProduct(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'findWorkspaceChannel'
-    | 'invalidateAvailabilityCache'
-    | 'mapProduct'
-    | 'prisma'
-    | 'workspace'
+    'findWorkspaceChannel' | 'invalidateAvailabilityCache' | 'mapProduct' | 'prisma' | 'workspace'
   >,
   userId: string,
   channelId: string,
@@ -433,33 +366,17 @@ export async function updateProduct(
     where: { id },
     data: {
       ...(dto.name === undefined ? {} : { name: dto.name.trim() }),
-      ...(dto.description === undefined
-        ? {}
-        : { description: dto.description?.trim() || null }),
-      ...(dto.topDurationMinutes === undefined
-        ? {}
-        : { topDurationMinutes: dto.topDurationMinutes }),
-      ...(dto.feedDurationHours === undefined
-        ? {}
-        : { feedDurationHours: dto.feedDurationHours }),
-      ...(dto.deleteAfterHours === undefined
-        ? {}
-        : { deleteAfterHours: dto.deleteAfterHours }),
-      ...(dto.isPermanent === undefined
-        ? {}
-        : { isPermanent: dto.isPermanent }),
-      ...(dto.defaultPricingMode === undefined
-        ? {}
-        : { defaultPricingMode: dto.defaultPricingMode }),
-      ...(dto.defaultCpm === undefined
-        ? {}
-        : { defaultCpm: decimalOrNull(dto.defaultCpm) }),
+      ...(dto.description === undefined ? {} : { description: dto.description?.trim() || null }),
+      ...(dto.topDurationMinutes === undefined ? {} : { topDurationMinutes: dto.topDurationMinutes }),
+      ...(dto.feedDurationHours === undefined ? {} : { feedDurationHours: dto.feedDurationHours }),
+      ...(dto.deleteAfterHours === undefined ? {} : { deleteAfterHours: dto.deleteAfterHours }),
+      ...(dto.isPermanent === undefined ? {} : { isPermanent: dto.isPermanent }),
+      ...(dto.defaultPricingMode === undefined ? {} : { defaultPricingMode: dto.defaultPricingMode }),
+      ...(dto.defaultCpm === undefined ? {} : { defaultCpm: decimalOrNull(dto.defaultCpm) }),
       ...(dto.defaultFixedPrice === undefined
         ? {}
         : { defaultFixedPrice: decimalOrNull(dto.defaultFixedPrice) }),
-      ...(dto.minimumPrice === undefined
-        ? {}
-        : { minimumPrice: decimalOrNull(dto.minimumPrice) }),
+      ...(dto.minimumPrice === undefined ? {} : { minimumPrice: decimalOrNull(dto.minimumPrice) }),
       ...(dto.currency === undefined ? {} : { currency: dto.currency }),
       ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
       ...(dto.position === undefined ? {} : { position: dto.position }),
@@ -470,10 +387,7 @@ export async function updateProduct(
 }
 
 export async function deactivateProduct(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'invalidateAvailabilityCache' | 'prisma' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'invalidateAvailabilityCache' | 'prisma' | 'workspace'>,
   userId: string,
   id: string,
 ) {
@@ -484,13 +398,10 @@ export async function deactivateProduct(
   if (!existing) throw new NotFoundException('Telegram ad product not found');
   const normalizedName = normalizeDefaultAdSalesProductName(existing.name);
   const isDefaultFormat = TELEGRAM_AD_SALES_DEFAULT_PRODUCTS.some(
-    (template) =>
-      normalizeDefaultAdSalesProductName(template.name) === normalizedName,
+    (template) => normalizeDefaultAdSalesProductName(template.name) === normalizedName,
   );
   if (isDefaultFormat) {
-    throw new BadRequestException(
-      'Default placement formats cannot be removed',
-    );
+    throw new BadRequestException('Default placement formats cannot be removed');
   }
   await operations.prisma.telegramAdProduct.delete({
     where: { id },
@@ -500,46 +411,36 @@ export async function deactivateProduct(
 }
 
 export async function getAdSalesMemberPreferences(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'mapAdSalesMemberPreferences' | 'prisma' | 'workspaceService'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'mapAdSalesMemberPreferences' | 'prisma' | 'workspaceService'>,
   userId: string,
 ) {
-  const membership =
-    await operations.workspaceService.resolveWorkspaceMembershipForUser(userId);
-  const existing =
-    await operations.prisma.telegramAdSalesMemberPreferences.findUnique({
-      where: { workspaceMemberId: membership.id },
-    });
+  const membership = await operations.workspaceService.resolveWorkspaceMembershipForUser(userId);
+  const existing = await operations.prisma.telegramAdSalesMemberPreferences.findUnique({
+    where: { workspaceMemberId: membership.id },
+  });
   if (existing) return operations.mapAdSalesMemberPreferences(existing);
-  const preferences =
-    await operations.prisma.telegramAdSalesMemberPreferences.create({
-      data: {
-        workspaceId: membership.workspaceId,
-        workspaceMemberId: membership.id,
-        selectedChannelIds: [],
-        selectedNetworkId: null,
-        calendarView: 'week',
-        initialized: false,
-      },
-    });
+  const preferences = await operations.prisma.telegramAdSalesMemberPreferences.create({
+    data: {
+      workspaceId: membership.workspaceId,
+      workspaceMemberId: membership.id,
+      selectedChannelIds: [],
+      selectedNetworkId: null,
+      calendarView: 'week',
+      initialized: false,
+    },
+  });
   return operations.mapAdSalesMemberPreferences(preferences);
 }
 
 export async function updateAdSalesMemberPreferences(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'findWorkspaceNetwork'
-    | 'mapAdSalesMemberPreferences'
-    | 'prisma'
-    | 'workspaceService'
+    'findWorkspaceNetwork' | 'mapAdSalesMemberPreferences' | 'prisma' | 'workspaceService'
   >,
   userId: string,
   dto: UpdateTelegramAdSalesMemberPreferencesDto,
 ) {
-  const membership =
-    await operations.workspaceService.resolveWorkspaceMembershipForUser(userId);
+  const membership = await operations.workspaceService.resolveWorkspaceMembershipForUser(userId);
   const update: Prisma.TelegramAdSalesMemberPreferencesUpdateInput = {};
   const create: Prisma.TelegramAdSalesMemberPreferencesCreateInput = {
     workspace: { connect: { id: membership.workspaceId } },
@@ -556,9 +457,7 @@ export async function updateAdSalesMemberPreferences(
         where: { workspaceId: membership.workspaceId, id: { in: uniqueIds } },
       });
       if (count !== uniqueIds.length) {
-        throw new BadRequestException(
-          'Some selected channels do not belong to workspace',
-        );
+        throw new BadRequestException('Some selected channels do not belong to workspace');
       }
     }
     update.selectedChannelIds = uniqueIds;
@@ -566,10 +465,7 @@ export async function updateAdSalesMemberPreferences(
   }
   if (dto.selectedNetworkId !== undefined) {
     if (dto.selectedNetworkId) {
-      await operations.findWorkspaceNetwork(
-        membership.workspaceId,
-        dto.selectedNetworkId,
-      );
+      await operations.findWorkspaceNetwork(membership.workspaceId, dto.selectedNetworkId);
     }
     update.selectedNetworkId = dto.selectedNetworkId;
     create.selectedNetworkId = dto.selectedNetworkId;
@@ -582,34 +478,26 @@ export async function updateAdSalesMemberPreferences(
     update.initialized = dto.initialized;
     create.initialized = dto.initialized;
   }
-  const preferences =
-    await operations.prisma.telegramAdSalesMemberPreferences.upsert({
-      where: { workspaceMemberId: membership.id },
-      create,
-      update,
-    });
+  const preferences = await operations.prisma.telegramAdSalesMemberPreferences.upsert({
+    where: { workspaceMemberId: membership.id },
+    create,
+    update,
+  });
   return operations.mapAdSalesMemberPreferences(preferences);
 }
 
 export async function getPolicy(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'findWorkspaceChannel'
-    | 'mapPolicy'
-    | 'resolvePolicy'
-    | 'resolveWorkspaceTimezone'
-    | 'workspace'
+    'findWorkspaceChannel' | 'mapPolicy' | 'resolvePolicy' | 'resolveWorkspaceTimezone' | 'workspace'
   >,
   userId: string,
   channelId: string,
 ) {
   const workspaceId = await operations.workspace(userId);
   await operations.findWorkspaceChannel(workspaceId, channelId);
-  const workspaceTimezone =
-    await operations.resolveWorkspaceTimezone(workspaceId);
-  return operations.mapPolicy(
-    await operations.resolvePolicy(workspaceId, channelId, workspaceTimezone),
-  );
+  const workspaceTimezone = await operations.resolveWorkspaceTimezone(workspaceId);
+  return operations.mapPolicy(await operations.resolvePolicy(workspaceId, channelId, workspaceTimezone));
 }
 
 export async function upsertPolicy(
@@ -630,12 +518,10 @@ export async function upsertPolicy(
 ) {
   const workspaceId = await operations.workspace(userId);
   await operations.findWorkspaceChannel(workspaceId, channelId);
-  const workspaceTimezone =
-    await operations.resolveWorkspaceTimezone(workspaceId);
+  const workspaceTimezone = await operations.resolveWorkspaceTimezone(workspaceId);
   const defaults = operations.policyDefaults(workspaceTimezone);
   const useWorkspaceDefault = dto.useWorkspaceDefault ?? false;
-  const organicPostsPerAdSlot =
-    dto.organicPostsPerAdSlot ?? defaults.organicPostsPerAdSlot;
+  const organicPostsPerAdSlot = dto.organicPostsPerAdSlot ?? defaults.organicPostsPerAdSlot;
   const policy = await operations.prisma.telegramAdSchedulePolicy.upsert({
     where: { telegramChannelId: channelId },
     create: {
@@ -655,51 +541,28 @@ export async function upsertPolicy(
     },
     update: {
       timezone: dto.timezone ?? workspaceTimezone,
-      ...(dto.autoFrequencyEnabled === undefined
-        ? {}
-        : { autoFrequencyEnabled: dto.autoFrequencyEnabled }),
+      ...(dto.autoFrequencyEnabled === undefined ? {} : { autoFrequencyEnabled: dto.autoFrequencyEnabled }),
       ...(dto.expectedOrganicPostsPerDay === undefined
         ? {}
         : {
-            expectedOrganicPostsPerDay: decimalOrNull(
-              dto.expectedOrganicPostsPerDay,
-            ),
+            expectedOrganicPostsPerDay: decimalOrNull(dto.expectedOrganicPostsPerDay),
           }),
       ...(dto.useWorkspaceDefault === undefined ? {} : { useWorkspaceDefault }),
-      ...(dto.organicPostsPerAdSlot === undefined
-        ? {}
-        : { organicPostsPerAdSlot }),
-      ...(dto.maxAdsPerDay === undefined
-        ? {}
-        : { maxAdsPerDay: dto.maxAdsPerDay }),
-      ...(dto.minHoursBetweenAds === undefined
-        ? {}
-        : { minHoursBetweenAds: dto.minHoursBetweenAds }),
-      ...(dto.minDaysBetweenAds === undefined
-        ? {}
-        : { minDaysBetweenAds: dto.minDaysBetweenAds }),
-      ...(dto.slotStrategy === undefined
-        ? {}
-        : { slotStrategy: dto.slotStrategy }),
-      ...(dto.fallbackSlotTimes === undefined
-        ? {}
-        : { fallbackSlotTimes: dto.fallbackSlotTimes }),
-      ...(dto.allowManualSlots === undefined
-        ? {}
-        : { allowManualSlots: dto.allowManualSlots }),
+      ...(dto.organicPostsPerAdSlot === undefined ? {} : { organicPostsPerAdSlot }),
+      ...(dto.maxAdsPerDay === undefined ? {} : { maxAdsPerDay: dto.maxAdsPerDay }),
+      ...(dto.minHoursBetweenAds === undefined ? {} : { minHoursBetweenAds: dto.minHoursBetweenAds }),
+      ...(dto.minDaysBetweenAds === undefined ? {} : { minDaysBetweenAds: dto.minDaysBetweenAds }),
+      ...(dto.slotStrategy === undefined ? {} : { slotStrategy: dto.slotStrategy }),
+      ...(dto.fallbackSlotTimes === undefined ? {} : { fallbackSlotTimes: dto.fallbackSlotTimes }),
+      ...(dto.allowManualSlots === undefined ? {} : { allowManualSlots: dto.allowManualSlots }),
     },
   });
   operations.invalidateAvailabilityCache(workspaceId);
-  return operations.mapPolicy(
-    await operations.resolvePolicy(workspaceId, channelId, workspaceTimezone),
-  );
+  return operations.mapPolicy(await operations.resolvePolicy(workspaceId, channelId, workspaceTimezone));
 }
 
 export async function recommendPolicy(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'findWorkspaceChannel' | 'prisma' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'findWorkspaceChannel' | 'prisma' | 'workspace'>,
   userId: string,
   channelId: string,
   dto: RecommendTelegramAdPolicyDto,
@@ -707,9 +570,7 @@ export async function recommendPolicy(
   const workspaceId = await operations.workspace(userId);
   await operations.findWorkspaceChannel(workspaceId, channelId);
   const statisticsWindowDays = dto.statisticsWindowDays ?? 30;
-  const from = new Date(
-    Date.now() - statisticsWindowDays * 24 * 60 * 60 * 1000,
-  );
+  const from = new Date(Date.now() - statisticsWindowDays * 24 * 60 * 60 * 1000);
   const organicPosts = await operations.prisma.telegramPost.count({
     where: {
       workspaceId,

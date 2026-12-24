@@ -166,16 +166,9 @@ describe('TelegramAdSalesSaleReadService', () => {
     const workspaceService = {
       resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
     };
-    const prepareHistoricalRateSources = jest
-      .fn()
-      .mockResolvedValue(
-        new Map([
-          [
-            '2026-08-01T12:00:00.000Z',
-            { getRate: jest.fn().mockResolvedValue(0.025) },
-          ],
-        ]),
-      );
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(
+      new Map([['2026-08-01T12:00:00.000Z', { getRate: jest.fn().mockResolvedValue(0.025) }]]),
+    );
     const service = new TelegramAdSalesSaleReadService(
       prisma as never,
       workspaceService as never,
@@ -187,12 +180,10 @@ describe('TelegramAdSalesSaleReadService', () => {
       pageSize: 25,
       displayCurrency: 'USD',
     });
-    expect(result.items[0]?.displayReceived).toEqual([
-      { amount: '1', currency: 'USD' },
-    ]);
-    expect(prepareHistoricalRateSources).toHaveBeenCalledWith('ws-1', [
-      new Date('2026-08-01T12:00:00.000Z'),
-    ]);
+    expect(result.items[0]?.displayReceived).toEqual([{ amount: '1', currency: 'USD' }]);
+    expect(prepareHistoricalRateSources).toHaveBeenCalledWith(
+      'ws-1', [new Date('2026-08-01T12:00:00.000Z')],
+    );
 
     expect(result.items[0]).toEqual(
       expect.objectContaining({

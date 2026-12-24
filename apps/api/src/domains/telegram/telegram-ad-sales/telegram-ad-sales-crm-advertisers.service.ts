@@ -31,10 +31,7 @@ import * as crmMetrics from './telegram-ad-sales-crm-advertiser-metrics';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import type { DisplayMoney } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
-import {
-  sumDisplayMoney,
-  valueDatedMoney,
-} from '../../../common/value-dated-money';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
 import {
   legacyAdvertiserFilter,
@@ -50,9 +47,7 @@ export class TelegramAdSalesCrmAdvertisersService {
     private readonly authorization: WorkspaceAuthorizationService = adSalesAuthorizationTestFallback(
       workspaceService,
     ),
-    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(
-      prisma,
-    ),
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
   ) {}
 
   private async workspace(userId: string) {
@@ -420,14 +415,12 @@ export class TelegramAdSalesCrmAdvertisersService {
           this.currencyConversionService,
           workspaceId,
           displayCurrency,
-          sales.flatMap(({ payments }) =>
-            payments.map(({ id, amount, currency, paidAt }) => ({
-              id,
-              amount: decimal(amount).toString(),
-              currency: currency.trim().toUpperCase(),
-              date: paidAt,
-            })),
-          ),
+          sales.flatMap(({ payments }) => payments.map(({ id, amount, currency, paidAt }) => ({
+            id,
+            amount: decimal(amount).toString(),
+            currency: currency.trim().toUpperCase(),
+            date: paidAt,
+          }))),
         )
       : undefined;
     const stats = new Map<
@@ -550,13 +543,10 @@ export class TelegramAdSalesCrmAdvertisersService {
         );
       current.revenueByCurrency = sumDisplayMoney([
         ...current.revenueByCurrency,
-        ...sale.payments.map(
-          (payment) =>
-            displayedPayments?.get(payment.id) ?? {
-              currency: payment.currency.trim().toUpperCase(),
-              amount: decimal(payment.amount).toString(),
-            },
-        ),
+        ...sale.payments.map((payment) => displayedPayments?.get(payment.id) ?? {
+          currency: payment.currency.trim().toUpperCase(),
+          amount: decimal(payment.amount).toString(),
+        }),
       ]);
       stats.set(advertiserId, current);
     }

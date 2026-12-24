@@ -432,16 +432,8 @@ describe('buildAdSalesAnalyticsSummary leads deals', () => {
       dataset: {
         placements: [
           placement('ad', { id: 'ad-sale', dealKind: 'PLACEMENT' }),
-          placement('leads-a', {
-            id: 'leads-sale',
-            dealKind: 'LEADS',
-            leadCount: 40,
-          }),
-          placement('leads-b', {
-            id: 'leads-sale',
-            dealKind: 'LEADS',
-            leadCount: 40,
-          }),
+          placement('leads-a', { id: 'leads-sale', dealKind: 'LEADS', leadCount: 40 }),
+          placement('leads-b', { id: 'leads-sale', dealKind: 'LEADS', leadCount: 40 }),
         ],
         channels: [{ id: 'channel-1', title: 'One' }],
       } as never,
@@ -468,17 +460,8 @@ describe('buildAdSalesAnalyticsSummary leads deals', () => {
     const result = buildAdSalesAnalyticsSummary({
       dataset: {
         placements: [
-          placement('gone', {
-            id: 'a',
-            dealKind: 'LEADS',
-            leadCount: 7,
-            status: 'CANCELLED',
-          }),
-          placement(
-            'missed',
-            { id: 'b', dealKind: 'PLACEMENT' },
-            { status: 'MISSED' },
-          ),
+          placement('gone', { id: 'a', dealKind: 'LEADS', leadCount: 7, status: 'CANCELLED' }),
+          placement('missed', { id: 'b', dealKind: 'PLACEMENT' }, { status: 'MISSED' }),
           placement('live', { id: 'c', dealKind: 'LEADS', leadCount: 3 }),
         ],
         channels: [{ id: 'channel-1', title: 'One' }],
@@ -510,10 +493,6 @@ describe('buildAdSalesAnalyticsSummary leads deals', () => {
       timezone: 'UTC',
     });
 
-    expect(result).toMatchObject({
-      leadDealsCount: 0,
-      leadsCount: 0,
-      adPlacementsCount: 1,
-    });
+    expect(result).toMatchObject({ leadDealsCount: 0, leadsCount: 0, adPlacementsCount: 1 });
   });
 });

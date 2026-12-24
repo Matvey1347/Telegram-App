@@ -36,20 +36,14 @@ export async function deletePublishedPlacement(
       telegramChannel: true,
     },
   });
-  if (!placement)
-    throw new NotFoundException('Telegram ad sale placement not found');
+  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
   const messageIds = resolveAdPlacementDeletionMessageIds(placement);
   if (!messageIds.length) {
-    throw new BadRequestException(
-      'Managed post has no published telegram messages',
-    );
+    throw new BadRequestException('Managed post has no published telegram messages');
   }
   // Persist the latest locally synchronized counters before the remote
   // message disappears. The TelegramPost and its snapshots remain stored.
-  const metrics = await operations.reconcilePlacementMetrics(
-    workspaceId,
-    placement.id,
-  );
+  const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
   const sources = await operations.sourceAccessService.sourcesForChannel(
     workspaceId,
     placement.telegramChannelId,
@@ -63,9 +57,7 @@ export async function deletePublishedPlacement(
     },
   );
   if (!selectedSource) {
-    throw new BadRequestException(
-      'No connected source can delete this placement',
-    );
+    throw new BadRequestException('No connected source can delete this placement');
   }
 
   if (selectedSource.sourceType === TelegramSourceType.MTPROTO) {
@@ -76,11 +68,10 @@ export async function deletePublishedPlacement(
       messageIds,
     );
   } else {
-    const token =
-      await operations.telegramChannelAccessService.botTokenForSource(
-        workspaceId,
-        selectedSource.sourceId,
-      );
+    const token = await operations.telegramChannelAccessService.botTokenForSource(
+      workspaceId,
+      selectedSource.sourceId,
+    );
     if (!placement.telegramChannel.telegramChatId) {
       throw new BadRequestException('Channel has no Telegram chat id');
     }
@@ -95,8 +86,7 @@ export async function deletePublishedPlacement(
       if (!isTelegramMessageAlreadyAbsent(botError)) {
         const mtprotoFallback = sources.find(
           (source) =>
-            source.sourceType === TelegramSourceType.MTPROTO &&
-            source.permissions.canDeleteMessages,
+            source.sourceType === TelegramSourceType.MTPROTO && source.permissions.canDeleteMessages,
         );
         if (!mtprotoFallback) {
           throw new BadRequestException(
@@ -145,10 +135,7 @@ export async function deletePublishedPlacement(
 }
 
 export async function deletePlacementMessagesWithMtproto(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'encryptionService' | 'mtprotoClient' | 'prisma'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'encryptionService' | 'mtprotoClient' | 'prisma'>,
   workspaceId: string,
   channel: {
     telegramChatId: string | null;
@@ -158,10 +145,9 @@ export async function deletePlacementMessagesWithMtproto(
   sourceId: string,
   messageIds: string[],
 ) {
-  const account =
-    await operations.prisma.telegramUserAccountIntegration.findFirst({
-      where: { id: sourceId, workspaceId, isActive: true },
-    });
+  const account = await operations.prisma.telegramUserAccountIntegration.findFirst({
+    where: { id: sourceId, workspaceId, isActive: true },
+  });
   if (!account?.sessionEncrypted) {
     throw new BadRequestException('MTProto source is not connected');
   }
@@ -204,15 +190,9 @@ export async function retryDeletion(
   _dto: RetryPlacementDeletionDto,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await operations.ensurePlacementBelongsToSale(
-    workspaceId,
-    saleId,
-    placementId,
-  );
+  const placement = await operations.ensurePlacementBelongsToSale(workspaceId, saleId, placementId);
   if (placement.isPermanentSnapshot) {
-    throw new BadRequestException(
-      'Permanent placement cannot use automatic deletion retry',
-    );
+    throw new BadRequestException('Permanent placement cannot use automatic deletion retry');
   }
   try {
     await operations.deletePublishedPlacement(workspaceId, placement.id);
@@ -221,8 +201,7 @@ export async function retryDeletion(
       where: { id: placement.id },
       data: {
         lastDeletionAttemptAt: new Date(),
-        lastDeletionError:
-          error instanceof Error ? error.message : 'Deletion failed',
+        lastDeletionError: error instanceof Error ? error.message : 'Deletion failed',
       },
     });
     operations.notifyAdDeletionDueWorkChanged();
@@ -286,14 +265,12 @@ export async function processDueDeletionBatch(
         where: { id: item.id },
         data: {
           lastDeletionAttemptAt: new Date(),
-          lastDeletionError:
-            error instanceof Error ? error.message : 'Deletion failed',
+          lastDeletionError: error instanceof Error ? error.message : 'Deletion failed',
         },
       });
     }
   }
-  if (processed || failed || deferred)
-    operations.notifyAdDeletionDueWorkChanged();
+  if (processed || failed || deferred) operations.notifyAdDeletionDueWorkChanged();
   return { processed, failed };
 }
 

@@ -24,10 +24,7 @@ import { syncPurchasedCrmTags } from '../telegram-crm/telegram-crm-system-tags.s
 import { findCanonicalAdvertiser } from '../telegram-crm/telegram-advertiser-identity-resolver';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
-export function normalizeTelegramUsername(
-  _operations: unknown,
-  value?: string | null,
-) {
+export function normalizeTelegramUsername(_operations: unknown, value?: string | null) {
   const normalized = value?.trim().replace(/^@+/, '').toLowerCase() || '';
   return normalized || null;
 }
@@ -50,10 +47,7 @@ export function normalizeWebsite(_operations: unknown, value?: string | null) {
 export function normalizeContactValue(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'normalizeEmail'
-    | 'normalizePhone'
-    | 'normalizeTelegramUsername'
-    | 'normalizeWebsite'
+    'normalizeEmail' | 'normalizePhone' | 'normalizeTelegramUsername' | 'normalizeWebsite'
   >,
   type: TelegramAdvertiserContactType,
   value?: string | null,
@@ -70,15 +64,12 @@ export function normalizeContactValue(
   if (type === TelegramAdvertiserContactType.WEBSITE) {
     return operations.normalizeWebsite(value);
   }
-  if (type === TelegramAdvertiserContactType.INSTAGRAM)
-    return instagramIdentity(value ?? '').username;
+  if (type === TelegramAdvertiserContactType.INSTAGRAM) return instagramIdentity(value ?? '').username;
   return value?.trim() || null;
 }
 
 export function mapAdvertiserContact(_operations: unknown, contact: any) {
-  return mapLegacyContactMethod(
-    contact as Parameters<typeof mapLegacyContactMethod>[0],
-  );
+  return mapLegacyContactMethod(contact as Parameters<typeof mapLegacyContactMethod>[0]);
 }
 
 export function mapAdvertiserActivity(_operations: unknown, activity: any) {
@@ -105,10 +96,7 @@ export function mapAdvertiserTask(_operations: unknown, task: any) {
 export function mapAdvertiser(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'mapAdvertiserActivity'
-    | 'mapAdvertiserContact'
-    | 'mapAdvertiserTask'
-    | 'mapSale'
+    'mapAdvertiserActivity' | 'mapAdvertiserContact' | 'mapAdvertiserTask' | 'mapSale'
   >,
   settings: any,
 ) {
@@ -120,12 +108,8 @@ export function mapAdvertiser(
     photoUrl: crmPeers?.[0]?.photoUrl ?? null,
     status: legacyAdvertiserStatus(stage, hasActiveDeal),
     lifecycleStage: legacyAdvertiserLifecycleStage(stage),
-    totalRevenueInPrimaryCurrency: decimalToString(
-      settings.totalRevenueInPrimaryCurrency,
-    ),
-    averageOrderValueInPrimaryCurrency: decimalToString(
-      settings.averageOrderValueInPrimaryCurrency,
-    ),
+    totalRevenueInPrimaryCurrency: decimalToString(settings.totalRevenueInPrimaryCurrency),
+    averageOrderValueInPrimaryCurrency: decimalToString(settings.averageOrderValueInPrimaryCurrency),
     lastContactAt: settings.lastContactAt?.toISOString() ?? null,
     lastPurchaseAt: settings.lastPurchaseAt?.toISOString() ?? null,
     nextContactAt: settings.nextContactAt?.toISOString() ?? null,
@@ -135,14 +119,10 @@ export function mapAdvertiser(
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),
     contacts: Array.isArray(settings.contacts)
-      ? settings.contacts.map((contact: any) =>
-          operations.mapAdvertiserContact(contact),
-        )
+      ? settings.contacts.map((contact: any) => operations.mapAdvertiserContact(contact))
       : undefined,
     recentActivities: Array.isArray(settings.activities)
-      ? settings.activities.map((activity: any) =>
-          operations.mapAdvertiserActivity(activity),
-        )
+      ? settings.activities.map((activity: any) => operations.mapAdvertiserActivity(activity))
       : undefined,
     openTasks: Array.isArray(settings.tasks)
       ? settings.tasks.map((task: any) => operations.mapAdvertiserTask(task))
@@ -153,9 +133,7 @@ export function mapAdvertiser(
   };
 }
 
-export function advertiserInclude(
-  operations: Pick<TelegramAdSalesOperations, 'includeSaleRelations'>,
-) {
+export function advertiserInclude(operations: Pick<TelegramAdSalesOperations, 'includeSaleRelations'>) {
   return telegramAdvertiserInclude(operations.includeSaleRelations());
 }
 
@@ -254,17 +232,11 @@ export async function recalculateAdvertiserStats(
       paidTotal = paidTotal.add(decimal(payment.amount));
       totalRevenue = totalRevenue.add(payment.amountInPrimaryCurrency);
     }
-    if (
-      isCompleted ||
-      (agreedTotal.greaterThan(0) &&
-        paidTotal.greaterThanOrEqualTo(agreedTotal))
-    ) {
+    if (isCompleted || (agreedTotal.greaterThan(0) && paidTotal.greaterThanOrEqualTo(agreedTotal))) {
       purchaseDates.push(sale.createdAt);
     }
   }
-  const averageOrderValue = totalSalesCount
-    ? totalRevenue.div(totalSalesCount)
-    : decimal(0);
+  const averageOrderValue = totalSalesCount ? totalRevenue.div(totalSalesCount) : decimal(0);
   purchaseDates.sort((a, b) => a.getTime() - b.getTime());
   const firstPurchaseAt = purchaseDates[0] ?? null;
   const lastPurchaseAt = purchaseDates[purchaseDates.length - 1] ?? null;
@@ -306,16 +278,13 @@ export async function resolveAdvertiserForSale(
   }
   const shouldCreate = 'createAdvertiser' in dto ? dto.createAdvertiser : false;
   if (!shouldCreate) return null;
-  const existing = await findCanonicalAdvertiser(
-    operations.prisma.telegramAdvertiser,
-    {
-      workspaceId,
-      username: operations.normalizeTelegramUsername(dto.advertiserTelegram),
-      phone: operations.normalizePhone(dto.advertiserContact),
-      email: operations.normalizeEmail(dto.advertiserContact),
-      displayName: dto.advertiserName,
-    },
-  );
+  const existing = await findCanonicalAdvertiser(operations.prisma.telegramAdvertiser, {
+    workspaceId,
+    username: operations.normalizeTelegramUsername(dto.advertiserTelegram),
+    phone: operations.normalizePhone(dto.advertiserContact),
+    email: operations.normalizeEmail(dto.advertiserContact),
+    displayName: dto.advertiserName,
+  });
   if (existing) {
     await operations.linkAdvertiserToMatchingCrmPeer(
       workspaceId,
@@ -329,9 +298,7 @@ export async function resolveAdvertiserForSale(
       workspaceId,
       displayName: (dto.advertiserName ?? 'Advertiser').trim(),
       companyName: dto.advertiserCompanyName?.trim() || null,
-      telegramUsername: operations.normalizeTelegramUsername(
-        dto.advertiserTelegram,
-      ),
+      telegramUsername: operations.normalizeTelegramUsername(dto.advertiserTelegram),
       phone: operations.normalizePhone(dto.advertiserContact),
       email: operations.normalizeEmail(dto.advertiserContact),
       ownerMemberId: assignedMemberId ?? null,
@@ -339,11 +306,7 @@ export async function resolveAdvertiserForSale(
       stage: TelegramCrmContactStage.NEW,
     },
   });
-  await operations.linkAdvertiserToMatchingCrmPeer(
-    workspaceId,
-    created.id,
-    created.telegramUsername,
-  );
+  await operations.linkAdvertiserToMatchingCrmPeer(workspaceId, created.id, created.telegramUsername);
   if (dto.advertiserTelegram?.trim()) {
     await operations.prisma.telegramAdvertiserContact.create({
       data: {
@@ -351,9 +314,7 @@ export async function resolveAdvertiserForSale(
         advertiserId: created.id,
         type: TelegramAdvertiserContactType.TELEGRAM_USERNAME,
         value: dto.advertiserTelegram.trim(),
-        normalizedValue: operations.normalizeTelegramUsername(
-          dto.advertiserTelegram,
-        )!,
+        normalizedValue: operations.normalizeTelegramUsername(dto.advertiserTelegram)!,
         isPrimary: true,
       },
     });
@@ -371,9 +332,8 @@ export async function resolveAdvertiserForSale(
         type,
         value: dto.advertiserContact.trim(),
         normalizedValue:
-          (type === TelegramAdvertiserContactType.EMAIL
-            ? normalizedEmail
-            : normalizedPhone) ?? dto.advertiserContact.trim(),
+          (type === TelegramAdvertiserContactType.EMAIL ? normalizedEmail : normalizedPhone) ??
+          dto.advertiserContact.trim(),
         isPrimary: !dto.advertiserTelegram?.trim(),
       },
     });

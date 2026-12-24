@@ -52,34 +52,17 @@ export class TelegramAdSaleBotNotificationService {
       return;
     const message = this.render(sale, 'scheduled');
     await sendWithScheduledConfirmationClaim(
-      async (at) =>
-        (
-          await this.prisma.telegramAdSale.updateMany({
-            where: {
-              id: saleId,
-              workspaceId,
-              scheduledBotConfirmationSentAt: null,
-            },
-            data: { scheduledBotConfirmationSentAt: at },
-          })
-        ).count === 1,
-      (at) =>
-        this.prisma.telegramAdSale.updateMany({
-          where: {
-            id: saleId,
-            workspaceId,
-            scheduledBotConfirmationSentAt: at,
-          },
-          data: { scheduledBotConfirmationSentAt: null },
-        }),
-      () =>
-        this.notifications.sendToWorkspaceUser({
-          workspaceId,
-          userId,
-          publicationState: 'scheduled',
-          text: message,
-          parseMode: 'HTML',
-        }),
+      async (at) => (await this.prisma.telegramAdSale.updateMany({
+        where: { id: saleId, workspaceId, scheduledBotConfirmationSentAt: null },
+        data: { scheduledBotConfirmationSentAt: at },
+      })).count === 1,
+      (at) => this.prisma.telegramAdSale.updateMany({
+        where: { id: saleId, workspaceId, scheduledBotConfirmationSentAt: at },
+        data: { scheduledBotConfirmationSentAt: null },
+      }),
+      () => this.notifications.sendToWorkspaceUser({
+        workspaceId, userId, publicationState: 'scheduled', text: message, parseMode: 'HTML',
+      }),
     );
   }
 
@@ -119,14 +102,8 @@ export class TelegramAdSaleBotNotificationService {
     if (!sale.placements.length)
       throw new BadRequestException('This deal has no scheduled channels');
     const state = isFullyPublished(sale.placements) ? 'published' : 'scheduled';
-    if (
-      requireConfirmed &&
-      state === 'scheduled' &&
-      !isFullyScheduled(sale.placements)
-    ) {
-      throw new BadRequestException(
-        'Schedule all placements before sending a confirmation',
-      );
+    if (requireConfirmed && state === 'scheduled' && !isFullyScheduled(sale.placements)) {
+      throw new BadRequestException('Schedule all placements before sending a confirmation');
     }
     return { state, text: this.render(sale, state) };
   }

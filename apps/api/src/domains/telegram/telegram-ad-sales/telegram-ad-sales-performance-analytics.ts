@@ -2,10 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TELEGRAM_AD_ANALYTICS_MAX_SELECTED_CHANNELS } from '@telegram-system/shared';
 import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
-import {
-  createPaginatedResponse,
-  normalizePagination,
-} from '../../../common/pagination/pagination.utils';
+import { createPaginatedResponse, normalizePagination } from '../../../common/pagination/pagination.utils';
 import {
   TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
@@ -43,10 +40,7 @@ import {
 import { buildAdSalesChannelAnalytics } from './telegram-ad-sales-channel-analytics';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
-export function analyticsRange(
-  _operations: unknown,
-  query?: TelegramAdAnalyticsQueryDto,
-) {
+export function analyticsRange(_operations: unknown, query?: TelegramAdAnalyticsQueryDto) {
   return resolveAdSalesAnalyticsRange(query);
 }
 
@@ -64,9 +58,7 @@ export function inventorySlotsForChannels(
 
 export function summarizeInventory(
   _operations: unknown,
-  slots: Awaited<
-    ReturnType<TelegramAdSalesInventoryReader['slotsForChannels']>
-  >,
+  slots: Awaited<ReturnType<TelegramAdSalesInventoryReader['slotsForChannels']>>,
 ) {
   return summarizeAdSalesInventory(slots);
 }
@@ -78,10 +70,7 @@ export function adAnalyticsDataset(
   return operations.analyticsDatasetReader.read(params);
 }
 
-export function analyticsChannelIds(
-  _operations: unknown,
-  query: TelegramAdAnalyticsQueryDto,
-) {
+export function analyticsChannelIds(_operations: unknown, query: TelegramAdAnalyticsQueryDto) {
   return selectedAdSalesAnalyticsChannelIds(query);
 }
 
@@ -192,15 +181,7 @@ export async function channelAnalytics(
     timezone,
   });
   return query.displayCurrency
-    ? valueAdSalesChannelMoney(
-        conversion,
-        workspaceId,
-        query.displayCurrency,
-        analytics,
-        dataset.placements,
-        latestPrice,
-        { from, to },
-      )
+    ? valueAdSalesChannelMoney(conversion, workspaceId, query.displayCurrency, analytics, dataset.placements, latestPrice, { from, to })
     : analytics;
 }
 
@@ -264,23 +245,22 @@ export async function analyticsOverview(
     channelIds: operations.analyticsChannelIds(effectiveQuery),
     networkId: effectiveQuery.networkId ?? null,
   };
-  const [dataset, previousRevenue, networklessChannelDataset] =
-    await Promise.all([
-      operations.adAnalyticsDataset({ ...sourceParams, from, to }),
-      operations.analyticsDatasetReader.sumAgreedRevenue({
-        ...sourceParams,
-        from: new Date(from.getTime() - periodMs),
-        to: new Date(from.getTime() - 1),
-      }),
-      effectiveQuery.networkId && selectedChannelIds.length
-        ? operations.adAnalyticsDataset({
-            workspaceId,
-            from,
-            to,
-            channelIds: selectedChannelIds,
-          })
-        : Promise.resolve(null),
-    ]);
+  const [dataset, previousRevenue, networklessChannelDataset] = await Promise.all([
+    operations.adAnalyticsDataset({ ...sourceParams, from, to }),
+    operations.analyticsDatasetReader.sumAgreedRevenue({
+      ...sourceParams,
+      from: new Date(from.getTime() - periodMs),
+      to: new Date(from.getTime() - 1),
+    }),
+    effectiveQuery.networkId && selectedChannelIds.length
+      ? operations.adAnalyticsDataset({
+          workspaceId,
+          from,
+          to,
+          channelIds: selectedChannelIds,
+        })
+      : Promise.resolve(null),
+  ]);
   const channelDataset = networklessChannelDataset ?? dataset;
   const inventoryChannelIds = effectiveQuery.channelIds?.length
     ? effectiveQuery.channelIds
@@ -290,42 +270,34 @@ export async function analyticsOverview(
         networkId: effectiveQuery.networkId,
       });
   const now = new Date();
-  const [
-    nextSevenDays,
-    snapshots,
-    selectedChannels,
-    selectedInventorySlots,
-    latestPrices,
-  ] = await Promise.all([
-    operations.inventorySlotsForChannels({
-      workspaceId,
-      channelIds: dataset.channels.map((channel) => channel.id),
-      from: now,
-      to: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
-    }),
-    operations.loadInventorySnapshots({
-      workspaceId,
-      channelIds: inventoryChannelIds,
-      from,
-      to,
-    }),
-    selectedChannelIds.length
-      ? operations.prisma.telegramChannel.findMany({
-          where: { workspaceId, id: { in: selectedChannelIds } },
-          select: { id: true, title: true, photoUrl: true },
-        })
-      : Promise.resolve([]),
-    operations.inventorySlotsForChannels({
-      workspaceId,
-      channelIds: selectedChannelIds,
-      from,
-      to,
-    }),
-    operations.pricingReader.latestSnapshotsForChannels(
-      workspaceId,
-      selectedChannelIds,
-    ),
-  ]);
+  const [nextSevenDays, snapshots, selectedChannels, selectedInventorySlots, latestPrices] =
+    await Promise.all([
+      operations.inventorySlotsForChannels({
+        workspaceId,
+        channelIds: dataset.channels.map((channel) => channel.id),
+        from: now,
+        to: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+      }),
+      operations.loadInventorySnapshots({
+        workspaceId,
+        channelIds: inventoryChannelIds,
+        from,
+        to,
+      }),
+      selectedChannelIds.length
+        ? operations.prisma.telegramChannel.findMany({
+            where: { workspaceId, id: { in: selectedChannelIds } },
+            select: { id: true, title: true, photoUrl: true },
+          })
+        : Promise.resolve([]),
+      operations.inventorySlotsForChannels({
+        workspaceId,
+        channelIds: selectedChannelIds,
+        from,
+        to,
+      }),
+      operations.pricingReader.latestSnapshotsForChannels(workspaceId, selectedChannelIds),
+    ]);
   if (selectedChannels.length !== selectedChannelIds.length) {
     throw new NotFoundException('Telegram channel not found');
   }
@@ -370,13 +342,9 @@ export async function analyticsOverview(
         placements: channelDataset.placements.filter(
           (placement) => placement.telegramChannelId === channelId,
         ),
-        channels: channelDataset.channels.filter(
-          (channel) => channel.id === channelId,
-        ),
+        channels: channelDataset.channels.filter((channel) => channel.id === channelId),
       },
-      inventorySlots: selectedInventorySlots.filter(
-        (slot) => slot.channelId === channelId,
-      ),
+      inventorySlots: selectedInventorySlots.filter((slot) => slot.channelId === channelId),
       latestPrice: latestPrices.get(channelId) ?? null,
       from,
       to,
@@ -412,9 +380,7 @@ export async function networkAnalytics(
     networkId,
     networkMode: mode,
     channelIds:
-      mode === 'CURRENT_CHANNELS'
-        ? network.channels.map((channel) => channel.telegramChannelId)
-        : undefined,
+      mode === 'CURRENT_CHANNELS' ? network.channels.map((channel) => channel.telegramChannelId) : undefined,
   });
   const inventorySlots = await operations.inventorySlotsForChannels({
     workspaceId,
@@ -439,10 +405,7 @@ export async function networkAnalytics(
     (sum, placement) => sum + (placement.actualViewsFinal ?? 0),
     0,
   );
-  const expectedViews = dataset.placements.reduce(
-    (sum, placement) => sum + placement.expectedViews,
-    0,
-  );
+  const expectedViews = dataset.placements.reduce((sum, placement) => sum + placement.expectedViews, 0);
 
   const channels = await Promise.all(
     dataset.channels.map(async (channel) => {
@@ -454,13 +417,8 @@ export async function networkAnalytics(
         decimal(0),
       );
       const nextAvailable = inventorySlots
-        .filter(
-          (slot) => slot.channelId === channel.id && slot.state === 'AVAILABLE',
-        )
-        .sort(
-          (left, right) =>
-            left.scheduledAt.getTime() - right.scheduledAt.getTime(),
-        )[0];
+        .filter((slot) => slot.channelId === channel.id && slot.state === 'AVAILABLE')
+        .sort((left, right) => left.scheduledAt.getTime() - right.scheduledAt.getTime())[0];
       return {
         channelId: channel.id,
         title: channel.title,
@@ -472,16 +430,9 @@ export async function networkAnalytics(
         fillRate: inventory.eligibleSlots
           ? Number(
               (
-                (inventorySlots.filter(
-                  (slot) =>
-                    slot.channelId === channel.id && slot.state === 'SOLD',
-                ).length /
-                  Math.max(
-                    1,
-                    inventorySlots.filter(
-                      (slot) => slot.channelId === channel.id,
-                    ).length,
-                  )) *
+                (inventorySlots.filter((slot) => slot.channelId === channel.id && slot.state === 'SOLD')
+                  .length /
+                  Math.max(1, inventorySlots.filter((slot) => slot.channelId === channel.id).length)) *
                 100
               ).toFixed(2),
             )
@@ -505,21 +456,13 @@ export async function networkAnalytics(
     fillRate: Number((inventory.bookingFillRate * 100).toFixed(2)),
     expectedViews,
     actualViews,
-    blendedExpectedCpm:
-      expectedViews > 0
-        ? decimalToString(totalRevenue.div(expectedViews).mul(1000))
-        : '0',
-    blendedActualCpm:
-      actualViews > 0
-        ? decimalToString(totalRevenue.div(actualViews).mul(1000))
-        : '0',
+    blendedExpectedCpm: expectedViews > 0 ? decimalToString(totalRevenue.div(expectedViews).mul(1000)) : '0',
+    blendedActualCpm: actualViews > 0 ? decimalToString(totalRevenue.div(actualViews).mul(1000)) : '0',
     underpricingLoss: decimalToString(
       dataset.placements.reduce((sum, placement) => {
         const recommended = decimal(placement.recommendedPrice);
         const agreed = decimal(placement.agreedPrice);
-        return sum.add(
-          recommended.gt(agreed) ? recommended.sub(agreed) : decimal(0),
-        );
+        return sum.add(recommended.gt(agreed) ? recommended.sub(agreed) : decimal(0));
       }, decimal(0)),
     ),
     channels,
@@ -529,10 +472,7 @@ export async function networkAnalytics(
 export async function revenueSeries(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'adAnalyticsDataset'
-    | 'analyticsChannelIds'
-    | 'analyticsRange'
-    | 'workspace'
+    'adAnalyticsDataset' | 'analyticsChannelIds' | 'analyticsRange' | 'workspace'
   >,
   userId: string,
   query: TelegramAdAnalyticsSeriesQueryDto,
@@ -544,9 +484,7 @@ export async function revenueSeries(
     workspaceId,
     from,
     to,
-    channelIds: query.channelId
-      ? [query.channelId]
-      : operations.analyticsChannelIds(query),
+    channelIds: query.channelId ? [query.channelId] : operations.analyticsChannelIds(query),
     networkId: query.networkId ?? null,
   });
   return buildAdSalesRevenueSeries({
@@ -559,10 +497,7 @@ export async function revenueSeries(
 }
 
 export async function pricingSeries(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'analyticsRange' | 'prisma' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'analyticsRange' | 'prisma' | 'workspace'>,
   userId: string,
   query: TelegramAdAnalyticsSeriesQueryDto,
 ) {
@@ -574,9 +509,7 @@ export async function pricingSeries(
       workspaceId,
       calculatedAt: { gte: from, lte: to },
       ...(query.channelId ? { telegramChannelId: query.channelId } : {}),
-      ...(query.telegramAdProductId
-        ? { telegramAdProductId: query.telegramAdProductId }
-        : {}),
+      ...(query.telegramAdProductId ? { telegramAdProductId: query.telegramAdProductId } : {}),
     },
     orderBy: [{ calculatedAt: 'asc' }, { id: 'asc' }],
     select: {
@@ -621,10 +554,7 @@ export async function pricingSeries(
 export async function inventoryAnalytics(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'analyticsRange'
-    | 'loadInventorySnapshots'
-    | 'resolveAnalyticsChannelIds'
-    | 'workspace'
+    'analyticsRange' | 'loadInventorySnapshots' | 'resolveAnalyticsChannelIds' | 'workspace'
   >,
   userId: string,
   query: TelegramAdAnalyticsSeriesQueryDto,
@@ -650,11 +580,7 @@ export async function inventoryAnalytics(
 export async function analyticsAlerts(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'adAnalyticsDataset'
-    | 'analyticsChannelIds'
-    | 'analyticsRange'
-    | 'inventoryAnalytics'
-    | 'workspace'
+    'adAnalyticsDataset' | 'analyticsChannelIds' | 'analyticsRange' | 'inventoryAnalytics' | 'workspace'
   >,
   userId: string,
   query: TelegramAdAlertsQueryDto,
@@ -710,28 +636,18 @@ export async function revenueScenario(
     to,
   });
   const metrics = operations.aggregateInventorySnapshots(snapshots);
-  const currentAveragePrice = Number(
-    decimalToString(metrics.averageAgreedPrice) ?? 0,
-  );
+  const currentAveragePrice = Number(decimalToString(metrics.averageAgreedPrice) ?? 0);
   const currentFillRate = metrics.bookingFillRate;
   const proposedAveragePrice =
     dto.proposedFixedPrice ??
-    Number(
-      (
-        currentAveragePrice *
-        (1 + (dto.proposedPriceChangePercent ?? 0) / 100)
-      ).toFixed(2),
-    );
+    Number((currentAveragePrice * (1 + (dto.proposedPriceChangePercent ?? 0) / 100)).toFixed(2));
   const assumedFillRate =
     dto.assumedFillRate ??
     (dto.useHistoricalElasticity && snapshots.length >= 12
       ? Math.max(0, Math.min(100, currentFillRate))
       : currentFillRate);
-  const projectedBookedSlots = Math.round(
-    metrics.eligibleSlots * (assumedFillRate / 100),
-  );
-  const projectedRevenue =
-    decimal(proposedAveragePrice).mul(projectedBookedSlots);
+  const projectedBookedSlots = Math.round(metrics.eligibleSlots * (assumedFillRate / 100));
+  const projectedRevenue = decimal(proposedAveragePrice).mul(projectedBookedSlots);
   return {
     currentAveragePrice: currentAveragePrice.toFixed(2),
     currentFillRate: Number(currentFillRate.toFixed(2)),
@@ -742,24 +658,14 @@ export async function revenueScenario(
     projectedBookedSlots,
     projectedRevenue: decimalToString(projectedRevenue),
     projectedRevenuePerEligibleSlot:
-      metrics.eligibleSlots > 0
-        ? decimalToString(projectedRevenue.div(metrics.eligibleSlots))
-        : '0',
+      metrics.eligibleSlots > 0 ? decimalToString(projectedRevenue.div(metrics.eligibleSlots)) : '0',
     difference: decimalToString(projectedRevenue.sub(metrics.agreedRevenue)),
     differencePercent: metrics.agreedRevenue.gt(0)
-      ? Number(
-          projectedRevenue
-            .sub(metrics.agreedRevenue)
-            .div(metrics.agreedRevenue)
-            .mul(100)
-            .toFixed(2),
-        )
+      ? Number(projectedRevenue.sub(metrics.agreedRevenue).div(metrics.agreedRevenue).mul(100).toFixed(2))
       : null,
     warnings:
       dto.useHistoricalElasticity && snapshots.length < 12
-        ? [
-            'Historical elasticity was not applied because the sample is too small.',
-          ]
+        ? ['Historical elasticity was not applied because the sample is too small.']
         : ['Scenario analysis is a projection, not a forecast.'],
     methodology:
       dto.useHistoricalElasticity && snapshots.length >= 12
@@ -771,23 +677,15 @@ export async function revenueScenario(
 export async function inventoryDetails(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'endOfUtcDay'
-    | 'prisma'
-    | 'resolveAnalyticsChannelIds'
-    | 'startOfUtcDay'
-    | 'workspace'
+    'endOfUtcDay' | 'prisma' | 'resolveAnalyticsChannelIds' | 'startOfUtcDay' | 'workspace'
   >,
   userId: string,
   query: TelegramAdInventoryDetailsQueryDto,
 ) {
   const workspaceId = await operations.workspace(userId);
   const pagination = normalizePagination(query);
-  const from = query.dateFrom
-    ? operations.startOfUtcDay(new Date(query.dateFrom))
-    : undefined;
-  const to = query.dateTo
-    ? operations.endOfUtcDay(new Date(query.dateTo))
-    : undefined;
+  const from = query.dateFrom ? operations.startOfUtcDay(new Date(query.dateFrom)) : undefined;
+  const to = query.dateTo ? operations.endOfUtcDay(new Date(query.dateTo)) : undefined;
   const channelIds = await operations.resolveAnalyticsChannelIds({
     workspaceId,
     channelId: query.channelId,

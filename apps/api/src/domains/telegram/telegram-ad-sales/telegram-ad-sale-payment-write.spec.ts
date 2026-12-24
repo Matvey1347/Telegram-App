@@ -75,19 +75,14 @@ describe('multi-channel deal payment writes', () => {
         'USD',
         'payment-1',
       ),
-    ).toThrow(
-      new BadRequestException('Allocation exceeds placement agreedPrice'),
-    );
+    ).toThrow(new BadRequestException('Allocation exceeds placement agreedPrice'));
   });
 
   it('rejects stale allocations that exceed a lowered amount', () => {
     expect(() =>
       validatePaymentAllocations(
         240,
-        threeChannelPlacements().map(({ id }) => ({
-          placementId: id,
-          amount: 100,
-        })),
+        threeChannelPlacements().map(({ id }) => ({ placementId: id, amount: 100 })),
         threeChannelPlacements(),
         false,
         'USD',

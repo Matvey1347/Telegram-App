@@ -11,10 +11,7 @@ import {
 } from '../../../common/pagination/pagination.utils';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
-import {
-  sumDisplayMoney,
-  valueDatedMoney,
-} from '../../../common/value-dated-money';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
@@ -262,24 +259,10 @@ export class TelegramAdSalesSaleReadService {
     const display = query.displayCurrency;
     const [managedMetrics, valuedPayments] = await Promise.all([
       this.managedPostMetrics(workspaceId, sales),
-      display
-        ? valueDatedMoney(
-            this.conversion,
-            workspaceId,
-            display,
-            payments
-              .filter(
-                (payment) =>
-                  payment.status !== TelegramAdSalePaymentStatus.VOIDED,
-              )
-              .map(({ id, amount, currency, paidAt }) => ({
-                id,
-                amount: amount.toString(),
-                currency,
-                date: paidAt,
-              })),
-          )
-        : undefined,
+      display ? valueDatedMoney(this.conversion, workspaceId, display,
+        payments.filter((payment) => payment.status !== TelegramAdSalePaymentStatus.VOIDED)
+          .map(({ id, amount, currency, paidAt }) => ({ id, amount: amount.toString(), currency, date: paidAt })),
+      ) : undefined,
     ]);
     const paymentsBySale = new Map<string, PaymentRow[]>();
     for (const payment of payments) {
@@ -292,17 +275,13 @@ export class TelegramAdSalesSaleReadService {
         const payments = paymentsBySale.get(sale.id) ?? [];
         const row = this.mapSale(sale, payments, managedMetrics);
         if (!display || !valuedPayments) return row;
-        const received = sumDisplayMoney(
-          payments.flatMap<DisplayMoney>(({ id }) => {
-            const value = valuedPayments.get(id);
-            return value ? [value] : [];
-          }),
-        );
+        const received = sumDisplayMoney(payments.flatMap<DisplayMoney>(({ id }) => {
+          const value = valuedPayments.get(id);
+          return value ? [value] : [];
+        }));
         return {
           ...row,
-          displayReceived: received.length
-            ? received
-            : [{ amount: '0', currency: display }],
+          displayReceived: received.length ? received : [{ amount: '0', currency: display }],
         };
       }),
       totalItems,
@@ -348,12 +327,10 @@ export class TelegramAdSalesSaleReadService {
     const activePayments = paymentRows.filter(
       (payment) => payment.status !== TelegramAdSalePaymentStatus.VOIDED,
     );
-    const totalAgreed =
-      sale.externalAgreedAmount ??
-      sale.placements.reduce(
-        (sum, placement) => sum.add(placement.agreedPrice),
-        decimal(0),
-      );
+    const totalAgreed = sale.externalAgreedAmount ?? sale.placements.reduce(
+      (sum, placement) => sum.add(placement.agreedPrice),
+      decimal(0),
+    );
     const totalRecommended = sale.placements.reduce(
       (sum, placement) => sum.add(placement.recommendedPrice),
       decimal(0),
@@ -373,11 +350,7 @@ export class TelegramAdSalesSaleReadService {
     const latestPayment = [...activePayments].sort(
       (left, right) => right.paidAt.getTime() - left.paidAt.getTime(),
     )[0];
-    const {
-      status: paymentStatus,
-      outstanding,
-      overpaid,
-    } = settleSale({
+    const { status: paymentStatus, outstanding, overpaid } = settleSale({
       dealKind: sale.dealKind,
       paid: totalPaid,
       agreed: totalAgreed,

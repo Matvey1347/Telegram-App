@@ -27,35 +27,16 @@ describe('TelegramAdSalesCatalogController write authorization', () => {
   };
 
   it('seller/investor without adSales.sales.manage cannot change catalog or pricing', async () => {
-    const { controller, service, settings } = setup([
-      'adSales.sales.view',
-      'adSales.sales.create',
-    ]);
+    const { controller, service, settings } = setup(['adSales.sales.view', 'adSales.sales.create']);
     const d = {} as never;
-    await expect(
-      controller.createProduct(user, 'c1', d),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      controller.updateProduct(user, 'p1', d),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      controller.deactivateProduct(user, 'p1'),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      controller.updateChannelPricing(user, 'c1', d),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(controller.upsertPolicy(user, 'c1', d)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    await expect(
-      controller.recommendPolicy(user, 'c1', d),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      controller.updateWorkspaceSettings(user, d),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(Object.values(service).every((f) => f.mock.calls.length === 0)).toBe(
-      true,
-    );
+    await expect(controller.createProduct(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.updateProduct(user, 'p1', d)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.deactivateProduct(user, 'p1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.updateChannelPricing(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.upsertPolicy(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.recommendPolicy(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.updateWorkspaceSettings(user, d)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(Object.values(service).every((f) => f.mock.calls.length === 0)).toBe(true);
     expect(settings.update).not.toHaveBeenCalled();
   });
 

@@ -1,16 +1,6 @@
-import {
-  addCrmContactMethod,
-  updateCrmContactMethod,
-} from './telegram-ad-sales-crm-contact-methods';
-import {
-  Prisma,
-  TelegramAdvertiserActivityType,
-  TelegramCrmContactStage,
-} from '@prisma/client';
-import {
-  createPaginatedResponse,
-  normalizePagination,
-} from '../../../common/pagination/pagination.utils';
+import { addCrmContactMethod, updateCrmContactMethod } from './telegram-ad-sales-crm-contact-methods';
+import { Prisma, TelegramAdvertiserActivityType, TelegramCrmContactStage } from '@prisma/client';
+import { createPaginatedResponse, normalizePagination } from '../../../common/pagination/pagination.utils';
 import {
   legacyAdvertiserFilter,
   stageFromLegacyAdvertiser,
@@ -59,8 +49,7 @@ export async function listAdvertisers(
             { companyName: { contains: search, mode: 'insensitive' } },
             {
               telegramUsername: {
-                contains:
-                  operations.normalizeTelegramUsername(search) ?? search,
+                contains: operations.normalizeTelegramUsername(search) ?? search,
                 mode: 'insensitive',
               },
             },
@@ -166,17 +155,12 @@ export async function advertiserSearch(
 }
 
 export async function getAdvertiserDetails(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'getAdvertiser' | 'mapAdvertiser' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'getAdvertiser' | 'mapAdvertiser' | 'workspace'>,
   userId: string,
   advertiserId: string,
 ) {
   const workspaceId = await operations.workspace(userId);
-  return operations.mapAdvertiser(
-    await operations.getAdvertiser(workspaceId, advertiserId),
-  );
+  return operations.mapAdvertiser(await operations.getAdvertiser(workspaceId, advertiserId));
 }
 
 export async function createAdvertiser(
@@ -198,9 +182,7 @@ export async function createAdvertiser(
   const workspaceId = await operations.workspace(userId);
   let createdNew = false;
   const advertiser = await operations.prisma.$transaction(async (tx) => {
-    const telegramUsername = operations.normalizeTelegramUsername(
-      dto.telegramUsername,
-    );
+    const telegramUsername = operations.normalizeTelegramUsername(dto.telegramUsername);
     const existing = await findCanonicalAdvertiser(tx.telegramAdvertiser, {
       workspaceId,
       username: telegramUsername,
@@ -226,10 +208,7 @@ export async function createAdvertiser(
         description: dto.description?.trim() || null,
         source: dto.source?.trim() || null,
         stage: stageFromLegacyAdvertiser(dto) ?? TelegramCrmContactStage.NEW,
-        archivedAt:
-          stageFromLegacyAdvertiser(dto) === TelegramCrmContactStage.ANOTHER
-            ? new Date()
-            : null,
+        archivedAt: stageFromLegacyAdvertiser(dto) === TelegramCrmContactStage.ANOTHER ? new Date() : null,
         ownerMemberId: dto.ownerMemberId ?? null,
         createdByUserId: userId,
         nextContactAt: dto.nextContactAt ? new Date(dto.nextContactAt) : null,
@@ -288,57 +267,32 @@ export async function updateAdvertiser(
     await tx.telegramAdvertiser.update({
       where: { id: advertiserId },
       data: {
-        ...(dto.displayName === undefined
-          ? {}
-          : { displayName: dto.displayName.trim() }),
-        ...(dto.companyName === undefined
-          ? {}
-          : { companyName: dto.companyName?.trim() || null }),
+        ...(dto.displayName === undefined ? {} : { displayName: dto.displayName.trim() }),
+        ...(dto.companyName === undefined ? {} : { companyName: dto.companyName?.trim() || null }),
         ...(dto.telegramUsername === undefined
           ? {}
           : {
-              telegramUsername: operations.normalizeTelegramUsername(
-                dto.telegramUsername,
-              ),
+              telegramUsername: operations.normalizeTelegramUsername(dto.telegramUsername),
             }),
-        ...(dto.phone === undefined
-          ? {}
-          : { phone: operations.normalizePhone(dto.phone) }),
-        ...(dto.email === undefined
-          ? {}
-          : { email: operations.normalizeEmail(dto.email) }),
-        ...(dto.website === undefined
-          ? {}
-          : { website: operations.normalizeWebsite(dto.website) }),
-        ...(dto.description === undefined
-          ? {}
-          : { description: dto.description?.trim() || null }),
-        ...(dto.source === undefined
-          ? {}
-          : { source: dto.source?.trim() || null }),
+        ...(dto.phone === undefined ? {} : { phone: operations.normalizePhone(dto.phone) }),
+        ...(dto.email === undefined ? {} : { email: operations.normalizeEmail(dto.email) }),
+        ...(dto.website === undefined ? {} : { website: operations.normalizeWebsite(dto.website) }),
+        ...(dto.description === undefined ? {} : { description: dto.description?.trim() || null }),
+        ...(dto.source === undefined ? {} : { source: dto.source?.trim() || null }),
         ...(stage === undefined
           ? {}
           : {
               stage,
-              archivedAt:
-                stage === TelegramCrmContactStage.ANOTHER ? new Date() : null,
+              archivedAt: stage === TelegramCrmContactStage.ANOTHER ? new Date() : null,
             }),
-        ...(dto.ownerMemberId === undefined
-          ? {}
-          : { ownerMemberId: dto.ownerMemberId }),
+        ...(dto.ownerMemberId === undefined ? {} : { ownerMemberId: dto.ownerMemberId }),
         ...(dto.nextContactAt === undefined
           ? {}
           : {
-              nextContactAt: dto.nextContactAt
-                ? new Date(dto.nextContactAt)
-                : null,
+              nextContactAt: dto.nextContactAt ? new Date(dto.nextContactAt) : null,
             }),
-        ...(dto.defaultFollowUpDays === undefined
-          ? {}
-          : { defaultFollowUpDays: dto.defaultFollowUpDays }),
-        ...(dto.preferredCurrency === undefined
-          ? {}
-          : { preferredCurrency: dto.preferredCurrency }),
+        ...(dto.defaultFollowUpDays === undefined ? {} : { defaultFollowUpDays: dto.defaultFollowUpDays }),
+        ...(dto.preferredCurrency === undefined ? {} : { preferredCurrency: dto.preferredCurrency }),
         ...(dto.preferredContactMethod === undefined
           ? {}
           : { preferredContactMethod: dto.preferredContactMethod }),
@@ -357,12 +311,11 @@ export async function updateAdvertiser(
       dto.ownerMemberId !== existing.ownerMemberId &&
       operations.notificationProjector
     ) {
-      invalidatedMemberIds =
-        await operations.notificationProjector.contactVisibilityChanged(
-          tx,
-          workspaceId,
-          advertiserId,
-        );
+      invalidatedMemberIds = await operations.notificationProjector.contactVisibilityChanged(
+        tx,
+        workspaceId,
+        advertiserId,
+      );
     }
     return tx.telegramAdvertiser.findUniqueOrThrow({
       where: { id: advertiserId },
@@ -370,10 +323,7 @@ export async function updateAdvertiser(
     });
   });
   if (invalidatedMemberIds.length) {
-    operations.notificationProjector?.invalidateVisibility(
-      workspaceId,
-      invalidatedMemberIds,
-    );
+    operations.notificationProjector?.invalidateVisibility(workspaceId, invalidatedMemberIds);
   }
   return operations.mapAdvertiser(advertiser);
 }
@@ -381,11 +331,7 @@ export async function updateAdvertiser(
 export async function archiveAdvertiser(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'advertiserInclude'
-    | 'getAdvertiser'
-    | 'mapAdvertiser'
-    | 'prisma'
-    | 'workspace'
+    'advertiserInclude' | 'getAdvertiser' | 'mapAdvertiser' | 'prisma' | 'workspace'
   >,
   userId: string,
   advertiserId: string,
@@ -406,11 +352,7 @@ export async function archiveAdvertiser(
 export async function restoreAdvertiser(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'advertiserInclude'
-    | 'getAdvertiser'
-    | 'mapAdvertiser'
-    | 'prisma'
-    | 'workspace'
+    'advertiserInclude' | 'getAdvertiser' | 'mapAdvertiser' | 'prisma' | 'workspace'
   >,
   userId: string,
   advertiserId: string,
@@ -428,11 +370,7 @@ export async function restoreAdvertiser(
 export async function addAdvertiserContact(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'crmAuthorization'
-    | 'getAdvertiser'
-    | 'normalizeContactValue'
-    | 'prisma'
-    | 'workspace'
+    'crmAuthorization' | 'getAdvertiser' | 'normalizeContactValue' | 'prisma' | 'workspace'
   >,
   userId: string,
   advertiserId: string,
@@ -446,8 +384,7 @@ export async function addAdvertiserContact(
       workspaceId,
       advertiserId,
       userId,
-      authorize: () =>
-        operations.crmAuthorization?.requireEditContact(userId, advertiserId),
+      authorize: () => operations.crmAuthorization?.requireEditContact(userId, advertiserId),
       normalize: (type, value) => operations.normalizeContactValue(type, value),
     },
     dto,
@@ -457,11 +394,7 @@ export async function addAdvertiserContact(
 export async function updateAdvertiserContact(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'crmAuthorization'
-    | 'getAdvertiser'
-    | 'normalizeContactValue'
-    | 'prisma'
-    | 'workspace'
+    'crmAuthorization' | 'getAdvertiser' | 'normalizeContactValue' | 'prisma' | 'workspace'
   >,
   userId: string,
   advertiserId: string,
@@ -476,8 +409,7 @@ export async function updateAdvertiserContact(
       workspaceId,
       advertiserId,
       userId,
-      authorize: () =>
-        operations.crmAuthorization?.requireEditContact(userId, advertiserId),
+      authorize: () => operations.crmAuthorization?.requireEditContact(userId, advertiserId),
       normalize: (type, value) => operations.normalizeContactValue(type, value),
     },
     contactId,
@@ -486,10 +418,7 @@ export async function updateAdvertiserContact(
 }
 
 export async function deleteAdvertiserContact(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'getAdvertiser' | 'prisma' | 'workspace'
-  >,
+  operations: Pick<TelegramAdSalesOperations, 'getAdvertiser' | 'prisma' | 'workspace'>,
   userId: string,
   advertiserId: string,
   contactId: string,
@@ -559,10 +488,7 @@ export async function listAdvertiserActivities(
 export async function createAdvertiserActivityEntry(
   operations: Pick<
     TelegramAdSalesOperations,
-    | 'createAdvertiserActivity'
-    | 'getAdvertiser'
-    | 'mapAdvertiserActivity'
-    | 'workspace'
+    'createAdvertiserActivity' | 'getAdvertiser' | 'mapAdvertiserActivity' | 'workspace'
   >,
   userId: string,
   advertiserId: string,
@@ -570,18 +496,14 @@ export async function createAdvertiserActivityEntry(
 ) {
   const workspaceId = await operations.workspace(userId);
   await operations.getAdvertiser(workspaceId, advertiserId);
-  const activity = await operations.createAdvertiserActivity(
-    workspaceId,
-    advertiserId,
-    {
-      type: dto.type,
-      title: dto.title.trim(),
-      description: dto.description?.trim() || null,
-      actorUserId: userId,
-      metadata: (dto.metadata as Prisma.InputJsonValue | undefined) ?? null,
-      occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
-    },
-  );
+  const activity = await operations.createAdvertiserActivity(workspaceId, advertiserId, {
+    type: dto.type,
+    title: dto.title.trim(),
+    description: dto.description?.trim() || null,
+    actorUserId: userId,
+    metadata: (dto.metadata as Prisma.InputJsonValue | undefined) ?? null,
+    occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
+  });
   return operations.mapAdvertiserActivity(activity);
 }
 
