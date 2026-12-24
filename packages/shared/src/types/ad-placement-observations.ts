@@ -15,3 +15,18 @@ export type AdPlacementObservations = PaginatedResponse<AdPlacementObservationIt
   /** Pagination counts saved evidence only. Other placements may exist. */
   coverage: "UNKNOWN";
 };
+
+export type AdPlacementCheckPayload = {
+  /** Extra partner channels: @username, t.me link or -100… channel id. */
+  channels?: string[];
+};
+
+export type AdPlacementCheckResult = {
+  /** Only recent posts of the listed channels are read. */
+  coverage: "UNKNOWN";
+  channels: Array<{
+    channel: string;
+    status: "CHECKED" | "PARTIAL" | "UNAVAILABLE";
+    found: number;
+  }>;
+};
