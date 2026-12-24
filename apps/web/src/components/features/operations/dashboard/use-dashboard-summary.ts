@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getDashboardSummary } from "@/lib/api";
+import { getDashboardComparison, getDashboardSummary } from "@/lib/api";
 import { dashboardKeys } from "@/lib/query-keys";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { currentCalendarMonthPeriod, currentCalendarWeekPeriod, type DashboardPeriod } from "./dashboard-period";
@@ -28,6 +28,18 @@ export function useDashboardSummary({ mode, period, valid }: Pick<DashboardPerio
   return useQuery({
     queryKey: dashboardKeys.summary(mode, period.dateFrom, period.dateTo, displayCurrency),
     queryFn: () => getDashboardSummary(displayCurrency ? { ...period, displayCurrency } : period),
+    enabled: valid,
+    placeholderData: () => undefined,
+    staleTime: 15 * 60_000,
+  });
+}
+
+/** The period against the previous ones; shared by both designs like the summary. */
+export function useDashboardComparison({ period, valid }: Pick<DashboardPeriodState, "period" | "valid">) {
+  const displayCurrency = useFinanceValuationCurrency();
+  return useQuery({
+    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo, displayCurrency),
+    queryFn: () => getDashboardComparison(displayCurrency ? { ...period, displayCurrency } : period),
     enabled: valid,
     placeholderData: () => undefined,
     staleTime: 15 * 60_000,
