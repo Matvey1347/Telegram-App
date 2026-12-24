@@ -12,11 +12,19 @@ export function telegramChannelsPermissions(access: Access) {
   };
 }
 
-/** External-channel ad analyses are advertising records. */
-export function adAnalysisPermissions(access: Access) {
+/** External-channel ad analyses are advertising records, owned by their assigned member. */
+export function adAnalysisPermissions(access: Access, userId?: string) {
+  const allowed = (
+    analysis: { assignedMember?: { userId: string } | null } | null | undefined,
+    own: string,
+    any: string,
+  ) =>
+    workspaceCan(access, any) ||
+    (!!userId && analysis?.assignedMember?.userId === userId && workspaceCan(access, own));
+  type Analysis = Parameters<typeof allowed>[0];
   return {
     canCreate: workspaceCan(access, "advertising.create"),
-    canEdit: workspaceCan(access, "advertising.editAny"),
-    canDelete: workspaceCan(access, "advertising.deleteAny"),
+    canEdit: (analysis: Analysis) => allowed(analysis, "advertising.editOwn", "advertising.editAny"),
+    canDelete: (analysis: Analysis) => allowed(analysis, "advertising.deleteOwn", "advertising.deleteAny"),
   };
 }

@@ -453,23 +453,23 @@ export class TelegramChannelsController {
   }
 
   @Patch(':id/ad-analyses/:analysisId')
-  async updateAdAnalysis(
+  // Own-or-any is checked in the service, which loads the record.
+  updateAdAnalysis(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('analysisId') analysisId: string,
     @Body() dto: UpdateTelegramChannelAdAnalysisDto,
   ) {
-    await this.authorization.require(user.sub, 'advertising.editAny');
     return this.service.updateAdAnalysis(user.sub, id, analysisId, dto);
   }
 
   @Delete(':id/ad-analyses/:analysisId')
-  async deleteAdAnalysis(
+  // Own-or-any is checked in the service, which loads the record.
+  deleteAdAnalysis(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('analysisId') analysisId: string,
   ) {
-    await this.authorization.require(user.sub, 'advertising.deleteAny');
     return this.service.deleteAdAnalysis(user.sub, id, analysisId);
   }
 

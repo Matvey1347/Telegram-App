@@ -31,6 +31,7 @@ import { TelegramChannelHistoricalSyncService } from '../telegram-channel-histor
 import { TelegramChannelImportPolicyService } from '../telegram-channel-import-policy.service';
 import { TelegramChannelImportService } from '../telegram-channel-import.service';
 import { TelegramChannelImportPreparationService } from '../telegram-channel-import-preparation.service';
+import { WorkspaceAuthorizationService } from '../../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramChannelInsightsService } from '../telegram-channel-insights.service';
 import { TelegramChannelLifecycleService } from '../telegram-channel-lifecycle.service';
 import { TelegramChannelReadModelsService } from '../telegram-channel-read-models.service';
@@ -216,6 +217,7 @@ export function createTelegramChannelsTestHarness(
       },
     ],
     [WorkspaceService, workspaceService],
+    [WorkspaceAuthorizationService, { requireOwnOrAny: jest.fn().mockResolvedValue({}) }],
     [ResponseCacheService, responseCache],
     [TokenEncryptionService, encryptionService],
     [TelegramMtprotoClient, mtprotoClient],

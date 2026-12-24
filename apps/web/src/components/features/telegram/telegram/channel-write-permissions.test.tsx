@@ -22,9 +22,16 @@ const analysed = {
 } as never;
 
 describe("channel write controls", () => {
-  it("maps ad analysis actions to the advertising keys the API requires", () => {
-    expect(adAnalysisPermissions(access("advertising.view"))).toEqual({ canCreate: false, canEdit: false, canDelete: false });
-    expect(adAnalysisPermissions(access("advertising.create", "advertising.deleteAny"))).toEqual({ canCreate: true, canEdit: false, canDelete: true });
+  it("lets a member change only their own analysis without the any keys", () => {
+    const own = { assignedMember: { userId: "u1" } };
+    const other = { assignedMember: { userId: "u2" } };
+    const seller = adAnalysisPermissions(access("advertising.create", "advertising.editOwn", "advertising.deleteOwn"), "u1");
+    expect(seller.canCreate).toBe(true);
+    expect([seller.canEdit(own), seller.canDelete(own)]).toEqual([true, true]);
+    expect([seller.canEdit(other), seller.canDelete(other)]).toEqual([false, false]);
+    const investor = adAnalysisPermissions(access("advertising.view"), "u1");
+    expect([investor.canCreate, investor.canEdit(own), investor.canDelete(own)]).toEqual([false, false, false]);
+    expect(adAnalysisPermissions(access("advertising.editAny"), "u1").canEdit(other)).toBe(true);
   });
 
   it("shows an investor the analysis numbers without analyze, edit or delete", () => {
@@ -45,6 +52,7 @@ describe("channel write controls", () => {
     expect(screen.queryByRole("button", { name: /Open settings/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Actions for Owned" }));
     expect(screen.getByText("Open channel")).toBeInTheDocument();
+    expect(screen.getByTitle("Channel setup 0%")).toHaveTextContent("0");
     expect(screen.queryByText("Sync channel")).not.toBeInTheDocument();
     expect(screen.queryByText("Settings")).not.toBeInTheDocument();
   });

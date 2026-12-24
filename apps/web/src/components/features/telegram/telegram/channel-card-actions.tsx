@@ -102,6 +102,25 @@ export function ChannelActionsMenu({
     />
   ) : null;
 
+  const indicator = (
+    setupPercent === 100 ? (
+      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-400">
+        <Check size={11} strokeWidth={3} aria-hidden="true" />
+      </span>
+    ) : (
+      <span
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full"
+        style={{
+          background: `conic-gradient(var(--nx-chart-blue, rgb(59 130 246)) ${setupPercent}%, var(--nx-chart-track, rgb(64 64 64)) ${setupPercent}% 100%)`,
+        }}
+      >
+        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-neutral-900 text-[9px] font-semibold leading-none text-neutral-200">
+          {setupPercent}
+        </span>
+      </span>
+    )
+  );
+
   return (
     <>
       <div className="flex items-center gap-1">
@@ -117,24 +136,16 @@ export function ChannelActionsMenu({
                 : "hover:bg-neutral-800"
             }`}
           >
-            {setupPercent === 100 ? (
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-400">
-                <Check size={11} strokeWidth={3} aria-hidden="true" />
-              </span>
-            ) : (
-              <span
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full"
-                style={{
-                  background: `conic-gradient(var(--nx-chart-blue, rgb(59 130 246)) ${setupPercent}%, var(--nx-chart-track, rgb(64 64 64)) ${setupPercent}% 100%)`,
-                }}
-              >
-                <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-neutral-900 text-[9px] font-semibold leading-none text-neutral-200">
-                  {setupPercent}
-                </span>
-              </span>
-            )}
+            {indicator}
           </button>
-        ) : null}
+        ) : (
+          <span
+            title={`Channel setup ${setupPercent}%`}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-emerald-950"
+          >
+            {indicator}
+          </span>
+        )}
         <TelegramCardActionsMenu label={`Actions for ${channel.title}`}>
           {menuChildren.slice(0, editEconomicsIndex)}
           {canConfigure ? (

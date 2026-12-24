@@ -4,18 +4,6 @@ import { TelegramChannelsController } from './telegram-channels.controller';
 /** Channel routes that write data must not be reachable with view permissions only. */
 const ROUTES = [
   ['createAdAnalysis', ['c1', {}], 'advertising.create', 'createAdAnalysis'],
-  [
-    'updateAdAnalysis',
-    ['c1', 'a1', {}],
-    'advertising.editAny',
-    'updateAdAnalysis',
-  ],
-  [
-    'deleteAdAnalysis',
-    ['c1', 'a1'],
-    'advertising.deleteAny',
-    'deleteAdAnalysis',
-  ],
   ['syncNow', ['c1', {}], 'channels.editAny', 'syncNow'],
   ['syncNowStream', ['c1', {}, {}], 'channels.editAny', 'syncNow'],
   ['syncHistorical', ['c1', {}], 'channels.editAny', 'syncHistorical'],

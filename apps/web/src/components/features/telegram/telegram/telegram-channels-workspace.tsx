@@ -81,11 +81,11 @@ export function TelegramChannelsWorkspace() {
 
 function TelegramChannelsContent() {
   const v2 = useIsV2();
-  const { workspace } = useAuth();
+  const { user, workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
   const can = telegramChannelsPermissions(access);
-  const canAnalysis = adAnalysisPermissions(access);
+  const canAnalysis = adAnalysisPermissions(access, user?.id);
   const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
@@ -305,10 +305,10 @@ function TelegramChannelsContent() {
                 onCreateAnalysis={canAnalysis.canCreate ? (target) =>
                   setAnalysisEditor({ channel: target }) : undefined
                 }
-                onEditAnalysis={canAnalysis.canEdit ? (target, analysis) =>
+                onEditAnalysis={canAnalysis.canEdit(channel.preview?.adAnalysis?.latest) ? (target, analysis) =>
                   setAnalysisEditor({ channel: target, analysis }) : undefined
                 }
-                onDeleteAnalysis={canAnalysis.canDelete ? (target, analysis) =>
+                onDeleteAnalysis={canAnalysis.canDelete(channel.preview?.adAnalysis?.latest) ? (target, analysis) =>
                   setDeletingAnalysis({ channel: target, analysis }) : undefined
                 }
               />
