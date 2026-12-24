@@ -21,7 +21,12 @@ estimate: 1
 Между выходами lifecycle спит до слота следующего поста. После последнего выхода отчёт приходит примерно в
 течение минуты. Сроки отправки и удаления не меняются.
 
+Lifecycle пишет план, только если его `revision` и статус не изменились с момента чтения: перенос, правка или
+перенос расписания, случившиеся во время прохода, не затираются. Запланированное удаление будит lifecycle, даже
+если выход поста ещё не подтверждён.
+
 ## Регрессионный тест
 
 `cross-promotion-plan-lifecycle.service.spec.ts`: «sleeps until the second publication day …» и «returns for the
-confirmation when a deletion falls on the slot of the next post».
+confirmation when a deletion falls on the slot of the next post». Гонка и удаление до подтверждения: «keeps the plan as it is when it was …» и
+«wakes for a deletion that comes before …».

@@ -5,6 +5,7 @@ const duePlan = {
   id: 'plan-1',
   workspaceId: 'workspace-1',
   status: 'SCHEDULED',
+  revision: 7,
   nextDueAt: new Date('2026-09-16T10:00:00.000Z'),
   publicationPost: {
     title: 'Mutual promotion',
@@ -22,6 +23,12 @@ const duePlan = {
   placementPostIds: [
     { telegramChannelId: 'channel-1', managedPostId: 'post-1' },
   ],
+};
+
+const whereUnchanged = {
+  id: 'plan-1',
+  revision: 7,
+  status: { in: ['SCHEDULED', 'ACTIVE'] },
 };
 
 describe('CrossPromotionPlanLifecycleService', () => {
@@ -71,8 +78,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
     const prisma = {
       crossPromotionPlan: {
         findMany: jest.fn().mockResolvedValue([plan]),
-        update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: {
         findMany: jest.fn().mockResolvedValue([
@@ -95,8 +102,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
       service.processDueActions(new Date('2026-09-21T16:50:00.000Z')),
     ).resolves.toMatchObject({ completed: 0 });
     expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: { status: 'ACTIVE', nextDueAt: null, lastError: null },
     });
   });
@@ -105,8 +112,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
     const prisma = {
       crossPromotionPlan: {
         findMany: jest.fn().mockResolvedValue([duePlan]),
-        update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: {
         findMany: jest
@@ -133,8 +140,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
       workspaceId: 'workspace-1',
       managedPostIds: ['post-1'],
     });
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: {
         status: 'COMPLETED',
         nextDueAt: null,
@@ -149,8 +156,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
     const prisma = {
       crossPromotionPlan: {
         findMany: jest.fn().mockResolvedValue([duePlan]),
-        update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: {
         findMany: jest
@@ -176,8 +183,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
       completed: 0,
       retried: 1,
     });
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: {
         status: 'ACTIVE',
         nextDueAt: new Date(now.getTime() + 60_000),
@@ -194,8 +201,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
     const prisma = {
       crossPromotionPlan: {
         findMany: jest.fn().mockResolvedValue([plan]),
-        update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: {
         findMany: jest
@@ -211,8 +218,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
 
     await service.processDueActions(new Date('2026-09-15T10:01:00.000Z'));
 
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: {
         status: 'ACTIVE',
         nextDueAt: new Date('2026-09-16T10:00:00.000Z'),
@@ -230,8 +237,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
     const prisma = {
       crossPromotionPlan: {
         findMany: jest.fn().mockResolvedValue([plan]),
-        update: jest.fn().mockResolvedValue({}),
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: {
         findMany: jest.fn().mockResolvedValue([
@@ -252,8 +259,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
 
     await service.processDueActions(now);
 
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: {
         status: 'SCHEDULED',
         nextDueAt: new Date('2026-09-15T10:01:15.000Z'),
@@ -301,7 +308,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
               })),
             },
           ]),
-          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
         },
         telegramManagedPost: {
           findMany: jest.fn().mockResolvedValue([
@@ -327,8 +335,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
 
       await service.processDueActions(now);
 
-      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-        where: { id: 'plan-1' },
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
         data: {
           status: 'ACTIVE',
           nextDueAt: new Date(secondDay),
@@ -375,7 +383,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
             })),
           },
         ]),
-        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: {
         findMany: jest.fn().mockResolvedValue([
@@ -396,11 +405,106 @@ describe('CrossPromotionPlanLifecycleService', () => {
 
     await service.processDueActions(now);
 
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: {
         status: 'ACTIVE',
         nextDueAt: new Date('2026-12-24T08:10:45.000Z'),
+        lastError: null,
+      },
+    });
+  });
+
+  it.each([
+    ['moved to an earlier time', { nextDueAt: 'moved' }],
+    ['taken by a reschedule', { status: 'RESCHEDULING', nextDueAt: null }],
+  ])(
+    'keeps the plan as it is when it was %s during the pass',
+    async (_label, change) => {
+      const now = new Date('2026-09-15T10:01:00.000Z');
+      // The row with its revision trigger: every write moves the revision.
+      let row: Record<string, unknown> = {
+        ...duePlan,
+        botPublicationConfirmedAt: null,
+      };
+      const write = (data: object) => {
+        row = { ...row, ...data, revision: (row.revision as number) + 1 };
+      };
+      type Write = {
+        where: { revision: number; status: { in: string[] } };
+        data: object;
+      };
+      const apply = ({ where, data }: Write) => {
+        const matches =
+          where.revision === row.revision &&
+          where.status.in.includes(row.status as string);
+        if (matches) write(data);
+        return matches;
+      };
+      const service = new CrossPromotionPlanLifecycleService(
+        {
+          crossPromotionPlan: {
+            findMany: jest.fn().mockResolvedValue([row]),
+            updateMany: jest.fn((args: Write) =>
+              Promise.resolve({ count: Number(apply(args)) }),
+            ),
+            updateManyAndReturn: jest.fn((args: Write) =>
+              Promise.resolve(apply(args) ? [{ revision: row.revision }] : []),
+            ),
+          },
+          telegramManagedPost: {
+            findMany: jest
+              .fn()
+              .mockResolvedValue([{ id: 'post-1', status: 'PUBLISHED' }]),
+          },
+        } as never,
+        { deletePublishedManagedPosts: jest.fn() } as never,
+        {
+          // The concurrent change lands after the confirmation was claimed.
+          sendPublicationConfirmation: jest.fn(() =>
+            Promise.resolve(write(change)),
+          ),
+        } as never,
+      );
+
+      await service.processDueActions(now);
+
+      expect(row).toMatchObject(change);
+      expect(row.botPublicationConfirmedAt).toEqual(now);
+    },
+  );
+
+  it('wakes for a deletion that comes before the next look at an unconfirmed post', async () => {
+    const now = new Date('2026-09-16T09:59:40.000Z');
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const service = new CrossPromotionPlanLifecycleService(
+      {
+        crossPromotionPlan: {
+          findMany: jest.fn().mockResolvedValue([duePlan]),
+          updateMany,
+        },
+        telegramManagedPost: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'post-1',
+              status: 'SCHEDULED',
+              scheduledAt: new Date('2026-09-15T10:00:00.000Z'),
+              telegramIdLastCheckedAt: null,
+            },
+          ]),
+        },
+      } as never,
+      { deletePublishedManagedPosts: jest.fn() } as never,
+      { sendPublicationConfirmation: jest.fn() } as never,
+    );
+
+    await service.processDueActions(now);
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
+      data: {
+        status: 'SCHEDULED',
+        nextDueAt: new Date('2026-09-16T10:00:00.000Z'),
         lastError: null,
       },
     });
@@ -424,8 +528,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
     const prisma = {
       crossPromotionPlan: {
         findMany: jest.fn().mockResolvedValue([plan]),
-        update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
       },
       telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
     };
@@ -437,8 +541,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
 
     await service.processDueActions(new Date('2026-09-15T10:01:00.000Z'));
 
-    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
       data: {
         status: 'ACTIVE',
         nextDueAt: new Date('2026-09-16T10:00:00.000Z'),
@@ -476,8 +580,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
       const prisma = {
         crossPromotionPlan: {
           findMany: jest.fn().mockResolvedValue([plan]),
-          update: jest.fn().mockResolvedValue({}),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateManyAndReturn: jest.fn().mockResolvedValue([{ revision: 7 }]),
         },
         telegramManagedPost: {
           findMany: jest.fn().mockResolvedValue(managedPosts),
@@ -520,8 +624,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
         workspaceId: 'workspace-1',
         managedPostIds: ['post-1'],
       });
-      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-        where: { id: 'plan-1' },
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
         data: {
           status: 'COMPLETED',
           nextDueAt: null,
@@ -552,8 +656,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
         completed: 0,
         retried: 1,
       });
-      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-        where: { id: 'plan-1' },
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
         data: {
           status: 'ACTIVE',
           nextDueAt: new Date(now.getTime() + 60_000),
@@ -575,8 +679,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
 
       await service.processDueActions(now);
 
-      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-        where: { id: 'plan-1' },
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
         data: expect.objectContaining({
           status: 'COMPLETED',
           nextDueAt: null,
@@ -600,8 +704,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
         completed: 0,
       });
       expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
-      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-        where: { id: 'plan-1' },
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
         data: expect.objectContaining({
           status: 'SCHEDULED',
           nextDueAt: new Date(now.getTime() + 45_000),
@@ -618,8 +722,8 @@ describe('CrossPromotionPlanLifecycleService', () => {
       await service.processDueActions(now);
 
       expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
-      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-        where: { id: 'plan-1' },
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
         data: expect.objectContaining({
           status: 'SCHEDULED',
           nextDueAt: new Date(now.getTime() + 45_000),
