@@ -18,7 +18,7 @@ import { nativeAdSalePayment } from "../ad-sale-native-payment";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { adSaleClientLabel, advertiserAvatarUrl, paymentLabel, type SalesTab } from "../ad-sales-sales-tab";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
-import { activePlacements, groupDeals, placementStateText, type DealGroup } from "./sales-list-model";
+import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
@@ -53,7 +53,7 @@ function DealFacts({ sale, group, channelTitles, now, ru }: {
   sale: TelegramAdSaleListItem; group: DealGroup; channelTitles: Map<string, string>; now: number; ru: boolean;
 }) {
   const active = activePlacements(sale);
-  const first = active[0] ?? sale.placements[0];
+  const first = shownPlacement(sale, group, now);
   const at = (options: Intl.DateTimeFormatOptions) => first
     && new Intl.DateTimeFormat(ru ? "ru" : "en-GB", { ...options, timeZone: first.timezone }).format(new Date(first.scheduledAt));
   const time = at({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -77,10 +77,14 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
   const [now, setNow] = useState(() => Date.now());
   const botConfirmation = useSendPublicationConfirmation(telegramAdSalesApi.sendToBot);
   useEffect(() => {
+    if (!hasRunningSpan(props.sales, Date.now())) return;
     // The line shows whole minutes, so half a minute is enough.
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      if (!hasRunningSpan(props.sales, Date.now())) window.clearInterval(timer);
+    }, 30_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [props.sales]);
   const ru = i18n?.locale === "ru";
   const channelTitles = new Map(props.channels.map((channel) => [channel.id, channel.title]));
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };

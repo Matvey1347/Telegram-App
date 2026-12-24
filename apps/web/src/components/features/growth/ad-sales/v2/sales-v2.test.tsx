@@ -67,6 +67,29 @@ describe("SalesListV2", () => {
   });
 });
 
+describe("SalesListV2 one line", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-03-02T08:00:00.000Z") }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("shows today's run time, not an earlier one, for a deal under Today", () => {
+    const deal = sale("a", "Ann", "2026-03-01", "0", "10");
+    deal.placements.push({ ...deal.placements[0], id: "today", scheduledAt: "2026-03-02T18:30:00.000Z" });
+    wrap(<SalesListV2 {...listProps} sales={[deal]} />);
+    expect(screen.getByTestId("deal-facts-a").textContent).toMatch(/^18:30 /);
+  });
+
+  it("ticks only while a single run still counts down", () => {
+    const interval = vi.spyOn(window, "setInterval");
+    const ticking = () => interval.mock.calls.some(([, ms]) => ms === 30_000);
+    wrap(<SalesListV2 {...listProps} sales={[]} />);
+    wrap(<SalesListV2 {...listProps} sales={[sale("p", "Past", "2026-03-01", "0", "10")]} />);
+    expect(ticking()).toBe(false);
+    wrap(<SalesListV2 {...listProps} sales={[sale("f", "Fut", "2026-03-05", "0", "10")]} />);
+    expect(ticking()).toBe(true);
+    interval.mockRestore();
+  });
+});
+
 describe("DealOverviewV2", () => {
   it("shows placements, payments and client, keeps rare actions under More", async () => {
     const onAction = vi.fn(async () => undefined);

@@ -12,7 +12,7 @@ export const activePlacements = (sale: TelegramAdSaleListItem) =>
 /** Deals of the page as the prototype shows them: today's, then upcoming, then past (newest first). */
 export function groupDeals(sales: TelegramAdSaleListItem[], now: number) {
   const groups: Record<DealGroup, TelegramAdSaleListItem[]> = { today: [], upcoming: [], past: [] };
-  const firstAt = (sale: TelegramAdSaleListItem) => (activePlacements(sale)[0] ?? sale.placements[0])?.scheduledAt ?? "";
+  const firstAt = (sale: TelegramAdSaleListItem, group: DealGroup) => shownPlacement(sale, group, now)?.scheduledAt ?? "";
   for (const sale of sales) {
     const days = activePlacements(sale).map((placement) => ({
       day: channelLocalDateKey(placement.scheduledAt, placement.timezone),
@@ -22,10 +22,30 @@ export function groupDeals(sales: TelegramAdSaleListItem[], now: number) {
       : days.some(({ day, today }) => day > today) ? "upcoming" : "past";
     groups[group].push(sale);
   }
-  groups.today.sort((a, b) => firstAt(a).localeCompare(firstAt(b)));
-  groups.upcoming.sort((a, b) => firstAt(a).localeCompare(firstAt(b)));
-  groups.past.sort((a, b) => firstAt(b).localeCompare(firstAt(a)));
+  groups.today.sort((a, b) => firstAt(a, "today").localeCompare(firstAt(b, "today")));
+  groups.upcoming.sort((a, b) => firstAt(a, "upcoming").localeCompare(firstAt(b, "upcoming")));
+  groups.past.sort((a, b) => firstAt(b, "past").localeCompare(firstAt(a, "past")));
   return (["today", "upcoming", "past"] as const).filter((key) => groups[key].length).map((key) => [key, groups[key]] as const);
+}
+
+/** The run the line is about: today's one for a deal under "Today", else the first. */
+export function shownPlacement(sale: TelegramAdSaleListItem, group: DealGroup, now: number): Placement | undefined {
+  const active = activePlacements(sale);
+  const today = group === "today" && active.find((placement) =>
+    channelLocalDateKey(placement.scheduledAt, placement.timezone) === channelLocalDateKey(new Date(now), placement.timezone));
+  return today || active[0] || sale.placements[0];
+}
+
+/** Whether some line shows a time span that changes as the clock runs. */
+export function hasRunningSpan(sales: TelegramAdSaleListItem[], now: number) {
+  return sales.some((sale) => {
+    const active = activePlacements(sale);
+    if (active.length !== 1) return false;
+    const [only] = active;
+    if (only.deletedAt || only.managedPost?.telegramRemoteStatus === "AUTO_DELETED") return false;
+    const next = only.publishedAt ? only.plannedDeleteAt : only.scheduledAt;
+    return Boolean(next) && new Date(next!).getTime() > now;
+  });
 }
 
 function span(ms: number, ru: boolean) {
