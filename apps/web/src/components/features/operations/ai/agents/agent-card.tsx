@@ -10,6 +10,7 @@ import { aiDisplayMoney } from "../ai-format";
 import { AgentChanges } from "./agent-changes";
 import { AgentChat } from "./agent-chat";
 import { AgentReports } from "./agent-reports";
+import { LeadPlan } from "./lead-plan";
 import { useAgentsText } from "./use-agents-text";
 
 export type AgentAct = (start: () => Promise<AgentsOverview>) => void;
@@ -143,8 +144,17 @@ export function AgentCard({
         </div>
       ) : null}
       {agent.key === "lead" ? (
-        canManage && !stopped ? (
-          <AgentChat workspaceId={workspaceId} busy={busy} act={act} />
+        canManage ? (
+          <>
+            <LeadPlan
+              workspaceId={workspaceId}
+              stopped={stopped}
+              reportId={agent.runs.find(({ report }) => report)?.id}
+            />
+            {stopped ? null : (
+              <AgentChat workspaceId={workspaceId} busy={busy} act={act} />
+            )}
+          </>
         ) : null
       ) : (
         <AgentChanges

@@ -77,7 +77,11 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
               canManage={data.canManage}
               busy={action.isPending}
               refreshing={query.isFetching}
-              onRefresh={() => void query.refetch()}
+              onRefresh={() =>
+                void client.invalidateQueries({
+                  queryKey: agentKeys.all(workspaceId),
+                })
+              }
               act={act}
             />
           ))}
