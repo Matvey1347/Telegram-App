@@ -15,7 +15,10 @@ module.exports = {
     const settingsRow = page.getByRole('menuitem', { name: 'Channel settings' });
     const pageRow = page.getByRole('menuitem', { name: 'Channel page' });
     const title = page.getByRole('heading', { name: channel.title });
-    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    // On the page of the channel the settings are a row of the menu in its head.
+    const actions = page.getByRole('button', { name: 'Channel actions' });
+    const settings = page.getByRole('menuitem', { name: 'Settings', exact: true });
+    const syncRow = page.getByRole('menuitem', { name: /^(Last sync|Sync status)/ });
 
     await page.goto(ORIGIN + '/telegram-channels?tab=channels');
     await setup.waitFor({ timeout: 60000 });
@@ -29,6 +32,7 @@ module.exports = {
     // The owner has the settings on the page of the channel.
     await page.goto(ORIGIN + '/telegram/channels/' + channel.id);
     await title.waitFor({ timeout: 60000 });
+    await actions.click();
     await settings.waitFor();
 
     const role = await db.workspaceRoleDefinition.create({
@@ -54,7 +58,8 @@ module.exports = {
     for (const reload of [false, true]) {
       if (reload) await page.reload();
       await title.waitFor({ timeout: 60000 });
-      await page.getByRole('button', { name: 'Sync', exact: true }).waitFor();
+      await actions.click();
+      await syncRow.waitFor();
       assert.equal(await settings.count(), 0, 'a viewer sees "Settings" on the page of the channel');
     }
   },
