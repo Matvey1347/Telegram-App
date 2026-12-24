@@ -37,6 +37,7 @@ import {
 } from './dto';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { slotsOutsideAdTops } from './telegram-ad-tops';
 import {
   loadEligibleTelegramPlannerPosts,
   type EligiblePlannerPost,
@@ -518,23 +519,25 @@ export class TelegramPostCalendarPlannerService {
         'At least one planner format frequency must be enabled',
       );
     }
-    const slots = await this.loadMatchingSlots(
-      workspaceId,
-      channelId,
-      dateKeys,
-      requestedGroupIds,
-      requestedFormatIds,
-      timezone,
-    );
-    const scheduledAts = slots.map((slot) =>
-      zonedDateTimeToUtc(slot.date, slot.time, slot.timezone),
-    );
+    const slots = (
+      await this.loadMatchingSlots(
+        workspaceId,
+        channelId,
+        dateKeys,
+        requestedGroupIds,
+        requestedFormatIds,
+        timezone,
+      )
+    ).map((slot) => ({
+      ...slot,
+      scheduledAt: zonedDateTimeToUtc(slot.date, slot.time, slot.timezone),
+    }));
     const occupied = await this.prisma.telegramManagedPost.findMany({
       where: {
         workspaceId,
         telegramChannelId: channelId,
         status: TelegramManagedPostStatus.SCHEDULED,
-        scheduledAt: { in: scheduledAts },
+        scheduledAt: { in: slots.map((slot) => slot.scheduledAt) },
       },
       select: { scheduledAt: true },
     });
@@ -543,12 +546,9 @@ export class TelegramPostCalendarPlannerService {
         .map((post) => post.scheduledAt?.toISOString() ?? null)
         .filter((value): value is string => Boolean(value)),
     );
+    const scope = { workspaceId, telegramChannelId: channelId };
     const weightedSlots = this.orderSlotsByFormatWeights(
-      slots
-        .map((slot) => ({
-          ...slot,
-          scheduledAt: zonedDateTimeToUtc(slot.date, slot.time, slot.timezone),
-        }))
+      (await slotsOutsideAdTops(this.prisma, scope, slots))
         .filter((slot) => slot.scheduledAt.getTime() > Date.now())
         .filter((slot) => !occupiedTimes.has(slot.scheduledAt.toISOString()))
         .sort((left, right) => {
