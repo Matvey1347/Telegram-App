@@ -44,7 +44,7 @@ export function calendarItems({ placements, publications }: Pick<TelegramDashboa
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-function duration(minutes: number, ru: boolean) {
+export function duration(minutes: number, ru: boolean) {
   const total = Math.max(0, Math.round(minutes));
   const hours = Math.floor(total / 60);
   const rest = total % 60;

@@ -60,9 +60,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const freeText = ru
     ? `${board.free} ${{ one: "место", few: "места", many: "мест", other: "места", zero: "мест", two: "места" }[new Intl.PluralRules("ru").select(board.free)]}`
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
-  const broken = board.rows.some(({ cells }) => cells.some((cell) => [...cell.items, ...cell.off].some(({ ad }) => ad?.violation)));
-  const hasOff = board.rows.some(({ cells }) => cells.some((cell) => cell.off.length > 0));
-  const offText = ru ? "вне расписания" : "outside the schedule";
+  const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
 
   const create = (slot: CreateSlot) => {
     setWeek(false);
@@ -74,9 +72,9 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     const until = Date.parse(at) + (ad?.topMinutes ?? 0) * 60_000;
     return items.find((row) => row.channelId === channelId && row.id !== id && row.at > at && Date.parse(row.at) < until);
   };
-  const entry = (row: DayItem[], over: { covers?: boolean; off?: boolean } = {}) => (
+  const entry = (row: DayItem[], covers?: boolean, column?: string) => (
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
-      showTime={mode === "all" && over.covers === undefined} nextOf={nextOf} {...over}
+      showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || channelLocalTime(row[0].at, timezone) !== column)} nextOf={nextOf} covers={covers}
       onOpenSale={(saleId) => { setWeek(false); onOpenSale(saleId); }} />
   );
 
@@ -96,7 +94,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       {board.columns.length > 0 && (
         <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
           <span className={styles.corner} />
-          {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{board.labels[index] || offText}</span>)}
+          {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{board.labels[index]}</span>)}
           {board.rows.map(({ channelId, cells }, row) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             return [
@@ -110,8 +108,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
               ...cells.map((cell, index) => !cell.merged && (
                 <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}
                   style={{ gridColumn: index + 2, gridRow: `${row + 2} / span ${cell.block?.length ?? 1}` }}>
-                  {cell.block ? entry(cell.block, { off: cell.off.length > 0 }) : <>
-                    {cell.items.map((item) => entry([item]))}
+                  {cell.block ? entry(cell.block, undefined, board.labels[index]) : <>
+                    {cell.items.map((item) => entry([item], undefined, board.labels[index]))}
                     {cell.free.map(({ at, underTop }) => {
                       const time = channelLocalTime(at, timezone);
                       const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
@@ -125,9 +123,17 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                         </Tooltip>
                       );
                     })}
+                    {cell.past.map((at) => {
+                      const time = channelLocalTime(at, timezone);
+                      const text = `${channel.title}, ${time}: ${ru ? "время прошло" : "the time has passed"}`;
+                      return (
+                        <Tooltip key={at} className={styles.tipHost} content={text}>
+                          <span role="img" className={styles.entry} data-tone="past" aria-label={text}>{mode === "all" && <small>{time}</small>}</span>
+                        </Tooltip>
+                      );
+                    })}
                     {!cell.items.length && !cell.free.length && cell.taken
                       && <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>}
-                    {cell.off.map((item) => entry([item], { off: true }))}
                   </>}
                 </div>
               )),
@@ -140,12 +146,11 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <span><i data-tone="waiting" />{ru ? "ждёт оплату" : "unpaid"}</span>
         <span><i data-tone="vp" />{ru ? "ВП" : "VP"}</span>
         {mode === "all" && <span><i data-tone="post" />{ru ? "пост" : "post"}</span>}
-        {hasOff && <span><i data-off="true" />{offText}</span>}
         {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>
       {week && channels.length > 0 && createPortal(
         <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
-          entry={(item, covers) => entry([item], { covers })} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+          entry={(item, covers) => entry([item], covers)} onCreate={create} onClose={() => setWeek(false)} />, document.body,
       )}
       {createPortal(
         <CreateSheet

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Tooltip } from "@/components/ui/tooltip";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
-import { chosenFormat, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
+import { chosenFormat, duration, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 
@@ -30,11 +30,11 @@ export function entryMoney(items: DayItem[], ru: boolean) {
 }
 
 /** One publication, or one deal or VP that takes the same time in several channels. */
-export function BoardEntry({ items, titles, timezone, ru, covers, off = false, showTime = false, nextOf, onOpenSale }: {
+export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, nextOf, onOpenSale }: {
   items: DayItem[];
   /** Channel names, in the order of `items`. */
   titles: string[];
-  timezone: string; ru: boolean; covers?: boolean; off?: boolean; showTime?: boolean;
+  timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
   /** What stands above an ad next, to name the post that covers it. */
   nextOf?: (item: DayItem) => DayItem | undefined;
   onOpenSale: (saleId: string) => void;
@@ -57,17 +57,23 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
   const views = kind === "CONTENT" ? null : sum(items.map((row) => row.ad?.expectedViews ?? row.expectedViews));
   const arrivals = item.promotion?.arrivals ?? null;
   const format = ad && chosenFormat(ad, ru);
-  const offText = off && t("вне расписания", "outside the schedule");
   const next = check?.state === "bad" && ad?.reason === "TOP_SHORT" ? nextOf?.(item) : undefined;
+  const nextTime = next && channelLocalTime(next.at, timezone);
+  const nextKind = next && { AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") }[next.kind];
+  const nextOut = next && (next.ad ? next.ad.publishedAt != null : next.status === "PUBLISHED");
+  // The reason in plain words: "on top 10 min: at 12:10 an ordinary post comes out".
+  const closes = next && t(`в ${nextTime} ${nextOut ? (next.kind === "CONTENT" ? "вышел" : "вышла") : "выйдет"} ${nextKind}`,
+    `at ${nextTime} ${nextKind} ${nextOut ? "came out" : "comes out"}`);
+  const onTop = ad?.actualTopMinutes ?? ad?.projectedTopMinutes;
 
   const label = [
-    ...titles, time, offText, [kindName, name].filter(Boolean).join(" "), format, check?.text, paid, money,
+    ...titles, time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), paid, money,
     views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
   const small = kind === "CONTENT" || covers !== undefined;
   const props = {
-    className: styles.entry, "data-tone": tone, "data-bad": bad, "data-off": off || undefined, "data-tall": items.length > 1 || undefined,
+    className: styles.entry, "data-tone": tone, "data-bad": bad, "data-tall": items.length > 1 || undefined,
     "aria-label": label,
   };
   const content = small ? <>
@@ -77,13 +83,16 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
   </> : <>
     {who && <span className={styles.face}><NameAvatar name={who.name} photoUrl={who.photoUrl} /></span>}
     <span className={styles.facts}>
-      {(showTime || off) && <small>{time}</small>}
+      {showTime && <small>{time}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
-      {money && <small>{money}</small>}
+      {money && <small className={closes && styles.roomy}>{money}</small>}
       {views != null && <small className={styles.more}>≈ {shortCount(views, ru)}</small>}
       {format && <small className={styles.more}>{format}</small>}
       {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
-      {ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
+      {closes ? <>
+        <small data-check="bad" className={styles.closes}>{t(`в ${nextTime}`, `at ${nextTime}`)} {{ AD: t("реклама", "ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[next.kind]}</small>
+        <small data-check="bad" className={styles.closesFull}>{onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}{closes}</small>
+      </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
   </>;
 
@@ -103,7 +112,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
           {who && <NameAvatar name={who.name} photoUrl={who.photoUrl} />}
           <span><b>{name || kindName}</b>{who?.username && who.username !== who.name && <small>@{who.username}</small>}</span>
         </span>
-        {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), [time, offText].filter(Boolean).join(", "))}
+        {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), time)}
         {row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
         {row(t("Сумма", "Price"), money && [money, paid].filter(Boolean).join(", "))}
         {!money && row(t("Оплата", "Payment"), paid)}
@@ -111,7 +120,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
         {row(t("Приход", "Arrivals"), arrivals != null && `+${arrivals}`)}
         {row(t("Формат", "Format"), format)}
         {ad && row(t("Топ", "Top"), [items.length > 1 && check?.state === "bad" && titles[worst], check?.text].filter(Boolean).join(": "), check?.state === "bad")}
-        {next && row(t("Перекроет", "Covered by"), `${channelLocalTime(next.at, timezone)} ${next.title}`.trim(), true)}
+        {next && row(t("Перекроет", "Covered by"), [`${nextTime}, ${nextKind}`, next.title].filter(Boolean).join(": "), true)}
         {covers && row(t("Внимание", "Attention"), t("перекрывает топ рекламы", "covers an ad on top"), true)}
       </span>
     }>{body}</Tooltip>

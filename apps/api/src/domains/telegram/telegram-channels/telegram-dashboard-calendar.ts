@@ -136,7 +136,12 @@ export async function readDashboardCalendar(
         mutualPromotionDelivery: {
           select: {
             folderPostId: true,
-            folderPost: { select: { folder: { select: { title: true } } } },
+            folderPost: {
+              select: {
+                scheduledAt: true,
+                folder: { select: { title: true } },
+              },
+            },
           },
         },
       },
@@ -180,6 +185,7 @@ export async function readDashboardCalendar(
       id: `folder:${folder.folderPostId}`,
       partner: { name, username: null, photoUrl: null },
       arrivals: null,
+      plannedAt: folder.folderPost.scheduledAt,
     };
   };
 
@@ -223,6 +229,12 @@ export async function readDashboardCalendar(
       : post.group?.systemKey === ADVERTISE_SYSTEM_GROUP_KEY
         ? 'AD'
         : 'CONTENT';
+    const vp = kind === 'VP' && access.promotions ? promotionOf(post) : null;
+    // Publishing clears the post's own time. One sent before its plan stands where it came out.
+    const planned =
+      vp?.plannedAt && post.publishedAt && vp.plannedAt <= post.publishedAt
+        ? vp.plannedAt
+        : null;
     publications.push({
       id: post.id,
       channelId,
@@ -231,12 +243,16 @@ export async function readDashboardCalendar(
           ? ''
           : post.title,
       at,
-      scheduledAt: post.scheduledAt?.toISOString() ?? null,
+      scheduledAt: (post.scheduledAt ?? planned)?.toISOString() ?? null,
       kind,
       managedPostId: post.id,
       ...(kind === 'VP' &&
         access.promotions && {
-          promotion: promotionOf(post),
+          promotion: vp && {
+            id: vp.id,
+            partner: vp.partner,
+            arrivals: vp.arrivals,
+          },
           expectedViews: usualViews.get(channelId) ?? null,
         }),
       status: post.publishedAt

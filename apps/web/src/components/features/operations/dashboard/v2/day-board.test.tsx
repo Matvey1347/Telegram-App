@@ -38,59 +38,76 @@ beforeEach(() => Object.assign(access, { isOwner: true, permissionKeys: [] }));
 describe("day board", () => {
   it("starts with ad slots only and shows every publication of the day on a tap", () => {
     show();
-    // 08:00 has passed unsold: nothing to show there, so there is no column either.
-    expect(columns()).toEqual(["10:00", "12:00", "18:30"]);
+    // 08:00 has passed unsold: it stays till the end of the day, but is no longer offered or counted.
+    expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:30"]);
+    expect(screen.getByRole("img", { name: "City, 08:00: the time has passed" })).toHaveAttribute("data-tone", "past");
+    expect(screen.queryByRole("button", { name: /08:00/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
-    expect(columns()).toEqual(["10:00", "12:00", "15:00", "18:00"]);
+    expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:00"]);
     expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toHaveAttribute("href", "/telegram-posts/city/editor?postId=morning");
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
   });
 
-  it("shows deals outside the schedule in their channel's row without new columns or a hidden free slot", () => {
-    show({}, [
-      ad(),
-      ad({ id: "off", title: "Oleg Berg", adSaleId: "sale-2", scheduledAt: at("13:17"), publishedAt: null, violation: null, paid: false, hasPost: false }),
-      ad({ id: "early", title: "Ira Lum", scheduledAt: at("06:40"), publishedAt: null, violation: null }),
-    ], [post("swap", "15:05", "VP")]);
+  it("keeps the passed slots of a day that is over", () => {
+    show({ now: new Date(at("22:00")) }, [], []);
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "18:30"]);
-    expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
-    const deal = screen.getByRole("button", { name: /^City, 13:17, outside the schedule, Ad Oleg Berg.*unpaid$/ });
-    expect(deal).toHaveTextContent("13:17");
-    expect(deal).toHaveAttribute("data-tone", "waiting");
-    expect(deal).toHaveAttribute("data-off", "true");
-    // Under the last slot before it, next to the place that is still free there.
-    const cell = deal.closest("div")!;
-    expect(within(cell).getByRole("button", { name: "City, 12:00: free" })).toBeEnabled();
-    expect(within(cell).getByRole("link", { name: "City, 15:05, outside the schedule, VP swap" })).toHaveAttribute("data-tone", "vp");
-    expect(screen.getByRole("button", { name: /06:40, outside the schedule/ }).closest("div")).toHaveStyle({ gridColumn: "2" });
-    expect(screen.getByRole("button", { name: /10:04, Ad Anna Kim/ })).not.toHaveAttribute("data-off", "true");
-    expect(screen.getByText("outside the schedule", { selector: "p span" })).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: /^City, .*: the time has passed$/ })).toHaveLength(4);
+    expect(screen.getByRole("heading", { name: "No free slots" })).toBeInTheDocument();
+  });
+
+  it("gives a deal outside the slots a column with its time and leaves the slots and other channels alone", () => {
+    const own = ad({ scheduledAt: at("12:00"), publishedAt: null, violation: null, paid: false });
+    const slots = Object.fromEntries(["city", "sea"].map((id) => [id, [slot("10:10"), slot("14:10")]]));
+    show({ now: new Date(at("06:00")), channels: [{ id: "city", title: "City" }, { id: "sea", title: "Sea" }] as never, slots }, [own], [post("swap", "15:05", "VP")]);
+    expect(columns()).toEqual(["10:10", "12:00", "14:10", "15:05"]);
+    expect(screen.getByRole("heading", { name: "Free: 4 slots" })).toBeInTheDocument();
+    const cell = screen.getByRole("button", { name: /^City, 12:00, Ad Anna Kim.*unpaid$/ }).closest("div")!;
+    expect(cell).toHaveStyle({ gridColumn: "3", gridRow: "2 / span 1" });
+    expect(cell.querySelectorAll("a, button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "City, 10:10: free" }).closest("div")!.querySelectorAll("a, button")).toHaveLength(1);
+    expect(screen.queryByLabelText(/^Sea, 12:00/)).toBeNull();
+    expect(screen.queryByText(/outside the schedule/)).toBeNull();
+  });
+
+  it("keeps that column among all publications, apart from the posts of the same hour", () => {
+    const own = ad({ scheduledAt: at("12:00"), publishedAt: null, actualTopMinutes: null, projectedTopMinutes: 10 });
+    const slots = Object.fromEntries(["city", "sea"].map((id) => [id, [slot("10:10"), slot("12:00")]])) as DayCalendar["slots"];
+    show({ now: new Date(at("06:00")), channels: [{ id: "city", title: "City" }, { id: "sea", title: "Sea" }] as never, slots: { ...slots, city: [slot("10:10")] } },
+      [own], [post("lunch", "12:10"), { ...post("tea", "12:20"), channelId: "sea" }]);
+    fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+    expect(columns()).toEqual(["10:00", "12:00", "12:10"]);
+    const deal = screen.getByRole("button", { name: /^City, 12:00, Ad Anna Kim, 1\/24, will stay on top 10 min instead of 1 h: at 12:10 an ordinary post comes out/ });
+    expect(deal.closest("div")).toHaveStyle({ gridColumn: "3" });
+    expect(deal.closest("div")!.querySelectorAll("a, button")).toHaveLength(1);
+    expect(deal).toHaveTextContent("at 12:10 post");
+    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post comes out");
+    // A free place of the same minute stands in the same column.
+    expect(screen.getByRole("button", { name: "Sea, 12:00: free" }).closest("div")).toHaveStyle({ gridColumn: "3" });
+    expect(screen.getByRole("link", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
   });
 
   // Times are stored in UTC and the schedule is in Kyiv: ads at 10:10, 14:10 and 18:10, content in between.
   it.each([
-    ["ten minutes before a content slot", "10:00", "12:00", "10:10"],
-    ["with no slot near", "13:00", "15:00", "14:10"],
-    ["exactly on a content slot", "11:10", "13:10", "10:10"],
-  ])("shows a deal %s with its own time, never as a deal of an ad slot", (_, utc, kyiv, under) => {
+    ["ten minutes before a content slot", "10:00", "12:00"],
+    ["with no slot near", "13:00", "15:00"],
+    ["exactly on a content slot", "11:10", "13:10"],
+  ])("shows a deal %s with its own time, never as a deal of an ad slot", (_, utc, kyiv) => {
     const adSlots = [slot("08:10"), slot("12:10"), slot("16:10")];
     show({ timezone: "Europe/Kyiv", now: new Date(at("06:00")), slots: { city: adSlots } },
       [ad({ scheduledAt: at(utc), publishedAt: null, violation: null })], [post("content", "10:10"), post("lunch", "11:10")]);
-    expect(columns()).toEqual(["10:10", "14:10", "18:10"]);
+    expect(columns()).toEqual(["10:10", "14:10", "18:10", kyiv].sort());
     expect(screen.getByRole("heading", { name: "Free: 3 slots" })).toBeInTheDocument();
-    const deal = screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, outside the schedule, Ad Anna Kim`) });
-    expect(within(deal).getByText(kyiv)).toBeVisible();
-    expect(deal).toHaveAttribute("data-off", "true");
-    expect(within(deal.closest("div")!).getByRole("button", { name: `City, ${under}: free` })).toBeEnabled();
+    expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toHaveTextContent(kyiv);
   });
 
   it("keeps a VP in the slot it was planned for when it came out a little later", () => {
     show({ slots: { city: [slot("10:00", "PAST"), slot("18:30")] } }, [], [{ ...post("swap", "10:03", "VP"), scheduledAt: at("10:00") }]);
-    expect(screen.getByRole("link", { name: "City, 10:03, VP swap" })).not.toHaveAttribute("data-off", "true");
+    expect(screen.getByRole("link", { name: "City, 10:03, VP swap" })).toBeVisible();
+    expect(columns()).toEqual(["10:00", "18:30"]);
   });
 
   // 21:59 UTC on the 21st is 23:59 in Kyiv; 22:03 UTC is already the 22nd there.
@@ -106,16 +123,16 @@ describe("day board", () => {
     };
     expect(board("2026-12-21")).toBe(0);
     expect(board("2026-12-22")).toBe(1);
-    expect(columns()).toEqual(["10:10"]);
+    expect(columns()).toEqual(["00:03", "10:10"]);
     fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
     expect(screen.queryByLabelText(name)).toBeNull();
   });
 
   it("shows a deal of a channel without a schedule", () => {
     show({ slots: {} }, [ad()], [post("swap", "15:00", "VP")]);
-    expect(columns()).toEqual([]);
-    expect(screen.getByRole("button", { name: /10:04, outside the schedule, Ad Anna Kim/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /15:00, outside the schedule, VP swap/ })).toBeVisible();
+    expect(columns()).toEqual(["10:00", "15:00"]);
+    expect(screen.getByRole("button", { name: /10:04, Ad Anna Kim/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /15:00, VP swap/ })).toBeVisible();
   });
 
   it("does not offer a hidden deal or a post this app does not manage", () => {
@@ -126,9 +143,9 @@ describe("day board", () => {
 
   it("marks a broken format, keeps the ad in the slot it was sold for and opens its deal", () => {
     const onOpenSale = show();
-    const cell = screen.getByRole("button", { name: "City, 10:04, Ad Anna Kim, 1/24, on top 30 min instead of 1 h, paid" });
+    const cell = screen.getByRole("button", { name: "City, 10:04, Ad Anna Kim, 1/24, on top 30 min instead of 1 h: at 10:34 an ordinary post comes out, paid" });
     expect(cell).toHaveAttribute("data-bad", "true");
-    expect(cell).toHaveTextContent("Anna Kim1/24→30m");
+    expect(cell).toHaveTextContent("Anna Kim1/24at 10:34 post");
     fireEvent.click(cell);
     expect(onOpenSale).toHaveBeenCalledWith("sale-1");
   });
@@ -160,22 +177,35 @@ describe("day board", () => {
       expect(block).toHaveTextContent("Anna Kim₴1,650≈ 5.1k1/24");
       fireEvent.click(block);
       expect(onOpenSale).toHaveBeenCalledWith("sale-1");
-      const vp = screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, outside the schedule, VP Koby, ≈ 1.6k views$/ });
+      const vp = screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, VP Koby, ≈ 1.6k views$/ });
       expect(vp.closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(vp).toHaveTextContent("+13");
+    });
+
+    it("stays one block in its slot after the channels came out seconds apart on a day that is over", () => {
+      const out = (channelId: string, second: string): DashboardPublication =>
+        ({ ...swap(channelId), status: "PUBLISHED", at: at("10:10").replace("00.000", second), scheduledAt: at("10:10") });
+      const slots = Object.fromEntries(channels.map(({ id }) => [id, [slot("10:10", "PAST")]]));
+      show({ now: new Date(at("22:00")), channels: channels as never, slots }, [], [out("news", "03.485"), out("cards", "03.648")]);
+      expect(columns()).toEqual(["10:10"]);
+      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getAllByRole("img", { name: /the time has passed/ })).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+      expect(columns()).toEqual(["10:10"]);
+      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
     });
 
     it("has its own column among all publications, so posts of the same hour do not tear it", () => {
       show({ channels: channels as never, slots }, channels.map(({ id }) => deal(id)), [{ ...post("lunch", "12:10"), channelId: "news" }]);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
-      expect(columns()).toEqual(["12:00", "12:00", "18:00"]);
+      expect(columns()).toEqual(["12:00", "12:10", "18:00"]);
       expect(screen.getByRole("button", { name: /^CITY, NEWS, CARDS, 12:00/ }).closest("div")).toHaveStyle({ gridRow: "2 / span 3" });
       expect(screen.queryByText("taken")).toBeNull();
       cleanup();
-      // Another client's ad of the same minute joins that column instead of the slot before it.
+      // Another client's ad of the same minute joins that column.
       show({ channels: channels as never, slots: { city: [slot("10:00")] } },
         [deal("city"), deal("news"), deal("cards", { id: "other", adSaleId: "sale-2", partner: { name: "Oleg", username: null, photoUrl: null } })], []);
-      expect(columns()).toEqual(["12:00"]);
+      expect(columns()).toEqual(["10:00", "12:00"]);
       const block = screen.getByRole("button", { name: /^CITY, NEWS, 12:00/ }).closest("div")!;
       expect(screen.getByRole("button", { name: /Ad Oleg/ }).closest("div")!.style.gridColumn).toBe(block.style.gridColumn);
     });
@@ -198,7 +228,7 @@ describe("day board", () => {
       expect(block).toHaveAttribute("data-bad", "true");
       fireEvent.mouseEnter(block.parentElement!);
       expect(screen.getByText("NEWS: will stay on top 10 min instead of 1 h")).toBeVisible();
-      expect(screen.getByText("12:10 Lunch")).toBeVisible();
+      expect(screen.getByText("12:10, an ordinary post: Lunch")).toBeVisible();
       expect(block).not.toHaveAttribute("title");
     });
   });
@@ -391,4 +421,17 @@ it("only counts published or upcoming items as covering a top", async () => {
   expect(week.getByLabelText(/Ad Missed/)).toHaveAttribute("data-bad", "false");
   expect(week.getByLabelText(/post live, covers ad/)).toBeVisible();
   expect(week.getByLabelText(/post upcoming, covers ad/)).toBeVisible();
+});
+
+it("shows a VP that came out late in the week at its planned time, like the day board", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [], publications: [{ ...post("swap", "10:12", "VP"), status: "PUBLISHED", scheduledAt: at("10:10") }],
+    adSlotsByChannel: { city: [slot("10:10", "PAST")] },
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByLabelText(/10:12, VP swap/)).toBeVisible();
+  expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["10:10"]);
 });

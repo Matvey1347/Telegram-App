@@ -32,6 +32,7 @@ type PlanRow = {
   advertiserId: string | null;
   partnerTelegramUsername: string | null;
   arrivals: number | null;
+  plannedAt: string | null;
 };
 
 const photoOf = (row?: PartnerRow | null) => row?.crmPeers[0]?.photoUrl;
@@ -62,12 +63,13 @@ export async function partnerPresenter(
 /**
  * Whose VP each managed post belongs to. Posts of one publication share an id, whatever channels
  * they go to. Arrivals are new members and requests since the start, while the VP is measured.
+ * `plannedAt` is the channel's time in the plan: a post loses its own once it is out.
  */
 export async function readDashboardPromotions(
   db: PrismaService,
   workspaceId: string,
   managedPostIds: string[],
-): Promise<Map<string, DashboardPromotion>> {
+): Promise<Map<string, DashboardPromotion & { plannedAt: Date | null }>> {
   if (!managedPostIds.length) return new Map();
   const plans = await db.$queryRaw<PlanRow[]>`
     SELECT plan.id, placement->>'managedPostId' AS "managedPostId",
@@ -86,7 +88,21 @@ export async function readDashboardPromotions(
           WHERE item->>'inviteLinkId' = link.id AND jsonb_typeof(item->'joinedCount') = 'number'
             AND COALESCE(jsonb_typeof(item->'requestedCount'), 'null') IN ('number', 'null') LIMIT 1
         ) opening ON TRUE
-      ) END AS arrivals
+      ) END AS arrivals,
+      COALESCE((
+        SELECT slot->>'scheduledAt'
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(plan."publicationPost"->'publisherPublications') = 'array'
+          THEN plan."publicationPost"->'publisherPublications' ELSE '[]'::jsonb END) publication
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(publication->'placements') = 'array'
+          THEN publication->'placements' ELSE '[]'::jsonb END) slot
+        WHERE publication->>'id' = placement->>'publicationId'
+          AND slot->>'telegramChannelId' = placement->>'telegramChannelId' LIMIT 1
+      ), (
+        SELECT slot->>'scheduledAt'
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(plan."publicationPost"->'publisherPlacements') = 'array'
+          THEN plan."publicationPost"->'publisherPlacements' ELSE '[]'::jsonb END) slot
+        WHERE slot->>'telegramChannelId' = placement->>'telegramChannelId' LIMIT 1
+      )) AS "plannedAt"
     FROM "CrossPromotionPlan" plan
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(plan."placementPostIds") = 'array' THEN plan."placementPostIds" ELSE '[]'::jsonb END
@@ -112,6 +128,7 @@ export async function readDashboardPromotions(
           plan.partnerTelegramUsername,
         ),
         arrivals: plan.arrivals,
+        plannedAt: plan.plannedAt ? new Date(plan.plannedAt) : null,
       },
     ]),
   );

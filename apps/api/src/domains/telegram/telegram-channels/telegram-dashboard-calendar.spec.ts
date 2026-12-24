@@ -64,6 +64,8 @@ function read({
   scope = channels,
   range = query,
   permissions = ['dashboard.view', 'adSales.sales.view'],
+  plans = [] as object[],
+  features = ['dashboard', 'adSales.sales'],
 } = {}) {
   const rows = (items: object[]) => ({
     findMany: () => Promise.resolve(items),
@@ -90,11 +92,14 @@ function read({
     ]),
     telegramManagedPost: rows(posts),
     telegramAdSalePlacement: rows(ads),
-    // The history and the tops carried into the range are both raw reads.
-    $queryRaw: (sql: TemplateStringsArray) =>
-      Promise.resolve(
-        sql.join('').includes('TelegramAdSalePlacement') ? [] : history,
-      ),
+    // The history, the tops carried into the range and the VP plans are raw reads.
+    $queryRaw: (sql: TemplateStringsArray) => {
+      const text = sql.join('');
+      if (text.includes('CrossPromotionPlan')) return Promise.resolve(plans);
+      return Promise.resolve(
+        /TelegramAdSalePlacement|AudienceSnapshot/.test(text) ? [] : history,
+      );
+    },
   };
   const service = new TelegramPublicationSchedulesService(
     db as never,
@@ -108,7 +113,7 @@ function read({
       permissions.includes(key)
         ? Promise.resolve({
             permissionKeys: permissions,
-            featureIds: ['dashboard', 'adSales.sales'],
+            featureIds: features,
             isOwner: false,
           })
         : Promise.reject(new ForbiddenException()),
@@ -555,4 +560,45 @@ it('keeps VP partners out of the calendar without access to promotions', async (
       .flat()
       .map((slot) => slot.postTitle),
   ).not.toContain('Partner · 5/12');
+});
+
+it('keeps the planned time of a VP that came out, the same in every channel', async () => {
+  const out = (id: string, channelId: string, publishedAt: Date) => ({
+    ...scheduledPost,
+    id,
+    telegramChannelId: channelId,
+    title: 'Swap',
+    status: 'PUBLISHED',
+    // Publishing clears the post's own time.
+    scheduledAt: null,
+    publishedAt,
+    group: { systemKey: 'MUTUAL_PROMOTION' },
+  });
+  const { publications } = await read({
+    ads: [],
+    posts: [
+      out('one', 'a', new Date(+start + 3485)),
+      out('two', 'b', new Date(+start + 3648)),
+      out('early', 'a', after(-60)),
+    ],
+    plans: ['one', 'two', 'early'].map((managedPostId) => ({
+      id: 'plan',
+      managedPostId,
+      publicationId: 'one',
+      advertiserId: null,
+      partnerTelegramUsername: 'swap',
+      arrivals: null,
+      plannedAt: start.toISOString(),
+    })),
+    features: ['dashboard', 'advertising', 'channels'],
+    permissions: ['dashboard.view', 'advertising.view', 'channels.view'],
+  });
+  expect(publications.map((row) => [row.id, row.scheduledAt])).toEqual([
+    // Sent by hand before its time: the plan says nothing about it any more.
+    ['early', null],
+    ['one', start.toISOString()],
+    ['two', start.toISOString()],
+  ]);
+  expect(publications[1].promotion).toEqual(publications[2].promotion);
+  expect(publications[1].promotion).not.toHaveProperty('plannedAt');
 });

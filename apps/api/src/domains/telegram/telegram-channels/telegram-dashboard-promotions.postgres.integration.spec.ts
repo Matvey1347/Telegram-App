@@ -52,7 +52,12 @@ integration('VPs on the day board in PostgreSQL', () => {
           telegramUsername: '@swap',
         },
       });
-      const plan = (hours: number, posts: string[], baseline: object[]) =>
+      const plan = (
+        hours: number,
+        posts: string[],
+        baseline: object[],
+        publicationPost: object = {},
+      ) =>
         db.crossPromotionPlan.create({
           data: {
             workspaceId,
@@ -62,11 +67,12 @@ integration('VPs on the day board in PostgreSQL', () => {
             status: 'ACTIVE',
             title: 'VP',
             targets: [{ inviteLinkId: link.id, telegramChannelId: channel.id }],
-            publicationPost: {},
+            publicationPost: publicationPost as never,
             baselineTargetCounters: baseline as never,
             placementPostIds: posts.map((managedPostId) => ({
               managedPostId,
               publicationId: 'one',
+              telegramChannelId: `channel-${managedPostId}`,
             })),
             scheduledAt: new Date(Date.now() + hours * 3600000),
           },
@@ -78,11 +84,42 @@ integration('VPs on the day board in PostgreSQL', () => {
       };
       const running = await plan(-3, ['a', 'b'], [counter]);
       await plan(-3, ['unmeasured'], []);
-      await plan(-3, ['malformed'], [{ ...counter, requestedCount: 'unknown' }]);
+      await plan(
+        -3,
+        ['malformed'],
+        [{ ...counter, requestedCount: 'unknown' }],
+      );
       await plan(-3, ['absurd'], [{ ...counter, joinedCount: -2147483648 }]);
       await plan(3, ['later'], [counter]);
+      const slot = (post: string, scheduledAt: string) => ({
+        telegramChannelId: `channel-${post}`,
+        scheduledAt,
+      });
+      const ten = '2026-12-24T08:10:00.000Z';
+      const other = '2026-12-23T08:10:00.000Z';
+      await plan(-3, ['timed', 'timed-2'], [], {
+        publisherPublications: [
+          { id: 'zero', placements: [slot('timed', other)] },
+          { id: 'one', placements: [slot('timed', ten), slot('timed-2', ten)] },
+        ],
+        publisherPlacements: [slot('timed', other)],
+      });
+      await plan(-3, ['legacy'], [], {
+        publisherPlacements: [slot('legacy', ten)],
+      });
 
-      const ids = ['a', 'b', 'unmeasured', 'malformed', 'absurd', 'later', 'unknown'];
+      const ids = [
+        'a',
+        'b',
+        'unmeasured',
+        'malformed',
+        'absurd',
+        'later',
+        'unknown',
+        'timed',
+        'timed-2',
+        'legacy',
+      ];
       const prisma = db as unknown as PrismaService;
       const result = await readDashboardPromotions(prisma, workspaceId, ids);
       const partner = {
@@ -94,6 +131,7 @@ integration('VPs on the day board in PostgreSQL', () => {
         id: `${running.id}:one`,
         partner,
         arrivals: 13,
+        plannedAt: null,
       });
       expect(result.get('b')).toEqual(result.get('a'));
       expect(result.get('unmeasured')?.arrivals).toBeNull();
@@ -101,9 +139,11 @@ integration('VPs on the day board in PostgreSQL', () => {
       expect(result.get('absurd')?.arrivals).toBe(2147483647);
       expect(result.get('later')?.arrivals).toBeNull();
       expect(result.has('unknown')).toBe(false);
-      expect(
-        (await readDashboardPromotions(prisma, 'another', ids)).size,
-      ).toBe(0);
+      for (const post of ['timed', 'timed-2', 'legacy'])
+        expect(result.get(post)?.plannedAt).toEqual(new Date(ten));
+      expect((await readDashboardPromotions(prisma, 'another', ids)).size).toBe(
+        0,
+      );
 
       const audience = (hours: number, avgViewsAdjusted: number) =>
         db.telegramChannelAudienceSnapshot.create({
