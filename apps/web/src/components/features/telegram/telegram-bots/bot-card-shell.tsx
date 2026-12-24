@@ -224,7 +224,7 @@ export function BotCardShell({
   );
 }
 
-function RuntimeSetupState({
+export function RuntimeSetupState({
   environment,
   onConfigure,
 }: {
@@ -250,7 +250,7 @@ function RuntimeSetupState({
     </div>
   );
 }
-function RuntimeDetails({
+export function RuntimeDetails({
   runtime,
   appType,
   botId,
@@ -394,7 +394,7 @@ function StatusBadge({
     </span>
   );
 }
-function runtimeStatusLabel(runtime: TelegramBotRuntimeSummary) {
+export function runtimeStatusLabel(runtime: TelegramBotRuntimeSummary) {
   if (runtime.isProcessOwner && runtime.runtimeStatus === "STARTING") {
     return "STARTING";
   }
@@ -403,7 +403,7 @@ function runtimeStatusLabel(runtime: TelegramBotRuntimeSummary) {
   }
   return webhookIsRunning(runtime) ? "RUNNING" : "STOPPED";
 }
-function runtimeStatusTone(runtime: TelegramBotRuntimeSummary) {
+export function runtimeStatusTone(runtime: TelegramBotRuntimeSummary) {
   const label = runtimeStatusLabel(runtime);
   return label === "RUNNING"
     ? "success"

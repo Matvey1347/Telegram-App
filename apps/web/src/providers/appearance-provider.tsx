@@ -1,6 +1,10 @@
 "use client";
 
 import { createContext, type PropsWithChildren, useContext, useLayoutEffect, useMemo, useState } from "react";
+// eslint-disable-next-line no-restricted-imports -- the prefix itself decides the design
+import { usePathname } from "next/navigation";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
+import { isNewDesignPath } from "@/lib/new-design-url";
 import {
   type Appearance,
   applyAppearance,
@@ -15,15 +19,19 @@ import { applyChromeColor } from "@/lib/appearance-chrome";
 import { TELEGRAM_WEB_APP_SDK_READY_EVENT } from "@/components/telegram/telegram-web-app-sdk";
 
 type AppearanceContextValue = {
+  /** What the page shows: on `/new/...` always the new design. */
   appearance: Appearance;
-  /** A choice made here: it ends what `/old` or `/new` opened. */
+  /** The member's own choice, which plain addresses follow. */
+  saved: Appearance;
+  /** A choice made here: it ends what `/old` opened. */
   setAppearance: (next: Appearance) => void;
-  /** The choice saved in the account: `/old` and `/new` still win over it. */
+  /** The choice saved in the account: `/old` and `/new/...` still win over it. */
   syncAppearance: (saved: Appearance) => void;
 };
 
 const AppearanceContext = createContext<AppearanceContextValue>({
   appearance: DEFAULT_APPEARANCE,
+  saved: DEFAULT_APPEARANCE,
   setAppearance: () => undefined,
   syncAppearance: () => undefined,
 });
@@ -31,9 +39,14 @@ const AppearanceContext = createContext<AppearanceContextValue>({
 /** Owns the design switch for internal Nexeloq routes only; Groshly never mounts it. */
 export function AppearanceProvider({
   initialAppearance = DEFAULT_APPEARANCE,
+  initialNewDesign = false,
   children,
-}: PropsWithChildren<{ initialAppearance?: Appearance }>) {
-  const [appearance, setState] = useState(initialAppearance);
+}: PropsWithChildren<{ initialAppearance?: Appearance; initialNewDesign?: boolean }>) {
+  const [saved, setState] = useState(initialAppearance);
+  // The server renders `/new/finance` as `/finance`, so there the layout tells which one it is.
+  const pathname = usePathname();
+  const newDesign = typeof window === "undefined" ? initialNewDesign : isNewDesignPath(pathname);
+  const appearance = useMemo<Appearance>(() => (newDesign ? { ...saved, design: "v2" } : saved), [newDesign, saved]);
 
   useLayoutEffect(() => {
     const sync = () => {
@@ -59,19 +72,24 @@ export function AppearanceProvider({
   const value = useMemo<AppearanceContextValue>(
     () => ({
       appearance,
+      saved,
       setAppearance: (next) => {
         clearDesignOverride();
         writeAppearanceCookie(next);
         setState(next);
       },
-      syncAppearance: (saved) => {
-        writeAppearanceCookie(saved);
-        setState(resolveAppearance(serializeAppearance(saved), readDesignOverride()));
+      syncAppearance: (account) => {
+        writeAppearanceCookie(account);
+        setState(resolveAppearance(serializeAppearance(account), readDesignOverride()));
       },
     }),
-    [appearance],
+    [appearance, saved],
   );
-  return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;
+  return (
+    <AppearanceContext.Provider value={value}>
+      <NewDesignNavigation active={newDesign}>{children}</NewDesignNavigation>
+    </AppearanceContext.Provider>
+  );
 }
 
 export function useAppearance() {

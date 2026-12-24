@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { Pagination } from "@/components/ui/pagination";
 import {
   Button,
@@ -19,8 +20,10 @@ import {
 } from "@/components/ui/primitives";
 import { trashApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
+import { TrashV2 } from "./v2/trash-v2";
 
 export function TrashPage() {
+  const v2 = useIsV2();
   const qc = useQueryClient();
   const { startOperation } = useAppToast();
   const [page, setPage] = useState(1);
@@ -71,77 +74,90 @@ export function TrashPage() {
   };
   return (
     <AppShell>
-      <PageHeader
-        title="Trash"
-        subtitle="Deleted Finance data can be restored for 90 days"
-      />
-      {listLoading ? (
-        <TableLoadingState
-          text="Loading trash"
-          columns={5}
+      {v2 ? (
+        <TrashV2
+          items={query.data?.items ?? []}
+          loading={listLoading}
+          failed={Boolean(query.error)}
           rows={query.data?.items.length || pageSize}
+          restoring={restore.isPending}
+          onRestore={(item) => void restoreItem(item)}
         />
-      ) : query.error ? (
-        <ErrorState text="Failed to load trash" />
-      ) : !query.data?.items.length ? (
-        <EmptyState text="Trash is empty" />
       ) : (
-        <Card className="!p-0">
-          <div className="table-scroll">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead className="border-b border-neutral-800 text-xs uppercase text-neutral-500">
-                <tr>
-                  <th className="px-4 py-3">Item</th>
-                  <th className="px-4 py-3">Product</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Remaining</th>
-                  <th className="px-4 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {query.data.items.map((item) => (
-                  <tr
-                    key={`${item.kind}:${item.id}`}
-                    className="border-b border-neutral-800 last:border-0"
-                  >
-                    <td className="px-4 py-3 font-medium text-white">
-                      {item.name}
-                    </td>
-                    <td className="px-4 py-3 text-neutral-400">
-                      {item.product}
-                    </td>
-                    <td className="px-4 py-3 text-neutral-400">
-                      {item.kind.replaceAll("_", " ")}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={
-                          item.daysRemaining <= 7
-                            ? "text-rose-300"
-                            : "text-amber-300"
-                        }
+        <>
+          <PageHeader
+            title="Trash"
+            subtitle="Deleted Finance data can be restored for 90 days"
+          />
+          {listLoading ? (
+            <TableLoadingState
+              text="Loading trash"
+              columns={5}
+              rows={query.data?.items.length || pageSize}
+            />
+          ) : query.error ? (
+            <ErrorState text="Failed to load trash" />
+          ) : !query.data?.items.length ? (
+            <EmptyState text="Trash is empty" />
+          ) : (
+            <Card className="!p-0">
+              <div className="table-scroll">
+                <table className="w-full min-w-[760px] text-left text-sm">
+                  <thead className="border-b border-neutral-800 text-xs uppercase text-neutral-500">
+                    <tr>
+                      <th className="px-4 py-3">Item</th>
+                      <th className="px-4 py-3">Product</th>
+                      <th className="px-4 py-3">Type</th>
+                      <th className="px-4 py-3">Remaining</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {query.data.items.map((item) => (
+                      <tr
+                        key={`${item.kind}:${item.id}`}
+                        className="border-b border-neutral-800 last:border-0"
                       >
-                        {item.daysRemaining} days
-                      </span>
-                      <div className="text-xs text-neutral-600">
-                        until {new Date(item.expiresAt).toLocaleDateString()}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="secondary"
-                        disabled={restore.isPending}
-                        onClick={() => void restoreItem(item)}
-                      >
-                        <RotateCcw size={15} /> Restore
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                        <td className="px-4 py-3 font-medium text-white">
+                          {item.name}
+                        </td>
+                        <td className="px-4 py-3 text-neutral-400">
+                          {item.product}
+                        </td>
+                        <td className="px-4 py-3 text-neutral-400">
+                          {item.kind.replaceAll("_", " ")}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={
+                              item.daysRemaining <= 7
+                                ? "text-rose-300"
+                                : "text-amber-300"
+                            }
+                          >
+                            {item.daysRemaining} days
+                          </span>
+                          <div className="text-xs text-neutral-600">
+                            until {new Date(item.expiresAt).toLocaleDateString()}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            variant="secondary"
+                            disabled={restore.isPending}
+                            onClick={() => void restoreItem(item)}
+                          >
+                            <RotateCcw size={15} /> Restore
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </>
       )}
       {query.data ? (
         <Pagination

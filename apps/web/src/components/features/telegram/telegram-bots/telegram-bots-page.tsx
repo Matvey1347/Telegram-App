@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Headphones, Plus } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { BotsV2 } from "./v2/bots-v2";
 import { Button, PageHeader } from "@/components/ui/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import { telegramBotsApi, type TelegramBot } from "@/lib/api";
@@ -49,6 +51,7 @@ function errorMessage(error: unknown, fallback: string) {
 
 export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" }) {
   const router = useRouter();
+  const v2 = useIsV2();
   const qc = useQueryClient();
   const support = useTelegramSupport();
   const [product, setProduct] = useState<SupportProduct>();
@@ -229,6 +232,96 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
     />
   );
 
+  const modals = createOpen ||
+    switching ||
+    runtimeConfig ||
+    profileConfig ||
+    deleteConfirmation ||
+    deleteChoice ? (
+      <TelegramBotActionModalsLazy
+        createOpen={createOpen}
+        createSaving={createMutation.isPending}
+        onCreateClose={() => setCreateOpen(false)}
+        onCreate={(values) => createMutation.mutate(values)}
+        switching={switching}
+        switchingSaving={switchMutation.isPending}
+        onSwitchClose={() => setSwitching(null)}
+        onSwitch={(applicationType) =>
+          switching &&
+          switchMutation.mutate({ botId: switching.id, applicationType })
+        }
+        runtimeConfig={runtimeConfig}
+        runtimeSaving={runtimeTokenMutation.isPending}
+        onRuntimeClose={() => setRuntimeConfig(null)}
+        onRuntimeSave={(botToken) => {
+          if (!runtimeConfig) return;
+          runtimeTokenMutation.mutate({
+            botId: runtimeConfig.bot.id,
+            environment: runtimeConfig.environment,
+            botToken,
+            exists: runtimeConfig.bot.runtimes.some(
+              (runtime) => runtime.environment === runtimeConfig.environment,
+            ),
+          });
+        }}
+        profileConfig={profileConfig}
+        profileSaving={profileMutation.isPending}
+        onProfileClose={() => setProfileConfig(null)}
+        onProfileSave={({ name }) => {
+          if (!profileConfig) return;
+          profileMutation.mutate({
+            botId: profileConfig.bot.id,
+            environment: profileConfig.environment,
+            name,
+          });
+        }}
+        deleteConfirmation={deleteConfirmation}
+        onDeleteConfirmationClose={() => setDeleteConfirmation(null)}
+        onConfirmDelete={() =>
+          !deleteConfirmation
+            ? undefined
+            : deleteConfirmation.environment
+              ? removeRuntimeMutation.mutateAsync({
+                  botId: deleteConfirmation.bot.id,
+                  environment: deleteConfirmation.environment,
+                })
+              : deleteMutation.mutateAsync(deleteConfirmation.bot.id)
+        }
+        deleteChoice={deleteChoice}
+        onDeleteChoiceClose={() => setDeleteChoice(null)}
+        onDeleteChoiceRuntime={(environment) => {
+          if (!deleteChoice) return;
+          setDeleteConfirmation({ bot: deleteChoice.bot, environment });
+          setDeleteChoice(null);
+        }}
+        onDeleteChoiceBot={() => {
+          if (!deleteChoice) return;
+          setDeleteConfirmation({ bot: deleteChoice.bot });
+          setDeleteChoice(null);
+        }}
+      />
+    ) : null;
+  if (v2)
+    return (
+      <AppShell>
+        <BotsV2
+          tab={tab}
+          product={product}
+          onProduct={setProduct}
+          supportBots={supportBots}
+          botsQuery={botsQuery}
+          checking={checkMutation.isPending ? checkMutation.variables : null}
+          onConnect={() => setCreateOpen(true)}
+          onCheck={(id, environment) => checkMutation.mutate({ id, environment })}
+          onRequestDelete={(bot, environment) => setDeleteChoice({ bot, environment })}
+          onSwitch={setSwitching}
+          onConfigureRuntime={(bot, environment) => setRuntimeConfig({ bot, environment })}
+          onEditProfile={(bot, environment) => setProfileConfig({ bot, environment })}
+        />
+        {modals}
+      </AppShell>
+    );
+
   return (
     <AppShell>
       <PageHeader
@@ -301,75 +394,7 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
           </QueryContentState>
         </div>
       ) : null}
-      {createOpen ||
-      switching ||
-      runtimeConfig ||
-      profileConfig ||
-      deleteConfirmation ||
-      deleteChoice ? (
-        <TelegramBotActionModalsLazy
-          createOpen={createOpen}
-          createSaving={createMutation.isPending}
-          onCreateClose={() => setCreateOpen(false)}
-          onCreate={(values) => createMutation.mutate(values)}
-          switching={switching}
-          switchingSaving={switchMutation.isPending}
-          onSwitchClose={() => setSwitching(null)}
-          onSwitch={(applicationType) =>
-            switching &&
-            switchMutation.mutate({ botId: switching.id, applicationType })
-          }
-          runtimeConfig={runtimeConfig}
-          runtimeSaving={runtimeTokenMutation.isPending}
-          onRuntimeClose={() => setRuntimeConfig(null)}
-          onRuntimeSave={(botToken) => {
-            if (!runtimeConfig) return;
-            runtimeTokenMutation.mutate({
-              botId: runtimeConfig.bot.id,
-              environment: runtimeConfig.environment,
-              botToken,
-              exists: runtimeConfig.bot.runtimes.some(
-                (runtime) => runtime.environment === runtimeConfig.environment,
-              ),
-            });
-          }}
-          profileConfig={profileConfig}
-          profileSaving={profileMutation.isPending}
-          onProfileClose={() => setProfileConfig(null)}
-          onProfileSave={({ name }) => {
-            if (!profileConfig) return;
-            profileMutation.mutate({
-              botId: profileConfig.bot.id,
-              environment: profileConfig.environment,
-              name,
-            });
-          }}
-          deleteConfirmation={deleteConfirmation}
-          onDeleteConfirmationClose={() => setDeleteConfirmation(null)}
-          onConfirmDelete={() =>
-            !deleteConfirmation
-              ? undefined
-              : deleteConfirmation.environment
-                ? removeRuntimeMutation.mutateAsync({
-                    botId: deleteConfirmation.bot.id,
-                    environment: deleteConfirmation.environment,
-                  })
-                : deleteMutation.mutateAsync(deleteConfirmation.bot.id)
-          }
-          deleteChoice={deleteChoice}
-          onDeleteChoiceClose={() => setDeleteChoice(null)}
-          onDeleteChoiceRuntime={(environment) => {
-            if (!deleteChoice) return;
-            setDeleteConfirmation({ bot: deleteChoice.bot, environment });
-            setDeleteChoice(null);
-          }}
-          onDeleteChoiceBot={() => {
-            if (!deleteChoice) return;
-            setDeleteConfirmation({ bot: deleteChoice.bot });
-            setDeleteChoice(null);
-          }}
-        />
-      ) : null}
+      {modals}
     </AppShell>
   );
 }

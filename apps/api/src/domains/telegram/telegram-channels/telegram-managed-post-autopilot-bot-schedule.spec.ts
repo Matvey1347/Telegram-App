@@ -1,5 +1,6 @@
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
@@ -50,9 +51,10 @@ function setup(overrides: Record<string, unknown> = {}) {
     .mockResolvedValue([mtprotoSource, botSource]);
   const botTokenForSource = jest.fn().mockResolvedValue('test-token');
   const prepareRichPhoto = jest.fn();
-  const presentation = new TelegramManagedPostPresentationService({
-    resolveInternalLinks: ({ text }: { text: string }) => Promise.resolve(text),
-  } as never);
+  const presentation = new TelegramManagedPostPresentationService(
+    new TelegramManagedPostIdentityService(prisma as never),
+  );
+  const revisionStore = { createManagedPostRevision: jest.fn() };
   const sendJournal = { forPost: jest.fn() };
   const publisher = new TelegramManagedPostPublisherService(
     prisma as never,
@@ -67,7 +69,7 @@ function setup(overrides: Record<string, unknown> = {}) {
       refreshSystemBotPublishingAccess: jest.fn(),
     } as never,
     presentation,
-    { createManagedPostRevision: jest.fn() } as never,
+    revisionStore as never,
     {} as never,
     { prepareRichPhoto } as never,
     {} as never,
@@ -110,6 +112,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     botTokenForSource,
     prepareRichPhoto,
     sendJournal,
+    revisionStore,
   };
 }
 
@@ -137,6 +140,132 @@ describe('Autopilot Bot API scheduling', () => {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
   });
+
+  it.each(['replay', 'unknown admission', 'lease lost', 'scan limit'] as const)(
+    'handles a broken managed link and its dependent in stock-only fill (%s)',
+    async (outcome) => {
+      const h = setup({ imageUrls: ['https://media.example/photo.jpg'] });
+      const scheduledAt = h.scheduledAt.toISOString();
+      const next = new Date(+h.scheduledAt + 3_600_000).toISOString();
+      const slots = [scheduledAt, next].map((at, i) => ({
+        id: `slot-${i}`, time: at.slice(11, 16), at,
+      }));
+      // A rejected vote must not use up the day's only vote.
+      const vote = { modelUsage: { editorialMetadata: { rubric: { name: 'Обираєте наступну тему' } } } };
+      const drafts = [
+        { ...h.post, id: 'broken', text: '[Link](tg-post:failed)', aiPostingGeneration: vote },
+        { ...h.post, id: 'dependent', text: '[Link](tg-post:broken)' },
+        ...Array.from({ length: outcome === 'scan limit' ? 39 : 0 }, (_, i) => ({
+          ...h.post, id: `another-dependent-${i}`, text: '[Link](tg-post:broken)',
+        })),
+        { ...h.post, id: 'ready-first', text: 'Ready first', aiPostingGeneration: vote },
+        { ...h.post, id: 'ready-second', text: 'Ready second' },
+      ];
+      const failed = { ...h.post, id: 'failed', status: 'FAILED', telegramRemoteStatus: 'UNKNOWN' };
+      const scheduled = new Map<string, string>();
+      const generator = { generate: jest.fn() };
+      const settings = { findFirst: jest.fn().mockResolvedValue({
+        mode: 'AUTOPILOT',
+        draftExpirationDays: 60,
+        configuration: { autopilotStockOnly: true, autopilotScheduleViaBot: true },
+      }) };
+      h.postTable.findMany.mockImplementation(async ({ where, take, select }) => {
+        if (where.id.in) {
+          if (outcome === 'lease lost') settings.findFirst.mockResolvedValue(null);
+          return [failed, ...drafts].filter(({ id }) => where.id.in.includes(id));
+        }
+        if (select.id) {
+          return drafts
+            .filter(({ id }) => !scheduled.has(id) && !where.id.notIn.includes(id))
+            .slice(0, take);
+        }
+        return [];
+      });
+      h.postTable.findFirst.mockImplementation(async ({ where }) => {
+        if (where.status?.in) {
+          const at = where.scheduledAt ?? where.OR[0].scheduledAt.gte;
+          const occupied = [...scheduled.values()].some(
+            (deadline) => Math.floor(Date.parse(deadline) / 1000) === Math.floor(+at / 1000),
+          );
+          return occupied ? h.post : null;
+        }
+        return drafts.find(({ id }) => id === where.id);
+      });
+      h.postTable.update.mockImplementation(async (args) => {
+        const { where, data } = args as typeof args & {
+          where: { id: string };
+          data: { scheduledAt: Date };
+        };
+        scheduled.set(where.id, data.scheduledAt.toISOString());
+        if (outcome === 'unknown admission') throw new Error('Database connection lost after write');
+        return { ...h.post, ...data };
+      });
+      const prisma = Object.assign(h.prisma, {
+        telegramManagedPost: Object.assign(h.postTable, {
+          count: jest.fn(async () => drafts.length - scheduled.size),
+        }),
+        telegramAiPostingSettings: settings,
+        workspaceMember: { findFirst: jest.fn().mockResolvedValue({ userId: 'editor' }) },
+        telegramChannelPublicationScheduleAssignment: {
+          findFirst: jest.fn().mockResolvedValue({
+            selectionMode: 'FULL', selectedSlots: [], schedule: { slots },
+          }),
+        },
+        telegramPublicationScheduleSlot: {
+          findFirst: jest.fn(async ({ where }) => ({
+            ...slots.find(({ id }) => id === where.id),
+            schedule: { workspace: { timezone: 'UTC' } },
+          })),
+        },
+        telegramAiPostingAutopilotRun: { update: jest.fn() },
+        telegramAiPostingAutopilotStage: { create: jest.fn() },
+        $queryRaw: jest.fn((sql: TemplateStringsArray) =>
+          Promise.resolve(sql.join('').includes('pg_try_advisory_xact_lock') ? [{ locked: true }] : []),
+        ),
+      });
+      const service = new TelegramAiPostingAutopilotChannelService(
+        prisma as never,
+        generator as never,
+        {} as never,
+        { occurrencesByChannels: async () => ({
+          channel: slots.map(({ id, at }) => ({
+            kind: 'CONTENT', slotId: id, scheduledAt: at,
+            state: [...scheduled.values()].includes(at) ? 'OCCUPIED' : 'AVAILABLE',
+          })),
+        }) } as never,
+        h.publication,
+        { require: jest.fn() } as never,
+      );
+      const run = () => service.run('workspace', 'channel', 'run', 'worker');
+
+      if (outcome === 'replay') {
+        await expect(run()).resolves.toMatchObject({
+          scheduled: 2, generated: 0, scheduleMode: 'LOCAL', errors: [],
+        });
+        expect([...scheduled]).toEqual([['ready-first', scheduledAt], ['ready-second', next]]);
+        await expect(run()).resolves.toMatchObject({ scheduled: 0, readyDrafts: 2 });
+        expect(h.postTable.update).toHaveBeenCalledTimes(2);
+      } else if (outcome === 'unknown admission') {
+        await expect(run()).resolves.toMatchObject({ status: 'PARTIAL', scheduled: 0 });
+        expect([...scheduled]).toEqual([['ready-first', scheduledAt]]);
+        expect(h.prisma.telegramManagedPostScheduleAdmission.create).toHaveBeenCalledTimes(1);
+      } else if (outcome === 'lease lost') {
+        await expect(run()).resolves.toMatchObject({ status: 'STOPPED', scheduled: 0 });
+        expect(h.prisma.telegramManagedPostScheduleAdmission.create).not.toHaveBeenCalled();
+      } else {
+        await expect(run()).resolves.toMatchObject({ scheduled: 0, refillThrough: expect.any(String) });
+        const linkChecks = h.postTable.findMany.mock.calls.filter(([{ where }]) => where.id.in);
+        expect(linkChecks).toHaveLength(40);
+        expect(h.prisma.telegramManagedPostScheduleAdmission.create).not.toHaveBeenCalled();
+      }
+      const revised = h.revisionStore.createManagedPostRevision.mock.calls.map(([, { id }]) => id);
+      expect(revised).toEqual([...scheduled.keys()]);
+      expect(h.botTokenForSource).toHaveBeenCalledTimes(scheduled.size);
+      expect(h.prepareRichPhoto).not.toHaveBeenCalled();
+      expect(generator.generate).not.toHaveBeenCalled();
+      expect(h.sendJournal.forPost).not.toHaveBeenCalled();
+    },
+  );
 
   it('schedules a ready Technique photo draft via Bot API with stock-only enabled', async () => {
     const text = 'Т'.repeat(701);
@@ -227,6 +356,34 @@ describe('Autopilot Bot API scheduling', () => {
     expect(h.postTable.update.mock.calls[0][0].data).not.toHaveProperty(
       'publishMode',
     );
+  });
+
+  it('schedules a photo album linking to a post whose Bot delivery is still pending', async () => {
+    const h = setup({
+      text: '[Link](tg-post:earlier)',
+      imageUrls: [
+        'https://example.com/first.jpg',
+        'https://example.com/second.jpg',
+      ],
+    });
+    h.postTable.findMany.mockImplementation(async ({ where }) =>
+      where.id.in?.includes('earlier')
+        ? [{
+            ...h.post,
+            id: 'earlier',
+            status: 'SCHEDULED',
+            scheduleMode: 'LOCAL',
+            scheduledAt: new Date(+h.scheduledAt - 30_000),
+            telegramRemoteStatus: 'NONE',
+          }]
+        : [],
+    );
+
+    await expect(h.schedule()).resolves.toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+      sourceType: 'BOT',
+    });
   });
 
   it('keeps an existing draft eligible for a retry when photo preparation fails', async () => {

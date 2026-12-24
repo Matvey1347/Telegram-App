@@ -118,11 +118,21 @@ export class AdPlacementCollectionService {
 
     for (const result of results) {
       if (!result.channelTgId) continue;
+      const names = {
+        observedChannelTitle: result.channelTitle ?? null,
+        observedChannelUsername: result.channelUsername ?? null,
+      };
+      await this.observations.refreshChannel(
+        workspaceId,
+        result.channelTgId,
+        names,
+      );
       for (const match of result.matches) {
         await this.observations.record(workspaceId, {
           adCampaignId,
           source: 'SEARCH',
           observedChannelTgId: result.channelTgId,
+          ...names,
           observedMessageId: match.messageId,
           messageDate: match.messageDate,
         });

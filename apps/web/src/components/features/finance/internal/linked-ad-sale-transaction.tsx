@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { QueryClient } from "@tanstack/react-query";
 import { accountKeys } from "@/lib/query-keys";
 import { invalidateTelegramAdSaleReads } from "@/lib/features/growth/telegram-ad-sales-query";

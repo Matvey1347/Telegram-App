@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { RotateCw } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -27,6 +27,7 @@ import {
 } from "./ad-campaign-detail-panels";
 
 import { RetentionPanel } from "./ad-campaign-retention-panel";
+import { PlacementsPanel } from "./ad-campaign-placements-panel";
 import { AdCampaignFunnelInsights } from "./ad-campaign-funnel-insights";
 import { displayCampaignTitle } from "./campaign-display-title";
 import { useCampaignDetail } from "./use-campaign-detail";
@@ -110,6 +111,7 @@ function AdCampaignDetailContent({ id }: { id: string }) {
           <AdCampaignFunnelInsights key={campaign.id} campaign={campaign} />
           <AdmissionViewAnalyticsPanel campaign={campaign} />
           <RetentionPanel data={retention} isLoading={retentionLoading} />
+          <PlacementsPanel campaignId={id} />
 
           <section className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
             <Card>

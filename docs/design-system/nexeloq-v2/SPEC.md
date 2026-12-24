@@ -19,7 +19,8 @@ into this public repository. This file is the spec; executors should not need th
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
 | Theme | `apps/web/src/app/(internal)/nexeloq-v2.css` |
 | Switch | Profile (`/account`) → "Appearance" |
-| One session | `/old/<page>` and `/new/<page>` open that page in the old or new design whatever is saved: session cookie `nexeloq-design-override`, set by a redirect (`lib/appearance-override.ts`). Closing the browser or app, or choosing a design in the profile, ends it. The v2 phone menu has "Open the old design" |
+| By address | `/new/<page>` is that page in the new design whatever is saved, and the prefix stays on every link. `proxy.ts` serves the same route behind it (`lib/new-design-url.ts`); use `Link` from `components/navigation/link`, `useAppPathname`, `redirectKeepingDesign` and, outside React, `keepDesign`. On `/new` only the theme is saved, plain addresses keep their design |
+| Way back | `/old/<page>` opens the old design until the browser closes, the profile picks a design or a `/new` address is opened: session cookie `nexeloq-design-override` (`lib/appearance-override.ts`). The v2 phone menu has "Open the old design" |
 | Bar colours | `lib/appearance-chrome.ts`: browser bar and Telegram header (Bot API 6.9+) follow the v2 theme |
 
 Rules for every redesign PR:
@@ -121,7 +122,7 @@ follow the same create permissions as the API; with none allowed the ＋ is not 
 deleted by removing `ClassicAppShell`, `app-navigation.tsx` and `app-pwa-navigation.tsx`; v2
 imports none of them.
 
-URLs do not change, so links from the bot, search and notifications keep working. Visibility
+Page addresses are the same in both designs (`/new` only goes in front), so links from the bot, search and notifications keep working. Visibility
 follows the same permissions (`canOpenNavigationPath`, feature and permission ids).
 
 **Logo:** `public/brand/v2/nexeloq-mark.svg`, original: an "N" whose right stem lifts into the
@@ -137,11 +138,11 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Status | `StatusPill` | tint + word; colour never speaks alone |
 | Tabs | `SegmentedControl`, tab heads | underline in ink, 44 px high |
 | Choice chips | selectors with few options | 44 px, mint when chosen; long lists keep `CustomSelect` |
-| Sheet | `Modal` | from the bottom on phones, centred on desktop; Cancel, title |
+| Sheet | `Modal` | from the bottom on phones with a handle, centred on desktop; close on the left, the title in the middle, the page behind is blurred |
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |
-| Day board | new, publication calendar data | channels × slots, tap a free cell to sell, VP or post |
+| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP or post with channel and time filled in |
 
 Telegram previews keep Telegram's dark colours in both themes: they imitate the client.
 
