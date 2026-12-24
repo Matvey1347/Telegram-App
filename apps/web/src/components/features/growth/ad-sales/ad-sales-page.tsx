@@ -55,7 +55,7 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
-  const SalesView = useIsV2() ? SalesListV2 : SalesTab;
+  const isV2 = useIsV2(), SalesView = isV2 ? SalesListV2 : SalesTab;
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -557,6 +557,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         created.workflowSummary.failed > 0
           ? `Ad sale created, ${created.workflowSummary.failed} step(s) failed.`
           : `${payload.advertiserName || "Ad sale"}: sale created.`,
+      // The v2 window first asks the server what became of the sale, and then says it.
+      errorMessage: isV2 ? "" : undefined,
       rethrow: true,
     });
     if (result.status !== "success") throw new Error("Could not create the ad sale.");

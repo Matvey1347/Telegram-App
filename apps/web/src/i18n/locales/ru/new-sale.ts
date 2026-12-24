@@ -79,6 +79,7 @@ const newSale = {
   "newSale.noPrice": "без цены",
   "newSale.noListPrice": "Для этого формата цены в прайсе нет: впиши сумму.",
   "newSale.free": "Бесплатно",
+  "newSale.saleRecorded": "Сделка записана.",
   "newSale.recorded": "Прошлая сделка записана.",
   "newSale.openSale": "Открыть сделку",
   "newSale.noAnswer": "Сервер не ответил. Нажми ещё раз: окно само проверит, записалась ли сделка, второй не будет.",

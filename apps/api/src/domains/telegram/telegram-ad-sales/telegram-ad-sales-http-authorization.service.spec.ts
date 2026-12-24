@@ -77,7 +77,7 @@ describe('Telegram Ad Sales HTTP financial authorization', () => {
 
   it('does not let create-only access register checkout cash', async () => {
     const { service } = fixture(['adSales.sales.create']);
-    await expect(service.requireCreate('user')).resolves.toBeUndefined();
+    await expect(service.requireCreate('user')).resolves.toBe('workspace');
     await expect(service.requireCreate('user', true)).rejects.toThrow(
       ForbiddenException,
     );

@@ -121,14 +121,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
 
   // A deal that got through is no longer a draft. When its form is already open again, the deal takes its place.
-  const { recorded, forget, draftIds } = attempt;
-  useEffect(() => { draftIds.current = [sale.currentDraftId, savedDraftId].filter(id => id !== undefined); });
+  const { recorded, forget, draftIdsRef } = attempt;
+  useEffect(() => { draftIdsRef.current = [sale.currentDraftId, savedDraftId].filter(id => id !== undefined); });
   useEffect(() => {
     if (!recorded?.draftIds.length) return;
     const saved = savedDrafts.find(draft => recorded.draftIds.includes(draft.id)), local = sale.pendingDrafts.find(draft => recorded.draftIds.includes(draft.id));
     if (saved) void props.onDeleteSavedDraft?.(saved.id);
     if (local) sale.deleteDraft(local);
-    else if (!sale.pendingDrafts.length && draftIds.current.some(id => recorded.draftIds.includes(id))) {
+    else if (!sale.pendingDrafts.length && draftIdsRef.current.some(id => recorded.draftIds.includes(id))) {
       sale.clearCurrentDraft();
       close();
       router.push(saleHref(recorded.saleId));

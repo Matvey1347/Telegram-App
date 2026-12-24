@@ -79,6 +79,7 @@ const newSale = {
   "newSale.noPrice": "no price",
   "newSale.noListPrice": "The price list has no price for this format: enter the sum.",
   "newSale.free": "Free",
+  "newSale.saleRecorded": "The deal is recorded.",
   "newSale.recorded": "The previous deal is recorded.",
   "newSale.openSale": "Open the deal",
   "newSale.noAnswer": "The server did not answer. Press again: the window checks whether the deal was recorded, so there will be no second one.",

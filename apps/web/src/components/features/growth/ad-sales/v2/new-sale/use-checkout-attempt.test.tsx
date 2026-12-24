@@ -5,8 +5,9 @@ import { getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckout
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { useCheckoutAttempt } from "./use-checkout-attempt";
 
-const findCheckoutAttempt = vi.hoisted(() => vi.fn()), push = vi.hoisted(() => vi.fn());
+const { findCheckoutAttempt, push, pushToast } = vi.hoisted(() => ({ findCheckoutAttempt: vi.fn(), push: vi.fn(), pushToast: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/ad-sales/sales" }));
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
 vi.mock("@/lib/api", () => ({ telegramAdSalesApi: { findCheckoutAttempt } }));
 
 const payload = {} as never;
@@ -20,7 +21,7 @@ const mount = (onSubmit: ReturnType<typeof sending>) =>
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
   localStorage.setItem("selected-workspace-id", "workspace-1");
-  findCheckoutAttempt.mockReset(); push.mockReset();
+  findCheckoutAttempt.mockReset(); push.mockReset(); pushToast.mockReset();
 });
 
 it("opens the deal that was recorded although its answer was lost, and the next sale gets a key of its own", async () => {
@@ -29,6 +30,7 @@ it("opens the deal that was recorded although its answer was lost, and the next 
   await act(async () => { expect(await result.current.onSubmit(payload)).toEqual({ sale: { id: "sale-1" } }); });
   expect(findCheckoutAttempt).toHaveBeenCalledWith(key, "workspace-1");
   expect(push).toHaveBeenCalledWith("/ad-sales/sales?saleId=sale-1");
+  expect(pushToast.mock.calls).toEqual([["The deal is recorded.", "success"]]);
   expect(getAdSaleCheckoutAttempt()).not.toBe(key);
 });
 
@@ -58,7 +60,7 @@ it("sends nothing while the server cannot say what became of the first try", asy
   await act(async () => { await expect(result.current.onSubmit(payload)).rejects.toThrow("The server did not answer"); });
   expect(send).toHaveBeenCalledOnce();
   // The server is back: the first try did get through, so it is shown instead of being sent again.
-  result.current.draftIds.current = ["draft-1"];
+  result.current.draftIdsRef.current = ["draft-1"];
   rememberAdSaleCheckoutDrafts(["draft-1"]);
   findCheckoutAttempt.mockResolvedValue({ saleId: "sale-1" });
   await act(async () => { await result.current.onSubmit(payload); });

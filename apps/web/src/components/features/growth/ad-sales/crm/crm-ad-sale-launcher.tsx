@@ -18,6 +18,7 @@ import {
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
@@ -33,7 +34,7 @@ export function CrmAdSaleLauncher({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const saleAction = useModalAction();
+  const saleAction = useModalAction(), isV2 = useIsV2();
   const { channels } = useAdSalesChannels(open);
   const accountsQuery = useQuery({
     queryKey: accountKeys.accounts(),
@@ -158,6 +159,7 @@ export function CrmAdSaleLauncher({
       submitAdSale={async (payload, workspaceId) => {
         const result = await saleAction.run(() => checkout.mutateAsync({ payload, workspaceId }), {
           successMessage: `${payload.advertiserName || "Ad sale"}: sale created.`,
+          errorMessage: isV2 ? "" : undefined,
           rethrow: true,
         });
         if (result.status !== "success") throw new Error("Could not create the ad sale.");

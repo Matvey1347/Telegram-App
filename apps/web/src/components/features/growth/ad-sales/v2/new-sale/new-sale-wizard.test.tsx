@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
@@ -226,7 +227,7 @@ it("sends only the post that is on the screen: a linked post replaces the writte
 
 it("keeps the answers and the reason after a refused sale, and saves the draft on exit", async () => {
   const user = userEvent.setup();
-  const onSubmit = vi.fn().mockRejectedValue(new Error("The slot is taken")), onSaveDraft = vi.fn().mockResolvedValue("draft-1");
+  const onSubmit = vi.fn().mockRejectedValue(new ApiStreamError("The slot is taken", { status: 409 })), onSaveDraft = vi.fn().mockResolvedValue("draft-1");
   const { props } = renderSale({ initialChannelId: "channel-1", onSubmit, onSaveDraft });
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
   await next(); await timesKnown(); await next();
@@ -700,14 +701,14 @@ const amount = () => screen.getByRole("textbox", { name: "Amount" });
 it("fills in the price list total in whole hryvnias, shared to the cent, and follows the channels until it is typed", async () => {
   const { props } = await toPrice({ "a-24": "100.41", "b-24": "950.41" });
   await waitFor(() => expect(amount()).toHaveValue("1050"));
-  expect(screen.queryByText(/price list/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: /price list/i })).toBeNull();
   await next("Back"); await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
-  await next("Next: 1 channel"); await next();
+  await next("Next: 1 channel"); await timesKnown(); await next();
   await waitFor(() => expect(amount()).toHaveValue("950"));
   await next("Back"); await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
-  await next("Next: 2 channels"); await next();
+  await next("Next: 2 channels"); await timesKnown(); await next();
   await waitFor(() => expect(amount()).toHaveValue("1050"));
   await next(); await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -722,7 +723,7 @@ it("keeps a typed total for other channels, and does not take an erased one for 
   fireEvent.change(amount(), { target: { value: "900" } });
   await next("Back"); await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
-  await next("Next: 1 channel"); await next();
+  await next("Next: 1 channel"); await timesKnown(); await next();
   await question("How much is it?");
   await waitFor(() => expect(amount()).toBeEnabled());
   expect(amount()).toHaveValue("900");

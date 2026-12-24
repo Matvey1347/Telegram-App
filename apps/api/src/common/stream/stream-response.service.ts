@@ -15,7 +15,7 @@ export class StreamResponseService {
     res: Response,
     config: {
       eventPrefix: string;
-      /** `failures`: only an error leaves a record. */
+      /** `failures`: only an error leaves a record, also when the browser is already gone. */
       persistLifecycleLogs?: boolean | 'failures';
       heartbeatIntervalMs?: number;
       action: (
@@ -84,8 +84,9 @@ export class StreamResponseService {
       }
     } catch (error) {
       if (
-        abortController.signal.aborted ||
-        (error instanceof Error && error.name === 'AbortError')
+        (error instanceof Error && error.name === 'AbortError') ||
+        (abortController.signal.aborted &&
+          config.persistLifecycleLogs !== 'failures')
       ) {
         return;
       }

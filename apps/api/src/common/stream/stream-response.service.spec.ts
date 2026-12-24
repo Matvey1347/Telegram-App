@@ -179,6 +179,19 @@ describe('StreamResponseService', () => {
         message: 'No exchange rate',
       }),
     );
+    // The browser left before the answer: the reason would be lost with it.
+    const gone = responseHarness().response;
+    await service.stream(gone, {
+      eventPrefix: 'test.checkout',
+      persistLifecycleLogs: 'failures',
+      action: () => {
+        gone.emit('close');
+        return Promise.reject(new Error('The slot is taken'));
+      },
+    });
+    expect(applicationLogger.writeStructured).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: 'The slot is taken' }),
+    );
   });
 
   it('preserves machine error codes and parameters in stream errors', async () => {
