@@ -1,6 +1,6 @@
 /* Day board of the v2 "Today". Spec: docs/design-system/nexeloq-v2/SPEC.md, section 5. */
 .board { --soft: color-mix(in srgb, var(--color-neutral-800) 45%, transparent); min-width: 0; margin-bottom: 18px; }
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .head h2 { margin: 8px auto 8px 0; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
 .link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-blue-300); font-size: 15px; font-weight: 550; cursor: pointer; }
 .days { display: flex; gap: 6px; margin-bottom: 10px; }
@@ -50,6 +50,7 @@
   .facts b { font-size: 11px; letter-spacing: -.03em; }
   .entry:not([data-tall]) .roomy { display: none; }
 }
+@container (max-width: 249px) { .entry:not([data-tall]) .facts > .format { display: none; } }
 @container (min-width: 250px) {
   .facts > .closes { display: none; }
   .facts > .closesFull { display: block; flex: 1 0 100%; text-align: left; }

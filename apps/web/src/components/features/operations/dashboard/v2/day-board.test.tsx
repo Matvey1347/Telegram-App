@@ -82,7 +82,7 @@ describe("day board", () => {
     expect(deal.closest("div")).toHaveStyle({ gridColumn: "3" });
     expect(deal.closest("div")!.querySelectorAll("a, button")).toHaveLength(1);
     expect(deal).toHaveTextContent("at 12:10 post");
-    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post comes out");
+    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post");
     // A free place of the same minute stands in the same column.
     expect(screen.getByRole("button", { name: "Sea, 12:00: free" }).closest("div")).toHaveStyle({ gridColumn: "3" });
     expect(screen.getByRole("link", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
@@ -101,7 +101,8 @@ describe("day board", () => {
     expect(screen.getByRole("heading", { name: "Free: 3 slots" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
-    expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toHaveTextContent(kyiv);
+    expect(columns()).toContain(kyiv);
+    expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toBeVisible();
   });
 
   it("keeps a VP in the slot it was planned for when it came out a little later", () => {

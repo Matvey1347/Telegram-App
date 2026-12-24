@@ -87,11 +87,11 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
       {money && <small className={closes && styles.roomy}>{money}</small>}
       {views != null && <small className={styles.more}>≈ {shortCount(views, ru)}</small>}
-      {format && <small className={styles.more}>{format}</small>}
+      {format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
       {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
       {closes ? <>
         <small data-check="bad" className={styles.closes}>{t(`в ${nextTime}`, `at ${nextTime}`)} {{ AD: t("реклама", "ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[next.kind]}</small>
-        <small data-check="bad" className={styles.closesFull}>{onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}{closes}</small>
+        <small data-check="bad" className={styles.closesFull}>{onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}{t(`в ${nextTime} ${nextKind}`, `at ${nextTime} ${nextKind}`)}</small>
       </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
   </>;
