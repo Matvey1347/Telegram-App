@@ -148,6 +148,8 @@ export function usePlacementPost(props: {
   };
 
   return {
+    /** Holds a written, received, picked or linked post that is not saved yet. */
+    pending: postEdited || Boolean(postUrl.trim() || selectedPostId),
     waitForBot, creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
     postOptions, postOptionsLoading, postSaving, postError, setPostError, managedPostDraft, setManagedPostDraft,
     hasLinkedPost, systemPostUrl, telegramPostUrl, openPostEditor, startCreating, changeDraft, importDraft, saveChanges,
