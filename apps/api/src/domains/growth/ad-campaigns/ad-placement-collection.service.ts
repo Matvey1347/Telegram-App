@@ -123,6 +123,8 @@ export class AdPlacementCollectionService {
           adCampaignId,
           source: 'SEARCH',
           observedChannelTgId: result.channelTgId,
+          observedChannelTitle: result.channelTitle,
+          observedChannelUsername: result.channelUsername,
           observedMessageId: match.messageId,
           messageDate: match.messageDate,
         });

@@ -18,6 +18,8 @@ export interface RecordAdPlacementObservation {
   source: AdPlacementEvidenceSource;
   observedChannelTgId: string;
   observedMessageId: number;
+  observedChannelTitle?: string;
+  observedChannelUsername?: string;
   messageDate?: Date;
 }
 
@@ -35,10 +37,14 @@ export class AdPlacementObservationService {
     if (!campaign) throw new NotFoundException('Campaign not found');
     const now = new Date();
     const { observedChannelTgId, observedMessageId, messageDate } = input;
+    const channel = {
+      observedChannelTitle: input.observedChannelTitle,
+      observedChannelUsername: input.observedChannelUsername,
+    };
     return this.prisma.adPlacementObservation.upsert({
       where: { workspaceId_adCampaignId_observedChannelTgId_observedMessageId: { workspaceId, adCampaignId: input.adCampaignId, observedChannelTgId, observedMessageId } },
-      create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
-      update: { lastObservedAt: now, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
+      create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, ...channel, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
+      update: { lastObservedAt: now, ...channel, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
     });
   }
 
@@ -76,6 +82,8 @@ export class AdPlacementObservationService {
           source: true,
           observedChannelTgId: true,
           observedMessageId: true,
+          observedChannelTitle: true,
+          observedChannelUsername: true,
           messageDate: true,
           firstObservedAt: true,
           lastObservedAt: true,
