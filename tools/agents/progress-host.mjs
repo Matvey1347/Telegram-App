@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, chown, link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { access, chown, link, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLoginGuard, hasSession, sessionCookie } from './progress-login.mjs';
@@ -54,6 +54,12 @@ async function readIndex(dir) {
     return index;
   } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
 }
+// Only the newest snapshot is kept, so the volume does not grow. Also removes history
+// left by earlier versions and temporary files left by a crash.
+async function prune(dir, latest) {
+  for (const f of await readdir(dir))
+    if (f !== latest && (namePattern.test(f) || f.endsWith('.tmp'))) await unlink(join(dir, f));
+}
 async function body(req) {
   const chunks = []; let size = 0;
   for await (const chunk of req) { size += chunk.length; if (size > MAX_BODY) throw new Error('too large'); chunks.push(chunk); }
@@ -75,8 +81,8 @@ export function createProgressHost({ viewSecret, publishSecret, dataDir, loginAp
         try {
           const bytes = await body(req); const snap = JSON.parse(bytes.toString('utf8')); const name = snapshotName(snap); const entry = summary(snap, name);
           await mkdir(dataDir, { recursive: true, mode: 0o700 });
-          const index = await readIndex(dataDir); const prior = index.find(x => x.file === name);
-          if (!prior && index.length >= MAX_HISTORY) return end(413);
+          const index = await readIndex(dataDir); const latest = index.at(-1)?.file;
+          if (latest && name < latest) return end(204); // older than the stored one: nothing to keep
           const path = join(dataDir, name);
           const tempSnapshot = join(dataDir, `snapshot.${process.pid}.tmp`);
           await writeFile(tempSnapshot, bytes, { mode: 0o600 });
@@ -88,11 +94,11 @@ export function createProgressHost({ viewSecret, publishSecret, dataDir, loginAp
             catch (e) { if (e.code !== 'EEXIST') throw e; conflict = !same(await readFile(path), bytes); }
           } finally { await unlink(tempSnapshot); }
           if (conflict) return end(409);
-          if (!prior) {
-            index.push(entry); index.sort((a, b) => a.at.localeCompare(b.at));
+          if (name !== latest || index.length > 1) {
             const temp = join(dataDir, `index.${process.pid}.tmp`);
-            await writeFile(temp, JSON.stringify(index), { mode: 0o600 }); await rename(temp, join(dataDir, 'index.json'));
+            await writeFile(temp, JSON.stringify([entry]), { mode: 0o600 }); await rename(temp, join(dataDir, 'index.json'));
           }
+          await prune(dataDir, name);
           return end(204);
         } finally { busy = false; }
       }

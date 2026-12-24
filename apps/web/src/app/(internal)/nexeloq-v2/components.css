@@ -91,6 +91,16 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
     }
   }
 }
+/* A settings window already frames its content. */
+html[data-design="v2"] .nx-setting > div { border: 0; padding: 0; background: none; max-width: none; margin-top: 0; }
+/* Sign in, sign up and password reset: the forest (our own drawing) under the text, over a veil. */
+html[data-design="v2"] .nx-auth-hero { background: linear-gradient(to bottom, var(--nx-paper) 35%, transparent), url("/brand/v2/forest-light.svg") bottom / cover; }
+html[data-design="v2"][data-theme="dark"] .nx-auth-hero { background-image: linear-gradient(to bottom, var(--nx-paper) 35%, transparent), url("/brand/v2/forest-dark.svg"); }
+html[data-design="v2"] .nx-auth-hero > * { color: var(--nx-ink); }
+@media (max-width: 1023px) {
+  html[data-design="v2"] .nx-auth { background: url("/brand/v2/forest-light.svg") bottom / 100% auto no-repeat, var(--nx-paper); }
+  html[data-design="v2"][data-theme="dark"] .nx-auth { background-image: url("/brand/v2/forest-dark.svg"); }
+}
 /* Its label is wider than a 390 px phone in Inter: it wraps instead of leaving the page. */
 html[data-design="v2"] [data-reschedule-trigger] { flex-shrink: 1; height: auto; min-height: 42px; max-width: 100%; white-space: normal; }
 /* Posts keeps our structure (OWNER_REQUIREMENTS.md, 6): rows divided by lines, underline status tabs. */
