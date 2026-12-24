@@ -1,4 +1,5 @@
 import type { TranslationCatalog } from "@/i18n/types";
+import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
@@ -193,6 +194,7 @@ const common = {
   "common.filters": "Filters",
   "common.hide_filters": "Hide filters",
   "aiSection.agents": "Agents",
+  ...moneyForms,
   ...crmClients,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
