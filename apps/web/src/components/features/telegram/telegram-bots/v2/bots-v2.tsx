@@ -172,7 +172,7 @@ function BotRow({ onOpen, caption, ...row }: {
   status: ReactNode;
 }) {
   return (
-    <button type="button" className="block min-h-11 w-full text-left" onClick={onOpen}>
+    <button type="button" className="block min-h-11 w-full border-b border-neutral-800 text-left last:border-0" onClick={onOpen}>
       <Row {...row} caption={caption.filter(Boolean).join(" · ")} />
     </button>
   );
