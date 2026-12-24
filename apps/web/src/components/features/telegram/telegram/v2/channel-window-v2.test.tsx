@@ -1,0 +1,109 @@
+import "@/components/ui/v2/dialog-test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import { Modal } from "@/components/ui/modal";
+import { testChannel } from "./channel-fixture";
+import { ChannelWindowV2 } from "./channel-window-v2";
+
+const session = vi.hoisted(() => ({ role: "OWNER" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
+vi.mock("@/lib/features/workspace/workspace-can", () => ({ workspaceCan: (access: { role: string }) => access.role === "OWNER" }));
+vi.mock("../channel-settings-modal", () => ({
+  ChannelSettingsModal: ({ initialTab, onClose }: { initialTab: string; onClose: () => void }) => <Modal open title={`settings ${initialTab}`} onClose={onClose}>form</Modal>,
+}));
+vi.mock("../channel-traffic-attribution-modal", () => ({ ChannelTrafficAttributionModal: () => <div>sources window</div> }));
+vi.mock("../channel-performance-history-panel", () => ({ ChannelPerformanceHistoryPanel: () => <div>charts window</div> }));
+vi.mock("../external-channel-ad-analysis", () => ({ ExternalChannelAdAnalysis: () => <div>ad analysis</div> }));
+
+const actions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn(), onArchive: vi.fn(), onRestore: vi.fn(), onDelete: vi.fn(), onRefreshPublicData: vi.fn() };
+const onClose = vi.fn();
+const show = (channel = testChannel("1"), props: Partial<typeof actions> = actions) => {
+  render(<ChannelWindowV2 channel={channel} onClose={onClose} onSync={actions.onSync} onEditAnalysis={actions.onEditAnalysis} onDeleteAnalysis={actions.onDeleteAnalysis} {...props} />);
+  return screen.getAllByRole("dialog", { hidden: true })[0];
+};
+const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
+const tab = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+beforeEach(() => { vi.clearAllMocks(); session.role = "OWNER"; });
+
+it("opens on the overview with payback, prices, today and selling", () => {
+  const sheet = text(show());
+  expect(sheet).toContain("1,200 subscribersbot connected, autopilot on");
+  expect(sheet).toContain("earned 500 ₴ of 1,000 ₴");
+  expect(sheet).toContain("Drafts2Waiting to join7");
+  expect(screen.getByRole("link", { name: "Sell an ad" })).toHaveAttribute("href", expect.stringContaining("create-channel=1"));
+});
+
+it("keeps every action of the old menu and asks before deleting", async () => {
+  const channel = testChannel("1");
+  show(channel);
+  await userEvent.click(screen.getByText("More actions"));
+  expect(screen.getByRole("link", { name: "Channel posts" })).toHaveAttribute("href", expect.stringContaining("1"));
+  expect(screen.getByRole("link", { name: "Full channel analytics" })).toHaveAttribute("href", "/telegram/channels/1");
+  await userEvent.click(screen.getByRole("button", { name: "Sync" }));
+  expect(actions.onSync).toHaveBeenCalledWith(channel);
+  await userEvent.click(screen.getByRole("button", { name: "Archive" }));
+  expect(actions.onArchive).toHaveBeenCalledWith("1");
+  await userEvent.click(screen.getByRole("button", { name: "Delete channel" }));
+  const question = within(screen.getByRole("dialog", { name: /Delete the channel/ }));
+  await userEvent.click(question.getByRole("button", { name: "Keep" }));
+  expect(actions.onDelete).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Delete channel" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(actions.onDelete).toHaveBeenCalledWith(channel);
+});
+
+it("hides selling, archiving and deleting without the permission", async () => {
+  session.role = "MEMBER";
+  show(testChannel("1"), { onSync: actions.onSync });
+  await userEvent.click(screen.getByText("More actions"));
+  for (const name of ["Archive", "Delete channel"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Sell an ad" })).toBeNull();
+});
+
+it("gives an external channel its ad analysis and public refresh, an archived one its restore", async () => {
+  show(testChannel("1", { adminLinks: [], username: "@example", archivedAt: null }, { canPostMessages: false, systemBotConnection: null }));
+  expect(screen.getByText("ad analysis")).toBeInTheDocument();
+  await userEvent.click(screen.getByText("More actions"));
+  await userEvent.click(screen.getByRole("button", { name: "Refresh public data" }));
+  expect(actions.onRefreshPublicData).toHaveBeenCalledWith("example");
+  expect(screen.queryByRole("button", { name: "Sync" })).toBeNull();
+});
+
+it("restores an archived channel", async () => {
+  show(testChannel("1", { archivedAt: "2026-01-01T00:00:00.000Z" }));
+  await userEvent.click(screen.getByText("More actions"));
+  await userEvent.click(screen.getByRole("button", { name: "Restore from archive" }));
+  expect(actions.onRestore).toHaveBeenCalledWith("1");
+  expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+});
+
+it("shows the figures of the old card and says when there is no data", async () => {
+  const sheet = show(testChannel("1", { adBaseCpm: 200, adBaseCurrency: "UAH" }, {
+    trafficAttribution: { currency: "UAH", acquired: 30, unsubscribed: 12, sources: [{ id: "s" }], retainedSubscriberCost: 4,
+      observedAudience: { baselineAt: "2026-02-01T12:00:00Z", currentAt: "2026-03-01T12:00:00Z", metrics: { subscribers: { current: 1200, previous: 1250, absoluteChange: -50, percentChange: -4 }, pendingJoinRequests: { current: 27, previous: 20 } } } },
+  }));
+  await tab("Numbers");
+  expect(text(sheet)).toContain("Subscribers in 30 days−50 (−4%)");
+  expect(text(sheet)).toContain("Views in 24 hours−10%");
+  expect(text(sheet)).toContain("Earned500 ₴Spent1,000 ₴");
+  expect(text(sheet)).toContain("Cost per active readerno data");
+  expect(text(sheet)).toContain("Subscribers−50Join requests+7Total−43");
+  expect(text(sheet)).toContain("Acquired+30Lost12Paid request cost4 ₴");
+  await userEvent.click(screen.getByRole("button", { name: /^Sources and links/ }));
+  expect(await screen.findByText("sources window")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /^Charts/ }));
+  expect(await screen.findByText("charts window")).toBeInTheDocument();
+});
+
+it("opens each group of settings on its own part; Escape closes only that window", async () => {
+  show();
+  await tab("Settings");
+  for (const [name, part] of [["Publishing", "bot"], ["Prices and economics", "economics"], ["Appearance and links", "appearance"], ["Sync", "sources"], ["Slots", "schedule"]]) {
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
+    expect(await screen.findByText(`settings ${part}`)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText(`settings ${part}`)).toBeNull();
+  }
+  expect(onClose).not.toHaveBeenCalled();
+});
