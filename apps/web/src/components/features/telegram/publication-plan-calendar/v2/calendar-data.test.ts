@@ -39,3 +39,9 @@ it("attaches sibling deliveries to their publication by managed ID, even after d
     ["a","plan","PUBLISHED"], ["b","plan","PUBLISHED"],
   ]);
 });
+
+it("marks unpaid inventory without treating an absent payment status as paid", () => {
+  const ad = {id:"a",title:"Sale",channelId:"a",kind:"AD" as const,slotId:null,scheduledAt:"2030-01-02T18:00:00Z"};
+  const result = combineCalendar([ad,{...ad,id:"b"}],[],"UTC",new Map([["a","UNPAID"]]));
+  expect(result.get("2030-01-02")?.events.map(e=>e.payment)).toEqual(["UNPAID",undefined]);
+});

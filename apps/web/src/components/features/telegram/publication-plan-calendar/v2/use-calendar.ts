@@ -4,7 +4,8 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
-import { telegramChannelsApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { telegramAdSalesApi, telegramChannelsApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { telegramChannelKeys, telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { combineCalendar, requestRanges, type Channel } from "./calendar-data";
@@ -50,13 +51,29 @@ export function useCalendar(days: string[], scheduleId: string) {
   const all = [channels, schedules, ...reads];
   const failed = (!channels.data && channels.isError) || (!schedules.data && schedules.isError) ||
     (reads.length > 0 && reads.every(q => q.isError && !q.data));
-  const result = combineCalendar(
-    calendar.flatMap(q => q.data?.events ?? []),
-    batches.flatMap(q => q.data ? [q.data] : []), zone,
-  );
+  const events = calendar.flatMap(q => q.data?.events ?? []);
+  const details = batches.flatMap(q => q.data ? [q.data] : []);
+  // Availability carries payment status. Only request channels with ads and
+  // never infer that a sale is paid from its price or the publication status.
+  const advertising = [...new Set([...events.filter(e=>e.adSaleId).map(e=>e.channelId),
+    ...details.flatMap(b=>b.placements.map(e=>e.channelId))])].sort();
+  const payments = useQueries({
+    queries: Array.from({length:Math.ceil(advertising.length/50)},(_,i)=>advertising.slice(50*i,50*i+50))
+      .flatMap(channelIds=>requestRanges(days,zone).map(range=>{
+        const params = { ...range, channelIds, displayCurrency };
+        return {
+          queryKey: telegramAdSalesKeys.availability(params),
+          queryFn: () => telegramAdSalesApi.availability(params), staleTime, retry:false as const,
+          enabled: workspaceCan(workspace?.access,"adSales.sales.view") && !all.some(q=>q.isLoading),
+        };
+      })),
+  });
+  const result = combineCalendar(events, details, zone, new Map(payments.flatMap(q =>
+    q.data?.slots.flatMap(({existingPlacement:a}) => a?.paymentStatus && !a.financeSkipped ?
+      [[a.id,a.paymentStatus] as const] : []) ?? [])));
   return {
     result, channels: visible, allChannels: channels.data ?? [], schedules: schedules.data ?? [], displayCurrency, zone,
     loading: all.some(q => q.isLoading), failed, partial: !failed && all.some(q => q.isError),
-    refresh: () => all.forEach(q => void q.refetch()),
+    refresh: () => [...all,...payments.filter(q=>q.isEnabled)].forEach(q => void q.refetch()),
   };
 }

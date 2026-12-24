@@ -69,3 +69,6 @@
   .lines span { border-left:3px solid var(--tone); padding-left:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .months { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; }
 }
+.date [data-kind=empty] { --tone:var(--color-rose-500); }
+.week .event>small { grid-column:1/-1; }
+.date [data-kind=due],.grid [data-kind=due] { --tone:var(--color-amber-500); }

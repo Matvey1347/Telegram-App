@@ -1,5 +1,5 @@
 import type {
-  DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
+  TelegramAdSaleComputedPaymentStatus, DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
   TelegramPublicationPlanCalendarEvent, TelegramPublicationSlotOccurrence,
 } from "@telegram-system/shared";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
@@ -7,6 +7,7 @@ import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-in
 
 export type Period = "day" | "week" | "threeWeeks" | "month" | "threeMonths";
 export type Event = TelegramPublicationPlanCalendarEvent & {
+  payment?: TelegramAdSaleComputedPaymentStatus;
   status?: DashboardPublication["status"];
   placement?: DashboardAdPlacement;
   time: string;
@@ -60,6 +61,7 @@ export function combineCalendar(
   plans: TelegramPublicationPlanCalendarEvent[],
   batches: TelegramDashboardCalendar[],
   timezone: string,
+  payments = new Map<string, TelegramAdSaleComputedPaymentStatus>(),
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -122,6 +124,7 @@ export function combineCalendar(
     }
   }
   for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {
+    if (event.kind === "AD") event.payment = payments.get(event.id);
     dayFor(event.scheduledAt).events.push(event);
     const key = minute(event.channelId, event.scheduledAt);
     const previous = busy.get(key);
