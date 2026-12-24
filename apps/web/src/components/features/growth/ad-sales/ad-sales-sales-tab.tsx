@@ -61,13 +61,28 @@ export function advertiserAvatarUrl(sale: TelegramAdSaleListItem) {
   return username ? `https://t.me/i/userpic/320/${username}.jpg` : null;
 }
 
-function paymentLabel(sale: TelegramAdSaleListItem) {
+export function paymentLabel(sale: TelegramAdSaleListItem) {
   if (sale.financeSkipped) return "Free";
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);
   if (received <= 0) return "Not paid";
   if (outstanding > 0) return "Partially received";
   return "Money received";
+}
+
+/** A linked post still waiting for publication or deletion: only then the list ticks every second. */
+export function hasActiveCountdown(sales: TelegramAdSaleListItem[]) {
+  return sales.some((sale) =>
+    sale.placements.some(
+      (placement) =>
+        hasLinkedPlacementPost(placement) &&
+        (!placement.publishedAt ||
+          Date.now() - new Date(placement.publishedAt).getTime() < 3_000 ||
+          Boolean(placement.plannedDeleteAt &&
+            !placement.deletedAt &&
+            new Date(placement.plannedDeleteAt).getTime() > Date.now())),
+    ),
+  );
 }
 
 export function SalesTab(props: {
@@ -94,6 +109,8 @@ export function SalesTab(props: {
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
   onPayLeads?: () => void;
+  /** The v2 list opens the new-sale flow from itself; the classic page has it in the header. */
+  onCreateSale?: () => void;
   embedded?: boolean;
 }) {
   const i18n = useOptionalI18n();
@@ -121,20 +138,7 @@ export function SalesTab(props: {
     };
   }, [menuSaleId]);
   useEffect(() => {
-    const hasCountdown = props.sales.some((sale) =>
-      sale.placements.some(
-        (placement) =>
-          hasLinkedPlacementPost(placement) &&
-          (!placement.publishedAt ||
-            (placement.publishedAt &&
-              Date.now() - new Date(placement.publishedAt).getTime() < 3_000) ||
-            (placement.publishedAt &&
-              placement.plannedDeleteAt &&
-              !placement.deletedAt &&
-              new Date(placement.plannedDeleteAt).getTime() > Date.now())),
-      ),
-    );
-    if (!hasCountdown) return;
+    if (!hasActiveCountdown(props.sales)) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [props.sales]);

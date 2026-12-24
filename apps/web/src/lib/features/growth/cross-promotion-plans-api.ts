@@ -3,6 +3,7 @@ import type {
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
   CrossPromotionSaveReport,
+  CrossPromotionPublicationTimesMoveResponse,
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
@@ -111,6 +112,10 @@ export const crossPromotionPlansApi = {
         }),
       )
     ).data,
+  movePublicationTimes: async (planId: string, publicationId: string, from: string, to: string) =>
+    (await api.patch<CrossPromotionPublicationTimesMoveResponse>(
+      `${basePath}/${encodeURIComponent(planId)}/publications/${encodeURIComponent(publicationId)}/times`, { from, to },
+    )).data,
   updatePublicationChannelSchedule: async (
     id: string,
     publicationId: string,

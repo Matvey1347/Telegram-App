@@ -213,6 +213,8 @@ export type TelegramPostWorkspaceProps = {
   } | null;
   workspaceTimezone: string;
   newPostToken: number;
+  /** ISO instant a new post starts scheduled for; null for a plain draft. */
+  newPostAt?: string | null;
   importMode: ChannelImportMode | null;
   onImportModeChange: (mode: ChannelImportMode | null) => void;
   initialPostId: string;
