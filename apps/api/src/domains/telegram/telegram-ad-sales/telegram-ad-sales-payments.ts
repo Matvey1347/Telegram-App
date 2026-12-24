@@ -15,6 +15,7 @@ import {
   ConvertDealDto,
   UpdateTelegramAdSalePaymentDto,
 } from './dto';
+import { isCommitConflict } from '../../../prisma/commit-conflict';
 import { decimal, exactSum } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import {
@@ -162,8 +163,9 @@ export async function createPayment(
     )
     .catch(async (error) => {
       if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        ['P2002', 'P2034'].includes(error.code)
+        isCommitConflict(error) ||
+        (error instanceof Prisma.PrismaClientKnownRequestError &&
+          ['P2002', 'P2034'].includes(error.code))
       ) {
         const replay = await findIdempotent();
         if (replay) return replay;

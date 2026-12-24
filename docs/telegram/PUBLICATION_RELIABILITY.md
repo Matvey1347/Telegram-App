@@ -760,3 +760,14 @@ uses the same reservation through the save transaction. Rich edits
 validate the caption and prepare a replacement photo before saving.
 Queued and failed retryable Rich posts refuse payload edits once a send
 operation has been recorded.
+
+## Cancelling an advertising placement
+
+`cancelPlacement` marks the cancellation (`TelegramAdPlacementCancellation`) in the Serializable
+transaction that proves the placement is unpaid and unpublished, takes the post off, and only then
+sets `CANCELLED`. The mark refuses payments and new links to that post; publication never reads it.
+After an error `settleNativeCancellation` decides: an untouched or still queued post keeps the
+placement ready; a message absent from the original sender's queue and from the complete channel
+history finishes the cancellation; anything else leaves the mark, tells the user, and the next
+attempt settles it. Regressions: `telegram-ad-placement-cancellation.postgres.integration.spec.ts`
+and `telegram-managed-post-cancellation-outcome.spec.ts`.

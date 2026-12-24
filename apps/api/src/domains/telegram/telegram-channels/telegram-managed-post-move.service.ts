@@ -509,6 +509,7 @@ export class TelegramManagedPostMoveService {
         if (error instanceof HttpException) throw error;
         throw new ConflictException(
           'The Telegram schedule could not be verified or cancelled. Reconcile the post before deleting it.',
+          { cause: error },
         );
       }
     }

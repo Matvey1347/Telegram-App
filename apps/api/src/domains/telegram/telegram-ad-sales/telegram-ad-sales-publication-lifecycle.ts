@@ -2,7 +2,6 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { type TelegramAdSalePublicationDeletionProgress } from '@telegram-system/shared';
 import {
   Prisma,
-  TelegramAdSalePaymentStatus,
   TelegramAdPlacementStatus,
   TelegramAdSaleStatus,
   TelegramManagedPostIdVerificationStatus,
@@ -11,7 +10,6 @@ import {
 } from '@prisma/client';
 import { runBounded } from '../../../common/run-bounded';
 import {
-  CancelPlacementDto,
   CompletePermanentPlacementDto,
   PublishPlacementDto,
   ReschedulePlacementDto,
@@ -25,6 +23,7 @@ import {
   publishAdPlacement,
   reconcileAdPlacement,
 } from './telegram-ad-single-placement-publication';
+import { rethrowPlacementCancelled } from './telegram-ad-placement-cancellation';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
@@ -118,16 +117,23 @@ export async function schedulePlacement(
       longTextMode: dto.longTextMode,
     },
   );
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: {
-      scheduledAt,
-      scheduledManagedAt: scheduledAt,
-      status: TelegramAdPlacementStatus.SCHEDULED,
-      plannedDeleteAt: null,
-    },
-    include: { paymentAllocations: { include: { payment: true } } },
-  });
+  const updated = await operations.prisma.telegramAdSalePlacement
+    .update({
+      // A cancellation that finished meanwhile took this post off and is final.
+      where: {
+        id: placementId,
+        managedPostId: placement.managedPostId,
+        status: { not: TelegramAdPlacementStatus.CANCELLED },
+      },
+      data: {
+        scheduledAt,
+        scheduledManagedAt: scheduledAt,
+        status: TelegramAdPlacementStatus.SCHEDULED,
+        plannedDeleteAt: null,
+      },
+      include: { paymentAllocations: { include: { payment: true } } },
+    })
+    .catch(rethrowPlacementCancelled);
   if (sale.status === TelegramAdSaleStatus.CONFIRMED) {
     await operations.prisma.telegramAdSale.update({
       where: { id: sale.id },
@@ -293,42 +299,6 @@ export async function reschedulePlacement(
   dto: ReschedulePlacementDto,
 ) {
   return operations.schedulePlacement(userId, saleId, placementId, dto);
-}
-
-export async function cancelPlacement(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    'appendPlacementFinancials' | 'mapPlacement' | 'prisma' | 'workspace'
-  >,
-  userId: string,
-  saleId: string,
-  placementId: string,
-  _dto: CancelPlacementDto,
-) {
-  const workspaceId = await operations.workspace(userId);
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
-    where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
-    include: {
-      paymentAllocations: { include: { payment: true } },
-      managedPost: true,
-    },
-  });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
-  if (placement.status === TelegramAdPlacementStatus.PUBLISHED) {
-    throw new BadRequestException('Published placement requires a separate completion/deletion flow');
-  }
-  const hasPaidAllocation = (placement.paymentAllocations ?? []).some(
-    (allocation: any) => allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
-  );
-  if (hasPaidAllocation) {
-    throw new BadRequestException('Paid placement cannot be cancelled without payment reversal');
-  }
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: { status: TelegramAdPlacementStatus.CANCELLED },
-    include: { paymentAllocations: { include: { payment: true } } },
-  });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
 
 export async function cancelSalePublications(

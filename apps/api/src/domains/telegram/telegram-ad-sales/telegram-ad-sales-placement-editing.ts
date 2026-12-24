@@ -26,6 +26,10 @@ import {
   assertPlacementFinancialEdit,
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
+import {
+  assertPostNotBeingCancelled,
+  linkPlacementPost,
+} from './telegram-ad-placement-cancellation';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
@@ -283,12 +287,26 @@ export async function updatePlacement(
     ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
+  // A cancellation finishing meanwhile must not get a post back, nor lose the one it is removing.
+  const newPostId =
+    dto.managedPostId && dto.managedPostId !== placement.managedPostId
+      ? dto.managedPostId
+      : null;
+  const linkable =
+    newPostId && placement.status !== TelegramAdPlacementStatus.CANCELLED
+      ? { status: { not: TelegramAdPlacementStatus.CANCELLED } }
+      : {};
+  const guardWrite = async (tx: Prisma.TransactionClient) => {
+    await guardFinance(tx);
+    if (newPostId)
+      await assertPostNotBeingCancelled(tx, workspaceId, newPostId);
+  };
   let notificationIds: string[] = [];
   const updated = freshMissed
     ? await operations.prisma
         .$transaction(
           async (tx) => {
-            await guardFinance(tx);
+            await guardWrite(tx);
             const sale = await tx.telegramAdSale.findFirst({
               where: { id: saleId, workspaceId },
               select: { advertiserId: true },
@@ -327,7 +345,7 @@ export async function updatePlacement(
                 : [];
             return changed;
           },
-          financialChanged
+          financialChanged || newPostId
             ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
             : undefined,
         )
@@ -336,9 +354,10 @@ export async function updatePlacement(
       ? await operations.prisma
           .$transaction(
             async (tx) => {
-              await guardFinance(tx);
+              await guardWrite(tx);
               return tx.telegramAdSalePlacement.update({
                 where: {
+                  ...linkable,
                   id: placementId,
                   workspaceId,
                   telegramAdSaleId: saleId,
@@ -351,10 +370,16 @@ export async function updatePlacement(
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           )
           .catch(rethrowPaymentWriteConflict)
-      : await operations.prisma.telegramAdSalePlacement.update({
-          where: { id: placementId },
-          data,
-        });
+      : newPostId
+        ? await linkPlacementPost(
+            operations.prisma,
+            { workspaceId, placementId, linkable },
+            data,
+          )
+        : await operations.prisma.telegramAdSalePlacement.update({
+            where: { id: placementId },
+            data,
+          });
   await operations.notificationProjector?.publish(notificationIds);
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);
@@ -496,20 +521,17 @@ export async function attachManagedPost(
       },
     });
     if (!telegramPost) throw new NotFoundException('Telegram post not found');
-    const updated = await operations.prisma.telegramAdSalePlacement.update({
-      where: { id: placementId },
-      data: {
-        telegramPostId: telegramPost.id,
-        ...snapshotPublishedPlacementCreative(telegramPost),
-        status: TelegramAdPlacementStatus.PUBLISHED,
+    const updated = await linkPlacementPost(operations.prisma, { workspaceId, placementId }, {
+      telegramPostId: telegramPost.id,
+      ...snapshotPublishedPlacementCreative(telegramPost),
+      status: TelegramAdPlacementStatus.PUBLISHED,
+      publishedAt: telegramPost.postDate,
+      plannedDeleteAt: calculateAdPlacementDeleteAt({
+        scheduledAt: placement.scheduledAt,
         publishedAt: telegramPost.postDate,
-        plannedDeleteAt: calculateAdPlacementDeleteAt({
-          scheduledAt: placement.scheduledAt,
-          publishedAt: telegramPost.postDate,
-          deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
-          isPermanentSnapshot: placement.isPermanentSnapshot,
-        }),
-      },
+        deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+        isPermanentSnapshot: placement.isPermanentSnapshot,
+      }),
     });
     operations.notifyAdDeletionDueWorkChanged();
     return operations.mapPlacement(operations.appendPlacementFinancials(updated));
@@ -548,25 +570,22 @@ export async function attachManagedPost(
     telegramPublishedAt = telegramPost?.postDate ?? null;
   }
   const publishedAt = telegramPublishedAt ?? managedPost.publishedAt ?? placement.scheduledAt;
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: {
-      managedPostId: managedPost.id,
-      ...snapshotManagedPlacementCreative(managedPost),
-      ...(isPublishedManagedPost
-        ? {
-            status: TelegramAdPlacementStatus.PUBLISHED,
+  const updated = await linkPlacementPost(operations.prisma, { workspaceId, placementId }, {
+    managedPostId: managedPost.id,
+    ...snapshotManagedPlacementCreative(managedPost),
+    ...(isPublishedManagedPost
+      ? {
+          status: TelegramAdPlacementStatus.PUBLISHED,
+          publishedAt,
+          plannedDeleteAt: calculateAdPlacementDeleteAt({
+            scheduledAt: placement.scheduledAt,
             publishedAt,
-            plannedDeleteAt: calculateAdPlacementDeleteAt({
-              scheduledAt: placement.scheduledAt,
-              publishedAt,
-              deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
-              isPermanentSnapshot: placement.isPermanentSnapshot,
-            }),
-            telegramPostId,
-          }
-        : {}),
-    },
+            deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+            isPermanentSnapshot: placement.isPermanentSnapshot,
+          }),
+          telegramPostId,
+        }
+      : {}),
   });
   if (isPublishedManagedPost) operations.notifyAdDeletionDueWorkChanged();
   if (isPublishedManagedPost) {
