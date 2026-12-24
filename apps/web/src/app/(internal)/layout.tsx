@@ -15,15 +15,12 @@ const GREEN_ICONS: Metadata["icons"] = {
   apple: [{ url: "/brand/v2/app-icon-180.png", sizes: "180x180", type: "image/png" }],
 };
 
-/** The new design has the green icon, classic the blue one. An app installed from `/new` starts in the new design. */
+/** The new design has the green icon, classic the blue one. An app installed from the new design starts in it. */
 export async function generateMetadata(): Promise<Metadata> {
   const cookieStore = await cookies();
   const newDesign = (await headers()).has(NEW_DESIGN_HEADER);
   const { design } = resolveAppearance(cookieStore.get(APPEARANCE_COOKIE)?.value, cookieStore.get(DESIGN_OVERRIDE_COOKIE)?.value);
-  return {
-    ...(newDesign && { manifest: "/new.webmanifest" }),
-    ...((newDesign || design === "v2") && { icons: GREEN_ICONS }),
-  };
+  return newDesign || design === "v2" ? { manifest: "/new.webmanifest", icons: GREEN_ICONS } : {};
 }
 
 export default async function InternalLayout({ children }: { children: React.ReactNode }) {

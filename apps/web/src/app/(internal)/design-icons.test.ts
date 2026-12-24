@@ -32,13 +32,12 @@ describe("app icons follow the design", () => {
 
   it("the new design is green, by the saved choice and by the /new address", async () => {
     request.cookies.set(APPEARANCE_COOKIE, "v2.light");
-    const saved = await generateMetadata();
-    expect(JSON.stringify(saved.icons)).toContain("/brand/v2/app-icon-180.png");
-    expect(saved.manifest).toBeUndefined();
+    const green = { manifest: "/new.webmanifest", icons: { shortcut: "/brand/v2/app-icon-192.png", apple: [{ url: "/brand/v2/app-icon-180.png" }] } };
+    expect(await generateMetadata()).toMatchObject(green);
 
     request.cookies.clear();
     request.headers.set(NEW_DESIGN_HEADER, "1");
-    expect(await generateMetadata()).toMatchObject({ manifest: "/new.webmanifest", icons: { shortcut: "/brand/v2/app-icon-192.png" } });
+    expect(await generateMetadata()).toMatchObject(green);
   });
 
   it("the app installed from /new has existing green icons", async () => {
