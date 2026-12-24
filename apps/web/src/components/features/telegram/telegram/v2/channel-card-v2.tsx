@@ -8,6 +8,7 @@ import { getChannelContentHorizonIndicator } from "../channel-booking-indicator"
 import { ChannelCatalogMenu } from "../channel-catalog-menu";
 import {
   ChannelEconomicsSummary,
+  channelSpend,
   compactMoney,
   FormatPrice,
   hasMeaningfulChannelEconomics,
@@ -22,7 +23,7 @@ type Economics = NonNullable<TelegramChannel["preview"]>["displayAssetEconomics"
 
 function PaybackBar({ economics, currency }: { economics: Economics; currency: string }) {
   const percent = economics?.paybackPercent;
-  const spent = (Number(economics?.purchasePrice) || 0) + (Number(economics?.adSpend) || 0);
+  const spent = channelSpend(economics?.purchasePrice, economics?.adSpend);
   const adsLeft = economics?.estimatedAdsRemaining;
   const recovered = economics?.remainingToBreakEven === 0;
   const rounded = percent == null ? null : Math.round(percent);
@@ -161,8 +162,7 @@ export function ChannelCardV2({
 export function ChannelsSummaryV2({ channels }: { channels: TelegramChannel[] }) {
   if (!channels.length) return null;
   const subscribers = channels.reduce(
-    (sum, item) =>
-      sum + (Number(item.preview?.audience?.subscribersCount ?? item.currentSubscribersCount) || 0),
+    (sum, item) => sum + (Number(item.currentSubscribersCount) || 0),
     0,
   );
   return (

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramChannel } from "@/lib/api";
+import { channelSpend } from "../channel-economics-summary";
 import { ChannelCardV2, ChannelsSummaryV2 } from "./channel-card-v2";
 
 vi.mock("../channel-settings-modal", () => ({
@@ -47,6 +48,20 @@ const handlers = {
 };
 
 describe("ChannelCardV2", () => {
+  it("sums the same subscriber number the cards show", () => {
+    const item = channel("1", { currentSubscribersCount: 500 });
+    (item.preview as unknown as Record<string, unknown>).audience = { subscribersCount: 700 };
+    render(<ChannelsSummaryV2 channels={[item]} />);
+    expect(screen.getByText(/500 subscribers · 1 channel$/)).toBeInTheDocument();
+  });
+
+  it("counts spend like the classic card at the boundaries", () => {
+    expect(channelSpend(100, 50)).toBe(150);
+    expect(channelSpend(null, undefined)).toBe(0);
+    expect(channelSpend(-20, 50)).toBe(50);
+    expect(channelSpend(Number.NaN, "7")).toBe(7);
+  });
+
   it("shows photo, payback, format prices and content horizon", () => {
     const { container } = render(<ChannelCardV2 channel={channel("1")} {...handlers} />);
     expect(container.querySelector("img")?.getAttribute("src")).toContain("1.jpg");

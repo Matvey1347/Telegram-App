@@ -341,6 +341,11 @@ function positiveAmount(value: unknown) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/** Money put into a channel: purchase price plus ad spend; missing or negative parts count as zero. */
+export function channelSpend(purchasePrice: unknown, adSpend: unknown) {
+  return positiveAmount(purchasePrice) + positiveAmount(adSpend);
+}
+
 function SpendMetric({
   purchasePrice,
   adSpend,
@@ -354,7 +359,7 @@ function SpendMetric({
 }) {
   const purchaseAmount = positiveAmount(purchasePrice);
   const adSpendAmount = positiveAmount(adSpend);
-  const total = purchaseAmount + adSpendAmount;
+  const total = channelSpend(purchasePrice, adSpend);
 
   if (total === 0) {
     return <Metric label={<ExpenseLabel compact={compact} />} value="—" tone="text-rose-300" compact={compact} />;
