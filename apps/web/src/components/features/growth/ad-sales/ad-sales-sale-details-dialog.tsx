@@ -22,6 +22,7 @@ import {
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
+import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
@@ -167,12 +168,11 @@ export function AdSalesSaleDetailsDialog({
           ...(buyerChanged
             ? {
                 advertiserId: null,
-                advertiserName:
-                  draft.buyerContact.replace(/^@/, "") || draft.advertiserName || (v2 ? "Direct sale" : "Advertiser"),
+                advertiserName: draft.client?.name ||
+                  draft.buyerContact.replace(/^@/, "") || (v2 ? "Direct sale" : "Advertiser"),
                 advertiserContact: draft.buyerContact || null,
-                advertiserTelegram: draft.buyerContact.startsWith("@")
-                  ? draft.buyerContact
-                  : null,
+                advertiserTelegram: draft.client ? draft.client.telegram
+                  : draft.buyerContact.startsWith("@") ? draft.buyerContact : null,
               }
             : {}),
           ...(draft.advertiserId &&
@@ -309,13 +309,18 @@ export function AdSalesSaleDetailsDialog({
         } else if (action === "cancel") {
           if (placementId) {
             const channelIds = sale.placements.map((item) => item.telegramChannelId);
+            let gotPost = false;
             try {
-              // The server takes the waiting post off itself, once it has checked rights and payments.
+              // The server cancels the placement and leaves its post in Telegram's queue, so one that got a post
+              // while the deal was open is not cancelled. The moment between the two requests is closed by 9862.
+              const fresh = (await telegramAdSalesApi.getSale(sale.id)).placements.find((item) => item.id === placementId);
+              gotPost = Boolean(fresh && hasLinkedPlacementPost(fresh));
+              if (gotPost) throw new Error("The placement has a post");
               await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {}, true);
               pushToast(t("dealCard.placement.cancelled"), "success");
             } catch (error) {
               await refreshSaleAfterMutation(sale.id, channelIds).catch(() => undefined);
-              throw new Error(apiErrorMessage(error));
+              throw new Error(gotPost ? t("dealCard.placement.cancelPosted") : apiErrorMessage(error));
             } finally {
               void queryClient.invalidateQueries({ queryKey: telegramPostKeys.managedLists(placement.telegramChannelId) });
             }

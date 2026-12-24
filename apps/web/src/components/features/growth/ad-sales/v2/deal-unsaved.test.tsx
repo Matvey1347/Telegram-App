@@ -10,6 +10,7 @@ import "@/components/ui/v2/dialog-test";
 import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ value, onChange }: { value: string; onChange: (id: string) => void }) =>
   <select aria-label="Seller" value={value} onChange={(event) => onChange(event.target.value)}><option value="">none</option><option value="m1">Mia</option><option value="m2">Noa</option></select> }));

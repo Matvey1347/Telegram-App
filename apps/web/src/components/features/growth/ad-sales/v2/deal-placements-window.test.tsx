@@ -11,6 +11,7 @@ import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 
 const { overlaps } = vi.hoisted(() => ({ overlaps: new Map<string, object>() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => overlaps }));
 vi.mock("../ad-sale-placement-bot-actions", () => ({ AdSalePlacementBotActions: ({ onImported }: { onImported: (draft: object) => void }) =>
   <button type="button" onClick={() => onImported({ title: "Bot", text: "Hello", imageUrls: [], buttonRows: [] })}>Receive</button> }));
@@ -42,7 +43,7 @@ describe("placements of the v2 deal card", () => {
     edit("When");
     expect(screen.getByRole("heading", { name: "When and for how long?" })).toBeInTheDocument();
     expect(button(/^City/)).toHaveTextContent(/City10 USD1 Mar 10:00.*publishes in.*scheduled$/);
-    expect(button(/^News/)).toHaveTextContent(/1 Mar 10:00 · no post.*booked$/);
+    expect(button(/^News/)).toHaveTextContent(/1 Mar 10:00booked$/);
     fireEvent.click(button(/^News/));
     expect(screen.queryByLabelText("Price (USD)")).toBeNull();
     fireEvent.click(button("1/24"));

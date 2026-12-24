@@ -10,6 +10,9 @@ import "@/components/ui/v2/dialog-test";
 import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
+const auth = vi.hoisted(() => ({ access: { isOwner: true, permissionKeys: [] as string[] } }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: auth.access } }) }));
+vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => <p>Seller field</p> }));
 
 type Props = React.ComponentProps<typeof SaleDetailsModal>;
@@ -36,6 +39,7 @@ const edit = (card: string) => fireEvent.click(button(`Edit: ${card}`));
 const screens = () => screen.getAllByRole("dialog").map((dialog) => (within(dialog).queryAllByRole("heading", { level: 3 })
   .find((heading) => heading.hasAttribute("tabindex") && !heading.hasAttribute("data-initial-focus")) ?? within(dialog).getAllByRole("heading", { level: 2 })[0]).textContent);
 beforeEach(() => {
+  auth.access = { isOwner: true, permissionKeys: [] };
   props = { open: true, sale: deal, onClose: vi.fn(), accounts, channels: [], productsByChannelId: {}, settings: undefined, rates: undefined,
     onSave: vi.fn(async () => undefined), onAction: vi.fn(async () => undefined), onCreatePayment: vi.fn(async () => undefined),
     onDeletePayment: vi.fn(async () => undefined) };
@@ -154,7 +158,7 @@ describe("v2 deal window", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Boris/ }));
     expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Boris");
     fireEvent.click(button("Save changes"));
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(deal, expect.objectContaining({ advertiserId: "boris", advertiserName: "Boris" })));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(deal, expect.objectContaining({ advertiserId: "boris", client: { name: "Boris", telegram: null } })));
     unmount();
     render(card(deal, { onSearchAdvertisers: vi.fn(async () => []) }));
     edit("Client");
@@ -219,6 +223,61 @@ describe("v2 deal window", () => {
   });
 });
 
+describe("v2 deal: rights", () => {
+  const can = (...permissionKeys: string[]) => { auth.access = { isOwner: false, permissionKeys: ["adSales.sales.view", ...permissionKeys] }; };
+  const names = () => screen.getAllByRole("button").map((item) => item.getAttribute("aria-label") ?? item.textContent);
+
+  it("only shows the deal to a member who may not edit it", () => {
+    can();
+    render(card(deal, { onPayLeads: vi.fn(), onDeleteSale: vi.fn() }));
+    expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent("10 USD");
+    expect(names()).toEqual(["Close"]);
+    expect(screen.getByRole("link", { name: /campaign/i })).toBeInTheDocument();
+  });
+
+  it("does not offer payments to a member who may edit but not record them", () => {
+    can("adSales.sales.editAny");
+    render(card(paid, { onChangeCurrency: vi.fn(), onDeleteSale: vi.fn() }));
+    expect(screen.queryByRole("button", { name: "Delete deal" })).toBeNull();
+    edit("Client");
+    expect(button("Leads")).toBeDisabled();
+    fireEvent.click(button("Back"));
+    edit("Payment");
+    expect(screen.queryByRole("button", { name: /^\+/ })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(button(/^Telegram channel/)).toBeInTheDocument();
+  });
+
+  it("does not offer to record money without that right, and offers it with it", () => {
+    can("adSales.sales.editOwn");
+    const { unmount } = render(card());
+    expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+    unmount();
+    can("adSales.sales.editOwn", "adSales.sales.registerPayment");
+    render(card());
+    expect(button("Record payment")).toBeInTheDocument();
+  });
+});
+
+describe("v2 deal: money in two currencies", () => {
+  const euro = { ...paid.payments![0], id: "old", amount: "50", currency: "EUR", allocations: [] };
+  it("shows an old payment in euros apart, without a remainder", () => {
+    render(card({ ...paid, dealKind: "LEADS", leadUnitPrice: "5", leadCount: 2, totalPaidAmount: "54", outstandingAmount: "0", payments: [...paid.payments!, euro] } as TelegramAdSale));
+    const money = screen.getByRole("region", { name: "Payment" });
+    expect(money).toHaveTextContent("Received4 USD + 50 EUR");
+    expect(money).not.toHaveTextContent("Left to receive");
+    expect(screen.queryByTestId("leads-outstanding")).toBeNull();
+    edit("Payment");
+    expect(screen.queryByTestId("lead-balance")).toBeNull();
+  });
+
+  it("counts a regular deal paid in euros as received", () => {
+    render(card({ ...deal, totalPaidAmount: "50", outstandingAmount: "0", payments: [euro] } as TelegramAdSale));
+    expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent("Received50 EUR");
+    expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+  });
+});
+
 describe("v2 deal: more actions", () => {
   const later = (id: string, extra = {}) => ({ ...deal.placements[0], id, telegramChannelId: `c-${id}`, ...extra });
   const format = (channel: string, name: string) => ({ id: `${channel}-${name}`, name });
@@ -240,6 +299,18 @@ describe("v2 deal: more actions", () => {
       expect.objectContaining({ id: "q", scheduledAt: "2030-03-01T18:30:00.000Z", telegramAdProductId: "q-1/24" }),
     ]);
     await waitFor(() => expect(screens()).toEqual(["Deal"]));
+  });
+
+  it("moves placements of different zones to one moment and leaves a passed one alone", async () => {
+    render(card({ ...many, placements: [later("p", { timezone: "Europe/Warsaw" }), later("q", { timezone: "Europe/Kyiv" }),
+      later("past", { scheduledAt: "2020-01-01T10:00:00.000Z" })] } as TelegramAdSale, { workspaceTimezone: "Europe/Warsaw" }));
+    edit("When");
+    fireEvent.click(button("Date, time or format for all"));
+    fireEvent.change(screen.getByLabelText("Time for all"), { target: { value: "18:30" } });
+    fireEvent.click(button("Apply to all"));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+    expect(vi.mocked(props.onSave).mock.calls[0][1].placements.map(({ id, scheduledAt, timezone }) => [id, scheduledAt, timezone])).toEqual([
+      ["p", "2030-03-01T17:30:00.000Z", "Europe/Warsaw"], ["q", "2030-03-01T17:30:00.000Z", "Europe/Kyiv"]]);
   });
 
   it("asks before the publications are deleted", async () => {

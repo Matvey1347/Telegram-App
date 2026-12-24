@@ -23,7 +23,14 @@ import { NewPaymentView, PaymentView } from "./payment-views";
 import { NestedWindow } from "./nested-window";
 import { PlacementView } from "./placement-view";
 import { useBackGuard } from "./use-back-guard";
+import { useDealAccess, type DealAccess } from "./use-deal-access";
 import { useDealOverlaps } from "./use-deal-overlaps";
+
+/** Without a right its action is not offered at all: the server refuses it anyway. */
+const allowedOverview = (overview: DealOverviewProps, { pay, remove }: DealAccess): DealOverviewProps => ({ ...overview,
+  ...(!pay && { onCreatePayment: undefined, onPayLeads: undefined, onChangeCurrency: undefined, onDeletePayment: undefined,
+    kindSwitch: <fieldset className="contents" disabled>{overview.kindSwitch}</fieldset> }),
+  ...(!remove && { onDeleteSale: undefined }) });
 
 const parts: readonly string[] = ["where", "when", "price", "post"] satisfies DealPart[];
 const isPart = (view: DealView): view is DealPart => parts.includes(view);
@@ -34,7 +41,7 @@ const parentOf = (view: DealView): DealView => view === "bot-post" ? "post" : vi
  * The deal of the v2 design looks like the review of a new sale: a card per question, «Edit» opens that
  * question inside the same window. «Back» returns one screen up, the cross closes the whole deal.
  */
-export function DealCardWindow({ overview, sharedPost, placement, bot, onSavePost, onSaveAll, view, onView, onLeaveSubview, dirty, stale, hasNewer, onReload, onClose, children }: {
+export function DealCardWindow({ overview: given, sharedPost, placement, bot, onSavePost, onSaveAll, view, onView, onLeaveSubview, dirty, stale, hasNewer, onReload, onClose, children }: {
   overview: DealOverviewProps;
   sharedPost: ReactNode;
   placement: PlacementEditorProps | null;
@@ -55,6 +62,8 @@ export function DealCardWindow({ overview, sharedPost, placement, bot, onSavePos
   children?: ReactNode;
 }) {
   const { t } = useDealText();
+  const access = useDealAccess();
+  const overview = allowedOverview(given, access);
   const { sale, saving, error } = overview;
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
   const figures = dealFigures(overview);
@@ -124,7 +133,7 @@ export function DealCardWindow({ overview, sharedPost, placement, bot, onSavePos
     <Modal open stableHeight loading={saving} onClose={root ? close : back}
       title={t(overview.leadFields ? "dealCard.leadsTitle" : "dealCard.title")}
       closeLabel={t(root ? "dealCard.close" : "dealCard.back")}
-      headerAction={!root && <button type="button" className="!justify-self-end" aria-label={t("dealCard.closeAll")} onClick={close}><X size={20} aria-hidden /></button>}
+      headerAction={!root && <button type="button" className="!justify-self-end grid size-11 place-items-center -me-3" aria-label={t("dealCard.closeAll")} onClick={close}><X size={20} aria-hidden /></button>}
       footer={view === "who" && !inside ? save : root && (dirty ? <div className="grid gap-2">
         <p role="status" className="text-center text-[13px] text-neutral-500">{t("dealCard.unsaved")}</p>
         <div className="grid grid-cols-2 gap-2">
@@ -142,14 +151,14 @@ export function DealCardWindow({ overview, sharedPost, placement, bot, onSavePos
         {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} onSave={onSavePost} />}
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
-      {!inside && view === "price" && <MoneyStep overview={overview} dirty={dirty} onView={onView} onNewPayment={canRecord ? newPayment : undefined} />}
+      {!inside && view === "price" && <MoneyStep overview={overview} canPay={access.pay} dirty={dirty} onView={onView} onNewPayment={canRecord ? newPayment : undefined} />}
       {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} bot={bot} onView={onView} />}
       {!inside && view === "for-all" && <ApplyAllView overview={overview} onSave={onSaveAll} />}
       {!inside && payment && <PaymentView key={payment.id} overview={overview} payment={payment} dirty={dirty} />}
       {/* Hidden, not unmounted: a payment typed halfway survives «Back». */}
       {overview.paymentOpen && overview.onCreatePayment && <div hidden={Boolean(inside) || view !== "payment-new"} onChangeCapture={() => setPaymentTyped(true)}>
         <NewPaymentView overview={overview} onSubmit={overview.onCreatePayment} /></div>}
-      <div ref={content} hidden={!root}><DealSummary {...overview} figures={figures} overlaps={overlaps} onView={open} /></div>
+      <div ref={content} hidden={!root}><DealSummary {...overview} figures={figures} overlaps={overlaps} onView={access.edit ? open : undefined} /></div>
       {children && <NestedWindow>{children}</NestedWindow>}
       <NestedWindow><ExitDialog open={leaving} drafts={false} onSave={() => undefined} onStay={() => setAsking(false)} onDiscard={onClose} /></NestedWindow>
     </Modal>

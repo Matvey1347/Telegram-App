@@ -12,6 +12,7 @@ import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 import { CrmClientField } from "../../crm/crm-client-field";
 import { SalesListV2 } from "./sales-list-v2";
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
 vi.mock("@/components/features/workspace/member-select", () => ({
   MemberSelect: ({ unassignedLabel }: { unassignedLabel?: string }) => <p>{unassignedLabel}</p>,

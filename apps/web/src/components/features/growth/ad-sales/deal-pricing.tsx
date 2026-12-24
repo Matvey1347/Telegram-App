@@ -75,7 +75,9 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   const pricing: DealPricing | undefined = !changed || invalid ? undefined : leads
     ? { dealKind: "LEADS", unitPrice: price, count: summary.quantity, expectedAmount }
     : { dealKind: "PLACEMENT", expectedAmount };
-  const received = (sale.payments ?? []).filter(p => p.status !== "VOIDED")
+  const payments = (sale.payments ?? []).filter(p => p.status !== "VOIDED");
+  // Money in another currency cannot be compared with the price, so the balance is not shown.
+  const received = payments.some(p => p.currency !== sale.settlementCurrency) ? 0 : payments
     .reduce((sum, p) => sum + Math.round(Number(p.amount) * 100), 0) / 100;
   return {
     pricing, leads,

@@ -26,6 +26,7 @@ import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { DealCardLoading, DealCardWindow } from "./v2/deal-card-window";
 import type { DealView } from "./v2/deal-view";
+import { withSharedTime } from "./v2/placement-draft";
 
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
@@ -62,8 +63,8 @@ type SaveDraft = {
   returnComment: string | null;
   freeDeal?: boolean;
   advertiserId: string | null;
-  /** The name of a client chosen from the base; it may have no contact to be named by. */
-  advertiserName?: string;
+  /** The client chosen from the base: named as there, not by the contact. */
+  client?: { name: string; telegram: string | null };
 };
 
 type SaleDetailsModalProps = {
@@ -296,9 +297,11 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           throw new Error(t("dealCard.error.formatUnavailable", { format: changes.formatName }));
         }
         return {
-          ...placementDraft,
-          ...(changes.date !== undefined ? { date: changes.date } : {}),
-          ...(changes.time !== undefined ? { time: changes.time } : {}),
+          ...(changes.timezone ? withSharedTime(placementDraft, changes, changes.timezone) : {
+            ...placementDraft,
+            ...(changes.date !== undefined ? { date: changes.date } : {}),
+            ...(changes.time !== undefined ? { time: changes.time } : {}),
+          }),
           ...(product ? { telegramAdProductId: product.id } : {}),
         };
       });
@@ -418,7 +421,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         origin,
         sellerMemberId: sellerMemberId || null,
         buyerContact: newUsername || buyerContact.trim(),
-        ...(picked ? { advertiserName: picked.displayName } : {}),
+        ...(picked ? { client: { name: picked.displayName, telegram: picked.telegramUsername ?? null } } : {}),
         returnType,
         returnComment: returnComment.trim() || null,
         ...(pricing.pricing ? { pricing: pricing.pricing } : {}),
