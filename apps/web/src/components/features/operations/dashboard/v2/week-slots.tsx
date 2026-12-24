@@ -97,7 +97,9 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
             return <td key={days[i]}>
               {cell?.items.map((item) => {
                 const at = Date.parse(item.at);
-                return entry(item, title, grid.tops.some((top) => at > top.from && at < top.to));
+                const canCover = item.ad ? item.ad.reason !== "UNPUBLISHED"
+                  : item.status === "PUBLISHED" || at > now.getTime();
+                return entry(item, title, canCover && grid.tops.some((top) => at > top.from && at < top.to));
               })}
               {cell?.free.map(({ at, underTop, slotId, kind }) => {
                 const regular = kind === "CONTENT";

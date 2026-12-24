@@ -4,11 +4,10 @@ import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/t
 /** Days shown on the board, today first. */
 export const BOARD_DAYS = 5;
 
-export type DayItem = Pick<DashboardPublication, "id" | "channelId" | "title" | "kind" | "at"> & {
-  managedPostId: string | null;
-  /** Present for a sold placement, also when its post does not exist yet. */
-  ad?: DashboardAdPlacement;
-};
+/** A placement can exist before its post does. Only publication rows carry a post status. */
+export type DayItem =
+  | (DashboardPublication & { ad?: never })
+  | (Omit<DashboardPublication, "status"> & { ad: DashboardAdPlacement });
 
 export function boardDays(timezone: string, now: Date) {
   const [year, month, day] = channelLocalDateKey(now, timezone).split("-").map(Number);

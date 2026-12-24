@@ -21,7 +21,11 @@ export async function readCarriedTops(
     FROM "TelegramAdSalePlacement" p
     LEFT JOIN "TelegramManagedPost" m ON m.id = p."managedPostId"
     LEFT JOIN "TelegramPost" t ON t.id = p."telegramPostId"
-    CROSS JOIN LATERAL (SELECT COALESCE(p."publishedAt", m."publishedAt", t."postDate", p."scheduledAt") AS at) s
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(p."publishedAt", m."publishedAt", t."postDate",
+        CASE WHEN p."scheduledAt" > ${new Date()} THEN p."scheduledAt" END
+      ) AS at
+    ) s
     WHERE p."workspaceId" = ${workspaceId} AND p."telegramChannelId" IN (${Prisma.join(channelIds)})
       AND p.status NOT IN ('CANCELLED', 'DRAFT', 'MISSED')
       AND p."topDurationMinutesSnapshot" IS NOT NULL

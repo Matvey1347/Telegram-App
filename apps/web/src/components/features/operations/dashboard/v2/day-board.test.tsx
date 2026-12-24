@@ -174,7 +174,7 @@ it("marks coverage carried from Sunday only until the promised top ends and resp
   access.isOwner = false;
   reads.dashboardCalendar.mockResolvedValue({
     placements: [], publications: [post("early", "00:12"), post("boundary", "00:30")].map((item) => ({
-      ...item, at: item.at.replace("12-22", "12-21"),
+      ...item, status: "PUBLISHED", at: item.at.replace("12-22", "12-21"),
     })),
     adSlotsByChannel: { city: [slot("19:00")] }, carriedTops: [{ channelId: "city", until: at("00:30", 21) }],
   });
@@ -194,7 +194,7 @@ it.each([
   ["after an overdue placement never published", { publishedAt: null, reason: "UNPUBLISHED" }, "10:16"],
 ] as const)("does not flag a post %s", async (_, change, time) => {
   reads.dashboardCalendar.mockResolvedValue({
-    placements: [ad(change)], publications: [post("news", time)], adSlotsByChannel: {},
+    placements: [ad(change)], publications: [{ ...post("news", time), status: "PUBLISHED" }], adSlotsByChannel: {},
   });
   reads.occurrences.mockResolvedValue([]);
   show();
@@ -237,4 +237,25 @@ it("keeps a late ad visible when its reservation was outside the displayed week"
   fireEvent.click(screen.getByRole("button", { name: "Full week" }));
   const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
   expect(await week.findByRole("rowheader", { name: "00:01" })).toBeVisible();
+});
+
+it("only counts published or upcoming items as covering a top", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [
+      ad({ id: "promise", publishedAt: at("10:00"), topMinutes: 180 }),
+      ad({ id: "missed", title: "Missed", scheduledAt: at("10:15"), publishedAt: null, reason: "UNPUBLISHED", violation: null }),
+    ],
+    publications: [post("overdue", "10:30"), { ...post("pending", "11:20"), status: "PUBLISHING" },
+      { ...post("live", "11:10"), status: "PUBLISHED" }, post("upcoming", "12:00")],
+    adSlotsByChannel: {},
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByLabelText(/post overdue/)).toHaveAttribute("data-bad", "false");
+  expect(week.getByLabelText(/post pending/)).toHaveAttribute("data-bad", "false");
+  expect(week.getByLabelText(/Ad Missed/)).toHaveAttribute("data-bad", "false");
+  expect(week.getByLabelText(/post live, covers ad/)).toBeVisible();
+  expect(week.getByLabelText(/post upcoming, covers ad/)).toBeVisible();
 });
