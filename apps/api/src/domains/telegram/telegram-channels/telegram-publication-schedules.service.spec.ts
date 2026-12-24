@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
 describe('TelegramPublicationSchedulesService', () => {
@@ -166,11 +167,30 @@ describe('TelegramPublicationSchedulesService', () => {
       },
     ]);
 
-    const rows = await service.occurrencesByChannels('user-1', {
+    const query = {
       channelIds: 'channel-1,channel-2,channel-3',
       from: '2026-10-24T00:00:00.000Z',
       to: '2026-10-26T00:00:00.000Z',
-    });
+    };
+    const read = (...permissionKeys: string[]) =>
+      new TelegramPublicationSchedulesController(service, {
+        context: () =>
+          Promise.resolve({
+            featureIds: ['channels', 'adSales.sales'],
+            permissionKeys,
+            isOwner: false,
+          }),
+      } as never).occurrences({ sub: 'user-1' } as never, query);
+    // What is sold is told only to those who may see the sales.
+    const hidden = [
+      await read('channels.view'),
+      await read('adSales.sales.view', 'adSales.sales.editOwn'),
+    ];
+    expect(JSON.stringify(hidden)).not.toContain('adSold');
+    expect(prisma.telegramAdSalePlacement.findMany).not.toHaveBeenCalled();
+    prisma.telegramManagedPost.findMany.mockClear();
+
+    const rows = await read('adSales.sales.view', 'adSales.sales.editAny');
     expect(rows['channel-1']).toEqual([
       expect.objectContaining({
         scheduledAt: '2026-10-24T05:00:00.000Z',

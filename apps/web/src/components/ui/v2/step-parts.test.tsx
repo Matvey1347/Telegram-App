@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { CurrencyAmountInput } from "../currency-amount-input";
 import { TimeInput } from "../time-input";
 import { StepField, StepFold, StepRefusal } from "./step-parts";
 
@@ -32,4 +35,15 @@ it("links a wrong answer to its message once the question refuses it", () => {
   expect(screen.getByRole("textbox", { name: "Paid at" })).toHaveAccessibleDescription("No such time");
   expect(container.querySelectorAll("[data-invalid]")).toHaveLength(1);
   expect(screen.getByRole("textbox", { name: "Note" })).toBeValid();
+});
+
+it("stops a long sum before its currency", () => {
+  const style = document.head.appendChild(document.createElement("style"));
+  style.textContent = readFileSync(resolve(__dirname, "../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
+  document.documentElement.dataset.design = "v2";
+  render(<><StepField label="Sum"><CurrencyAmountInput currency="грн" /></StepField><StepField label="Time"><TimeInput noIcon /></StepField></>);
+  expect(getComputedStyle(screen.getByRole("textbox", { name: /Sum/ })).paddingRight).toBe("48px");
+  expect(getComputedStyle(screen.getByRole("textbox", { name: "Time" })).paddingRight).toBe("0px");
+  delete document.documentElement.dataset.design;
+  style.remove();
 });

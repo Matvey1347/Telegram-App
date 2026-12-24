@@ -161,6 +161,7 @@ const newSale = {
   "newSale.problem.day": "Выбери день.",
   "newSale.problem.timeOpen": "Для нового дня или канала время ещё не выбрано. Проверь его.",
   "newSale.problem.timeGone": "Предложенное время уже прошло или занято. Проверь новое.",
+  "newSale.problem.timeUnchecked": "Не удалось проверить, свободно ли ещё время. Сделка не записана, нажми ещё раз.",
   "newSale.problem.time": "Укажи время в формате ЧЧ:ММ.",
   "newSale.problem.tooMany": "Слишком много размещений сразу. Выбери меньше каналов или дней.",
   "newSale.problem.quote": "Не удалось посчитать цену.",

@@ -159,6 +159,7 @@ const newSale = {
   "newSale.problem.day": "Choose a day.",
   "newSale.problem.timeOpen": "The time for a new day or channel is not chosen yet. Check it.",
   "newSale.problem.timeGone": "The suggested time has passed or was taken. Check the new one.",
+  "newSale.problem.timeUnchecked": "Could not check whether the time is still free. The deal was not recorded, try again.",
   "newSale.problem.time": "Enter the time as HH:MM.",
   "newSale.problem.tooMany": "Too many placements at once. Choose fewer channels or days.",
   "newSale.problem.quote": "Could not calculate the price.",

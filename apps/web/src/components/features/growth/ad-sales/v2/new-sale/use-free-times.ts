@@ -1,10 +1,11 @@
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { TelegramPublicationSlotOccurrencesByChannel } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
+import { placementKey } from "../../ad-sale-placement-draft";
 import { isTimeOpen, isTimeUnanswered, settleOpenTimes } from "../../ad-sale-placement-time";
 import { shiftDay, type NewSale } from "./shared";
 
@@ -12,6 +13,8 @@ import { shiftDay, type NewSale } from "./shared";
 const MAX_CHANNELS = 100, MAX_DAYS = 31;
 /** How many days ahead the nearest free slot is looked for; read in one request. */
 export const DAYS_AHEAD = 14;
+/** The last check before the sale is recorded does not hold the button longer than this. */
+const CHECK_TIMEOUT = 10_000;
 
 /** Days of the sale; a single placement may have been moved to a day of its own. */
 export const saleDays = ({ placementDates, placements }: Pick<NewSale, "placementDates" | "placements">) =>
@@ -48,8 +51,8 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
   const fits = enabled && ids.length > 0 && ids.length <= MAX_CHANNELS && further.length <= MAX_DAYS;
   const spans = [{ from: today, to: end }, ...further.map(date => ({ from: date, to: shiftDay(date, 1) }))];
   const combine = useCallback((reads: UseQueryResult<TelegramPublicationSlotOccurrencesByChannel>[]) => ({
-    slots: slotsByDay(reads.map(read => read.data), timezone), known: reads.map(read => read.isSuccess),
-    pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError), refetch: () => Promise.all(reads.map(read => read.refetch())),
+    slots: slotsByDay(reads.map(read => read.data), timezone), known: reads.map(read => read.data !== undefined),
+    pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError && !read.data), refetch: () => Promise.all(reads.map(read => read.refetch())),
   }), [timezone]);
   const { slots, known, pending, failed, refetch } = useQueries({ combine, queries: (fits ? spans : []).map(span => {
     const range = { from: zonedDateTimeToUtc(span.from, "00:00", timezone).toISOString(), to: zonedDateTimeToUtc(span.to, "00:00", timezone).toISOString() };
@@ -77,11 +80,15 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
   };
   /** The same, only when these days have no free slot. */
   const missing = (days: string[]) => free(days).length ? undefined : status(days);
-  /** Asks the server again: is this suggested time still free? */
+  /** Asks the server again whether these suggested times are still free; undefined when it does not answer in time. */
   const stillFree = async (open: { date: string; time: string }[]) => {
     if (!open.length) return true;
-    const reads = await refetch(), fresh = slotsByDay(reads.map(read => read.data), timezone);
-    return reads.every(read => read.isSuccess) && open.every(({ date, time }) => freeTimes(fresh, date, ids).includes(time));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reads = await Promise.race([refetch(), new Promise<undefined>(resolve => { timer = setTimeout(resolve, CHECK_TIMEOUT); })]);
+    clearTimeout(timer);
+    if (!reads?.every(read => read.isSuccess)) return undefined;
+    const fresh = slotsByDay(reads.map(read => read.data), timezone);
+    return open.every(({ date, time }) => freeTimes(fresh, date, ids).includes(time));
   };
   return { today, timezone, free, nearest, status, missing, pending, stillFree };
 }
@@ -90,17 +97,25 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
  * Chooses the nearest free slot, and chooses again when the channels change or the slot has passed or been taken. A time
  * given by hand or by the pressed slot is left alone; so is a day, and then only its own times are suggested.
  */
-export function useSuggestedTime({ sale, times, dayTouchedRef, enabled }:
-  { sale: NewSale; times: FreeTimes; dayTouchedRef: RefObject<boolean>; enabled: boolean }) {
-  const { placements } = sale, { nearest, today, timezone, pending, free } = times;
+export function useSuggestedTime({ sale, times, enabled }:
+  { sale: NewSale; times: FreeTimes; enabled: boolean }) {
+  const { placements, dayChosen } = sale, { nearest, today, timezone, pending, free } = times;
   const day = pending ? undefined : nearest?.date ?? today, days = saleDays(sale).join();
   const open = placements.length > 0 && placements.every(isTimeOpen);
+  // While the answer is on its way a suggestion from a draft waits for it.
+  const unsettled = enabled && !pending && settleOpenTimes(placements, free) !== placements;
+  const holds = !unsettled && !placements.some(isTimeUnanswered);
   useEffect(() => {
-    if (!enabled || !open || !day || dayTouchedRef.current || days === day) return;
+    if (!enabled || !open || !day || dayChosen || holds || days === day) return;
+    // The same placements go out on another day: their posts and prices stay.
+    sale.setPlacements(current => [...new Map(current.map(item => {
+      const key = placementKey(item.channelId, day);
+      return [key, { ...item, key, date: day, inventoryOpportunityKey: null, autoTime: { time: item.time, free: false } }];
+    })).values()]);
     sale.setPlacementDates([day]);
     sale.setPlacementDateRange({ from: day, to: day });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the answer or what it was asked for changes
-  }, [enabled, open, day, days]);
+  }, [enabled, open, day, days, dayChosen, holds]);
   // Nothing on the screen changes when the suggested slot passes, so the window looks again at that very moment.
   const [, setPassed] = useState(0);
   const first = enabled ? Math.min(...placements.filter(item => isTimeOpen(item) && !isTimeUnanswered(item))
@@ -110,7 +125,5 @@ export function useSuggestedTime({ sale, times, dayTouchedRef, enabled }:
     const timer = setTimeout(() => setPassed(count => count + 1), Math.min(Math.max(first - Date.now(), 0), 2 ** 31 - 1));
     return () => clearTimeout(timer);
   }, [first]);
-  // While the answer is on its way a suggestion from a draft waits for it.
-  const unsettled = enabled && !pending && settleOpenTimes(placements, free) !== placements;
   useEffect(() => { if (unsettled) sale.setPlacements(current => settleOpenTimes(current, free)); });
 }

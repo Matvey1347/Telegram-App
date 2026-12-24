@@ -23,6 +23,8 @@ export type AdSaleModalDraft = {
   selectedChannelIds: string[];
   placementDateRange: { from: string; to: string };
   placementDates?: string[];
+  /** The day was chosen by hand or by the opened slot; otherwise the window suggested it and may move it. */
+  dayChosen?: boolean;
   postMode: "shared" | "individual" | "none";
   placements: SalePlacementDraft[];
   networkPricingMode: "total" | "per-placement";
@@ -70,6 +72,8 @@ export function normalizeAdSaleModalDraft(
           ),
       ),
     ].sort(),
+    // An older draft does not say it: its day stays.
+    dayChosen: draft.dayChosen ?? true,
     postMode: draft.postMode ?? "shared",
     placements,
     networkPricingMode: draft.networkPricingMode ?? "per-placement",

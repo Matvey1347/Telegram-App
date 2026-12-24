@@ -49,7 +49,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [edited, setEdited] = useState(false);
   const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), dayTouchedRef = useRef(false), priceTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), priceTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -59,7 +59,6 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   useEffect(() => {
     if (!open) return;
     originTouchedRef.current = sellerTouchedRef.current = priceTouchedRef.current = false;
-    dayTouchedRef.current = Boolean(props.initialScheduledAt);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
@@ -70,7 +69,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // What was sent, or may have been, stays as it is: a repeat under the same key has to be the same sale.
   const locked = sending || isAdSaleCheckoutUncertain();
   const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: saleDays(sale), timezone, enabled: suggests });
-  useSuggestedTime({ sale, times, dayTouchedRef, enabled: suggests && !locked });
+  useSuggestedTime({ sale, times, enabled: suggests && !locked });
   useListPrice({ sale, priceTouchedRef, enabled: suggests });
   // The seller is the current user until another one, or nobody, is chosen by hand.
   const { assignedMemberId, setAssignedMemberId } = sale;
@@ -89,9 +88,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const resume = (form: AdSaleModalDraft) => {
     // A draft keeps every answer it has, "nobody" as the seller too.
     originTouchedRef.current = sellerTouchedRef.current = true;
-    // Today with a suggested time may move on once that time is gone; any other day was chosen.
-    dayTouchedRef.current = form.placements.some(item => !isTimeOpen(item) || item.date > times.today);
     priceTouchedRef.current = isTypedTotal(form);
+    // Restoring the total switches to one price for all; prices of single placements are answers too.
+    if (form.networkPricingMode === "per-placement") { sale.networkPricing.setMode("per-placement"); sale.setPlacements(form.placements); }
     setChoice(null);
     setEdited(true);
     setViewingSaved(false);
@@ -100,7 +99,6 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
   const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
     originTouchedRef.current = sellerTouchedRef.current = priceTouchedRef.current = false;
-    dayTouchedRef.current = Boolean(props.initialScheduledAt);
     setAssignedMemberId(currentMemberId ?? "");
   };
   // The form's own preview is English and shared with the classic window.
@@ -158,7 +156,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       if (!ready.canSubmit) return { message: t("newSale.notReady") };
       setSending(true);
       // A place may have been sold while the window was open, and the server does not check it.
-      if (!ready.externalSale && !isAdSaleCheckoutUncertain() && !await times.stillFree(ready.placements.filter(isTimeOpen))) return { stepId: "when", message: t("newSale.problem.timeGone") };
+      const free = ready.externalSale || isAdSaleCheckoutUncertain() || await times.stillFree(ready.placements.filter(isTimeOpen));
+      if (!free) return free === false ? { stepId: "when", message: t("newSale.problem.timeGone") } : { message: t("newSale.problem.timeUnchecked") };
       if (await ready.submit() && savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
       // The controller closes the window itself, or leaves the reason in `submissionError`.
       return false;
@@ -192,7 +191,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         skip: Boolean(props.initialChannelId) && sale.effectiveChannelIds.length > 0,
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
-      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} times={times} dayTouchedRef={dayTouchedRef} onEdit={onEdit} />,
+      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} times={times} onEdit={onEdit} />,
         { validate: () => timeMissing() ?? problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.

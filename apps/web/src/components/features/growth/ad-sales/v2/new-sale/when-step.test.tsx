@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { useRef, useState, type ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import type { SalePlacementDraft } from "../../ad-sale-types";
@@ -22,16 +22,15 @@ const turn = () => fireEvent.click(screen.getByText("turn"));
 
 function Steps({ date = day }: { date?: string }) {
   const [step, setStep] = useState<"when" | "settings">("when");
-  const dayTouchedRef = useRef(true);
   const [items, setItems] = useState([placement("c1"), placement("c2")].map(item => ({ ...item, date })));
-  const sale = { placements: items, setPlacements: setItems, placementDates: [date], effectiveChannelIds: ["c1", "c2"], commonFormats: products,
+  const sale = { placements: items, setPlacements: setItems, dayChosen: true, setDayChosen: vi.fn(), placementDates: [date], effectiveChannelIds: ["c1", "c2"], commonFormats: products,
     productsByChannelId: { c1: products, c2: products }, networkPricing: { mode: "total" } } as unknown as NewSale;
   const free = useFreeTimes({ channelIds: ["c1", "c2"], dates: [date], timezone: "UTC", enabled: true });
-  useSuggestedTime({ sale, times: free, dayTouchedRef, enabled: true });
+  useSuggestedTime({ sale, times: free, enabled: true });
   return <>
     <output data-testid="times">{items.map(item => item.time).join()}</output>
     <button onClick={() => setStep(step === "when" ? "settings" : "when")}>turn</button>
-    {step === "when" ? <WhenStep sale={sale} channels={channels} timezone="UTC" times={free} dayTouchedRef={dayTouchedRef} onEdit={onEdit} />
+    {step === "when" ? <WhenStep sale={sale} channels={channels} timezone="UTC" times={free} onEdit={onEdit} />
       : <PlacementSettings sale={sale} channels={channels} prices={false} onEdit={onEdit} />}
   </>;
 }

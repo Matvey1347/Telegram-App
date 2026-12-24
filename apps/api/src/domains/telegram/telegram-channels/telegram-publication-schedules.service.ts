@@ -425,15 +425,19 @@ export class TelegramPublicationSchedulesService {
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     includeReservations = true,
+    /** Marks the slots sold without a post yet; only for those who may see the sales. */
+    includeSales = false,
   ) {
     const mode = includeReservations ? 'reservations' : 'slots';
-    return (await this.readOccurrences(userId, query, mode)).result;
+    return (await this.readOccurrences(userId, query, mode, includeSales))
+      .result;
   }
 
   private async readOccurrences(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     mode: 'reservations' | 'slots' | 'dashboard',
+    includeSales = false,
   ) {
     const adsOnly = mode === 'dashboard';
     const channelIds = [
@@ -558,7 +562,7 @@ export class TelegramPublicationSchedulesService {
       }),
     );
     const placements =
-      mode === 'reservations' && slotIds.length
+      includeSales && slotIds.length
         ? await this.prisma.telegramAdSalePlacement.findMany({
             where: {
               workspaceId,
