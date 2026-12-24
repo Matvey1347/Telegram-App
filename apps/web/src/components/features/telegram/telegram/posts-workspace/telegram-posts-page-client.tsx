@@ -1,6 +1,6 @@
 "use client";
 
-import { CREATE_AT_PARAM, useCreateRequest } from "@/hooks/use-create-request";
+import { createSlotParams, readSlot, useCreateRequest } from "@/hooks/use-create-request";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -81,9 +81,12 @@ export function TelegramPostsPageClient({
   });
   const availableChannels = useMemo(() => channels.data ?? [], [channels.data]);
   const channel = availableChannels.find((item) => item.id === channelId);
+  const slot = readSlot(searchParams);
+  // A time chosen for one channel must never open another channel's editor.
+  const slotRejected = Boolean(slot && availableChannels.length && (!channel || slot.channelId !== channelId));
 
   useEffect(() => {
-    if (typeof window === "undefined" || !availableChannels.length) return;
+    if (typeof window === "undefined" || !availableChannels.length || slotRejected) return;
     const params = new URLSearchParams(searchParams.toString());
     const savedChannelId = window.localStorage.getItem(
       lastSelectedTelegramPostsChannelKey,
@@ -143,6 +146,7 @@ export function TelegramPostsPageClient({
     postId,
     router,
     searchParams,
+    slotRejected,
   ]);
 
   const startNewPost = () => {
@@ -152,9 +156,9 @@ export function TelegramPostsPageClient({
   // Wait for the channel route: `/telegram-posts` first redirects to the last used channel.
   useCreateRequest(["post"], (_, slot) => {
     if (!slot) return startNewPost();
-    // The time stays in the address: Next remounts this page when its query changes, which would drop state.
-    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor", extraParams: new URLSearchParams({ [CREATE_AT_PARAM]: slot.at }) }));
-  }, Boolean(routeChannelIdValue && channel));
+    // The slot stays in the address: Next remounts this page when its query changes, which would drop state.
+    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor", extraParams: createSlotParams(slot) }));
+  }, Boolean(routeChannelIdValue && channel && !slotRejected));
 
   const navigateToChannel = (nextChannelId: string) => {
     if (typeof window !== "undefined") {
@@ -191,7 +195,7 @@ export function TelegramPostsPageClient({
           onImportModeChange={setImportMode}
         />
       ) : null}
-      {channels.isLoading || (autopilotRunId === null && !channel && availableChannels.length > 0) ? <LoadingState /> : null}
+      {channels.isLoading || (autopilotRunId === null && !channel && !slotRejected && availableChannels.length > 0) ? <LoadingState /> : null}
       {channels.isError ? (
         <EmptyState text={t("common.error.generic")} />
       ) : null}
@@ -201,6 +205,9 @@ export function TelegramPostsPageClient({
       {autopilotRunId === null && !channels.isLoading && !channels.error && !availableChannels.length ? (
         <EmptyState text={t("telegram.posts.noChannels")} />
       ) : null}
+      {autopilotRunId === null && slotRejected ? (
+        <EmptyState text={t("telegram.posts.slotChannelUnavailable")} />
+      ) : null}
       {channel && autopilotRunId !== null ? (
         <AutopilotReportDrafts
           key={JSON.stringify([channel.id, autopilotRunId])}
@@ -208,7 +215,7 @@ export function TelegramPostsPageClient({
           runId={autopilotRunId}
         />
       ) : null}
-      {channel && autopilotRunId === null ? (
+      {channel && autopilotRunId === null && !slotRejected ? (
         <div>
           <TelegramPostWorkspace
             key={channel.id}
@@ -221,7 +228,7 @@ export function TelegramPostsPageClient({
             channelPublishingCapabilities={channel.publishingCapabilities}
             workspaceTimezone={workspaceTimezone}
             newPostToken={newPostToken}
-            newPostAt={searchParams.get(CREATE_AT_PARAM)}
+            newPostAt={slot?.at ?? null}
             importMode={importMode}
             onImportModeChange={setImportMode}
             initialPostId={postId}

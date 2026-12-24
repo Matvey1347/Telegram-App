@@ -6,8 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 /** `?create-new=<kind>` values that open an existing "new …" window on its own page. */
 export type CreateKind = "sale" | "purchase" | "mutual-promotion" | "post" | "expense" | "income" | "transfer";
 export const CREATE_PARAM = "create-new";
-export const CREATE_AT_PARAM = "create-at";
-const SLOT_PARAMS = { channelId: "create-channel", at: CREATE_AT_PARAM } as const;
+const SLOT_PARAMS = { channelId: "create-channel", at: "create-at" } as const;
 
 /** A free place the new sale, promotion or post is meant for; `at` is an ISO instant. */
 export type CreateSlot = { channelId: string; at: string };
@@ -16,7 +15,7 @@ export function createSlotParams({ channelId, at }: CreateSlot) {
   return new URLSearchParams({ [SLOT_PARAMS.channelId]: channelId, [SLOT_PARAMS.at]: at });
 }
 
-function readSlot(params: URLSearchParams): CreateSlot | null {
+export function readSlot(params: Pick<URLSearchParams, "get">): CreateSlot | null {
   const channelId = params.get(SLOT_PARAMS.channelId);
   const at = Date.parse(params.get(SLOT_PARAMS.at) ?? "");
   return channelId && Number.isFinite(at) ? { channelId, at: new Date(at).toISOString() } : null;
