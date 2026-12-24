@@ -17,8 +17,8 @@ it("keeps plan prices, counts an ad only once and blocks a free slot even under 
   const slot = { slotId:"1", title:"", kind:"AD" as const, scheduledAt:at, time:"22:30", timezone:"UTC", state:"AVAILABLE" as const };
   const data = combineCalendar([{ ...ad, placementAmount:{currency:"USD",amount:"4"} }], [{
     placements:[], adSlotsByChannel:{a:[slot], b:[slot]}, publications:[
-      { ...ad, at, status:"SCHEDULED" },
-      { id:"p", channelId:"a", at, title:"Post", kind:"CONTENT", status:"SCHEDULED" }
+      { ...ad, at, status:"SCHEDULED", managedPostId:null },
+      { id:"p", channelId:"a", at, title:"Post", kind:"CONTENT", status:"SCHEDULED", managedPostId:null }
     ]}], "Asia/Tokyo");
   const day = data.get("2030-01-02")!;
   expect(day.events.map(e => e.id)).toEqual(["ad","p"]);
@@ -33,7 +33,7 @@ it("attaches sibling deliveries to their publication by managed ID, even after d
   const plan = {id:"plan:pub:a:"+at,channelId:"a",title:"Exchange",scheduledAt:at,kind:"VP" as const,
     crossPromotionPlanId:"plan",publicationId:"pub",slotId:null,deliveries};
   const data = combineCalendar([plan], [{placements:[],adSlotsByChannel:{},publications:deliveries.map(d=>({
-    channelId:d.channelId,id:d.managedPostId,title:"Other title",kind:"VP",status:"PUBLISHED",at:"2030-01-02T18:01:01.000Z",
+    channelId:d.channelId,id:d.managedPostId,title:"Other title",kind:"VP",status:"PUBLISHED",at:"2030-01-02T18:01:01.000Z", managedPostId:d.managedPostId,
   }))}],"UTC");
   expect(data.get("2030-01-02")?.events.map(e=>[e.channelId,e.crossPromotionPlanId,e.status])).toEqual([
     ["a","plan","PUBLISHED"], ["b","plan","PUBLISHED"],
