@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CrossPromotionPlan, TelegramAdProduct, TelegramChannelNetworkOption } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
@@ -8,7 +8,7 @@ import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { StepWindow, type StepProblem, type WindowStep } from "@/components/ui/v2/step-window";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
-import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { PromotionKind } from "../../cross-promotion-create-steps";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
@@ -64,10 +64,6 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const { direct, exits, setExits, targets } = form;
   const [touched, setTouched] = useState(false);
   const [chosenMode, setMode] = useState<PostMode | null>(null);
-  const autoTimeRef = useRef<string | null>(null);
-  // An empty form is dated a day after its creation, to the minute: that time is a placeholder, not a choice.
-  const created = plan ? null : drafts.currentDraft?.createdAt;
-  const blankTime = created ? channelLocalTime(new Date(Date.parse(created) + 86_400_000).toISOString(), timezone) : "";
   const [sources, setSources] = useState<Record<string, TargetSource>>({});
   const plans = useQuery({ queryKey: crossPromotionPlanKeys.combined, queryFn: crossPromotionPlansApi.listAll, enabled: direct }).data ?? NO_PLANS;
   const hasPost = hasCrossPromotionPostContent(exits.post);
@@ -125,7 +121,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
       id: "when", question: direct ? say("Когда и на сколько?", "When and for how long?") : say("Когда выйдет?", "When does it go out?"),
       review: review.when, validate: checkWhen,
       content: <WhenStep exits={exits} onChange={change} channels={channels} products={products} timezone={timezone} repeatable={direct}
-        blankTime={blankTime} autoTimeRef={autoTimeRef} onAutoTime={setExits} />,
+        suggestTime={form.timeOpen} onSuggest={setExits} onTimeChosen={form.closeTime} />,
     },
     {
       id: "their", question: direct ? say("Какие мои каналы рекламирует партнёр?", "Which of my channels does the partner advertise?") : say("Что продвигаем?", "What do we advertise?"),

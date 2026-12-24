@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { DateInput } from "@/components/ui/date-inputs";
@@ -28,7 +28,7 @@ export function dayLabel(date: string, locale: string, today = "") {
   return `${weekday[0].toUpperCase()}${weekday.slice(1)} ${part({ day: "numeric", ...(near ? {} : { month: "short" }) })}`;
 }
 
-export function WhenStep({ exits, onChange, channels, products, timezone, repeatable, blankTime, autoTimeRef, onAutoTime }: {
+export function WhenStep({ exits, onChange, channels, products, timezone, repeatable, suggestTime, onSuggest, onTimeChosen }: {
   exits: Exits;
   onChange: (exits: Exits) => void;
   channels: readonly TelegramChannel[];
@@ -36,11 +36,10 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   timezone: string;
   /** Mutual promotion: several days and an advertising format. Own channels go out once and keep the post. */
   repeatable: boolean;
-  /** The time an empty form comes with; nobody chose it. */
-  blankTime: string;
-  /** The last suggested time, "" once a person chose one, null before both. */
-  autoTimeRef: RefObject<string | null>;
-  onAutoTime: (exits: Exits) => void;
+  /** Nobody chose the time yet: it follows the last slot that is free on the chosen days. */
+  suggestTime: boolean;
+  onSuggest: (exits: Exits) => void;
+  onTimeChosen: () => void;
 }) {
   const copy = useCopy(), { say, locale } = copy;
   const [ownTime, setOwnTime] = useState(false);
@@ -56,16 +55,17 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const formats = commonFormats(exits.publisherIds, products), format = chosenFormat(exits.publisherIds, exits.publisherSettings, products);
   const product = Object.values(products).flat().find(({ name }) => name === format);
   const kept = product?.deleteAfterHours ?? product?.feedDurationHours;
-  const suggested = slots.free.includes(exits.time) ? undefined : slots.free.at(-1);
-  useEffect(() => {
-    if (!suggested || exits.time !== (autoTimeRef.current ?? blankTime)) return;
-    autoTimeRef.current = suggested;
-    onAutoTime(withTime(exits, suggested));
-  });
-  const chooseTime = (time: string) => { autoTimeRef.current = ""; onChange(withTime(exits, time)); };
-  const pick = (date: string) => onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
+  const suggested = suggestTime ? slots.free.at(-1) : undefined;
+  useEffect(() => { if (suggested && suggested !== exits.time) onSuggest(withTime(exits, suggested)); });
+  const chooseTime = (time: string) => { onTimeChosen(); onChange(withTime(exits, time)); };
+  const pick = (date: string) => {
+    const next = repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date);
+    // Without the first day its repeat takes over, with the time that was set for it.
+    if (next.time !== exits.time) onTimeChosen();
+    onChange(next);
+  };
   const override = (id: string, key: "dates" | "times" | "formatIds", value: string) => {
-    if (key === "times") autoTimeRef.current = "";
+    if (key === "times") onTimeChosen();
     onChange({ ...exits, publisherSettings: { ...exits.publisherSettings, [key]: { ...exits.publisherSettings[key], [id]: value } } });
   };
 
