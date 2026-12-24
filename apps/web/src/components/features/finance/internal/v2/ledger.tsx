@@ -9,7 +9,7 @@ import type { FinanceOverview } from "../internal-finance-overview";
 import { FinanceActionMenu } from "../finance-action-menu";
 import { FinanceTransactionFilterToolbar } from "../finance-transaction-filter-toolbar";
 import { FinancePagination } from "../finance-pagination";
-import { linkedAdSaleHref } from "../linked-ad-sale-transaction";
+import { linkedAdSaleHref, paymentNeedsReview } from "../linked-ad-sale-transaction";
 import { Amount } from "./accounts";
 import { Direction } from "./direction";
 import styles from "./money.module.css";
@@ -74,6 +74,10 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
           const label = linked?.saleTitle || item.description || item.categoryRef?.name || item.category;
           const content = <><Direction kind={item.type} />
             <span className="min-w-0 flex-1">{label}
+              {linked?.kind === "reversal" ? <small className="block text-rose-300">{ru ? "Сторно оплаты" : "Payment reversal"}</small>
+                : linked?.status === "VOIDED" && <small className="block text-rose-300">{ru ? "Оплата отменена" : "Voided payment"}</small>}
+              {linked && paymentNeedsReview(linked, item.date) && <small className="block text-amber-300">
+                {ru ? "Требует проверки" : "Requires review"}</small>}
               <span className={styles.caption}>{[formatDate(item.date, undefined, m.timezone), item.account?.name,
                 item.description && (item.categoryRef?.name ?? item.category)].filter(Boolean).join(" · ")}</span></span>
             <span className={item.type === "income" ? "text-emerald-300" : ""}>

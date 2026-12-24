@@ -13,11 +13,17 @@ vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: 
 vi.mock("@/lib/api", () => {
   const page = (items: unknown[]) => async () => ({ items, pagination: { totalItems: items.length, totalPages: 1 } });
   const account = { id: "bank", name: "Bank", balance: 12, currency: "USD", isActive: true };
+  const payment = { saleId: "a b", saleTitle: "Sale invoice", kind: "payment", status: "ACTIVE", paidAt: "2026-01-03" };
+  const receipts = [payment, { ...payment, saleTitle: "Void invoice", status: "VOIDED" },
+    { ...payment, saleTitle: "Refund", kind: "reversal", status: "VOIDED", paidAt: "2026-01-01" },
+    { ...payment, saleTitle: "Mismatch", paidAt: "2026-01-02" }];
   return {
     accountsApi: { listPage: page([account]), balances: async () => [account], list: async () => [account] },
     transactionCategoriesApi: { listAll: async () => [] }, transfersApi: { listPage: page([]) }, currenciesApi: { getSettings: vi.fn() },
-    transactionsApi: { listPage: vi.fn(page([{ id: "sale", account, type: "income", amount: 12, currency: "USD",
-      date: "2026-01-03", adSalePayment: { saleId: "a b", saleTitle: "Sale invoice" } }])) },
+    transactionsApi: { listPage: vi.fn(page(receipts.map(adSalePayment => ({
+      id: adSalePayment.saleTitle, account, type: adSalePayment.kind === "reversal" ? "expense" : "income",
+      amount: 12, currency: "USD", date: "2026-01-03", adSalePayment,
+    })))) },
   };
 });
 
@@ -28,6 +34,10 @@ it("opens account operations, links to the sale and offers all three recording p
   fireEvent.click(await screen.findByText("Bank"));
   await waitFor(() => expect(transactionsApi.listPage).toHaveBeenCalledWith(expect.objectContaining({ accountId: "bank" })));
   expect(await screen.findByRole("link", { name: /Sale invoice/ })).toHaveAttribute("href", "/ad-sales/sales?saleId=a+b");
+  expect(screen.getByRole("link", { name: /Void invoice/ })).toHaveTextContent("Voided payment");
+  expect(screen.getByRole("link", { name: /Refund/ })).toHaveTextContent("Payment reversal");
+  expect(screen.getByRole("link", { name: /Mismatch/ })).toHaveTextContent("Requires review");
+  expect(screen.getAllByText(/Requires review/)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Record money" }));
   for (const name of ["Income", "Expense", "Transfer between accounts"]) {
     expect(within(screen.getByRole("dialog")).getByRole("button", { name })).toBeVisible();

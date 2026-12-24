@@ -3,6 +3,7 @@ import { Landmark } from "lucide-react";
 import { currencyPresentation, type DisplayMoney } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { Account } from "@/lib/api";
+import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { toDisplayMoney } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -60,7 +61,7 @@ export function AccountList({ items, complete, onOpen }: {
           <span className={styles.icon}><Landmark size={19} strokeWidth={1.6} /></span>}
         <span className="min-w-0 flex-1">
           <span className="flex justify-between gap-3 wrap-anywhere">
-            <span>{account.name}</span>
+            <span>{accountDisplayName(account)}</span>
             <span className={value < 0 ? "text-rose-300" : ""}><Amount money={money} /></span>
           </span>
           <span className={styles.caption}>
