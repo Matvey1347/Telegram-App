@@ -151,6 +151,8 @@ it("sends exactly what the classic window sends for the same answers", async () 
   expect(await screen.findByRole("checkbox", { name: /City/ })).toBeChecked();
   await next();
   await timesKnown();
+  // Its schedule has no places, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
   await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
   await next();
@@ -463,6 +465,48 @@ it("does not leave the time question before the taken places are known", async (
   await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
   await next();
   await question("How much is it?");
+});
+
+const sold = (time: string) => ({ slotId: time, kind: "AD", state: "OCCUPIED", time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
+it.each([
+  ["every place of the day is sold", () => schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00")] }), "No free slots that day"],
+  ["the taken places could not be read", () => schedule.occurrencesByChannels.mockRejectedValue(new Error("offline")), "Could not check the free times"],
+])("asks for a time of one's own when %s", async (_name, answer, reason) => {
+  answer();
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent(reason);
+  // The default 12:00 is not shown as an answer, so the same time can still be typed on purpose.
+  expect(screen.getByLabelText("Own time")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next(); await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0].scheduledAt).toBe("2026-06-15T12:00:00.000Z");
+});
+
+it("does not record a day without free places that was chosen while editing the review and left by Back", async () => {
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await atPrice();
+  await next(); await next();
+  await question("Review");
+  fireEvent.click(button("Edit When and for how long?"));
+  await question("When and for how long?");
+  // Tomorrow has no places at all.
+  fireEvent.click(button(/16/));
+  await timesKnown();
+  await next("Back");
+  await question("Review");
+  await next("Record the sale");
+  await question("When and for how long?");
+  expect(screen.getByRole("alert")).toHaveTextContent("no common free slot");
+  expect(props.onSubmit).not.toHaveBeenCalled();
 });
 
 it("suggests a time for a day that came from the calendar without one", async () => {

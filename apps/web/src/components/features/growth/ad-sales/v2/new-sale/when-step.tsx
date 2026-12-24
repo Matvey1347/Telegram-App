@@ -10,6 +10,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
 import { useI18n } from "@/providers/i18n-provider";
+import type { TranslationKey } from "@/i18n/catalog";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { PlacementSettings } from "./placement-settings";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
@@ -23,8 +24,8 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
   timezone: string;
   /** Set once a time was chosen, restored or came with the slot: it is never replaced by a suggestion. */
   timeTouchedRef: RefObject<boolean>;
-  /** No time was chosen and it is not known yet which ones are free. */
-  onTimePending: (pending: boolean) => void;
+  /** Why the sale has no time yet: nobody chose one and no free one could be suggested. */
+  onTimePending: (reason: TranslationKey | null) => void;
   /** The user changed an answer here; a suggested time does not count. */
   onEdit: () => void;
 }) {
@@ -41,8 +42,16 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
   const today = channelLocalDateKey(new Date(), timezone);
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
   const { free, ready, pending, failed } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates, timezone });
-  useEffect(() => onTimePending(pending && !timeTouchedRef.current));
-  useEffect(() => () => onTimePending(false), [onTimePending]);
+  const suggested = free(dates).at(-1);
+  // Without a suggestion the default time is nobody's answer: it is neither shown nor accepted.
+  const [untimed, setUntimed] = useState(false);
+  const noTime = pending ? "newSale.slotsLoading" : failed ? "newSale.slotsFailed" : !ready ? "newSale.problem.time" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots";
+  useEffect(() => {
+    const missing = !timeTouchedRef.current && dates.length > 0 && !suggested;
+    setUntimed(missing);
+    onTimePending(missing ? noTime : null);
+    // `placements` change with every time that is set, here or for a single channel.
+  }, [timeTouchedRef, onTimePending, dates.length, suggested, noTime, placements]);
 
   const setTime = (time: string, date?: string) => sale.setPlacements(current =>
     current.map(item => !date || item.date === date ? { ...item, time } : item));
@@ -56,7 +65,6 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
     sale.setPlacementDates(next);
     if (next[0]) sale.setPlacementDateRange({ from: next[0], to: next[0] });
   };
-  const suggested = free(dates).at(-1);
   useEffect(() => {
     if (timeTouchedRef.current || !suggested) return;
     if (!free(dates).includes(timeOf())) setTime(suggested);
@@ -64,7 +72,7 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
   }, [suggested, dates.join()]);
 
   const times = (date?: string) => {
-    const list = free(date ? [date] : dates), value = timeOf(date), own = ownTime || !pending && !list.includes(value);
+    const list = free(date ? [date] : dates), value = untimed ? "" : timeOf(date), own = ownTime || !pending && !list.includes(value);
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
       hint={pending ? t("newSale.slotsLoading") : failed ? t("newSale.slotsFailed") : !ready ? undefined : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
       <div className="nx-chips">
