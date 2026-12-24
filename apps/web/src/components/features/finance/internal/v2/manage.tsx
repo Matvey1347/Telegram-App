@@ -6,7 +6,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { FinanceActionMenu } from "../finance-action-menu";
 import { clientPage, FinancePagination } from "../finance-pagination";
-import { Amount, BalanceHero } from "./accounts";
+import { Amount, BalanceHero, nativeBalance } from "./accounts";
 import styles from "./money.module.css";
 
 export function Manage({ model: m, categories }: { model: FinanceOverview; categories: boolean }) {
@@ -34,16 +34,19 @@ export function Manage({ model: m, categories }: { model: FinanceOverview; categ
         <IconAvatar label={item.name} icon={item.iconPresentation} /><span className="flex-1">{item.name}</span>
         <FinanceActionMenu label={item.name} onEdit={() => m.setEditor({ kind: "category", item })}
           onDelete={item.isSystem ? undefined : () => m.setDeleting({ kind: "category", item })} />
-      </div>) : accounts.data?.items.map(item => <div key={item.id} className={styles.row}>
-        <IconAvatar label={item.name} icon={item.iconPresentation} />
-        <span className="flex-1">{accountDisplayName(item)}
-          <small className={styles.caption}>{item.transactionStats?.count ?? 0} {ru ? "операций" : "transactions"}</small></span>
-        <span><Amount money={item.displayBalance ?? { currency: item.currency, amount: String(item.balance ?? item.calculatedBalance ?? 0) }} /></span>
-        <FinanceActionMenu label={item.name} onEdit={() => m.setEditor({ kind: "account", item })}
-          onDelete={() => (archived ? m.restoreAccount : m.archiveAccount).mutate(item.id)}
-          destructiveActionIcon={archived ? ArchiveRestore : Archive} destructive={false}
-          destructiveActionLabel={archived ? (ru ? "Восстановить" : "Restore") : (ru ? "В архив" : "Archive")} />
-      </div>)}
+      </div>) : accounts.data?.items.map(item => {
+        const money = item.displayBalance ?? nativeBalance(item);
+        return <div key={item.id} className={styles.row}>
+          <IconAvatar label={item.name} icon={item.iconPresentation} />
+          <span className="flex-1">{accountDisplayName(item)}
+            <small className={styles.caption}>{item.transactionStats?.count ?? 0} {ru ? "операций" : "transactions"}</small></span>
+          {money && <span><Amount money={money} /></span>}
+          <FinanceActionMenu label={item.name} onEdit={() => m.setEditor({ kind: "account", item })}
+            onDelete={() => (archived ? m.restoreAccount : m.archiveAccount).mutate(item.id)}
+            destructiveActionIcon={archived ? ArchiveRestore : Archive} destructive={false}
+            destructiveActionLabel={archived ? (ru ? "Восстановить" : "Restore") : (ru ? "В архив" : "Archive")} />
+        </div>;
+      })}
       {!(categories ? m.pagedCategories.length : accounts.data?.items.length) && <p>{ru ? "Пока пусто" : "No results"}</p>}</div>}
     {categories ? <FinancePagination state={categoryPage} setState={setCategoryPage} loading={query.isFetching}
       data={clientPage(currentCategories.data?.length ?? 0, categoryPage)} /> :

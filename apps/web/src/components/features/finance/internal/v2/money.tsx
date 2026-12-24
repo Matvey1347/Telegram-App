@@ -68,11 +68,14 @@ export function Money({ model }: { model: FinanceOverview }) {
           !accounts.data?.items.length ? <Button variant="secondary" onClick={() => setEditor({ kind: "account" })}>
             <Plus size={18} />{ru ? "Новый счёт" : "New account"}</Button> :
           <AccountList items={accounts.data.items} complete={accounts.data.pagination.totalPages <= 1}
-            onOpen={account => { model.transactionFilters.setAccountId(account.id); switchTo("transactions"); }} />}
+            onOpen={account => { model.transactionFilters.setSearch("");
+              model.transactionFilters.setType("all");
+              model.transactionFilters.setAccountId(account.id);
+              switchTo("transactions"); }} />}
         {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching}
           state={accountPage} setState={setAccountPage} />}
       </>}
-    <Modal open={cash} onClose={() => setCash(false)} title={record} closeLabel={ru ? "Закрыть" : "Close"}>
+    <Modal open={cash} onClose={() => setCash(false)} title={<span className={styles.cash}>{record}</span>} closeLabel={ru ? "Закрыть" : "Close"}>
       {actions.map(([kind, label]) => <button key={kind} className={styles.row} onClick={() => {
         setCash(false);
         setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind });

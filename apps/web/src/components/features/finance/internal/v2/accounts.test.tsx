@@ -35,3 +35,10 @@ it("distinguishes accounts with the same name by owner", () => {
   expect(screen.getByText("Card (Mary)")).toBeVisible();
   expect(screen.getByText("Card (Alex)")).toBeVisible();
 });
+
+it("keeps a known zero distinct from a missing balance", () => {
+  const unknown = { ...account("Archived", 0), balance: undefined, calculatedBalance: null };
+  render(<AccountList items={[unknown, account("Wallet", 0)]} complete onOpen={vi.fn()} />);
+  expect(screen.getByRole("button", { name: /Archived/ })).not.toHaveTextContent("0 $");
+  expect(screen.getByRole("button", { name: /Wallet/ })).toHaveTextContent("0 $");
+});

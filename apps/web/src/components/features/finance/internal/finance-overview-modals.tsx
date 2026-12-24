@@ -11,7 +11,7 @@ import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
 
-const localDate = (value?: string) => {
+export const localDate = (value?: string) => {
   const date = value ? new Date(value) : new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
