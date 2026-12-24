@@ -204,11 +204,11 @@ export function ChannelSettingsModal({
       stableHeight={v2}
       loading={modalAction.pending || registerPending || botCheckPending}
       footer={
-        <div className="flex justify-end gap-2">
+        <div className={`flex justify-end gap-2 ${v2 ? "flex-wrap" : ""}`}>
           {activeTab === "bot" && canManageBot ? (
             <div
               ref={setBotFooterEl}
-              className="mr-auto flex flex-wrap gap-2"
+              className={`mr-auto flex flex-wrap gap-2 ${v2 ? "max-sm:w-full" : ""}`}
             />
           ) : null}
           <Button type="button" variant="secondary" onClick={onClose}>
