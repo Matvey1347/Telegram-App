@@ -23,11 +23,25 @@ export class ManagedPostChecksStoppedError extends ManagedPostDeliveryBlockedErr
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
 const DEADLINE_MS = 30_000;
+const ABORT_SETTLE_MS = 2_000;
 // The claim is stamped before its write, the send deadline starts after it:
 // without the margin another run takes a post that is still being sent.
 const CLAIM_MS = DEADLINE_MS + 10_000;
 
 /** Durable ownership belongs to each post, never to a whole batch of channels. */
+/** Waits for the outcome, whatever it is, but no longer than `ms`. */
+async function settledWithin(work: Promise<unknown>, ms: number) {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    work.catch(() => undefined),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 @Injectable()
 export class TelegramManagedPostDeliveryDispatcherService {
   private readonly logger = new Logger(
@@ -341,9 +355,10 @@ export class TelegramManagedPostDeliveryDispatcherService {
     };
     let timer: NodeJS.Timeout | undefined;
     let completed = false;
+    const execution = execute();
     try {
       await Promise.race([
-        execute(),
+        execution,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             controller.abort();
@@ -358,6 +373,10 @@ export class TelegramManagedPostDeliveryDispatcherService {
       ]);
       completed = true;
     } catch (error) {
+      // An aborted attempt may still be recording that it sent nothing. Without
+      // that record the post would wait as an uncertain send.
+      if (controller.signal.aborted)
+        await settledWithin(execution, ABORT_SETTLE_MS);
       const outcome = await this.journal.summarise(
         post.id,
         post.workspaceId,

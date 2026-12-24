@@ -366,7 +366,7 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
 
     it('keeps the pause when the claim ended before the reserve sent anything', async () => {
       await floodWith(0, 'primary-bot');
-      const [{ retryAt }] = await operations();
+      const [{ retryAt, updatedAt }] = await operations();
       const call = jest.fn();
       const begin = journal.begin.bind(journal);
       const spy = jest
@@ -393,6 +393,7 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
           status: 'REJECTED',
           errorCode: 429,
           retryAt,
+          updatedAt,
         },
       ]);
 

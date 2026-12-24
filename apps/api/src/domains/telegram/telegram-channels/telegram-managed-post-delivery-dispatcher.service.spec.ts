@@ -153,7 +153,7 @@ describe('durable publication dispatch', () => {
     ).resolves.toBe(true);
     await flush();
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(32_000);
     expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -174,7 +174,7 @@ describe('durable publication dispatch', () => {
     // Failure recovery itself can wait on a broken database connection. The
     // durable lease, not an immortal in-process set, decides who can recover.
     test.journal.summarise.mockImplementationOnce(() => new Promise(() => {}));
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(32_000);
     await expect(test.service.dispatch(post)).resolves.toBe(true);
     await flush();
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
@@ -247,7 +247,7 @@ describe('durable publication dispatch', () => {
     const admitted = test.service.dispatch(post);
     await jest.advanceTimersByTimeAsync(4_000);
     await expect(admitted).resolves.toBe(true);
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(32_000);
     expect(expiresAt - claimedAt).toBeGreaterThanOrEqual(30_000 + 10_000);
     expect(failedAt).toBeGreaterThan(0);
     expect(expiresAt).toBeGreaterThan(failedAt);
@@ -657,6 +657,37 @@ describe('durable publication dispatch', () => {
       post,
       'SENDERS_EXHAUSTED',
     );
+  });
+
+  it('retries soon when the deadline fires just before the attempt records that it sent nothing', async () => {
+    const test = setup();
+    let recorded = false;
+    test.journal.summarise.mockImplementation(() =>
+      Promise.resolve(
+        recorded
+          ? { state: 'RETRY', retryAt: new Date(Date.now() + 30_000) }
+          : test.publication.publishManagedPost.mock.calls.length
+            ? { state: 'UNKNOWN', retryAt: null, since: new Date() }
+            : { state: 'READY', retryAt: null },
+      ),
+    );
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30_500));
+      recorded = true;
+      throw new Error('Publication claim is no longer active');
+    });
+
+    await test.service.dispatch(post);
+    await jest.advanceTimersByTimeAsync(31_000);
+    await flush();
+
+    expect(test.alerts.notify).toHaveBeenCalledWith(post, 'RETRY');
+    const failed = test.prisma.telegramManagedPost.updateMany.mock.calls
+      .map(([input]) => (input as { data: Record<string, unknown> }).data)
+      .find((data) => data.status === 'FAILED');
+    expect(
+      (failed!.deliveryNextAttemptAt as Date).getTime() - Date.now(),
+    ).toBeLessThanOrEqual(30_000);
   });
 
   it('continues with the next sender when an earlier claim ended on a sender refusal', async () => {

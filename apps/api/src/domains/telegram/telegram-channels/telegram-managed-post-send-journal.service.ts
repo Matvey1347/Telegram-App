@@ -108,7 +108,11 @@ export function managedPostSendPayloadHash(payload: unknown): string {
 type PausedOperation = Pick<
   ManagedPostSendInput,
   'sourceType' | 'sourceId' | 'payloadHash'
-> & { retryAt: Date };
+> & {
+  retryAt: Date;
+  // When Telegram answered 429: later checks measure the evidence from here.
+  updatedAt: Date;
+};
 
 @Injectable()
 export class TelegramManagedPostSendJournalService {
@@ -250,6 +254,7 @@ export class TelegramManagedPostSendJournalService {
             sourceId: row.sourceId,
             payloadHash: row.payloadHash,
             retryAt: row.retryAt,
+            updatedAt: row.updatedAt,
           };
         row =
           await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
