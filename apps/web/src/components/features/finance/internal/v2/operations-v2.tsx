@@ -75,7 +75,8 @@ export function OperationsV2({ ru, filters, onFilters, filtersOpen, accounts, ca
       {filtersOpen && <SegmentedControl
         ariaLabel={ru ? "Показать" : "Show"}
         value={filters.show}
-        onChange={(show) => change({ show })}
+        // The transfers API has no text or category filter, so none stays set.
+        onChange={(show) => change(show === "transfer" ? { show, search: "", categoryId: "" } : { show })}
         options={[
           { value: "all", label: ru ? "Всё" : "All" },
           { value: "income", label: ru ? "Доходы" : "Income" },
@@ -85,17 +86,22 @@ export function OperationsV2({ ru, filters, onFilters, filtersOpen, accounts, ca
       />}
       {filtersOpen && (
         <Card className="grid gap-2 sm:grid-cols-2">
-          <Input aria-label={ru ? "Поиск" : "Search"} placeholder={ru ? "Поиск по названию" : "Search"} value={filters.search} onChange={(event) => change({ search: event.target.value })} />
+          {filters.show !== "transfer" && <Input aria-label={ru ? "Поиск" : "Search"} placeholder={ru ? "Поиск по названию" : "Search"} value={filters.search} onChange={(event) => change({ search: event.target.value })} />}
           <Select aria-label={ru ? "Счёт" : "Account"} value={filters.accountId} onChange={(event) => change({ accountId: event.target.value })}>
             <option value="">{ru ? "Все счета" : "All accounts"}</option>
             {accounts.map((account) => <option key={account.id} value={account.id} {...entityOptionIcon(account)}>{accountDisplayName(account)}</option>)}
           </Select>
-          <Select aria-label={ru ? "Категория" : "Category"} value={filters.categoryId} onChange={(event) => change({ categoryId: event.target.value })}>
-            <option value="">{ru ? "Все категории" : "All categories"}</option>
-            {categories.map((category) => <option key={category.id} value={category.id} {...entityOptionIcon(category)}>{category.name}</option>)}
-          </Select>
+          {filters.show !== "transfer" && (
+            <Select aria-label={ru ? "Категория" : "Category"} value={filters.categoryId} onChange={(event) => change({ categoryId: event.target.value })}>
+              <option value="">{ru ? "Все категории" : "All categories"}</option>
+              {categories.map((category) => <option key={category.id} value={category.id} {...entityOptionIcon(category)}>{category.name}</option>)}
+            </Select>
+          )}
           <DateRangeInput from={filters.from} to={filters.to} onChange={({ from, to }) => change({ from, to })} />
         </Card>
+      )}
+      {filters.show === "all" && (filters.search || filters.categoryId) && (
+        <p className="text-[13px] text-neutral-500">{ru ? "Переводы не участвуют в поиске и отборе по категории." : "Transfers are not searched or filtered by category."}</p>
       )}
       <div aria-busy={feed.loading}>
         {feed.error ? (

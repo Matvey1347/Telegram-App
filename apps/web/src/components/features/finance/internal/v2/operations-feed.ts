@@ -35,7 +35,8 @@ export function mergeOperations(transactions?: Loaded<Transaction>, transfers?: 
     .sort((a, b) => Date.parse(b.item.date) - Date.parse(a.item.date));
 }
 
-async function loadPages<T>(pages: number, load: (page: number) => Promise<{ items: T[]; pagination: { hasNextPage: boolean } }>): Promise<Loaded<T>> {
+/** Concatenates pages 1..`pages`, stopping at the last one. */
+export async function loadPages<T>(pages: number, load: (page: number) => Promise<{ items: T[]; pagination: { hasNextPage: boolean } }>): Promise<Loaded<T>> {
   const items: T[] = [];
   let more = false;
   for (let page = 1; page <= pages; page += 1) {

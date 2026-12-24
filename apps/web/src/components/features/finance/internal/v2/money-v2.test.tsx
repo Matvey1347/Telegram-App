@@ -77,6 +77,27 @@ describe("v2 Money", () => {
     expect(push).toHaveBeenCalledWith("/analytics");
   });
 
+  it("loads every account, not just the first hundred", async () => {
+    const second = { ...card, id: "a2", name: "Cash" };
+    api.accounts.mockImplementation(async ({ scope, page: number }) =>
+      scope === "archived" ? page([]) : number === 1 ? { items: [card], pagination: { hasNextPage: true } } : page([second]));
+    show();
+    expect(await screen.findByRole("button", { name: /Cash.*700/ })).toBeInTheDocument();
+  });
+
+  it("offers only the filters transfers support and says when a filter leaves them out", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Operations" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Search and filters" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "rent" } });
+    expect(screen.getByText(/Transfers are not searched/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Transfers" }));
+    expect(screen.queryByRole("textbox", { name: "Search" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(screen.getByRole("textbox", { name: "Search" })).toHaveValue("");
+  });
+
   it("records income, expense and transfer in the existing forms", async () => {
     show();
     for (const [name, target] of [

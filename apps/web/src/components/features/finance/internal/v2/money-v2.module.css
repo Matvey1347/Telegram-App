@@ -2,6 +2,7 @@
 .page { display: grid; gap: 12px; max-width: 860px; margin-inline: auto; }
 .page > * { min-width: 0; }
 .still:active { transform: none; }
+.page > div:first-child :global(.nx-more) { background: color-mix(in srgb, var(--color-neutral-800) 60%, transparent); }
 .line { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--color-neutral-800); }
 .line:last-child { border-bottom: 0; }
 .tap { flex: 1; min-width: 0; min-height: 44px; text-align: left; }
@@ -11,6 +12,7 @@
 .plain { background: var(--color-neutral-800); color: var(--color-neutral-300); }
 .account { display: flex; align-items: center; gap: 12px; padding-block: 12px; }
 .name { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 640; }
+.name > :last-child { white-space: nowrap; }
 .caption { display: block; color: var(--color-neutral-500); font-size: 13px; }
 .share { display: flex; align-items: center; gap: 12px; color: var(--color-neutral-500); font-size: 13px; }
 .share > i { flex: 1; height: 6px; overflow: hidden; border-radius: 6px; background: var(--color-neutral-800); }

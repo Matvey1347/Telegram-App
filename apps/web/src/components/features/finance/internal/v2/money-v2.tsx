@@ -15,15 +15,16 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AccountsV2, TotalHeroV2 } from "../../accounts/v2/accounts-v2";
 import type { AccountScope } from "../account-groups";
 import { useFinanceEditors } from "../use-finance-editors";
-import { NO_FILTERS } from "./operations-feed";
+import { loadPages, NO_FILTERS } from "./operations-feed";
 import { OperationsV2 } from "./operations-v2";
 import styles from "./money-v2.module.css";
 
 function useScopeAccounts(scope: AccountScope, currency?: string) {
-  const query = { scope, page: 1, pageSize: 100 };
+  const query = { scope, pageSize: 100 };
   return useQuery({
-    queryKey: accountKeys.accountPage(query, currency),
-    queryFn: () => accountsApi.listPage({ ...query, displayCurrency: currency }),
+    queryKey: accountKeys.accountPage({ ...query, every: true }, currency),
+    // Every account: the screen has no pager and the shares need the whole list.
+    queryFn: () => loadPages(Infinity, (page) => accountsApi.listPage({ ...query, page, displayCurrency: currency })),
     enabled: Boolean(currency),
   });
 }
