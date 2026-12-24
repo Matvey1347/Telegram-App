@@ -279,6 +279,36 @@ describe('TelegramAdSaleCheckoutJob', () => {
     expect(calls).toEqual(['post p1']);
   });
 
+  it('sends nothing for a placement cancelled while its post was waiting', async () => {
+    const { run, checkpoint, sales } = setup([
+      placement('p1', {
+        scheduledAt: at(-5),
+        managedPostId: 'm-p1',
+        managedPost: { status: 'DRAFT' },
+      }),
+    ]);
+    const { placements } = await sales.getSale();
+    // Cancelled by somebody else after the job had read the sale.
+    checkpoint.mockImplementation(() => {
+      sales.getSale.mockResolvedValue({
+        id: 's1',
+        placements: [{ ...placements[0], status: 'CANCELLED' }],
+      });
+      return Promise.resolve();
+    });
+
+    await expect(run()).resolves.toMatchObject({
+      status: 'PARTIAL',
+      failures: [
+        {
+          stepKey: 'p1:schedule',
+          error: { code: 'AD_SALE_CHECKOUT_PLACEMENT_GONE' },
+        },
+      ],
+    });
+    expect(sales.scheduleSale).not.toHaveBeenCalled();
+  });
+
   it('fails as a whole when the sale is gone', async () => {
     const { run, sales } = setup([placement('p1')]);
     sales.getSale.mockRejectedValue(new NotFoundException());

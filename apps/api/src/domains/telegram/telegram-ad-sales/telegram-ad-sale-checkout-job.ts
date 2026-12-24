@@ -134,34 +134,36 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
     const report = (phase: 'CREATING_POSTS' | 'SCHEDULING') =>
       progress({ phase, completed, failed: failed.length });
     const fail = (
-      placement: Placement | undefined,
+      id: string,
       step: 'post' | 'schedule',
       code: string,
       message: string,
       retryable: boolean,
     ) =>
       failed.push({
-        stepKey: `${placement?.id}:${step}`,
-        channelId: placement?.telegramChannelId ?? '',
+        stepKey: `${id}:${step}`,
+        channelId:
+          sale.placements.find((item) => item.id === id)?.telegramChannelId ??
+          '',
         error: { code: `AD_SALE_CHECKOUT_${code}`, message },
         retryable,
       });
 
-    const time = (id: string) =>
-      Date.parse(
-        sale.placements.find((item) => item.id === id)?.scheduledAt ?? '',
-      ) || 0;
+    const find = (id: string) => sale.placements.find((item) => item.id === id);
+    const gone = (id: string, step: 'post' | 'schedule') =>
+      fail(
+        id,
+        step,
+        'PLACEMENT_GONE',
+        'The placement was removed or cancelled',
+        false,
+      );
+    const time = (id: string) => Date.parse(find(id)?.scheduledAt ?? '') || 0;
     const ids = Object.keys(drafts).sort((a, b) => time(a) - time(b));
     for (const id of ids) {
-      let placement = sale.placements.find((item) => item.id === id);
+      let placement = find(id);
       if (!placement || placement.status === 'CANCELLED') {
-        fail(
-          placement,
-          'post',
-          'PLACEMENT_GONE',
-          'The placement was removed or cancelled',
-          false,
-        );
+        gone(id, 'post');
         await report('CREATING_POSTS');
         continue;
       }
@@ -181,24 +183,30 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
               'AD_SALE_CHECKOUT_POST_FAILED',
               'Could not create the post',
             );
-            fail(placement, 'post', 'POST_FAILED', message ?? '', true);
+            fail(id, 'post', 'POST_FAILED', message ?? '', true);
             await report('CREATING_POSTS');
             continue;
           }
         }
-        sale = await read();
-        placement = sale.placements.find((item) => item.id === id)!;
       }
       completed += 1;
       await report('CREATING_POSTS');
-      if (['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(placement.status)) {
+      await checkpoint();
+      // Read right before sending: it may have been cancelled or sent since.
+      sale = await read();
+      placement = find(id);
+      if (!placement || placement.status === 'CANCELLED') {
+        gone(id, 'schedule');
+      } else if (
+        ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(placement.status)
+      ) {
         completed += 1;
       } else if (
         !['DRAFT', 'SCHEDULED'].includes(placement.managedPost?.status ?? '')
       ) {
         // Never resent blindly: the sending journal of the post decides.
         fail(
-          placement,
+          id,
           'schedule',
           'NEEDS_CHECK',
           'Check the post before sending it again',
@@ -210,21 +218,20 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
         LATE_SEND_MS
       ) {
         fail(
-          placement,
+          id,
           'schedule',
           'TIME_PASSED',
           'The publication time has passed',
           false,
         );
       } else {
-        await checkpoint();
         const { results } = await sales.scheduleSale(userId, saleId, {
           placements: [{ placementId: id }],
         });
         if (results[0]?.success) completed += 1;
         else {
           fail(
-            placement,
+            id,
             'schedule',
             'SCHEDULE_FAILED',
             String(results[0]?.error ?? 'Could not schedule the post'),
