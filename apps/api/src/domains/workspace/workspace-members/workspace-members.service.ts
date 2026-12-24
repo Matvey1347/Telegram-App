@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { hasWorkspacePermission } from '@telegram-system/shared';
 import { WorkspaceAuthorizationService } from '../workspace-authorization/workspace-authorization.service';
 import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto } from './dto';
 import { toWorkspaceMemberResponse } from './workspace-member-response';
@@ -242,18 +243,17 @@ export class WorkspaceMembersService {
 
   /** Everyone sees the members; the invested amounts need finance.view. */
   async list(userId: string) {
-    const membership =
-      await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
-    const canViewFinance = await this.authorization.can(userId, 'finance.view');
+    // One context: the permission and the listed workspace can never differ.
+    const context = await this.authorization.context(userId);
+    const { workspaceId } = context;
+    const canViewFinance = hasWorkspacePermission(context, 'finance.view');
     const [rows, investments] = await Promise.all([
       this.prisma.workspaceMember.findMany({
-        where: { workspaceId: membership.workspaceId },
+        where: { workspaceId },
         include: this.memberInclude,
         orderBy: { createdAt: 'asc' },
       }),
-      canViewFinance
-        ? this.investmentTransactions(membership.workspaceId)
-        : undefined,
+      canViewFinance ? this.investmentTransactions(workspaceId) : undefined,
     ]);
 
     const byMember = aggregateInvestmentsByMember(investments ?? []);

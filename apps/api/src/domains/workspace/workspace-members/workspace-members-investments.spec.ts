@@ -75,9 +75,12 @@ describe('WorkspaceMembersService investments', () => {
       }),
     };
     const authorization = {
-      can: jest.fn((_userId: string, key: string) =>
-        Promise.resolve(key === 'finance.view' && viewer.financeView),
-      ),
+      context: jest.fn().mockResolvedValue({
+        workspaceId: 'ws-1',
+        memberId: viewer.memberId,
+        isOwner: viewer.role === WorkspaceRole.owner,
+        permissionKeys: viewer.financeView ? ['finance.view'] : [],
+      }),
       require: jest.fn((_userId: string, key: string) =>
         key === 'finance.view' && viewer.financeView
           ? Promise.resolve({ workspaceId: 'ws-1', memberId: viewer.memberId })
@@ -86,6 +89,7 @@ describe('WorkspaceMembersService investments', () => {
     };
     return {
       prisma,
+      workspaceService,
       service: new WorkspaceMembersService(
         prisma as never,
         workspaceService as never,
@@ -141,6 +145,23 @@ describe('WorkspaceMembersService investments', () => {
     expect(
       list.find((row) => row.id === 'm1')!.investmentSummary,
     ).toMatchObject({ totalInvestedPrimary: 140 });
+  });
+
+  it('reads amounts only from the workspace the permission came from', async () => {
+    const { service, prisma, workspaceService } = setup(accountant);
+    // Without x-workspace-id a second lookup may land in another workspace.
+    workspaceService.resolveWorkspaceMembershipForUser.mockResolvedValue({
+      id: 'm9',
+      workspaceId: 'ws-other',
+      role: WorkspaceRole.member,
+    });
+    await service.list('u2');
+
+    const sameWorkspace = expect.objectContaining({
+      where: { workspaceId: 'ws-1' },
+    }) as unknown;
+    expect(prisma.investment.findMany).toHaveBeenCalledWith(sameWorkspace);
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith(sameWorkspace);
   });
 
   it('refuses the summary without finance.view before reading amounts', async () => {
