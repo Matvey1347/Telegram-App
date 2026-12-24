@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calendarDays, requestRanges, combineCalendar } from "./calendar-data";
+import { calendarDays, requestRanges, combineCalendar, paymentOf } from "./calendar-data";
 
 it("requests three calendar months across DST using consecutive workspace midnights", () => {
   const days = calendarDays("threeMonths", "2028-02-29");
@@ -45,4 +45,12 @@ it("marks unpaid inventory without treating an absent payment status as paid", (
   const ad = {id:"a",title:"Sale",channelId:"a",kind:"AD" as const,slotId:null,scheduledAt:"2030-01-02T18:00:00Z"};
   const result = combineCalendar([ad,{...ad,id:"b"}],[],"UTC",new Map([["a","UNPAID"]]));
   expect(result.get("2030-01-02")?.events.map(e=>e.payment)).toEqual(["UNPAID",undefined]);
+});
+
+it("tells a free deal from one paid by join requests until money arrives", () => {
+  const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,financeSkipped:true,paymentStatus:"UNPAID" as const,saleReceivedAmount:"0"};
+  expect(paymentOf(deal)).toBe("FREE");
+  expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("LEADS");
+  expect(paymentOf({...deal,dealKind:"LEADS",saleReceivedAmount:"5",paymentStatus:"PAID"})).toBe("PAID");
+  expect(paymentOf({...deal,financeSkipped:false})).toBe("UNPAID");
 });

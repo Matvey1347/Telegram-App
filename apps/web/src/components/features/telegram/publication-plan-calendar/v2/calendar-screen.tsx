@@ -32,11 +32,11 @@ type Panel = "menu" | "plans" | { day: string } | { add: string; slot?: Slot } |
 function caption(period: Period, day: string, days: string[], ru: boolean) {
   const first = days[0], last = days[days.length-1];
   if (period==="day") return dateLabel(day,ru,{weekday:"short",day:"numeric",month:"long"});
-  if (period==="month") return dateLabel(first,ru,{month:"long",year:"numeric"});
+  if (period==="month") return dateLabel(first,ru,{month:"long"})+" "+first.slice(0,4);
   if (period==="threeMonths") return dateLabel(first,ru,{month:"long"})+" – "+dateLabel(last,ru,{month:"long"}).toLowerCase();
   if (first.slice(0,7)===last.slice(0,7)) return +first.slice(-2)+"–"+dateLabel(last,ru);
   const short = { month:"short",day:"numeric" } as const;
-  return dateLabel(first,ru,short)+" – "+dateLabel(last,ru,short);
+  return (dateLabel(first,ru,short)+" – "+dateLabel(last,ru,short)).replaceAll(".","");
 }
 
 export function CalendarScreen() {
@@ -69,7 +69,7 @@ export function CalendarScreen() {
   // Paging keeps the date inside the period, so forward and back returns to it.
   const anchor = period==="day" ? day : cursor||today;
   const p: ViewProps = {
-    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, ru, period, channels:visible, data, kind,
+    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, now, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
     add:(add,slot)=>setPanel({add,slot}), canMove:e=>canMove(e,workspace?.access,now),
     move:(move,initial)=>setPanel({move,initial}),
