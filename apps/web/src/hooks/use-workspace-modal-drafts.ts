@@ -274,6 +274,13 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     setCurrentDraft(null);
   }, [config, currentDraft, enabled]);
 
+  /** The draft got its id elsewhere, on the server: the copy in this browser goes on under that id. */
+  const renameCurrentDraft = useCallback((id: string) => {
+    if (!enabled || !currentDraft || currentDraft.id === id) return;
+    removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
+    setCurrentDraft({ ...currentDraft, id });
+  }, [config, currentDraft, enabled]);
+
   const storageKey = workspaceModalDraftStorageKey(namespace, workspaceId);
   useLayoutEffect(() => {
     if (!open || !enabled || !singleDraft) return;
@@ -313,6 +320,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     deleteDraft,
     createNewDraft: startCleanDraft,
     clearCurrentDraft,
+    renameCurrentDraft,
     clearMatchingSingleDraft,
     showDraftPicker,
   };

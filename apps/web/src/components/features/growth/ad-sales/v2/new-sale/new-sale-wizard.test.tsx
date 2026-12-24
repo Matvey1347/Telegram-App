@@ -335,8 +335,8 @@ const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", cr
   advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
 const openSaved = async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Saved drafts/ }));
-  // The seller filled in by the window may already have made a local draft: the saved ones come last.
-  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  // One row: a window that nobody answered leaves no draft of its own next to the saved one (#9888).
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");
 };
 const toPost = async () => {
@@ -620,22 +620,27 @@ it("keeps a sale left without a seller through both kinds of drafts", async () =
   await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
   await user.click(seller());
   await user.click(await screen.findByRole("option", { name: "Not assigned" }));
+  const key = "telegram-ad-sales:draft:workspace-1";
+  await waitFor(() => expect(localStorage.getItem(key)).toContain('"assignedMemberId":""'));
+  const kept = localStorage.getItem(key)!;
   await user.click(button("Cancel"));
   await user.click(button("Save draft"));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
   const payload = onSaveDraft.mock.calls[0][0];
   first.unmount();
 
-  // The draft kept in the workspace.
-  localStorage.removeItem("telegram-ad-sales:draft:workspace-1");
+  // The draft kept in the workspace. Continued and not changed, it leaves no copy in the browser.
+  expect(localStorage.getItem(key)).toBeNull();
   const saved = renderSale({ savedDrafts: savedSale(payload) });
   await waitFor(() => expect(saved.client.isFetching()).toBe(0));
   await openSaved();
   await next("Back"); await next("Back");
   expect(seller()).toHaveTextContent("Not assigned");
   saved.unmount();
+  expect(localStorage.getItem(key)).toBeNull();
 
-  // The draft kept in the browser goes all the way to the request.
+  // The draft kept in the browser, as it was before it was saved, goes all the way to the request.
+  localStorage.setItem(key, kept);
   const { props } = renderSale();
   await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");

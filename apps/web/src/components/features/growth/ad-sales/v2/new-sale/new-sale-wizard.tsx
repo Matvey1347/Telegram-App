@@ -14,7 +14,7 @@ import { useOptionalBackgroundModal } from "@/providers/background-modal-provide
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
-import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
+import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { isTimeOpen, isTimeUnanswered } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
@@ -82,10 +82,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
   const close = () => { if (background) background.close(); else props.onClose(); };
-  const stored = savedDrafts.flatMap(draft => {
-    const form = normalizeAdSaleModalDraft(draft.payload);
-    return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
-  });
+  const stored = savedSaleDraftRows(savedDrafts), isLocal = (id: string) => sale.pendingDrafts.some(item => item.id === id);
   const resume = (form: AdSaleModalDraft) => {
     // A draft keeps every answer it has, "nobody" as the seller too.
     originTouchedRef.current = sellerTouchedRef.current = true;
@@ -107,16 +104,18 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     subtitle: draft.form.externalSale ? draft.form.externalChannelOwner || t("newSale.externalChannels")
       : counted(i18n, "channels", draft.form.selectedChannelIds.length || draft.form.placements.length) } }));
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
-    pendingDrafts: viewingSaved ? [...named(sale.pendingDrafts), ...stored] : named(sale.pendingDrafts),
+    pendingDrafts: viewingSaved ? saleDraftRows(named(sale.pendingDrafts), stored) : named(sale.pendingDrafts),
     clearCurrentDraft: sale.clearCurrentDraft,
     createNewDraft: restart,
     continueDraft: draft => {
       const saved = stored.find(item => item.id === draft.id);
       setSavedDraftId(saved?.id);
-      if (saved) { sale.createNewDraft(); sale.restoreDraft(saved.form); } else sale.continueDraft(draft);
+      // The copy in this browser holds what was typed after the last save.
+      if (saved && !isLocal(draft.id)) sale.continueSavedDraft(saved); else sale.continueDraft(draft);
       resume(draft.form);
     },
-    deleteDraft: draft => stored.some(item => item.id === draft.id) ? void props.onDeleteSavedDraft?.(draft.id) : sale.deleteDraft(draft),
+    // One row is one draft: its saved copy and the copy in this browser go together.
+    deleteDraft: draft => { if (stored.some(item => item.id === draft.id)) void props.onDeleteSavedDraft?.(draft.id); if (isLocal(draft.id)) sale.deleteDraft(draft); },
   };
 
   const { recorded, formRef } = attempt;

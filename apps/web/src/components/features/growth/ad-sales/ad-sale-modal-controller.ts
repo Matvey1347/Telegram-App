@@ -88,7 +88,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     clearCurrentDraft,
     currentDraft,
     restoreDraft,
-    continueDraft, deleteDraft, createNewDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
     postMode,
@@ -473,7 +473,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, restoreDraft, clearCurrentDraft,
   };
 }

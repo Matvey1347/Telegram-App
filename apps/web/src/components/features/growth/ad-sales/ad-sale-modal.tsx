@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/primitives";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
-import { normalizeAdSaleModalDraft } from "./ad-sale-modal-draft";
+import { saleDraftRows, savedSaleDraftRows } from "./ad-sale-modal-draft";
 import { adSaleOriginOptions } from "./ad-sale-origin";
 import { AdSalePlacementScope } from "./ad-sale-placement-scope";
 import { AdSaleNetworkPricing } from "./ad-sale-network-pricing";
@@ -136,12 +136,11 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     canSubmit,
     submit,
     sharedPostActive,
-    continueDraft,
+    continueDraft, continueSavedDraft, keepDraftAs,
     deleteDraft,
     createNewDraft,
     showDraftPicker,
     currentDraft,
-    restoreDraft,
   } = useAdSaleModalController({
     ...props,
     productsByChannelId: providedProductsByChannelId,
@@ -155,18 +154,15 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
         savedDraftId,
       );
       setSavedDraftId(id);
+      // The copy in this browser and the saved draft are one draft from now on.
+      keepDraftAs(id);
     } finally {
       setSavingDraft(false);
     }
   };
-  const storedDrafts = savedDrafts.flatMap((draft) => {
-    const form = normalizeAdSaleModalDraft(draft.payload);
-    return form ? [{
-      id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt,
-      schemaVersion: 1, form, preview: { title: draft.title ?? undefined },
-    }] : [];
-  });
-  const pickerDrafts = viewingSavedDrafts ? [...pendingDrafts, ...storedDrafts] : pendingDrafts;
+  const storedDrafts = savedSaleDraftRows(savedDrafts);
+  const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
+  const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
   const creatingSale = useRef(false);
   const createSale = async () => {
@@ -282,19 +278,14 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
               setViewingSavedDrafts(false);
               const stored = storedDrafts.find(({ id }) => id === draft.id);
               setSavedDraftId(stored?.id);
-              if (stored) {
-                createNewDraft();
-                restoreDraft(stored.form);
-              } else {
-                continueDraft(draft);
-              }
+              // The copy in this browser holds what was typed after the last save.
+              if (stored && !isLocalDraft(draft.id)) continueSavedDraft(stored);
+              else continueDraft(draft);
             }}
             onDelete={(draft) => {
-              if (storedDrafts.some(({ id }) => id === draft.id)) {
-                void onDeleteSavedDraft?.(draft.id);
-              } else {
-                deleteDraft(draft);
-              }
+              // One row is one draft: its saved copy and the copy in this browser go together.
+              if (storedDrafts.some(({ id }) => id === draft.id)) void onDeleteSavedDraft?.(draft.id);
+              if (isLocalDraft(draft.id)) deleteDraft(draft);
             }}
             onCreateNew={() => {
               setReturnToDrafts(true);

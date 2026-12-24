@@ -372,3 +372,15 @@ describe("useWorkspaceModalDrafts", () => {
     expect(localStorage.getItem("test-modal:draft:workspace-1")).toBeNull();
   });
 });
+
+it("goes on under an id given elsewhere, as one draft and not two", async () => {
+  localStorage.clear();
+  const { result } = renderHook(() => useHarness());
+  act(() => result.current.setValue({ title: "Sale" }));
+  const stored = () => (JSON.parse(localStorage.getItem("test-modal:draft:workspace-1") ?? "{}") as { drafts?: { id: string; form: Form }[] }).drafts ?? [];
+  await waitFor(() => expect(stored()).toHaveLength(1));
+  act(() => result.current.session.renameCurrentDraft("saved-1"));
+  await waitFor(() => expect(stored().map(({ id, form }) => [id, form.title])).toEqual([["saved-1", "Sale"]]));
+  act(() => result.current.setValue({ title: "Sale, changed" }));
+  await waitFor(() => expect(stored().map(({ id, form }) => [id, form.title])).toEqual([["saved-1", "Sale, changed"]]));
+});

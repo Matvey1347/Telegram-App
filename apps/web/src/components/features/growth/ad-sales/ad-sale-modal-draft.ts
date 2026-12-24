@@ -1,5 +1,7 @@
-import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
+import type { TelegramAdSaleDraft, TelegramAdSaleOrigin } from "@telegram-system/shared";
+import type { WorkspaceFormDraft } from "@/lib/workspace-modal-drafts";
 import { expandAdSaleDateRange } from "@/lib/features/growth/ad-sales-bulk-date-builder";
+import { isTimeOpen } from "./ad-sale-placement-time";
 import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
   leads?: boolean;
@@ -100,12 +102,42 @@ function normalizeDraftTime(value: string | null | undefined) {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+/** Equal for equal values, whatever the order of their fields; an empty field is the same as none. */
+const stable = (value: unknown) =>
+  JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).filter(([, field]) => field != null).sort(([a], [b]) => a.localeCompare(b)))
+      : item);
+
+/**
+ * What the seller answered. The rest is counted by the window itself and makes no draft: the figures of the price
+ * list, a total that follows them, a suggested day and a time that nobody chose.
+ */
+function answers(draft: AdSaleModalDraft) {
+  const dayOpen = draft.dayChosen === false, oneTotal = draft.networkPricingMode === "total";
+  return {
+    ...draft,
+    ...(dayOpen ? { placementDates: null, placementDateRange: null } : {}),
+    ...(oneTotal && draft.priceTyped === false ? { networkTotalPrice: null } : {}),
+    placements: draft.placements.map((item) => ({
+      ...item,
+      expectedViews: null, targetCpm: null, recommendedPrice: null, minimumPrice: null, quotedCurrency: null,
+      warnings: null, conflict: null, autoTime: null,
+      ...(isTimeOpen(item) ? { time: null } : {}),
+      ...(dayOpen ? { key: null, date: null } : {}),
+      // A share of the total, or the price of the list.
+      ...(oneTotal || !item.agreedPriceManuallyEdited ? { agreedPrice: null, agreedPriceManuallyEdited: null } : {}),
+    })),
+  };
+}
+
+/** Whether the form holds a sale worth keeping. With `initialValue`, the form as the window opened it: whether the seller changed an answer since. */
 export function hasMeaningfulAdSaleDraft(
   draft: AdSaleModalDraft,
   initialValue?: AdSaleModalDraft | null,
 ) {
   if (initialValue)
-    return JSON.stringify(draft) !== JSON.stringify(initialValue);
+    return stable(answers(draft)) !== stable(answers(initialValue));
   return Boolean(
     draft.externalChannelOwner?.trim() || draft.externalAmount ||
     draft.advertiserContact.trim() ||
@@ -113,4 +145,20 @@ export function hasMeaningfulAdSaleDraft(
     draft.selectedChannelIds.length ||
     draft.placements.length,
   );
+}
+
+/** The drafts kept on the server, as rows of the draft list. */
+export function savedSaleDraftRows(saved: TelegramAdSaleDraft[]): WorkspaceFormDraft<AdSaleModalDraft>[] {
+  return saved.flatMap((draft) => {
+    const form = normalizeAdSaleModalDraft(draft.payload);
+    return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
+  });
+}
+
+/**
+ * One row per draft. A draft continued or saved here keeps the id of its saved copy; of the two the local one is
+ * shown, with what was typed after the last save. Drafts with different ids stay apart, however alike they are.
+ */
+export function saleDraftRows<T extends { id: string }>(local: T[], saved: T[]) {
+  return [...local, ...saved.filter(({ id }) => local.every((draft) => draft.id !== id))];
 }

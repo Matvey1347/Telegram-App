@@ -120,6 +120,12 @@ export function useAdSaleModalSession(
   >({});
   const accountManuallySelectedRef = useRef(false);
   const initialDraftRef = useRef<AdSaleModalDraft | null>(null);
+  /** The first seller of the form is the current member, put there by the window; null when the form came with one. */
+  const defaultSellerRef = useRef<string | null>(undefined);
+  const assignSeller = useCallback((id: string) => {
+    defaultSellerRef.current ??= id || null;
+    setAssignedMemberId(id);
+  }, []);
   const createInitialDraft = useCallback((): AdSaleModalDraft => {
     const initialDate =
       initialScheduledAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
@@ -188,6 +194,7 @@ export function useAdSaleModalSession(
       storedDraft?: WorkspaceFormDraft<AdSaleModalDraft>,
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
+      defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
       setExternalSale(draft.externalSale ?? false);
@@ -288,8 +295,18 @@ export function useAdSaleModalSession(
     createInitialValue: createInitialDraft,
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
-    isMeaningful: (draft) =>
-      hasMeaningfulAdSaleDraft(draft, initialDraftRef.current),
+    isMeaningful: (draft) => {
+      const opened = initialDraftRef.current;
+      // The seller and the account that the window filled in are not answers, so they alone make no draft.
+      return hasMeaningfulAdSaleDraft(draft, opened && {
+        ...opened,
+        assignedMemberId: opened.assignedMemberId || defaultSellerRef.current || "",
+        accountId: accountManuallySelectedRef.current ? opened.accountId : draft.accountId,
+        // An older draft has no payment day; the window puts today there.
+        paymentDate: opened.paymentDate ?? draft.paymentDate,
+        paymentTime: opened.paymentTime ?? draft.paymentTime,
+      });
+    },
     previewFor: (draft) => ({
       title: draft.advertiserContact || "Unfinished Ad Sale draft",
       subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
@@ -331,7 +348,7 @@ export function useAdSaleModalSession(
     advertiserMatches,
     setAdvertiserMatches,
     assignedMemberId,
-    setAssignedMemberId,
+    setAssignedMemberId: assignSeller,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
@@ -364,6 +381,9 @@ export function useAdSaleModalSession(
     restoreDraft,
     clearCurrentDraft: drafts.clearCurrentDraft,
     continueDraft: drafts.continueDraft,
+    /** A draft kept on the server goes on under its own id, so its copy in this browser is the same draft, and it is no copy until an answer changes. */
+    continueSavedDraft: (saved: WorkspaceFormDraft<AdSaleModalDraft>) => { drafts.continueDraft(saved); restoreDraft(saved.form); },
+    keepDraftAs: drafts.renameCurrentDraft,
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,
     showDraftPicker: drafts.showDraftPicker,
