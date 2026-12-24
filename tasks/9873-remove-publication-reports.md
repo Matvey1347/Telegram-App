@@ -1,10 +1,10 @@
 ---
-id: 9841
+id: 9873
 title: "Убрать отчёты «Опубліковано» о публикациях через бота"
 project: nexeloq
 stage: 1
 status: in_progress
-order: 9841
+order: 9873
 depends: []
 links: ""
 origin: owner
