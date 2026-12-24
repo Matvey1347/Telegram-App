@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { failureMessage } from "./ai-posting-test-console-model";
 
 export function AiPostingTestConsoleError({

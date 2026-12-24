@@ -701,32 +701,6 @@ Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal
 
 The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
 
-## Organic Bot API publication notifications
-
-Set `organicBotPublicationNotificationsEnabled` with
-`PATCH /telegram-channels/:id`. It defaults to false. The System Bot uses
-the workspace's existing notification group. Reports show the accepted slot
-(if scheduled), the first message's Telegram timestamp, and the Bot API
-senders whose acknowledged message IDs match the finished publication.
-
-The publication projection saves the report deadline and accepted slot in its
-existing write. A maintenance task picks up the deadline after commit and
-after a restart. Its indexed lookup checks one next deadline and disarms when
-empty. Each batch reads at most 20 checkpoints. The worker claims a report by
-consuming its deadline before contacting Telegram. An explicit 429 or a
-connection failure known to precede the request can retry up to twice. An
-uncertain send keeps the claim to avoid a duplicate. At 100 eligible
-publications, the task claims 100 checkpoints and makes at most 100 group
-sends on the initial attempt, in batches of up to 20. The checkpoint and evidence
-live with the post.
-
-On a local test instance with a linked group, enable the option and deliver a
-scheduled Bot API post and an immediate Bot API post. Verify one group
-message per post and check the recorded slot, Telegram timestamp and sender.
-Disable the setting and verify that the next publication is silent. Confirm
-that advertising and both kinds of VP only produce their existing messages.
-
-
 ## Rollback after Rich photo scheduling
 
 Rich photo scheduling is forward-fix once any of these schedules exist. Keep
