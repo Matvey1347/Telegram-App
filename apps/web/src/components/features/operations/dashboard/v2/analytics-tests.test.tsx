@@ -130,3 +130,32 @@ it("shows the verdict but no way back to a member without the right", async () =
   expect(await screen.findByText("unsuccessful")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open again" })).toBeNull();
 });
+
+it("keeps a reopened test that is not about cross-promotion on the page as running, also after a reload", async () => {
+  const other: DashboardTheoryTest = { id: "other", title: "Other", startedOn: "2026-12-01", endedOn: null, outcome: null };
+  const vpEnded: DashboardTheoryTest = { ...vp, endedOn: "2026-12-10", outcome: "SUCCESS" };
+  const otherEnded: DashboardTheoryTest = { ...other, endedOn: "2026-12-20", outcome: "FAILURE" };
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "vp", tests: [vpEnded, other] });
+  vi.mocked(completeDashboardTheory).mockResolvedValue(otherEnded);
+  vi.mocked(reopenDashboardTheory).mockResolvedValue(other);
+  const first = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Unsuccessful" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  expect(await screen.findByText("Dec 1 – Dec 20")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open again" }));
+  expect(await screen.findByText("Dec 1 – today, running")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Other" })).toBeVisible();
+  expect(completeDashboardTheory).toHaveBeenCalledWith("other", expect.objectContaining({ outcome: "FAILURE" }));
+  expect(reopenDashboardTheory).toHaveBeenCalledWith("other");
+  first.unmount();
+  show();
+  expect(await screen.findByText("Dec 1 – today, running")).toBeVisible();
+});
+
+it("shows the running cross-promotion test first when another test runs too", async () => {
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "vp", tests: [
+    { ...vp, id: "other", title: "Other", startedOn: "2026-12-15" }, vp,
+  ] });
+  show();
+  expect(await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeVisible();
+});

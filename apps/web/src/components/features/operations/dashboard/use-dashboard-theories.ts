@@ -56,9 +56,9 @@ export function useDashboardTheories({ evidence, period, latestWhenIdle = false 
     queryFn: getDashboardTheories,
     staleTime: 300_000,
   });
-  const current = query.data?.tests.filter(
-    (t) => !t.endedOn && (!query.data.vpTestId || t.id === query.data.vpTestId),
-  ) ?? [];
+  // Every running test, or a reopened one would be in neither list. The VP test stays the default.
+  const vpFirst = (test: DashboardTheoryTests["tests"][number]) => Number(test.id !== query.data?.vpTestId);
+  const current = query.data?.tests.filter((t) => !t.endedOn).sort((a, b) => vpFirst(a) - vpFirst(b)) ?? [];
   const completed = query.data?.tests.filter((t) => t.endedOn) ?? [];
   const rows = tab === "active" ? current : completed;
   const latest = latestWhenIdle && !current.length
