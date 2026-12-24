@@ -52,7 +52,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   const [postMode, setPostMode] = useState<"shared" | "individual" | "none">(
     "shared",
   );
-  const [placements, setPlacements] = useState<SalePlacementDraft[]>([]);
+  const [storedPlacements, setPlacements] = useState<SalePlacementDraft[]>([]);
+  // A date and time are typed and shown in the workspace zone, also in a draft saved before the workspace changed it.
+  const placements = useMemo(
+    () => storedPlacements.map((item) => item.timezone === workspaceTimezone ? item : { ...item, timezone: workspaceTimezone }),
+    [storedPlacements, workspaceTimezone],
+  );
   const placementAmount = useMemo(
     () => sumMoneyAmounts(placements.map((placement) => placement.agreedPrice)),
     [placements],

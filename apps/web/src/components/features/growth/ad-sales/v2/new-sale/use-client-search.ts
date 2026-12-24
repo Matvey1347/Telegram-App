@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { advertiserContact, canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { NewSale } from "./shared";
@@ -8,10 +8,12 @@ import type { NewSale } from "./shared";
  * The client of the sale: typed, found in the base or picked from a list. It lives in the window, not in the
  * first question, so a client found after "Next" is still that client and not a duplicate.
  */
-export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, initial }: {
+export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, initial, frozen }: {
   sale: NewSale; onSearch: (query: string) => Promise<TelegramAdvertiser[]>; originTouchedRef: RefObject<boolean>; enabled: boolean;
   /** The client the window was opened for. */
   initial?: TelegramAdvertiser | null;
+  /** The sale is being sent: a late answer changes nothing in it. */
+  frozen: boolean;
 }) {
   const { advertiserContact: contact, selectedAdvertiserId } = sale;
   const typed = contact.trim().replace(/^@+/, "");
@@ -55,13 +57,23 @@ export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, ini
   const username = canonicalTelegramUsername(contact);
   const same = settled && username ? found.data?.find(client => canonicalTelegramUsername(client.telegramUsername ?? "") === username) : undefined;
   useEffect(() => {
-    if (same) select(same);
+    if (same && !frozen) select(same);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per matched client
-  }, [same?.id]);
+  }, [same?.id, frozen]);
+  // Still unknown whether the typed username is an existing client; a failed search does not hold the sale.
+  const failed = searching && query === typed && found.isError;
+  const pending = enabled && searching && Boolean(username) && !failed && (!settled || Boolean(same));
+  const latest = useRef(sale), waiting = useRef<((sale: NewSale) => void)[]>([]);
+  useEffect(() => {
+    latest.current = sale;
+    if (!pending) waiting.current.splice(0).forEach(resolve => resolve(sale));
+  });
+  /** The form once the typed client is looked up. */
+  const settle = () => pending ? new Promise<NewSale>(resolve => { waiting.current.push(resolve); }) : Promise.resolve(latest.current);
   const preset = enabled && initial && initial.id === selectedAdvertiserId ? initial : undefined;
   useEffect(() => {
     if (preset) select(preset);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening; a hand-made choice is kept by the ref
   }, [preset?.id]);
-  return { searching, settled, failed: searching && found.isError, found: found.data ?? [], pick, type };
+  return { searching, settled, failed, found: found.data ?? [], pick, type, settle };
 }

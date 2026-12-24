@@ -46,6 +46,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [startAt, setStartAt] = useState<SaleStepId>();
   // Answers given over a preselected slot; what the window fills in itself does not count.
   const [edited, setEdited] = useState(false);
+  const [timePending, setTimePending] = useState(false);
+  const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
   const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
@@ -59,13 +61,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   useEffect(() => {
     if (!open) return;
     originTouchedRef.current = sellerTouchedRef.current = false;
-    timeTouchedRef.current = Boolean(props.initialScheduledAt);
+    // A day alone still needs a time.
+    timeTouchedRef.current = Boolean(props.initialTime);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
-  }, [open, props.initialScheduledAt]);
+  }, [open, props.initialScheduledAt, props.initialTime]);
 
-  const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser });
+  const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser, frozen: sending });
   // The seller is the current user until another one, or nobody, is chosen by hand.
   const { assignedMemberId, setAssignedMemberId } = sale;
   const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
@@ -81,14 +84,19 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
   });
   const resume = (form: AdSaleModalDraft) => {
-    originTouchedRef.current = timeTouchedRef.current = true;
+    // A draft keeps every answer it has, "nobody" as the seller too.
+    originTouchedRef.current = timeTouchedRef.current = sellerTouchedRef.current = true;
     setChoice(null);
     setEdited(true);
     setViewingSaved(false);
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft(); };
+  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
+    originTouchedRef.current = sellerTouchedRef.current = false;
+    timeTouchedRef.current = Boolean(props.initialTime);
+    setAssignedMemberId(currentMemberId ?? "");
+  };
   // The form's own preview is English and shared with the classic window.
   const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
     title: draft.form.advertiserContact || t("newSale.draftUntitled"),
@@ -115,13 +123,16 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
   const submit = async () => {
     if (creating.current || isAdSaleCheckoutUncertain()) return false;
-    if (!sale.canSubmit) return { message: t("newSale.notReady") };
     creating.current = true;
     try {
-      if (await sale.submit() && savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
+      // The typed client may still be looked up; the sale goes out with the answer, and then the form stays as sent.
+      const ready = await search.settle();
+      if (!ready.canSubmit) return { message: t("newSale.notReady") };
+      setSending(true);
+      if (await ready.submit() && savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
       // The controller closes the window itself, or leaves the reason in `submissionError`.
       return false;
-    } finally { creating.current = false; }
+    } finally { creating.current = false; setSending(false); }
   };
 
   const initialContact = props.initialAdvertiser ? advertiserContact(props.initialAdvertiser) : "";
@@ -154,8 +165,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         skip: Boolean(props.initialChannelId) && sale.effectiveChannelIds.length > 0,
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
-      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef} onEdit={onEdit}
-        reader={{ workspaceId: selectedWorkspace(), dashboard: workspaceCan(access, "dashboard.view") }} />),
+      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef}
+        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => timePending ? t("newSale.slotsLoading") : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}

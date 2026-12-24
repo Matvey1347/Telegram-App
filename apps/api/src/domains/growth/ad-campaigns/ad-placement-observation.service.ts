@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 import type {
@@ -18,6 +19,8 @@ export interface RecordAdPlacementObservation {
   source: AdPlacementEvidenceSource;
   observedChannelTgId: string;
   observedMessageId: number;
+  observedChannelTitle?: string | null;
+  observedChannelUsername?: string | null;
   messageDate?: Date;
 }
 
@@ -35,10 +38,51 @@ export class AdPlacementObservationService {
     if (!campaign) throw new NotFoundException('Campaign not found');
     const now = new Date();
     const { observedChannelTgId, observedMessageId, messageDate } = input;
+    const channel = {
+      observedChannelTitle: input.observedChannelTitle,
+      observedChannelUsername: input.observedChannelUsername,
+    };
     return this.prisma.adPlacementObservation.upsert({
       where: { workspaceId_adCampaignId_observedChannelTgId_observedMessageId: { workspaceId, adCampaignId: input.adCampaignId, observedChannelTgId, observedMessageId } },
-      create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
-      update: { lastObservedAt: now, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
+      create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, ...channel, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
+      update: { lastObservedAt: now, ...channel, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
+    });
+  }
+
+  /**
+   * Names of a channel that was just read; null clears a dropped one. A username
+   * now held by this channel is removed from the one that had it before, so old
+   * posts never link to someone else. Unchanged rows are not written.
+   */
+  async refreshChannel(
+    workspaceId: string,
+    observedChannelTgId: string,
+    names: {
+      observedChannelTitle: string | null;
+      observedChannelUsername: string | null;
+    },
+  ) {
+    const { observedChannelUsername: username } = names;
+    if (username) {
+      await this.prisma.adPlacementObservation.updateMany({
+        where: {
+          workspaceId,
+          observedChannelTgId: { not: observedChannelTgId },
+          observedChannelUsername: { equals: username, mode: 'insensitive' },
+        },
+        data: { observedChannelUsername: null },
+      });
+    }
+    // SQL inequality skips NULL, so both sides of a nullable column are listed.
+    const changed = Object.entries(names).flatMap(
+      ([field, value]): Prisma.AdPlacementObservationWhereInput[] =>
+        value === null
+          ? [{ [field]: { not: null } }]
+          : [{ [field]: null }, { [field]: { not: value } }],
+    );
+    await this.prisma.adPlacementObservation.updateMany({
+      where: { workspaceId, observedChannelTgId, OR: changed },
+      data: names,
     });
   }
 
@@ -76,6 +120,8 @@ export class AdPlacementObservationService {
           source: true,
           observedChannelTgId: true,
           observedMessageId: true,
+          observedChannelTitle: true,
+          observedChannelUsername: true,
           messageDate: true,
           firstObservedAt: true,
           lastObservedAt: true,

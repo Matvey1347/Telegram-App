@@ -18,8 +18,8 @@ export function AuthShell({
 }) {
   const { t } = useI18n();
   return (
-    <main className="grid h-dvh overflow-hidden bg-neutral-950 text-neutral-100 lg:grid-cols-[minmax(340px,0.85fr)_minmax(480px,1.15fr)]">
-      <section className="relative hidden overflow-hidden border-r border-neutral-800 bg-neutral-900/55 p-10 lg:flex lg:flex-col lg:justify-between">
+    <main className="nx-auth grid h-dvh overflow-hidden bg-neutral-950 text-neutral-100 lg:grid-cols-[minmax(340px,0.85fr)_minmax(480px,1.15fr)]">
+      <section className="nx-auth-hero relative hidden overflow-hidden border-r border-neutral-800 bg-neutral-900/55 p-10 lg:flex lg:flex-col lg:justify-between">
         <div
           aria-hidden="true"
           className="absolute -left-32 top-1/3 size-96 rounded-full bg-blue-600/10 blur-3xl"

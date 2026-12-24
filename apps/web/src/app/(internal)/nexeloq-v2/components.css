@@ -62,9 +62,9 @@ html[data-design="v2"] .nx-exit .nx-btn { padding-inline: 8px; font-size: 14px; 
 html[data-design="v2"] .nx-count { font-size: 13px; text-align: right; color: var(--text-muted); }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-body { margin-inline: -16px; padding: 0 16px 16px; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-footer { margin-inline: -16px; padding: 10px 16px 0; border-top: 1px solid var(--nx-line); }
-html[data-design="v2"] .nx-steps { display: flex; gap: 4px; margin-bottom: 10px; }
-html[data-design="v2"] .nx-steps button { position: relative; flex: 1; min-width: 0; height: 24px; }
-html[data-design="v2"] .nx-steps button::after { content: ""; position: absolute; inset: 10px 0; border-radius: 4px; background: var(--nx-line); transition: background 300ms; }
+html[data-design="v2"] .nx-steps { display: flex; gap: 4px; margin-bottom: -10px; }
+html[data-design="v2"] .nx-steps button { position: relative; flex: 1; min-width: 0; height: 44px; }
+html[data-design="v2"] .nx-steps button::after { content: ""; position: absolute; inset: 10px 0 30px; border-radius: 4px; background: var(--nx-line); transition: background 300ms; }
 html[data-design="v2"] .nx-steps [data-on]::after { background: var(--action); }
 html[data-design="v2"] .nx-steps button:focus-visible { outline: 2px solid var(--focus); }
 html[data-design="v2"] .nx-review { border: 1px solid var(--nx-line); border-radius: 14px; padding: 4px 14px 8px; margin-bottom: 10px; }
@@ -118,6 +118,16 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
       html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 12px; }
     }
   }
+}
+/* A settings window already frames its content. */
+html[data-design="v2"] .nx-setting > div { border: 0; padding: 0; background: none; max-width: none; margin-top: 0; }
+/* Sign in, sign up and password reset: the forest (our own drawing) under the text, over a veil. */
+html[data-design="v2"] .nx-auth-hero { background: linear-gradient(to bottom, var(--nx-paper) 35%, transparent), url("/brand/v2/forest-light.svg") bottom / cover; }
+html[data-design="v2"][data-theme="dark"] .nx-auth-hero { background-image: linear-gradient(to bottom, var(--nx-paper) 35%, transparent), url("/brand/v2/forest-dark.svg"); }
+html[data-design="v2"] .nx-auth-hero > * { color: var(--nx-ink); }
+@media (max-width: 1023px) {
+  html[data-design="v2"] .nx-auth { background: url("/brand/v2/forest-light.svg") bottom / 100% auto no-repeat, var(--nx-paper); }
+  html[data-design="v2"][data-theme="dark"] .nx-auth { background-image: url("/brand/v2/forest-dark.svg"); }
 }
 /* Its label is wider than a 390 px phone in Inter: it wraps instead of leaving the page. */
 html[data-design="v2"] [data-reschedule-trigger] { flex-shrink: 1; height: auto; min-height: 42px; max-width: 100%; white-space: normal; }

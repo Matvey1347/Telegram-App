@@ -58,6 +58,8 @@ const newSale = {
   "newSale.otherDay": "Other day",
   "newSale.time": "Time",
   "newSale.ownTime": "Own time",
+  "newSale.slotsLoading": "Checking which times are free…",
+  "newSale.slotsFailed": "Could not check the free times. Set your own time.",
   "newSale.freeSlots": "Free slots are shown.",
   "newSale.commonSlots": "Slots free in every chosen channel are shown.",
   "newSale.noSlots": "No free slots that day. Set your own time or choose another day.",

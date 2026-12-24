@@ -13,17 +13,18 @@ import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { PlacementSettings } from "./placement-settings";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
-import { useFreeTimes, type SlotReader } from "./use-free-times";
+import { useFreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
-export function WhenStep({ sale, channels, timezone, reader, timeTouchedRef, onEdit }: {
+export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePending, onEdit }: {
   sale: NewSale;
   channels: TelegramChannel[];
   timezone: string;
-  reader: SlotReader;
   /** Set once a time was chosen, restored or came with the slot: it is never replaced by a suggestion. */
   timeTouchedRef: RefObject<boolean>;
+  /** No time was chosen and it is not known yet which ones are free. */
+  onTimePending: (pending: boolean) => void;
   /** The user changed an answer here; a suggested time does not count. */
   onEdit: () => void;
 }) {
@@ -39,7 +40,9 @@ export function WhenStep({ sale, channels, timezone, reader, timeTouchedRef, onE
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
   const today = channelLocalDateKey(new Date(), timezone);
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
-  const { free, ready } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates, timezone, reader });
+  const { free, ready, pending, failed } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates, timezone });
+  useEffect(() => onTimePending(pending && !timeTouchedRef.current));
+  useEffect(() => () => onTimePending(false), [onTimePending]);
 
   const setTime = (time: string, date?: string) => sale.setPlacements(current =>
     current.map(item => !date || item.date === date ? { ...item, time } : item));
@@ -61,9 +64,9 @@ export function WhenStep({ sale, channels, timezone, reader, timeTouchedRef, onE
   }, [suggested, dates.join()]);
 
   const times = (date?: string) => {
-    const list = free(date ? [date] : dates), value = timeOf(date), own = ownTime || !list.includes(value);
+    const list = free(date ? [date] : dates), value = timeOf(date), own = ownTime || !pending && !list.includes(value);
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
-      hint={!ready ? undefined : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
+      hint={pending ? t("newSale.slotsLoading") : failed ? t("newSale.slotsFailed") : !ready ? undefined : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
       <div className="nx-chips">
         {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}><Clock size={18} aria-hidden />{own && value ? value : t("newSale.ownTime")}</Chip>
