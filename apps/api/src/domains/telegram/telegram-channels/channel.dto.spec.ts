@@ -37,5 +37,10 @@ describe('channel DTO validation', () => {
     await expect(
       validate(UpdateTelegramChannelDto, { postSyncLimit: '0' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      validate(UpdateTelegramChannelDto, {
+        organicBotPublicationNotificationsEnabled: null,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

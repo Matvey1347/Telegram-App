@@ -36,6 +36,10 @@ export class TelegramChannelTimePostDto {
 }
 
 export class UpdateTelegramChannelDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  organicBotPublicationNotificationsEnabled?: boolean;
+
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() username?: string;
