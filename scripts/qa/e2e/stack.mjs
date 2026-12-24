@@ -12,10 +12,10 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { assertFree, createHosts } from './lib/hosts.mjs';
 
 const { e2eApiPort, waitForVerifiedOrigins, assertWebBuiltForApi } = createRequire(import.meta.url)('./lib/api-guard.cjs');
 
@@ -32,37 +32,7 @@ const webPort = process.env.E2E_WEB_PORT ?? '3000';
 const groshlyPort = process.env.E2E_GROSHLY_PORT ?? '3001';
 const scenarios = process.argv.slice(2);
 const needsGroshly = !scenarios.length || scenarios.some((name) => readdirSync(join(root, 'scripts/qa/e2e/scenarios')).some((file) => file.startsWith('groshly-') && file.includes(name)));
-const children = [];
-const stop = () => children.forEach((child) => child.kill('SIGTERM'));
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stop(); process.exit(130); });
-
-// A foreign server on our ports would receive the scenarios' registrations.
-function assertFree(port) {
-  return new Promise((done, fail) => {
-    const probe = createServer();
-    probe.once('error', () => fail(new Error(`Port ${port} is in use; stop the other server first.`)));
-    probe.listen(port, () => probe.close(() => done()));
-  });
-}
-
-function start(name, command, args, options) {
-  const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
-  let tail = '';
-  child.exited = false;
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { tail = (tail + chunk).slice(-4000); });
-  child.on('exit', (code) => { child.exited = true; if (code) console.error(`[${name}] exited ${code}\n${tail}`); });
-  children.push(child);
-  return child;
-}
-
-async function waitFor(url, label) {
-  for (let attempt = 0; attempt < 120; attempt++) {
-    if (children.some((child) => child.exited)) throw new Error(`${label} host exited before becoming ready`);
-    try { if ((await fetch(url)).status < 500) return; } catch { /* not up yet */ }
-    await new Promise((done) => setTimeout(done, 1000));
-  }
-  throw new Error(`${label} did not become ready`);
-}
+const { start, stop, waitFor } = createHosts();
 
 let code = 1;
 try {

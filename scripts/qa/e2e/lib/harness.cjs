@@ -151,4 +151,4 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   }
 }
 
-module.exports = { API, ORIGIN, GROSHLY, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario };
+module.exports = { API, ORIGIN, GROSHLY, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario, chromePath };

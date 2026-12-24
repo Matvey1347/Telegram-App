@@ -3,7 +3,7 @@ id: 9703
 title: "Выбор дизайна хранится в аккаунте"
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 4
 depends: [9700]
 links:
@@ -15,3 +15,5 @@ estimate: 3
 Спецификация: `docs/design-system/nexeloq-v2/SPEC.md` (правила двух дизайнов в разделе 1). Группа 1; файлы: `apps/api identity/account, prisma, packages/shared, providers/appearance-provider.tsx`.
 
 Приёмка: Выбрать новый дизайн на компьютере, открыть Nexeloq в Telegram на телефоне тем же тестовым аккаунтом: дизайн новый. У пользователя без выбора остаётся текущий.
+
+проверено: 2026-12-23 UTC, версия API 13124b171b4004b0384618d6a212dc1848a5b215, web ff7bdfb632d738d531ba86babb7223bfe85bca82. Test Agent, два изолированных браузера: на компьютере выбран новый дизайн (PATCH 200); свежий контекст телефона с user-agent Telegram после входа показал v2 (и v2 уже в HTML после перезагрузки); при оборванном сохранении выбор остался прежним; возврат на classic на компьютере телефон увидел после перезагрузки; при `appearance: null` (подменён ответ `account/shell`) остаётся classic. Выбор Test Agent возвращён в исходный `classic.light`. Настоящий Telegram на физическом телефоне не проверялся.
