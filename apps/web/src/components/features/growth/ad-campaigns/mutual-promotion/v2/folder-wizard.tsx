@@ -27,6 +27,7 @@ type Props = Pick<Parameters<typeof MutualPromotionFolderFormModal>[0],
   onKind?: (kind: PromotionKind) => void;
 };
 
+const isAmount = (value: string) => /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) > 0;
 const NO_NETWORKS: TelegramChannelNetworkOption[] = [];
 
 /** A new folder, step by step. Posts are added in the folder itself, which opens right after saving. */
@@ -50,7 +51,26 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
   const { enabled: paid, accountId, totalAmount } = draft.bulkExpense;
   const account = accounts.find((item) => item.id === accountId);
   const role = paid || participants.length > 0 && participants.every((item) => item.role === "PAID") ? "PAID" : "PUBLISHER";
-  const roleLabel = role === "PAID" ? say("Платное участие", "Paid participation") : say("Публикую", "I publish");
+  const roleName = (value: ParticipantDraft["role"]) => value === "PAID" ? say("Платное участие", "Paid participation") : say("Публикую", "I publish");
+  // The classic window lets every channel have its own role and expense; a draft from there keeps them.
+  const mixed = role === "PUBLISHER" && participants.some((item) => item.role === "PAID");
+  const roleLabel = mixed ? say("Разная по каналам", "Differs per channel") : roleName(role);
+  const separate = paid ? [] : participants.filter((item) => item.role === "PAID" && (item.accountId || item.amount));
+  const recorded = paid || separate.length > 0;
+  const expense = (amount: string, id: string) => {
+    const from = accounts.find((item) => item.id === id);
+    return [`${amount} ${from?.currency ?? ""}`.trim(), from?.name].filter(Boolean).join(" · ");
+  };
+  const checkMoney = () => {
+    const broken = separate.find((item) => !isAmount(item.amount) || !accounts.some(({ id }) => id === item.accountId));
+    if (broken) return `${say("Укажи сумму и счёт", "Set the amount and the account")}: ${channelOf(broken.channelId)?.title ?? "—"}.`;
+    if (!paid) return null;
+    return !isAmount(totalAmount) ? say("Укажи сумму участия.", "Set the participation cost.") : accountId ? null : say("Выбери счёт.", "Choose an account.");
+  };
+  const shareExpense = () => edit({ bulkExpense: { ...draft.bulkExpense, enabled: true, accountId: accountId || separate[0]?.accountId || accounts[0]?.id || "" } });
+  /** Off means nothing is recorded, so expenses of single channels go away too. */
+  const dropExpenses = () => edit({ bulkExpense: { ...draft.bulkExpense, enabled: false }, participants: participants.map((item) => ({ ...item, accountId: "", amount: "" })) });
+  const accountOptions = accounts.map((item) => ({ value: item.id, label: item.name }));
   const linkTitle = (id: string) => placementLinkName({ date: draft.startsDate, partner: resolveFolderDraftTitle(draft) || channelOf(id)?.title || "" });
   const picked = channelOf(picking);
 
@@ -98,7 +118,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
       id: "where", question: say("Какие каналы внутри?", "Which channels are inside?"), validate: checkLinks,
       nextLabel: ids.length ? say(`Далее: ${channelsCount(copy, ids.length)}`, `Next: ${channelsCount(copy, ids.length)}`) : undefined,
       review: [{ title: say("Каналы", "Channels"), rows: [
-        [say("Каналы", "Channels"), describeChannels(copy, ids, channels, networks)], [say("Роль", "Role"), roleLabel],
+        [say("Каналы", "Channels"), describeChannels(copy, ids, channels, networks)], [say("Роль", "Role"), mixed ? participants.map((item) => `${channelOf(item.channelId)?.title ?? "—"}: ${roleName(item.role)}`).join("\n") : roleLabel],
         [say("Ссылка", "Link"), participants.map((item) => linkOf(item)?.name).filter(Boolean).join("\n")],
       ] }],
       content: resourcesError ? <p role="alert" className={styles.warn}>{say("Не удалось загрузить каналы или счета. Закрой окно и попробуй ещё раз.", "Could not load channels or accounts. Close the window and try again.")}</p> : <>
@@ -106,7 +126,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
           participants.find((item) => item.channelId === channelId) ?? { channelId, role, inviteLinkId: "", accountId: "", amount: "" }) })} />
         {ids.length > 0 && <Fold title={`${say("Ещё", "More")}: ${roleLabel.toLowerCase()}, ${say("ссылки каналов", "channel links")}`}>
           <h4 className={styles.title}>{say("Моя роль", "My role")}</h4>
-          <SegmentedControl value={role} disabled={paid} ariaLabel={say("Моя роль", "My role")} onChange={(next) => editEach({ role: next })} options={[
+          <SegmentedControl<string> value={mixed ? "" : role} disabled={paid} ariaLabel={say("Моя роль", "My role")} onChange={(next) => editEach({ role: next as ParticipantDraft["role"] })} options={[
             { value: "PUBLISHER", label: say("Публикую", "I publish") }, { value: "PAID", label: say("Платное участие", "Paid participation") }]} />
           <h4 className={styles.title}>{say("Ссылка для учёта", "Tracking link")}</h4>
           {participants.map((item) => <PickRow key={item.channelId} left={<RowIcon tone="bg-blue-950 text-blue-300"><Link2 size={20} /></RowIcon>}
@@ -119,18 +139,31 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
     },
     {
       id: "money", question: say("Участие платное?", "Is the participation paid?"),
-      review: [{ title: say("Участие", "Participation"), rows: [[say("Платное", "Paid"), paid ? [`${totalAmount} ${account?.currency ?? ""}`.trim(), account?.name].filter(Boolean).join(" · ") : say("нет", "no")]] }],
-      validate: () => !paid ? null : !(Number(totalAmount) > 0) || !/^\d+(\.\d{1,2})?$/.test(totalAmount.trim()) ? say("Укажи сумму участия.", "Set the participation cost.")
-        : accountId ? null : say("Выбери счёт.", "Choose an account."),
+      review: [{ title: say("Участие", "Participation"), rows: [[say("Платное", "Paid"), paid ? expense(totalAmount, accountId)
+        : separate.map((item) => `${channelOf(item.channelId)?.title ?? "—"}: ${expense(item.amount, item.accountId)}`).join("\n") || say("нет", "no")]] }],
+      validate: checkMoney,
       content: <>
-        <PickRow role="switch" aria-checked={paid} title={say("Платное участие", "Paid participation")} caption={say("записать расход", "record an expense")}
-          right={<span className={styles.switch} />} onClick={() => edit({ bulkExpense: { ...draft.bulkExpense, enabled: !paid, accountId: accountId || accounts[0]?.id || "" } })} />
+        <PickRow role="switch" aria-checked={recorded} title={say("Платное участие", "Paid participation")} caption={say("записать расход", "record an expense")}
+          right={<span className={styles.switch} />} onClick={recorded ? dropExpenses : shareExpense} />
         {paid && <>
           <LabelledInput label={`${say("Сумма", "Amount")}${account ? `, ${account.currency}` : ""}`} inputMode="decimal" placeholder={say("на всех", "for all")} value={totalAmount}
             onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, totalAmount: event.target.value.replace(",", ".") } })} />
           <h4 className={styles.title}>{say("Счёт", "Account")}</h4>
           <SegmentedControl value={accountId} ariaLabel={say("Счёт", "Account")} onChange={(next) => edit({ bulkExpense: { ...draft.bulkExpense, accountId: next } })}
-            options={accounts.map((item) => ({ value: item.id, label: item.name }))} />
+            options={accountOptions} />
+        </>}
+        {separate.length > 0 && <>
+          <p className={styles.hint}>{say("Расход записан отдельно по каналам.", "The expense is recorded per channel.")}</p>
+          {separate.map((item) => {
+            const title = channelOf(item.channelId)?.title ?? "—", currency = accounts.find(({ id }) => id === item.accountId)?.currency;
+            return <div key={item.channelId} className={styles.group}>
+              <LabelledInput label={[title, currency].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
+                onChange={(event) => editEach({ amount: event.target.value.replace(",", ".") }, item.channelId)} />
+              <SegmentedControl value={item.accountId} ariaLabel={`${say("Счёт", "Account")}: ${title}`} options={accountOptions}
+                onChange={(next) => editEach({ accountId: next }, item.channelId)} />
+            </div>;
+          })}
+          <button type="button" className={styles.wide} onClick={shareExpense}>{say("Одна сумма на все каналы", "One amount for all channels")}</button>
         </>}
       </>,
     },
