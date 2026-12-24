@@ -72,13 +72,42 @@ describe("v2 Analytics", () => {
     for (const name of ["All spending", "Capital contributions"]) expect(await block(name)).not.toHaveTextContent("%");
   });
 
-  it("leaves out money a member may not see", async () => {
-    vi.mocked(getDashboardSummary).mockResolvedValue({ primaryCurrency: "USD" } as DashboardSummary);
+  it("shows no financial card without finance access although channel figures load", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue({ availableWidgetIds: ["channelMetrics"] } as unknown as DashboardSummary);
+    show();
+    await block("Where to send requests");
+    expect(screen.queryByRole("region", { name: "Revenue minus expenses" })).toBeNull();
+    expect(screen.queryByText("To win people back")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "All spending" })).toBeNull();
+  });
+
+  it("shows no bot block without traffic access instead of claiming zero requests", async () => {
+    const denied = comparison(null, null);
+    denied.periods.forEach((period) => { period.botRequestConversion = null; });
+    vi.mocked(getDashboardComparison).mockResolvedValue(denied);
+    show();
+    await block("Where to send requests");
+    expect(screen.queryByRole("heading", { name: "Requests through the bot" })).toBeNull();
+    expect(screen.queryByText(/No join requests/)).toBeNull();
+  });
+
+  it("keeps the money when requests and channels fail to load", async () => {
     vi.mocked(getDashboardComparison).mockRejectedValue(new Error("offline"));
     show();
     expect(await screen.findByText("Could not load requests and channels")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Revenue minus expenses" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "All spending" })).toBeNull();
+    expect(await screen.findByRole("region", { name: "Revenue minus expenses" })).toHaveTextContent("−600.00");
+  });
+
+  it("marks only the estimated figures of a channel and shows the replacement cost in its currency", async () => {
+    const data = comparison(0.2, 0.1, [channel(1, -10), channel(2, -20)]);
+    data.postcardTheory = { selected: { channels: [{ id: "c1", startSubscribers: 1000 }] } } as unknown as DashboardComparison["postcardTheory"];
+    for (const item of data.periods[0].channels) item.metrics.breakEvenInvestment = 50;
+    vi.mocked(getDashboardComparison).mockResolvedValue(data);
+    show();
+    const [measured, estimated] = within(await block("Where to send requests")).getAllByRole("listitem");
+    expect(measured).toHaveTextContent("Unsubscribes1%Replacement cost per 1,00050.00 $");
+    expect(measured).not.toHaveTextContent("≈");
+    expect(estimated).toHaveTextContent(/≈ \d+Views—.*Unsubscribes≈ 2%Replacement cost per 1,000≈ 50\.00 \$≈ Estimated from incomplete history/);
   });
 
   it.each([
@@ -101,7 +130,7 @@ describe("v2 Analytics", () => {
     const names = () => ranking.getAllByRole("listitem").map((item) => item.textContent!.match(/Channel \d/)![0]);
     expect(names()).toEqual(["Channel 2", "Channel 4", "Channel 5", "Channel 3"]);
     const first = ranking.getAllByRole("listitem")[0];
-    expect(first).toHaveTextContent(/best.*Views—Payback—Unsubscribes1%Replacement cost per 1,000—/);
+    expect(first).toHaveTextContent(/best.*Views—Payback—Unsubscribes≈ 1%Replacement cost per 1,000—/);
     expect(first.querySelector("details")).not.toHaveAttribute("open");
     fireEvent.click(ranking.getByRole("button", { name: "All channels: 5" }));
     expect(names()).toHaveLength(5);

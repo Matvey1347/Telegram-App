@@ -17,11 +17,12 @@ export function requestsText(count: number, ru: boolean) {
   return `${number} ${form === "one" ? "заявка" : form === "few" ? "заявки" : "заявок"}`;
 }
 
-/** Revenue minus expenses with the figures behind it. Figures a member may not see are left out. */
+/** Revenue minus expenses with the figures behind it. The whole card needs finance access, as in the classic design. */
 export function AnalyticsResult({ data, comparison }: { data: DashboardSummary; comparison?: DashboardComparison }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const currency = data.primaryCurrency ?? "USD";
   const result = shownOperatingResult(data);
+  if (!result) return null;
   const earned = data.advertisingRevenueForPeriod;
   const spent = data.cashFlowForPeriod?.expenses;
   const recovery = channelRecovery(comparison?.periods[0]?.overall);
@@ -41,16 +42,13 @@ export function AnalyticsResult({ data, comparison }: { data: DashboardSummary; 
         ? <>{requestsText(recovery.requests, ru)}, {exact({ amount: String(recovery.cost), currency: comparison.currency })}</>
         : noData]);
   }
-  if (!rows.length) return null;
-  const amount = Number(result?.amount);
+  const amount = Number(result.amount);
   return (
     <section className={styles.card} aria-label={ru ? "Выручка минус расходы" : "Revenue minus expenses"}>
-      {result && <>
-        <p className={styles.caption}>{ru ? "Выручка минус расходы" : "Revenue minus expenses"}</p>
-        <p className={styles.huge} data-tone={amount < 0 ? "bad" : amount > 0 ? "good" : undefined}>
-          {amount < 0 && "−"}{exact({ ...result, amount: String(Math.abs(amount)) })}
-        </p>
-      </>}
+      <p className={styles.caption}>{ru ? "Выручка минус расходы" : "Revenue minus expenses"}</p>
+      <p className={styles.huge} data-tone={amount < 0 ? "bad" : amount > 0 ? "good" : undefined}>
+        {amount < 0 && "−"}{exact({ ...result, amount: String(Math.abs(amount)) })}
+      </p>
       <dl className={styles.rows}>
         {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>

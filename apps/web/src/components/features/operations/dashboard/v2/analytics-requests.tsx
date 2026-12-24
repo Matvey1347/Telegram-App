@@ -1,20 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { DashboardComparison } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { StatusPill } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { conversionDeltaPoints, formatConversionPercent } from "../dashboard-bot-conversion";
-import { scoreChannels } from "../dashboard-channel-score";
+import { scoreChannels, type ChannelPartKey, type ChannelScore } from "../dashboard-channel-score";
 import styles from "./analytics-v2.module.css";
 
-/** Share of join requests that came through the bot, against the previous period. */
+/** Share of join requests that came through the bot, against the previous period; null means no traffic access. */
 export function AnalyticsBotRequests({ data }: { data: DashboardComparison }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const locale = ru ? "ru-RU" : "en-US";
   const current = data.periods[0]?.botRequestConversion;
-  const value = formatConversionPercent(current?.conversion, locale);
+  if (!current) return null;
+  const value = formatConversionPercent(current.conversion, locale);
   const points = conversionDeltaPoints(current, data.periods[1]?.botRequestConversion);
   const delta = points == null ? null : Math.round(points * 10) / 10;
   const size = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(Math.abs(delta ?? 0));
@@ -24,7 +26,7 @@ export function AnalyticsBotRequests({ data }: { data: DashboardComparison }) {
       <h2>{ru ? "Заявки через бота" : "Requests through the bot"}</h2>
       <div className={styles.card}>
         <p className={styles.huge}>{value ?? (ru ? "Нет данных" : "No data")}</p>
-        {value && current ? <>
+        {value ? <>
           <p className={styles.delta} data-tone={!delta ? undefined : delta > 0 ? "good" : "bad"}>
             {delta == null
               ? ru ? "нет данных за прошлый период" : "no previous-period data"
@@ -57,10 +59,17 @@ export function AnalyticsChannelRanking({ data }: { data: DashboardComparison })
   const ru = useOptionalI18n()?.locale === "ru";
   const [all, setAll] = useState(false);
   const locale = ru ? "ru-RU" : "en-US";
-  const number = (value: number | null, options?: Intl.NumberFormatOptions) =>
-    value == null ? null : new Intl.NumberFormat(locale, { maximumFractionDigits: 1, ...options }).format(value);
+  const number = (value: number, options?: Intl.NumberFormatOptions) =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 1, ...options }).format(value);
   const percent = (value: number | null, signDisplay?: "exceptZero") =>
     value == null ? null : `${number(100 * value, { signDisplay })}%`;
+  const figures = ({ raw }: ChannelScore): [ChannelPartKey, string, ReactNode][] => [
+    ["views", ru ? "Просмотры" : "Views", percent(raw.viewsChange, "exceptZero")],
+    ["payback", ru ? "Окупаемость" : "Payback", raw.payback == null ? null : `${number(raw.payback)}×`],
+    ["unsub", ru ? "Отписки" : "Unsubscribes", percent(raw.unsubShare)],
+    ["price", ru ? "Цена замещения на 1000" : "Replacement cost per 1,000", raw.costPer1000 == null ? null
+      : <DisplayMoneyAmount money={{ amount: String(raw.costPer1000), currency: data.currency }} compact={false} />],
+  ];
   const rows = scoreChannels(data).filter((row) => row.score != null);
   return (
     <section className={styles.block}>
@@ -82,16 +91,16 @@ export function AnalyticsChannelRanking({ data }: { data: DashboardComparison })
                 </span>
                 {row.rank === "best" && <StatusPill tone="paid" value={ru ? "лучший" : "best"} />}
                 {row.rank === "worst" && <StatusPill tone="error" value={ru ? "худший" : "worst"} />}
-                <b>{row.score}</b>
+                <b>{row.estimated.length > 0 && "≈ "}{row.score}</b>
               </summary>
               <dl className={styles.rows}>
-                {[
-                  [ru ? "Просмотры" : "Views", percent(row.raw.viewsChange, "exceptZero")],
-                  [ru ? "Окупаемость" : "Payback", row.raw.payback == null ? null : `${number(row.raw.payback)}×`],
-                  [ru ? "Отписки" : "Unsubscribes", percent(row.raw.unsubShare)],
-                  [ru ? "Цена замещения на 1000" : "Replacement cost per 1,000", number(row.raw.costPer1000, { maximumFractionDigits: 0 })],
-                ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}
+                {figures(row).map(([key, label, value]) => (
+                  <div key={key}><dt>{label}</dt><dd>{value != null && row.estimated.includes(key) && "≈ "}{value ?? "—"}</dd></div>
+                ))}
               </dl>
+              {row.estimated.length > 0 && <p className={styles.estimate}>
+                {ru ? "≈ Оценка по неполной истории" : "≈ Estimated from incomplete history"}
+              </p>}
             </details>
           </li>
         ))}
