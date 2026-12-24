@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import { DueTaskSchedule } from './due-task-schedule';
+import { DueTaskSchedule, isPublicationDueKey } from './due-task-schedule';
 
 const now = new Date('2026-08-18T08:00:00.000Z');
 
@@ -11,7 +11,13 @@ function setup() {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+    $transaction: jest.fn(),
   };
+  // Maintenance deadlines resolve inside one bounded transaction.
+  prisma.$transaction.mockImplementation((work: (tx: unknown) => unknown) =>
+    work(prisma),
+  );
   return { schedule: new DueTaskSchedule(prisma as never), prisma };
 }
 
@@ -389,5 +395,28 @@ describe('DueTaskSchedule', () => {
     await expect(
       schedule.nextDueAt('telegram.managed_posts.publish_due'),
     ).resolves.toEqual(scheduledAt);
+  });
+});
+
+describe('isPublicationDueKey', () => {
+  it.each([
+    'telegram.managed_posts.publish_due',
+    'mutual_promotion.publish_due',
+    'telegram.post_batches.lifecycle',
+  ])('%s runs in the publication lane', (key) => {
+    expect(isPublicationDueKey(key)).toBe(true);
+  });
+
+  it.each([
+    'operations.notifications.publish_due',
+    'mutual_promotion.lifecycle',
+    'telegram.managed_posts.reconcile_due',
+    'telegram.managed_posts.organic_bot_report',
+    'telegram.managed_posts.overdue_alert',
+    // The bot-rights pre-check must never hold a send.
+    'telegram.managed_posts.rights_precheck',
+    'telegram_ad_sales.due_deletions',
+  ])('%s is maintenance', (key) => {
+    expect(isPublicationDueKey(key)).toBe(false);
   });
 });

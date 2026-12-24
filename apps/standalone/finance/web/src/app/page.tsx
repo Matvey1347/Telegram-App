@@ -1,4 +1,4 @@
-import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
+import { financeMetadataIcons } from "@finance-web/lib/finance-brand-icon";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -9,10 +9,9 @@ export async function generateMetadata(): Promise<Metadata> {
   const preferences = await cookies();
   const locale = preferences.get("groshly-language")?.value;
   const theme = preferences.get("groshly-theme")?.value;
-  const faviconBase = financeBrandIcon(theme === "dark" ? "dark" : "light");
   return {
     title: locale === "en" ? "Groshly — Personal Finance" : "Groshly — особисті фінанси в Telegram і браузері",
-    icons: { icon: `${faviconBase}?theme=${theme === "dark" ? "dark" : "light"}` },
+    icons: financeMetadataIcons(theme === "dark" ? "dark" : "light"),
   };
 }
 

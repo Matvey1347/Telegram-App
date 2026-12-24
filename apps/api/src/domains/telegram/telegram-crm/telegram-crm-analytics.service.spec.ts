@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client';
 import { TelegramCrmAnalyticsService } from './telegram-crm-analytics.service';
 
 describe('TelegramCrmAnalyticsService', () => {
-  it('derives buyer growth and average paid order value from non-voided payments', async () => {
+  it.each([undefined, 'USD', 'EUR'])('derives buyer growth and values the average paid order in %s', async (currency) => {
+    const prepareRateSource = jest.fn().mockResolvedValue({
+      getRate: (_from: string, to: string) => to === 'USD' ? 0.025 : null,
+    });
     const service = new TelegramCrmAnalyticsService(
       {
         workspace: {
@@ -57,9 +60,10 @@ describe('TelegramCrmAnalyticsService', () => {
         require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
         scope: jest.fn().mockResolvedValue({}),
       } as never,
+      { prepareRateSource } as never,
     );
 
-    const result = await service.analytics('user-1');
+    const result = await service.analytics('user-1', currency);
 
     expect(result).toMatchObject({
       allClients: 3,
@@ -71,6 +75,15 @@ describe('TelegramCrmAnalyticsService', () => {
       currency: 'UAH',
     });
     expect(result.points).toHaveLength(12);
+    if (currency) {
+      expect(prepareRateSource).toHaveBeenCalledWith('workspace-1', undefined, { refreshMissing: false });
+      expect(result.displayAveragePaidOrderValue).toEqual(currency === 'USD'
+        ? { amount: '10', currency: 'USD' }
+        : { amount: '400', currency: 'UAH', rateUnavailable: true });
+    } else {
+      expect(prepareRateSource).not.toHaveBeenCalled();
+      expect(result).not.toHaveProperty('displayAveragePaidOrderValue');
+    }
   });
 
   it('does not query workspace analytics when the caller lacks CRM access', async () => {
@@ -88,6 +101,7 @@ describe('TelegramCrmAnalyticsService', () => {
         require: jest.fn().mockRejectedValue(new ForbiddenException()),
         scope,
       } as never,
+      {} as never,
     );
 
     await expect(service.analytics('user-1')).rejects.toBeInstanceOf(

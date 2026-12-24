@@ -1,3 +1,10 @@
+import type { AiPostingUsageMode } from "./ai-usage";
+export type TelegramChannelAiPostingSummary = {
+  autopilot: 'OFF' | 'ON' | 'REVIEW';
+  newAutopilotPostsRequireBot: boolean;
+  scheduledTransports: Record<'BOT' | 'MTPROTO' | 'UNKNOWN', number>;
+};
+
 export const MAX_TELEGRAM_AI_POSTING_BATCH_SIZE = 10;
 
 export const DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT = 80;
@@ -16,19 +23,6 @@ export const TELEGRAM_AI_POSTING_MAX_MEDIA_PREFERENCES = 30;
 export const TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES = 8;
 export const TELEGRAM_AI_POSTING_MAX_MEDIA_GUIDANCE_LENGTH = 1200;
 export const TELEGRAM_AI_POSTING_MAX_REFERENCE_IMAGE_BYTES = 10 * 1024 * 1024;
-
-export type TelegramAiPostingChatMessage = { id?: string; replyToMessageId?: string | null; role: 'user' | 'assistant'; text: string; suggestedTopic?: string };
-export type TelegramAiPostingChatAction = {
-  kind: 'setup' | 'revision';
-  status: 'completed' | 'failed';
-  message: string;
-};
-export type TelegramAiPostingChatReply = {
-  reply: string;
-  actions: TelegramAiPostingChatAction[];
-  suggestedTopic: string | null;
-  revisedPublication: { runId: string; version: number; publication: { title: string; text: string; imageUrl: string | null } } | null;
-};
 
 export type TelegramAiPostingAnalytics = {
   channelId: string;
@@ -51,7 +45,7 @@ export type TelegramAiPostingAnalytics = {
     unpricedOperations: number;
   }>;
   byMode: Array<{
-    mode: 'TEST' | 'AUTOMATIC' | 'OTHER';
+    mode: AiPostingUsageMode;
     knownCost: string;
     operations: number;
     unpricedOperations: number;
@@ -173,6 +167,8 @@ export type TelegramAiPostingImageSearch = {
 };
 
 export type TelegramAiPostingOperationContext = {
+  /** 'chatgpt': done on the subscription, the cost is an API-tariff equivalent. */
+  provider?: string;
   cachedInputTokens?: number | null;
   mediaStep?: TelegramAiPostingMediaStep;
   textStep?: 'SHORTEN';
@@ -232,6 +228,7 @@ export type TelegramAiPostingAutopilotState = {
   lastError: string | null;
   activeStage: string | null;
   automaticGenerationAvailable: boolean;
+  stockOnly?: boolean;
   weeklySlotsMin: number;
   weeklySlotsMax: number;
   drafts: number;

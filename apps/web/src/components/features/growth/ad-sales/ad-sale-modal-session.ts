@@ -25,6 +25,7 @@ import {
   type WorkspaceFormDraft,
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { PublishedPostOption, SalePlacementDraft } from "./ad-sale-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 
@@ -60,6 +61,7 @@ export function useAdSaleModalSession(
     workspaceTimezone,
     initialChannelId,
     initialScheduledAt,
+    initialTime = "12:00",
     initialInventoryOpportunityKey,
     initialAdvertiser,
     sessionOpen,
@@ -72,6 +74,8 @@ export function useAdSaleModalSession(
     networkPricing,
   }: AdSalePlacementSession,
 ) {
+  const [leads, setLeads] = useState(false);
+  const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
   const [externalSale, setExternalSale] = useState(false);
   const [externalChannelOwner, setExternalChannelOwner] = useState("");
   const [externalAmount, setExternalAmount] = useState("");
@@ -122,14 +126,14 @@ export function useAdSaleModalSession(
             channelId: initialChannelId,
             product: productsByChannelId[initialChannelId]?.[0],
             date: initialDate,
-            time: "12:00",
+            time: initialTime,
             timezone: workspaceTimezone,
             inventoryOpportunityKey: initialInventoryOpportunityKey ?? null,
           }),
         ]
       : [];
     return {
-      externalSale: false, externalChannelOwner: "", externalAmount: "",
+      leads: false, leadPrice: "", leadCount: "", externalSale: false, externalChannelOwner: "", externalAmount: "",
       advertiserTelegram: initialAdvertiser?.telegramUsername ?? "",
       advertiserContact:
         initialAdvertiser?.telegramUsername ??
@@ -167,6 +171,7 @@ export function useAdSaleModalSession(
     initialChannelId,
     initialInventoryOpportunityKey,
     initialScheduledAt,
+    initialTime,
     productsByChannelId,
     workspaceTimezone,
   ]);
@@ -177,6 +182,8 @@ export function useAdSaleModalSession(
       storedDraft?: WorkspaceFormDraft<AdSaleModalDraft>,
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
+      setLeads(draft.leads ?? false);
+      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "" });
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
       setExternalAmount(draft.externalAmount ?? "");
@@ -218,7 +225,7 @@ export function useAdSaleModalSession(
 
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
-      externalSale, externalChannelOwner, externalAmount,
+      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, externalSale, externalChannelOwner, externalAmount,
       advertiserTelegram,
       advertiserContact,
       selectedAdvertiserId,
@@ -237,7 +244,7 @@ export function useAdSaleModalSession(
       networkTotalPrice: networkPricing.totalPrice,
     }),
     [
-      externalSale, externalChannelOwner, externalAmount,
+      leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
@@ -256,11 +263,12 @@ export function useAdSaleModalSession(
       selectedNetworkId,
     ],
   );
+  const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<AdSaleModalDraft>({
     namespace: "telegram-ad-sales:draft",
     // The website workspace owns this financial draft; an asynchronously
     // resolved bot workspace can be different and must not reset the form.
-    workspaceId: selectedWorkspaceDraftScope(),
+    workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
     schemaVersion: 1,
     open,
     enabled: sessionOpen ?? open,
@@ -299,7 +307,7 @@ export function useAdSaleModalSession(
   }, [accounts, assignedMemberId, open]);
 
   return {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram,
     setAdvertiserTelegram,
     advertiserContact,

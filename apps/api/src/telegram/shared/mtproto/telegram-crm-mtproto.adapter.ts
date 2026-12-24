@@ -55,8 +55,11 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   readonly leadDiscovery: TelegramLeadChannelReader;
   readonly chatActions: TelegramCrmChatActionTransport;
 
-  constructor(private readonly client: TelegramClient) {
-    this.chatActions = new TelegramCrmChatActionTransport(client);
+  constructor(
+    private readonly client: TelegramClient,
+    accountId?: string,
+  ) {
+    this.chatActions = new TelegramCrmChatActionTransport(client, accountId);
     this.forwardAvatars = new TelegramCrmForwardAvatars(client);
     this.profilePhotos = new TelegramCrmProfilePhotos(client);
     this.reactionAssets = new CrmReactionAssets(client);
@@ -459,6 +462,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   onUpdate(
     handler: (update: TelegramCrmMtprotoUpdate) => void,
     onError?: (error: Error) => void,
+    canYield?: () => boolean,
   ) {
     const rawHandler = (raw: unknown) => {
       for (const update of normalizeTelegramCrmRaw(raw, this.excludedUsers))
@@ -472,7 +476,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     }
     this.client.addEventHandler(rawHandler);
     const unsubscribe = onError
-      ? subscribeTelegramMtprotoSessionInvalidation(this.client, onError)
+      ? subscribeTelegramMtprotoSessionInvalidation(this.client, onError, canYield)
       : () => undefined;
     return () => {
       unsubscribe();
@@ -503,7 +507,7 @@ export class TelegramCrmMtprotoAdapter {
     signal?: AbortSignal,
   ): Promise<TelegramCrmMtprotoHandle> {
     const client = await createTelegramMtprotoSession(credentials, signal);
-    return new GramJsTelegramCrmHandle(client);
+    return new GramJsTelegramCrmHandle(client, credentials.accountId);
   }
 }
 

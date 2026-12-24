@@ -11,6 +11,7 @@ const {
   importChannelsWithProgress,
   listSourceChannels,
   setProgress,
+  pushToast,
   account,
 } = vi.hoisted(() => ({
   listAccounts: vi.fn(),
@@ -20,6 +21,7 @@ const {
   importChannelsWithProgress: vi.fn(),
   listSourceChannels: vi.fn(),
   setProgress: vi.fn(),
+  pushToast: vi.fn(),
   account: {
     id: "account-1",
     label: "Owner account",
@@ -35,6 +37,9 @@ const {
 }));
 
 vi.mock("@/lib/api", () => ({
+  withQuietApiFeedback: <T,>(action: () => Promise<T>) => action(),
+  apiErrorMessage: (error: unknown) =>
+    error instanceof Error ? error.message : "Request failed",
   authApi: {
     me: vi.fn().mockResolvedValue({
       user: { id: "user-1", email: "owner@example.com", name: "Owner" },
@@ -68,9 +73,16 @@ vi.mock("@/lib/api", () => ({
   telegramBotsApi: {},
 }));
 
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({
+    user: { id: "user-1" },
+    workspace: { access: { isOwner: true, permissionKeys: [] } },
+  }),
+}));
+
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
-    pushToast: vi.fn(),
+    pushToast,
     setProgress,
     clearProgress: vi.fn(),
   }),
@@ -113,6 +125,21 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     await waitFor(() => expect(listSourceChannels).toHaveBeenCalledTimes(1));
     expect(listSourceChannels).toHaveBeenCalledWith("account-1");
     expect(await screen.findByText("0 channels")).toBeInTheDocument();
+  });
+
+  it("distinguishes confirmed lack of admin rights from an unknown role", async () => {
+    listSourceChannels.mockResolvedValue([true, false].map((confirmed) => ({
+      channelId: String(confirmed), title: String(confirmed), sourceType: "MTPROTO",
+      role: "UNKNOWN", permissions: {}, rawPermissions: confirmed ? { noAdminAccess: true } : {},
+    })));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Channel access.*View channels/u }));
+    expect(await screen.findByText("No admin access")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
 
   it("offers QR login while the account is waiting for a phone code", async () => {
@@ -373,5 +400,188 @@ describe("MtprotoAccountsPanel QR recovery", () => {
         total: 5,
       }),
     );
+  });
+
+  it("keeps the sync review open and reports the error when the import fails", async () => {
+    listAccounts.mockResolvedValue([
+      {
+        ...account,
+        status: "connected",
+        username: "owner",
+        lastErrorMessage: undefined,
+      },
+    ]);
+    syncDialogsWithProgress.mockResolvedValue({
+      success: true,
+      syncedChannels: [],
+      availableChannels: [
+        {
+          channelId: "channel-2",
+          telegramChannelId: "-1002",
+          title: "New channel",
+          username: null,
+          photoUrl: null,
+          role: "ADMIN",
+          permissions: {},
+          canBeUsedForAnalytics: true,
+        },
+      ],
+    });
+    importChannelsWithProgress.mockRejectedValue(new Error("Import exploded"));
+    pushToast.mockClear();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for @owner" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sync channels" }));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
+
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        "Failed to add channels.",
+        "error",
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Add 1" })).toBeTruthy();
+  });
+
+  it("does not open the code modal when startLogin fails", async () => {
+    listAccounts.mockResolvedValue([
+      {
+        ...account,
+        status: "pending",
+        username: "owner",
+        lastErrorMessage: undefined,
+      },
+    ]);
+    startLogin.mockRejectedValue(new Error("Login exploded"));
+    pushToast.mockClear();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start login" }));
+
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith("Failed to start login.", "error"),
+    );
+    expect(screen.queryByText(/Enter code/)).toBeNull();
+  });
+
+  it("shows the loader while importing and closes the sync review on success", async () => {
+    listAccounts.mockResolvedValue([
+      {
+        ...account,
+        status: "connected",
+        username: "owner",
+        lastErrorMessage: undefined,
+      },
+    ]);
+    syncDialogsWithProgress.mockResolvedValue({
+      success: true,
+      syncedChannels: [],
+      availableChannels: [
+        {
+          channelId: "channel-2",
+          telegramChannelId: "-1002",
+          title: "New channel",
+          username: null,
+          photoUrl: null,
+          role: "ADMIN",
+          permissions: {},
+          canBeUsedForAnalytics: true,
+        },
+      ],
+    });
+    let finish: (value: unknown) => void = () => undefined;
+    importChannelsWithProgress.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    pushToast.mockClear();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for @owner" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sync channels" }));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
+
+    expect(await screen.findByText("Adding...")).toBeTruthy();
+    finish({ success: true, channels: [], message: "Added." });
+    await waitFor(() =>
+      expect(screen.queryByText(/Sync channels:/)).toBeNull(),
+    );
+    expect(pushToast).toHaveBeenCalledWith("Added.", "success");
+  });
+
+  it("opens the code modal after startLogin succeeds and ignores a second login while one runs", async () => {
+    listAccounts.mockResolvedValue([
+      {
+        ...account,
+        id: "account-a",
+        label: "A",
+        status: "pending",
+        username: "a",
+        lastErrorMessage: undefined,
+      },
+      {
+        ...account,
+        id: "account-b",
+        label: "B",
+        status: "pending",
+        username: "b",
+        lastErrorMessage: undefined,
+      },
+    ]);
+    let finish: (value: unknown) => void = () => undefined;
+    startLogin.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    const buttons = await screen.findAllByRole("button", {
+      name: "Start login",
+    });
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByText("Sending…")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Start login" })[0]);
+    expect(startLogin).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText("Sending…")).toHaveLength(1);
+
+    finish({ isCodeViaApp: true });
+    expect(await screen.findByText(/Enter code/)).toBeTruthy();
   });
 });

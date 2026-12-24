@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import {
@@ -42,7 +43,7 @@ export class TelegramSystemBotFinanceService {
       currency: account.currency,
       balance: Number(account.balance),
       isActive: account.isActive,
-      emoji: systemBotEmoji(account.iconPresentation, '💳'),
+      emoji: systemBotEmoji(account.iconPresentation, nxIcon('costs')),
     }));
   }
 
@@ -515,7 +516,7 @@ export class TelegramSystemBotFinanceService {
           id: account.id,
           name: account.name,
           currency: account.currency,
-          emoji: systemBotEmoji(iconToResolvedEmoji(account.icon), '💳'),
+          emoji: systemBotEmoji(iconToResolvedEmoji(account.icon), nxIcon('costs')),
         })),
       );
   }
@@ -546,7 +547,7 @@ export class TelegramSystemBotFinanceService {
           name: category.name,
           emoji: systemBotEmoji(
             iconToResolvedEmoji(category.icon),
-            type === TransactionType.income ? '📈' : '📉',
+            type === TransactionType.income ? nxIcon('growth') : nxIcon('decline'),
           ),
         })),
       );

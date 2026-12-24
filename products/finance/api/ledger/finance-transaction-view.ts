@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import type { ConsumerFinanceExpenseParticipant } from '@telegram-system/shared';
+import { financeLocalCalendarDate } from '@consumer-finance/api/obligations/finance-obligation-date';
 import {
   financeAccountEmoji,
   financeCategoryEmoji,
@@ -32,6 +34,27 @@ export const financeTransactionSelect = {
     select: { id: true, name: true, key: true, type: true, emoji: true },
   },
   debtSettlementReceipt: { select: { debtId: true } },
+  originatedDebts: {
+    select: { id: true, name: true, amount: true, dueAt: true, scheduleTimezone: true },
+    orderBy: [{ status: 'asc' }, { id: 'asc' }],
+    take: 20,
+  },
+  debtGrowths: {
+    select: { debtId: true, amount: true, debt: { select: { name: true } } },
+    orderBy: { debtId: 'asc' },
+    take: 20,
+  },
+  refundOfId: true,
+  refunds: {
+    where: { deletedAt: null },
+    select: {
+      id: true, accountId: true, currency: true, amount: true,
+      refundParticipant: true, refundAmountInExpenseCurrency: true, refundDebtId: true, refundShare: true,
+      account: { select: { name: true } },
+    },
+    orderBy: { id: 'asc' },
+    take: 20,
+  },
   recurringPaymentOccurrence: {
     select: { recurringPaymentId: true },
   },
@@ -70,7 +93,44 @@ export function financeTransactionSplits(row: FinanceTransactionViewRow) {
   }));
 }
 
+const ExactDecimal = Prisma.Decimal.clone({ precision: 65 });
+
+function sharedParticipants(row: FinanceTransactionViewRow) {
+  const participants = new Map<string, ConsumerFinanceExpenseParticipant>();
+  for (const debt of row.originatedDebts ?? []) {
+    if (!debt.dueAt) continue;
+    participants.set(debt.id, {
+      originatedDebtId: debt.id,
+      name: debt.name, amount: debt.amount.toFixed(),
+      dueDate: financeLocalCalendarDate(debt.dueAt, debt.scheduleTimezone),
+    });
+  }
+  for (const growth of row.debtGrowths ?? []) {
+    participants.set(growth.debtId, {
+      debtId: growth.debtId, name: growth.debt.name, amount: growth.amount.toFixed(),
+    });
+  }
+  for (const { id, refundDebtId, refundParticipant, refundShare, refundAmountInExpenseCurrency, accountId, amount } of row.refunds ?? []) {
+    const key = refundDebtId || id;
+    const debt = participants.get(key);
+    participants.set(key, {
+      ...debt,
+      name: refundParticipant!,
+      amount: refundShare?.toFixed() ?? new ExactDecimal(debt?.amount ?? 0).plus(refundAmountInExpenseCurrency!).toFixed(),
+      refund: { accountId, amount: amount.toFixed() },
+    });
+  }
+  return [...participants.values()];
+}
+
 export function financeTransactionView(row: FinanceTransactionViewRow) {
+  const participants = row.purpose === 'ORDINARY' && row.type === 'EXPENSE' ? sharedParticipants(row) : [];
+  const originatedDebtId = row.originatedDebts?.[0]?.id;
+  const debtGrowths = row.debtGrowths?.map(({ debtId, amount, debt }) => ({
+    debtId,
+    name: debt.name,
+    amount: amount.toString(),
+  }));
   return {
     id: row.id,
     accountId: row.accountId,
@@ -88,6 +148,15 @@ export function financeTransactionView(row: FinanceTransactionViewRow) {
     source: row.source,
     recurringPaymentId: row.recurringPaymentOccurrence?.recurringPaymentId ?? null,
     debtSettlementDebtId: row.debtSettlementReceipt?.debtId ?? null,
+    ...(originatedDebtId ? { originatedDebtId } : {}),
+    ...(debtGrowths?.length ? { debtGrowths } : {}),
+    ...(row.refundOfId ? { refundOfId: row.refundOfId } : {}),
+    ...(participants.length ? { sharedParticipants: participants } : {}),
+    ...(row.refunds?.length ? { refunds: row.refunds.map((refund) => ({
+      id: refund.id, name: refund.refundParticipant!, accountId: refund.accountId,
+      accountName: refund.account.name, currency: refund.currency, amount: refund.amount.toString(),
+      amountInExpenseCurrency: refund.refundAmountInExpenseCurrency!.toFixed(),
+    })) } : {}),
     itemCount: row.items?.length ?? 0,
     splits: financeTransactionSplits(row),
     account: row.account

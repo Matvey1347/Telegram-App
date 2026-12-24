@@ -12,6 +12,10 @@ const FEATURE_COPY: Record<string, { label: string; description: string }> = {
     label: "Channels",
     description: "Telegram channels and networks",
   },
+  mtproto: {
+    label: "Telegram accounts",
+    description: "Manage Telegram user accounts and sessions",
+  },
   posts: { label: "Posts", description: "Drafting, scheduling and publishing" },
   bots: { label: "Bots", description: "Telegram bot integrations" },
   systemBots: {
@@ -26,7 +30,10 @@ const FEATURE_COPY: Record<string, { label: string; description: string }> = {
     label: "CRM",
     description: "Advertisers, tasks and automation",
   },
-  "adSales.leads": { label: "Lead Discovery", description: "Permitted source monitoring, evidence and human lead review" },
+  "adSales.leads": {
+    label: "Lead Discovery",
+    description: "Permitted source monitoring, evidence and human lead review",
+  },
   advertising: {
     label: "Advertising",
     description: "Campaigns, promos and sources",
@@ -59,6 +66,8 @@ const CAPABILITY_COPY: Record<string, string> = {
   deleteOwn: "Delete own",
   deleteAny: "Delete all",
   manage: "Manage",
+  manageOwn: "Manage assigned accounts",
+  manageAny: "Manage all accounts",
   publish: "Publish",
   manageCredentials: "Manage credentials",
   manageRuntime: "Manage runtime",

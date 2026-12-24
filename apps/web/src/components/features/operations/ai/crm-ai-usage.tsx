@@ -30,6 +30,6 @@ export function CrmAiUsage() {
       <span className="tabular-nums">{aiNumber(totals.requests)} запросов</span>
       {usage.data?.pendingRequests ? <span>{usage.data.pendingRequests} в обработке</span> : null}
     </> : <span>Нет данных о расходах</span>}
-    <Link className="ml-auto inline-flex min-h-7 items-center text-blue-300 hover:text-blue-200" href="/settings/ai-usage">Статистика →</Link>
+    <Link className="ml-auto inline-flex min-h-7 items-center text-blue-300 hover:text-blue-200" href="/ai/usage">Статистика →</Link>
   </div>;
 }

@@ -140,8 +140,7 @@ export function getTransactionAdSalePayment(
   };
 }
 
-export function presentTransaction<T extends TransactionWithPayment>(row: T) {
-  const adSalePayment = getTransactionAdSalePayment(row);
+export function presentTransaction<T extends TransactionWithPayment>(row: T, adSalePayment = getTransactionAdSalePayment(row)) {
   // Strip internal nested relations; only the compact serializable projection leaves the API.
   const { telegramAdSalePayment, telegramAdSalePaymentReversal, ...publicRow } =
     row;

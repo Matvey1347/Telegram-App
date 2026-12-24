@@ -36,7 +36,7 @@ describe('MutualPromotionBotNotificationService', () => {
             },
           ],
         }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 }),
       },
       mutualPromotionFolderPost: { findUnique: jest.fn() },
     };
@@ -48,7 +48,8 @@ describe('MutualPromotionBotNotificationService', () => {
       notifications as never,
     );
 
-    await service.sendScheduledOnce('folder-1');
+    await Promise.all([service.sendScheduledOnce('folder-1'), service.sendScheduledOnce('folder-1')]);
+    expect(notifications.sendToWorkspaceUser).toHaveBeenCalledTimes(1);
 
     expect(notifications.sendToWorkspaceUser).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -1,3 +1,4 @@
+import type { AdFunnelExplanation } from "@telegram-system/shared";
 import type { CampaignInviteRule, CampaignInviteWindow } from "@telegram-system/shared";
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type { PaginatedResponse } from "@telegram-system/shared";
@@ -7,6 +8,7 @@ import type {
   AdCampaignAnalyticsInput,
   AdCampaignAnalyticsSummary,
   AdCampaignInviteLinkHistory,
+  AdCampaignRetention,
   AdCampaignInviteLinkRefreshProgress,
   AdCampaignInviteLinkRefreshResult,
   AdCampaignPerformanceSummary,
@@ -80,7 +82,8 @@ export function createMarketingApi({
   };
   const campaignCrud = quietCrud<AdCampaign>("/ad-campaigns");
   const adCampaignsApi = {
-    get: campaignCrud.get,
+    get: async (id: string, displayCurrency?: string) =>
+      (await api.get<AdCampaign>(`/ad-campaigns/${id}`, { params: { displayCurrency } })).data,
     create: campaignCrud.create,
     update: campaignCrud.update,
     remove: campaignCrud.remove,
@@ -91,6 +94,7 @@ export function createMarketingApi({
       (await api.post<string[]>(`/ad-campaigns/${id}/invite-link-windows/refresh`, {}, quietMutationConfig)).data,
     listPage: async (
       params?: PaginationParams & {
+        displayCurrency?: string;
         telegramChannelId?: string;
         telegramChannelIds?: string;
         search?: string;
@@ -157,6 +161,11 @@ export function createMarketingApi({
           { params },
         )
       ).data,
+    explainFunnel: async (id: string) =>
+      (await api.post<AdFunnelExplanation>(`/ad-campaigns/${id}/funnel-explanation`, {}, quietMutationConfig)).data,
+    retention: async (id: string) =>
+      (await api.get<AdCampaignRetention>(`/ad-campaigns/${id}/retention`))
+        .data,
     inviteLinkHistory: async (id: string, limit = 120) =>
       (
         await api.get<AdCampaignInviteLinkHistory>(
@@ -197,10 +206,11 @@ export function createMarketingApi({
       params?: PaginationParams & {
         search?: string;
         telegramChannelIds?: string;
+        displayCurrency?: string;
       },
     ) => getPaginated<AdHypothesis>("/ad-hypotheses", params),
-    get: async (id: string) =>
-      (await api.get<AdHypothesisDetail>(`/ad-hypotheses/${id}`)).data,
+    get: async (id: string, displayCurrency?: string) =>
+      (await api.get<AdHypothesisDetail>(`/ad-hypotheses/${id}`, { params: { displayCurrency } })).data,
     updateCampaignAnalyticsInput: async (
       id: string,
       excludeFromAnalytics: boolean,

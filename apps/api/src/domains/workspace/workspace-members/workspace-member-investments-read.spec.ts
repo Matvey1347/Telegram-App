@@ -45,4 +45,27 @@ describe('findWorkspaceMemberInvestmentTransactions', () => {
       }),
     );
   });
+
+  it('values the member investment on its transaction date in the requested currency', async () => {
+    const date = new Date('2026-09-11T10:00:00Z');
+    const findMany = jest.fn().mockResolvedValue([
+      { id: 'foreign-investment', amount: 300, currency: 'UAH', date },
+    ]);
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(
+      new Map([[date.toISOString(), { getRate: () => 0.027 }]]),
+    );
+    const result = await findWorkspaceMemberInvestmentTransactions(
+      { transaction: { findMany } } as never,
+      'workspace-1',
+      'member-1',
+      { currency: 'USD', conversion: { prepareHistoricalRateSources } as never },
+    );
+
+    expect(prepareHistoricalRateSources).toHaveBeenCalledWith('workspace-1', [date]);
+    expect(result[0]).toMatchObject({
+      amount: 300,
+      currency: 'UAH',
+      displayAmount: { amount: '8.1', currency: 'USD' },
+    });
+  });
 });

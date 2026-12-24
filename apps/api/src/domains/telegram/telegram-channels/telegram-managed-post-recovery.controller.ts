@@ -14,6 +14,7 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostRescheduleBatchDto } from './telegram-managed-post-reschedule-batch.dto';
 import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
@@ -25,6 +26,7 @@ export class TelegramManagedPostRecoveryController {
     private readonly scheduledReset: TelegramManagedPostScheduledResetService,
     private readonly streams: StreamResponseService,
     private readonly snapshot: TelegramManagedPostRecoverySnapshotService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get(':id/recovery-managed-posts-snapshot')
@@ -36,16 +38,25 @@ export class TelegramManagedPostRecoveryController {
   }
 
   @Post(':id/managed-posts/reset-scheduled-to-drafts')
-  resetScheduledToDrafts(
+  async resetScheduledToDrafts(
     @CurrentUser() user: JwtUser,
     @Param('id') channelId: string,
     @Body() body: TelegramManagedPostRescheduleBatchDto,
   ) {
-    return this.scheduledReset.resetChannelScheduledPosts(user.sub, channelId, body?.postIds);
+    await this.authorization.require(user.sub, 'posts.schedule');
+    return this.scheduledReset.resetChannelScheduledPosts(
+      user.sub,
+      channelId,
+      body?.postIds,
+    );
   }
 
   @Post(':id/managed-posts/reschedule-all')
-  rescheduleAll(@CurrentUser() user: JwtUser, @Param('id') channelId: string) {
+  async rescheduleAll(
+    @CurrentUser() user: JwtUser,
+    @Param('id') channelId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.scheduledReset.rescheduleChannelScheduledPosts(
       user.sub,
       channelId,
@@ -53,12 +64,13 @@ export class TelegramManagedPostRecoveryController {
   }
 
   @Post(':id/managed-posts/reschedule-all-stream')
-  rescheduleAllStream(
+  async rescheduleAllStream(
     @CurrentUser() user: JwtUser,
     @Param('id') channelId: string,
     @Body() body: TelegramManagedPostRescheduleBatchDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.streams.stream(response, {
       eventPrefix: 'telegram_channel.managed_posts_reschedule_all',
       // Telegram may take a while to accept a scheduled media post. Keep

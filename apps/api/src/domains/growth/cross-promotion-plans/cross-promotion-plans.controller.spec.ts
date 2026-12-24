@@ -24,7 +24,9 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { planHoldTable } from './__fixtures__/plan-hold-table';
 import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
 import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { CrossPromotionPlansController } from './cross-promotion-plans.controller';
+import { CrossPromotionPermissionGuard } from './cross-promotion-permission.guard';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
@@ -68,12 +70,10 @@ describe('CrossPromotionPlansController', () => {
       'PATCH :id/publications/:publicationId/channels/:channelId/schedule',
       'PATCH :id/publications/:publicationId/telegram',
       'PATCH :id/publications/:publicationId/times',
+      'POST :id/added-placements',
       'POST :id/merge',
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
       'POST :id/publications/:publicationId/publish-now-stream',
-      'POST :id/publish-now-stream',
-      'POST :id/resume-stream',
-      'POST :id/schedule-stream',
     ]);
   });
 
@@ -82,9 +82,16 @@ describe('CrossPromotionPlansController', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
+      'POST :id/publish-now-jobs',
+      // Retired: answers 410 and touches nothing.
+      'POST :id/publish-now-stream',
       'POST :id/refresh-invite-links',
       // Admission of a job: refused by the job layer while the plan is held.
+      'POST :id/reschedule-jobs',
       'POST :id/resume-jobs',
+      // Retired: answers 410 and touches nothing.
+      'POST :id/resume-stream',
+      'POST :id/schedule-stream',
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
@@ -116,6 +123,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   /** The marks on the plan at the moment its route is working. */
   let heldMeanwhile: string[] = [];
   const scheduling = {
+    addPlacements: jest.fn(() => Promise.resolve({ saved: true })),
     remove: jest.fn(() => {
       heldMeanwhile = holds.rows.map(({ planId }) => planId);
       return Promise.resolve({ removed: true });
@@ -172,6 +180,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
         { provide: CrossPromotionPublicationTimeMoveService, useValue: {} },
         CrossPromotionPlanHoldService,
         {
+          provide: WorkspaceAuthorizationService,
+          useValue: { require: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
           provide: CrossPromotionScheduleAdmissionService,
           useValue: admission,
         },
@@ -183,6 +195,8 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .useValue({ wake: jest.fn() })
       .overrideProvider(WorkspaceJobRetentionService)
       .useValue({})
+      .overrideGuard(CrossPromotionPermissionGuard)
+      .useValue({ canActivate: () => true })
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate: (context: ExecutionContext) => {
@@ -214,6 +228,19 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     expect(scheduling.remove).toHaveBeenCalledWith('user-1', 'plan-1');
   });
 
+  it('saves a started plan through the one route that also schedules a new future post', async () => {
+    await http()
+      .patch('/cross-promotion-plans/plan-1')
+      .send({ title: 'x' })
+      .expect(200, { saved: true });
+    expect(scheduling.addPlacements).toHaveBeenCalledWith(
+      'user-1',
+      'plan-1',
+      expect.anything(),
+      expect.any(Function),
+    );
+  });
+
   it('marks the plan while its route works and frees it when the route ends, also in failure', async () => {
     await http().delete('/cross-promotion-plans/plan-1').expect(200);
     await settled();
@@ -240,14 +267,36 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     busy.set('plan-1', 'job-7');
 
     await http()
-      .post('/cross-promotion-plans/plan-1/resume-stream')
+      .post('/cross-promotion-plans/plan-1/publications/p1/publish-now-stream')
       .expect('Content-Type', /json/)
       .expect(409, refusal('job-7'));
     expect(stream.stream).not.toHaveBeenCalled();
 
     await http()
-      .post('/cross-promotion-plans/plan-2/resume-stream')
+      .post('/cross-promotion-plans/plan-2/publications/p1/publish-now-stream')
       .expect(200, { stream: true });
+  });
+
+  it('answers the retired create, resume and reschedule streams with 410 and a refresh message, starting nothing', async () => {
+    for (const [path, replacement] of [
+      ['/cross-promotion-plans/schedule-stream', 'schedule-jobs'],
+      ['/cross-promotion-plans/plan-1/resume-stream', ':id/resume-jobs'],
+      ['/cross-promotion-plans/plan-1/schedule-stream', ':id/reschedule-jobs'],
+      ['/cross-promotion-plans/plan-1/publish-now-stream', ':id/publish-now-jobs'],
+    ]) {
+      await http()
+        .post(path)
+        .expect(410)
+        .expect((res) => {
+          expect(res.body).toMatchObject({
+            code: 'CROSS_PROMOTION_STREAM_RETIRED',
+            replacement,
+          });
+          expect(res.body.message).toMatch(/refresh/i);
+        });
+    }
+    expect(stream.stream).not.toHaveBeenCalled();
+    expect(holds.rows).toEqual([]);
   });
 
   it('refuses a merge that would delete a plan held by a job', async () => {

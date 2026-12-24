@@ -1,0 +1,160 @@
+import type {
+  DashboardIntakeChannel,
+  DashboardIntakeTest,
+  DashboardIntakeWindow,
+} from '@telegram-system/shared';
+import type { PrismaService } from '../../../prisma/prisma.service';
+
+/**
+ * Test 2 (docs/dashboard/INTAKE_TEST.md): a channel's test starts the moment
+ * its INTAKE_SAMPLE-th admission is recorded; the whole test starts when every
+ * channel got there. Only admissions after `since` count. Windows are counted
+ * from the channel's own moment.
+ */
+export const INTAKE_SAMPLE = 100;
+const HOUR = 3_600_000;
+/** Admissions before this moment are history, not part of the test. */
+export const DEFAULT_INTAKE_SINCE = new Date('2026-12-18T00:00:00.000Z');
+export const INTAKE_WINDOWS = { day1: 24 * HOUR, week: 7 * 24 * HOUR } as const;
+
+/** Default test channels; each entry lists spellings of one channel name. */
+export const DEFAULT_INTAKE_CHANNELS: string[][] = [
+  ['Прийом дня', 'Приём дня', 'Прием дня', 'Priyom dnya'],
+  ['Жіноча сила', 'Женская сила', 'Zhinocha syla'],
+  ['Фрейдзона', 'Фрейд зона', 'Freudzone', 'Freid zone'],
+];
+
+export const normalizeTitle = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[ёе]/g, 'е')
+    .replace(/[іїи]/g, 'и')
+    .replace(/є/g, 'е')
+    .replace(/ґ/g, 'г')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+
+type Channel = { id: string; title: string; photoUrl?: string | null };
+
+/** Picks, per name group, the channel whose title contains a spelling (shortest title wins). */
+export function matchIntakeChannels(channels: Channel[], groups: string[][]) {
+  const matched: Channel[] = [];
+  const missing: string[] = [];
+  for (const group of groups) {
+    const spellings = group.map(normalizeTitle).filter(Boolean);
+    const found = channels
+      .filter(
+        (c) =>
+          !matched.includes(c) &&
+          spellings.some((s) => normalizeTitle(c.title).includes(s)),
+      )
+      .sort((a, b) => a.title.length - b.title.length)[0];
+    if (found) matched.push(found);
+    else missing.push(group[0]);
+  }
+  return { matched, missing };
+}
+
+async function windowFor(
+  prisma: PrismaService,
+  workspaceId: string,
+  channelId: string,
+  cohort: Array<{ leftAt: Date | null }>,
+  reachedAt: Date,
+  length: number,
+  now: Date,
+): Promise<DashboardIntakeWindow> {
+  const end = new Date(+reachedAt + length);
+  const until = end < now ? end : now;
+  const posts = await prisma.telegramPost.aggregate({
+    where: {
+      workspaceId,
+      telegramChannelId: channelId,
+      excludeFromAnalytics: false,
+      postDate: { gte: reachedAt, lte: until },
+    },
+    _count: { _all: true },
+    _sum: { viewsCount: true, reactionsCount: true },
+  });
+  return {
+    complete: end <= now,
+    posts: posts._count._all,
+    views: posts._sum.viewsCount,
+    reactions: posts._sum.reactionsCount,
+    left: cohort.filter((m) => m.leftAt && m.leftAt <= until).length,
+  };
+}
+
+export async function readIntakeTest(
+  prisma: PrismaService,
+  workspaceId: string,
+  channels: Channel[],
+  groups: string[][],
+  now: Date,
+  since: Date = DEFAULT_INTAKE_SINCE,
+): Promise<DashboardIntakeTest> {
+  const { matched, missing } = matchIntakeChannels(channels, groups);
+  // Requests are admitted through invite links; only a link known to need no
+  // approval (createsJoinRequest = false) is a plain join. NULL (unknown)
+  // counts as an admission, like in mutual-promotion attribution.
+  const memberWhere = (telegramChannelId: string) => ({
+    workspaceId,
+    telegramChannelId,
+    joinedAt: { gte: since },
+    inviteLink: {
+      OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
+    },
+  });
+  const rows: DashboardIntakeChannel[] = [];
+  for (const channel of matched) {
+    const [admitted, cohort] = await Promise.all([
+      prisma.telegramInviteLinkMember.count({ where: memberWhere(channel.id) }),
+      prisma.telegramInviteLinkMember.findMany({
+        where: memberWhere(channel.id),
+        orderBy: [{ joinedAt: 'asc' }, { joinEventId: 'asc' }],
+        take: INTAKE_SAMPLE,
+        select: { joinedAt: true, leftAt: true },
+      }),
+    ]);
+    const reached =
+      cohort.length >= INTAKE_SAMPLE
+        ? cohort[INTAKE_SAMPLE - 1].joinedAt
+        : null;
+    const [day1, week] = reached
+      ? await Promise.all(
+          Object.values(INTAKE_WINDOWS).map((length) =>
+            windowFor(
+              prisma,
+              workspaceId,
+              channel.id,
+              cohort,
+              reached,
+              length,
+              now,
+            ),
+          ),
+        )
+      : [null, null];
+    rows.push({
+      id: channel.id,
+      title: channel.title,
+      avatarPresentation: channel.photoUrl
+        ? {
+            type: 'image',
+            id: channel.id,
+            url: channel.photoUrl,
+            name: channel.title,
+          }
+        : null,
+      admitted,
+      reachedAt: reached?.toISOString() ?? null,
+      day1,
+      week,
+    });
+  }
+  const times = rows.map((r) => r.reachedAt);
+  const startedAt =
+    rows.length === groups.length && times.every(Boolean)
+      ? (times as string[]).reduce((a, b) => (a > b ? a : b))
+      : null;
+  return { sample: INTAKE_SAMPLE, startedAt, channels: rows, missing };
+}

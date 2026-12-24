@@ -93,6 +93,55 @@ describe('AI Posting Autopilot activation', () => {
     ]);
   });
 
+  it('reports the stock-only channel state and rejects the legacy uncapped batch', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { autopilotStockOnly: true, autopilotStockTarget: 250 },
+      autopilotEnabled: true,
+    });
+
+    await expect(service.read('user', 'channel')).resolves.toMatchObject({
+      enabled: true, stockOnly: true, automaticGenerationAvailable: false,
+      targetReadyDrafts: 250, draftsToGenerate: 0,
+    });
+    expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
+    await expect(service.requestBatch('user', 'channel', { count: 10 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_STOCK_ONLY');
+    expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { stored: 225, target: 225, draftsToGenerate: 113 },
+    { stored: 251, target: 150, draftsToGenerate: 38 },
+  ])(
+    'shows a bounded stock target of $target when $stored is stored',
+    async ({ stored, target, draftsToGenerate }) => {
+      const { service, prisma } = setup();
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        configuration: { autopilotStockTarget: stored },
+      });
+      await expect(service.read('user', 'channel')).resolves.toMatchObject({
+        targetReadyDrafts: target,
+        draftsToGenerate,
+      });
+    },
+  );
+
+  it('counts only drafts made since the channel cut-off as ready stock', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { autopilotDraftsSince: '2026-12-23T00:00:00.000Z' },
+    });
+    await service.read('user', 'channel');
+    expect(prisma.telegramManagedPost.count).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({
+        AND: expect.arrayContaining([
+          { createdAt: { gte: new Date('2026-12-23T00:00:00.000Z') } },
+        ]),
+      }),
+    });
+  });
+
   it('enables scheduling when automatic AI generation is unavailable', async () => {
     const { service, prisma } = setup();
     prisma.aiCategoryConfig.findMany.mockResolvedValue([{}]);
@@ -104,6 +153,40 @@ describe('AI Posting Autopilot activation', () => {
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledTimes(
       1,
     );
+  });
+
+  it('queues an owner batch of ten drafts for the next run without touching the stock cap', async () => {
+    const { service, prisma, auth } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', updatedAt: new Date('2026-12-20T20:00:00Z'), autopilotLastSummary: { topUpPending: false },
+    });
+    await expect(service.requestBatch('user', 'channel', { count: 10 })).resolves.toEqual({ queued: true, count: 10 });
+    expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: 'settings',
+        updatedAt: new Date('2026-12-20T20:00:00Z'),
+        OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: expect.any(Date) } }],
+      }),
+      data: {
+        autopilotLastSummary: { topUpPending: false, batchRequest: { count: 10 } },
+        autopilotNextRunAt: expect.any(Date),
+      },
+    }));
+    expect(auth.require.mock.calls).toEqual([['user', 'posts.manage'], ['user', 'operations.executeAi']]);
+  });
+
+  it('rejects a batch outside 1..10, a disabled autopilot and a run in progress', async () => {
+    const { service, prisma } = setup();
+    for (const count of [0, 11, 2.5])
+      await expect(service.requestBatch('user', 'channel', { count })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(null);
+    await expect(service.requestBatch('user', 'channel', { count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_DISABLED');
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ id: 'settings', updatedAt: new Date(), autopilotLastSummary: { batchRequest: { count: 3 } } });
+    await expect(service.requestBatch('user', 'channel', { count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_PENDING');
+    // A competing request or a finished run changed updatedAt between the read and the conditional write.
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ id: 'settings', updatedAt: new Date(), autopilotLastSummary: null });
+    prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.requestBatch('user', 'channel', { count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
   });
 
   it('allows pausing and leaves generated drafts and reserved slots alone', async () => {

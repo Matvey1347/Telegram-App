@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
-  type OnModuleDestroy,
 } from '@nestjs/common';
 import { Prisma, type WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -45,9 +44,7 @@ function errorCode(error: unknown) {
  * timer and makes no query.
  */
 @Injectable()
-export class WorkspaceJobRunner
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class WorkspaceJobRunner implements OnApplicationBootstrap {
   private readonly logger = new Logger(WorkspaceJobRunner.name);
   private readonly running = new Map<
     string,
@@ -74,11 +71,9 @@ export class WorkspaceJobRunner
 
   /**
    * Lets running steps end; each session then returns its job to the queue.
-   * This must be the destroy hook: Nest runs every `onModuleDestroy` before
-   * any `beforeApplicationShutdown`, and the global Prisma module, destroyed
-   * last, disconnects in its own destroy hook.
+   * Called by the composition root before the global Prisma module disconnects.
    */
-  async onModuleDestroy() {
+  async drainForShutdown() {
     this.stopped = true;
     clearTimeout(this.timer);
     let giveUp: NodeJS.Timeout | undefined;

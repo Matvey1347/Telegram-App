@@ -4,7 +4,7 @@ title: Вынести reconcile() из telegram-managed-post-identity.service.ts
 project: nexeloq
 stage: 1
 origin: coordinator
-status: queued
+status: done
 order: 17
 depends: [86]
 links: предложение R86 (PR #95)

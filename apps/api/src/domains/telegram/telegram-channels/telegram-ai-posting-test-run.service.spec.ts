@@ -166,7 +166,7 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
       ),
       createManagedPostRecord: jest
         .fn()
-        .mockResolvedValue({ id: 'managed-post-1' }),
+        .mockResolvedValue({ id: 'managed-post-1', text: 'Saved caption' }),
     };
     const gateway = { execute: jest.fn() };
     const workspace = {
@@ -391,6 +391,31 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
     await expect(act(ctx.service, 'save', 2)).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+
+  it.each([false, true])('binds the generated wish to its image after a caption edit (replacement: %p)', async (replaceImage) => {
+    const ctx = setup({ status: 'APPROVED', cardWish: 'На добраніч!' });
+    await act(ctx.service, 'edit', 1, 'Доброго ранку!');
+    if (replaceImage) {
+      ctx.prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: {} });
+      ctx.images.resolve.mockResolvedValue({
+        image: { url: 'https://media.example/replacement.jpg', sourceId: 'replacement' },
+        readiness: 'READY',
+      });
+      await act(ctx.service, 'regenerate-image', 2);
+    }
+    await act(ctx.service, 'approve', replaceImage ? 3 : 2);
+    await act(ctx.service, 'save', replaceImage ? 4 : 3);
+    const [{ data }] = ctx.tx.telegramAiPostingGeneration.create.mock.calls[0];
+    if (replaceImage) {
+      expect(data.modelUsage).not.toHaveProperty('cardWish');
+    } else {
+      expect(data.modelUsage).toMatchObject({
+        cardWish: 'На добраніч!',
+        cardWishImageUrl: 'https://media.example/approved.jpg',
+        cardCaption: 'Saved caption',
+      });
+    }
   });
 
   it('adds missing media in place and clears only its old media failure', async () => {

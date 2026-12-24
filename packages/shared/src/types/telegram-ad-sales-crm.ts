@@ -1,4 +1,5 @@
 import type { PaginatedResponse } from "../pagination";
+import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
 import type {
   TelegramAdvertiserContactType,
@@ -101,10 +102,7 @@ export const TELEGRAM_AD_CRM_SORT_DIRECTION = ["ASC", "DESC"] as const;
 export type TelegramAdCrmSortDirection =
   (typeof TELEGRAM_AD_CRM_SORT_DIRECTION)[number];
 
-export type TelegramAdCrmMoneyByCurrency = {
-  currency: string;
-  amount: string;
-};
+export type TelegramAdCrmMoneyByCurrency = DisplayMoney;
 
 export type TelegramAdCrmAdvertiserListItem = {
   id: string;

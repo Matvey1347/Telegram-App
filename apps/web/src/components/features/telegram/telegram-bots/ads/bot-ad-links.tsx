@@ -100,7 +100,6 @@ function BotAdLinkCard({
     link.channel && "avatarPresentation" in link.channel
       ? link.channel.avatarPresentation
       : null;
-  const test = link.channel && "isTest" in link.channel && link.channel.isTest;
   const canPublish =
     publication?.status === "DRAFT" || publication?.status === "FAILED";
   return (
@@ -133,11 +132,6 @@ function BotAdLinkCard({
                   <IconAvatar icon={channelIcon} size="xs" decorative />
                 )}{" "}
                 {link.channel.title}
-                {test && (
-                  <span className="rounded bg-amber-950 px-1 text-amber-200">
-                    Test
-                  </span>
-                )}
               </li>
             )}
             {campaign?.networks.map((network) => (

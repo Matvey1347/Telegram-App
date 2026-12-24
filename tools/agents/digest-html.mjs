@@ -27,8 +27,10 @@ export const STATUS_VIEW = {
   accepting: { label: "На проде, идёт проверка агентом", color: C.blue },
   in_progress: { label: "В работе", color: C.amber },
   queued: { label: "Ожидают реализации", color: C.gray },
+  backlog: { label: "В бэклоге", color: C.gray },
+  blocked: { label: "Заблокированы, нужен ответ владельца", color: C.red },
 };
-const ORDER = ["done", "accepting", "in_progress", "queued"];
+const ORDER = ["done", "accepting", "in_progress", "queued", "backlog", "blocked"];
 const STAGE_VIEW = {
   1: { name: "Этап 1", goal: "Починить то, что уже сломано" },
   2: { name: "Этап 2", goal: "Новый функционал" },
@@ -96,13 +98,13 @@ function stagePath(tasks, current) {
     const list = tasks.filter((t) => String(t.stage) === String(s));
     const active = String(s) === String(current);
     const border = active ? C.green : C.border;
-    return `<td width="46%" valign="top" style="border:1px solid ${border};border-radius:12px;padding:12px 14px">
+    return `<td width="30%" valign="top" style="border:1px solid ${border};border-radius:12px;padding:12px 14px">
 <div style="${txt(12, active ? C.green : C.muted, 700, "text-transform:uppercase;letter-spacing:.5px")}">${STAGE_VIEW[s].name}${active ? " · сейчас" : ""}</div>
 <div style="${txt(15, active ? C.text : C.soft, 600)};margin-top:4px">${STAGE_VIEW[s].goal}</div>
 <div style="${txt(13, C.muted)};margin-top:4px">Задач этапа: ${list.length}</div>
 ${bar(statusParts(list), 8)}</td>`;
   };
-  return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${cell(1)}<td width="8%" align="center" style="${txt(22, C.muted)}">→</td>${cell(2)}</tr></table>`;
+  return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${[1, 2, 3].map((s) => (s > 1 ? `<td width="5%" align="center" style="${txt(22, C.muted)}">→</td>` : "") + cell(s)).join("")}</tr></table>`;
 }
 
 function stateCard(tasks) {
@@ -172,6 +174,7 @@ function dayDeltas(history, accounts, now) {
   const old = [...history].reverse().find((h) => Date.parse(h.at) <= dayAgo);
   const out = {};
   for (const a of accounts) {
+    if (!a.id) continue;
     const prev = old?.accounts?.find((x) => x.id === a.id);
     if (prev?.weeklyPct === undefined || a.weeklyPct === undefined) continue;
     if (prev.weeklyResetsAt !== a.weeklyResetsAt) continue;
@@ -181,7 +184,7 @@ function dayDeltas(history, accounts, now) {
 }
 
 function limitsCard(tasks, state, history, now) {
-  if (!state) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
+  if (!state?.accounts) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
   const deltas = dayDeltas(history, state.accounts, now);
   const limits = state.accounts.map((a) => limitRow(a, deltas[a.id], now)).join("");
   return card(`<div style="${txt(16, C.text, 700)}">Лимиты подписок</div>
@@ -216,7 +219,7 @@ ${rows(items || `<tr><td style="${txt(14, C.muted)};padding-top:8px">Расхо�
 <div style="${txt(13, C.muted)};margin-top:10px">${link("spend", "Вся таблица и история на сайте →")}</div>`);
 }
 
-// Rule-based suggestions; the optimizer thread can add its own notes.
+// Rule-based suggestions for the digest.
 export function optimizationPlan({ tasks, state, now = new Date() }) {
   const out = [];
   const claude = state?.accounts?.find((a) => a.id === "claude");
@@ -251,38 +254,39 @@ function planCard(items, notes) {
   return card(`${title("План оптимизации")}${rows(list)}${notes ? `${divider}<div style="${txt(14, C.soft)};white-space:pre-line">${esc(notes)}</div>` : ""}`);
 }
 
-// deploys: { nexeloq: { railway, vercel, neon }, groshly: {...}, notes: [] }
+// deploys: { nexeloq: { railway, neon }, groshly: {...}, notes: [] }
 function deploysCard(deploys) {
   if (!deploys) return "";
   const ok = (v) => (/fail|crash|error/i.test(v ?? "") ? C.red : /build|deploy|queued|progress/i.test(v ?? "") ? C.amber : C.green);
   const row = (name, d = {}) =>
-    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "vercel", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
+    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
   const notes = (deploys.notes ?? []).map((n) => `<div style="${txt(13, C.muted)};margin-top:6px">${esc(n)}</div>`).join("");
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
 
 export function publicationNote(publication, now) {
   if (!publication) return "";
-  const { publishedAt, pending } = publication;
+  const { publishedAt, pending, unpublished } = publication;
   const hours = Math.max(0, Math.floor((now - new Date(publishedAt)) / 3_600_000));
-  const latest = publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.";
+  const email = unpublished !== undefined; // the site page (progress-local) keeps the plain wording
+  const latest = !email ? (publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.")
+    : !publishedAt ? "Публикации сайта нет: цифры письма из локальных данных main и могут отличаться от сайта."
+    : unpublished ? `Файл опубликованного снимка от ${fmtDate(publishedAt)} не найден: цифры письма из локальных данных main.`
+    : `Цифры письма совпадают с сайтом: снимок от ${fmtDate(publishedAt)} · возраст ${hours} ч.`;
   const reasons = {
     pending: "Ожидает публикации",
-    "daily-cap": "Достигнут дневной лимит публикаций сайта",
-    "vercel-limit": "Исчерпан дневной лимит деплоев команды Vercel",
-    "deploy-failed": "Ошибка деплоя Vercel",
+    "deploy-failed": "Ошибка публикации на progress.nexeloq.com",
   };
   return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit }) {
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, notes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
   logoSrc = logos;
   const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
-  const stageList = tasks.filter((t) => t.stage === current);
-  const c = countBy(stageList);
+  const c = countBy(tasks);
   const claude = state?.accounts?.find((a) => a.id === "claude");
-  const stamp = now.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-  const subject = `Nexeloq · Groshly — ${STAGE_VIEW[current].name}: готово ${c.done}/${stageList.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
+  const stamp = new Date(snapshotAt ?? now).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const subject = `Прогресс: готово ${c.done}/${tasks.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
   const plan = optimizationPlan({ tasks, state, now });
   // Gmail strips interactive CSS, so the tabs open the same view on the history site.
   const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
@@ -291,13 +295,13 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
 <body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
 <table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
-<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
+<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}</div><div style="${txt(13, C.muted)};margin-top:4px">Снимок от ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
 ${stateCard(tasks)}
 ${spendCard(tasks, state)}
 ${allTasksCard(tasks, state?.perTask)}
-${planCard(plan, optimizerNotes)}
+${planCard(plan, notes)}
 ${deploysCard(deploys)}
 ${limitsCard(tasks, state, history, now)}
 <tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из tasks/*.md и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>

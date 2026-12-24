@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import type {
   BulkActionResult,
@@ -11,10 +11,21 @@ import { TelegramChannelCatalogService } from './telegram-channel-catalog.servic
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import {
+  liveVpPlacementGuard,
+  requireNonBatchManagedPosts,
+} from './telegram-managed-post-ownership';
+
+/** Send operations whose Telegram outcome is not known yet. */
+const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
+
+/** Same wording as the single-post guard in telegram-managed-post-move.service. */
+const HELD_ADMISSION_REASON =
+  'Telegram may already hold this post. Verify it in Telegram first (verify-telegram-id), then retry. The post and its send evidence were kept.';
 
 @Injectable()
 export class TelegramManagedPostDeletionService {
@@ -25,7 +36,36 @@ export class TelegramManagedPostDeletionService {
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
     private readonly telegramManagedPostPublicationService: TelegramManagedPostPublicationService,
+    private readonly telegramManagedPostReconciliationService: TelegramManagedPostReconciliationService,
   ) {}
+
+  /**
+   * A post with an uncertain send may already be live in Telegram. Deleting it
+   * blindly would drop the send journal (the only evidence) and could republish
+   * or orphan the message. Check Telegram first; only a confirmed publication
+   * lets the delete proceed, anything unclear keeps the post and its journal.
+   */
+  private async confirmedAfterUncertainSend(
+    userId: string,
+    channelId: string,
+    postId: string,
+  ): Promise<boolean> {
+    try {
+      const verified =
+        await this.telegramManagedPostReconciliationService.verifyManagedPostTelegramId(
+          userId,
+          channelId,
+          postId,
+          true,
+        );
+      return (
+        verified.status === TelegramManagedPostStatus.PUBLISHED &&
+        verified.telegramIdVerificationStatus === 'VERIFIED'
+      );
+    } catch {
+      return false;
+    }
+  }
 
   async deleteManagedPostsBatch(
     userId: string,
@@ -59,13 +99,42 @@ export class TelegramManagedPostDeletionService {
       include: { telegramChannel: true },
     });
     const postById = new Map(posts.map((post) => [post.id, post]));
+    // One query for the whole batch; the final delete re-checks atomically.
+    const uncertainPostIds = new Set(
+      (
+        await this.prisma.telegramManagedPostSendOperation.groupBy({
+          by: ['postId'],
+          where: {
+            postId: { in: postIds },
+            workspaceId,
+            status: { in: UNCERTAIN_SEND_STATUSES },
+          },
+        })
+      ).map((row) => row.postId),
+    );
+    // A held admission row blocks the post delete (Restrict foreign key), so
+    // such posts are skipped before any Telegram call or row change.
+    const admittedPostIds = new Set(
+      (
+        await this.prisma.telegramManagedPostScheduleAdmission.findMany({
+          where: { postId: { in: postIds }, workspaceId },
+          select: { postId: true },
+        })
+      ).map((row) => row.postId),
+    );
+    const vpRefusal = await liveVpPlacementGuard(
+      this.prisma,
+      workspaceId,
+      posts,
+      uncertainPostIds,
+    );
     const total = postIds.length;
     const results: BulkActionResultItem[] = [];
     const affectedGroupIds = new Set<string>();
 
     for (const [offset, postId] of postIds.entries()) {
       const index = offset + 1;
-      const post = postById.get(postId);
+      let post = postById.get(postId);
       if (!post) {
         await this.appendBulkResult(
           results,
@@ -83,6 +152,54 @@ export class TelegramManagedPostDeletionService {
         );
         continue;
       }
+      if (admittedPostIds.has(post.id)) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(post, index, total, HELD_ADMISSION_REASON),
+          onProgress,
+        );
+        continue;
+      }
+      let confirmedPublished = false;
+      let checkStartedAt = new Date();
+      const uncertainSends = uncertainPostIds.has(post.id);
+      if (uncertainSends) {
+        checkStartedAt = new Date();
+        confirmedPublished = await this.confirmedAfterUncertainSend(
+          userId,
+          channelId,
+          post.id,
+        );
+        const refreshed = confirmedPublished
+          ? await this.prisma.telegramManagedPost.findFirst({
+              where: { id: post.id, workspaceId, telegramChannelId: channelId },
+              include: { telegramChannel: true },
+            })
+          : null;
+        if (!refreshed) {
+          await this.appendBulkResult(
+            results,
+            this.skippedBulkItem(
+              post,
+              index,
+              total,
+              'Telegram has not confirmed the send result; the post and its send evidence are kept',
+            ),
+            onProgress,
+          );
+          continue;
+        }
+        post = refreshed;
+      }
+      const refusal = vpRefusal(post);
+      if (refusal) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(post, index, total, refusal),
+          onProgress,
+        );
+        continue;
+      }
       const previousStatus = post.status;
       try {
         let cancellation: string | undefined;
@@ -90,10 +207,11 @@ export class TelegramManagedPostDeletionService {
           post.status === TelegramManagedPostStatus.SCHEDULED &&
           post.telegramScheduledMessageIds.length
         ) {
-          cancellation = await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
-            workspaceId,
-            post,
-          );
+          cancellation =
+            await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+              workspaceId,
+              post,
+            );
         }
         await this.prisma.$transaction(async (tx) => {
           await this.telegramManagedPostRevisionStore.createManagedPostRevision(
@@ -102,7 +220,24 @@ export class TelegramManagedPostDeletionService {
             'before_delete',
             userId,
           );
-          await tx.telegramManagedPost.delete({ where: { id: post.id, workspaceId, status: previousStatus, deliveryClaimOwner: cancellation ?? null } });
+          await tx.telegramManagedPost.delete({
+            where: {
+              id: post.id,
+              workspaceId,
+              status: previousStatus,
+              deliveryClaimOwner: cancellation ?? null,
+              // A send that became uncertain after the check keeps the post.
+              // After a confirmation only sends that started later block it.
+              sendOperations: {
+                none: {
+                  status: { in: UNCERTAIN_SEND_STATUSES },
+                  ...(confirmedPublished
+                    ? { updatedAt: { gt: checkStartedAt } }
+                    : {}),
+                },
+              },
+            },
+          });
         });
         if (post.groupId) affectedGroupIds.add(post.groupId);
         await this.appendBulkResult(

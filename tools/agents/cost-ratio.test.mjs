@@ -54,7 +54,13 @@ test("breach proposes one saving task, not a second while one is open", () => {
   const tasks = [task(1), task(7)];
   const p = proposeSavingTask(tasks, state(100, 100));
   assert.equal(p.id, 8);
+  assert.doesNotMatch(p.text, /COST_OPTIMIZER_PLAN|оптимизатор/i);
   assert.match(p.text, /^---\nid: 8\ntitle: Экономия:/);
   assert.equal(proposeSavingTask(tasks, state(10, 100)), null);
   assert.equal(proposeSavingTask([...tasks, task(8, { title: p.title })], state(100, 100)), null);
+});
+
+test("unassigned fix worktrees count as development spend", () => {
+  const r = costRatio({ coordination: { usd: 50 }, unassignedDev: { usd: 50 }, perTask: { 1: { usd: 100 } } });
+  assert.equal(r.devUsd, 150);
 });

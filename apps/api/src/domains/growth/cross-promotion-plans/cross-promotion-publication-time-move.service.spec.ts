@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 
 const from = new Date('2026-12-20T10:00:00.000Z');
@@ -16,6 +12,9 @@ function setup(status = 'SCHEDULED') {
     id: 'plan-1',
     status,
     updatedAt: new Date('2026-12-12T00:00:00.000Z'),
+    // The lifecycle's next look: the earliest publication, before any move.
+    nextDueAt: from as Date | null,
+    scheduledAt: from,
     placementPostIds: [
       {
         publicationId: 'pub-1',
@@ -39,6 +38,12 @@ function setup(status = 'SCHEDULED') {
       },
     ],
     publicationPost: {
+      // The legacy mirror of every publisher placement.
+      publisherPlacements: [
+        { telegramChannelId: 'ch-a', scheduledAt: from.toISOString() },
+        { telegramChannelId: 'ch-b', scheduledAt: from.toISOString() },
+        { telegramChannelId: 'ch-c', scheduledAt: later },
+      ],
       publisherPublications: [
         {
           id: 'pub-1',
@@ -85,9 +90,10 @@ function setup(status = 'SCHEDULED') {
         ({
           data,
         }: {
-          data: { publicationPost: typeof row.publicationPost };
+          data: Pick<typeof row, 'publicationPost'> &
+            Partial<Pick<typeof row, 'nextDueAt' | 'scheduledAt'>>;
         }) => {
-          row.publicationPost = data.publicationPost;
+          Object.assign(row, data);
           return Promise.resolve({ count: 1 });
         },
       ),
@@ -125,61 +131,26 @@ function setup(status = 'SCHEDULED') {
     row.publicationPost.publisherPublications[0].placements.map(
       (placement) => (placement as { deleteAt?: string }).deleteAt,
     );
-  return { service, prisma, moves, times, deletions, move };
+  const moveTo = (target: Date) =>
+    service.move('user-1', 'plan-1', 'pub-1', { from, to: target });
+  return { service, prisma, moves, times, deletions, move, moveTo, row };
 }
 
 describe('CrossPromotionPublicationTimeMoveService', () => {
-  beforeEach(() => {
-    process.env.MANAGED_POST_MOVES_WORKSPACE_IDS = 'ws-test-2';
-    process.env.MANAGED_POST_MOVES_CHANNEL_IDS = 'ch-a,ch-b';
+  it('does not move another workspace plan', async () => {
+    const { service, prisma, moves } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null as never);
+
+    await expect(
+      service.move('user-1', 'plan-1', 'pub-1', { from, to }),
+    ).rejects.toThrow('Cross-promotion plan not found');
+    expect(prisma.crossPromotionPlan.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'plan-1', workspaceId: 'ws-test-2' },
+      }),
+    );
+    expect(moves.request).not.toHaveBeenCalled();
   });
-  afterEach(() => {
-    delete process.env.MANAGED_POST_MOVES_WORKSPACE_IDS;
-    delete process.env.MANAGED_POST_MOVES_CHANNEL_IDS;
-  });
-
-  it.each([
-    ['unset', undefined],
-    ['empty', ''],
-    ['another workspace', 'ws-other'],
-    ['malformed', 'ws-test-2, ws-other'],
-  ])(
-    'refuses every move while the workspace is not allowed (%s)',
-    async (_, value) => {
-      if (value === undefined)
-        delete process.env.MANAGED_POST_MOVES_WORKSPACE_IDS;
-      else process.env.MANAGED_POST_MOVES_WORKSPACE_IDS = value;
-      const { moves, prisma, move } = setup();
-
-      await expect(move()).rejects.toThrow(ForbiddenException);
-      await expect(move()).rejects.toThrow('Moves are not enabled yet');
-      expect(prisma.crossPromotionPlan.findFirst).not.toHaveBeenCalled();
-      expect(moves.request).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    ['unset', undefined],
-    ['another channel of the workspace only', 'ch-a'],
-    ['malformed', 'ch-a, ch-b'],
-  ])(
-    'refuses the move unless every channel at that time is allowed (%s)',
-    async (_, value) => {
-      if (value === undefined)
-        delete process.env.MANAGED_POST_MOVES_CHANNEL_IDS;
-      else process.env.MANAGED_POST_MOVES_CHANNEL_IDS = value;
-      const { moves, prisma, times, move } = setup();
-
-      await expect(move()).rejects.toThrow('Moves are not enabled yet');
-      expect(moves.request).not.toHaveBeenCalled();
-      expect(prisma.crossPromotionPlan.updateMany).not.toHaveBeenCalled();
-      expect(times()[0]).toEqual([
-        from.toISOString(),
-        from.toISOString(),
-        later,
-      ]);
-    },
-  );
 
   it('moves the planned deletion with the time, keeping the hours up', async () => {
     const { deletions, move } = setup();
@@ -250,6 +221,39 @@ describe('CrossPromotionPublicationTimeMoveService', () => {
     expect(times()[0]).toEqual([from.toISOString(), to.toISOString(), later]);
   });
 
+  it('wakes the lifecycle at an earlier new time, so confirmation and deletion follow it', async () => {
+    const { moveTo, row } = setup();
+    const earlier = new Date(+from - 3_600_000);
+
+    await moveTo(earlier);
+    // Without this the lifecycle sleeps until the old time: the post would
+    // be confirmed and deleted late, staying up longer than planned.
+    expect(row.nextDueAt).toEqual(earlier);
+    expect(row.scheduledAt).toEqual(earlier);
+    expect(row.publicationPost.publisherPlacements).toEqual([
+      { telegramChannelId: 'ch-a', scheduledAt: earlier.toISOString() },
+      { telegramChannelId: 'ch-b', scheduledAt: earlier.toISOString() },
+      { telegramChannelId: 'ch-c', scheduledAt: later },
+    ]);
+  });
+
+  it('keeps an earlier lifecycle wake when the time moves later', async () => {
+    const { move, row } = setup();
+
+    await move();
+    // Another publication still goes out at `from`: the plan keeps it.
+    expect(row.nextDueAt).toEqual(from);
+    expect(row.scheduledAt).toEqual(from);
+  });
+
+  it('wakes a plan with nothing due at the new time', async () => {
+    const { move, row } = setup();
+    row.nextDueAt = null;
+
+    await move();
+    expect(row.nextDueAt).toEqual(to);
+  });
+
   it('moves every channel post of the publication at the old time', async () => {
     const { moves, times, move } = setup();
 
@@ -281,7 +285,15 @@ describe('CrossPromotionPublicationTimeMoveService', () => {
 
     const error: unknown = await move().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ConflictException);
-    expect((error as ConflictException).getResponse()).toMatchObject({
+    const response = (error as ConflictException).getResponse();
+    // The HTTP filter forwards details. Keep raw transport errors private.
+    expect(response).toHaveProperty('details', {
+      channels: [
+        { telegramChannelId: 'ch-a', managedPostId: 'post-a', state: 'REFUSED' },
+        { telegramChannelId: 'ch-b', managedPostId: 'post-b', state: 'MOVED' },
+      ],
+    });
+    expect(response).toMatchObject({
       message: 'Telegram did not move the post in 1 of 2 channels.',
       channels: [
         {

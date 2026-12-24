@@ -15,8 +15,8 @@ export const crmSalesWorkflowApi = {
   async followUpAction(conversationId: string, taskId: string, input: CrmFollowUpActionInput) {
     return (await api.patch<CrmSalesWorkflow>(`${conversationPath(conversationId)}/follow-up/${encodeURIComponent(taskId)}`, input)).data;
   },
-  async purchases(contactId: string, cursor: string | null, signal?: AbortSignal) {
-    return (await api.get<CrmPurchasesPage>(`/telegram-crm/contacts/${encodeURIComponent(contactId)}/purchases`, { params: { cursor: cursor || undefined, limit: 20 }, signal })).data;
+  async purchases(contactId: string, cursor: string | null, signal?: AbortSignal, displayCurrency?: string) {
+    return (await api.get<CrmPurchasesPage>(`/telegram-crm/contacts/${encodeURIComponent(contactId)}/purchases`, { params: { cursor: cursor || undefined, limit: 20, displayCurrency }, signal })).data;
   },
   async packages(cursor: string | null, signal?: AbortSignal) {
     return (await api.get<CrmPackageSalesContext>("/telegram-crm/package-sales-context", { params: { cursor: cursor || undefined, limit: 20 }, signal })).data;

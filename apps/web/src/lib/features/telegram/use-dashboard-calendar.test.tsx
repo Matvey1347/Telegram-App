@@ -1,0 +1,49 @@
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { telegramPublicationSchedulesApi } from "@/lib/api";
+import { useDashboardCalendar } from "./use-dashboard-calendar";
+
+vi.mock("@/lib/api", () => ({ telegramPublicationSchedulesApi: { dashboardCalendar: vi.fn() } }));
+
+const range = { from: "2026-12-22T00:00:00.000Z", to: "2026-12-27T00:00:00.000Z" };
+const read = vi.mocked(telegramPublicationSchedulesApi.dashboardCalendar);
+const ids = (count: number) => Array.from({ length: count }, (_, index) => `c${index}`);
+const calendar = (count: number) => renderHook(() => useDashboardCalendar("w1", ids(count), range), {
+  wrapper: ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
+  ),
+}).result;
+
+beforeEach(() => {
+  read.mockReset().mockImplementation(async (batch) => {
+    // The API's own limit.
+    if (batch.length > 100) throw new Error("Supply between 1 and 100 channel IDs");
+    return {
+      adSlotsByChannel: Object.fromEntries(batch.map((id) => [id, []])),
+      publications: batch.map((id) => ({ id: `post-${id}` })), placements: batch.map((id) => ({ id: `ad-${id}` })),
+    } as never;
+  });
+});
+
+it("reads more than 100 channels in parts and joins them without gaps or repeats", async () => {
+  const result = calendar(120);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(Object.keys(result.current.data!.adSlotsByChannel)).toEqual(ids(120));
+  expect(result.current.data!.publications.map(({ id }) => id)).toEqual(ids(120).map((id) => `post-${id}`));
+  expect(result.current.data!.placements.map(({ id }) => id)).toEqual(ids(120).map((id) => `ad-${id}`));
+});
+
+it("keeps one request for a usual workspace", async () => {
+  const result = calendar(50);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("fails as a whole when one part fails, instead of showing those channels as free", async () => {
+  read.mockRejectedValueOnce(new Error("offline"));
+  const result = calendar(120);
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(result.current.data).toBeUndefined();
+});

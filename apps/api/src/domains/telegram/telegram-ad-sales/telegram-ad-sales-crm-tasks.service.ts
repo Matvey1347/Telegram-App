@@ -15,6 +15,7 @@ import {
   requireNewManualOperation,
 } from '../telegram-crm/telegram-crm-manual-operation';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import { TelegramCrmEventHub } from '../telegram-crm/telegram-crm-event-hub.service';
 import { TelegramCrmInternalNotificationProjector } from '../telegram-crm/telegram-crm-internal-notification-projector.service';
@@ -91,8 +92,9 @@ export class TelegramAdSalesCrmTasksService {
     let invalidatedRecipients: string[] = [];
     const task = await this.prisma.$transaction(async (tx) => {
       if (manualOperationId)
-        await tx.$queryRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${workspaceId + ':' + manualOperationId}, 0))`,
+        await acquirePostgresTransactionLock(
+          tx,
+          workspaceId + ':' + manualOperationId,
         );
       const contact = await lockCrmTaskContact(tx, workspaceId, advertiserId);
       await this.requireEdit(userId, contact.ownerMemberId);

@@ -31,6 +31,10 @@ export class TelegramAdvertiserSearchDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) limit?: number;
 }
 
+export class TelegramAdvertiserLeadPriceQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) currency?: string;
+}
+
 export class CreateTelegramAdvertiserDto {
   @IsString() displayName!: string;
   @IsOptional() @IsString() companyName?: string | null;

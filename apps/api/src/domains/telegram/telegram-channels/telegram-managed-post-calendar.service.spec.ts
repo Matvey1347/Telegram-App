@@ -2,7 +2,7 @@
 import { TelegramManagedPostCalendarService } from './telegram-managed-post-calendar.service';
 
 describe('TelegramManagedPostCalendarService', () => {
-  it('checks the response cache before source reads and performs no writes', async () => {
+  it('caches the channel calendar', async () => {
     const cache = new Map<string, unknown>();
     const responseCache = {
       getOrSet: jest.fn(
@@ -53,6 +53,7 @@ describe('TelegramManagedPostCalendarService', () => {
       query,
     );
 
+    expect(first).not.toHaveProperty('channelIsTest');
     expect(second).toEqual(first);
     expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.telegramManagedPost.count).toHaveBeenCalledTimes(1);

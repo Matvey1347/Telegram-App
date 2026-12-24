@@ -3,52 +3,63 @@
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/primitives";
+import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
+
+/** Buyer (AD) or partner (VP) avatar of a calendar tile; falls back to the icon avatar. */
+export function AdvertiserAvatar({
+  event,
+  label,
+}: {
+  event: TelegramPublicationPlanCalendarEvent;
+  label: string;
+}) {
+  return event.avatarUrl ? (
+    <TelegramEntityAvatar imageUrl={event.avatarUrl} kind="person" alt={label} size="xs" />
+  ) : (
+    <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
+  );
+}
 
 export function EventMarker({
   event,
-  showTestBadge = event.channelIsTest,
   showDealAmount = true,
 }: {
   event: TelegramPublicationPlanCalendarEvent;
-  showTestBadge?: boolean;
   showDealAmount?: boolean;
 }) {
-  const dealAmount = showDealAmount && event.kind === "AD" ? event.dealAmount : undefined;
+  const dealAmount = showDealAmount && event.kind === "AD" ? event.placementAmount ?? event.dealAmount : undefined;
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-neutral-200">
-      {event.avatarUrl ? (
-        <TelegramEntityAvatar
-          imageUrl={event.avatarUrl}
-          kind="person"
-          alt={label}
-          size="xs"
-        />
-      ) : (
-        <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
-      )}
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
+      <AdvertiserAvatar event={event} label={label} />
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
+      {event.kind === "VP" && event.crossPromotionDay && event.crossPromotionDay.count > 1 ? (
+        <span className="whitespace-nowrap tabular-nums text-neutral-400" data-testid="vp-day-span"
+          title="One VP over several days; the views are the sum of all its placements">
+          {event.crossPromotionDay.index}/{event.crossPromotionDay.count}
+        </span>
+      ) : null}
       {dealAmount ? (
         <span className="whitespace-nowrap tabular-nums">
-          {formatCompactMoney(dealAmount.amount, dealAmount.currency)}
+          <DisplayMoneyAmount money={dealAmount} />
         </span>
       ) : null}
       {event.kind === "VP" && event.observedViews != null ? (
-        <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Latest synced views for available displayed placements">
-          {event.observedViews > 0 && event.observedViews < 50
-            ? "<0,1"
-            : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(event.observedViews / 1000)} тыс.
+        <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Views in the first 72 hours, summed over all placements of this VP">
+          {formatViewsInThousands(event.observedViews)}
         </span>
       ) : null}
-      {showTestBadge ? (
-        <span
-          data-testid="calendar-test-badge"
-          className="rounded border border-amber-600/70 bg-amber-950/40 px-1 text-[9px] uppercase tracking-wide text-amber-200"
-        >
-          Test
+      {event.kind === "VP" && event.observedRequests != null ? (
+        <span className="whitespace-nowrap tabular-nums" title="Join requests on tracked links since the plan baseline">
+          {formatObservedCount(event.observedRequests)} заявок
+        </span>
+      ) : null}
+      {event.kind === "VP" && event.observedSubscribers != null ? (
+        <span className="whitespace-nowrap tabular-nums" title="Subscribers after requests were admitted">
+          {formatObservedCount(event.observedSubscribers)} подп.
         </span>
       ) : null}
     </span>
@@ -89,8 +100,9 @@ export function PublicationCalendarSlotModal({
             onClick={() => onOpenEvent(event)}
           >
             <span className="flex min-w-0 items-center gap-2">
+              <TelegramEntityAvatar imageUrl={event.channelAvatarUrl} kind="channel" alt="Channel" size="xs" />
+              <span className="truncate">{event.channelTitle ?? event.title}</span>
               <EventMarker event={event} />
-              <span className="truncate">{event.title}</span>
             </span>
             <span className="shrink-0 text-xs text-neutral-400">
               {calendarDisplayTime(event.scheduledAt, timezone)}

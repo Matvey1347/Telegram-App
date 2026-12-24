@@ -1,0 +1,60 @@
+# Audit: native and page-local controls instead of shared components (2026-12-21)
+
+Task 9442. Owner's words (2026-12-21): the service has one shared Select with
+icons (account choice in Finance) and shared money/date fields, yet new modals
+such as "Оплатили заявки" shipped a browser date-time picker, a Select without icons
+and a money field without a currency (the first two are already fixed in #1260).
+
+## How to reproduce
+
+```bash
+pnpm audit:ui-shared-controls          # print the table below
+pnpm audit:ui-shared-controls --write  # refresh the allowlist and this table
+pnpm architecture:check                # CI gate (scripts/quality/ui-shared-controls.mjs)
+```
+
+Scope: production `*.tsx` of `apps/web/src`, `apps/standalone/finance/web/src` and
+`products/finance/web`; the shared primitives (`components/ui/`) are exempt.
+Rules (`scripts/quality/ui-shared-controls.mjs`): `native-select`,
+`native-date-input` (`date|datetime-local|time|month|week`),
+`native-number-input`, `money-input-without-currency` (plain `Input` with
+`inputMode="decimal"`, `apps/web` only), `select-without-icons` (an account,
+channel, member or currency `Select` whose options carry no `data-icon-*`),
+`hand-rolled-overlay` (`fixed inset-0` outside shared modals) and
+`browser-dialog`. Current counts: native `<select>` 0, browser dialogs 0,
+native date 2 (`DateInput type="date"` is the shared control and is not flagged).
+
+## Gate
+
+`pnpm architecture:check` fails on any violation that is not in
+`scripts/quality/ui-shared-controls-allowlist.json` (file → rule → count) and also
+when a count drops below its allowance, so every slice removes entries.
+
+## Findings and slices
+
+Priority: high = money or date UI the owner sees daily; medium = same class of
+defect; low = counts/backdrops that need a decision, not a rewrite. Layout
+backdrops (`app-shell`, `notification-panel`, Finance drawers) are reviewed and
+stay allow-listed; `campaign-multi-value-select.tsx` moves to `MultiSelect`.
+`pay-leads-modal.tsx`: date and account Select were fixed in #1260; only its price field remains (slice 9453).
+Slice cards: `tasks/9450` … `tasks/9458` (3-5 files each, 390 px before/after).
+Money-vs-count for `native-number-input` is decided by field name; the slice owner
+confirms each field.
+
+<!-- audit-table:start -->
+| File | What is wrong | Lines | Shared replacement | Priority |
+| --- | --- | --- | --- | --- |
+| `apps/web/src/components/features/telegram/telegram/channel-analytics/channel-analytics-posts-table.tsx` | native number input ×2 | 515, 523 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
+| `apps/web/src/components/features/telegram/telegram/channel-post-sync-limit-field.tsx` | native number input ×1 | 20 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
+| `apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx` | native number input ×1 | 238 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
+| `products/finance/web/components/ledger/finance-shared-expense-participants.tsx` | entity Select without option icons ×1 | 52 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
+| `products/finance/web/components/obligations/finance-debt-settlement-modal.tsx` | entity Select without option icons ×1 | 172 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
+| `products/finance/web/components/planning/finance-reminders.tsx` | native number input ×2 | 95, 104 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
+| `apps/web/src/components/features/growth/ad-campaigns/campaign-multi-value-select.tsx` | page-local fixed overlay/backdrop ×1 | 177 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+| `apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx` | page-local fixed overlay/backdrop ×1 | 74 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+| `apps/web/src/components/features/operations/notifications/notification-panel.tsx` | page-local fixed overlay/backdrop ×1 | 112 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+| `apps/web/src/components/layout/app-shell.tsx` | page-local fixed overlay/backdrop ×1 | 163 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+| `products/finance/web/components/app/finance-mobile-navigation.tsx` | page-local fixed overlay/backdrop ×1 | 147 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+| `products/finance/web/components/assistant/finance-assistant-drawer.tsx` | page-local fixed overlay/backdrop ×1 | 380 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+| `products/finance/web/components/onboarding/finance-onboarding-tour.tsx` | page-local fixed overlay/backdrop ×1 | 88 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
+<!-- audit-table:end -->

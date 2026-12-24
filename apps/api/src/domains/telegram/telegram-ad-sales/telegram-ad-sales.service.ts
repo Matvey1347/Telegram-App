@@ -26,49 +26,31 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   AttachPlacementManagedPostDto,
-  TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
-  TelegramAdAnalyticsSeriesQueryDto,
-  TelegramAdInventoryDetailsQueryDto,
-  TelegramAdInventoryRebuildDto,
-  TelegramAdNetworkAnalyticsQueryDto,
-  TelegramAdPriceFillCorrelationQueryDto,
-  TelegramAdRevenueScenarioDto,
   CancelPlacementDto,
   CompletePermanentPlacementDto,
-  CreateTelegramAdProductDto,
   CreateTelegramAdQuoteDto,
   CreateTelegramAdvertiserActivityDto,
   CreateTelegramAdvertiserContactDto,
   CreateTelegramAdvertiserDto,
   CreateTelegramAdSaleDto,
   CreateTelegramAdSalePlacementDto,
-  CreateTelegramAdSalePaymentDto,
   CreatePlacementManagedPostDto,
   PublishPlacementDto,
-  RecommendTelegramAdPolicyDto,
   ReserveTelegramAdSaleDto,
   ReschedulePlacementDto,
   RetryPlacementDeletionDto,
   SchedulePlacementDto,
   ScheduleSaleDto,
   TelegramAdAvailabilityQueryDto,
-  TelegramAdPriceHistoryQueryDto,
-  TelegramAdProductsQueryDto,
   TelegramAdSalesQueryDto,
   TelegramAdvertiserActivitiesQueryDto,
   TelegramAdvertiserSearchDto,
   TelegramAdvertisersQueryDto,
-  UpdateTelegramAdChannelPricingDto,
-  UpdateTelegramAdSalesMemberPreferencesDto,
-  UpdateTelegramAdSalePaymentDto,
   UpdateTelegramAdvertiserContactDto,
   UpdateTelegramAdvertiserDto,
-  UpdateTelegramAdPolicyDto,
-  UpdateTelegramAdProductDto,
   UpdateTelegramAdSaleDto,
   UpdateTelegramAdSalePlacementDto,
-  VoidTelegramAdSalePaymentDto,
 } from './dto';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
@@ -87,13 +69,13 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
-import * as payments from './telegram-ad-sales-payments';
+import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
-export class TelegramAdSalesService {
-  private readonly operations: TelegramAdSalesOperations;
+export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
+  protected readonly operations: TelegramAdSalesOperations;
   private readonly pricingReader: TelegramAdSalesPricingReader;
   private readonly availabilityReader: TelegramAdSalesAvailabilityReader;
   private readonly inventoryReader: TelegramAdSalesInventoryReader;
@@ -104,7 +86,7 @@ export class TelegramAdSalesService {
     private readonly workspaceService: WorkspaceService,
     private readonly logger: ApplicationLoggerService,
     private readonly responseCache: ResponseCacheService,
-    private readonly currencyConversionService: CurrencyConversionService,
+    protected readonly currencyConversionService: CurrencyConversionService,
     private readonly financeCategoriesService: FinanceCategoriesService,
     private readonly telegramManagedPostCommandService: TelegramManagedPostCommandService,
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
@@ -122,6 +104,7 @@ export class TelegramAdSalesService {
     @Optional()
     private readonly crmAuthorization?: TelegramCrmLegacyAuthorizationService,
   ) {
+    super();
     this.operations = this.createOperations();
     this.pricingReader = new TelegramAdSalesPricingReader(prisma);
     this.inventoryReader = new TelegramAdSalesInventoryReader(
@@ -135,12 +118,14 @@ export class TelegramAdSalesService {
     this.saleReadService = new TelegramAdSalesSaleReadService(
       prisma,
       workspaceService,
+      currencyConversionService,
     );
     this.availabilityReader = new TelegramAdSalesAvailabilityReader(
       prisma,
       this.pricingReader,
       (workspaceId, sales) =>
         hydrateManagedTelegramPosts(this.prisma, workspaceId, sales),
+      this.currencyConversionService,
     );
   }
   private availabilityCacheKey(params: {
@@ -151,6 +136,7 @@ export class TelegramAdSalesService {
     from: string;
     to: string;
     cacheBust?: string;
+    displayCurrency?: string;
   }) {
     return [
       'telegram-ad-sales',
@@ -162,6 +148,7 @@ export class TelegramAdSalesService {
       [...params.channelIds].sort().join(','),
       [...(params.productIds ?? [])].sort().join(',') || 'all-products',
       params.cacheBust ?? 'cached',
+      params.displayCurrency ?? 'native',
     ].join(':');
   }
   private invalidateAvailabilityCache(workspaceId: string) {
@@ -213,11 +200,6 @@ export class TelegramAdSalesService {
   private mapPlacement(placement: any) {
     return saleProjections.mapPlacement(this.operations, placement);
   }
-  private mapPayment(
-    payment: Parameters<typeof saleProjections.mapPayment>[1],
-  ) {
-    return saleProjections.mapPayment(this.operations, payment);
-  }
   private mapSale(sale: any) {
     return saleProjections.mapSale(this.operations, sale);
   }
@@ -260,16 +242,6 @@ export class TelegramAdSalesService {
   private resolvePolicy(workspaceId: string, channelId: string, timezone = 'UTC') {
     return catalogAndPolicy.resolvePolicy(this.operations, workspaceId, channelId, timezone);
   }
-  getChannelBaseline(userId: string, channelId: string) {
-    return catalogAndPolicy.getChannelBaseline(this.operations, userId, channelId);
-  }
-  getChannelSetup(userId: string, channelId: string) {
-    return catalogAndPolicy.getChannelSetup(this.operations, userId, channelId);
-  }
-  updateChannelPricing(userId: string, channelId: string, dto: UpdateTelegramAdChannelPricingDto) {
-    return catalogAndPolicy.updateChannelPricing(this.operations, userId, channelId, dto);
-  }
-
   private async ensurePlacementBelongsToSale(
     workspaceId: string,
     saleId: string,
@@ -289,7 +261,6 @@ export class TelegramAdSalesService {
       throw new NotFoundException('Telegram ad sale placement not found');
     return placement;
   }
-
   private async resolvePrimaryCurrency(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
@@ -298,7 +269,6 @@ export class TelegramAdSalesService {
     if (!workspace) throw new NotFoundException('Workspace not found');
     return workspace.primaryCurrency;
   }
-
   private async resolveRateToPrimary(
     workspaceId: string,
     fromCurrency: string,
@@ -437,71 +407,11 @@ export class TelegramAdSalesService {
   private aggregateInventorySnapshots(items: Array<any>) {
     return inventorySnapshots.aggregateInventorySnapshots(this.operations, items);
   }
-  listProducts(userId: string, query: TelegramAdProductsQueryDto) {
-    return catalogAndPolicy.listProducts(this.operations, userId, query);
-  }
-  listChannelProducts(userId: string, channelId: string) {
-    return catalogAndPolicy.listChannelProducts(this.operations, userId, channelId);
-  }
-  listProductsByChannels(userId: string, requestedChannelIds: string[]) {
-    return catalogAndPolicy.listProductsByChannels(this.operations, userId, requestedChannelIds);
-  }
-  createProduct(userId: string, channelId: string, dto: CreateTelegramAdProductDto) {
-    return catalogAndPolicy.createProduct(this.operations, userId, channelId, dto);
-  }
-  updateProduct(userId: string, id: string, dto: UpdateTelegramAdProductDto) {
-    return catalogAndPolicy.updateProduct(this.operations, userId, id, dto);
-  }
-  deactivateProduct(userId: string, id: string) {
-    return catalogAndPolicy.deactivateProduct(this.operations, userId, id);
-  }
-  getAdSalesMemberPreferences(userId: string) {
-    return catalogAndPolicy.getAdSalesMemberPreferences(this.operations, userId);
-  }
-  updateAdSalesMemberPreferences(userId: string, dto: UpdateTelegramAdSalesMemberPreferencesDto) {
-    return catalogAndPolicy.updateAdSalesMemberPreferences(this.operations, userId, dto);
-  }
-  getPolicy(userId: string, channelId: string) {
-    return catalogAndPolicy.getPolicy(this.operations, userId, channelId);
-  }
-  upsertPolicy(userId: string, channelId: string, dto: UpdateTelegramAdPolicyDto) {
-    return catalogAndPolicy.upsertPolicy(this.operations, userId, channelId, dto);
-  }
-  recommendPolicy(userId: string, channelId: string, dto: RecommendTelegramAdPolicyDto) {
-    return catalogAndPolicy.recommendPolicy(this.operations, userId, channelId, dto);
-  }
   createQuote(userId: string, dto: CreateTelegramAdQuoteDto) {
     return quotingAndAvailability.createQuote(this.operations, userId, dto);
   }
-  priceHistory(userId: string, channelId: string, query: TelegramAdPriceHistoryQueryDto) {
-    return quotingAndAvailability.priceHistory(this.operations, userId, channelId, query);
-  }
   availability(userId: string, dto: TelegramAdAvailabilityQueryDto) {
     return quotingAndAvailability.availability(this.operations, userId, dto);
-  }
-  analyticsSummary(userId: string, query: TelegramAdAnalyticsQueryDto) {
-    return performanceAnalytics.analyticsSummary(this.operations, userId, query);
-  }
-  channelAnalytics(userId: string, channelId: string, query: TelegramAdAnalyticsQueryDto) {
-    return performanceAnalytics.channelAnalytics(this.operations, userId, channelId, query);
-  }
-  analyticsOverview(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.analyticsOverview(this.operations, userId, query);
-  }
-  networkAnalytics(userId: string, networkId: string, query: TelegramAdNetworkAnalyticsQueryDto) {
-    return performanceAnalytics.networkAnalytics(this.operations, userId, networkId, query);
-  }
-  revenueSeries(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.revenueSeries(this.operations, userId, query);
-  }
-  pricingSeries(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.pricingSeries(this.operations, userId, query);
-  }
-  inventoryAnalytics(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.inventoryAnalytics(this.operations, userId, query);
-  }
-  analyticsAlerts(userId: string, query: TelegramAdAlertsQueryDto) {
-    return performanceAnalytics.analyticsAlerts(this.operations, userId, query);
   }
   listAdvertisers(userId: string, query: TelegramAdvertisersQueryDto) {
     return advertiserManagement.listAdvertisers(this.operations, userId, query);
@@ -545,23 +455,20 @@ export class TelegramAdSalesService {
   createAdvertiserNote(userId: string, advertiserId: string, dto: CreateTelegramAdvertiserActivityDto) {
     return advertiserManagement.createAdvertiserNote(this.operations, userId, advertiserId, dto);
   }
-  rebuildInventorySnapshots(userId: string, dto: TelegramAdInventoryRebuildDto) {
-    return inventorySnapshots.rebuildInventorySnapshots(this.operations, userId, dto);
-  }
-  priceFillCorrelation(userId: string, query: TelegramAdPriceFillCorrelationQueryDto) {
-    return inventorySnapshots.priceFillCorrelation(this.operations, userId, query);
-  }
-  revenueScenario(userId: string, dto: TelegramAdRevenueScenarioDto) {
-    return performanceAnalytics.revenueScenario(this.operations, userId, dto);
-  }
-  inventoryDetails(userId: string, query: TelegramAdInventoryDetailsQueryDto) {
-    return performanceAnalytics.inventoryDetails(this.operations, userId, query);
-  }
   listSales(userId: string, query: TelegramAdSalesQueryDto) {
     return saleRecords.listSales(this.operations, userId, query);
   }
   getSale(userId: string, id: string) {
     return saleRecords.getSale(this.operations, userId, id);
+  }
+  getSaleForDisplay(workspaceId: string, id: string, currency?: string) {
+    return saleRecords.getSaleForDisplay(
+      this.operations,
+      this.currencyConversionService,
+      workspaceId,
+      id,
+      currency,
+    );
   }
   createSale(userId: string, dto: CreateTelegramAdSaleDto) {
     return saleRecords.createSale(this.operations, userId, dto);
@@ -571,6 +478,8 @@ export class TelegramAdSalesService {
     if (dto.returnType !== undefined) this.responseCache.clearWorkspacePath(sale.workspaceId, '/telegram-crm/contacts');
     return sale;
   }
+  assertActiveAccounts = async (userId: string, ids: string[]) =>
+    saleRecords.assertActiveAccounts(this.prisma, await this.operations.workspace(userId), ids);
   deleteSale(userId: string, id: string) {
     return saleRecords.deleteSale(this.operations, userId, id);
   }
@@ -579,18 +488,6 @@ export class TelegramAdSalesService {
   }
   updatePlacement(userId: string, saleId: string, placementId: string, dto: UpdateTelegramAdSalePlacementDto) {
     return placementEditing.updatePlacement(this.operations, userId, saleId, placementId, dto);
-  }
-  createPayment(userId: string, saleId: string, dto: CreateTelegramAdSalePaymentDto) {
-    return payments.createPayment(this.operations, userId, saleId, dto);
-  }
-  listPayments(userId: string, saleId: string) {
-    return payments.listPayments(this.operations, userId, saleId);
-  }
-  updatePayment(userId: string, saleId: string, paymentId: string, dto: UpdateTelegramAdSalePaymentDto) {
-    return payments.updatePayment(this.operations, userId, saleId, paymentId, dto);
-  }
-  voidPayment(userId: string, saleId: string, paymentId: string, dto: VoidTelegramAdSalePaymentDto) {
-    return payments.voidPayment(this.operations, userId, saleId, paymentId, dto);
   }
   createManagedPostFromPlacement(userId: string, saleId: string, placementId: string, dto: CreatePlacementManagedPostDto) {
     return placementEditing.createManagedPostFromPlacement(this.operations, userId, saleId, placementId, dto);
@@ -724,7 +621,8 @@ export class TelegramAdSalesService {
       mapAdvertiserActivity: (...args: Parameters<TelegramAdSalesService['mapAdvertiserActivity']>) => service.mapAdvertiserActivity(...args),
       mapAdvertiserContact: (...args: Parameters<TelegramAdSalesService['mapAdvertiserContact']>) => service.mapAdvertiserContact(...args),
       mapAdvertiserTask: (...args: Parameters<TelegramAdSalesService['mapAdvertiserTask']>) => service.mapAdvertiserTask(...args),
-      mapPayment: (...args: Parameters<TelegramAdSalesService['mapPayment']>) => service.mapPayment(...args),
+      mapPayment: (payment: Parameters<typeof saleProjections.mapPayment>[1]) =>
+        saleProjections.mapPayment(undefined, payment),
       mapPlacement: (...args: Parameters<TelegramAdSalesService['mapPlacement']>) => service.mapPlacement(...args),
       mapPolicy: (...args: Parameters<TelegramAdSalesService['mapPolicy']>) => service.mapPolicy(...args),
       mapProduct: (...args: Parameters<TelegramAdSalesService['mapProduct']>) => service.mapProduct(...args),

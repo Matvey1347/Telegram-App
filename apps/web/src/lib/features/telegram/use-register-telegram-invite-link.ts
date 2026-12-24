@@ -29,28 +29,24 @@ export function useRegisterTelegramInviteLink({
   onPendingChange?: (pending: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const { startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
 
   return useMutation({
     onMutate: () => onPendingChange?.(true),
     mutationFn: async (url: string) => {
-      const operation = startOperation({
-        id: `invite-link-register:${channelId}`,
-        title: "Invite link",
-        message: "Verifying and adding the invite link…",
-      });
       try {
         const result = await telegramChannelsApi.registerInviteLink(
           channelId,
           url.trim(),
         );
-        operation.succeed({ message: "Invite link added successfully." });
+        pushToast("Invite link added successfully.", "success");
         return result;
       } catch (error) {
-        operation.fail({
-          message: clientErrorMessage(error) ??
+        pushToast(
+          clientErrorMessage(error) ??
             "The invite link could not be verified with Telegram.",
-        });
+          "error",
+        );
         throw error;
       }
     },

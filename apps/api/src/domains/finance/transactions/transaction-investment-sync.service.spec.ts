@@ -99,6 +99,7 @@ describe('TransactionsService investment synchronization', () => {
     };
     const transactionClient = {
       transaction: { create: jest.fn().mockResolvedValue(transaction) },
+      $queryRaw: jest.fn().mockResolvedValue([{ currency: 'PLN' }]),
     };
     const prisma = {
       ...transactionClient,
@@ -111,7 +112,6 @@ describe('TransactionsService investment synchronization', () => {
           currency: 'PLN',
         }),
       },
-      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(
         (callback: (client: typeof transactionClient) => Promise<unknown>) =>
           callback(transactionClient),

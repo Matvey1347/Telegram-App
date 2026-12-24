@@ -1,5 +1,5 @@
 import { readFinanceRateCache } from "@finance-web/groshly/rate-cache";
-import type { ConsumerFinanceTransferPage } from "@telegram-system/shared";
+import type { ConsumerFinanceTransaction, ConsumerFinanceTransferPage } from "@telegram-system/shared";
 import type { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { financeCalendarDate } from "@consumer-finance/web/lib/formatters/consumer-finance-date";
 import type { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
@@ -76,6 +76,11 @@ export function groshlySnapshot({
     items: Array<{
       id: string;
       debtSettlementDebtId?: string | null;
+      originatedDebtId?: string;
+      debtGrowths?: { debtId: string; name: string; amount: string }[];
+      sharedParticipants?: ConsumerFinanceTransaction["sharedParticipants"];
+      refunds?: ConsumerFinanceTransaction["refunds"];
+      refundOfId?: string;
       accountId: string;
       categoryId?: string | null;
       splits?: { categoryId: string | null; amount: string }[];
@@ -161,6 +166,16 @@ export function groshlySnapshot({
         type: transaction.type.toLowerCase(),
         purpose: transaction.purpose,
         debtSettlementDebtId: transaction.debtSettlementDebtId,
+        originatedDebtId: transaction.originatedDebtId,
+        growthDebtId: transaction.debtGrowths?.[0]?.debtId,
+        sharedParticipants: transaction.sharedParticipants,
+        refunds: transaction.refunds,
+        refundOfId: transaction.refundOfId,
+        shares: transaction.debtGrowths?.map(({ debtId, name, amount }) => ({
+          debtId,
+          person: name,
+          amount,
+        })),
         amount: Number(transaction.amount),
         economicAmount: Number(
           transaction.economicAmount ?? transaction.amount,
@@ -211,6 +226,7 @@ export function groshlySnapshot({
         accountId: payment.accountId,
         categoryId: payment.categoryId || "",
         emoji: emoji(payment.iconPresentation, "🔁"),
+        hasSavedEmoji: Boolean(payment.iconPresentation),
         interval: payment.recurrence.toLowerCase(),
         intervalCount: payment.intervalCount ?? 1,
         next: financeCalendarDate(

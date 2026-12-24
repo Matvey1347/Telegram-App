@@ -21,6 +21,7 @@ import { TelegramChannelAccessService } from '../telegram-channel-access.service
 import { TelegramChannelAnalyticsService } from '../telegram-channel-analytics.service';
 import { TelegramChannelBookingReadService } from '../telegram-channel-booking-read.service';
 import { TelegramChannelCatalogService } from '../telegram-channel-catalog.service';
+import { TelegramChannelCatalogListService } from '../telegram-channel-catalog-list.service';
 import { TelegramChannelContentReadService } from '../telegram-channel-content-read.service';
 import { TelegramChannelDeepSyncService } from '../telegram-channel-deep-sync.service';
 import { TelegramChannelAdPricingReadService } from '../telegram-channel-ad-pricing-read.service';
@@ -48,6 +49,7 @@ import { TelegramInviteAttributionService } from '../telegram-invite-attribution
 import { TelegramInviteCampaignService } from '../telegram-invite-campaign.service';
 import { TelegramInviteHistoryService } from '../telegram-invite-history.service';
 import { TelegramInvitePersistenceService } from '../telegram-invite-persistence.service';
+import { TelegramInviteMembershipService } from '../telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from '../telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from '../telegram-invite-sync.service';
 import { TelegramManagedPostBulkService } from '../telegram-managed-post-bulk.service';
@@ -96,6 +98,7 @@ const narrowProviders: ProviderType[] = [
   TelegramManagedPostGroupPresentationService,
   TelegramInvitePersistenceService,
   TelegramInviteHistoryService,
+  TelegramInviteMembershipService,
   TelegramChannelAdPricingReadService,
   TelegramChannelAudienceTrendReadService,
   TelegramChannelFinancialReadService,
@@ -103,6 +106,7 @@ const narrowProviders: ProviderType[] = [
   TelegramChannelTrafficAttributionReadService,
   TelegramChannelTrafficAttributionService,
   TelegramChannelCatalogService,
+  TelegramChannelCatalogListService,
   TelegramChannelReadModelsService,
   TelegramInviteSyncService,
   TelegramManagedPostPresentationService,

@@ -28,7 +28,9 @@ describe('MutualPromotionStatisticsService', () => {
 
     expect(stats).toEqual({
       inviteLinkTotalCount: 40,
-      currentJoinedCount: 34, currentRequestedCount: 6, peakRequestedCount: 6,
+      currentJoinedCount: 34,
+      currentRequestedCount: 6,
+      peakRequestedCount: 6,
       joinedCount: 10,
       requestedCount: 0,
       acquiredCount: 10,
@@ -38,17 +40,87 @@ describe('MutualPromotionStatisticsService', () => {
       retainedCount: 6,
       subscriberPrice: 4,
       retainedSubscriberPrice: 40 / 6,
+      requestPrice: 4,
+      funnel: expect.objectContaining({
+        requests: 10,
+        subscribers: 6,
+        costPerRequest: 4,
+        costPerSubscriber: 40 / 6,
+        requestsToSubscribers: 0.6,
+      }),
       currency: 'USD',
       dataQuality: 'CACHED_BOUNDARIES',
     });
   });
 
+  it('counts approved and pending applications together so the request share stays within 100%', () => {
+    const stats = service.participant({
+      role: 'PUBLISHER',
+      subscribersAtStart: 100,
+      subscribersAtEnd: 104,
+      inviteJoinedAtStart: 0,
+      inviteJoinedAtEnd: 3,
+      inviteRequestedAtStart: 0,
+      inviteRequestedAtEnd: 2,
+      currentInviteJoinedCount: 3,
+      currentInviteRequestedCount: 2,
+      baselineCapturedAt: new Date(),
+      finalCapturedAt: new Date(),
+      expense: {
+        id: 'transaction-2',
+        accountId: 'account-1',
+        amount: 50,
+        currency: 'USD',
+        amountInPrimaryCurrency: 50,
+        account: { name: 'Main' },
+      },
+    });
+
+    expect(stats.funnel.requests).toBe(5);
+    expect(stats.requestPrice).toBe(10);
+    expect(stats.funnel.requestsToSubscribers).toBeCloseTo(0.8);
+  });
+
+  it('does not count approvals as new applications when pending drops and joined rises', () => {
+    const stats = service.participant({
+      role: 'PUBLISHER',
+      subscribersAtStart: 100,
+      subscribersAtEnd: 103,
+      inviteJoinedAtStart: 0,
+      inviteJoinedAtEnd: 3,
+      inviteRequestedAtStart: 3,
+      inviteRequestedAtEnd: 0,
+      currentInviteJoinedCount: 3,
+      currentInviteRequestedCount: 0,
+      baselineCapturedAt: new Date(),
+      finalCapturedAt: new Date(),
+      expense: null,
+    });
+
+    expect(stats.funnel.requests).toBe(0);
+    expect(stats.funnel.requestsToSubscribers).toBeNull();
+  });
+
   it('keeps requested totals unknown when the pending boundary was never captured', () => {
-    expect(service.participant({
-      role: 'PAID', subscribersAtStart: null, subscribersAtEnd: null,
-      inviteJoinedAtStart: 2, inviteJoinedAtEnd: 4, inviteRequestedAtStart: null, inviteRequestedAtEnd: null,
-      baselineCapturedAt: new Date(), finalCapturedAt: new Date(), expense: null,
-    })).toMatchObject({ joinedCount: 2, requestedCount: null, acquiredCount: null, dataQuality: 'INCOMPLETE' });
+    expect(
+      service.participant({
+        role: 'PAID',
+        subscribersAtStart: null,
+        subscribersAtEnd: null,
+        inviteJoinedAtStart: 2,
+        inviteJoinedAtEnd: 4,
+        inviteRequestedAtStart: null,
+        inviteRequestedAtEnd: null,
+        baselineCapturedAt: new Date(),
+        finalCapturedAt: new Date(),
+        expense: null,
+      }),
+    ).toMatchObject({
+      joinedCount: 2,
+      requestedCount: null,
+      acquiredCount: null,
+      dataQuality: 'INCOMPLETE',
+    });
   });
 
   it('keeps price null when no subscribers joined', () => {

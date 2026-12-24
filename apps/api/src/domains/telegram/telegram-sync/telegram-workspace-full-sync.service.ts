@@ -16,6 +16,7 @@ import type {
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
+import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
 export type TelegramWorkspaceFullSyncActor =
@@ -28,6 +29,7 @@ export class TelegramWorkspaceFullSyncService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
+    private readonly roles: TelegramChannelRoleRecovery,
   ) {}
 
   async syncWorkspace(input: {
@@ -45,61 +47,85 @@ export class TelegramWorkspaceFullSyncService {
       throw new BadRequestException('Select at least one sync section');
     }
     const startedAt = Date.now();
-    const [workspace, channels, actorUserId, trackedPromotionLinks] = await Promise.all([
-      this.prisma.workspace.findUniqueOrThrow({
-        where: { id: input.workspaceId },
-        select: { name: true },
-      }),
-      this.prisma.telegramChannel.findMany({
-        where: {
-          workspaceId: input.workspaceId,
-          isActive: true,
-          archivedAt: null,
-          // Manual "Sync all" covers only channels this workspace can
-          // administer in Telegram, never every catalog channel it tracks.
-          ...(input.actor.type === 'MANUAL'
-            ? { adminLinks: { some: {} } }
-            : {}),
-          ...(input.actor.type !== 'MANUAL'
-            ? {
-                autoSyncEnabled: true,
-                adminLinks: {
-                  some: {
-                    telegramUserAccountIntegration: {
-                      isActive: true,
-                      status: 'connected',
+    if (input.actor.type === 'SCHEDULED_TASK')
+      await this.roles.recover(input.workspaceId, input.signal);
+    const [workspace, channels, actorUserId, trackedPromotionLinks] =
+      await Promise.all([
+        this.prisma.workspace.findUniqueOrThrow({
+          where: { id: input.workspaceId },
+          select: { name: true },
+        }),
+        this.prisma.telegramChannel.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            isActive: true,
+            archivedAt: null,
+            // Manual "Sync all" covers only channels this workspace can
+            // administer in Telegram, never every catalog channel it tracks.
+            ...(input.actor.type === 'MANUAL'
+              ? { adminLinks: { some: {} } }
+              : {}),
+            ...(input.actor.type !== 'MANUAL'
+              ? {
+                  autoSyncEnabled: true,
+                  adminLinks: {
+                    some: {
+                      telegramUserAccountIntegration: {
+                        isActive: true,
+                        status: 'connected',
+                      },
                     },
                   },
-                },
-              }
-            : {}),
-        },
-        orderBy: { title: 'asc' },
-        select: {
-          id: true,
-          title: true,
-          syncIncludePublicInfo: true,
-          syncIncludeInviteLinks: true,
-          syncIncludeHistoricalPosts: true,
-          syncIncludePostMetrics: true,
-          syncIncludeOlderPosts: true,
-          syncIncludeChannelStats: true,
-          syncIncludeManagedPosts: true,
-          syncIncludeAudienceSnapshot: true,
-          ...(input.actor.type === 'SCHEDULED_TASK' ? {
-            inviteLinks: {
-              where: { isRevoked: false,
-                OR: [{ adCampaign: { endedAt: null } }, { botRequestTrackingCampaigns: { some: { adCampaign: { endedAt: null } } } }, { mutualPromotionParticipants: { some: { folder: { status: { notIn: ['DRAFT', 'CANCELLED'] } } } } }],
-              },
-              select: { id: true }, take: 1,
-            },
-          } : {}),
-
-        },
-      }),
-      this.actorUserId(input.workspaceId, input.actor),
-      input.actor.type === 'SCHEDULED_TASK' ? loadTrackedPromotionLinks(this.prisma, input.workspaceId) : Promise.resolve(new Map<string, Set<string>>()),
-    ]);
+                }
+              : {}),
+          },
+          orderBy: { title: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            syncIncludePublicInfo: true,
+            syncIncludeInviteLinks: true,
+            syncIncludeHistoricalPosts: true,
+            syncIncludePostMetrics: true,
+            syncIncludeOlderPosts: true,
+            syncIncludeChannelStats: true,
+            syncIncludeManagedPosts: true,
+            syncIncludeAudienceSnapshot: true,
+            ...(input.actor.type === 'SCHEDULED_TASK'
+              ? {
+                  inviteLinks: {
+                    where: {
+                      isRevoked: false,
+                      OR: [
+                        { adCampaign: { endedAt: null } },
+                        {
+                          botRequestTrackingCampaigns: {
+                            some: { adCampaign: { endedAt: null } },
+                          },
+                        },
+                        {
+                          mutualPromotionParticipants: {
+                            some: {
+                              folder: {
+                                status: { notIn: ['DRAFT', 'CANCELLED'] },
+                              },
+                            },
+                          },
+                        },
+                      ],
+                    },
+                    select: { id: true },
+                    take: 1,
+                  },
+                }
+              : {}),
+          },
+        }),
+        this.actorUserId(input.workspaceId, input.actor),
+        input.actor.type === 'SCHEDULED_TASK'
+          ? loadTrackedPromotionLinks(this.prisma, input.workspaceId)
+          : Promise.resolve(new Map<string, Set<string>>()),
+      ]);
 
     const contextId = ContextIdFactory.create();
     this.moduleRef.registerRequestByContextId(
@@ -111,13 +137,17 @@ export class TelegramWorkspaceFullSyncService {
       contextId,
       { strict: false },
     );
-    const dueWindows = input.actor.type === 'SCHEDULED_TASK'
-      ? await loadDueCampaignInviteWindows(
-          this.prisma, input.workspaceId,
-          channels.filter(({ inviteLinks }) => inviteLinks?.length).map(({ id }) => id),
-          new Date(startedAt),
-        )
-      : undefined;
+    const dueWindows =
+      input.actor.type === 'SCHEDULED_TASK'
+        ? await loadDueCampaignInviteWindows(
+            this.prisma,
+            input.workspaceId,
+            channels
+              .filter(({ inviteLinks }) => inviteLinks?.length)
+              .map(({ id }) => id),
+            new Date(startedAt),
+          )
+        : undefined;
     let inviteWindows: Promise<AdCampaignInviteWindowsService> | undefined;
     let successful = 0;
     let failed = 0;
@@ -145,7 +175,11 @@ export class TelegramWorkspaceFullSyncService {
           current,
           channels.length,
         );
-      const hasTrackedLinks = input.actor.type === 'SCHEDULED_TASK' && Boolean(channel.inviteLinks?.length || trackedPromotionLinks.has(channel.id));
+      const hasTrackedLinks =
+        input.actor.type === 'SCHEDULED_TASK' &&
+        Boolean(
+          channel.inviteLinks?.length || trackedPromotionLinks.has(channel.id),
+        );
       const hasSelection = input.selection
         ? Object.values(input.selection).some(Boolean)
         : [
@@ -173,11 +207,14 @@ export class TelegramWorkspaceFullSyncService {
       try {
         // Scheduled synchronization must select an account per capability,
         // not pin every section to the most recently linked administrator.
-        const payload = input.selection || input.actor.type === 'SCHEDULED_TASK' ? {
-          ...input.selection,
-          ...(hasTrackedLinks ? { syncIncludeInviteLinks: true } : {}),
-          saveSelection: false,
-        } : undefined;
+        const payload =
+          input.selection || input.actor.type === 'SCHEDULED_TASK'
+            ? {
+                ...input.selection,
+                ...(hasTrackedLinks ? { syncIncludeInviteLinks: true } : {}),
+                saveSelection: false,
+              }
+            : undefined;
         const channelProgress = input.onProgress
           ? (
               item: BulkActionResultItem | TelegramChannelSyncProgressItem,
@@ -216,12 +253,18 @@ export class TelegramWorkspaceFullSyncService {
         }
         for (const [campaignId, ids] of byCampaign) {
           try {
-            const service = await (inviteWindows ??= this.moduleRef.resolve<AdCampaignInviteWindowsService>(
-              AdCampaignInviteWindowsService, contextId, { strict: false },
-            ));
+            const service = await (inviteWindows ??=
+              this.moduleRef.resolve<AdCampaignInviteWindowsService>(
+                AdCampaignInviteWindowsService,
+                contextId,
+                { strict: false },
+              ));
             await service.refresh(actorUserId, campaignId, ids);
           } catch {
-            notify({ phase: 'channel_progress', message: 'Campaign invite interval could not be refreshed.' });
+            notify({
+              phase: 'channel_progress',
+              message: 'Campaign invite interval could not be refreshed.',
+            });
           }
         }
         if (outcome.status !== 'success') {

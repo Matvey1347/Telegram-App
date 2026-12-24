@@ -70,6 +70,7 @@ export class TelegramMtprotoChannelMetadata {
       `Describing Telegram entity: kind=${this.entityKind(entity)} id=${this.entityIdToString(entity) || 'n/a'} fallback=${maskTelegramReferenceForLog(fallbackRef)}`,
     );
     let fullChannel: unknown = null;
+    let roleEntity = entity;
     if (!(entity instanceof Api.User)) {
       try {
         const fullStartedAt = this.context.now();
@@ -78,6 +79,11 @@ export class TelegramMtprotoChannelMetadata {
           this.context.telegramMetadataTimeoutMs,
           'Telegram full channel lookup',
         );
+        // GetFullChannel includes the current account's channel alongside related chats.
+        const current = full.chats?.find((chat) =>
+          chat instanceof Api.Channel && !chat.min && String(chat.id) === String(entity.id),
+        );
+        if (current instanceof Api.Channel) roleEntity = current;
         fullChannel = (full as { fullChat?: unknown }).fullChat || null;
         this.context.logger.log(
           `Telegram full channel lookup completed in ${this.context.elapsed(fullStartedAt)}: id=${this.entityIdToString(entity) || 'n/a'}`,
@@ -89,6 +95,9 @@ export class TelegramMtprotoChannelMetadata {
         );
       }
     }
+
+    if (accessOnly && roleEntity instanceof Api.Channel && roleEntity.min)
+      throw new Error('Telegram returned incomplete channel access');
 
     const username = normalizeTelegramUsername(
       (entity as { username?: string | null }).username,
@@ -145,9 +154,9 @@ export class TelegramMtprotoChannelMetadata {
     );
     return {
       kind: this.entityKind(entity),
-      isCreator: Boolean('creator' in entity && entity.creator),
+      isCreator: Boolean('creator' in roleEntity && roleEntity.creator),
       adminRights: this.context.toJsonSafe(
-        ('adminRights' in entity && entity.adminRights) || null,
+        ('adminRights' in roleEntity && roleEntity.adminRights) || null,
       ) as Record<string, unknown> | null,
       telegramChatId: this.entityIdToString(entity),
       title: this.entityTitle(entity) || username || fallbackRef,

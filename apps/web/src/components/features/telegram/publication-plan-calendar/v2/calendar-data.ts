@@ -1,0 +1,147 @@
+import type {
+  TelegramAdSaleComputedPaymentStatus, DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
+  TelegramPublicationPlanCalendarEvent, TelegramPublicationSlotOccurrence,
+} from "@telegram-system/shared";
+import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
+
+export type Period = "day" | "week" | "threeWeeks" | "month" | "threeMonths";
+export type Event = TelegramPublicationPlanCalendarEvent & {
+  payment?: TelegramAdSaleComputedPaymentStatus;
+  status?: DashboardPublication["status"];
+  placement?: DashboardAdPlacement;
+  time: string;
+  conflict?: boolean;
+};
+export type Slot = TelegramPublicationSlotOccurrence & { channelId: string; top: boolean };
+export type Day = { events: Event[]; slots: Slot[] };
+export type Channel = { id: string; title: string; photoUrl?: string | null };
+
+export function offset(day: string, days: number, months = 0) {
+  const d = new Date(day);
+  if (months) d.setUTCMonth(d.getUTCMonth() + months, 1);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function shift(period: Period, day: string, direction: number) {
+  if (period === "month" || period === "threeMonths")
+    return offset(day, 0, direction * (period === "month" ? 1 : 3));
+  return offset(day, direction * (period === "day" ? 1 : period === "week" ? 7 : 21));
+}
+
+export function calendarDays(period: Period, day: string) {
+  const month = period === "month" || period === "threeMonths";
+  const first = month ? day.slice(0, 8) + "01" : offset(day, -((new Date(day).getUTCDay() + 6) % 7));
+  const end = shift(period === "day" ? "week" : period, first, 1);
+  const days: string[] = [];
+  for (let d = first; d < end; d = offset(d, 1)) days.push(d);
+  return days;
+}
+
+// Split at month boundaries for the API's 62-day limit. Each boundary is
+// separately converted in the workspace zone, including 23/25-hour days.
+export function readRanges(days: string[], limit = 31) {
+  const ranges = [];
+  for (let i = 0; i < days.length;) {
+    const next = days.length > 62 ? days.findIndex((d,j) => j > i && d.endsWith("-01")) : -1;
+    const end = Math.min(i + limit, next < 0 ? days.length : next);
+    ranges.push([days[i], offset(days[end-1], 1)]);
+    i = end;
+  }
+  return ranges;
+}
+
+export function requestRanges(days: string[], timezone: string, limit?: number) {
+  const midnight = (day: string) => zonedDateTimeToUtc(day, "00:00", timezone).toISOString();
+  return readRanges(days, limit).map(([a,b]) => ({ from: midnight(a), to: midnight(b) }));
+}
+
+export function combineCalendar(
+  plans: TelegramPublicationPlanCalendarEvent[],
+  batches: TelegramDashboardCalendar[],
+  timezone: string,
+  payments = new Map<string, TelegramAdSaleComputedPaymentStatus>(),
+) {
+  const days = new Map<string, Day>();
+  const dayFor = (at: string) => {
+    const key = calendarDateKey(at, timezone);
+    const day = days.get(key) ?? { events: [], slots: [] };
+    days.set(key, day);
+    return day;
+  };
+  const time = (at: string) => calendarDisplayTime(at, timezone);
+  const minute = (channel: string, at: string) => channel + ":" + at.slice(0,16);
+  const events = new Map<string, Event>();
+  const byPost = new Map<string, Event>();
+  const bySlot = new Map<string, Event | null>();
+  const busy = new Map<string, Event>();
+  const top = new Map<string, [number, number][]>();
+  for (const plan of plans) {
+    if (plan.kind !== "VP") {
+      events.set(plan.id, { ...plan, time: time(plan.scheduledAt) });
+      continue;
+    }
+    // A plan assigned to several schedules can return the same publication
+    // more than once. Its individual channel deliveries still occupy slots.
+    const deliveries = plan.deliveries?.length ? plan.deliveries : [plan];
+    for (const delivery of deliveries) {
+      const { channelId, scheduledAt } = delivery;
+      const id = plan.publicationId ? [plan.crossPromotionPlanId,plan.publicationId,channelId,scheduledAt].join(":") : plan.id;
+      if (events.has(id)) continue;
+      const event = { ...plan, id, channelId, scheduledAt, time:time(scheduledAt) };
+      events.set(id,event);
+      if ("managedPostId" in delivery && delivery.managedPostId) {
+        byPost.set(channelId+":"+delivery.managedPostId,event);
+      } else {
+        const key = minute(channelId,scheduledAt);
+        bySlot.set(key,bySlot.has(key) ? null : event);
+      }
+    }
+  }
+  for (const batch of batches) {
+    for (const placement of batch.placements) {
+      const { id, channelId, publishedAt, adSaleId, title, topMinutes } = placement;
+      const scheduledAt = publishedAt ?? placement.scheduledAt;
+      events.set(id, {
+        kind: "AD", slotId: null, channelId, id, adSaleId, title, ...events.get(id),
+        scheduledAt, time: time(scheduledAt), placement,
+      });
+      if (topMinutes) {
+        const start = Date.parse(scheduledAt);
+        const intervals = top.get(channelId) ?? [];
+        intervals.push([start, start + topMinutes * 60000]);
+        top.set(channelId, intervals);
+      }
+    }
+  }
+  for (const batch of batches) {
+    for (const post of batch.publications) {
+      const { id, channelId, at, title, kind, status } = post;
+      const match = kind === "VP" ? byPost.get(channelId+":"+id) ?? bySlot.get(minute(channelId,at)) : events.get(id);
+      if (match) match.status = status;
+      else events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null });
+    }
+  }
+  for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {
+    if (event.kind === "AD") event.payment = payments.get(event.id);
+    dayFor(event.scheduledAt).events.push(event);
+    const key = minute(event.channelId, event.scheduledAt);
+    const previous = busy.get(key);
+    if (previous) previous.conflict = event.conflict = true;
+    busy.set(key, event);
+  }
+  for (const batch of batches) {
+    for (const [channelId, slots] of Object.entries(batch.adSlotsByChannel)) {
+      for (const slot of slots) {
+        if (slot.kind !== "AD" || slot.state !== "AVAILABLE" || busy.has(minute(channelId, slot.scheduledAt))) continue;
+        const at = Date.parse(slot.scheduledAt);
+        dayFor(slot.scheduledAt).slots.push({
+          ...slot, channelId, time: time(slot.scheduledAt),
+          top: !!top.get(channelId)?.some(([a,b]) => at >= a && at < b),
+        });
+      }
+    }
+  }
+  return days;
+}

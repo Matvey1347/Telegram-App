@@ -251,7 +251,7 @@ export class BotAdsService {
     const { workspaceId } = await this.runtime(scope);
     const rows = await this.prisma.telegramChannel.findMany({
       where: this.channelScope(workspaceId),
-      select: { id: true, title: true, presentationIcon: true, isTest: true },
+      select: { id: true, title: true, presentationIcon: true },
       orderBy: [{ title: 'asc' }, { id: 'asc' }],
     });
     return rows.map(({ presentationIcon, ...channel }) => ({

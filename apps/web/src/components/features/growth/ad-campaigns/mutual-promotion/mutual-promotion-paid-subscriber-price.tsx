@@ -1,6 +1,7 @@
 import type { MutualPromotionFolderListItem } from "@telegram-system/shared";
 import { Tooltip } from "@/components/ui/primitives";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 
 type Channel = MutualPromotionFolderListItem["channels"][number];
 type KpiTone = "target" | "ok" | "stop" | "unknown";
@@ -10,10 +11,11 @@ export function MutualPromotionPaidSubscriberPrice({
 }: {
   channel: Channel;
 }) {
+  const formatMoney = useDisplayMoneyFormat();
   const price = channel.stats.subscriberPrice;
-  if (channel.role !== "PAID" || price == null) return <>—</>;
+  if (channel.role !== "PAID" || price == null || !channel.stats.currency) return <>—</>;
 
-  const displayPrice = formatCompactMoney(price, channel.stats.currency);
+  const displayPrice = formatMoney(price, channel.stats.currency, "code", { compact: true });
   const tone = paidSubscriberKpiTone(channel);
   const toneClass = {
     target: "text-emerald-300",
@@ -31,7 +33,13 @@ export function MutualPromotionPaidSubscriberPrice({
         className={`cursor-help truncate font-semibold tabular-nums underline decoration-dotted underline-offset-2 ${toneClass}`}
         aria-label={`${displayPrice}. Attributed arrival KPI: ${kpiToneLabel(tone)}`}
       >
-        {displayPrice}
+        <DisplayMoneyAmount
+          money={{
+            amount: String(price),
+            currency: channel.stats.currency,
+            rateUnavailable: channel.stats.rateUnavailable,
+          }}
+        />
       </button>
     </Tooltip>
   );
@@ -56,6 +64,7 @@ function PaidSubscriberKpiTooltip({
   return (
     <div className="w-72 space-y-2">
       <div className="font-semibold text-white">KPI ({kpi.currency})</div>
+      {kpi.rateUnavailable ? <p className="text-amber-300">Exchange rate unavailable</p> : null}
       <div className="flex flex-wrap gap-1.5">
         <KpiChip tone="target" label={`target ${target}`} />
         <KpiChip tone="ok" label={`ok ${acceptable}`} />

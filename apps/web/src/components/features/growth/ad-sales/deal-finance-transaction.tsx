@@ -1,10 +1,11 @@
 "use client";
 
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { Fragment, useState } from "react";
 import { CreditCard, Trash2 } from "lucide-react";
-import { IconButton } from "@/components/ui/primitives";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { Button, IconButton, ToggleRow } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
-import { formatCompactMoney } from "@/lib/features/finance/money";
 import {
   PaymentEditor,
   type PaymentDraft,
@@ -16,6 +17,8 @@ import {
 
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
 
+export type DealCurrencyChange = { currency: string; accountId: string };
+
 export function DealFinanceTransaction({
   sale,
   payments,
@@ -25,8 +28,12 @@ export function DealFinanceTransaction({
   onPayment,
   onCreatePayment,
   onDeletePayment,
+  onChangeCurrency,
   paymentTimezone,
   channelTitles,
+  freeDeal = false,
+  refundsPaidDeal = false,
+  onFreeDeal,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
@@ -36,13 +43,44 @@ export function DealFinanceTransaction({
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
   onDeletePayment?: (id: string) => void;
+  /** Moves the whole deal, with its payment, to the currency of the chosen account. */
+  onChangeCurrency?: (payload: DealCurrencyChange) => Promise<void>;
   paymentTimezone?: string;
   channelTitles: Map<string, string>;
+  /** Explicit owner choice: the whole deal is free (prices and payments become 0, nothing is converted). */
+  freeDeal?: boolean;
+  refundsPaidDeal?: boolean;
+  onFreeDeal?: (free: boolean) => void;
 }) {
-  const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
-  const linkedPaymentLabel = payments.length
-    ? `${payments.map((payment) => formatCompactMoney(payment.amount, payment.currency)).join(" · ")} linked`
-    : "No finance transaction linked";
+  const dealCurrency = sale.settlementCurrency;
+  const [pending, setPending] = useState<DealCurrencyChange | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [changeError, setChangeError] = useState("");
+  // Deal-currency accounts first, then the others grouped by currency.
+  const editorAccounts = onChangeCurrency
+    ? [...accounts].sort((a, b) =>
+        Number(b.currency === dealCurrency) - Number(a.currency === dealCurrency) || a.currency.localeCompare(b.currency))
+    : accounts.filter((account) => account.currency === dealCurrency);
+  const confirmCurrencyChange = async () => {
+    if (!pending || !onChangeCurrency) return;
+    setChanging(true);
+    setChangeError("");
+    try {
+      await onChangeCurrency(pending);
+    } catch (cause) {
+      setChangeError(cause instanceof Error ? cause.message : "Could not change the deal currency.");
+    } finally {
+      setChanging(false);
+    }
+  };
+  const freeToggle = onFreeDeal ? (
+    <ToggleRow
+      checked={freeDeal}
+      onChange={onFreeDeal}
+      label="Free"
+      description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
+    />
+  ) : null;
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-950/45 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -50,7 +88,15 @@ export function DealFinanceTransaction({
           <CreditCard size={20} className="text-neutral-400" />
           <div>
             <h4 className="font-medium text-white">Finance transaction</h4>
-            <p className="text-sm text-neutral-500">{linkedPaymentLabel}</p>
+            <p className="text-sm text-neutral-500">
+              {payments.map((payment, index) => (
+                <Fragment key={payment.id}>
+                  {index > 0 ? " · " : null}
+                  <DisplayMoneyAmount money={sale.displayPaymentAmounts?.[payment.id] ?? payment} />
+                </Fragment>
+              ))}
+              {payments.length ? " linked" : "No finance transaction linked"}
+            </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -72,16 +118,35 @@ export function DealFinanceTransaction({
       </div>
       {open && payments.length ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
-          <p className="text-xs text-neutral-400">Use an account in the deal currency ({sale.settlementCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.</p>
+          <p className="text-xs text-neutral-400">{onChangeCurrency
+            ? `The deal is in ${dealCurrency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.`
+            : `Use an account in the deal currency (${dealCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.`}</p>
+          {freeToggle}
+          {pending ? (
+            <div className="space-y-3 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
+              <p>Change the deal currency from {dealCurrency} to {pending.currency}? Amounts stay the same; there is no conversion.</p>
+              {changeError ? <p role="alert" className="text-rose-300">{changeError}</p> : null}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>Change currency to {pending.currency}</Button>
+                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>Keep {dealCurrency}</Button>
+              </div>
+            </div>
+          ) : null}
           {payments.map((payment) => (
             <div key={payment.id} className="space-y-3">
               <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone ?? "UTC"}), independent of the placement schedule.</p>
               {payment.currency !== sale.settlementCurrency && <p className="text-xs text-amber-300">This historical payment differs from the deal currency. Review its amount and allocations before changing the financial record.</p>}
               <PaymentEditor
                 payment={payment}
-                accounts={matchingAccounts}
+                accounts={editorAccounts}
                 showNotes={false}
-                onChange={(patch) => onPayment(payment.id, patch)}
+                onChange={(patch) => {
+                  // Another currency is never drafted: it is one confirmed change of the whole deal.
+                  if (patch.accountId && patch.currency && patch.currency !== dealCurrency) {
+                    setChangeError("");
+                    setPending({ accountId: patch.accountId, currency: patch.currency });
+                  } else onPayment(payment.id, patch);
+                }}
               />
               <PaymentAllocationEditor payment={payment} sale={sale} channelTitles={channelTitles} onChange={(allocations) => onPayment(payment.id, { allocations })} />
             </div>
@@ -94,16 +159,17 @@ export function DealFinanceTransaction({
             </button>
           )) : null}
         </div>
-      ) : open && onCreatePayment ? (
-        <div className="mt-4 border-t border-neutral-800 pt-4">
-          <RegisterPaymentForm
+      ) : open && (onCreatePayment || onFreeDeal) ? (
+        <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
+          {freeToggle}
+          {onCreatePayment ? <RegisterPaymentForm
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
             paymentTimezone={paymentTimezone}
             onCancel={onToggle}
             onSubmit={onCreatePayment}
-          />
+          /> : null}
         </div>
       ) : null}
     </section>

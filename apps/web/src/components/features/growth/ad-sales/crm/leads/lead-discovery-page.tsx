@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Radio, Users } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useQuery } from "@tanstack/react-query";
-import { AppShell } from "@/components/layout/app-shell";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
@@ -13,7 +12,6 @@ import {
   leadKeys,
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
-import { CrmNavigation } from "../crm-navigation";
 import { LeadSources } from "./lead-sources";
 import { LeadCandidates } from "./lead-candidates";
 import { LeadQueryState } from "./lead-query-state";
@@ -38,9 +36,7 @@ export function LeadDiscoveryPage() {
     ...leadQueryPolicy,
   });
   return (
-    <AppShell>
       <div className="min-w-0 space-y-4">
-        <CrmNavigation />
         {me.isLoading ? (
           <p role="status">{t("Loading workspace access…")}</p>
         ) : !access.view ? (
@@ -74,6 +70,5 @@ export function LeadDiscoveryPage() {
           </>
         )}
       </div>
-    </AppShell>
   );
 }

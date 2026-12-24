@@ -12,6 +12,8 @@ export type DashboardMixSegment = {
   Icon: LucideIcon;
   iconPresentation?: ResolvedEmoji | null;
   key?: string;
+  /** Exact text of the amount; without it the value is formatted. */
+  amount?: ReactNode;
   metric?: ReactNode;
   detail?: ReactNode;
 };
@@ -122,7 +124,7 @@ export function DashboardMixChart({
                 {active.label}
               </span>
               <span className="max-w-full break-words text-sm font-semibold tabular-nums text-white">
-                {format(active.value)}
+                {active.amount ?? format(active.value)}
               </span>
               <span className="text-xs text-neutral-400">
                 {active.metric ?? percent(share(active.value))}
@@ -137,7 +139,7 @@ export function DashboardMixChart({
       </div>
       <dl className="grid gap-1.5 text-sm @[29rem]:grid-cols-2">
         {segments.map(
-          ({ key, label, value, color, Icon, iconPresentation, metric, detail }) => {
+          ({ key, label, value, amount, color, Icon, iconPresentation, metric, detail }) => {
             const id = key ?? label;
             return (
               <div
@@ -163,7 +165,7 @@ export function DashboardMixChart({
                   <span className="min-w-0 break-words">{label}</span>
                 </dt>
                 <dd className="flex flex-wrap gap-x-2 pl-6 tabular-nums text-white">
-                  {format(value)}
+                  {amount ?? format(value)}
                   <span className="text-neutral-400">
                     {metric ?? percent(share(value))}
                     {detail && <> · {detail}</>}

@@ -6,6 +6,7 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   ImportTelegramChannelDto,
   ImportTelegramChannelsBatchDto,
@@ -18,19 +19,25 @@ export class TelegramChannelImportController {
   constructor(
     private readonly imports: TelegramChannelImportService,
     private readonly streamResponse: StreamResponseService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Post('import')
-  import(@CurrentUser() user: JwtUser, @Body() dto: ImportTelegramChannelDto) {
+  async import(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: ImportTelegramChannelDto,
+  ) {
+    await this.authorization.require(user.sub, 'channels.create');
     return this.imports.importChannel(user.sub, dto);
   }
 
   @Post('import-stream')
-  importStream(
+  async importStream(
     @CurrentUser() user: JwtUser,
     @Body() dto: ImportTelegramChannelDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'channels.create');
     return this.streamResponse.stream(response, {
       eventPrefix: 'telegram_channel.import_stream',
       action: (onProgress) =>
@@ -39,11 +46,12 @@ export class TelegramChannelImportController {
   }
 
   @Post('import-batch-stream')
-  importBatchStream(
+  async importBatchStream(
     @CurrentUser() user: JwtUser,
     @Body() dto: ImportTelegramChannelsBatchDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'channels.create');
     return this.streamResponse.stream(response, {
       eventPrefix: 'telegram_channel.import_batch_stream',
       action: (onProgress) =>

@@ -1,6 +1,24 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "adTracking.title": "Campaign tracking",
+  "adTracking.back": "Back to deal",
+  "adTracking.views": "Views",
+  "adTracking.published": "Published placements",
+  "adTracking.coverage": "Views available for {measured} of {published} publications",
+  "adTracking.timeline": "Views over time",
+  "adTracking.series": "Chart series",
+  "adTracking.campaign": "Entire campaign",
+  "adTracking.noTimeline": "No views history yet.",
+  "adTracking.channels": "Channels",
+  "adTracking.creatives": "Creatives",
+  "adTracking.placements": "Publications",
+  "adTracking.noPlacements": "No publications have gone live yet.",
+  "adTracking.noCreatives": "No creative details available.",
+  "adTracking.telegram": "Open in Telegram",
+  "adTracking.media": "Media",
+  "adTracking.final": "Final",
+  "adTracking.error": "Could not load campaign tracking.",
   "ads.campaign": "Campaign",
   "ads.performance": "Performance",
   "ads.actions": "Actions",
@@ -10,6 +28,7 @@ const messages = {
   "ads.joined": "Joined",
   "ads.pending": "Pending",
   "ads.peak": "Peak",
+  "ads.exchangeRateUnavailable": "Exchange rate unavailable",
   "ads.drop_from_peak": "Drop from peak",
   "ads.kpi_hit": "KPI hit",
   "ads.kpi_ok": "KPI ok",
@@ -29,11 +48,11 @@ const messages = {
   "ads.kpi_range_or_enough_cpa_data_is_missing":
     "KPI range or enough CPA data is missing.",
 
-  "ads.filters": "Filters",
   "ads.direct_exchange": "Direct exchange",
   "ads.vp_peak_requests": "Peak requests",
   "ads.vp_joined_via_link": "Joined via link",
   "ads.promotion_posts_kept": "Posts remain published",
+  "ads.vp_addition_interrupted": "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation.",
   "ads.promotion_type": "Promotion type",
   "ads.promotion_mutual_title": "Mutual promotion",
   "ads.promotion_mutual_help": "Exchange promotion with another channel or partner.",
@@ -51,7 +70,10 @@ const messages = {
   "ads.status_deleting": "Finishing",
   "ads.status_cancelled": "Cancelled",
   "ads.no_active_promotions": "No active promotions.",
-  "ads.hide_filters": "Hide filters",
+  "ads.excluded": "Excluded",
+  "ads.more": "More",
+  "ads.table_view": "Table view",
+  "ads.rows_view": "Row view",
   "ads.section_campaigns": "Ad campaigns",
   "ads.section_hypotheses": "Hypotheses",
   "ads.section_promo": "Promo",
@@ -462,6 +484,13 @@ const messages = {
   "crm.settings.save_error": "CRM sources could not be saved.",
   "crm.settings.sync_error":
     "Conversation sync failed. You can safely retry it.",
+  "ads.promo_link_label": "New link",
+  "ads.promo_link_placeholder": "https://t.me/+invite",
+  "ads.promo_link_replace": "Replace link",
+  "ads.promo_link_undo": "Undo",
+  "ads.promo_link_invalid": "Enter a valid http(s) link.",
+  "ads.promo_link_none": "The post has no links to replace.",
+  "ads.promo_link_replaced": "Replaced links: {count}. Every link of the post now points to the new one.",
 } as const satisfies TranslationCatalog;
 
 export default messages;

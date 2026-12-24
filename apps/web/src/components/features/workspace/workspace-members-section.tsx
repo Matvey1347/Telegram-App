@@ -23,7 +23,9 @@ import {
 } from "@/lib/api";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
+import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import {
   ErrorState,
   Button,
@@ -45,7 +47,8 @@ import {
   WorkspaceMemberModal,
   type MemberFormValues,
 } from "./workspace-member-modal";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { WorkspaceMemberFinance } from "./workspace-member-finance";
 
 const ROLE_LABELS: Record<WorkspaceRole, string> = {
@@ -101,6 +104,7 @@ export function WorkspaceMembersSection({
 }) {
   const qc = useQueryClient();
   const { workspace } = useAuth();
+  const displayCurrency = useFinanceValuationCurrency();
   const currentRole = workspace?.role;
   const canManageRoles = currentRole === "owner" ||
     workspace?.access?.permissionKeys.includes("members.assignRoles");
@@ -111,6 +115,8 @@ export function WorkspaceMembersSection({
   );
   const [tempPassword, setTempPassword] = useState<string>("");
   const [error, setError] = useState("");
+  const t = useOptionalI18n()?.t;
+  const [memberToRemove, setMemberToRemove] = useState<WorkspaceMember | null>(null);
   const [memberTab, setMemberTab] = useState<"investors" | "others">(
     "investors",
   );
@@ -133,8 +139,8 @@ export function WorkspaceMembersSection({
     enabled: canAdd && (open || Boolean(editingMember)),
   });
   const memberFinance = useQuery({
-    queryKey: memberFinanceKeys.summaries(),
-    queryFn: memberFinanceApi.summaries,
+    queryKey: memberFinanceKeys.summaries(displayCurrency),
+    queryFn: () => memberFinanceApi.summaries(displayCurrency),
   });
   const financeByMember = useMemo(
     () =>
@@ -437,7 +443,7 @@ export function WorkspaceMembersSection({
                         <ActionMenuItem
                           danger
                           icon={<Trash2 size={15} />}
-                          onClick={() => removeMutation.mutate(member.id)}
+                          onClick={() => setMemberToRemove(member)}
                         >
                           Remove member
                         </ActionMenuItem>
@@ -450,7 +456,9 @@ export function WorkspaceMembersSection({
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-2 text-xs">
                     <span className="text-neutral-500">Invested</span>
                     <span className="font-semibold tabular-nums text-neutral-100">
-                      <CurrencyAmount displayOnly amount={totalInvested} currency={financeSummary?.primaryCurrency} />
+                      {financeSummary ? <DisplayMoneyAmount compact={false} money={financeSummary.displayMoney?.investedTotal ?? {
+                        amount: String(totalInvested), currency: financeSummary.primaryCurrency,
+                      }} /> : null}
                       <span className="ml-2 font-normal text-neutral-500">
                         {investmentSharePercent.toFixed(2)}%
                       </span>
@@ -479,6 +487,7 @@ export function WorkspaceMembersSection({
       <WorkspaceMemberModal
         open={open}
         mode="create"
+        loading={createMutation.isPending}
         onClose={() => setOpen(false)}
         onSubmit={(values) =>
           createMutation.mutate({
@@ -501,6 +510,7 @@ export function WorkspaceMembersSection({
       <WorkspaceMemberModal
         open={!!editingMember}
         mode="edit"
+        loading={updateMutation.isPending}
         member={editingMember}
         onClose={() => setEditingMember(null)}
         onSubmit={(values) => {
@@ -521,6 +531,17 @@ export function WorkspaceMembersSection({
         roles={roles.data ?? []}
         rolesLoading={roles.isLoading}
         rolesError={!!roles.error}
+      />
+      <ConfirmActionModal
+        open={memberToRemove !== null}
+        onClose={() => setMemberToRemove(null)}
+        entityName={(() => {
+          const name = memberToRemove?.user.name ?? memberToRemove?.user.email ?? "";
+          return t?.("common.confirm.removeMember.question", { name }) ?? `remove member ${name}`.trim();
+        })()}
+        label={t?.("common.confirm.removeMember.label") ?? "Remove member"}
+        description={t?.("common.confirm.removeMember.description") ?? "The member will lose access to this workspace."}
+        onConfirm={() => removeMutation.mutateAsync(memberToRemove!.id)}
       />
     </>
   );

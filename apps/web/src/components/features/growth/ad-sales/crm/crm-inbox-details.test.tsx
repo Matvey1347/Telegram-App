@@ -86,7 +86,7 @@ describe("CRM inbox details permissions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(2));
     expect(screen.queryByText("No linked sales recorded.")).not.toBeInTheDocument();
-    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledWith(contact.id, null, expect.any(AbortSignal));
+    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledWith(contact.id, null, expect.any(AbortSignal), undefined);
     expect(screen.queryByText("Заметки и история")).not.toBeInTheDocument();
   });
 });

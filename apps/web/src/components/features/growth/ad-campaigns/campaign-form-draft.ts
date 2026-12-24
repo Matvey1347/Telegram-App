@@ -4,6 +4,7 @@ import { formatAdCampaignLocalDate } from "./ad-campaign-route-state";
 export type CampaignValues = {
   telegramChannelId: string;
   assignedMemberId?: string | null;
+  workspaceCreativeId?: string | null;
   promoIds: string[];
   inviteLinkIds: string[];
   inviteLinkWindows?: Record<string, CampaignInviteRule>;
@@ -44,6 +45,8 @@ export function normalizeCampaignDraft(value: unknown): CampaignValues | null {
       typeof draft.telegramChannelId === "string" ? draft.telegramChannelId : "",
     assignedMemberId:
       typeof draft.assignedMemberId === "string" ? draft.assignedMemberId : null,
+    workspaceCreativeId:
+      typeof draft.workspaceCreativeId === "string" ? draft.workspaceCreativeId : null,
     promoIds: Array.isArray(draft.promoIds)
       ? draft.promoIds.filter((id): id is string => typeof id === "string")
       : [],

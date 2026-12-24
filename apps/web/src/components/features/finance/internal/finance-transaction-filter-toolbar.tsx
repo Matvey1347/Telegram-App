@@ -2,7 +2,7 @@ import { Search } from "lucide-react";
 import type { Account, TransactionCategory } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { Input, Select } from "@/components/ui/primitives";
-import { financeOptionIcon } from "./finance-overview-modals";
+import { entityOptionIcon } from "@/components/ui/option-icon";
 
 export function FinanceTransactionFilterToolbar({
   accounts,
@@ -33,11 +33,11 @@ export function FinanceTransactionFilterToolbar({
       </label>
       <Select aria-label="Filter transactions by account" value={accountId} onFocus={onAccountFocus} onChange={(event) => onAccountChange(event.target.value)}>
         <option value="">All accounts</option>
-        {accounts.map((account) => <option key={account.id} value={account.id} {...financeOptionIcon(account)}>{accountDisplayName(account)}</option>)}
+        {accounts.map((account) => <option key={account.id} value={account.id} {...entityOptionIcon(account)}>{accountDisplayName(account)}</option>)}
       </Select>
       <Select aria-label="Filter transactions by category" value={categoryId} onChange={(event) => onCategoryChange(event.target.value)}>
         <option value="">All categories</option>
-        {categories.map((category) => <option key={category.id} value={category.id} {...financeOptionIcon(category)}>{category.name}</option>)}
+        {categories.map((category) => <option key={category.id} value={category.id} {...entityOptionIcon(category)}>{category.name}</option>)}
       </Select>
     </div>
   );

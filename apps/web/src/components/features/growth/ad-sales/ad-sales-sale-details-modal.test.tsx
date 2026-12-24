@@ -1,7 +1,16 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps, ReactElement } from "react";
+import { ToastProvider } from "@/providers/toast-provider";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
+
+// The delete-payment window reports its result through the app alert host.
+function render(ui: ReactElement) {
+  const wrap = (element: ReactElement) => <ToastProvider>{element}</ToastProvider>;
+  const view = baseRender(wrap(ui));
+  return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) };
+}
 // The API's real allocation validator (Prisma Decimal arithmetic), for the form → JSON → server contract.
 // The API's real allocation validator and Decimal (Prisma, 20 significant digits, half up).
 import { decimal, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
@@ -129,6 +138,10 @@ describe("SaleDetailsModal", () => {
     expect(
       screen.getByText("Choose the placement you want to edit."),
     ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Campaign tracking" })).toHaveAttribute(
+      "href",
+      `/ad-sales/campaigns/${saleId}`,
+    );
     expect(
       screen.getByText("Format 2/48"),
     ).toBeTruthy();
@@ -166,6 +179,45 @@ describe("SaleDetailsModal", () => {
     expect(
       screen.getByRole("link", { name: /Open in Telegram/ }),
     ).toHaveAttribute("href", "https://t.me/example/42");
+  });
+
+  it("gives every placement its own edit button that opens that placement", async () => {
+    const user = userEvent.setup();
+    const source = sale as unknown as { placements: Array<Record<string, unknown>> };
+    const twoPlacements = {
+      ...source,
+      placements: [
+        source.placements[0],
+        { ...source.placements[0], id: "placement-2", telegramChannelId: "channel-2" },
+      ],
+    } as never;
+    render(
+      <SaleDetailsModal
+        open
+        onClose={vi.fn()}
+        sale={twoPlacements}
+        accounts={[]}
+        channels={[
+          { id: "channel-1", title: "Psychology" } as never,
+          { id: "channel-2", title: "Sleep" } as never,
+        ]}
+        productsByChannelId={{}}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const first = screen.getByRole("button", { name: "Edit placement Psychology" });
+    const second = screen.getByRole("button", { name: "Edit placement Sleep" });
+    expect((first as HTMLButtonElement).disabled).toBe(false);
+    expect((second as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(second);
+    expect(screen.getByText("Edit placement")).toBeTruthy();
+    expect(screen.getAllByText("Sleep").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Psychology")).toBeNull();
   });
 
   it("keeps placement publication actions out of the editor", async () => {
@@ -255,7 +307,9 @@ describe("SaleDetailsModal", () => {
 
   it("saves the selected publication date after finance accounts refresh", async () => {
     const user = userEvent.setup();
-    const onSave = vi.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const onSave = vi.fn().mockRejectedValueOnce(new Error("Server rejected changes"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const props = {
       open: true,
       onClose: vi.fn(),
@@ -273,8 +327,19 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getAllByRole("button", { name: /^26$/ })[0]);
 
     rerender(<SaleDetailsModal {...props} accounts={[{ id: "finance-account" } as never]} />);
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
+    const save = screen.getByRole("button", { name: "Save changes" });
+    await user.click(save);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Server rejected changes")).toBeInTheDocument();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(save);
+    expect(save).toHaveAttribute("aria-busy", "true");
+    expect(save).toBeDisabled();
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
+    finish();
+    expect(await screen.findByText("Deal changes saved.")).toBeInTheDocument();
+    expect(props.onClose).toHaveBeenCalledOnce();
     expect(onSave).toHaveBeenCalledWith(
       sale,
       expect.objectContaining({
@@ -525,14 +590,9 @@ describe("SaleDetailsModal", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete transaction" }),
     );
-    await user.type(
-      screen.getByPlaceholderText("finance transaction"),
-      "finance transaction",
-    );
+    expect(screen.queryByPlaceholderText("finance transaction")).toBeNull();
     await user.click(screen.getByLabelText("Also clear the deal value"));
-    await user.click(
-      screen.getAllByRole("button", { name: "Delete transaction" })[1],
-    );
+    await user.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
       expect(onDeletePayment).toHaveBeenCalledWith(sale, "payment-1", {
@@ -541,6 +601,38 @@ describe("SaleDetailsModal", () => {
       }),
     );
     expect(screen.getByText("No finance transaction linked")).toBeTruthy();
+  });
+
+  it("keeps the delete window open with its option, no loader and an error message when deleting the linked transaction fails", async () => {
+    const user = userEvent.setup();
+    const onDeletePayment = vi.fn().mockRejectedValue(new Error("Server said no"));
+    render(
+      <SaleDetailsModal
+        open
+        onClose={vi.fn()}
+        sale={sale}
+        accounts={[]}
+        channels={[]}
+        productsByChannelId={{}}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+        onDeletePayment={onDeletePayment}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Delete transaction" }));
+    expect(screen.queryByPlaceholderText("finance transaction")).toBeNull();
+    await user.click(screen.getByLabelText("Also clear the deal value"));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(onDeletePayment).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(await screen.findByText("Server said no")).toBeTruthy();
+    expect(screen.getByLabelText("Also clear the deal value")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
   it("creates a transaction inside the deal with automatic allocation and an idempotent retry", async () => {
@@ -731,7 +823,9 @@ describe("SaleDetailsModal", () => {
 
   it("edits one shared post and saves it for every linked placement", async () => {
     const user = userEvent.setup();
-    const onUpdateSharedPost = vi.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const onUpdateSharedPost = vi.fn().mockRejectedValueOnce(new Error("Server rejected changes"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const onClose = vi.fn();
     const source = sale as unknown as Record<string, unknown> & {
       placements: Array<Record<string, unknown>>;
@@ -777,11 +871,19 @@ describe("SaleDetailsModal", () => {
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Updated campaign");
-    await user.click(
-      screen.getByRole("button", { name: "Update in all channels" }),
-    );
-
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const save = screen.getByRole("button", { name: "Update in all channels" });
+    await user.click(save);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Server rejected changes")).toBeInTheDocument();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(save);
+    expect(save).toHaveAttribute("aria-busy", "true");
+    expect(save).toBeDisabled();
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
+    finish();
+    expect(await screen.findByText("Shared post updated.")).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledOnce();
     await waitFor(() =>
       expect(onUpdateSharedPost).toHaveBeenCalledWith(
         sharedSale,
@@ -1187,7 +1289,7 @@ describe("SaleDetailsModal", () => {
   const renderTwoChannels = (fixture: never, onSave: ReturnType<typeof vi.fn>) => render(
     <SaleDetailsModal open onClose={vi.fn()} sale={fixture} accounts={[]}
       channels={[{ id: "channel-1", title: "Psychology" }, { id: "channel-2", title: "Travel" }] as never}
-      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave as ComponentProps<typeof SaleDetailsModal>["onSave"]} onAction={vi.fn()} />,
   );
   const setPrice = async (user: ReturnType<typeof userEvent.setup>, channel: string, value: string) => {
     await user.click(screen.getByRole("button", { name: `Edit placement ${channel}` }));
@@ -1266,7 +1368,7 @@ describe("SaleDetailsModal", () => {
   const renderUah = (deal: Deal, onSave: ReturnType<typeof vi.fn>) => render(
     <SaleDetailsModal open onClose={vi.fn()} sale={deal as never} accounts={[]}
       channels={deal.placements.map((placement, index) => ({ id: placement.telegramChannelId, title: `Channel ${index + 1}` })) as never}
-      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave as ComponentProps<typeof SaleDetailsModal>["onSave"]} onAction={vi.fn()} />,
   );
   /** The saved payload after JSON, checked by the API's real validator (Prisma Decimal) with the saved prices applied first. */
   const serverAccepts = (deal: Deal, onSave: ReturnType<typeof vi.fn>) => {
@@ -1368,6 +1470,74 @@ describe("SaleDetailsModal", () => {
     ]);
   });
 
+  it("has no free switch in the deal form, only in the finance transaction editor", async () => {
+    const user = userEvent.setup();
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={vi.fn()} onAction={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Free placement" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Free" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    expect(screen.getByRole("button", { name: "Free" })).toBeVisible();
+  });
+
+  it("saves a zero payment and zero prices when the free switch of the finance transaction is on", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    expect(screen.getByText(/Payments will be set to 0/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
+      placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
+      payments: [expect.objectContaining({ amount: 0, allocations: [] })],
+      freeDeal: true,
+    })));
+    expect(screen.queryByText(/greater than zero/)).toBeNull();
+  });
+
+  it("drops the free choice when the transaction editor is closed, so Save does not zero prices", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    expect(screen.getByRole("button", { name: "Free" })).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    if (onSave.mock.calls.length) expect(onSave.mock.calls[0][1]).not.toHaveProperty("freeDeal");
+  });
+
+  it("offers the free switch for a deal without a payment and saves zero prices with no payment", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const unpaid = { ...(sale as object), payments: [] } as unknown as typeof sale;
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={unpaid} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create finance transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    expect(screen.getByText(/no payment needed/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(unpaid, expect.objectContaining({
+      placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
+      payments: [],
+      freeDeal: true,
+    })));
+    expect(screen.queryByText(/greater than zero/)).toBeNull();
+  });
+
+  it("still rejects zeroing a recorded payment when the free switch is off", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amount);
+    await user.type(amount, "0");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/Enter a payment amount greater than zero/)).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("keeps a historical zero-amount payment editable", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
@@ -1383,10 +1553,48 @@ describe("SaleDetailsModal", () => {
       payments: [expect.objectContaining({ amount: 0, allocations: [] })],
     })));
   });
+
+  it("changes the whole deal to another currency only after an explicit confirmation", async () => {
+    const user = userEvent.setup();
+    const onChangeCurrency = vi.fn().mockRejectedValueOnce(new Error("This deal has 2 payments.")).mockResolvedValue(undefined);
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    const accounts = [
+      { id: "account-1", name: "Main account", currency: "UAH", isActive: true },
+      { id: "usd-account", name: "Dollar account", currency: "USD", isActive: true },
+    ] as never;
+    render(<SaleDetailsModal open onClose={onClose} sale={sale} accounts={accounts} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} onChangeCurrency={onChangeCurrency} />);
+    const pickDollarAccount = async () => {
+      await user.click(screen.getByRole("button", { name: /Main account/ }));
+      await user.click(screen.getByRole("button", { name: /Dollar account \(USD\)/ }));
+    };
+
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await pickDollarAccount();
+    expect(screen.getByText("Change the deal currency from UAH to USD? Amounts stay the same; there is no conversion.")).toBeTruthy();
+    expect(onChangeCurrency).not.toHaveBeenCalled();
+
+    // Declining keeps the payment on its account, in the deal currency.
+    await user.click(screen.getByRole("button", { name: "Keep UAH" }));
+    expect(screen.queryByText(/Change the deal currency/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Amount (UAH)" })).toBeTruthy();
+
+    // A refusal from the server is shown and the deal stays open.
+    await pickDollarAccount();
+    await user.click(screen.getByRole("button", { name: "Change currency to USD" }));
+    expect(await screen.findByText("This deal has 2 payments.")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Change currency to USD" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onChangeCurrency).toHaveBeenLastCalledWith(sale, { currency: "USD", accountId: "usd-account" });
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });
 
+const saleId = "sale-1";
 const sale = {
-  id: "sale-1",
+  id: saleId,
   advertiserName: "@astrakarmaved",
   advertiserTelegram: "@astrakarmaved",
   advertiserTelegramSnapshot: "@astrakarmaved",

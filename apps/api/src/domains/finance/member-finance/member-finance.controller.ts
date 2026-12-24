@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import {
   CurrentUser,
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { SettleCommissionDto } from './dto';
+import { MemberFinanceDisplayQueryDto, SettleCommissionDto } from './dto';
 import { MemberFinanceService } from './member-finance.service';
 import { MemberFinanceReadService } from './member-finance-read.service';
 
@@ -17,13 +17,13 @@ export class MemberFinanceController {
   ) {}
 
   @Get('summaries')
-  summaries(@CurrentUser() user: JwtUser) {
-    return this.reads.summaries(user.sub);
+  summaries(@CurrentUser() user: JwtUser, @Query() query: MemberFinanceDisplayQueryDto) {
+    return this.reads.summaries(user.sub, query.displayCurrency);
   }
 
   @Get(':memberId')
-  details(@CurrentUser() user: JwtUser, @Param('memberId') memberId: string) {
-    return this.reads.details(user.sub, memberId);
+  details(@CurrentUser() user: JwtUser, @Param('memberId') memberId: string, @Query() query: MemberFinanceDisplayQueryDto) {
+    return this.reads.details(user.sub, memberId, query.displayCurrency);
   }
 
   @Post(':memberId/pay')

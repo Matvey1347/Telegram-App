@@ -25,21 +25,22 @@ export class TelegramAdSalesDraftsService {
     );
   }
 
+  /**
+   * One draft per (workspace, author): an atomic upsert on the unique pair, so
+   * two simultaneous first saves cannot create two rows.
+   */
   async create(userId: string, dto: SaveTelegramAdSaleDraftDto) {
     const workspaceId = await this.workspace(userId);
-    const existing = await this.prisma.telegramAdSaleDraft.findFirst({
-      where: { workspaceId, createdByUserId: userId },
-      orderBy: { updatedAt: 'desc' },
-      select: { id: true },
-    });
-    if (existing) return this.update(userId, existing.id, dto);
-    return this.prisma.telegramAdSaleDraft.create({
-      data: {
-        workspaceId,
-        createdByUserId: userId,
-        title: dto.title?.trim() || null,
-        payload: dto.payload as Prisma.InputJsonValue,
+    const data = {
+      title: dto.title?.trim() || null,
+      payload: dto.payload as Prisma.InputJsonValue,
+    };
+    return this.prisma.telegramAdSaleDraft.upsert({
+      where: {
+        workspaceId_createdByUserId: { workspaceId, createdByUserId: userId },
       },
+      create: { workspaceId, createdByUserId: userId, ...data },
+      update: data,
     });
   }
 

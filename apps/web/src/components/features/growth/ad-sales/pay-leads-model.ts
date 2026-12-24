@@ -1,0 +1,66 @@
+import { localDateTimeInputToIso } from "@/components/ui/time-input";
+
+export type PayLeadsCounts = Record<string, string>;
+
+export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
+  const price = Number(unitPrice.replace(",", "."));
+  const priceCents = Math.round(price * 100);
+  const priceOk =
+    Number.isFinite(price) && price > 0 && Math.abs(price * 100 - priceCents) < 1e-6;
+  const rows: { saleId: string; count: number }[] = [];
+  let badCount = false;
+  for (const [saleId, raw] of Object.entries(counts)) {
+    if (raw.trim() === "") continue;
+    const count = Number(raw);
+    if (Number.isInteger(count) && count > 0 && count <= 2147483647) rows.push({ saleId, count });
+    else badCount = true;
+  }
+  const quantity = rows.reduce((sum, row) => sum + row.count, 0);
+  const totalCents = priceOk ? priceCents * quantity : 0;
+  return {
+    rows,
+    quantity,
+    totalCents,
+    total: (totalCents / 100).toFixed(2),
+    invalid: !priceOk || badCount || rows.length === 0 || rows.length > 100 || !Number.isSafeInteger(totalCents),
+  };
+}
+
+export function buildPayLeadsPayload(input: {
+  accountId: string;
+  currency: string;
+  paidAt: string;
+  unitPrice: string;
+  counts: PayLeadsCounts;
+  idempotencyKey?: string;
+}) {
+  return {
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    accountId: input.accountId,
+    currency: input.currency,
+    paidAt: input.paidAt,
+    unitPrice: Number(input.unitPrice.replace(",", ".")),
+    sales: payLeadsSummary(input.unitPrice, input.counts).rows,
+  };
+}
+
+/** A leads deal that is still owed money (nothing or only part of it received). */
+export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: string | null; totalPaidAmount?: string | null; outstandingAmount?: string | null }) {
+  return sale.dealKind === "LEADS" && sale.status !== "CANCELLED" &&
+    (!(Number(sale.totalPaidAmount || 0) > 0) || Number(sale.outstandingAmount || 0) > 0);
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+export const localDateKey = (now: Date) =>
+  `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+export const localTimeKey = (now: Date) => `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+/**
+ * Payment instant for the optional date fields: no date means "now", a date without a
+ * time takes the current time of day, an unparsable time returns null.
+ */
+export function resolvePaidAt(date: string, time: string, now: Date = new Date()): string | null {
+  const day = date.trim();
+  if (!day) return now.toISOString();
+  return localDateTimeInputToIso(day, time.trim() || localTimeKey(now));
+}

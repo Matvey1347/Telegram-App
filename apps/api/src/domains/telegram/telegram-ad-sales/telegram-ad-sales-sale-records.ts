@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -22,6 +23,8 @@ import {
   isDedicatedSaleCancellation,
 } from './telegram-ad-sales-lifecycle-records';
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -39,6 +42,24 @@ export async function getSale(
 ) {
   const workspaceId = await operations.workspace(userId);
   return operations.mapSale(await operations.getSaleDetails(workspaceId, id));
+}
+
+export async function getSaleForDisplay(
+  operations: Pick<TelegramAdSalesOperations, 'getSaleDetails' | 'mapSale' | 'prisma'>,
+  conversion: CurrencyConversionService,
+  workspaceId: string,
+  id: string,
+  displayCurrency?: string,
+) {
+  const row = await operations.getSaleDetails(workspaceId, id);
+  const sale = operations.mapSale(row);
+  const target =
+    displayCurrency ??
+    (await operations.prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { primaryCurrency: true },
+    })).primaryCurrency;
+  return { ...sale, ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)) };
 }
 
 export async function createSale(
@@ -194,6 +215,7 @@ export async function updateSale(
       ...(dto.notes === undefined ? {} : { notes: dto.notes?.trim() || null }),
       ...(dto.returnType === undefined ? {} : { returnType: dto.returnType }),
       ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
+      ...(dto.externalAgreedAmount === 0 && existing.externalAgreedAmount != null ? { externalAgreedAmount: 0 } : {}),
       ...(dto.origin === undefined ? {} : { origin: dto.origin }),
       ...(dto.settlementCurrency === undefined ? {} : { settlementCurrency: dto.settlementCurrency }),
       ...(dto.reservedUntil === undefined
@@ -495,4 +517,12 @@ export async function cancelSale(
     metadata: { saleId },
   });
   return operations.mapSale(cancelledSale);
+}
+
+/** Fails with "Account not found" before any write when a payment points at an unknown or inactive account. */
+export async function assertActiveAccounts(prisma: PrismaService, workspaceId: string, accountIds: string[]) {
+  const ids = [...new Set(accountIds)];
+  if (!ids.length) return;
+  const found = await prisma.account.count({ where: { id: { in: ids }, workspaceId, isActive: true } });
+  if (found !== ids.length) throw new NotFoundException('Account not found');
 }

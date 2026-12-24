@@ -1,5 +1,6 @@
 "use client";
 
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -56,6 +57,7 @@ export function FinanceInvestmentDetailScreen({
 }) {
   const t = financeInvestmentsCopy(locale);
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const [editing, setEditing] = useState(false);
   const [action, setAction] = useState<InvestmentAction | null>(null);
   const mutationAttempt = useRef<{
@@ -98,7 +100,9 @@ export function FinanceInvestmentDetailScreen({
       });
       invalidateConsumerAssetDerivations(client, botId);
       setEditing(false);
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.saveError, "error"),
   });
   const reconcile = (result: ConsumerFinanceInvestmentMutation) => {
     patchInvestmentMutation(client, botId, result);
@@ -186,7 +190,9 @@ export function FinanceInvestmentDetailScreen({
     onSuccess: (result) => {
       mutationAttempt.current = null;
       reconcile(result);
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.actionError, "error"),
   });
   const archive = useMutation({
     mutationFn: () =>
@@ -281,9 +287,7 @@ export function FinanceInvestmentDetailScreen({
             <Button
               variant="secondary"
               disabled={archive.isPending}
-              onClick={() => {
-                if (window.confirm(t.confirmArchive)) archive.mutate();
-              }}
+              onClick={() => archive.mutate()}
             >
               <Archive size={16} />
               {t.archiveInvestment}
@@ -391,7 +395,6 @@ export function FinanceInvestmentDetailScreen({
           locale={locale}
           defaultCurrency={defaultCurrency}
           pending={edit.isPending}
-          error={edit.isError}
           onClose={() => setEditing(false)}
           onSubmit={(payload) => edit.mutate(payload)}
         />
@@ -405,7 +408,6 @@ export function FinanceInvestmentDetailScreen({
           valuations={valuationItems}
           locale={locale}
           pending={mutate.isPending}
-          error={mutate.isError}
           onClose={() => {
             mutationAttempt.current = null;
             setAction(null);

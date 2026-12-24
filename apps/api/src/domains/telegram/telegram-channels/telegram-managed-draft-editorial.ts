@@ -12,17 +12,25 @@ import {
 
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
-export function editorialDraftWhere(
+export function organicManagedPostWhere(
   scope: ChannelScope,
 ): Prisma.TelegramManagedPostWhereInput {
   return {
     ...scope,
-    status: 'DRAFT',
-    origin: 'SYSTEM',
     adSalePlacements: { none: {} },
     mutualPromotionDelivery: { is: null },
     postBatchDelivery: { is: null },
     OR: [{ group: null }, { group: { isSystem: false, systemKey: null } }],
+  };
+}
+
+export function editorialDraftWhere(
+  scope: ChannelScope,
+): Prisma.TelegramManagedPostWhereInput {
+  return {
+    ...organicManagedPostWhere(scope),
+    status: 'DRAFT',
+    origin: 'SYSTEM',
   };
 }
 
@@ -105,4 +113,19 @@ export async function resolveEditorialDraftClassification(
       AND s."telegramChannelId" = ${scope.telegramChannelId}
   `;
   return validated ?? null;
+}
+
+export function exactBotScheduleDraftWhere(): Prisma.TelegramManagedPostWhereInput {
+  return {
+    scheduleMode: null,
+    scheduledAt: null,
+    publishedAt: null,
+    scheduleTargetAt: null,
+    telegramRemoteStatus: 'NONE',
+    telegramScheduledMessageIds: { isEmpty: true },
+    telegramMessageIds: { isEmpty: true },
+    botAdLink: { is: null },
+    nativeRecovery: { is: null },
+    sendOperations: { none: {} },
+  };
 }

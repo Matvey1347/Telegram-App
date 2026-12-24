@@ -102,10 +102,10 @@ export function PromoPreviewModal({
             {...promoPreviewPost(promo)}
           />
           <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/25 p-4">
-            <div className="flex items-center gap-3">
+            <div className="flex items-start gap-3">
               <PromoVisual promo={promo} />
               <div className="min-w-0">
-                <h3 className="truncate text-lg font-semibold text-white">
+                <h3 className="truncate text-lg font-semibold leading-7 text-white">
                   {promo.title}
                 </h3>
                 {promo.telegramChannel ? (

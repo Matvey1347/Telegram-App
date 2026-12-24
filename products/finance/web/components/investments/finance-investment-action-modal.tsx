@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceInvestment,
@@ -48,7 +48,6 @@ export function FinanceInvestmentActionModal({
   valuations,
   locale,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -59,7 +58,6 @@ export function FinanceInvestmentActionModal({
   valuations: ConsumerFinanceInvestmentValuation[];
   locale: FinanceLocale;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (values: InvestmentActionValues) => void;
 }) {
@@ -84,6 +82,7 @@ export function FinanceInvestmentActionModal({
   const closing = action === "CLOSE";
   const needsAmount = cashFlow || (closing && amount !== "");
   const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const formId = useId();
   const normalizedValue = normalizeFinanceDecimal(value);
   const valid =
     !pending &&
@@ -92,8 +91,24 @@ export function FinanceInvestmentActionModal({
       (normalizedValue !== null &&
         (!normalizedValue.startsWith("-") || !/[1-9]/.test(normalizedValue))));
   return (
-    <Modal open={open} onClose={onClose} title={`${title}: ${investment.name}`}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      loading={pending}
+      title={`${title}: ${investment.name}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="cancel" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button type="submit" form={formId} disabled={!valid}>
+            {pending ? t.saving : title}
+          </Button>
+        </div>
+      }
+    >
       <form
+        id={formId}
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
@@ -182,7 +197,7 @@ export function FinanceInvestmentActionModal({
               >
                 <option value="">{t.notCorrection}</option>
                 {valuations.map((item) => (
-                  <option key={item.id} value={item.id}>
+                  <option key={item.id} value={item.id} data-icon-emoji="📅">
                     {item.valuedAt.slice(0, 10)} ·{" "}
                     {formatMoney(item.value, item.currency, "symbol")}
                   </option>
@@ -202,22 +217,6 @@ export function FinanceInvestmentActionModal({
         {action === "VALUATION" && corrects ? (
           <p className="text-xs text-amber-200">{t.correctionHelp}</p>
         ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {t.actionError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="cancel" onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button
-            type="submit"
-            disabled={!valid}
-          >
-            {pending ? t.saving : title}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

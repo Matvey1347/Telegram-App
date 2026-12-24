@@ -1,5 +1,14 @@
 import type { PublicationNotificationChannel, PublicationNotificationLine, PublicationNotificationPart, ResolvedEmoji } from '@telegram-system/shared';
 import { iconToResolvedEmoji, type ResolvedEmojiIconSource } from '../../../common/icons/resolved-emoji';
+import {
+  autopilotReportIcon,
+  type AutopilotReportIcon,
+} from './autopilot-report-icons';
+import {
+  autopilotErrorCountText,
+  autopilotErrorText,
+  type AutopilotReportErrors,
+} from './autopilot-report-errors';
 
 const iconSelect = { id: true, type: true, name: true, emoji: true, imageUrl: true } as const;
 
@@ -23,7 +32,6 @@ type ChannelSource = {
   defaultInviteLink?: { url: string; isRevoked?: boolean } | null;
 };
 
-const unicode = (value: string): ResolvedEmoji => ({ type: 'unicode', value });
 
 export function publicationNotificationChannel(channel: ChannelSource, includeOtherIcons = false) {
   const icons = [channel.presentationIcon, channel.avatarEmojiIcon]
@@ -48,14 +56,17 @@ export function publicationNotificationChannel(channel: ChannelSource, includeOt
   };
 }
 
-export type AutopilotReportMetrics = {
+/** Work done on the ChatGPT subscription inside the total: priced by API tariffs, not charged. */
+export type AiSubscriptionShare = { cost: string; requests: number; failed: number };
+export type AutopilotReportMetrics = AutopilotReportErrors & {
   generated: number;
   scheduled: number;
+  scheduleMode?: string;
   coverageDays: number | null;
   readyDrafts: number;
-  errorCount: number;
   totalCost?: string | null;
   unknownCosts?: number;
+  subscription?: AiSubscriptionShare;
   costBreakdown?: {
     successful: string;
     failed: string;
@@ -64,46 +75,253 @@ export type AutopilotReportMetrics = {
   };
 };
 
+function scheduleTransportSuffix(...rows: AutopilotReportMetrics[]) {
+  const modes = new Set(
+    rows
+      .filter(({ scheduled }) => scheduled > 0)
+      .map(({ scheduleMode }) => scheduleMode),
+  );
+  for (const mode of modes) {
+    if (mode !== 'LOCAL' && mode !== 'TELEGRAM_NATIVE' && mode !== 'MIXED')
+      return '';
+  }
+  if (modes.size > 1 || modes.has('MIXED'))
+    return ' · смешанно (Bot API + MTProto)';
+  if (modes.has('LOCAL')) return ' · Bot API (локально)';
+  if (modes.has('TELEGRAM_NATIVE')) return ' · MTProto (нативно)';
+  return '';
+}
+
+/** `Channel — Posts`: the channel link and a browser link to its posts in the service (not a Mini App). */
+function channelHeading(
+  channel: PublicationNotificationChannel & { href?: string },
+  postsHref?: string,
+): PublicationNotificationLine {
+  const heading: PublicationNotificationLine = {
+    text: channel.title,
+    href: channel.href,
+    icon: channel.iconPresentation,
+    strong: true,
+  };
+  return postsHref
+    ? {
+        ...heading,
+        parts: [
+          { text: channel.title, href: channel.href, strong: true },
+          { text: ' — ', strong: true },
+          { text: 'Посты', href: postsHref },
+        ],
+      }
+    : heading;
+}
+
 export function autopilotReportLines(
   channel: PublicationNotificationChannel & { href?: string },
   metrics?: AutopilotReportMetrics,
+  postsHref?: string,
 ): PublicationNotificationLine[] {
-  const heading = { text: channel.title, href: channel.href, icon: channel.iconPresentation, strong: true };
-  if (!metrics) return [heading, { icon: unicode('⚠️'), text: 'Сбой автопилота' }];
+  const heading = channelHeading(channel, postsHref);
+  const failure = {
+    icon: autopilotReportIcon('error'),
+    text: 'Сбой автопилота',
+    strong: true,
+  };
+  if (!metrics) return [heading, failure];
   const costs = metrics.costBreakdown;
-  const money = (amount: string | null | undefined, unknown = 0) =>
-    amount == null ? 'уточняется' :
-      `$${amount}${unknown ? ' · есть неподтверждённые расходы' : ''}`;
-  const costLine = (label: string, amount: string | null | undefined, unknown?: number, icon?: string) => ({
-    ...(icon && { icon: unicode(icon) }),
-    text: `${label} · ${money(amount, unknown)}`,
-    indent: true,
+  const quoted = (
+    icon: AutopilotReportIcon,
+    text: string,
+    strong?: boolean,
+  ): PublicationNotificationLine => ({
+    icon: autopilotReportIcon(icon),
+    text,
+    strong,
+    quote: true,
   });
   return [
     heading,
-    ...(metrics.coverageDays === null ? [{ icon: unicode('⚠️'), text: 'Сбой автопилота' }] : [
-      { icon: unicode('📝'), text: `Черновики · +${metrics.generated}` },
-      { icon: unicode('📅'), text: `В расписании · +${metrics.scheduled}` },
-      { icon: unicode('📦'), text: `Запас · ${metrics.readyDrafts} черн. · ${metrics.coverageDays} дн.` },
-    ]),
-    ...(metrics.errorCount ? [
-      { text: '' },
-      { icon: unicode('💳'), text: 'Расходы', strong: true },
-      costLine('Готовые публикации', costs?.successful, costs?.unknownByBucket.successful, '✅'),
-      costLine('Публикации с ошибками', costs?.failed, costs?.unknownByBucket.failed, '❌'),
-      ...(costs && (Number(costs.shared) || costs.unknownByBucket.shared)
-        ? [costLine('Общее планирование', costs.shared, costs.unknownByBucket.shared, '🧩')] : []),
-      { ...costLine('Всего', metrics.totalCost, metrics.unknownCosts), strong: true },
-    ] :
-      metrics.totalCost || metrics.unknownCosts ? [{ icon: unicode('💳'), text: money(metrics.totalCost, metrics.unknownCosts) }] : []),
-    ...(metrics.errorCount ? [{ icon: unicode('⚠️'), text: `Ошибки · ${metrics.errorCount}` }] : []),
+    // Top line: the total only. Everything else is hidden in one expandable quote.
+    { ...quoted('costs', `Расходы · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`, true), quote: false },
+    ...subscriptionLines(metrics.subscription, true),
+    // A killed run has no stock figures and no error: its saved work is still shown.
+    ...(metrics.coverageDays === null && metrics.errorCount
+      ? [{ ...failure, quote: true }]
+      : [
+          quoted('draft', `Сохранено черновиков · ${metrics.generated}`),
+          quoted(
+            'schedule',
+            `В расписании · +${metrics.scheduled}${scheduleTransportSuffix(metrics)}`,
+          ),
+          ...(metrics.coverageDays === null ? [] : [{
+            ...quoted('stock', `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`),
+            parts: [
+              { text: `Запас · ${metrics.readyDrafts} ` },
+              { text: '', icon: autopilotReportIcon('draft') },
+              { text: ` · ${metrics.coverageDays} дн.` },
+            ],
+          }]),
+        ]),
+    quoted('error', autopilotErrorText(metrics)),
+    quoted(
+      'costs',
+      `Расходы на неудачные попытки · ${reportCost(costs?.failed, costs?.unknownByBucket.failed)}`,
+    ),
+    quoted(
+      'planning',
+      `Общее планирование · ${reportCost(costs?.shared, costs?.unknownByBucket.shared)}`,
+    ),
   ];
 }
 
-export function coverageNotificationLines(days: number, channels: PublicationNotificationChannel[]): PublicationNotificationLine[] {
+/** Report of a batch a person ordered: it only prepares drafts, nothing is scheduled yet. */
+export function manualGenerationReportLines(
+  channel: PublicationNotificationChannel,
+  run: {
+    requested: number;
+    generated: number;
+    errorCodes: string[];
+    totalCost: string;
+    unknownCosts: number;
+    subscription?: AiSubscriptionShare;
+  },
+): PublicationNotificationLine[] {
   return [
-    { icon: unicode(days === 0 ? '⚠️' : '📅'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
-    ...channels.map(({ title, iconPresentation }) => ({ text: title, icon: iconPresentation })),
+    channelHeading(channel),
+    {
+      icon: autopilotReportIcon(run.generated ? 'draft' : 'error'),
+      text: run.generated
+        ? `Посты сгенерированы · ${run.generated} из ${run.requested}`
+        : 'Посты не сгенерированы',
+      strong: true,
+    },
+    {
+      icon: autopilotReportIcon('costs'),
+      text: `Расходы · ${reportCost(run.totalCost, run.unknownCosts)}`,
+    },
+    ...subscriptionLines(run.subscription, false),
+    ...(run.errorCodes.length
+      ? [
+          {
+            icon: autopilotReportIcon('error'),
+            text: autopilotErrorText({
+              errorCount: run.errorCodes.length,
+              errorCodes: run.errorCodes,
+            }),
+          },
+        ]
+      : []),
+    ...(run.generated
+      ? [{ text: 'Черновики ждут проверки в AI Posting' }]
+      : []),
+  ];
+}
+
+/** One report for several channels: totals on top, per-channel detail in one expandable quote. */
+export function autopilotCombinedReportLines(
+  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics; postsHref?: string }[],
+): PublicationNotificationLine[] {
+  const sum = (pick: (m: AutopilotReportMetrics) => number) =>
+    items.reduce((total, { metrics }) => total + pick(metrics), 0);
+  const money = (pick: (m: AutopilotReportMetrics) => string | null | undefined) =>
+    items.some(({ metrics }) => pick(metrics) == null)
+      ? null
+      : String(items.reduce((total, { metrics }) => total + Number(pick(metrics)), 0));
+  const quoted = (text: string, icon?: AutopilotReportIcon, strong?: boolean): PublicationNotificationLine => ({
+    text, strong, quote: true, icon: icon ? autopilotReportIcon(icon) : undefined,
+  });
+  return [
+    { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
+    {
+      icon: autopilotReportIcon('costs'),
+      text: `Расходы · ${reportCost(money((m) => m.totalCost), sum((m) => m.unknownCosts ?? 0))}`,
+      strong: true,
+    },
+    ...subscriptionLines({
+      cost: String(items.reduce((total, { metrics }) => total + Number(metrics.subscription?.cost ?? 0), 0)),
+      requests: sum((m) => m.subscription?.requests ?? 0),
+      failed: sum((m) => m.subscription?.failed ?? 0),
+    }, true),
+    quoted(`Сохранено черновиков · ${sum((m) => m.generated)}`, 'draft'),
+    quoted(
+      `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
+      'schedule',
+    ),
+    ...(sum((m) => m.errorCount)
+      ? [quoted(autopilotErrorCountText(...items.map(({ metrics }) => metrics)), 'error')]
+      : []),
+    ...items.flatMap(({ channel, metrics, postsHref }) => [
+      postsHref
+        // The combined report never links the channel itself (its invite can carry an access token): only «Посты» is a link.
+        ? { ...channelHeading({ ...channel, href: undefined }, postsHref), quote: true }
+        : { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
+      {
+        ...quoted(''),
+        text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,
+        icon: autopilotReportIcon('stock'),
+        parts: [
+          { text: `Запас · ${metrics.readyDrafts} ` },
+          { text: '', icon: autopilotReportIcon('draft') },
+          { text: ` · ${metrics.coverageDays ?? '?'} дн.` },
+        ],
+      },
+      quoted(
+        `Сохранено черновиков · ${metrics.generated} · +${metrics.scheduled} в расписании${scheduleTransportSuffix(metrics)} · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`,
+      ),
+      ...(metrics.errorCount ? [quoted(autopilotErrorText(metrics), 'error')] : []),
+    ]),
+    ...(items.every(({ metrics }) => metrics.costBreakdown)
+      ? [
+          quoted(`Расходы на неудачные попытки · ${reportCost(money((m) => m.costBreakdown?.failed), sum((m) => m.costBreakdown?.unknownByBucket.failed ?? 0))}`),
+          quoted(`Общее планирование · ${reportCost(money((m) => m.costBreakdown?.shared), sum((m) => m.costBreakdown?.unknownByBucket.shared ?? 0))}`),
+        ]
+      : []),
+  ];
+}
+
+/** Whole cents; any non-zero amount stays visible as at least "<$0.01". */
+export function formatReportMoney(amount: string | null | undefined) {
+  const value = amount == null ? NaN : Number(amount);
+  if (!Number.isFinite(value)) return 'уточняется';
+  if (value <= 0) return '$0.00';
+  return value < 0.005 ? '<$0.01' : `$${value.toFixed(2)}`;
+}
+
+function subscriptionLines(share: AiSubscriptionShare | undefined, quote: boolean): PublicationNotificationLine[] {
+  if (!share?.requests) return [];
+  return [{
+    quote,
+    text: `Из них подписка ChatGPT · ${formatReportMoney(share.cost)} по тарифам API, не списано${share.failed ? ` · не выполнила запросов · ${share.failed}` : ''}`,
+  }];
+}
+
+/** Settled amount; unsettled operations are flagged, and never shown as a confirmed zero. */
+function reportCost(amount: string | null | undefined, unknown = 0) {
+  if (!unknown) return formatReportMoney(amount);
+  return amount != null && Number(amount) > 0
+    ? `${formatReportMoney(amount)} · есть неподтверждённые расходы`
+    : formatReportMoney(null);
+}
+
+/** Heading plus every channel in one line (avatar + link), not one line per channel. */
+export function coverageNotificationLines(
+  days: number,
+  channels: (PublicationNotificationChannel & { href?: string })[],
+): PublicationNotificationLine[] {
+  return [
+    { icon: autopilotReportIcon(days === 0 ? 'error' : 'days'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
+    ...(days === 0
+      ? channels.map(({ title, href, iconPresentation }) => ({ text: title, href, icon: iconPresentation, quote: true }))
+      : channels.length
+      ? [
+          {
+            text: channels.map(({ title }) => title).join(' · '),
+            parts: channels.flatMap(({ title, href, iconPresentation }, index) => [
+              ...(index ? [{ text: ' · ' }] : []),
+              { text: title, href, icon: iconPresentation },
+            ]),
+          },
+        ]
+      : []),
   ];
 }
 
@@ -111,14 +329,31 @@ function escape(value: string) {
   return value.replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]!);
 }
 
+function iconPrefix(icon?: ResolvedEmoji | null, iconFallback?: string) {
+  const alt = escape(icon?.type === 'unicode' ? icon.value : iconFallback ?? '');
+  const custom = icon?.type === 'unicode' && icon.telegramCustomEmojiId;
+  return custom && /^\d+$/u.test(custom) ? `<tg-emoji emoji-id="${custom}">${alt}</tg-emoji>` : alt;
+}
+
 export function publicationNotificationHtml(lines: PublicationNotificationLine[]) {
-  return lines.map(({ text, icon, iconFallback, href, strong, parts, indent }) => {
-    const alt = escape(icon?.type === 'unicode' ? icon.value : iconFallback ?? '');
-    const custom = icon?.type === 'unicode' && icon.telegramCustomEmojiId;
-    const prefix = custom && /^\d+$/u.test(custom) ? `<tg-emoji emoji-id="${custom}">${alt}</tg-emoji>` : alt;
+  const rendered: string[] = [];
+  let quoted: string[] = [];
+  const flush = () => {
+    if (quoted.length) rendered.push(`<blockquote expandable>${quoted.join('\n')}</blockquote>`);
+    quoted = [];
+  };
+  for (const { text, icon, iconFallback, href, strong, parts, indent, quote } of lines) {
+    const prefix = iconPrefix(icon, iconFallback);
     const content = parts ? parts.map(partHtml).join('') : lineContent(text, href, strong);
-    return `${indent ? '   ' : ''}${prefix ? prefix + ' ' : ''}${content}`;
-  }).join('\n');
+    const html = `${indent ? '   ' : ''}${prefix ? prefix + ' ' : ''}${content}`;
+    if (quote) quoted.push(html);
+    else {
+      flush();
+      rendered.push(html);
+    }
+  }
+  flush();
+  return rendered.join('\n');
 }
 
 function lineContent(text: string, href?: string, strong?: boolean) {
@@ -126,8 +361,9 @@ function lineContent(text: string, href?: string, strong?: boolean) {
   return strong ? `<b>${content}</b>` : content;
 }
 
-function partHtml({ text, href, strong }: PublicationNotificationPart) {
+function partHtml({ text, href, strong, icon }: PublicationNotificationPart) {
   const escaped = escape(text);
   const content = strong ? `<b>${escaped}</b>` : escaped;
-  return href ? `<a href="${escape(href)}">${content}</a>` : content;
+  const linked = href ? `<a href="${escape(href)}">${content}</a>` : content;
+  return icon ? `${iconPrefix(icon)}${text ? ' ' + linked : ''}` : linked;
 }

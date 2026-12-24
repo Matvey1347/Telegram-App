@@ -127,11 +127,8 @@ export async function fetchOperationsNotificationStream({
   onEvent: (event: OperationsNotificationRealtimeEvent) => void;
   onOpen?: () => void;
 }) {
-  const { getAccessToken } = await import("@/lib/features/identity/auth");
-  const token = getAccessToken();
   const workspaceId = window.localStorage.getItem("selected-workspace-id");
   const headers: Record<string, string> = { Accept: "text/event-stream" };
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (workspaceId) headers["X-Workspace-Id"] = workspaceId;
   const baseUrl = String(api.defaults.baseURL ?? "").replace(/\/$/, "");
   const response = await fetch(`${baseUrl}${BASE_PATH}/events/stream`, {

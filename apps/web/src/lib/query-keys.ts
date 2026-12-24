@@ -1,27 +1,30 @@
-import type { CreativeSection } from "@telegram-system/shared";
+export {
+  networkKeys,
+  telegramAdSalesKeys,
+  telegramChannelKeys,
+  telegramAiPostingKeys,
+  telegramChannelNetworkKeys,
+  telegramPostKeys,
+  telegramPublicationScheduleKeys,
+  telegramContentHypothesisKeys,
+  telegramAccountKeys,
+  telegramSystemBotKeys,
+} from "./query-keys/telegram";
 
 export const authKeys = {
   root: ["auth"] as const,
   me: () => ["auth", "me"] as const,
 };
 
-export const workspaceKeys = {
-  workspaces: () => ["workspaces"] as const,
-  members: () => ["workspace-members"] as const,
-  membersSelect: () => ["workspace-members", "select"] as const,
-  roles: () => ["workspace-roles"] as const,
-  role: (roleId: string) => ["workspace-roles", roleId] as const,
-  roleRegistry: () => ["workspace-roles", "registry"] as const,
-  telegramCustomEmojiPacks: () =>
-    ["workspace", "telegram-custom-emoji-packs"] as const,
-};
+export { memberKeys, workspaceCreativeKeys, workspaceJobKeys, workspaceKeys } from "./query-keys/workspace";
 
-export const workspaceCreativeKeys = {
-  list: (workspaceId: string, section: CreativeSection) =>
-    ["workspace-creatives", workspaceId, "list", section] as const,
-  detail: (workspaceId: string, id: string | null) =>
-    ["workspace-creatives", workspaceId, "detail", id] as const,
-};
+export {
+  adHypothesisKeys,
+  adCampaignKeys,
+  mutualPromotionFolderKeys,
+  botBillingKeys,
+  botAdsKeys,
+} from "./query-keys/growth";
 
 export const currencyKeys = {
   settings: () => ["currency-settings"] as const,
@@ -34,32 +37,41 @@ export const accountKeys = {
   shell: () => ["account-shell"] as const,
   accounts: () => ["accounts"] as const,
   balanceTotals: () => ["accounts", "balance-totals"] as const,
+  accountPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.accounts(), "overview", filters, displayCurrency] as const,
+  balanceTotal: (scope: string, displayCurrency?: string) =>
+    [...accountKeys.balanceTotals(), scope, displayCurrency] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
+  transactionPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", filters, displayCurrency] as const,
+  transfers: () => ["transfers"] as const,
+  transferPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.transfers(), "overview", filters, displayCurrency] as const,
 };
 
 export const memberFinanceKeys = {
   all: () => ["member-finance"] as const,
-  summaries: () => ["member-finance", "summaries"] as const,
-  detail: (memberId: string) => ["member-finance", "detail", memberId] as const,
-  investmentTransactions: (memberId: string) =>
-    ["member-finance", "investment-transactions", memberId] as const,
-};
-
-export const telegramAdSalesKeys = {
-  workspaceSettings: () => ["telegram-ad-sales", "workspace-settings"] as const,
+  summaries: (displayCurrency?: string) => ["member-finance", "summaries", ...(displayCurrency ? [displayCurrency] : [])] as const,
+  detail: (memberId: string, displayCurrency?: string) => ["member-finance", "detail", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
+  investmentTransactions: (memberId: string, displayCurrency?: string) =>
+    ["member-finance", "investment-transactions", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
 
 export const dashboardKeys = {
-  comparison: (dateFrom: string, dateTo: string) =>
-    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2"] as const,
-  theoryEvidence: (dateFrom: string, dateTo: string) =>
-    ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v1"] as const,
+  /** Prefix of every comparison query (all periods and currencies). */
+  comparisonRoot: () => ["dashboard-summary", "comparison"] as const,
+  comparison: (dateFrom: string, dateTo: string, displayCurrency?: string) =>
+    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2", ...(displayCurrency ? [displayCurrency] : [])] as const,
+  theoryEvidence: (dateFrom: string, dateTo: string, workspaceId = "", timezone = "") =>
+    ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v2", workspaceId, timezone] as const,
   theories: () => ["dashboard-theories"] as const,
+  intakeTest: () => ["dashboard-theories", "intake-test", "v1"] as const,
   summary: (
     rangeMode?: string,
     dateFrom?: string | null,
     dateTo?: string | null,
+    displayCurrency?: string,
   ) =>
     rangeMode
       ? ([
@@ -69,274 +81,9 @@ export const dashboardKeys = {
           dateTo ?? null,
           // The persisted report now uses channel subscriber totals and VP arrivals.
           "v6",
+          ...(displayCurrency ? [displayCurrency] : []),
         ] as const)
       : (["dashboard-summary"] as const),
-};
-
-export const telegramChannelKeys = {
-  all: ["telegram-channels"] as const,
-  root: ["telegram-channels"] as const,
-  // Purpose-built read models deliberately have separate key families.
-  lists: () => ["telegram-channels", "list"] as const,
-  cardLists: () => ["telegram-channels", "lifecycle-list"] as const,
-  list: (archived?: boolean, owned?: boolean) =>
-    ["telegram-channels", "list", archived ?? "all", owned ?? "all"] as const,
-  lifecycleList: (lifecycle: "active" | "test" | "archive", owned?: boolean) =>
-    ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all"] as const,
-  details: () => ["telegram-channels", "detail"] as const,
-  select: (params?: {
-    canPostMessagesOnly?: boolean;
-    owned?: boolean;
-    includeTest?: boolean;
-  }) =>
-    [
-      "telegram-channels",
-      "select",
-      params?.canPostMessagesOnly ?? null,
-      params?.owned ?? null,
-      params?.includeTest ?? null,
-    ] as const,
-  selects: () => ["telegram-channels", "select"] as const,
-  detail: (channelId: string) =>
-    ["telegram-channels", "detail", channelId] as const,
-  analytics: (channelId: string) =>
-    ["telegram-channel-analytics", channelId] as const,
-  analyticsSources: (channelId?: string) =>
-    channelId
-      ? (["telegram-channel-analytics-sources", channelId] as const)
-      : (["telegram-channel-analytics-sources"] as const),
-  audience: (channelId: string) =>
-    ["telegram-channel-audience", channelId] as const,
-  audienceSnapshots: (channelId: string) =>
-    ["telegram-channel-audience-snapshots", channelId] as const,
-  performanceHistory: (
-    channelId: string,
-    range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
-  ) => ["telegram-channel-performance-history", channelId, range] as const,
-  financialSummary: (channelId: string) =>
-    ["telegram-channel-financial-summary", channelId] as const,
-  trafficAttributions: () => ["telegram-channel-traffic-attribution"] as const,
-  trafficAttribution: (channelId: string) =>
-    ["telegram-channel-traffic-attribution", channelId] as const,
-  inviteLinks: (channelId: string) =>
-    ["telegram-channel-invite-links", channelId] as const,
-  inviteLinkInitial: (
-    channelId: string,
-    selectedId?: string | null,
-    selectedIds: string[] = [],
-  ) =>
-    [
-      "telegram-channel-invite-links",
-      channelId,
-      "initial",
-      selectedId ?? null,
-      [...selectedIds].sort(),
-    ] as const,
-  inviteLinkOptions: (
-    channelId: string,
-    params?: {
-      availableForCampaignId?: string;
-      all?: boolean;
-      search?: string;
-    },
-  ) =>
-    [
-      "telegram-channel-invite-links",
-      channelId,
-      "options",
-      params?.availableForCampaignId ?? null,
-      params?.all ?? false,
-      params?.search ?? null,
-    ] as const,
-  inviteLinksPage: (
-    channelId: string,
-    page: number,
-    pageSize: number,
-    search: string,
-  ) =>
-    [
-      "telegram-channel-invite-links",
-      channelId,
-      page,
-      pageSize,
-      search,
-    ] as const,
-  sources: () => ["telegram-channel-sources"] as const,
-  inviteLinkAccounts: (channelId: string) =>
-    ["telegram-channel-sources", channelId, "invite-link-accounts"] as const,
-  sourceChannels: () => ["telegram-source-channels"] as const,
-  publishingCapabilities: () => ["telegram-publishing-capabilities"] as const,
-  campaigns: (channelId: string) =>
-    ["telegram-channel-campaigns", channelId] as const,
-  campaignsPage: (
-    channelId: string,
-    page: number,
-    pageSize: number,
-    search: string,
-  ) =>
-    ["telegram-channel-campaigns", channelId, page, pageSize, search] as const,
-};
-
-export const telegramAiPostingKeys = {
-  costs: (channelId: string) => ["telegram-ai-posting", channelId, "costs"] as const,
-  autopilot: (channelId: string) => ["telegram-ai-posting", channelId, "autopilot"] as const,
-  settings: (channelId: string) => ["telegram-ai-posting", channelId] as const,
-  sourceChannels: (channelId: string) =>
-    ["telegram-ai-posting", channelId, "source-channels"] as const,
-  analytics: (channelId: string, from: string, to: string) =>
-    ["telegram-ai-posting-analytics", channelId, from, to] as const,
-  performance: (channelId: string, days: number) =>
-    ["telegram-ai-posting-performance", channelId, days] as const,
-};
-
-export const telegramChannelNetworkKeys = {
-  trafficAttribution: (networkId: string) =>
-    ["telegram-channel-network-traffic-attribution", networkId] as const,
-  performanceHistory: (
-    networkId: string,
-    range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
-  ) =>
-    ["telegram-channel-network-performance-history", networkId, range] as const,
-};
-
-export const telegramPostKeys = {
-  managedLists: (channelId: string) =>
-    ["telegram-managed-posts", channelId, "list"] as const,
-  managedList: (
-    channelId: string,
-    params: {
-      page?: number;
-      pageSize?: number;
-      status?: string;
-      search?: string;
-      all?: boolean;
-    },
-  ) => [...telegramPostKeys.managedLists(channelId), params] as const,
-  managedDetail: (channelId: string, postId: string) =>
-    ["telegram-managed-posts", channelId, "detail", postId] as const,
-  managedCalendar: (channelId: string) =>
-    ["telegram-managed-posts-calendar", channelId] as const,
-  managedHistories: (channelId: string) =>
-    ["telegram-managed-post-history", channelId] as const,
-  managedHistory: (channelId: string, postId: string) =>
-    ["telegram-managed-post-history", channelId, postId] as const,
-  plannerFormats: (channelId: string) =>
-    ["telegram-managed-posts-calendar-planner-formats", channelId] as const,
-  plannerSlots: (channelId: string) =>
-    ["telegram-managed-posts-calendar-planner-slots", channelId] as const,
-  linkTargets: (channelId: string) =>
-    ["telegram-managed-post-link-targets", channelId] as const,
-  channelPosts: (channelId: string) =>
-    ["telegram-channel-posts", channelId] as const,
-  channelPostsPage: (
-    channelId: string,
-    page: number,
-    pageSize: number,
-    search: string,
-  ) => ["telegram-channel-posts", channelId, page, pageSize, search] as const,
-  postGroups: (channelId: string) => ["post-groups", channelId] as const,
-};
-
-export const telegramPublicationScheduleKeys = {
-  all: () => ["telegram-publication-schedules"] as const,
-  lists: (timezone: string) =>
-    [...telegramPublicationScheduleKeys.all(), "list", timezone] as const,
-  assignment: (channelId: string) =>
-    [
-      ...telegramPublicationScheduleKeys.all(),
-      "assignment",
-      channelId,
-    ] as const,
-  occurrences: (channelId: string, range: { from: string; to: string }) =>
-    [
-      ...telegramPublicationScheduleKeys.all(),
-      "occurrences",
-      channelId,
-      range,
-    ] as const,
-  occurrencesRoot: () =>
-    [...telegramPublicationScheduleKeys.all(), "occurrences"] as const,
-  occurrencesByChannels: (
-    channelIds: string[],
-    range: { from: string; to: string },
-  ) =>
-    [
-      ...telegramPublicationScheduleKeys.all(),
-      "occurrences-by-channels",
-      [...channelIds].sort(),
-      range,
-    ] as const,
-  occurrencesByChannelsRoot: () =>
-    [
-      ...telegramPublicationScheduleKeys.all(),
-      "occurrences-by-channels",
-    ] as const,
-  calendarRoot: () =>
-    [...telegramPublicationScheduleKeys.all(), "calendar"] as const,
-  calendar: (scheduleId: string, range: { from: string; to: string }) =>
-    [
-      ...telegramPublicationScheduleKeys.calendarRoot(),
-      scheduleId,
-      range,
-    ] as const,
-};
-
-export const telegramContentHypothesisKeys = {
-  list: (channelId: string) =>
-    ["telegram-content-hypotheses", channelId, "list"] as const,
-  postOptions: (channelId: string) =>
-    ["telegram-content-hypotheses", channelId, "post-options"] as const,
-};
-
-export const telegramAccountKeys = {
-  accounts: () => ["telegram-user-accounts"] as const,
-  bots: () => ["telegram-bots"] as const,
-  configuredBots: () => ["telegram-bots", "configured"] as const,
-  configuredFinanceUsers: (environment: "LOCAL" | "PRODUCTION") =>
-    ["telegram-bots", "configured", "finance-users", environment] as const,
-  botChannels: (botId: string) => ["telegram-bots", botId, "channels"] as const,
-};
-
-export const adCampaignKeys = {
-  root: ["ad-campaigns"] as const,
-  list: () => ["ad-campaigns"] as const,
-  admissionViewAnalytics: (campaignId?: string) =>
-    ["ad-campaign-admission-view-analytics", campaignId] as const,
-  inviteLinkWindows: (campaignId?: string) => ["ad-campaign-invite-windows", campaignId] as const,
-  inviteLinkHistory: (campaignId?: string) =>
-    ["campaign-invite-link-history", campaignId] as const,
-};
-
-export const mutualPromotionFolderKeys = {
-  all: ["mutual-promotion-folders"] as const,
-  inviteOptionsRoot: () =>
-    ["mutual-promotion-folders", "invite-options"] as const,
-  list: (params?: { page?: number; pageSize?: number; status?: string }) =>
-    ["mutual-promotion-folders", "list", params ?? {}] as const,
-  detail: (folderId: string) =>
-    ["mutual-promotion-folders", "detail", folderId] as const,
-  inviteOptions: (input: {
-    folderId?: string;
-    channelIds: string[];
-    startsAt?: string;
-    endsAt: string;
-    initial?: boolean;
-  }) =>
-    [
-      ...mutualPromotionFolderKeys.inviteOptionsRoot(),
-      input.folderId ?? null,
-      input.channelIds,
-      input.startsAt ?? null,
-      input.endsAt,
-      input.initial ?? false,
-    ] as const,
-};
-
-export const networkKeys = {
-  list: () => ["telegram-channel-networks"] as const,
-  options: () => ["telegram-channel-networks", "options"] as const,
-  detail: (networkId: string) =>
-    ["telegram-channel-network", networkId] as const,
 };
 
 export const scheduledTaskKeys = {
@@ -356,68 +103,6 @@ export const operationsNotificationKeys = {
     [...operationsNotificationKeys.root(workspaceId), "preferences"] as const,
   pushConfig: (workspaceId: string) =>
     [...operationsNotificationKeys.root(workspaceId), "push-config"] as const,
-};
-
-export const telegramSystemBotKeys = {
-  root: ["telegram-system-bot"] as const,
-  connection: () => ["telegram-system-bot", "connection"] as const,
-  notificationGroup: (workspaceId: string) =>
-    ["telegram-system-bot", "notification-group", workspaceId] as const,
-  notificationAccount: (workspaceId: string) =>
-    ["telegram-system-bot", "notification-account", workspaceId] as const,
-  subscriptions: (workspaceId: string) =>
-    ["telegram-system-bot", "subscriptions", workspaceId] as const,
-  linkPreview: (token: string) =>
-    ["telegram-system-bot", "link-preview", token] as const,
-};
-
-export const telegramPostBatchKeys = {
-  all: ["telegram-post-batches"] as const,
-  lists: () => ["telegram-post-batches", "list"] as const,
-  list: (params: { page: number; pageSize: number }) =>
-    ["telegram-post-batches", "list", params] as const,
-  detail: (batchId: string) =>
-    ["telegram-post-batches", "detail", batchId] as const,
-  deliveriesRoot: (batchId: string) =>
-    ["telegram-post-batches", "detail", batchId, "deliveries"] as const,
-  deliveries: (batchId: string, params: { page: number; pageSize: number }) =>
-    ["telegram-post-batches", "detail", batchId, "deliveries", params] as const,
-};
-
-export const memberKeys = workspaceKeys;
-
-export const botBillingKeys = {
-  workspaceProviders: () => ["bot-billing", "workspace", "providers"] as const,
-  root: (botId: string) => ["bot-billing", botId] as const,
-  overview: (botId: string, environment = "PRODUCTION") =>
-    ["bot-billing", botId, "overview", environment] as const,
-  analytics: (botId: string) => ["bot-billing", botId, "analytics"] as const,
-  plans: (botId: string) => ["bot-billing", botId, "plans"] as const,
-  coupons: (botId: string) => ["bot-billing", botId, "coupons"] as const,
-  subscribers: (botId: string, filters: Record<string, unknown>) =>
-    ["bot-billing", botId, "subscribers", filters] as const,
-  users: (botId: string, filters: Record<string, unknown>) =>
-    ["bot-billing", botId, "users", filters] as const,
-  providers: (botId: string) => ["bot-billing", botId, "providers"] as const,
-  financeAi: (botId: string) => ["bot-billing", botId, "finance-ai"] as const,
-  workspaceFinanceAi: () => ["bot-billing", "workspace", "finance-ai"] as const,
-};
-
-export const botAdsKeys = {
-  placementPromos: (workspaceId: string, botId: string, environment: string) =>
-    ["bot-ads", workspaceId, botId, environment, "placement-promos"] as const,
-  channels: (workspaceId: string, botId: string, environment: string, kind: string) =>
-    ["bot-ads", workspaceId, botId, environment, "channels", kind] as const,
-  promos: (workspaceId: string, botId: string, environment: string) =>
-    ["bot-ads", workspaceId, botId, environment, "promos"] as const,
-  links: (workspaceId: string, botId: string, environment: string) =>
-    ["bot-ads", workspaceId, botId, environment, "links"] as const,
-};
-
-export const workspaceJobKeys = {
-  all: ["workspace-jobs"] as const,
-  active: () => ["workspace-jobs", "active"] as const,
-  detail: (id: string) => ["workspace-jobs", "detail", id] as const,
 };
 
 export const publicationNotificationKeys = {

@@ -1,9 +1,8 @@
 "use client";
 
-
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, Copy, FileUp, LoaderCircle } from "lucide-react";
+import { ClipboardList, Copy, FileUp } from "lucide-react";
 import { Button, Modal } from "@/components/ui/primitives";
 import {
   telegramChannelsApi,
@@ -12,6 +11,7 @@ import {
 } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
@@ -58,6 +58,8 @@ export {
 const noGroupValue = "__no_group__";
 const MAX_MANAGED_POST_IMPORT_BATCH_SIZE = 25;
 
+class PartialImportError extends Error {}
+
 export function ManagedPostsImportModal({
   open,
   onClose,
@@ -83,13 +85,14 @@ export function ManagedPostsImportModal({
 }) {
   const { locale, t } = useI18n();
   const queryClient = useQueryClient();
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const action = useModalAction();
   const [postGroupId, setPostGroupId] = useState<string>();
   const [pendingGroupId, setPendingGroupId] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [localError, setLocalError] = useState("");
-  const [importing, setImporting] = useState(false);
+  const importing = action.pending;
   const [editableRows, setEditableRows] = useState<EditableImportRow[]>([]);
   const [selectedRowIndex, setSelectedRowIndex] = useState(0);
   const [result, setResult] = useState<TelegramManagedPostsImportResult | null>(
@@ -103,8 +106,7 @@ export function ManagedPostsImportModal({
 
   const postGroups = useQuery({
     queryKey: telegramPostKeys.postGroups(channelId),
-    queryFn: () =>
-      telegramChannelsApi.postGroupSummaries(channelId),
+    queryFn: () => telegramChannelsApi.postGroupSummaries(channelId),
     enabled: open && Boolean(channelId) && editableRows.length > 0,
   });
 
@@ -239,6 +241,8 @@ export function ManagedPostsImportModal({
     setProgressItems([]);
   };
 
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
+
   const runImport = async () => {
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -246,130 +250,141 @@ export function ManagedPostsImportModal({
       number,
       TelegramManagedPostsImportProgressItem
     >();
-    const operation = startOperation({
-      id: `managed-post-import:${channelId}`,
-      title: t("telegram.posts.import.posts"),
-      message: t("telegram.posts.import.starting"),
-      current: 0,
-      total: importableRowIndices.length,
-      onCancel: () => controller.abort(),
-    });
-    setImporting(true);
     setResult(null);
     setProgressItems([]);
     setLocalError("");
 
-    const allRows: TelegramManagedPostsImportResult["rows"] = [];
     try {
-      let completed = 0;
-      for (
-        let offset = 0;
-        offset < importableRowIndices.length;
-        offset += MAX_MANAGED_POST_IMPORT_BATCH_SIZE
-      ) {
-        const indexes = importableRowIndices.slice(
-          offset,
-          offset + MAX_MANAGED_POST_IMPORT_BATCH_SIZE,
-        );
-        const batchNumber =
-          Math.floor(offset / MAX_MANAGED_POST_IMPORT_BATCH_SIZE) + 1;
-        const batchResult =
-          await telegramChannelsApi.importManagedPostsWithProgress(
-            channelId,
-            {
-              postGroupId:
-                !postGroupId || postGroupId === noGroupValue
-                  ? null
-                  : postGroupId,
-              rows: indexes.map((index) => importRows[index]),
-            },
-            (item, current) => {
-              const absoluteIndex = indexes[item.index];
-              const progressItem = { ...item, index: absoluteIndex };
-              progressByIndex.set(absoluteIndex, progressItem);
-              const nextProgress = [...progressByIndex.values()].sort(
-                (left, right) => left.index - right.index,
+      const outcome = await action.run(
+        async () => {
+          const allRows: TelegramManagedPostsImportResult["rows"] = [];
+          for (
+            let offset = 0;
+            offset < importableRowIndices.length;
+            offset += MAX_MANAGED_POST_IMPORT_BATCH_SIZE
+          ) {
+            const indexes = importableRowIndices.slice(
+              offset,
+              offset + MAX_MANAGED_POST_IMPORT_BATCH_SIZE,
+            );
+            const batchResult =
+              await telegramChannelsApi.importManagedPostsWithProgress(
+                channelId,
+                {
+                  postGroupId:
+                    !postGroupId || postGroupId === noGroupValue
+                      ? null
+                      : postGroupId,
+                  rows: indexes.map((index) => importRows[index]),
+                },
+                (item) => {
+                  const absoluteIndex = indexes[item.index];
+                  progressByIndex.set(absoluteIndex, {
+                    ...item,
+                    index: absoluteIndex,
+                  });
+                  setProgressItems(
+                    [...progressByIndex.values()].sort(
+                      (left, right) => left.index - right.index,
+                    ),
+                  );
+                  if (isSuccessfulImportStatus(item.status)) {
+                    setEditableRows((rows) => {
+                      const nextRows = rows.map((row, index) =>
+                        index === absoluteIndex
+                          ? { ...row, imported: true }
+                          : row,
+                      );
+                      setContent(editableRowsToJsonContent(nextRows));
+                      const nextVisibleRows = rowIndicesForTab(
+                        nextRows,
+                        activeTab,
+                      );
+                      setSelectedRowIndex((current) =>
+                        nextVisibleRows.includes(current)
+                          ? current
+                          : (nextVisibleRows[0] ?? 0),
+                      );
+                      return nextRows;
+                    });
+                  }
+                },
+                { signal: controller.signal },
               );
-              const summary = summarizeImportProgress(nextProgress);
-              setProgressItems(nextProgress);
-              if (isSuccessfulImportStatus(item.status)) {
-                setEditableRows((rows) => {
-                  const nextRows = rows.map((row, index) =>
-                    index === absoluteIndex ? { ...row, imported: true } : row,
-                  );
-                  setContent(editableRowsToJsonContent(nextRows));
-                  const nextVisibleRows = rowIndicesForTab(nextRows, activeTab);
-                  setSelectedRowIndex((current) =>
-                    nextVisibleRows.includes(current)
-                      ? current
-                      : (nextVisibleRows[0] ?? 0),
-                  );
-                  return nextRows;
-                });
-              }
-              operation.update({
-                message: t("telegram.posts.import.batchMessage", { batch: batchNumber, message: locale === "en" ? item.message : t("telegram.posts.import.importing") }),
-                current: completed + current,
-                total: importableRowIndices.length,
-                progressSummary: summary,
-              });
-            },
-            { signal: controller.signal },
-          );
-        completed += indexes.length;
-        allRows.push(
-          ...(batchResult.rows.map((row) => ({
-            ...row,
-            index: indexes[row.index],
-          })) as TelegramManagedPostsImportResult["rows"]),
-        );
-        setResult({
-          createdCount: allRows.filter((row) =>
-            isSuccessfulImportStatus(row.status),
-          ).length,
-          skippedCount: allRows.filter((row) =>
-            isFailedImportStatus(row.status),
-          ).length,
-          rows: allRows,
-        });
+            allRows.push(
+              ...(batchResult.rows.map((row) => ({
+                ...row,
+                index: indexes[row.index],
+              })) as TelegramManagedPostsImportResult["rows"]),
+            );
+            setResult({
+              createdCount: allRows.filter((row) =>
+                isSuccessfulImportStatus(row.status),
+              ).length,
+              skippedCount: allRows.filter((row) =>
+                isFailedImportStatus(row.status),
+              ).length,
+              rows: allRows,
+            });
+          }
+          const summary = summarizeImportProgress([
+            ...progressByIndex.values(),
+          ]);
+          await Promise.all([
+            queryClient.invalidateQueries({
+              queryKey: telegramPostKeys.managedLists(channelId),
+            }),
+            invalidateManagedPostScheduleReads(queryClient, channelId),
+            queryClient.invalidateQueries({
+              queryKey: telegramPostKeys.linkTargets(channelId),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: telegramPostKeys.postGroups(channelId),
+            }),
+          ]);
+          const message = t("telegram.posts.import.complete", {
+            successful: summary.successful,
+            failed: summary.failed,
+          });
+          if (summary.failed) {
+            throw new PartialImportError(
+              `${message} ${t("telegram.posts.import.failedRowsHint")}`,
+            );
+          }
+          return message;
+        },
+        {
+          successMessage: (message) => message,
+          errorMessage: (error) => {
+            if (error instanceof PartialImportError) return error.message;
+            return safeApiErrorMessage(
+              error,
+              locale,
+              t,
+              t("telegram.posts.import.postsError"),
+            );
+          },
+          rethrow: true,
+        },
+      );
+      if (outcome.status === "success") {
+        setProgressItems([]);
+        setResult(null);
+        onClose();
       }
-
-      const summary = summarizeImportProgress([...progressByIndex.values()]);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedLists(channelId),
-        }),
-        invalidateManagedPostScheduleReads(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.linkTargets(channelId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.postGroups(channelId),
-        }),
-      ]);
-      const completion = {
-        message: t("telegram.posts.import.complete", { successful: summary.successful, failed: summary.failed }),
-        details: summary.failed
-          ? t("telegram.posts.import.failedRowsHint")
-          : undefined,
-      };
-      if (summary.failed) operation.fail(completion);
-      else operation.succeed(completion);
     } catch (error) {
-      if (controller.signal.aborted) {
-        const summary = summarizeImportProgress([...progressByIndex.values()]);
-        const message = t("telegram.posts.import.stopped", { successful: summary.successful, failed: summary.failed });
-        setLocalError(message);
-        operation.dismiss();
-        pushToast(message, "info", 8000);
-      } else {
-        const message = safeApiErrorMessage(error, locale, t, t("telegram.posts.import.postsError"));
-        setLocalError(message);
-        operation.fail({ message });
-      }
+      setLocalError(
+        error instanceof PartialImportError
+          ? error.message
+          : safeApiErrorMessage(
+              error,
+              locale,
+              t,
+              t("telegram.posts.import.postsError"),
+            ),
+      );
     } finally {
       abortControllerRef.current = null;
-      setImporting(false);
     }
   };
   const handleFile = async (file?: File | null) => {
@@ -379,10 +394,7 @@ export function ManagedPostsImportModal({
   };
 
   const close = () => {
-    if (importing) {
-      abortControllerRef.current?.abort();
-      return;
-    }
+    if (importing) return;
     setLocalError("");
     setResult(null);
     setProgressItems([]);
@@ -393,9 +405,7 @@ export function ManagedPostsImportModal({
     setLocalError("");
     setResult(null);
     if (!importRows.length) {
-      setLocalError(
-        t("telegram.posts.import.dataRequired"),
-      );
+      setLocalError(t("telegram.posts.import.dataRequired"));
       return;
     }
     void runImport();
@@ -432,7 +442,45 @@ export function ManagedPostsImportModal({
   };
 
   return (
-    <Modal open={open} onClose={close} title={t("telegram.posts.support.channelImport")} size="xl">
+    <Modal
+      open={open}
+      onClose={close}
+      title={t("telegram.posts.support.channelImport")}
+      size="xl"
+      loading={importing}
+      footer={
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          {editableRows.length ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={close}
+              disabled={importing}
+            >
+              {t("common.close")}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            loading={importing}
+            onClick={submit}
+            disabled={!canImport || importing}
+            title={
+              !importableRowIndices.length
+                ? t("telegram.posts.import.allImported")
+                : undefined
+            }
+          >
+            <span className="inline-flex items-center gap-2">
+              <FileUp size={15} />
+              {!importableRowIndices.length
+                ? t("telegram.posts.import.allImported")
+                : t("telegram.posts.import.importButton")}
+            </span>
+          </Button>
+        </div>
+      }
+    >
       <div className="mb-4">
         <ChannelImportNavigation
           value={mode}
@@ -443,7 +491,9 @@ export function ManagedPostsImportModal({
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-white">{t("telegram.posts.import.posts")}</h3>
+            <h3 className="text-sm font-semibold text-white">
+              {t("telegram.posts.import.posts")}
+            </h3>
             <p className="mt-0.5 text-xs text-neutral-400">
               {t("telegram.posts.import.importHint")}
             </p>
@@ -485,7 +535,9 @@ export function ManagedPostsImportModal({
         {editableRows.length ? (
           <>
             <p className="text-xs text-neutral-500">
-              {t("telegram.posts.import.batchHint", { count: MAX_MANAGED_POST_IMPORT_BATCH_SIZE })}
+              {t("telegram.posts.import.batchHint", {
+                count: MAX_MANAGED_POST_IMPORT_BATCH_SIZE,
+              })}
             </p>
             <ManagedPostsImportStats
               parsed={editableRows.length}
@@ -525,42 +577,6 @@ export function ManagedPostsImportModal({
             {localError}
           </p>
         ) : null}
-
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          {editableRows.length ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={close}
-              disabled={importing}
-            >
-              {t("common.close")}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            onClick={submit}
-            disabled={!canImport || importing}
-            title={
-              !importableRowIndices.length
-                ? t("telegram.posts.import.allImported")
-                : undefined
-            }
-          >
-            <span className="inline-flex items-center gap-2">
-              {importing ? (
-                <LoaderCircle size={15} className="animate-spin" />
-              ) : (
-                <FileUp size={15} />
-              )}
-              {importing
-                ? t("telegram.posts.import.importing")
-                : !importableRowIndices.length
-                  ? t("telegram.posts.import.allImported")
-                  : t("telegram.posts.import.importButton")}
-            </span>
-          </Button>
-        </div>
       </div>
       <ManagedPostsGroupConfirmation
         option={

@@ -1,5 +1,13 @@
 import type { NextConfig } from "next";
 
+// Inline on purpose: next.config.ts is transpiled to a standalone file at start,
+// and a relative import of src/ is missing from the Railway runtime image.
+/** CRM tabs removed in task 309; old bookmarks land on the deals tab. */
+const CRM_REMOVED_ROUTE_REDIRECTS = [
+  { source: "/ad-sales/calendar", destination: "/ad-sales/sales", permanent: false },
+  { source: "/ad-sales/analytics", destination: "/ad-sales/sales", permanent: false },
+] as const;
+
 function configuredDevHostname(value: string | undefined) {
   if (!value) return undefined;
   try {
@@ -14,6 +22,44 @@ const gatewayHostname = configuredDevHostname(
 );
 
 const liveMode = process.env.NEXT_PUBLIC_NEXELOQ_LIVE_MODE;
+/**
+ * Security headers (frontend-03). CSP starts in Report-Only: nothing is blocked,
+ * violations only show in the browser console. Inline on purpose (see above).
+ * `frame-ancestors` lists the Telegram clients so the Mini App keeps working
+ * once the policy is enforced; X-Frame-Options is NOT set because it cannot
+ * allow Telegram origins. Inline scripts still need 'unsafe-inline' until a
+ * nonce/hash follow-up.
+ */
+export const TELEGRAM_FRAME_ANCESTORS = [
+  "https://web.telegram.org",
+  "https://webk.telegram.org",
+  "https://webz.telegram.org",
+  "https://*.telegram.org",
+  "https://telegram.org",
+] as const;
+
+export function buildContentSecurityPolicy(isDev: boolean) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://telegram.org`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src 'self' https: wss:${isDev ? " ws:" : ""}`,
+    "frame-src 'self' https://*.telegram.org",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    `frame-ancestors 'self' ${TELEGRAM_FRAME_ANCESTORS.join(" ")}`,
+  ].join("; ");
+}
+
+export const SECURITY_HEADERS = (isDev: boolean) => [
+  { key: "Content-Security-Policy-Report-Only", value: buildContentSecurityPolicy(isDev) },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
+
 const nextConfig: NextConfig = {
   ...((liveMode === "ui" || liveMode === "operator") && process.env.NODE_ENV === "development"
     ? { distDir: `.next/live-${liveMode}` }
@@ -27,6 +73,17 @@ const nextConfig: NextConfig = {
     "127.0.0.1",
     ...(gatewayHostname ? [gatewayHostname] : []),
   ],
+  async redirects() {
+    return [...CRM_REMOVED_ROUTE_REDIRECTS];
+  },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: SECURITY_HEADERS(process.env.NODE_ENV === "development"),
+      },
+    ];
+  },
   async rewrites() {
     if (process.env.RAILWAY_API_PROXY !== "true") {
       return [];

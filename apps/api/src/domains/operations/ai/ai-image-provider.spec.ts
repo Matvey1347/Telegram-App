@@ -122,8 +122,6 @@ describe('AiProvider image generation', () => {
       undefined,
       undefined,
       { mime: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 0xff, 0x01]) },
-      undefined,
-      false,
       false,
       undefined,
       '1024x1536',

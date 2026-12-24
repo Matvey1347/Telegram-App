@@ -36,6 +36,12 @@ export type ResolvedStoredTelegramChannel = {
 };
 
 export type TelegramScheduledMessage = {
+  cancellationIdentity?: string;
+  cancellationContentIdentity?: string;
+  cancellationPayload?: string;
+  /** Both are set only by the exact published-identity read. */
+  hasReplyMarkup?: boolean;
+  captionIdentity?: string | null;
   id: string;
   text: string;
   html: string;
@@ -51,6 +57,7 @@ export type TelegramManagedPostHistory = {
   recentPublished: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
   scheduledLookupComplete: boolean;
   scheduled: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
+  scheduledQueue?: TelegramScheduledMessage[];
 };
 
 export type ResolvedTelegramCustomEmojiPack = {
@@ -112,3 +119,15 @@ export type TelegramLongLike =
       toString(): string;
       constructor?: { name?: string };
     };
+
+export type TelegramOperatorScheduledWithdrawal = {
+  expiredDuplicate?: {
+    scheduledAt: Date;
+    publishedId: string;
+    verifyPublished: (message: TelegramScheduledMessage) => void;
+  };
+  telegramUserId: string;
+  markDispatching: () => Promise<void>;
+  recordNotDispatched: () => Promise<void>;
+  recordDeletionAck: () => Promise<void>;
+};

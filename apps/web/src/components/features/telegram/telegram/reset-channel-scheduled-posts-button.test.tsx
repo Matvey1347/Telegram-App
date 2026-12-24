@@ -125,10 +125,47 @@ describe("ResetChannelScheduledPostsButton", () => {
         7000,
       ),
     );
-    expect(
-      screen.getByRole("button", {
-        name: "Return selected scheduled posts to drafts",
-      }),
-    ).toBeEnabled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("ResetChannelScheduledPostsButton confirmation UX", () => {
+  const confirm = () =>
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Return selected scheduled posts to drafts",
+    });
+  const setup = () => {
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ResetChannelScheduledPostsButton channelId="channel-1" channelTitle="Mentor" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Return selected scheduled posts to drafts" }),
+    );
+  };
+
+  it("shows the body loader with a disabled footer, then closes on success", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    resetScheduled.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    setup();
+    fireEvent.click(confirm());
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    release({ results: [], remoteScheduledDeletedCount: 1, postsReturnedToDraftCount: 1 });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the confirmation open without a loader when the reset fails", async () => {
+    resetScheduled.mockRejectedValue(new Error("blocked"));
+    setup();
+    fireEvent.click(confirm());
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(expect.any(String), "error", 7000),
+    );
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(confirm()).toBeEnabled();
   });
 });

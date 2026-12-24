@@ -4,6 +4,10 @@ For the concrete cross-project implementation contract, responsive behavior,
 navigation information architecture and accessibility acceptance criteria, see
 [Service Design Rules](SERVICE_DESIGN_RULES.md).
 
+This guide describes the **current ("classic") design**. The green redesign that
+lives next to it behind a user switch is specified in
+[Nexeloq v2](nexeloq-v2/SPEC.md); classic must stay pixel-identical.
+
 ## Product Character
 
 Telegram System is an internal operational product for Telegram channel management, advertising, finance and analytics. The interface should feel dense, calm and work-focused. Prefer scannable dashboards, compact forms, clear tables and predictable navigation over marketing-style composition.

@@ -26,6 +26,7 @@ import {
   UpdatePostGroupDto,
 } from './dto';
 import { TelegramChannelsService } from './telegram-channels.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 
 @UseGuards(JwtAuthGuard)
@@ -34,6 +35,7 @@ export class TelegramChannelPostGroupsController {
   constructor(
     private service: TelegramChannelsService,
     private readonly streamResponse: StreamResponseService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   private async streamBulkAction(
@@ -147,21 +149,23 @@ export class TelegramChannelPostGroupsController {
   }
 
   @Post('post-groups/:groupId/publish-all')
-  publishPostGroup(
+  async publishPostGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: PublishPostGroupDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.service.publishPostGroup(user.sub, groupId, dto);
   }
 
   @Post('post-groups/:groupId/publish-all-stream')
-  publishPostGroupStream(
+  async publishPostGroupStream(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: PublishPostGroupDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.streamBulkAction(
       res,
       (onProgress) =>
@@ -193,21 +197,23 @@ export class TelegramChannelPostGroupsController {
   }
 
   @Post('post-groups/:groupId/schedule-sequence')
-  schedulePostGroupSequence(
+  async schedulePostGroupSequence(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: SchedulePostGroupSequenceDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.service.schedulePostGroupSequence(user.sub, groupId, dto);
   }
 
   @Post('post-groups/:groupId/schedule-sequence-stream')
-  schedulePostGroupSequenceStream(
+  async schedulePostGroupSequenceStream(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: SchedulePostGroupSequenceDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.streamBulkAction(
       res,
       (onProgress) =>

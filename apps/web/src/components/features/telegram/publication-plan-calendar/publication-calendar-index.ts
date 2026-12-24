@@ -88,8 +88,8 @@ export function conflictingSlotEvents(
 }
 
 /**
- * Boundary: the API returns one VP event per publication (its earliest
- * placement), so VP conflicts are detected per that event's channel only.
+ * VP conflicts are detected on the earliest displayed channel in each
+ * publication's test or live group.
  */
 export function indexPublicationCalendarItems(
   slots: PublicationCalendarSlotRow[],
@@ -144,3 +144,6 @@ export function indexPublicationCalendarItems(
   }
   return days;
 }
+
+/** Min width of the month/week grid; the horizontal scroll wrapper keeps the page itself from overflowing. */
+export const CALENDAR_GRID_MIN_WIDTH_CLASS = "min-w-[790px]";

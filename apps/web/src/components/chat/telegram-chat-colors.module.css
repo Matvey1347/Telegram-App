@@ -1,81 +1,285 @@
+/* Chat tokens (docs/design-system/COMPONENT_CATALOG.md: CRM chat). Dark is the
+   default. Light applies for `prefers-color-scheme: light` or an explicit
+   `data-theme="light"` on any ancestor; `data-theme="dark"` forces dark. */
+.thread,
+.glass {
+  --chat-wallpaper-bg: #101820;
+  --chat-wallpaper-ink: #fff;
+  --chat-wallpaper-opacity: 0.045;
+  --chat-text: #f4f8fc;
+  --chat-icon: #d4d4d4;
+  --chat-icon-hover: #262626;
+  --chat-quote-bar: #8dc9f5;
+  --chat-out-quote-bar: #8dc9f5;
+  --chat-quote-bg: rgb(255 255 255 / 8%);
+  --chat-glass-bg: rgb(32 44 56 / 62%);
+  --chat-glass-solid: rgb(32 44 56 / 94%);
+  --chat-glass-border: rgb(255 255 255 / 16%);
+  --chat-glass-highlight: rgb(255 255 255 / 12%);
+  --chat-glass-shadow: 0 6px 24px rgb(0 0 0 / 28%);
+  --chat-chrome-bg: #202c38;
+  --chat-chrome-border: #304151;
+  --chat-editor-bg: #25313d;
+  --chat-editor-border: #415365;
+  --chat-editor-text: #f4f8fc;
+  --chat-editor-placeholder: #adbed0;
+  --chat-editor-focus: #64b9fa;
+  --chat-in-bg: #1e2b39;
+  --chat-in-text: #f4f8fc;
+  --chat-out-bg: #39659e;
+  --chat-out-text: #fff;
+  --chat-details: #b3c5d8;
+  --chat-out-details: #e1edfb;
+  --chat-source: #8dc9f5;
+  --chat-out-source: #edf6ff;
+  --chat-link: #82c9fa;
+  --chat-out-link: #edf6ff;
+  --chat-reaction-bg: #31475d;
+  --chat-reaction-text: #e4effb;
+  --chat-out-reaction-bg: #284d7b;
+  --chat-reaction-on-bg: #2696e6;
+  --chat-reaction-on-text: #0a1e31;
+  --chat-out-reaction-on-bg: #e5f3ff;
+  --chat-out-reaction-on-text: #24476b;
+}
+
+@media (prefers-color-scheme: light) {
+  :global(:root:not([data-theme="dark"])) .thread,
+  :global(:root:not([data-theme="dark"])) .glass {
+  --chat-wallpaper-bg: #dfe8dc;
+  --chat-wallpaper-ink: #2f4a3a;
+  --chat-wallpaper-opacity: 0.09;
+  --chat-text: #14202b;
+  --chat-icon: #4a5b6b;
+  --chat-icon-hover: #e6edf3;
+  --chat-quote-bar: #2d6a9f;
+  --chat-out-quote-bar: #3f8a45;
+  --chat-quote-bg: rgb(45 106 159 / 10%);
+  --chat-glass-bg: rgb(255 255 255 / 66%);
+  --chat-glass-solid: rgb(255 255 255 / 95%);
+  --chat-glass-border: rgb(255 255 255 / 70%);
+  --chat-glass-highlight: rgb(255 255 255 / 80%);
+  --chat-glass-shadow: 0 6px 24px rgb(20 40 30 / 16%);
+  --chat-chrome-bg: #f4f7f9;
+  --chat-chrome-border: #d3dde5;
+  --chat-editor-bg: rgb(255 255 255 / 80%);
+  --chat-editor-border: #b9c8d5;
+  --chat-editor-text: #14202b;
+  --chat-editor-placeholder: #5b6b7a;
+  --chat-editor-focus: #2d6a9f;
+  --chat-in-bg: #fff;
+  --chat-in-text: #14202b;
+  --chat-out-bg: #dcf1c8;
+  --chat-out-text: #14301b;
+  --chat-details: #5b6b7a;
+  --chat-out-details: #46644f;
+  --chat-source: #2d6a9f;
+  --chat-out-source: #2f6b36;
+  --chat-link: #1f5f96;
+  --chat-out-link: #1f5f96;
+  --chat-reaction-bg: #e6edf3;
+  --chat-reaction-text: #1d3346;
+  --chat-out-reaction-bg: #bfe3a8;
+  --chat-reaction-on-bg: #2d6a9f;
+  --chat-reaction-on-text: #fff;
+  --chat-out-reaction-on-bg: #2f6b36;
+  --chat-out-reaction-on-text: #fff;
+  }
+}
+
+:global([data-theme="light"]) .thread,
+:global([data-theme="light"]) .glass {
+  --chat-wallpaper-bg: #dfe8dc;
+  --chat-wallpaper-ink: #2f4a3a;
+  --chat-wallpaper-opacity: 0.09;
+  --chat-text: #14202b;
+  --chat-icon: #4a5b6b;
+  --chat-icon-hover: #e6edf3;
+  --chat-quote-bar: #2d6a9f;
+  --chat-out-quote-bar: #3f8a45;
+  --chat-quote-bg: rgb(45 106 159 / 10%);
+  --chat-glass-bg: rgb(255 255 255 / 66%);
+  --chat-glass-solid: rgb(255 255 255 / 95%);
+  --chat-glass-border: rgb(255 255 255 / 70%);
+  --chat-glass-highlight: rgb(255 255 255 / 80%);
+  --chat-glass-shadow: 0 6px 24px rgb(20 40 30 / 16%);
+  --chat-chrome-bg: #f4f7f9;
+  --chat-chrome-border: #d3dde5;
+  --chat-editor-bg: rgb(255 255 255 / 80%);
+  --chat-editor-border: #b9c8d5;
+  --chat-editor-text: #14202b;
+  --chat-editor-placeholder: #5b6b7a;
+  --chat-editor-focus: #2d6a9f;
+  --chat-in-bg: #fff;
+  --chat-in-text: #14202b;
+  --chat-out-bg: #dcf1c8;
+  --chat-out-text: #14301b;
+  --chat-details: #5b6b7a;
+  --chat-out-details: #46644f;
+  --chat-source: #2d6a9f;
+  --chat-out-source: #2f6b36;
+  --chat-link: #1f5f96;
+  --chat-out-link: #1f5f96;
+  --chat-reaction-bg: #e6edf3;
+  --chat-reaction-text: #1d3346;
+  --chat-out-reaction-bg: #bfe3a8;
+  --chat-reaction-on-bg: #2d6a9f;
+  --chat-reaction-on-text: #fff;
+  --chat-out-reaction-on-bg: #2f6b36;
+  --chat-out-reaction-on-text: #fff;
+}
+
+/* v2 (green design): same tokens, forest hues, follows the chosen theme. */
+:global(html[data-design="v2"][data-theme="light"]) .thread,
+:global(html[data-design="v2"][data-theme="light"]) .glass {
+  --chat-wallpaper-bg: #f2f4f3;
+  --chat-wallpaper-ink: #187a4b;
+  --chat-quote-bar: #23734c;
+  --chat-out-quote-bar: #187a4b;
+  --chat-quote-bg: rgb(35 115 76 / 10%);
+  --chat-chrome-bg: #ffffff;
+  --chat-chrome-border: #e4e7e5;
+  --chat-editor-bg: #ffffff;
+  --chat-editor-border: #c9cecb;
+  --chat-editor-focus: #187a4b;
+  --chat-in-bg: #ffffff;
+  --chat-out-bg: #e1f3e7;
+  --chat-out-text: #181b1a;
+  --chat-out-details: #3d5c4b;
+  --chat-source: #23734c;
+  --chat-out-source: #17663f;
+  --chat-link: #23734c;
+  --chat-out-link: #17663f;
+  --chat-reaction-bg: #eceeed;
+  --chat-out-reaction-bg: #c7e8d3;
+  --chat-reaction-on-bg: #187a4b;
+  --chat-reaction-on-text: #ffffff;
+  --chat-out-reaction-on-bg: #17663f;
+  --chat-out-reaction-on-text: #ffffff;
+  --chat-glass-bg: rgb(255 255 255 / 70%);
+  --chat-glass-solid: rgb(255 255 255 / 95%);
+}
+
+:global(html[data-design="v2"][data-theme="dark"]) .thread,
+:global(html[data-design="v2"][data-theme="dark"]) .glass {
+  --chat-wallpaper-bg: #0f1412;
+  --chat-wallpaper-ink: #86dcae;
+  --chat-quote-bar: #4fc088;
+  --chat-out-quote-bar: #86dcae;
+  --chat-quote-bg: rgb(134 220 174 / 10%);
+  --chat-chrome-bg: #161c19;
+  --chat-chrome-border: #242c28;
+  --chat-editor-bg: #161c19;
+  --chat-editor-border: #36403b;
+  --chat-editor-focus: #4fc088;
+  --chat-in-bg: #1d2521;
+  --chat-out-bg: #17432f;
+  --chat-out-text: #f3f6f4;
+  --chat-out-details: #c2e5d1;
+  --chat-source: #4fc088;
+  --chat-out-source: #86dcae;
+  --chat-link: #86dcae;
+  --chat-out-link: #c4efd8;
+  --chat-reaction-bg: #242c28;
+  --chat-out-reaction-bg: #10301f;
+  --chat-reaction-on-bg: #4fc088;
+  --chat-reaction-on-text: #08150f;
+  --chat-out-reaction-on-bg: #c4efd8;
+  --chat-out-reaction-on-text: #0f3a26;
+  --chat-glass-bg: rgb(22 28 25 / 62%);
+  --chat-glass-solid: rgb(22 28 25 / 94%);
+}
+
 .thread {
-  background: #101820;
-  color: #f4f8fc;
+  background: var(--chat-wallpaper-bg);
+  color: var(--chat-text);
+}
+
+/* Own doodle pattern (not Telegram's protected wallpaper), thin low-opacity lines. */
+.wallpaper {
+  position: relative;
+  isolation: isolate;
+}
+
+.wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--chat-wallpaper-ink);
+  opacity: var(--chat-wallpaper-opacity);
+  -webkit-mask: url("/chat/doodle-wallpaper.svg") 0 0 / 240px 240px repeat;
+  mask: url("/chat/doodle-wallpaper.svg") 0 0 / 240px 240px repeat;
+  pointer-events: none;
+}
+
+.quote {
+  border-color: var(--chat-quote-bar);
+  background: var(--chat-quote-bg);
+  border-radius: 0 0.375rem 0.375rem 0;
+  padding-block: 0.125rem;
+  padding-right: 0.5rem;
+  color: inherit;
+}
+
+.quote > span { color: var(--chat-quote-bar); }
+.outgoing .quote { border-color: var(--chat-out-quote-bar); }
+.outgoing .quote > span { color: var(--chat-out-source); }
+
+/* iOS Liquid/Light Glass bar: floating, no hard divider. */
+.glass {
+  background: var(--chat-glass-solid);
+  border-radius: 1.75rem;
+  border: 1px solid var(--chat-glass-border);
+  box-shadow: inset 0 1px 0 var(--chat-glass-highlight), var(--chat-glass-shadow);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--chat-glass-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8);
+    backdrop-filter: blur(20px) saturate(1.8);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--chat-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass, .editor { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 }
 
 .chrome {
-  background: #202c38;
-  border-color: #304151;
+  background: var(--chat-chrome-bg);
+  border-color: var(--chat-chrome-border);
 }
 
 .editor {
-  background: #25313d;
-  border-color: #415365;
-  color: #f4f8fc;
+  background: var(--chat-editor-bg);
+  border-color: var(--chat-editor-border);
+  color: var(--chat-editor-text);
 }
 
-.editor:focus-within {
-  border-color: #64b9fa;
-}
+.editor:focus-within { border-color: var(--chat-editor-focus); }
+.editor [contenteditable]:empty::before { color: var(--chat-editor-placeholder); }
 
-.editor [contenteditable]:empty::before {
-  color: #adbed0;
-}
+.incoming { background: var(--chat-in-bg); color: var(--chat-in-text); }
+.outgoing { background: var(--chat-out-bg); color: var(--chat-out-text); }
+.incoming, .outgoing { border-color: transparent; }
 
-.incoming {
-  background: #1e2b39;
-  color: #f4f8fc;
-}
+.details { color: var(--chat-details); }
+.outgoing .details { color: var(--chat-out-details); }
+.source { color: var(--chat-source); }
+.outgoing .source { color: var(--chat-out-source); }
+.messageText a { color: var(--chat-link); }
+.outgoing .messageText a { color: var(--chat-out-link); }
 
-.outgoing {
-  background: #39659e;
-  color: #fff;
-}
-
-.incoming,
-.outgoing {
-  border-color: transparent;
-}
-
-.details {
-  color: #b3c5d8;
-}
-
-.outgoing .details {
-  color: #e1edfb;
-}
-
-.source {
-  color: #8dc9f5;
-}
-
-.outgoing .source {
-  color: #edf6ff;
-}
-
-.messageText a {
-  color: #82c9fa;
-}
-
-.outgoing .messageText a {
-  color: #edf6ff;
-}
-
-.reaction {
-  background: #31475d;
-  color: #e4effb;
-}
-
-.outgoing .reaction {
-  background: #284d7b;
-}
-
-.reaction[aria-pressed="true"] {
-  background: #2696e6;
-  color: #0a1e31;
-}
-
-.outgoing .reaction[aria-pressed="true"] {
-  background: #e5f3ff;
-  color: #24476b;
-}
+.reaction { background: var(--chat-reaction-bg); color: var(--chat-reaction-text); }
+.outgoing .reaction { background: var(--chat-out-reaction-bg); }
+.reaction[aria-pressed="true"] { background: var(--chat-reaction-on-bg); color: var(--chat-reaction-on-text); }
+.outgoing .reaction[aria-pressed="true"] { background: var(--chat-out-reaction-on-bg); color: var(--chat-out-reaction-on-text); }

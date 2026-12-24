@@ -42,7 +42,7 @@ describe("lazy sales context", () => {
     expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByText("Older sale")).toBeInTheDocument();
-    expect(crmSalesWorkflowApi.purchases).toHaveBeenLastCalledWith("client-a", "older-sales", expect.any(AbortSignal));
+    expect(crmSalesWorkflowApi.purchases).toHaveBeenLastCalledWith("client-a", "older-sales", expect.any(AbortSignal), undefined);
     expect(crmSalesWorkflowApi.packages).not.toHaveBeenCalled();
   });
   it("shows unavailable prices as manager quotes and current network composition without fabricating a package total", async () => {

@@ -27,6 +27,7 @@ import {
 } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSalesWorkspaceSettingsService } from './telegram-ad-sales-workspace-settings.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-ad-sales')
@@ -34,6 +35,7 @@ export class TelegramAdSalesCatalogController {
   constructor(
     private readonly service: TelegramAdSalesService,
     private readonly workspaceSettingsService: TelegramAdSalesWorkspaceSettingsService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get('settings/workspace')
@@ -42,10 +44,11 @@ export class TelegramAdSalesCatalogController {
   }
 
   @Put('settings/workspace')
-  updateWorkspaceSettings(
+  async updateWorkspaceSettings(
     @CurrentUser() user: JwtUser,
     @Body() dto: UpdateTelegramAdSalesWorkspaceSettingsDto,
   ) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.workspaceSettingsService.update(user.sub, dto);
   }
 
@@ -101,25 +104,28 @@ export class TelegramAdSalesCatalogController {
   }
 
   @Post('channels/:channelId/products')
-  createProduct(
+  async createProduct(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Body() dto: CreateTelegramAdProductDto,
   ) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.createProduct(user.sub, channelId, dto);
   }
 
   @Patch('products/:id')
-  updateProduct(
+  async updateProduct(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateTelegramAdProductDto,
   ) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.updateProduct(user.sub, id, dto);
   }
 
   @Delete('products/:id')
-  deactivateProduct(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async deactivateProduct(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.deactivateProduct(user.sub, id);
   }
 
@@ -140,29 +146,32 @@ export class TelegramAdSalesCatalogController {
   }
 
   @Put('channels/:channelId/pricing')
-  updateChannelPricing(
+  async updateChannelPricing(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Body() dto: UpdateTelegramAdChannelPricingDto,
   ) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.updateChannelPricing(user.sub, channelId, dto);
   }
 
   @Put('channels/:channelId/policy')
-  upsertPolicy(
+  async upsertPolicy(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Body() dto: UpdateTelegramAdPolicyDto,
   ) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.upsertPolicy(user.sub, channelId, dto);
   }
 
   @Post('channels/:channelId/policy/recommend')
-  recommendPolicy(
+  async recommendPolicy(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Body() dto: RecommendTelegramAdPolicyDto,
   ) {
+    await this.authorization.require(user.sub, 'adSales.sales.manage');
     return this.service.recommendPolicy(user.sub, channelId, dto);
   }
 

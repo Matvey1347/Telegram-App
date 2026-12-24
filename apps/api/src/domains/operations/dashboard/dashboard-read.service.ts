@@ -26,7 +26,7 @@ function normalizedCategory(value: string | null | undefined) {
     .replace(/\s+/g, '_');
 }
 
-function campaignPeriodWhere(
+export function campaignPeriodWhere(
   workspaceId: string,
   from: Date,
   to: Date,
@@ -271,7 +271,6 @@ export class DashboardReadService {
               presentationIcon: {
                 select: { id: true, type: true, name: true, emoji: true },
               },
-              isTest: true,
               currentSubscribersCount: true,
               isActive: true,
               purchaseTransaction: access.finance

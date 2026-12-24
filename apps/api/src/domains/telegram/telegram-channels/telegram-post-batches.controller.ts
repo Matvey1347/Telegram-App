@@ -14,6 +14,7 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TelegramPostBatchCommandService } from './telegram-post-batch-command.service';
 import {
@@ -35,29 +36,33 @@ export class TelegramPostBatchesController {
     private readonly workspace: WorkspaceService,
     private readonly read: TelegramPostBatchReadService,
     private readonly command: TelegramPostBatchCommandService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Post()
-  createDraft(
+  async createDraft(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramPostBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.command.createDraft(user.sub, dto);
   }
 
   @Post('import')
-  importWorkflow(
+  async importWorkflow(
     @CurrentUser() user: JwtUser,
     @Body() dto: ImportTelegramPostBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.command.importWorkflow(user.sub, dto.workflowId);
   }
 
   @Post('dispatch')
-  createAndDispatch(
+  async createAndDispatch(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateAndDispatchTelegramPostBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.command.createAndDispatch(user.sub, dto);
   }
 
@@ -81,40 +86,45 @@ export class TelegramPostBatchesController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateTelegramPostBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.command.update(user.sub, id, dto);
   }
 
   @Delete(':id')
-  removeDraft(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async removeDraft(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
     return this.command.removeDraft(user.sub, id);
   }
 
   @Post(':id/posts')
-  addPost(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async addPost(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.command.addPost(user.sub, id);
   }
 
   @Post(':id/posts/:postId/import')
-  importPost(
+  async importPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: ImportTelegramPostBatchPostDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.command.importPost(user.sub, id, postId, dto);
   }
 
   @Post(':id/dispatch')
-  dispatch(
+  async dispatch(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: DispatchTelegramPostBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.command.dispatch(user.sub, id, dto.expectedVersion);
   }
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { DashboardRequestPrice } from "@telegram-system/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Megaphone, WalletCards, Users } from "lucide-react";
+import type { ReactNode } from "react";
+import type { DashboardComparisonPeriod, DashboardRequestPrice } from "@telegram-system/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import {
   Button,
   Card,
@@ -15,68 +16,45 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import {
-  getDashboardSummary,
-  getDashboardComparison,
   setDashboardRequestPrice,
   type DashboardSummary,
 } from "@/lib/api";
-import {
-  amountInDisplayCurrency,
-  formatFinanceAmount,
-  sumDisplayBalances,
-} from "@/lib/features/finance/money";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
-import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import type { DisplayMoney } from "@telegram-system/shared";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { dashboardKeys } from "@/lib/query-keys";
-import {
-  currentCalendarMonthPeriod,
-  currentCalendarWeekPeriod,
-  type DashboardPeriod,
-} from "./dashboard-period";
+import { DashboardBotConversion } from "./dashboard-bot-conversion";
+import { DashboardCashDifference } from "./dashboard-cash-difference";
 import { DashboardComparison } from "./dashboard-comparison";
+import { DashboardChannelRating } from "./dashboard-channel-rating";
+import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
-
-type RangeMode = "week" | "month" | "custom";
+import { type DashboardPeriodState, useDashboardComparison, useDashboardPeriod, useDashboardSummary } from "./use-dashboard-summary";
+import { AnalyticsV2 } from "./v2/analytics-v2";
+import { TodayV2 } from "./v2/today-v2";
 
 export function DashboardPage() {
-  const queryClient = useQueryClient();
-  const ru = useOptionalI18n()?.locale === "ru";
-  const month = useMemo(() => currentCalendarMonthPeriod(), []);
-  const week = useMemo(() => currentCalendarWeekPeriod(), []);
-  const [mode, setMode] = useState<RangeMode>("month");
-  const [custom, setCustom] = useState<DashboardPeriod>(month);
-  const period = mode === "week" ? week : mode === "custom" ? custom : month;
-  const valid = Boolean(
-    period.dateFrom && period.dateTo && period.dateFrom <= period.dateTo,
-  );
-  const summary = useQuery({
-    queryKey: dashboardKeys.summary(mode, period.dateFrom, period.dateTo),
-    queryFn: () => getDashboardSummary(period),
-    enabled: valid,
-    placeholderData: () => undefined,
-    staleTime: 15 * 60_000,
-  });
-  const comparison = useQuery({
-    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo),
-    queryFn: () => getDashboardComparison(period),
-    enabled: valid,
-    placeholderData: () => undefined,
-    staleTime: 15 * 60_000,
-  });
-  const savePrice = async (price: DashboardRequestPrice) => {
-    const workspace = localStorage.getItem("selected-workspace-id");
-    const saved = await setDashboardRequestPrice(price);
-    if (localStorage.getItem("selected-workspace-id") === workspace) {
-      await queryClient.invalidateQueries({
-        queryKey: dashboardKeys.summary(),
-      });
-    }
-    return saved;
-  };
+  const v2 = useIsV2();
+  return <AppShell>{v2 ? <TodayV2 /> : <DashboardPageContent />}</AppShell>;
+}
 
+/** In v2 the classic blocks open from "⋯" as the detailed view; classic opens the same dashboard. */
+export function AnalyticsPage() {
+  const v2 = useIsV2();
   return (
     <AppShell>
+      {v2 ? <AnalyticsV2>{(range) => <DashboardBlocks range={range} />}</AnalyticsV2> : <DashboardPageContent />}
+    </AppShell>
+  );
+}
+
+function DashboardPageContent() {
+  const ru = useOptionalI18n()?.locale === "ru";
+  const range = useDashboardPeriod();
+  const { mode, setMode, custom, setCustom } = range;
+
+  return (
+    <>
       <PageHeader
         title={ru ? "Дашборд" : "Dashboard"}
         subtitle={
@@ -118,116 +96,114 @@ export function DashboardPage() {
           )}
         </div>
       </Card>
-      <div className="mt-6 space-y-6">
-        {summary.isLoading && !summary.data && <DashboardSkeleton />}
-        {summary.isError && (
-          <ErrorState
-            text={
-              ru
-                ? "Не удалось загрузить дашборд"
-                : "Could not load the dashboard"
-            }
-            onRetry={() => void summary.refetch()}
-          />
-        )}
-        <DashboardOverview data={summary.data} />
-        <DashboardTheories
-          evidence={comparison.data?.postcardTheory}
-          period={period}
-        />
-        {comparison.isLoading && (
-          <Card>
-            <Skeleton className="h-48 w-full" />
-          </Card>
-        )}
-        {comparison.isError && (
-          <ErrorState
-            text={
-              ru
-                ? "Не удалось загрузить сравнение периодов"
-                : "Could not load period comparison"
-            }
-            onRetry={() => void comparison.refetch()}
-          />
-        )}
-        {comparison.data && (
-          <DashboardComparison
-            data={comparison.data}
-            savedPrice={summary.data?.dashboardRequestPrice}
-            canEditPrice={summary.data?.canEditDashboardRequestPrice}
-            onSavePrice={savePrice}
-          />
-        )}
-      </div>
-    </AppShell>
+      <DashboardBlocks range={range} />
+    </>
   );
 }
 
-export function DashboardOverview({ data }: { data?: DashboardSummary }) {
-  return data ? <DashboardMetrics data={data} /> : null;
-}
-
-function DashboardMetrics({ data }: { data: DashboardSummary }) {
-  const display = useFinanceDisplay();
+function DashboardBlocks({ range }: { range: DashboardPeriodState }) {
+  const { period } = range;
+  const queryClient = useQueryClient();
   const ru = useOptionalI18n()?.locale === "ru";
-  const primaryCurrency = data.primaryCurrency ?? "USD";
-  const currency = display.currency ?? primaryCurrency;
-  const accountTotal = data.accountBalances
-    ? sumDisplayBalances(data.accountBalances, currency, display.rates)
-    : null;
-  const money = (
-    value: number | null | undefined,
-    source = primaryCurrency,
-  ) => (
-    <CurrencyAmount
-      displayOnly
-      amount={value}
-      currency={source}
-      className=""
-      fallbackCurrency={primaryCurrency}
-    />
-  );
-  const hasAudience = Number(data.activeSubscribersEstimate) > 0;
-  const incomeBreakdown = data.incomeBreakdownForPeriod ?? {
-    channels: data.incomeForPeriod,
-    other: 0,
+  const summary = useDashboardSummary(range);
+  const comparison = useDashboardComparison(range);
+  const savePrice = async (price: DashboardRequestPrice) => {
+    const workspace = localStorage.getItem("selected-workspace-id");
+    const saved = await setDashboardRequestPrice(price);
+    if (localStorage.getItem("selected-workspace-id") === workspace) {
+      // The refill estimate in the cash-flow card is priced by the comparison read model.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() }),
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.comparisonRoot() }),
+      ]);
+    }
+    return saved;
   };
-  const channelRevenue = amountInDisplayCurrency(
-    incomeBreakdown.channels,
-    primaryCurrency,
-    currency,
-    display.rates,
-  );
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {data.revenuePerActiveSubscriber !== undefined && (
-        <Card className="overflow-hidden border-emerald-900/70 bg-emerald-950/20">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-emerald-300">
-              <Users size={18} className="shrink-0" aria-hidden />
-              Revenue per active subscriber
-            </h3>
-            <span className="shrink-0 whitespace-nowrap text-2xl font-semibold tabular-nums tracking-tight text-white sm:text-3xl">
-              {money(data.revenuePerActiveSubscriber)}
-            </span>
-          </div>
-          <p className="mt-3 text-sm text-neutral-400">
-            {hasAudience ? (
-              <>
-                {channelRevenue === null
-                  ? "—"
-                  : formatFinanceAmount(channelRevenue, currency)}{" "}
-                channel revenue divided by{" "}
-                {data.activeSubscribersEstimate.toLocaleString()} active
-                subscribers.
-              </>
-            ) : (
-              "Active subscriber data is required to calculate this metric."
-            )}
-          </p>
+    <div className="mt-6 space-y-6">
+      {summary.isLoading && !summary.data && <DashboardSkeleton />}
+      {summary.isError && (
+        <ErrorState
+          text={
+            ru
+              ? "Не удалось загрузить дашборд"
+              : "Could not load the dashboard"
+          }
+          onRetry={() => void summary.refetch()}
+        />
+      )}
+      <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} comparisonCurrency={comparison.data?.currency}>
+        <DashboardBotConversion
+          periods={comparison.data?.periods}
+          loading={comparison.isLoading}
+        />
+      </DashboardOverview>
+      {summary.data?.displayMoney?.financeMix && (
+        <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
+      )}
+      <DashboardTheories
+        evidence={comparison.data?.postcardTheory}
+        period={period}
+        photos={Object.fromEntries(
+          (comparison.data?.periods ?? []).flatMap((p) =>
+            p.channels.map((c) => [c.id, c.photoUrl] as const),
+          ),
+        )}
+      />
+      {comparison.isLoading && (
+        <Card>
+          <Skeleton className="h-48 w-full" />
         </Card>
       )}
+      {comparison.isError && (
+        <ErrorState
+          text={
+            ru
+              ? "Не удалось загрузить сравнение периодов"
+              : "Could not load period comparison"
+          }
+          onRetry={() => void comparison.refetch()}
+        />
+      )}
+      {comparison.data && <DashboardChannelRating data={comparison.data} />}
+      {comparison.data && (
+        <DashboardComparison
+          data={comparison.data}
+          savedPrice={summary.data?.dashboardRequestPrice}
+          canEditPrice={summary.data?.canEditDashboardRequestPrice}
+          onSavePrice={savePrice}
+        />
+      )}
+    </div>
+  );
+}
+
+export function DashboardOverview({ data, comparison, comparisonCurrency, children }: { data?: DashboardSummary; comparison?: DashboardComparisonPeriod; comparisonCurrency?: string; children?: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]">
+      {data && <DashboardMetrics data={data} comparison={comparison} comparisonCurrency={comparisonCurrency} />}
+      {children}
+    </div>
+  );
+}
+
+function DashboardMetrics({ data, comparison, comparisonCurrency }: { data: DashboardSummary; comparison?: DashboardComparisonPeriod; comparisonCurrency?: string }) {
+  const ru = useOptionalI18n()?.locale === "ru";
+  const primaryCurrency = data.primaryCurrency ?? "USD";
+  const money = (
+    value: number | null | undefined,
+    valued?: DisplayMoney,
+  ) => value == null ? "—" : (
+    <DisplayMoneyAmount
+      money={valued ?? { amount: String(value), currency: primaryCurrency }}
+      compact={false}
+    />
+  );
+  const headline = data.displayMoney;
+
+  return (
+    <>
       {data.advertisingRevenueForPeriod !== undefined && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
@@ -235,57 +211,11 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
             {ru ? "Выручка от продажи рекламы" : "Advertising sales revenue"}
           </h3>
           <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-            {money(data.advertisingRevenueForPeriod)}
+            {money(data.advertisingRevenueForPeriod, headline?.advertisingRevenue)}
           </div>
-          {data.advertisingRevenueRecognitionForPeriod && (
-            <dl className="mt-3 space-y-1.5 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Подтверждённые размещения" : "Confirmed placements"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.confirmed)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-amber-300">{ru ? "Запланированные размещения" : "Scheduled placements"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.scheduled)}</dd>
-              </div>
-              <div className="border-t border-neutral-800 pt-2 text-xs text-neutral-400">
-                {ru ? "Не включено в выручку (полученные оплаты за период)" : "Excluded from revenue (cash received during period)"}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Нераспределённые оплаты" : "Unallocated cash"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.unallocatedCash)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Оплаты на проверке" : "Cash requiring review"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.ambiguousCash)}</dd>
-              </div>
-            </dl>
-          )}
         </Card>
       )}
-      {data.cashFlowForPeriod && (
-        <Card>
-          <h3 className="mb-3 text-sm font-medium text-neutral-300">
-            {ru ? "Операционный денежный поток" : "Operating cash flow"}
-          </h3>
-          <p className="text-xs text-neutral-400">
-            {ru ? "По датам фактических операций, не размещений. Без инвестиций, переводов и корректировок баланса." : "By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments."}
-          </p>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt>{ru ? "Поступления" : "Money received"}</dt>
-              <dd className="tabular-nums">{money(data.cashFlowForPeriod.income)}</dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt>{ru ? "Расходы" : "Money spent"}</dt>
-              <dd className="tabular-nums">{money(data.cashFlowForPeriod.expenses)}</dd>
-            </div>
-            <div className="flex justify-between gap-2 border-t border-neutral-800 pt-2 font-semibold">
-              <dt>{ru ? "Чистый операционный поток" : "Net operating cash flow"}</dt>
-              <dd className="tabular-nums">{money(data.cashFlowForPeriod.net)}</dd>
-            </div>
-          </dl>
-        </Card>
-      )}
+      <DashboardCashDifference data={data} comparison={comparison} comparisonCurrency={comparisonCurrency} />
       {data.accountBalances && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
@@ -293,20 +223,15 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
             {ru ? "Остаток на всех счетах" : "Balance across all accounts"}
           </h3>
           <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-            {accountTotal === null
-              ? "—"
-              : formatFinanceAmount(accountTotal, currency)}
+            {headline?.accountBalance
+              ? headline.accountBalance.map((balance) => (
+                  <div key={balance.currency}><DisplayMoneyAmount money={balance} compact={false} /></div>
+                ))
+              : money(data.totalBalancePrimary)}
           </div>
-          {accountTotal === null && (
-            <p className="mt-2 text-sm text-neutral-400">
-              {ru
-                ? "Не хватает курса для расчёта остатка."
-                : "An exchange rate is unavailable."}
-            </p>
-          )}
         </Card>
       )}
-    </div>
+    </>
   );
 }
 

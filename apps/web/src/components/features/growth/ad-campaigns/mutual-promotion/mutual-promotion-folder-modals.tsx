@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -20,14 +21,23 @@ import {
 } from "@/lib/query-keys";
 import { Button, ErrorState, FormError, FormField, Input, Modal } from "@/components/ui/primitives";
 import { MutualPromotionFolderFormModal } from "./mutual-promotion-folder-form-modal";
-import { MutualPromotionFolderDetailModal } from "./mutual-promotion-folder-detail-modal";
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
 import { useAppToast } from "@/providers/toast-provider";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import {
   invalidateMutualPromotionFinance,
   reconcileMutualPromotionFolder,
 } from "./mutual-promotion-finance-cache";
+
+// Модалка тянет recharts: грузим только при открытии.
+const MutualPromotionFolderDetailModal = dynamic(
+  () =>
+    import("./mutual-promotion-folder-detail-modal").then(
+      (m) => m.MutualPromotionFolderDetailModal,
+    ),
+  { ssr: false, loading: () => null },
+);
 
 export type PromotionFolderFlow =
   | { kind: "create"; initialDraftId?: string | null }
@@ -45,6 +55,7 @@ export function MutualPromotionFolderModals({
 }) {
   const queryClient = useQueryClient();
   const { setProgress } = useAppToast();
+  const displayCurrency = useFinanceValuationCurrency();
   const [formOpen, setFormOpen] = useState(flow.kind === "create");
   const [editingFolder, setEditingFolder] = useState<MutualPromotionFolderDetail | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(
@@ -56,8 +67,8 @@ export function MutualPromotionFolderModals({
     title: string;
   } | null>(null);
   const detailQuery = useQuery({
-    queryKey: mutualPromotionFolderKeys.detail(selectedFolderId ?? ""),
-    queryFn: () => mutualPromotionFoldersApi.get(selectedFolderId!),
+    queryKey: mutualPromotionFolderKeys.detail(selectedFolderId ?? "", displayCurrency),
+    queryFn: () => mutualPromotionFoldersApi.get(selectedFolderId!, displayCurrency),
     enabled: Boolean(selectedFolderId),
   });
   const resourcesEnabled = formOpen || Boolean(selectedFolderId);
@@ -197,9 +208,9 @@ export function MutualPromotionFolderModals({
     mutationFn: (folderId: string) => mutualPromotionFoldersApi.remove(folderId),
     onSuccess: async ({ id }) => {
       const deletedFolder = queryClient.getQueryData<MutualPromotionFolderDetail>(
-        mutualPromotionFolderKeys.detail(id),
+        mutualPromotionFolderKeys.detail(id, displayCurrency),
       );
-      queryClient.removeQueries({ queryKey: mutualPromotionFolderKeys.detail(id), exact: true });
+      queryClient.removeQueries({ queryKey: mutualPromotionFolderKeys.detail(id) });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [...mutualPromotionFolderKeys.all, "list"] }),
         queryClient.invalidateQueries({
@@ -311,6 +322,7 @@ export function MutualPromotionFolderModals({
           </Button>
         </div>
       </Modal>
+      {selectedFolderId ? (
       <MutualPromotionFolderDetailModal
         key={selectedFolderId ?? "closed"}
         open={Boolean(selectedFolderId && folder && !inviteLinksEditorOpen)}
@@ -362,7 +374,14 @@ export function MutualPromotionFolderModals({
           expenseMutation.mutateAsync({ folderId: folder!.id, participantId, payload }).then(() => undefined)
         }
       />
-      <Modal open={Boolean(renameFolder)} onClose={closeRename} title="Rename folder" size="sm">
+      ) : null}
+      <Modal
+        open={Boolean(renameFolder)}
+        onClose={closeRename}
+        title="Rename folder"
+        size="sm"
+        loading={renameMutation.isPending}
+      >
         <FormField label="Folder title" required>
           <Input
             autoFocus
@@ -384,13 +403,14 @@ export function MutualPromotionFolderModals({
           </Button>
           <Button
             type="button"
-            disabled={renameMutation.isPending || !renameFolder?.title.trim()}
+            loading={renameMutation.isPending}
+            disabled={!renameFolder?.title.trim()}
             onClick={() => {
               if (!renameFolder) return;
               renameMutation.mutate(renameFolder);
             }}
           >
-            {renameMutation.isPending ? "Saving…" : "Save name"}
+            Save name
           </Button>
         </div>
       </Modal>
@@ -410,6 +430,7 @@ export function MutualPromotionFolderModals({
             if (!deleteMutation.isPending) onClose();
           }}
           size="sm"
+          loading={deleteMutation.isPending}
         >
           <p className="text-sm text-neutral-300">Delete {flow.title}?</p>
           <p className="mt-2 text-sm text-amber-300">
@@ -422,10 +443,10 @@ export function MutualPromotionFolderModals({
             </Button>
             <Button
               variant="danger"
-              disabled={deleteMutation.isPending}
+              loading={deleteMutation.isPending}
               onClick={() => deleteMutation.mutate(flow.folderId, { onSuccess: onClose })}
             >
-              {deleteMutation.isPending ? "Deleting…" : "Delete folder"}
+              Delete folder
             </Button>
           </div>
         </Modal>

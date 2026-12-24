@@ -6,15 +6,10 @@ import { Button, Modal } from "@/components/ui/primitives";
 import { TelegramInviteLinkCreateInline } from "@/components/features/telegram/telegram/telegram-invite-link-create-inline";
 import type { CrossPromotionTargetInput } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
+import { placementLinkName } from "./placement-link-name";
 
 export function promotionChannelViews(channel: TelegramChannel) {
   return channel.preview?.audience.avgViewsAdjusted ?? channel.preview?.adAnalysis?.metrics?.avgViews ?? null;
-}
-
-export function promotionLinkTitle(title: string, date: string, views?: number | null) {
-  const metrics = ` · ${date || "—"} · ${views == null ? "—" : Math.round(views)}👁`;
-  // Telegram accepts at most 32 characters for an invite-link title.
-  return Array.from(title).slice(0, 32 - Array.from(metrics).length).join("") + metrics;
 }
 
 export function OwnPromotionInviteLinks({
@@ -26,9 +21,12 @@ export function OwnPromotionInviteLinks({
   value: CrossPromotionTargetInput;
   publishers: TelegramChannel[];
   placementDateFor: (channelId: string) => string;
+  promoCount?: number;
+  exits?: number;
   onChange: (value: CrossPromotionTargetInput) => void;
 }) {
   const [publisher, setPublisher] = useState<TelegramChannel | null>(null);
+  const [creating, setCreating] = useState(false);
   const links = value.publisherInviteLinks ?? {};
   return (
     <div className="space-y-2">
@@ -53,12 +51,13 @@ export function OwnPromotionInviteLinks({
           </div>
         ))}
       </div>
-      <Modal open={Boolean(publisher)} size="sm" title="Create channel tracking link" onClose={() => setPublisher(null)}>
+      <Modal open={Boolean(publisher)} size="sm" title="Create channel tracking link" loading={creating} onClose={() => setPublisher(null)}>
         {publisher && (
           <TelegramInviteLinkCreateInline
             key={publisher.id}
+            onPendingChange={setCreating}
             channelId={value.telegramChannelId}
-            initialTitle={promotionLinkTitle(publisher.title, placementDateFor(publisher.id), promotionChannelViews(publisher))}
+            initialTitle={placementLinkName({ date: placementDateFor(publisher.id), partner: publisher.title })}
             open
             onOpenChange={(open) => { if (!open) setPublisher(null); }}
             onCreated={(link) => onChange({

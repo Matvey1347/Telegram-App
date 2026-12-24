@@ -173,6 +173,27 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
     expect(post).toMatchObject({ scheduledAt: from, scheduleTargetAt: to });
   });
 
+  it('reads the whole album after Telegram refuses an edit following a successful edit', async () => {
+    const { post, queue, mtproto, converge, from, to } = setup();
+    mtproto.editScheduledMessagesDate.mockImplementationOnce(
+      ({ scheduleAt }: { scheduleAt: Date }) => {
+        queue.set('11', iso(scheduleAt));
+        return Promise.reject(
+          new TelegramScheduledMoveRefused('CHAT_ADMIN_REQUIRED'),
+        );
+      },
+    );
+
+    await expect(converge()).resolves.toMatchObject({
+      state: 'PENDING',
+      scheduledAt: null,
+      error: 'CHAT_ADMIN_REQUIRED',
+    });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(2);
+    expect([...queue.values()]).toEqual([iso(to), iso(from)]);
+    expect(post.scheduledAt).toEqual(from);
+  });
+
   it('W4: stops when the stored message IDs left the queue', async () => {
     const { post, queue, mtproto, converge, from } = setup();
     mtproto.editScheduledMessagesDate.mockImplementationOnce(() => {
@@ -627,6 +648,98 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
         take: MANAGED_POST_MOVES_PER_WAKE,
       }),
     );
+  });
+
+  it('reads the queue of a channel once per wake and sees its own edit', async () => {
+    const { service, post, mtproto, queue, to } = setup();
+    const queues = new Map();
+
+    // First move: one queue read, one edit, a lookup of its own messages.
+    await service.converge('workspace-1', 'post-1', { queues });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+    expect(mtproto.getScheduledMessagesByIds).toHaveBeenCalledTimes(1);
+    // Next move of the channel in the same wake: no read, and the cache
+    // shows the edit, so nothing is edited again.
+    post.scheduleCheckAt = now;
+    await expect(
+      service.converge('workspace-1', 'post-1', { queues }),
+    ).resolves.toMatchObject({ state: 'MOVED' });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+    expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledTimes(1);
+    expect([...queue.values()]).toEqual([iso(to), iso(to)]);
+  });
+
+  it('N moves of one channel without edits make one read in total', async () => {
+    const { service, post, mtproto, queue, to } = setup();
+    // Telegram already shows the target: each move only looks.
+    queue.set('11', iso(to)).set('12', iso(to));
+    const queues = new Map();
+
+    for (let move = 0; move < 3; move += 1) {
+      post.scheduleCheckAt = now;
+      await service.converge('workspace-1', 'post-1', { queues });
+    }
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('convergeDue: several moves of one channel share the wake read', async () => {
+    const { service, post, prisma, mtproto, queue, to } = setup();
+    queue.set('11', iso(to)).set('12', iso(to));
+    // Three due moves of the channel in one wake, none needs an edit.
+    prisma.telegramManagedPost.findMany.mockResolvedValueOnce(
+      ['post-1', 'post-2', 'post-3'].map((id) => ({
+        id,
+        workspaceId: 'workspace-1',
+      })),
+    );
+
+    // Moves 2 and 3 are no longer due once the row is rechecked; they must
+    // not read either way. Telegram is read once for the channel.
+    await service.convergeDue();
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+    expect(post.scheduleCheckAt).not.toEqual(now);
+  });
+
+  it('convergeDue: N different moves of one channel read the queue once and each edit shows to the next', async () => {
+    const { service, post, prisma, mtproto, queue, from, to } = setup();
+    const ids = [['21'], ['22'], ['23']];
+    ids.flat().forEach((id) => queue.set(id, iso(from)));
+    // Each move starts from the post as it was due; the stored row of the
+    // first move must not change the others.
+    const due = { ...post };
+    jest.spyOn(service as never, 'load').mockImplementation(
+      (_w: string, id: string) =>
+        Promise.resolve({
+          ...due,
+          id,
+          telegramScheduledMessageIds: ids[Number(id.slice(-1)) - 1],
+        }) as never,
+    );
+    prisma.telegramManagedPost.findMany.mockResolvedValueOnce(
+      ['post-1', 'post-2', 'post-3'].map((id) => ({
+        id,
+        workspaceId: 'workspace-1',
+      })),
+    );
+
+    await service.convergeDue();
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+    expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledTimes(3);
+    expect(ids.flat().map((id) => queue.get(id))).toEqual([
+      iso(to),
+      iso(to),
+      iso(to),
+    ]);
+  });
+
+  it('does not keep a failed read for the next move of the wake', async () => {
+    const { service, mtproto } = setup();
+    const queues = new Map();
+    mtproto.getScheduledHistory.mockRejectedValueOnce(new Error('timeout'));
+
+    await service.converge('workspace-1', 'post-1', { queues });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(queues.size).toBe(0);
   });
 
   it('clears the intent of a post published after its last look', async () => {

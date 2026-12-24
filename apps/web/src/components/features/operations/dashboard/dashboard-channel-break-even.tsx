@@ -3,7 +3,8 @@
 import { useId, useRef, useState } from "react";
 import type { DashboardChannelBreakEven as Channel, DashboardRequestPrice } from "@telegram-system/shared";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
-import { Card, Input } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { Card } from "@/components/ui/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import { DashboardBreakEvenTable, type BreakEvenSort } from "./dashboard-break-even-table";
@@ -101,7 +102,8 @@ export function DashboardChannelBreakEven({
               <label htmlFor={inputId} className="mb-1 block text-sm text-neutral-300">
                 {t("Cost per request", "Цена заявки")} ({currency})
               </label>
-              <Input
+              <CurrencyAmountInput
+                currency={currency}
                 id={inputId}
                 inputMode="decimal"
                 value={input}

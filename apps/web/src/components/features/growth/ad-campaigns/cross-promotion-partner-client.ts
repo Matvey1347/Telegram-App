@@ -20,6 +20,7 @@ export async function ensureCrossPromotionPartnerClient(input: {
   advertiserId: string | null;
   contact: string;
   telegramUsername: string;
+  workspaceId?: string;
 }) {
   if (input.advertiserId || !input.contact.trim()) return input.advertiserId;
   const telegramUsername =
@@ -31,7 +32,7 @@ export async function ensureCrossPromotionPartnerClient(input: {
   const advertisers = await telegramAdSalesApi.searchAdvertisers({
     q: telegramUsername,
     limit: 20,
-  });
+  }, input.workspaceId);
   return existingPartnerClientByTelegramIdentity(advertisers, telegramUsername)
     ?.id ?? null;
 }

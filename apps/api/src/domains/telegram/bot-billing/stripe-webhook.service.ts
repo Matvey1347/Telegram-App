@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   BotBillingProvider,
   BotSubscriptionStatus,
@@ -73,7 +69,8 @@ export class StripeWebhookService {
       !config.webhookSecretIv ||
       !config.webhookSecretAuthTag
     )
-      throw new NotFoundException('Stripe webhook endpoint is not configured');
+      // Same answer as a bad signature: do not reveal whether the config exists.
+      throw new BadRequestException('Invalid Stripe webhook signature');
     const webhookSecret = this.encryption.decrypt({
       encrypted: config.webhookSecretEncrypted,
       iv: config.webhookSecretIv,
@@ -104,24 +101,29 @@ export class StripeWebhookService {
     const object = event.data.object as StripeObject;
     const localSubscriptionId = this.localSubscriptionId(object);
     const providerSubscriptionId = this.providerSubscriptionId(object);
-    const local = localSubscriptionId
-      ? await this.prisma.botSubscription.findUnique({
-          where: { id: localSubscriptionId },
-        })
+    const configuredBotId =
+      config.botIntegrationId || object.metadata?.botIntegrationId;
+    const subscriptionFilter = localSubscriptionId
+      ? { id: localSubscriptionId }
       : providerSubscriptionId
-        ? await this.prisma.botSubscription.findFirst({
-            where: {
-              OR: [
-                { providerSubscriptionId },
-                { providerSubscription: { providerSubscriptionId } },
-              ],
-            },
-          })
+        ? {
+            OR: [
+              { providerSubscriptionId },
+              { providerSubscription: { providerSubscriptionId } },
+            ],
+          }
         : null;
-    const botIntegrationId =
-      config.botIntegrationId ||
-      local?.botIntegrationId ||
-      object.metadata?.botIntegrationId;
+    // Workspace-wide endpoints can receive invoices without bot metadata.
+    const local = subscriptionFilter
+      ? await this.prisma.botSubscription.findFirst({
+          where: {
+            workspaceId: config.workspaceId,
+            ...(configuredBotId && { botIntegrationId: configuredBotId }),
+            ...subscriptionFilter,
+          },
+        })
+      : null;
+    const botIntegrationId = configuredBotId || local?.botIntegrationId;
     if (!botIntegrationId)
       throw new BadRequestException('Stripe event has no billing bot context');
     const bot = await this.prisma.telegramBotIntegration.findFirst({
@@ -177,26 +179,15 @@ export class StripeWebhookService {
 
     await this.prisma.$transaction(
       async (tx) => {
-        const subscription = localSubscriptionId
+        const subscription = subscriptionFilter
           ? await tx.botSubscription.findFirst({
               where: {
-                id: localSubscriptionId,
-                botIntegrationId,
                 workspaceId: config.workspaceId,
+                botIntegrationId,
+                ...subscriptionFilter,
               },
             })
-          : providerSubscriptionId
-            ? await tx.botSubscription.findFirst({
-                where: {
-                  botIntegrationId,
-                  workspaceId: config.workspaceId,
-                  OR: [
-                    { providerSubscriptionId },
-                    { providerSubscription: { providerSubscriptionId } },
-                  ],
-                },
-              })
-            : null;
+          : null;
         await tx.botBillingEvent.create({
           data: {
             workspaceId: config.workspaceId,

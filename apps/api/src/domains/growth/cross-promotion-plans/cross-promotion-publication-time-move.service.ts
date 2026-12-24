@@ -1,22 +1,23 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
+  CrossPromotionMoveConflictDetails,
   CrossPromotionPublicationChannelMove,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { managedPostMoveAllowlist } from '../../../config/deployment-config';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
+import { saveRefusal } from './cross-promotion-save-refusal';
 
 /** A competing plan edit between the read and the write: read again. */
 const PLAN_WRITE_ATTEMPTS = 3;
@@ -47,10 +48,6 @@ export class CrossPromotionPublicationTimeMoveService {
     input: { from: Date; to: Date },
   ) {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
-    // Until the W4 check on the authorized test channel (R1b3b removes it).
-    const allowed = managedPostMoveAllowlist();
-    if (!allowed.workspaceIds.has(workspaceId))
-      throw new ForbiddenException('Moves are not enabled yet');
     // Telegram keeps whole seconds; the plan records what is requested.
     const to = new Date(Math.floor(input.to.getTime() / 1000) * 1000);
     const { from } = input;
@@ -59,8 +56,10 @@ export class CrossPromotionPublicationTimeMoveService {
       select: { status: true, placementPostIds: true, publicationPost: true },
     });
     if (!plan) throw new NotFoundException('Cross-promotion plan not found');
-    if (plan.status === 'CANCELLED' || plan.status === 'RESCHEDULING')
-      throw new ConflictException('This promotion is being changed or ended');
+    if (plan.status === 'CANCELLED')
+      throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
+    if (plan.status === 'RESCHEDULING')
+      throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
     const publication = (
       plan.publicationPost as CrossPromotionPlacementPost
     ).publisherPublications?.find((item) => item.id === publicationId);
@@ -80,10 +79,6 @@ export class CrossPromotionPublicationTimeMoveService {
       throw new ConflictException(
         'The publication is no longer at this time; reload and try again.',
       );
-    // Every channel must be allowed: Test 2 shares its workspace with real
-    // channels.
-    if (posts.some((post) => !allowed.channelIds.has(post.telegramChannelId)))
-      throw new ForbiddenException('Moves are not enabled yet');
 
     const results: CrossPromotionPublicationChannelMove[] = [];
     let shaped: Awaited<ReturnType<typeof this.recordTimes>> | undefined;
@@ -142,6 +137,13 @@ export class CrossPromotionPublicationTimeMoveService {
       message: `Telegram did not move the post in ${refused.length} of ${results.length} channels.`,
       plan: shaped,
       channels: results,
+      details: {
+        channels: results.map(({ telegramChannelId, managedPostId, state }) => ({
+          telegramChannelId,
+          managedPostId,
+          state,
+        })),
+      } satisfies CrossPromotionMoveConflictDetails,
     });
   }
 
@@ -159,7 +161,8 @@ export class CrossPromotionPublicationTimeMoveService {
 
   /**
    * The plan shows the new time for the accepted channels still at `from`.
-   * The deletion moves with it, so the post stays up as long as planned.
+   * The deletion moves with it, so the post stays up as long as planned, and
+   * the plan's own time and lifecycle wake follow.
    */
   private async recordTimes(
     workspaceId: string,
@@ -173,34 +176,44 @@ export class CrossPromotionPublicationTimeMoveService {
       });
       if (!channels.size) return this.readService.shape(workspaceId, row);
       const post = row.publicationPost as CrossPromotionPlacementPost;
-      const publicationPost = {
-        ...post,
-        publisherPublications: post.publisherPublications?.map((item) =>
-          item.id !== publicationId
-            ? item
-            : {
-                ...item,
-                placements: item.placements.map((placement) =>
-                  channels.has(placement.telegramChannelId) &&
-                  +new Date(placement.scheduledAt) === +from
-                    ? {
-                        ...placement,
-                        scheduledAt: to.toISOString(),
-                        deleteAt: placement.deleteAt
-                          ? new Date(
-                              Date.parse(placement.deleteAt) + (+to - +from),
-                            ).toISOString()
-                          : placement.deleteAt,
-                      }
-                    : placement,
-                ),
-              },
-        ),
-      };
+      const shift = (placement: CrossPromotionChannelPlacementInput) =>
+        channels.has(placement.telegramChannelId) &&
+        +new Date(placement.scheduledAt) === +from
+          ? {
+              ...placement,
+              scheduledAt: to.toISOString(),
+              deleteAt: placement.deleteAt
+                ? new Date(
+                    Date.parse(placement.deleteAt) + (+to - +from),
+                  ).toISOString()
+                : placement.deleteAt,
+            }
+          : placement;
+      const publisherPublications = post.publisherPublications?.map((item) =>
+        item.id !== publicationId
+          ? item
+          : { ...item, placements: item.placements.map(shift) },
+      );
+      const times = (publisherPublications ?? [])
+        .flatMap((item) => item.placements)
+        .map((placement) => Date.parse(placement.scheduledAt))
+        .filter(Number.isFinite);
       const written = await this.prisma.crossPromotionPlan.updateMany({
         where: { id: planId, workspaceId, updatedAt: row.updatedAt },
         data: {
-          publicationPost,
+          publicationPost: {
+            ...post,
+            publisherPublications,
+            // The legacy mirror stays in step with the publications.
+            ...(post.publisherPlacements && {
+              publisherPlacements: post.publisherPlacements.map(shift),
+            }),
+          },
+          // The lifecycle only looks at a plan once its nextDueAt has come:
+          // a post moved earlier must wake it at the new time, so the
+          // publication is confirmed and deleted on the new schedule.
+          nextDueAt: row.nextDueAt && row.nextDueAt < to ? row.nextDueAt : to,
+          ...(times.length && { scheduledAt: new Date(Math.min(...times)) }),
         },
       });
       if (written.count === 1) {

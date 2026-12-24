@@ -1,13 +1,19 @@
 import { Injectable } from '@nestjs/common';
+import { buildCampaignFunnel, retainedAfterAdmission, totalApplications } from '../campaign-funnel';
+import { applyCreativeBenchmarks, evaluateCreativePerformance } from '../creative-performance';
 import { Prisma } from '@prisma/client';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import {
   createPaginatedResponse,
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
+import { campaignBotRequestShares } from './bot-request-share';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { valueCampaignResults } from './ad-campaign-result-money';
+import { readAdCampaignCostPage } from './ad-campaign-cost-order';
 import { AdCampaignQueryDto } from './dto';
 import {
   buildAdCampaignListWhere,
@@ -93,6 +99,7 @@ const CAMPAIGN_LIST_SELECT = {
       name: true,
       url: true,
       joinedCount: true,
+      memberLimit: true,
       requestedCount: true,
       joinedObservedAt: true, requestedObservedAt: true, joinedObserved: true, requestedObserved: true,
       isRevoked: true,
@@ -154,6 +161,9 @@ export class AdCampaignListReadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(
+      prisma,
+    ),
   ) {}
 
   async findAll(userId: string, query: AdCampaignQueryDto = {}) {
@@ -161,23 +171,38 @@ export class AdCampaignListReadService {
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const where = buildAdCampaignListWhere(workspaceId, query);
     const pagination = normalizePagination(query);
+    const costCurrency =
+      query.sort === 'cost_asc' || query.sort === 'cost_desc'
+        ? await this.resolveDisplayCurrency(workspaceId, query.displayCurrency)
+        : undefined;
     const exactPageOrder = Boolean(
       query.search?.trim() || query.dateFrom || query.dateTo || query.sort,
     );
     let rows: CampaignListRow[];
     let totalItems: number;
     if (exactPageOrder) {
-      const [pageIds, count] = await Promise.all([
-        this.prisma.$queryRaw<AdCampaignPageId[]>(
-          buildAdCampaignPageIdQuery(
-            workspaceId,
-            query,
-            pagination.skip,
-            pagination.take,
-          ),
-        ),
-        this.prisma.adCampaign.count({ where }),
-      ]);
+      const [pageIds, count]: readonly [AdCampaignPageId[], number] =
+        costCurrency
+          ? await readAdCampaignCostPage(
+              this.prisma,
+              this.currencyConversionService,
+              workspaceId,
+              costCurrency,
+              query,
+              pagination.skip,
+              pagination.take,
+            )
+          : await Promise.all([
+              this.prisma.$queryRaw<AdCampaignPageId[]>(
+                buildAdCampaignPageIdQuery(
+                  workspaceId,
+                  query,
+                  pagination.skip,
+                  pagination.take,
+                ),
+              ),
+              this.prisma.adCampaign.count({ where }),
+            ]);
       const unorderedRows = pageIds.length
         ? await this.prisma.adCampaign.findMany({
             where: { workspaceId, id: { in: pageIds.map(({ id }) => id) } },
@@ -202,21 +227,55 @@ export class AdCampaignListReadService {
         this.prisma.adCampaign.count({ where }),
       ]);
     }
-    const [legacyChannels, historySummaries] = await Promise.all([
+    const [legacyChannels, historySummaries, botShares] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
+      campaignBotRequestShares(this.prisma, workspaceId, rows.map((row) => row.id)),
     ]);
-    return createPaginatedResponse(
-      rows.map((row) =>
-        this.mapRow(
-          row,
-          legacyChannels,
-          historySummaries,
-        ),
-      ),
-      totalItems,
-      pagination,
+    const items = applyCreativeBenchmarks(
+      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, botShares.get(row.id) ?? 0)),
     );
+    const valued = items.length
+      ? await this.valueResults(
+          workspaceId,
+          items,
+          costCurrency ?? query.displayCurrency,
+        )
+      : [];
+    return createPaginatedResponse(valued, totalItems, pagination);
+  }
+
+  private async resolveDisplayCurrency(
+    workspaceId: string,
+    displayCurrency?: string,
+  ) {
+    return (
+      displayCurrency ??
+      (
+        await this.prisma.workspace.findUniqueOrThrow({
+          where: { id: workspaceId },
+          select: { primaryCurrency: true },
+        })
+      ).primaryCurrency
+    );
+  }
+
+  private async valueResults(
+    workspaceId: string,
+    items: Array<ReturnType<AdCampaignListReadService['mapRow']>>,
+    displayCurrency?: string,
+  ) {
+    const target = await this.resolveDisplayCurrency(
+      workspaceId,
+      displayCurrency,
+    );
+    const money = await valueCampaignResults(
+      this.currencyConversionService,
+      workspaceId,
+      target,
+      items,
+    );
+    return items.map((item, index) => ({ ...item, resultMoney: money[index] }));
   }
 
   private async resolveLegacyChannels(
@@ -272,6 +331,7 @@ export class AdCampaignListReadService {
     row: CampaignListRow,
     legacyChannels: Map<string, TelegramSource>,
     historySummaries: Map<string, CampaignListHistorySummary>,
+    botShare = 0,
   ) {
     const linkedPromos = new Map(
       [row.promo, ...row.promos.map((link) => link.promo)]
@@ -299,10 +359,17 @@ export class AdCampaignListReadService {
     const counts = campaignInviteWindowMetrics(row.inviteLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
     const unavailable = counts.joined == null || counts.pending == null;
     const effectiveJoined = row.inviteLinks.length ? counts?.joined ?? null : row.joinedCount;
-    const requestedCount = counts.pending;
+    const requestedCount = counts.pending == null ? null : counts.pending + botShare;
     const attributedCount = effectiveJoined == null || requestedCount == null
       ? null : effectiveJoined + requestedCount;
     const costAmount = Number(row.price);
+    const subscribers = retainedAfterAdmission({ estimatedActive: null, joined: effectiveJoined });
+    const funnelInput = {
+      cost: costAmount,
+      views: row.sourcePostViews ?? null,
+      requests: totalApplications(requestedCount, subscribers),
+      subscribers,
+    };
     const { presentationIcon, ...channel } = row.telegramChannel;
     return {
       ...row,
@@ -349,6 +416,8 @@ export class AdCampaignListReadService {
             ? costAmount / attributedCount
             : null,
         costPerNetSubscriber: null,
+        funnel: buildCampaignFunnel(funnelInput),
+        creativeVerdict: evaluateCreativePerformance(funnelInput),
         attributionSource: 'mtproto_invite_link_usage',
       },
     };

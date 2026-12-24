@@ -49,6 +49,12 @@ migration remains a hard failure.
 Fresh databases do not require the flag: `pnpm db:deploy:safe` detects the
 missing migration table and applies the baseline normally.
 
+A clean install leaves the marker table `_baseline_fresh_install` until the
+baseline and the tenant-specific skip are recorded. If the install is
+interrupted, the next `pnpm db:deploy:safe` run resumes it under the same lock
+before any early exit. The skip is recorded only while the target workspace
+is absent; if it exists, `migrate deploy` applies the migration normally.
+
 Railway's `preDeployCommand`, CI, and the development runner use this safe
 workflow. Running `prisma migrate deploy` directly on a completely empty
 database is not a supported bootstrap path: the historical
