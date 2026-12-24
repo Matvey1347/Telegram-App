@@ -23,6 +23,7 @@ beforeEach(() => {
     return {
       adSlotsByChannel: Object.fromEntries(batch.map((id) => [id, []])),
       publications: batch.map((id) => ({ id: `post-${id}` })), placements: batch.map((id) => ({ id: `ad-${id}` })),
+      carriedTops: batch.map((id) => ({ channelId: id, until: range.from })),
     } as never;
   });
 });
@@ -33,12 +34,21 @@ it("reads more than 100 channels in parts and joins them without gaps or repeats
   expect(Object.keys(result.current.data!.adSlotsByChannel)).toEqual(ids(120));
   expect(result.current.data!.publications.map(({ id }) => id)).toEqual(ids(120).map((id) => `post-${id}`));
   expect(result.current.data!.placements.map(({ id }) => id)).toEqual(ids(120).map((id) => `ad-${id}`));
+  expect(result.current.data!.carriedTops.map(({ channelId }) => channelId)).toEqual(ids(120));
 });
 
-it("keeps one request for a usual workspace", async () => {
-  const result = calendar(50);
+it("reads the whole board in one request up to the API limit", async () => {
+  const result = calendar(100);
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(read).toHaveBeenCalledOnce();
+});
+
+it("splits only when one read would not fit the API row limit", async () => {
+  read.mockRejectedValueOnce({ response: { status: 400 } });
+  const result = calendar(80);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(read.mock.calls.map(([batch]) => batch.length)).toEqual([80, 50, 30]);
+  expect(result.current.data!.placements).toHaveLength(80);
 });
 
 it("fails as a whole when one part fails, instead of showing those channels as free", async () => {

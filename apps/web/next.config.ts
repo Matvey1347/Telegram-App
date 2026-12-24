@@ -3,10 +3,13 @@ import type { NextConfig } from "next";
 // Inline on purpose: next.config.ts is transpiled to a standalone file at start,
 // and a relative import of src/ is missing from the Railway runtime image.
 /** CRM tabs removed in task 309; old bookmarks land on the deals tab. */
-const CRM_REMOVED_ROUTE_REDIRECTS = [
-  { source: "/ad-sales/calendar", destination: "/ad-sales/sales", permanent: false },
-  { source: "/ad-sales/analytics", destination: "/ad-sales/sales", permanent: false },
-] as const;
+const CRM_REMOVED_ROUTE_REDIRECTS = ["", "/new"].flatMap((design) =>
+  ["calendar", "analytics"].map((tab) => ({
+    source: `${design}/ad-sales/${tab}`,
+    destination: `${design}/ad-sales/sales`,
+    permanent: false,
+  })),
+);
 
 function configuredDevHostname(value: string | undefined) {
   if (!value) return undefined;

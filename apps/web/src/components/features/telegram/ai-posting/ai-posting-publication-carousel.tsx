@@ -144,7 +144,7 @@ export function AiPostingPublicationCarousel({
   });
 
   if (!slots.length) return null;
-  const navigation = navigationCount > 1 && (
+  const navigation = (
     <div className="flex items-center justify-between gap-2">
       <Button variant="secondary" aria-label="Предыдущая публикация" disabled={navigationIndex === 0}
         onClick={() => setNavigationIndex(navigationIndex - 1)}>
@@ -221,7 +221,7 @@ export function AiPostingPublicationCarousel({
 
       <div className="grid min-w-0 gap-4 border-t border-neutral-800 pt-4">
         <div className="min-w-0">
-          <div className="mx-auto w-full max-w-[346px] [&_.telegram-preview-text]:text-[13px] [&_.telegram-preview-text]:leading-4">
+          <div className="mx-auto w-full max-w-[346px]">
             <TelegramPostPreview
               channelTitle={channelTitle}
               captionLengthMax={captionLengthMax}

@@ -3,7 +3,7 @@ id: 9721
 title: "Новый дизайн: расходы AI, задачи, корзина"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 22
 depends: [9702, 9704, 9705]
 links:

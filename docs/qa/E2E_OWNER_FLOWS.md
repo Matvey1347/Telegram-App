@@ -61,7 +61,9 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `vp-move` | Same started VP: moving the still-scheduled post sends the save (Telegram takes the move or reports a channel it refused); the screen shows words, never a `telegramPosts.*` / `CROSS_PROMOTION_*` key. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
+| `v2-sale-multi-channel`, `v2-sale-deal` | The two scenarios above with the sale made in the step window of the v2 design; the stored sale, placements, receipt and ledger are checked by the same assertions |
 | `calendar-import-narrow` | Russian UI: at 1440px the Import and Calendar header buttons share a row; at 390px the calendar import modal has no horizontal overflow before and after a two-post plan loads |
+| `v2-new-address` | With the old design saved, `/new/<page>` opens the new one: menu links, reload, Back, server redirects, a page with an id, a plain in-app address, sign-in and its return path all keep `/new`; `/old/<page>` and plain addresses show the old design. |
 | `campaign-link` | Create an ad campaign on a channel with an existing invite link, then edit its amount; the link stays attached and no second campaign appears. Registering a new link needs Telegram (MTProto), so the link row is seeded. |
 | `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
 | `groshly-debt` | Lend money in Groshly with the cash movement recorded, then settle the whole debt; debt is settled, ledger has two entries and the account returns to its opening balance |

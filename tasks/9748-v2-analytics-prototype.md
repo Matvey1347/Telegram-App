@@ -3,7 +3,7 @@ id: 9748
 title: "Новый дизайн: «Аналитика» как в прототипе"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9708]
 links: "issue #2051"

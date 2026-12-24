@@ -14,6 +14,7 @@ import type {
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import {
   hasMeaningfulAdSaleDraft,
@@ -75,7 +76,7 @@ export function useAdSaleModalSession(
   }: AdSalePlacementSession,
 ) {
   const [leads, setLeads] = useState(false);
-  const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
+  const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "", currency: "" });
   const [externalSale, setExternalSale] = useState(false);
   const [externalChannelOwner, setExternalChannelOwner] = useState("");
   const [externalAmount, setExternalAmount] = useState("");
@@ -133,7 +134,7 @@ export function useAdSaleModalSession(
         ]
       : [];
     return {
-      leads: false, leadPrice: "", leadCount: "", externalSale: false, externalChannelOwner: "", externalAmount: "",
+      leads: false, leadPrice: "", leadCount: "", leadCurrency: "", externalSale: false, externalChannelOwner: "", externalAmount: "",
       advertiserTelegram: initialAdvertiser?.telegramUsername ?? "",
       advertiserContact:
         initialAdvertiser?.telegramUsername ??
@@ -183,7 +184,7 @@ export function useAdSaleModalSession(
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
       setLeads(draft.leads ?? false);
-      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "" });
+      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
       setExternalAmount(draft.externalAmount ?? "");
@@ -225,7 +226,7 @@ export function useAdSaleModalSession(
 
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
-      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, externalSale, externalChannelOwner, externalAmount,
+      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", externalSale, externalChannelOwner, externalAmount,
       advertiserTelegram,
       advertiserContact,
       selectedAdvertiserId,

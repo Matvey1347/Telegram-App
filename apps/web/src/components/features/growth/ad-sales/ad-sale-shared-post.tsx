@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import type { TelegramChannel } from "@/lib/api";
 import { Button } from "@/components/ui/primitives";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { SalePlacementDraft } from "./ad-sale-types";
 import { PlacementPostComposer } from "./placement-post/placement-post-composer";
-import { hasPlacementPostContent } from "./placement-post/placement-post-content";
-import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
-import { renderAdSaleBotPreview } from "./ad-sale-invite-template";
+import { systemBotConnectUrl, useAdSaleSharedPost } from "./use-ad-sale-shared-post";
 import { AdSalePostLinkReplacer } from "./ad-sale-post-link-replacer";
 
 export function AdSaleSharedPost({
@@ -32,75 +30,17 @@ export function AdSaleSharedPost({
   onConfigureSeparatePosts?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [pendingSharedDraft, setPendingSharedDraft] =
-    useState<PlacementManagedPostDraft | null>(null);
   const first = placements[0];
   const channel = channels.find((item) => item.id === first?.channelId);
-  const placementDraft = placements.find(
-    (item) => item.managedPostDraft,
-  )?.managedPostDraft;
-  const draft = placementDraft ?? pendingSharedDraft;
-  const draftHasContent = placements.length
-    ? placements.every((placement) => hasPlacementPostContent(placement.managedPostDraft))
-    : hasPlacementPostContent(pendingSharedDraft);
-  const updateSharedDraft = (
-    nextDraft: PlacementManagedPostDraft | null,
-    clearInviteLinks = false,
-  ) => {
-    if (!placements.length) {
-      setPendingSharedDraft(nextDraft);
-      return;
-    }
-    setPlacements((current) => current.map((placement) => ({
-      ...placement,
-      managedPostDraft: nextDraft,
-      ...(clearInviteLinks ? { inviteLinkUrl: "" } : {}),
-      telegramPostId: null,
-    })));
-  };
-  useEffect(() => {
-    if (!pendingSharedDraft || !placements.length) return;
-    setPlacements((current) => current.map((placement) => ({
-      ...placement,
-      managedPostDraft: pendingSharedDraft,
-      telegramPostId: null,
-    })));
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPendingSharedDraft(null);
-  }, [pendingSharedDraft, placements.length, setPlacements]);
   const allFuture = placements.every(
     (placement) =>
       placement.date >= channelLocalDateKey(new Date(), placement.timezone),
   );
-  const previewInviteLink = placements.find((placement) =>
-    placement.inviteLinkUrl?.trim(),
-  )?.inviteLinkUrl;
-  const botFlow = useTelegramSystemBotPostFlow({
-    mode: "single",
-    recoveryKey: "ad-sale",
-    importContext: "Ad sale",
-    workspaceId,
-    botUsername: systemBotUsername,
-    onImported: (importedDraft) => {
-      setExpanded(true);
-      updateSharedDraft(importedDraft);
-    },
-    previewDraft: draft
-      ? renderAdSaleBotPreview(draft, previewInviteLink)
-      : null,
-    errorCopy: {
-      read: "Could not load the post from Telegram. Try again.",
-      start: "Could not prepare the bot workspace. Try again.",
-      preview: "Could not send the post to the bot. Try again.",
-    },
+  const { draft, draftHasContent, updateSharedDraft, botFlow } = useAdSaleSharedPost({
+    placements, setPlacements, workspaceId, systemBotUsername, onImported: () => setExpanded(true),
   });
   const isSinglePlacement = placements.length === 1;
-  const normalizedSystemBotUsername = systemBotUsername
-    ?.trim()
-    .replace(/^@+/, "");
-  const systemBotConnectUrl = normalizedSystemBotUsername
-    ? `https://t.me/${encodeURIComponent(normalizedSystemBotUsername)}?start=connect`
-    : null;
+  const connectUrl = systemBotConnectUrl(systemBotUsername);
   return (
     <section className="rounded-xl border border-blue-900/70 bg-blue-950/20 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -193,9 +133,9 @@ export function AdSaleSharedPost({
           ) : null}
           {mode === "shared" &&
           systemBotConnected !== true &&
-          systemBotConnectUrl ? (
+          connectUrl ? (
             <a
-              href={systemBotConnectUrl}
+              href={connectUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 transition hover:border-neutral-600 hover:bg-neutral-800"
