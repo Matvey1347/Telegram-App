@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useAppearance } from "@/providers/appearance-provider";
 import styles from "./section-tabs.module.css";

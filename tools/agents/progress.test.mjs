@@ -365,3 +365,8 @@ test("digest shows the published snapshot, also after a failed publication, and 
   rmSync(join(dir, "site-publication.json"));
   assert.match(digest(), /Публикации сайта нет/);
 });
+
+test("the generated table is not committed to docs/ROADMAP.md", () => {
+  const roadmap = readFileSync(new URL("../../docs/ROADMAP.md", import.meta.url), "utf8");
+  assert.ok(!roadmap.includes("tasks:table:start"), "status PRs would conflict on a committed table");
+});

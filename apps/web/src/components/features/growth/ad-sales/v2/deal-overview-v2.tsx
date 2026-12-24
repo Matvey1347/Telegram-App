@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { ArrowLeft, ChevronRight, Trash2 } from "lucide-react";
 import { CrmClientField } from "@/components/features/growth/crm/crm-client-field";
 import { MemberSelect } from "@/components/features/workspace/member-select";

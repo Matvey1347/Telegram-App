@@ -75,4 +75,9 @@ export class DashboardTheoryController {
   ) {
     return this.service.complete(user.sub, id, dto);
   }
+
+  @Post(':id/reopen')
+  reopen(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.service.reopen(user.sub, id);
+  }
 }

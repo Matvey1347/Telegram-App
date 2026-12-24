@@ -123,6 +123,17 @@ describe("ProtectedRoute", () => {
     expect(navigationMocks.replace).not.toHaveBeenCalled();
   });
 
+  it("returns to the same page of the new design, or to an allowed one", async () => {
+    vi.mocked(usePathname).mockReturnValue("/new/login");
+    const session = { isTokenReady: true, isAuthResolved: true, isLoading: false, isAuthenticated: true, error: null };
+    for (const [featureIds, target] of [[["finance"], "/new/finance"], [["posts"], "/new/telegram-posts"]] as const) {
+      window.history.replaceState({}, "", "/new/login?redirect=%2Fnew%2Ffinance");
+      useAuthMock.mockReturnValue({ ...session, workspace: { access: { featureIds } } });
+      renderWithProviders(<ProtectedRoute><div>Login page</div></ProtectedRoute>);
+      await waitFor(() => expect(navigationMocks.replace).toHaveBeenLastCalledWith(target));
+    }
+  });
+
   it("redirects a resolved authenticated login visit to its safe return path", async () => {
     vi.mocked(usePathname).mockReturnValue("/login");
     window.history.replaceState({}, "", "/login?redirect=%2Fsettings");
