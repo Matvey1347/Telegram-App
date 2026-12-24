@@ -25,7 +25,8 @@ estimate: 2
 
 Аккаунт без права публиковать передаёт пост боту в том же claim, пост выходит один раз. Частично отправленный
 пост и операции `STARTED`, `UNKNOWN`, `BLOCKED`, `ACKED` на другой транспорт не переходят.
+Если первую часть уже принял бот, а процесс упал до записи номеров сообщений, пост дошлёт тоже бот.
 
 ## Регрессионный тест
 
-`telegram-managed-post-sender-failover.postgres.integration.spec.ts`, блок «change of transport».
+`telegram-managed-post-sender-failover.postgres.integration.spec.ts`, блок «change of transport»; `telegram-managed-post-publisher-source.spec.ts`.

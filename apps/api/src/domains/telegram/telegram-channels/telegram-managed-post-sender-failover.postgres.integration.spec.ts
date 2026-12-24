@@ -494,6 +494,105 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
       },
     );
 
+    it('does not start an operation that another executor handed over meanwhile', async () => {
+      await journal.begin(via('MTPROTO'));
+      await db.telegramManagedPostSendOperation.updateMany({
+        where: { postId },
+        data: { status: 'READY' },
+      });
+      const operation = db.telegramManagedPostSendOperation;
+      const stale = new TelegramManagedPostSendJournalService({
+        $queryRaw: db.$queryRaw.bind(db),
+        telegramManagedPost: db.telegramManagedPost,
+        telegramManagedPostSendOperation: {
+          createMany: operation.createMany.bind(operation),
+          updateMany: operation.updateMany.bind(operation),
+          findUniqueOrThrow: async (
+            args: Parameters<typeof operation.findUniqueOrThrow>[0],
+          ) => {
+            const row = await operation.findUniqueOrThrow(args);
+            const { sourceType, sourceId, payloadHash } = via('BOT');
+            await operation.updateMany({
+              where: { postId },
+              data: { sourceType, sourceId, payloadHash },
+            });
+            return row;
+          },
+        },
+      } as never);
+
+      await expect(
+        claimed(() => stale.begin(via('MTPROTO'))),
+      ).rejects.toBeInstanceOf(AmbiguousManagedPostSendError);
+      expect(await operations()).toMatchObject([
+        { sourceType: 'BOT', status: 'READY', attemptCount: 1 },
+      ]);
+    });
+
+    it('refuses another payload from a sender of the same transport', async () => {
+      await refuseWith(0, 'primary-bot');
+
+      await expect(
+        claimed(() =>
+          journal.begin({
+            ...input(0, 'reserve-bot'),
+            payloadHash: managedPostSendPayloadHash({ text: 'edited' }),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(AmbiguousManagedPostSendError);
+      expect(await operations()).toMatchObject([
+        { sourceId: 'primary-bot', status: 'SENDER_REFUSED' },
+      ]);
+    });
+
+    it('finishes a post with the transport that delivered its first part before a crash', async () => {
+      const first = await journal.begin(via('BOT'));
+      await journal.confirmed(first.key, ['101']);
+      await journal.begin(via('BOT', 1));
+      await db.telegramManagedPostSendOperation.updateMany({
+        where: { postId, ordinal: 1 },
+        data: { status: 'READY' },
+      });
+      // The crash came before the post itself stored message 101.
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          status: 'SCHEDULED',
+          deliveryClaimOwner: null,
+          deliveryClaimExpiresAt: null,
+        },
+      });
+      const acceptedVia: unknown[] = [];
+      const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
+        db as never,
+        {
+          publishManagedPost: async () => {
+            acceptedVia.push(
+              managedPostDeliveryContext.getStore()?.acceptedVia,
+            );
+            await db.telegramManagedPost.update({
+              where: { id: postId },
+              data: { status: 'PUBLISHED' },
+            });
+          },
+        } as never,
+        journal,
+        {} as never,
+      );
+
+      await dispatcher.dispatch({
+        id: postId,
+        workspaceId,
+        telegramChannelId: channelId,
+      });
+      const row = () =>
+        db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+      for (let i = 0; i < 100 && (await row()).deliveryClaimOwner; i++)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(acceptedVia).toEqual(['BOT']);
+    });
+
     it('keeps a partly delivered post on its transport', async () => {
       const first = await journal.begin(via('BOT'));
       await journal.confirmed(first.key, ['101']);

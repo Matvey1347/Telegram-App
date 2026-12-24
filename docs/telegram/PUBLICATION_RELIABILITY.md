@@ -702,7 +702,11 @@ match. A definite non-send (`SENDER_REFUSED`, `READY`, 408, or a 429 under the
 rules below) of the only operation of a post, ordinal 0, may move to the other
 transport under the claim; the journal then stores the new payload. A post with
 any further operation stays on its transport, because MTProto sends the whole
-post as one operation and would repeat the delivered parts. `STARTED`,
+post as one operation and would repeat the delivered parts. The next claim
+starts with the transport that delivered a part, even if a crash left the post
+without message IDs. A new payload from a sender of the same transport is
+refused. An operation starts only for the sender, transport and payload it holds
+at that moment. `STARTED`,
 `UNKNOWN`, `BLOCKED` and `ACKED` operations never move. An account without
 posting rights (`CHAT_WRITE_FORBIDDEN` in `errorMessage`) is a sender refusal.
 Regression: `telegram-managed-post-sender-failover.postgres.integration.spec.ts`,

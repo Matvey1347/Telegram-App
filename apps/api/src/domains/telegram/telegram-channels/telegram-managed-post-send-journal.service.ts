@@ -156,7 +156,9 @@ export class TelegramManagedPostSendJournalService {
           AND operation."channelId" = ${input.channelId}
           AND operation.ordinal = ${input.ordinal}
           AND (operation."payloadHash" = ${input.payloadHash}
-               OR (operation.ordinal = 0 AND NOT EXISTS (
+               OR (operation.ordinal = 0
+                   AND operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
+                   AND NOT EXISTS (
                  SELECT 1 FROM "TelegramManagedPostSendOperation" AS other
                  WHERE other."postId" = operation."postId" AND other.ordinal <> 0
                )))
@@ -210,7 +212,10 @@ export class TelegramManagedPostSendJournalService {
     const samePayload = row.payloadHash === input.payloadHash;
     const otherSender =
       row.sourceType !== input.sourceType || row.sourceId !== input.sourceId;
-    if (sameChannel && otherSender && (samePayload || input.ordinal === 0)) {
+    // Only another transport may bring another payload, and only for the start.
+    const otherTransport =
+      row.sourceType !== input.sourceType && input.ordinal === 0;
+    if (sameChannel && otherSender && (samePayload || otherTransport)) {
       // An acknowledged part is never sent again, whoever sent it; the rest of
       // the post continues with the next sender.
       if (row.status === 'ACKED' && samePayload)
@@ -270,6 +275,10 @@ export class TelegramManagedPostSendJournalService {
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: {
           id: row.id,
+          // Another executor may have handed the operation over since the read.
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          payloadHash: input.payloadHash,
           status: { in: ['READY', 'REJECTED'] },
           OR: [{ retryAt: null }, { retryAt: { lte: now } }],
         },
@@ -463,11 +472,14 @@ export class TelegramManagedPostSendJournalService {
       orderBy: { ordinal: 'asc' },
       select: {
         status: true,
+        sourceType: true,
         retryAt: true,
         startedAt: true,
         createdAt: true,
       },
     });
+    // The transport that delivered a part: only it can continue the post.
+    const acceptedVia = rows.find((row) => row.status === 'ACKED')?.sourceType;
     const uncertain = rows.filter(
       (row) => row.status === 'UNKNOWN' || row.status === 'STARTED',
     );
@@ -491,6 +503,7 @@ export class TelegramManagedPostSendJournalService {
     )
       return {
         state: 'BLOCKED' as const,
+        acceptedVia,
         retryAt: null,
         // Only senders refused: another sender may still take the post.
         senderRefused: rows.every((row) => row.status !== 'BLOCKED'),
@@ -499,8 +512,9 @@ export class TelegramManagedPostSendJournalService {
       .filter((row) => row.status === 'REJECTED' && row.retryAt)
       .map((row) => row.retryAt!)
       .sort((a, b) => b.getTime() - a.getTime())[0];
-    if (retryAt) return { state: 'RETRY' as const, retryAt };
+    if (retryAt) return { state: 'RETRY' as const, acceptedVia, retryAt };
     return {
+      acceptedVia,
       state:
         rows.length && rows.every((row) => row.status === 'ACKED')
           ? ('ACKED' as const)
