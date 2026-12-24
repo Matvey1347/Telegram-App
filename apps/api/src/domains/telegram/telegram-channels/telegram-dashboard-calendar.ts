@@ -12,6 +12,7 @@ import type {
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
+import { readProtectedHistory } from './telegram-dashboard-protected-history';
 import {
   partnerPresenter,
   partnerSelect,
@@ -70,84 +71,87 @@ export async function readDashboardCalendar(
   const range = { gte: from, lt: new Date(+to + 2 * 86400000) };
   const scope = { workspaceId, telegramChannelId: { in: ids } };
   const limit = 5000;
-  const [channels, ads, managed, history, carriedTops] = await Promise.all([
-    db.telegramChannel.findMany({
-      where: { workspaceId, id: { in: ids } },
-      select: {
-        id: true,
-        autoSyncEnabled: true,
-        syncIncludePostMetrics: true,
-        postsSyncFrom: true,
-        syncSourceStates: { where: { source: 'syncIncludePostMetrics' } },
-      },
-    }),
-    db.telegramAdSalePlacement.findMany({
-      where: {
-        ...scope,
-        status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
-        OR: [{ scheduledAt: range }, { publishedAt: range }],
-      },
-      take: limit + 1,
-      select: {
-        status: true,
-        managedPostId: true,
-        telegramPostId: true,
-        id: true,
-        telegramChannelId: true,
-        telegramAdSaleId: true,
-        // Read below only with access to sales; the cast keeps the row type exact.
-        sale: (canReadSales && { select: saleSelect }) as {
-          select: typeof saleSelect;
+  const seesAll = canReadSales && access.promotions;
+  const [channels, ads, managed, history, carriedTops, guarded] =
+    await Promise.all([
+      db.telegramChannel.findMany({
+        where: { workspaceId, id: { in: ids } },
+        select: {
+          id: true,
+          autoSyncEnabled: true,
+          syncIncludePostMetrics: true,
+          postsSyncFrom: true,
+          syncSourceStates: { where: { source: 'syncIncludePostMetrics' } },
         },
-        agreedPrice: true,
-        currency: true,
-        expectedViews: true,
-        publishedAt: true,
-        scheduledAt: true,
-        deletedAt: true,
-        plannedDeleteAt: true,
-        topDurationMinutesSnapshot: true,
-        feedDurationHoursSnapshot: true,
-        deleteAfterHoursSnapshot: true,
-        isPermanentSnapshot: true,
-      },
-    }),
-    db.telegramManagedPost.findMany({
-      where: {
-        ...scope,
-        OR: [
-          { status: { in: ['SCHEDULED', 'PUBLISHING'] }, scheduledAt: range },
-          { publishedAt: range },
-        ],
-      },
-      take: limit + 1,
-      select: {
-        id: true,
-        telegramChannelId: true,
-        title: true,
-        scheduledAt: true,
-        publishedAt: true,
-        status: true,
-        deleteAt: true,
-        telegramRemoteStatus: true,
-        telegramMessageIds: true,
-        telegramPostId: true,
-        group: { select: { systemKey: true } },
-        mutualPromotionDelivery: {
-          select: {
-            folderPostId: true,
-            folderPost: { select: { folder: { select: { title: true } } } },
+      }),
+      db.telegramAdSalePlacement.findMany({
+        where: {
+          ...scope,
+          status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
+          OR: [{ scheduledAt: range }, { publishedAt: range }],
+        },
+        take: limit + 1,
+        select: {
+          status: true,
+          managedPostId: true,
+          telegramPostId: true,
+          id: true,
+          telegramChannelId: true,
+          telegramAdSaleId: true,
+          // Read below only with access to sales; the cast keeps the row type exact.
+          sale: (canReadSales && { select: saleSelect }) as {
+            select: typeof saleSelect;
+          },
+          agreedPrice: true,
+          currency: true,
+          expectedViews: true,
+          publishedAt: true,
+          scheduledAt: true,
+          deletedAt: true,
+          plannedDeleteAt: true,
+          topDurationMinutesSnapshot: true,
+          feedDurationHoursSnapshot: true,
+          deleteAfterHoursSnapshot: true,
+          isPermanentSnapshot: true,
+        },
+      }),
+      db.telegramManagedPost.findMany({
+        where: {
+          ...scope,
+          OR: [
+            { status: { in: ['SCHEDULED', 'PUBLISHING'] }, scheduledAt: range },
+            { publishedAt: range },
+          ],
+        },
+        take: limit + 1,
+        select: {
+          id: true,
+          telegramChannelId: true,
+          title: true,
+          scheduledAt: true,
+          publishedAt: true,
+          status: true,
+          deleteAt: true,
+          telegramRemoteStatus: true,
+          telegramMessageIds: true,
+          telegramPostId: true,
+          group: { select: { systemKey: true } },
+          mutualPromotionDelivery: {
+            select: {
+              folderPostId: true,
+              folderPost: { select: { folder: { select: { title: true } } } },
+            },
           },
         },
-      },
-    }),
-    db.$queryRaw<Message[]>`
+      }),
+      db.$queryRaw<Message[]>`
       SELECT id, "telegramChannelId", "telegramMessageId", "postDate", left(text, 120) AS title,
         "rawMessage"->>'groupedId' AS album FROM "TelegramPost"
       WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
-    canReadSales ? readCarriedTops(db, workspaceId, ids, from) : [],
-  ]);
+      canReadSales ? readCarriedTops(db, workspaceId, ids, from) : [],
+      seesAll ? [] : readProtectedHistory(db, workspaceId, ids, from, range.lt),
+    ]);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(
       'Select fewer channels or a shorter calendar range',
@@ -169,8 +173,22 @@ export async function readDashboardCalendar(
     partnerPresenter(canReadSales ? ads.map((ad) => ad.sale.advertiser) : []),
   ]);
   const linked = new Set(ads.map((a) => a.managedPostId));
+  // The sale of a post in the range may itself be dated outside it.
+  const sold = new Set(
+    canReadSales || !managed.length
+      ? []
+      : (
+          await db.telegramAdSalePlacement.findMany({
+            where: {
+              workspaceId,
+              managedPostId: { in: managed.map((post) => post.id) },
+            },
+            select: { managedPostId: true },
+          })
+        ).map((placement) => placement.managedPostId),
+  );
   const kindOf = (post: (typeof managed)[number]) =>
-    linked.has(post.id)
+    linked.has(post.id) || sold.has(post.id)
       ? 'AD'
       : isVp(post)
         ? 'VP'
@@ -196,11 +214,13 @@ export async function readDashboardCalendar(
   // By the minute: a post comes out a few seconds after its slot begins.
   const slotKey = (channelId: string, at: string) =>
     channelId + ':' + at.slice(0, 16);
-  const slots = new Map(
-    Object.entries(adSlotsByChannel).flatMap(([id, rows]) =>
-      rows.map((row) => [slotKey(id, row.scheduledAt), row] as const),
-    ),
-  );
+  // A channel can have two ad slots in one minute: each of them is taken.
+  const slots = new Map<string, (typeof adSlotsByChannel)[string]>();
+  for (const [id, rows] of Object.entries(adSlotsByChannel))
+    for (const row of rows) {
+      const place = slotKey(id, row.scheduledAt);
+      slots.set(place, [...(slots.get(place) ?? []), row]);
+    }
   const occupy = (
     channelId: string,
     at: string,
@@ -208,18 +228,17 @@ export async function readDashboardCalendar(
     postId: string | null,
     postTitle: string,
   ) => {
-    const slot = slots.get(slotKey(channelId, at));
-    if (slot)
-      Object.assign(slot, {
-        state: 'OCCUPIED',
-        postId: canSee(kind) ? postId : null,
-        postTitle: canSee(kind) ? postTitle : null,
-      });
+    for (const slot of slots.get(slotKey(channelId, at)) ?? []) {
+      slot.state = 'OCCUPIED';
+      // Something hidden in the minute of a post the reader sees leaves that post named.
+      if (canSee(kind)) Object.assign(slot, { postId, postTitle });
+    }
   };
-  // The schedule names every post it finds. One unknown here may be a sale or a VP as well.
-  for (const slot of slots.values()) {
+  // The board's slots come without reservations. Should a caller pass named ones,
+  // a name stays only where this reader may see the post.
+  for (const slot of [...slots.values()].flat()) {
     const post = byId.get(slot.postId ?? '');
-    if (post ? !canSee(kindOf(post)) : !(canReadSales && access.promotions))
+    if (post ? !canSee(kindOf(post)) : !seesAll)
       Object.assign(slot, { postId: null, postTitle: null });
   }
   const mirrored = new Set([...ads, ...managed].map((p) => p.telegramPostId));
@@ -270,8 +289,13 @@ export async function readDashboardCalendar(
     });
   }
   // Suppress the whole album even when only a later member is linked.
-  const key = (m: Message) =>
+  const key = (m: Pick<Message, 'id' | 'telegramChannelId' | 'album'>) =>
     m.telegramChannelId + ':' + (m.album || 'post:' + m.id);
+  // History rows of a sale or a VP this reader may not see: they keep their real kind,
+  // so they take a slot and end a top, and leave with the rest of that kind.
+  const secret = new Map(
+    guarded.filter((m) => !canSee(m.kind)).map((m) => [key(m), m.kind]),
+  );
   const seen = new Set(
     history
       .filter(
@@ -288,7 +312,7 @@ export async function readDashboardCalendar(
       id: m.id,
       channelId: m.telegramChannelId,
       title: m.title ?? '',
-      kind: 'CONTENT',
+      kind: secret.get(key(m)) ?? 'CONTENT',
       managedPostId: null,
       at: m.postDate.toISOString(),
       status: 'PUBLISHED',
