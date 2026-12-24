@@ -1,6 +1,7 @@
 "use client";
 
 import { formatDateTime } from "@/lib/date-format";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CircleHelp, RefreshCw, Settings } from "lucide-react";
 import { TelegramChannelAdSalesSection } from "@/components/features/growth/ad-sales/telegram-channel-ad-sales-section";
 import { AppShell } from "@/components/layout/app-shell";
@@ -36,6 +37,7 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
 }
 
 function TelegramChannelAnalyticsContent({ id }: { id: string }) {
+  const i18n = useOptionalI18n();
   const v2 = useIsV2();
   const queries = useChannelAnalyticsQueries(id, !v2);
   const report = useChannelAnalyticsReport(id, queries);
@@ -90,6 +92,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             >
               <button
                 type="button"
+                aria-label={i18n?.t("common.syncStatus") ?? "Sync status"}
                 onClick={() => setSyncStatusOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-600/80 bg-slate-900 text-slate-200 transition hover:border-blue-400/70 hover:bg-slate-800 hover:text-white"
               >
@@ -111,6 +114,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             <InfoTooltip tip="Sync uses the best connected source available for each data type and records attribution.">
               <button
                 type="button"
+                aria-label={i18n?.t("common.syncInfo") ?? "About sync"}
                 onClick={() => setSyncScopeOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-600/80 bg-slate-900 text-slate-200 transition hover:border-blue-400/70 hover:bg-slate-800 hover:text-white"
               >

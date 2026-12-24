@@ -18,6 +18,8 @@ import {
   AiModelRegistry,
   TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID,
   TELEGRAM_POSTING_DRAFT_SCHEMA_ID,
+  AI_IMAGE_DEFECT_MODEL,
+  AI_IMAGE_DEFECT_PROMPT_VERSION,
   TELEGRAM_POSTING_REVIEW_SCHEMA_ID,
 } from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
@@ -131,6 +133,10 @@ export class AiAdmissionService {
       throw new BadRequestException('AI_POSTING_REVIEW_CATEGORY_INVALID');
     if (request.postcardReview && (request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || !request.image))
       throw new BadRequestException('AI_POSTCARD_REVIEW_CATEGORY_INVALID');
+    if (request.imageDefectReview && (
+      request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || !request.image || request.postcardReview
+    ))
+      throw new BadRequestException('AI_IMAGE_DEFECT_REVIEW_CATEGORY_INVALID');
     const imagePayloadInvalid =
       request.image !== undefined &&
       (![
@@ -270,6 +276,15 @@ export class AiAdmissionService {
                 schemaId: this.registry.schema(request.category, true).id,
                 promptVersion: 'telegram-posting-chat-vision-v1',
               }
+            : request.imageDefectReview
+              ? {
+                  ...configured,
+                  modelId: AI_IMAGE_DEFECT_MODEL,
+                  schemaId: this.registry.schema(request.category, true).id,
+                  promptVersion: AI_IMAGE_DEFECT_PROMPT_VERSION,
+                  // Reasoning tokens are part of the output limit.
+                  maxOutputTokens: Math.min(configured.maxOutputTokens, 1000),
+                }
             : request.image && request.category === 'TELEGRAM_POSTING_REVIEW'
               ? {
                   ...configured,
