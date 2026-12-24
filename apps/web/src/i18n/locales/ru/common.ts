@@ -167,6 +167,7 @@ const common = {
   "aiSection.title": "AI",
   "aiSection.sections": "Разделы AI",
   "aiSection.spending": "Расходы",
+  "aiSection.limits": "Лимиты",
   "aiUsage.ai_usage_permission_is_required_for_this_workspace": "Для просмотра нужны права на использование AI.",
   "aiUsage.workspace_access_could_not_be_loaded": "Не удалось загрузить права рабочего пространства.",
   "aiUsage.copy.83": "Не удалось загрузить расходы. Проверьте период и повторите.",
