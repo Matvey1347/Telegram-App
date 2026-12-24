@@ -3,7 +3,7 @@ id: 9711
 title: "Новый дизайн: продажи и карточка сделки"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12
 depends: [9702, 9704, 9705]
 links:

@@ -61,7 +61,7 @@ export function advertiserAvatarUrl(sale: TelegramAdSaleListItem) {
   return username ? `https://t.me/i/userpic/320/${username}.jpg` : null;
 }
 
-function paymentLabel(sale: TelegramAdSaleListItem) {
+export function paymentLabel(sale: TelegramAdSaleListItem) {
   if (sale.financeSkipped) return "Free";
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);

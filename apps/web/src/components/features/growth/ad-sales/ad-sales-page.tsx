@@ -15,6 +15,8 @@ import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-s
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
+import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -53,6 +55,7 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
+  const SalesView = useIsV2() ? SalesListV2 : SalesTab;
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -645,7 +648,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
 
       {tab === "sales" ? <AdSalesKindStats /> : null}
       {tab === "sales" ? (
-        <SalesTab
+        <SalesView
           sales={filteredSales}
           loading={salesQuery.isLoading || salesQuery.isPlaceholderData}
           error={salesQuery.error}
