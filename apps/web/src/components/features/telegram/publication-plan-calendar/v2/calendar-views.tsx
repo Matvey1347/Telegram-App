@@ -121,7 +121,7 @@ export function CalendarViews(p: ViewProps) {
         <span className={s.mosaic}>{channels.slice(0,4).map(c => <Avatar key={c.id} channel={c}/>)}</span>
         <span className={s.info}><b>{title || label}</b><small>
           {conflict && <strong>{ru?"Пересечение · ":"Conflict · "}</strong>}
-          {regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
+          {!p.partial && regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
           {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
           {formatAd(first) && " · " + formatAd(first)}
         </small></span>

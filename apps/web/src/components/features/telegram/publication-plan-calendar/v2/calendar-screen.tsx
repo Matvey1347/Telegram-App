@@ -56,7 +56,7 @@ export function CalendarScreen() {
   const [message,setMessage] = useState("");
   const days = calendarDays(period,cursor||today);
   const day = selected || cursor || today;
-  const { channels, schedules, result, failed, loading, refresh, displayCurrency } = useCalendar(days,schedule);
+  const { channels, allChannels, schedules, result, failed, partial, loading, refresh, displayCurrency } = useCalendar(days,schedule);
   const networks = useQuery({queryKey:networkKeys.options(),queryFn:telegramChannelNetworksApi.listOptions,enabled:panel==="menu",staleTime:300000});
   const visible = channels.filter(c=>!ids.length || ids.includes(c.id));
   const shown = new Set(visible.map(c=>c.id));
@@ -67,7 +67,7 @@ export function CalendarScreen() {
   const go = (d: string) => { setCursor(d); setSelected(""); setMessage(""); };
   const close = () => setPanel(undefined);
   const p: ViewProps = {
-    withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, ru, period, channels:visible, data, kind,
+    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
     add:(add,slot)=>setPanel({add,slot}), canMove:e=>canMove(e,workspace?.access,now),
     move:(move,initial)=>setPanel({move,initial}),
@@ -105,6 +105,7 @@ export function CalendarScreen() {
     {kind && <Button variant="secondary" onClick={()=>setKind(undefined)}>{kinds[kind]} <X size={15}/></Button>}
     {message && <p role="status">{message}</p>}
     {loading && <LoadingState text={ru?"Загружаем календарь…":"Loading calendar…"}/>}
+    {partial && <ErrorState text={ru?"Часть данных календаря недоступна":"Some calendar data is unavailable"} onRetry={refresh}/>}
     {failed && <ErrorState text={ru?"Не удалось загрузить календарь":"Calendar unavailable"} onRetry={refresh}/>}
     {!loading && !failed && (visible.length ? <CalendarViews {...p}/> :
       <p>{ru?"Каналов пока нет.":"No channels yet."} <Link href="/telegram-channels">{ru?"Добавить канал":"Add channel"}</Link></p>)}

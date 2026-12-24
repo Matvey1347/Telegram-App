@@ -26,8 +26,10 @@ export function EventDetails({ group, p, close, edit }: {
     enabled:!!adSaleId && workspaceCan(workspace?.access,"adSales.sales.view"), retry:false,
   });
   const title = kind==="AD" ? (ru?"Реклама":"Ad") : kind==="VP" ? (ru?"ВП":"VP") : (ru?"Посты":"Posts");
+  const vp = kind==="VP" && !!group[0].crossPromotionPlanId;
+  const publishers = group.map(e=>p.channels.find(c=>c.id===e.channelId)?.title??e.channelId);
   return <Modal open onClose={close} title={title}>
-    {group.map(e=>{
+    {(vp ? group.slice(0,1) : group).map(e=>{
       const channel = p.channels.find(c=>c.id===e.channelId);
       const day = calendarDateKey(e.scheduledAt,zone);
       const placement = sale.data?.placements.find(item=>item.id===e.id);
@@ -35,14 +37,14 @@ export function EventDetails({ group, p, close, edit }: {
       const path = "/telegram-posts/"+encodeURIComponent(e.channelId);
       return <section key={e.id} className="grid gap-3 border-b border-neutral-800 py-4">
         <div className="flex items-center gap-3">{channel && <Avatar channel={channel}/>}
-          <div className="min-w-0 wrap-anywhere"><b>{e.title||title}</b><p>{channel?.title} · {dateLabel(day,ru)}, {e.time}</p></div>
+          <div className="min-w-0 wrap-anywhere"><b>{e.title||title}</b><p>{vp ? publishers.join(", ") : channel?.title} · {dateLabel(day,ru)}, {e.time}</p></div>
         </div>
         {kind!=="CONTENT" && <EventMarker event={e}/>}
         {formatAd(e) && <p>{ru?"Формат":"Format"} · {formatAd(e)}</p>}
         {placement && <p>{post?(ru?"Пост готов":"Post ready"):(ru?"Нет поста":"No post")}</p>}
-        {(e.conflict||e.placement?.violation) && <p className="text-rose-300">{ru?"Пересечение или нарушение формата":"Conflict or format violation"}</p>}
+        {(e.conflict||e.placement?.violation||(vp && group.some(item=>item.conflict))) && <p className="text-rose-300">{ru?"Пересечение или нарушение формата":"Conflict or format violation"}</p>}
         <div className="flex flex-wrap gap-2">
-          {p.canMove(e) && <Button onClick={()=>p.move(e,day)}>{ru?"Перенести":"Reschedule"}</Button>}
+          {(vp ? group.every(p.canMove) : p.canMove(e)) && <Button onClick={()=>p.move(e,day)}>{ru?"Перенести":"Reschedule"}</Button>}
           {e.adSaleId || e.crossPromotionPlanId ?
             <Button variant="secondary" onClick={()=>edit(e)}>{kind==="AD"?(ru?"Открыть сделку":"Open deal"):(ru?"Открыть ВП":"Open VP")}</Button> :
             <Link className="nx-btn" data-variant="secondary" href={e.status==="PUBLISHED"?path+"/calendar":path+"/editor?postId="+encodeURIComponent(e.id)}>

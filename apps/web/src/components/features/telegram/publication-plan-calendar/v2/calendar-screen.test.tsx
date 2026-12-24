@@ -11,7 +11,7 @@ vi.mock("@/lib/api",()=>({
   telegramChannelNetworksApi:{listOptions:async()=>[]},
   telegramChannelsApi:{select:async()=>[{id:"a",title:"One",isActive:true},{id:"b",title:"Two",isActive:true}]},
   telegramPublicationSchedulesApi:{
-    list:async()=>[], dashboardCalendar:async()=>({adSlotsByChannel:{},placements:[],publications:[
+    list:async()=>[], calendar:async()=>({events:[]}), dashboardCalendar:async()=>({adSlotsByChannel:{},placements:[],publications:[
       {id:"p",channelId:"a",kind:"CONTENT",title:"News",at:new Date().toISOString(),status:"PUBLISHED"},
     ]}),
   },
@@ -45,4 +45,25 @@ it("hands the exact channel and instant to creation",async()=>{
     expect(url.searchParams.get("create-channel")).toBe("b");
     expect(url.searchParams.get("create-at")).toBe(at.toISOString());
   } finally {unmount(); read.mockRestore();}
+});
+
+it("keeps the VP visible with one editor action when a dashboard batch fails",async()=>{
+  const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
+  const at=new Date().toISOString();
+  const schedule={id:"plan",assignedChannelsCount:2,assignedChannelIds:["a","b"]};
+  const vp={id:"vp",kind:"VP",title:"Exchange",scheduledAt:at,channelId:"a",publicationId:"pub",
+    crossPromotionPlanId:"vp",deliveries:["a","b"].map(channelId=>({channelId,scheduledAt:at}))};
+  const list=vi.spyOn(api,"list").mockResolvedValue([schedule] as Awaited<ReturnType<typeof api.list>>);
+  const calendar=vi.spyOn(api,"calendar").mockResolvedValue({events:[vp]} as Awaited<ReturnType<typeof api.calendar>>);
+  const read=vi.spyOn(api,"dashboardCalendar").mockRejectedValue(new Error("Shorten the range"));
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  const {unmount}=render(<QueryClientProvider client={client}><CalendarScreen/></QueryClientProvider>);
+  try {
+    expect(await screen.findByText("Some calendar data is unavailable")).toBeVisible();
+    expect(screen.queryByText("No posts")).toBeNull();
+    fireEvent.click(await screen.findByText("Exchange"));
+    expect(screen.getByText(/One, Two/)).toBeVisible();
+    expect(screen.getByText("Open VP")).toBeVisible();
+    expect(screen.queryByText("Open post")).toBeNull();
+  } finally {unmount(); list.mockRestore();calendar.mockRestore();read.mockRestore();}
 });
