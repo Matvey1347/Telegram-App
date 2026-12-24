@@ -20,6 +20,8 @@ type ConfiguredPlacement = CrossPromotionChannelPlacementInput & {
   publicationId?: string;
 };
 const LIFECYCLE_STATUSES: CrossPromotionPlanStatus[] = ['SCHEDULED', 'ACTIVE'];
+/** Reads of one plan in a pass while other writers keep changing it. */
+const MAX_PLAN_READS = 3;
 const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
 
@@ -58,9 +60,19 @@ export class CrossPromotionPlanLifecycleService {
     });
     let completed = 0;
     let retried = 0;
-    for (const plan of plans) {
+    const queue = plans.map((plan) => ({ plan, attempt: 1 }));
+    for (const { plan, attempt } of queue) {
       // A move, an edit or a reschedule may run meanwhile. Its deadline and its
-      // claim win: every write below is only for the plan as it was read.
+      // claim win: every write below is only for the plan as it was read. The
+      // changed plan is looked at again in this pass, due or not: an edit sets
+      // the next wake without knowing what this pass still had to do.
+      const lookAgain = async () => {
+        if (attempt >= MAX_PLAN_READS) return;
+        const changed = await this.prisma.crossPromotionPlan.findFirst({
+          where: { id: plan.id, status: { in: LIFECYCLE_STATUSES } },
+        });
+        if (changed) queue.push({ plan: changed, attempt: attempt + 1 });
+      };
       const unchanged = {
         id: plan.id,
         revision: plan.revision,
@@ -117,8 +129,10 @@ export class CrossPromotionPlanLifecycleService {
             data: { botPublicationConfirmedAt: now },
             select: { revision: true },
           });
-        // Changed since it was read: still due, the next pass reads it again.
-        if (!claim) continue;
+        if (!claim) {
+          await lookAgain();
+          continue;
+        }
         unchanged.revision = claim.revision;
         const usedConfiguredPlacements = new Set<number>();
         const publishedPosts = managedPosts.map((managedPost) => {
@@ -256,7 +270,7 @@ export class CrossPromotionPlanLifecycleService {
                 now.getTime() + 60_000,
               ),
             );
-        await this.prisma.crossPromotionPlan.updateMany({
+        const { count } = await this.prisma.crossPromotionPlan.updateMany({
           where: unchanged,
           data: {
             status: isActive ? 'ACTIVE' : 'SCHEDULED',
@@ -271,6 +285,7 @@ export class CrossPromotionPlanLifecycleService {
             lastError: missingNote,
           },
         });
+        if (!count) await lookAgain();
         continue;
       }
       const deletion = dueIds.length
@@ -280,7 +295,7 @@ export class CrossPromotionPlanLifecycleService {
           })
         : null;
       if (deletion?.failed) {
-        await this.prisma.crossPromotionPlan.updateMany({
+        const { count } = await this.prisma.crossPromotionPlan.updateMany({
           where: unchanged,
           data: {
             status: 'ACTIVE',
@@ -290,6 +305,7 @@ export class CrossPromotionPlanLifecycleService {
               'Telegram deletion failed',
           },
         });
+        if (!count) await lookAgain();
         retried += 1;
         continue;
       }
@@ -323,7 +339,8 @@ export class CrossPromotionPlanLifecycleService {
               lastError: missingNote,
             },
       });
-      if (!future.length) completed += count;
+      if (!count) await lookAgain();
+      else if (!future.length) completed += 1;
     }
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return {

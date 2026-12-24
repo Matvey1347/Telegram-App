@@ -22,11 +22,12 @@ estimate: 1
 течение минуты. Сроки отправки и удаления не меняются.
 
 Lifecycle пишет план, только если его `revision` и статус не изменились с момента чтения: перенос, правка или
-перенос расписания, случившиеся во время прохода, не затираются. Запланированное удаление будит lifecycle, даже
+перенос расписания, случившиеся во время прохода, не затираются. Изменённый план читается заново в
+том же проходе, чтобы не потерять отчёт или удаление. Запланированное удаление будит lifecycle, даже
 если выход поста ещё не подтверждён.
 
 ## Регрессионный тест
 
 `cross-promotion-plan-lifecycle.service.spec.ts`: «sleeps until the second publication day …» и «returns for the
 confirmation when a deletion falls on the slot of the next post». Гонка и удаление до подтверждения: «keeps the plan as it is when it was …» и
-«wakes for a deletion that comes before …».
+«wakes for a deletion that comes before …». Правка перед первой записью: «still confirms and deletes when an edit lands …».

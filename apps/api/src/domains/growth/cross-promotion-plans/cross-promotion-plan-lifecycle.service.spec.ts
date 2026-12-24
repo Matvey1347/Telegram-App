@@ -445,6 +445,7 @@ describe('CrossPromotionPlanLifecycleService', () => {
         {
           crossPromotionPlan: {
             findMany: jest.fn().mockResolvedValue([row]),
+            findFirst: jest.fn().mockResolvedValue(null),
             updateMany: jest.fn((args: Write) =>
               Promise.resolve({ count: Number(apply(args)) }),
             ),
@@ -473,6 +474,51 @@ describe('CrossPromotionPlanLifecycleService', () => {
       expect(row.botPublicationConfirmedAt).toEqual(now);
     },
   );
+
+  it('still confirms and deletes when an edit lands before the first write', async () => {
+    const now = new Date('2026-09-16T10:00:30.000Z');
+    // The edit saved the plan with no future deletion, so nothing would wake it.
+    const edited = { ...duePlan, revision: 8, nextDueAt: null };
+    const where = { ...whereUnchanged, revision: 9 };
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const remoteDeletion = {
+      deletePublishedManagedPosts: jest
+        .fn()
+        .mockResolvedValue({ failed: 0, results: [] }),
+    };
+    const sendPublicationConfirmation = jest.fn();
+    const service = new CrossPromotionPlanLifecycleService(
+      {
+        crossPromotionPlan: {
+          findMany: jest.fn().mockResolvedValue([duePlan]),
+          findFirst: jest.fn().mockResolvedValue(edited),
+          updateMany,
+          updateManyAndReturn: jest.fn(
+            (args: { where: { revision: number } }) =>
+              Promise.resolve(
+                args.where.revision === 8 ? [{ revision: 9 }] : [],
+              ),
+          ),
+        },
+        telegramManagedPost: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ id: 'post-1', status: 'PUBLISHED' }]),
+        },
+      } as never,
+      remoteDeletion as never,
+      { sendPublicationConfirmation } as never,
+    );
+
+    await expect(service.processDueActions(now)).resolves.toMatchObject({
+      completed: 1,
+    });
+
+    expect(sendPublicationConfirmation).toHaveBeenCalledTimes(1);
+    expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+  });
 
   it('wakes for a deletion that comes before the next look at an unconfirmed post', async () => {
     const now = new Date('2026-09-16T09:59:40.000Z');
