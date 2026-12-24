@@ -31,7 +31,7 @@ describe("TelegramPostPreview", () => {
       </I18nProvider>,
     );
 
-    expect(await screen.findByText("Leave a Comment")).toBeInTheDocument();
+    expect(await screen.findByText("Comment")).toBeInTheDocument();
     expect(screen.getByText("channel")).toBeInTheDocument();
     expect(
       screen.queryByText("telegram.posts.editorComponents.preview.channel"),
@@ -41,6 +41,38 @@ describe("TelegramPostPreview", () => {
         "telegram.posts.editorComponents.preview.leaveComment",
       ),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a publication date only when the post has one, with the post's own time", () => {
+    const props = { channelTitle: "Channel", text: "Post", imageUrls: [] };
+    const { rerender } = render(<TelegramPostPreview {...props} />);
+    expect(screen.queryByText(/2026/)).not.toBeInTheDocument();
+    rerender(
+      <TelegramPostPreview {...props} publishedAt="2026-03-05T12:34:00" />,
+    );
+    expect(screen.getByText(/March 5, 2026/)).toBeInTheDocument();
+    expect(screen.getByText("12:34")).toBeInTheDocument();
+    rerender(<TelegramPostPreview {...props} publishedAt="broken" />);
+    expect(screen.queryByText(/2026/)).not.toBeInTheDocument();
+  });
+
+  it("keeps URL buttons once, under the last bubble of a split post", () => {
+    const { container } = render(
+      <TelegramPostPreview
+        channelTitle="Channel"
+        text={"Long text. ".repeat(200)}
+        imageUrls={["https://cdn.test/one.png"]}
+        buttonRows={[
+          [{ text: "Open", url: "https://example.test", style: "success" }],
+        ]}
+      />,
+    );
+    const messages = container.querySelectorAll(".telegram-message");
+    expect(messages.length).toBeGreaterThan(1);
+    const button = screen.getByRole("button", { name: "Open" });
+    expect(messages[messages.length - 1]).toContainElement(button);
+    expect(button.closest(".telegram-message-bubble")).toBeNull();
+    expect(button).toHaveAttribute("data-style", "success");
   });
 
   it("renders video and GIF animation media instead of an unsupported placeholder", () => {
