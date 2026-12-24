@@ -29,19 +29,20 @@ export function Accounts({ model: m, onOperations }: { model: FinanceOverview; o
   const { t } = useI18n();
   const [chosen, choose] = useState<Account>();
   const { accounts, accountScope: scope } = m;
-  const items = accounts.data?.items ?? [];
+  // The accounts of the previous choice never stand under the name and the total of the next one.
+  const loading = accounts.isLoading || accounts.isPlaceholderData;
+  const items = loading ? [] : accounts.data?.items ?? [];
   const names = [t("money.scopeAll"), t("money.scopeMine"), t("money.scopeSystem"), t("money.scopeArchived")];
   const balance = chosen && (chosen.displayBalance ?? nativeBalance(chosen));
   return <>
     <div className="mt-4 mb-1"><SegmentedControl ariaLabel={t("money.accounts")} value={scope}
       onChange={next => { m.setAccountScope(next); m.setAccountPage(page => ({ ...page, page: 1 })); }}
       options={(["all", "mine", "system", "archived"] as const).map((id, i) => ({ value: id, label: names[i] }))} /></div>
-    <State query={accounts} empty={!items.length} />
+    <State query={{ error: accounts.error, isLoading: loading }} empty={!items.length} />
     <AccountList key={scope} items={items} complete={(accounts.data?.pagination.totalPages ?? 1) <= 1} onOpen={choose} />
     {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching} state={m.accountPage} setState={m.setAccountPage} />}
     {scope !== "archived" && <div className="mt-3"><WindowRow icon={plus} title={t("money.createAccount")} onClick={() => m.setEditor({ kind: "account" })} /></div>}
     {chosen && <Detail title={accountDisplayName(chosen)} onClose={() => choose(undefined)}
-      // The previous list stays on the screen while another one loads, so the account itself says where it is.
       remove={!chosen.isActive ? { label: t("money.restore"), onClick: () => m.restoreAccount.mutate(chosen.id) }
         : { label: t("money.archive"), onClick: () => m.archiveAccount.mutate(chosen.id) }}
       edit={{ caption: t("money.accountParts"), onClick: () => m.setEditor({ kind: "account", item: chosen }) }}>
