@@ -1,14 +1,14 @@
 "use client";
 
 import { PropsWithChildren, useEffect, useRef } from "react";
-import { usePathname } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { applicationLogsApi, getLastCorrelationId } from "@/lib/api";
 
 const DEDUPE_WINDOW_MS = 30_000;
 const MAX_EVENTS_PER_WINDOW = 10;
 
 export function ClientErrorReporter({ children }: PropsWithChildren) {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const sentRef = useRef<Map<string, number>>(new Map());
   const counterRef = useRef({ startedAt: 0, count: 0 });
   const selfReportingRef = useRef(false);

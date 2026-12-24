@@ -20,6 +20,7 @@ vi.mock("@/components/layout/v2/section-tabs", async (original) => ({ ...await o
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }) }));
 vi.mock("../../use-cross-promotion-schedule-job", () => ({
   useCrossPromotionScheduleJob: () => vi.fn(), useCrossPromotionResumeJob: () => vi.fn(), useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(),
+  useCrossPromotionUpdatePublicationsJob: () => vi.fn(),
 }));
 vi.mock("../../cross-promotion-plan-modal", () => ({
   CrossPromotionPlanModal: ({ open, kind, onKind, initialDraftId, slot }: { open: boolean; kind: string; onKind?: (kind: string) => void; initialDraftId?: string | null; slot?: object | null }) =>
