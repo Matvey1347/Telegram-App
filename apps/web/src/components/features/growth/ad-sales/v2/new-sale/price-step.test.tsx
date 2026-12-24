@@ -1,19 +1,19 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import type { AdSaleLeadPricing } from "../../ad-sale-lead-fields";
 import { LeadStep } from "./price-step";
 import { saleProblem } from "./sale-problems";
 import type { NewSale } from "./shared";
 
-function Lead({ start }: { start: AdSaleLeadPricing }) {
+function Lead({ start, load }: { start: AdSaleLeadPricing; load?: () => Promise<{ unitPrice: string | null }> }) {
   const [leadPricing, setLeadPricing] = useState(start), [paymentCurrency, setCurrency] = useState("UAH");
-  const sale = { leadPricing, setLeadPricing, paymentCurrency, leadPricingInvalid: false, selectedAdvertiserId: null, advertiserContact: "" } as unknown as NewSale;
+  const sale = { leadPricing, setLeadPricing, paymentCurrency, leadPricingInvalid: false, selectedAdvertiserId: load ? "client" : null, advertiserContact: "" } as unknown as NewSale;
   return <>
     <output data-testid="problem">{saleProblem(sale, "lead")}</output>
     <button onClick={() => setCurrency("EUR")}>EUR channel</button>
-    <LeadStep sale={sale} />
+    <LeadStep sale={sale} load={load} />
   </>;
 }
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
@@ -32,7 +32,22 @@ it("does not carry a lead price into another currency until it is entered again"
   expect(problem()).toBe("");
 });
 
-it("accepts a price from an older draft that has no currency", () => {
+it("asks to enter the price of an older draft without a currency again, before and after a change of channels", () => {
   renderWithI18n(<Lead start={{ price: "50", count: "20" }} />);
+  expect(problem()).toBe("newSale.problem.leadCurrencyUnknown");
+  fireEvent.click(screen.getByText("EUR channel"));
+  expect(problem()).toBe("newSale.problem.leadCurrencyUnknown");
+  type("Lead count", "30");
+  expect(problem()).toBe("newSale.problem.leadCurrencyUnknown");
+  type("Price per lead", "1.2");
   expect(problem()).toBe("");
+});
+
+it("takes the client's remembered price in the new currency, even when the number is the same", async () => {
+  const load = vi.fn(async () => ({ unitPrice: "5" }));
+  renderWithI18n(<Lead start={{ price: "", count: "20" }} load={load} />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("5"));
+  fireEvent.click(screen.getByText("EUR channel"));
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(problem()).toBe(""));
 });

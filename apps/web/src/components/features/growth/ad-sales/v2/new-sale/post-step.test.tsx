@@ -27,6 +27,7 @@ function Steps({ posts, mode }: { posts: string[]; mode: NewSale["postMode"] }) 
   return <>
     <output data-testid="state">{[postMode, ...placements.map(item => (item.managedPostDraft as { text?: string } | null)?.text ?? "none")].join()}</output>
     <button onClick={() => setShown(!shown)}>turn</button>
+    <button onClick={() => { setChoice(null); setPlacements(JSON.parse(JSON.stringify(placements))); }}>reopen the draft</button>
     {shown && <PostStep sale={sale} post={post} channels={channels} bot={{}} choice={choice ?? postChoiceOf(sale)} onChoice={setChoice} />}
   </>;
 }
@@ -44,6 +45,16 @@ it("keeps every separate post while an existing one is chosen, also after anothe
   pick(/Write/);
   expect(state()).toBe("individual,first,second");
 });
+
+it.each([["an existing post", /Choose a published/], ["a link", /Paste a link/], ["later", /Add later/]])(
+  "gives the written posts back after the draft was saved on %s and reopened", (_name, left) => {
+    renderWithI18n(<Steps posts={["first", "second"]} mode="individual" />);
+    pick(left);
+    fireEvent.click(screen.getByText("reopen the draft"));
+    expect(screen.getByRole("radio", { name: /From the bot/ })).not.toBeChecked();
+    pick(/Write/);
+    expect(state()).toBe("individual,first,second");
+  });
 
 it("returns one shared post to all placements", () => {
   renderWithI18n(<Steps posts={["same", "same"]} mode="shared" />);

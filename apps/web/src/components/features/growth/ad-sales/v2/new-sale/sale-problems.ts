@@ -17,7 +17,9 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
       if (sale.externalSale) return isExternalAdSaleClientContact(contact) ? null : "newSale.problem.contact";
       return !contact || isValidTelegramUsernameInput(contact) ? null : "newSale.problem.username";
     case "lead":
-      if (sale.leadPricing.price.trim() && sale.leadPricing.currency && sale.leadPricing.currency !== sale.paymentCurrency) return "newSale.problem.leadCurrency";
+      // The number is never read in a currency it was not given in; an older draft does not say which one that was.
+      if (sale.leadPricing.price.trim() && !sale.leadPricing.currency) return "newSale.problem.leadCurrencyUnknown";
+      if (sale.leadPricing.price.trim() && sale.leadPricing.currency !== sale.paymentCurrency) return "newSale.problem.leadCurrency";
       return sale.leadPricingInvalid ? "newSale.problem.lead" : null;
     case "owner": return sale.externalChannelOwner.trim() ? null : "newSale.problem.owner";
     case "where": return sale.effectiveChannelIds.length ? null : "newSale.problem.channels";

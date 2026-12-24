@@ -24,7 +24,9 @@ type SharedPost = ReturnType<typeof useAdSaleSharedPost>;
 export function postChoiceOf(sale: Pick<NewSale, "placements" | "postMode">): PostChoice {
   if (sale.postMode === "none") return "later";
   if (sale.placements.some(item => item.telegramPostId)) return "pick";
-  return sale.placements.some(item => hasPlacementPostContent(item.managedPostDraft)) ? "write" : "bot";
+  if (sale.placements.some(item => hasPlacementPostContent(item.managedPostDraft))) return "write";
+  // Written posts put aside mean an existing one was being chosen, even if none was picked yet.
+  return sale.placements.some(item => item.writtenPost) ? "pick" : "bot";
 }
 
 export function PostStep({ sale, post, channels, bot, choice, onChoice }: {

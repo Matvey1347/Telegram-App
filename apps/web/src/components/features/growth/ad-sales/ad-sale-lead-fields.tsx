@@ -2,7 +2,7 @@ import { useCallback, useMemo, type SetStateAction } from "react";
 import { DealLeadFields, useRememberedLeadPrice } from "./deal-pricing";
 import { payLeadsSummary } from "./pay-leads-model";
 
-export type AdSaleLeadPricing = { price: string; count: string; /** v2: the currency the price was given in. */ currency?: string };
+export type AdSaleLeadPricing = { price: string; count: string; /** The currency the price was given in; empty in drafts saved before it was recorded. */ currency?: string };
 
 /**
  * Planned price per lead and lead count in the new-deal window (leads mode only).
@@ -33,10 +33,12 @@ export function AdSaleLeadFields({
   const setDraft = useCallback(
     (update: SetStateAction<typeof draft>) =>
       setPricing((previous) => {
-        const next = typeof update === "function" ? update({ kind: "LEADS" as const, ...previous }) : update;
-        return { price: next.price, count: next.count };
+        const current = { kind: "LEADS" as const, ...previous };
+        const next = typeof update === "function" ? update(current) : update;
+        // A remembered price is loaded for this very currency, even when the number stays the same.
+        return next === current ? previous : { price: next.price, count: next.count, currency: next.price.trim() ? currency : "" };
       }),
-    [setPricing],
+    [setPricing, currency],
   );
   useRememberedLeadPrice({ draft, setDraft, advertiserId, currency, load });
   if (!leads) return null;
@@ -45,7 +47,8 @@ export function AdSaleLeadFields({
     <div className="min-w-0 md:col-span-3">
       <DealLeadFields
         draft={draft}
-        onChange={(next) => setPricing({ price: next.price, count: next.count })}
+        onChange={(next) => setPricing({ price: next.price, count: next.count,
+          currency: !next.price.trim() ? "" : next.price === pricing.price ? pricing.currency : currency })}
         disabled={disabled}
         total={summary.invalid ? null : summary.total}
         currency={currency}

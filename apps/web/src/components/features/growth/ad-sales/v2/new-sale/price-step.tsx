@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Gift } from "lucide-react";
-import { useCallback, type RefObject, type SetStateAction } from "react";
+import type { RefObject } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Button, Select } from "@/components/ui/v2/primitives";
@@ -11,7 +11,7 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
-import { AdSaleLeadFields, type AdSaleLeadPricing } from "../../ad-sale-lead-fields";
+import { AdSaleLeadFields } from "../../ad-sale-lead-fields";
 import { PlacementSettings } from "./placement-settings";
 import { counted, dayLabel, type NewSale } from "./shared";
 
@@ -84,15 +84,9 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, timeT
 
 export function LeadStep({ sale, load }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }> }) {
   const { t } = useI18n();
-  const { setLeadPricing, paymentCurrency: currency } = sale;
-  // The price keeps the currency it was given in: channels in another one must not reinterpret the number.
-  const setPricing = useCallback((change: SetStateAction<AdSaleLeadPricing>) => setLeadPricing(previous => {
-    const next = typeof change === "function" ? change(previous) : change;
-    return { ...next, currency: !next.price.trim() ? "" : next.price === previous.price ? previous.currency : currency };
-  }), [setLeadPricing, currency]);
   return <>
-    <AdSaleLeadFields leads pricing={sale.leadPricing} setPricing={setPricing} advertiserId={sale.selectedAdvertiserId}
-      currency={currency} load={load} disabled={false} />
+    <AdSaleLeadFields leads pricing={sale.leadPricing} setPricing={sale.setLeadPricing} advertiserId={sale.selectedAdvertiserId}
+      currency={sale.paymentCurrency} load={load} disabled={false} />
     <StepHint>{t("newSale.leadHint")}</StepHint>
   </>;
 }
