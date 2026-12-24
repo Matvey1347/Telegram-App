@@ -39,6 +39,14 @@ import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { summarizeSaveReport } from "./cross-promotion-save-report";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import type { StepProblem } from "@/components/ui/v2/step-window";
+import { canSaveCrossPromotionDraft } from "./cross-promotion-plan-actions";
+import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
+import { hasMeaningfulCrossPromotionDraft } from "./cross-promotion-plan-draft";
+import type { PromotionKind } from "./cross-promotion-create-steps";
+import { promotionForm } from "./mutual-promotion/v2/promotion-form";
+import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
@@ -63,6 +71,7 @@ export function CrossPromotionPlanModal({
   open,
   kind,
   onBack,
+  onKind,
   initialDraftId,
   initial,
   mode = "create",
@@ -84,6 +93,8 @@ export function CrossPromotionPlanModal({
   open: boolean;
   kind: CrossPromotionPlanKind;
   onBack?: () => void;
+  /** The v2 window switches the type with its tabs instead of a separate question. */
+  onKind?: (kind: PromotionKind) => void;
   initialDraftId?: string | null;
   initial: CrossPromotionPlan | null;
   mode?: CrossPromotionModalMode;
@@ -157,6 +168,10 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
+  const v2 = useIsV2();
+  // New promotions and saved drafts are step by step; a promotion that went to Telegram keeps the full editor.
+  const wizard = v2 && (!initial || canSaveCrossPromotionDraft(initial, mode));
+  const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [validationReveal, setValidationReveal] = useState<{ token: number; fields: string[] }>({ token: 0, fields: [] });
@@ -285,7 +300,8 @@ export function CrossPromotionPlanModal({
         ? window.localStorage.getItem(botTargetStorageKey)
         : null;
       const target = storedTarget ?? botFlowTarget;
-      if (target === "outbound") setOutboundPost(draft);
+      if (wizard) wizardForm.takeImported(target, draft);
+      else if (target === "outbound") setOutboundPost(draft);
       else if (target.startsWith("publisher:")) {
         const publicationId = target.slice("publisher:".length);
         state.setAdditionalPublisherPosts((current) =>
@@ -377,7 +393,8 @@ export function CrossPromotionPlanModal({
     replaceAndPublishNow = false,
     publicationId?: string,
     channelId?: string,
-  ) => {
+  ): Promise<StepProblem | undefined> => {
+    const fail = (message: string) => { setError(message); return { message }; };
     const uniqueLinks = kind === "OWN_CHANNELS" && targets.some((target) =>
       publisherIds.some((id) => Boolean(target.publisherInviteLinks?.[id])));
     const ownPosts = kind === "OWN_CHANNELS"
@@ -420,16 +437,15 @@ export function CrossPromotionPlanModal({
     if (invalidFields.length) {
       setShowValidationErrors(true);
       setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
-      setError(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
-      return;
+      return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
     }
     if (!publicationPost) return;
     if (submittingScheduleRef.current) return;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
-      setError("Switch back to the original workspace to submit this promotion.");
-      return;
+      return fail("Switch back to the original workspace to submit this promotion.");
     }
     submittingScheduleRef.current = true;
+    let problem: StepProblem | undefined;
     const workspaceId = background?.workspaceId || localStorage.getItem("selected-workspace-id") || undefined;
     setSubmittingSchedule(true);
     try {
@@ -566,14 +582,18 @@ export function CrossPromotionPlanModal({
         const saved = await onSubmit(payload, workspaceId);
         // Part of the save did not reach Telegram: keep what was entered so the
         // same save can be repeated for the rest.
-        if (summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport).partial) return;
+        const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
+        if (report.partial) {
+          problem = { message: `Telegram did not confirm ${report.failed} of ${report.total} channel changes.` };
+          return;
+        }
       }
       drafts.clearCurrentDraft();
       };
       if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => { await execute(); background.close(); });
       else await execute();
     } catch (cause) {
-      setError(
+      problem = fail(
         cause instanceof Error
           ? failureText(cause)
           : "Could not create and schedule this placement.",
@@ -582,6 +602,7 @@ export function CrossPromotionPlanModal({
       submittingScheduleRef.current = false;
       setSubmittingSchedule(false);
     }
+    return problem;
   };
   const updateDetails = async () => {
     if (!onUpdateDetails || submittingScheduleRef.current) return;
@@ -622,7 +643,7 @@ export function CrossPromotionPlanModal({
       setSubmittingSchedule(false);
     }
   };
-  const saveDraft = async () => {
+  const saveDraft = async (): Promise<StepProblem | undefined> => {
     setSavingDraft(true);
     setError("");
     try {
@@ -636,11 +657,46 @@ export function CrossPromotionPlanModal({
       drafts.clearCurrentDraft();
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? failureText(cause) : "Could not save this draft.");
+      const message = cause instanceof Error ? failureText(cause) : "Could not save this draft.";
+      setError(message);
+      return { message };
     } finally {
       setSavingDraft(false);
     }
   };
+  if (wizard) {
+    if (!open || background?.visible === false) return null;
+    return (
+      <PromotionWizard
+        form={wizardForm}
+        plan={initial}
+        drafts={drafts}
+        meaningful={hasMeaningfulCrossPromotionDraft(draftValue)}
+        timezone={timezone}
+        loading={loading || (!initial && !drafts.currentDraft)}
+        channels={ownChannels}
+        networks={ownNetworks}
+        products={productsByChannelId}
+        productsReady={!placementChannelIds.length || productsQuery.isSuccess}
+        bot={{
+          connected: Boolean(botQuery.data?.connected),
+          importStatus: (target) => target === botFlowTarget ? botFlow.importStatus : "idle",
+          sendStatus: botFlow.sendStatus,
+          error: botFlow.error ?? "",
+          take: (target) => void importCrossPromotionPost({ flow: botFlow, target, previousTarget: botFlowTarget, setTarget: setBotFlowTarget, storageKey: botTargetStorageKey }),
+          cancel: () => void botFlow.cancelImport(),
+          send: (draft) => void botFlow.send(draft),
+        }}
+        onKind={initial ? undefined : onKind}
+        onClose={background ? background.close : onClose}
+        onSaveDraft={saveDraft}
+        onSchedule={(sources) => {
+          resolvedTargets.current = new Map(Object.entries(sources).map(([id, { promo, link }]) => [id, { promo, inviteLink: link }]));
+          return submit();
+        }}
+      />
+    );
+  }
   return (
     <>
       <CrossPromotionPlanView

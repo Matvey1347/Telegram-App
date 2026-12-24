@@ -1,0 +1,161 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import "@/components/ui/v2/dialog-test";
+import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
+import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel } from "@/lib/api";
+import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { renderWithI18n } from "@/test/render-with-i18n";
+import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
+
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+const links = vi.hoisted(() => ({ initial: vi.fn() }));
+vi.mock("@/lib/api", async (original) => ({
+  ...await original<object>(), getTelegramChannelInitialInviteLink: links.initial,
+}));
+
+const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}`, adminLinks: [{}] }) as unknown as TelegramChannel);
+const last = {
+  id: "last", kind: "DIRECT_MUTUAL", status: "COMPLETED", title: "Partner One · 1/12", scheduledAt: "2026-12-01T11:00:00.000Z", publisherChannelIds: ["a", "gone"],
+  advertiser: { id: "crm", displayName: "Partner One", telegramUsername: "@partner_one", photoUrl: null }, targets: [{ telegramChannelId: "b", promoId: "p-b", inviteLinkId: "old" }],
+  publicationPost: { publisherPlacements: [{ telegramChannelId: "a", telegramAdProductId: "a-148", scheduledAt: "2026-12-01T11:00:00.000Z" }] },
+} as unknown as CrossPromotionPlan;
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(performance, "now").mockImplementation(() => clock += 1000);
+  vi.spyOn(authApi, "me").mockResolvedValue({ workspace: { timezone: "Europe/Warsaw" }, user: {} } as Awaited<ReturnType<typeof authApi.me>>);
+  vi.spyOn(telegramSystemBotApi, "connection").mockResolvedValue({ connected: false } as Awaited<ReturnType<typeof telegramSystemBotApi.connection>>);
+  vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]);
+  vi.spyOn(telegramAdSalesApi, "listProductsByChannels").mockImplementation(async (ids) => Object.fromEntries(ids.map((id) =>
+    [id, [{ id: `${id}-124`, name: "1/24", deleteAfterHours: 24 }, { id: `${id}-148`, name: "1/48", deleteAfterHours: 48 }]])) as never);
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({});
+  vi.spyOn(crossPromotionPlansApi, "listAll").mockResolvedValue([last]);
+  vi.spyOn(promosApi, "listPage").mockImplementation(async ({ telegramChannelId: id, archived } = {}) => (
+    { items: archived ? [] : [{ id: `p-${id}`, title: `Promo ${id}`, text: `Read ${id}`, status: "active" }], pagination: { hasNextPage: false, totalPages: 1 } }) as never);
+  vi.spyOn(promosApi, "get").mockImplementation(async (id) => ({ id, title: id, text: `Read ${id}`, imageUrls: [], buttonRows: [] }) as never);
+  links.initial.mockImplementation(async (id: string) => [{ id: `l-${id}`, name: `Link ${id}`, url: `https://t.me/+${id}`, telegramChannelId: id, isDefaultForChannel: true }]);
+});
+let clock = 0;
+afterEach(() => { vi.restoreAllMocks(); });
+
+function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null) {
+  const spies = {
+    onSubmit: vi.fn<(payload: CreateCrossPromotionPlanPayload) => Promise<unknown>>().mockResolvedValue({}),
+    onSaveDraft: vi.fn().mockResolvedValue({}), onClose: vi.fn(), onKind: vi.fn(),
+  };
+  renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false} {...spies} />
+  </QueryClientProvider>);
+  return spies;
+}
+const next = (user: UserEvent, name: RegExp | string = "Next") => user.click(screen.getByRole("button", { name }));
+const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Warsaw" });
+
+it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
+  expect(screen.getByRole("heading", { name: "When and for how long?" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/48" })).toHaveAttribute("aria-pressed", "true"));
+  await next(user);
+  expect(screen.getByRole("checkbox", { name: /Channel b/ })).toBeChecked();
+  await next(user, "Next: 1 channel");
+  expect(await screen.findByRole("radio", { name: "Promo b" })).toBeChecked();
+  await next(user);
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  expect(screen.getByText(/Missing: the partner post\./)).toBeVisible();
+  await next(user, "Save as a draft");
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onSaveDraft.mock.calls[0][0]).toMatchObject({
+    partnerTelegram: "@partner_one", partnerAdvertiserId: "crm", publisherIds: ["a"], time: "12:00",
+    publisherSettings: { formatIds: { a: "a-148" } }, targets: [{ telegramChannelId: "b", promoId: "p-b", inviteLinkId: "l-b" }],
+  });
+});
+
+it("refuses a partner that cannot be saved and schedules a complete promotion with the usual payload", async () => {
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "No Name");
+  await next(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("enter an @username");
+  await user.clear(screen.getByLabelText("Partner"));
+  await user.type(screen.getByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await next(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel.");
+  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /The same channels as on my side: 1/ }));
+  await next(user, "Next: 1 channel");
+  expect(await screen.findByRole("radio", { name: "Promo a" })).toBeChecked();
+  await next(user);
+  await user.click(screen.getByRole("button", { name: "Add Which post goes out on my side?" }));
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await next(user, "Done");
+  expect(screen.getByRole("alert")).toHaveTextContent("Add a text or at least one picture.");
+  await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
+  await next(user, "Done");
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  const payload = onSubmit.mock.calls[0][0], placement = payload.publicationPost.publisherPublications![0].placements[0];
+  expect(payload).toMatchObject({
+    kind: "DIRECT_MUTUAL", partnerTelegramUsername: "@new_partner", publisherChannelIds: ["a"],
+    targets: [{ telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a" }],
+    publicationPost: { text: "Partner text", partnerPostSource: "PROMO", partnerPublications: [{ post: { text: expect.stringContaining("Read p-a") } }] },
+  });
+  expect(placement).toMatchObject({ telegramChannelId: "a", telegramAdProductId: "a-124" });
+  expect(localDay(placement.scheduledAt)).toBe(localDay(Date.now() + 86_400_000));
+  expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
+});
+
+it("advertises own channels: what first, never the same channel on both sides, one post with every link", async () => {
+  const user = userEvent.setup(), { onSubmit, onKind } = open("OWN_CHANNELS");
+  expect(await screen.findByRole("heading", { name: "What do we advertise?" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "My channels" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "Folder" }));
+  expect(onKind).toHaveBeenCalledWith("FOLDER");
+  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
+  await user.click(screen.getByRole("checkbox", { name: /Channel b/ }));
+  await next(user, "Next: 2 channels");
+  expect(screen.queryByRole("checkbox", { name: /Channel a/ })).toBeNull();
+  await user.click(screen.getByRole("checkbox", { name: /Channel c/ }));
+  await next(user, "Next: 1 channel");
+  expect(screen.queryByText("Format")).toBeNull();
+  await next(user);
+  expect(await screen.findByRole("radio", { name: "Promo a" })).toBeChecked();
+  await waitFor(() => expect(screen.getByText("https://t.me/+b")).toBeVisible());
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  const payload = onSubmit.mock.calls[0][0];
+  expect(payload).toMatchObject({ kind: "OWN_CHANNELS", publisherChannelIds: ["c"], advertiserId: null, targets: [{ telegramChannelId: "a" }, { telegramChannelId: "b" }] });
+  expect(payload.publicationPost.text).toContain("https://t.me/+b");
+});
+
+it("keeps the window open with the server's reason", async () => {
+  const user = userEvent.setup(), spies = open("OWN_CHANNELS");
+  spies.onSubmit.mockRejectedValue(new Error("The slot is gone"));
+  await user.click(await screen.findByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  await user.click(screen.getByRole("checkbox", { name: /Channel c/ }));
+  await next(user, "Next: 1 channel");
+  await next(user);
+  await screen.findByRole("radio", { name: "Promo a" });
+  await waitFor(() => expect(screen.getByText("https://t.me/+a")).toBeVisible());
+  await next(user);
+  await next(user, "Schedule");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The slot is gone");
+  expect(spies.onClose).not.toHaveBeenCalled();
+});
+
+it("does not ask about a draft before anything is answered", async () => {
+  const user = userEvent.setup(), { onClose } = open("DIRECT_MUTUAL");
+  await screen.findByLabelText("Partner");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+});

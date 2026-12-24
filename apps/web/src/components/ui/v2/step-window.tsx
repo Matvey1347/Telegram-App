@@ -46,7 +46,9 @@ type Props<T> = {
   onClose: () => void;
   submitLabel: string;
   /** Shown above the review: what will not work and where to fix it. */
-  reviewNote?: ReactNode;
+  reviewNote?: WindowStep["content"];
+  /** Shown below the review, for example a preview of the post. */
+  reviewEnd?: ReactNode;
   /** Resolve with no value only on success. The window then clears the session and closes. */
   onSubmit: () => Promise<void | StepProblem>;
 };
@@ -68,7 +70,7 @@ function StepContent({ content, navigation }: { content: WindowStep["content"]; 
   return typeof content === "function" ? content(navigation) : content;
 }
 
-function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, drafts, onSubmit, dirty }: Props<T>) {
+function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, reviewEnd, drafts, onSubmit, dirty }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [opened, setOpened] = useState<readonly string[]>([]);
   const steps = allSteps.filter(item => !item.later || opened.includes(item.id));
@@ -176,7 +178,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
       }}><StepContent content={step.content} navigation={navigation} /></div> : <>
-        {reviewNote}
+        <StepContent content={reviewNote} navigation={{ ...navigation, goTo: stepId => go(allSteps.find(item => item.id === stepId), true) }} />
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;
           const button = <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
@@ -193,6 +195,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
             {button}
           </div>;
         })}
+        {reviewEnd}
       </>}
     </Modal>
     <Modal open={exiting} title={exitTitle}
