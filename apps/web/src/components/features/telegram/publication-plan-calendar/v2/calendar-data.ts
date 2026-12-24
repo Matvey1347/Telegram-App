@@ -58,12 +58,14 @@ export function requestRanges(days: string[], timezone: string, limit?: number) 
   return readRanges(days, limit).map(([a,b]) => ({ from: midnight(a), to: midnight(b) }));
 }
 
-/** A deal without money is either agreed as free or paid later by the number of join requests. */
+/** A deal without money is either agreed as free or paid later by the number of join requests.
+ * Only the latter is paid in parts: one recorded payment closes any other deal, whatever its price was. */
 export function paymentOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPlacement"]>): Payment | undefined {
   if (!(Number(a.saleReceivedAmount) > 0)) {
     if (a.dealKind === "LEADS") return "LEADS";
     if (a.financeSkipped) return "FREE";
   }
+  if (a.paymentStatus === "PARTIALLY_PAID" && a.dealKind !== "LEADS") return "PAID";
   return a.paymentStatus ?? undefined;
 }
 

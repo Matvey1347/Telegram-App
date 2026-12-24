@@ -54,3 +54,9 @@ it("tells a free deal from one paid by join requests until money arrives", () =>
   expect(paymentOf({...deal,dealKind:"LEADS",saleReceivedAmount:"5",paymentStatus:"PAID"})).toBe("PAID");
   expect(paymentOf({...deal,financeSkipped:false})).toBe("UNPAID");
 });
+
+it("closes an ordinary deal with its one recorded payment and keeps parts only for join requests", () => {
+  const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,paymentStatus:"PARTIALLY_PAID" as const,saleReceivedAmount:"5"};
+  expect(paymentOf(deal)).toBe("PAID");
+  expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("PARTIALLY_PAID");
+});
