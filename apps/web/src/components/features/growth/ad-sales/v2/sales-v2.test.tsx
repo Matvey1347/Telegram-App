@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
 import { ToastProvider } from "@/providers/toast-provider";
+import { hasActiveCountdown } from "../ad-sales-sales-tab";
 import { DealOverviewV2 } from "./deal-overview-v2";
 import { SalesListV2 } from "./sales-list-v2";
 
@@ -43,6 +44,14 @@ describe("SalesListV2", () => {
     for (const name of ["Edit deal", "Send confirmation to bot", "Delete deal"]) {
       expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
     }
+  });
+});
+
+describe("sales list countdown", () => {
+  it("ticks only while a linked post still waits for publication or deletion", () => {
+    const linked = (extra: object) => [{ placements: [{ telegramPostId: "1", ...extra }] }] as unknown as TelegramAdSaleListItem[];
+    expect(hasActiveCountdown(linked({}))).toBe(true);
+    expect(hasActiveCountdown(linked({ publishedAt: "2020-01-01T00:00:00Z", plannedDeleteAt: "2020-01-02T00:00:00Z" }))).toBe(false);
   });
 });
 

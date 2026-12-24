@@ -70,6 +70,21 @@ export function paymentLabel(sale: TelegramAdSaleListItem) {
   return "Money received";
 }
 
+/** A linked post still waiting for publication or deletion: only then the list ticks every second. */
+export function hasActiveCountdown(sales: TelegramAdSaleListItem[]) {
+  return sales.some((sale) =>
+    sale.placements.some(
+      (placement) =>
+        hasLinkedPlacementPost(placement) &&
+        (!placement.publishedAt ||
+          Date.now() - new Date(placement.publishedAt).getTime() < 3_000 ||
+          Boolean(placement.plannedDeleteAt &&
+            !placement.deletedAt &&
+            new Date(placement.plannedDeleteAt).getTime() > Date.now())),
+    ),
+  );
+}
+
 export function SalesTab(props: {
   sales: TelegramAdSaleListItem[];
   channels: TelegramChannel[];
@@ -121,20 +136,7 @@ export function SalesTab(props: {
     };
   }, [menuSaleId]);
   useEffect(() => {
-    const hasCountdown = props.sales.some((sale) =>
-      sale.placements.some(
-        (placement) =>
-          hasLinkedPlacementPost(placement) &&
-          (!placement.publishedAt ||
-            (placement.publishedAt &&
-              Date.now() - new Date(placement.publishedAt).getTime() < 3_000) ||
-            (placement.publishedAt &&
-              placement.plannedDeleteAt &&
-              !placement.deletedAt &&
-              new Date(placement.plannedDeleteAt).getTime() > Date.now())),
-      ),
-    );
-    if (!hasCountdown) return;
+    if (!hasActiveCountdown(props.sales)) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [props.sales]);

@@ -16,12 +16,11 @@ import { formatDateWithWeekday } from "@/lib/date-format";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useSendPublicationConfirmation } from "../../use-send-publication-confirmation";
-import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { nativeAdSalePayment } from "../ad-sale-native-payment";
 import { AdSaleOriginPreview } from "../ad-sale-origin";
 import { AdSalePlacementLifecyclePreview } from "../ad-sale-placement-lifecycle-preview";
 import { AdSalePostMetrics } from "../ad-sale-post-metrics";
-import { adSaleClientLabel, advertiserAvatarUrl, paymentLabel, type SalesTab } from "../ad-sales-sales-tab";
+import { adSaleClientLabel, advertiserAvatarUrl, hasActiveCountdown, paymentLabel, type SalesTab } from "../ad-sales-sales-tab";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
 
 /** Deals of the page grouped by the day of their first publication, newest day first. */
@@ -65,7 +64,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
   const [now, setNow] = useState(() => Date.now());
   const botConfirmation = useSendPublicationConfirmation(telegramAdSalesApi.sendToBot);
   useEffect(() => {
-    if (!props.sales.some((sale) => sale.placements.some(hasLinkedPlacementPost))) return;
+    if (!hasActiveCountdown(props.sales)) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [props.sales]);
