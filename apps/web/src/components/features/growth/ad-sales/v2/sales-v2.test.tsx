@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
@@ -8,7 +9,9 @@ import { SalesListV2 } from "./sales-list-v2";
 
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => <p>Seller field</p> }));
 vi.mock("@/components/features/growth/crm/crm-client-field", () => ({ CrmClientField: () => <p>Client field</p> }));
-vi.mock("../deal-finance-transaction", () => ({ DealFinanceTransaction: () => <p>Payments block</p> }));
+// Like the real block, the stand-in keeps the typed draft in its own state.
+vi.mock("../deal-finance-transaction", () => ({ DealFinanceTransaction: ({ open }: { open: boolean }) =>
+  <div><p>Payments block</p>{open && <input aria-label="Payment amount" defaultValue="" />}</div> }));
 
 const placement = (id: string, scheduledAt: string) => ({
   id, telegramChannelId: id, scheduledAt, timezone: "UTC", status: "DRAFT", agreedPrice: "10", currency: "USD",
@@ -112,6 +115,19 @@ describe("DealOverviewV2", () => {
     expect(screen.getByText("Not paid")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
     expect(onTogglePayment).toHaveBeenCalled();
+  });
+
+  it("opens the payment form and keeps what was typed there while the deal is edited", () => {
+    function Card() {
+      const [paymentOpen, setPaymentOpen] = useState(false);
+      return overview(deal("0", "10"), { paymentOpen, onTogglePayment: () => setPaymentOpen((open) => !open) });
+    }
+    wrap(<Card />);
+    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Payment amount" }), { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Client: Ann/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the deal" }));
+    expect(screen.getByRole("textbox", { name: "Payment amount" })).toHaveValue("7");
   });
 
   it("says what is left of a partial payment and offers nothing to pay on a paid deal", () => {

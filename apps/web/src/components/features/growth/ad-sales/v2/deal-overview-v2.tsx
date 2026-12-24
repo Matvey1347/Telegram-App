@@ -39,113 +39,112 @@ export function DealOverviewV2(props: DealOverviewProps) {
     if (!props.paymentOpen) props.onTogglePayment();
     payments.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
-  const footer = <SaveFooter error={props.error} saving={props.saving} onSave={props.onSave} deletingPublications={publications.deleting} />;
   const value = props.pricingTotal
     ? [{ amount: props.pricingTotal, currency: sale.settlementCurrency }]
     : sale.displayAgreedByCurrency ?? [sale.displayAgreedAmount ?? { amount: sale.totalAgreedAmount ?? "0", currency: sale.settlementCurrency }];
-  if (editing) return (
-    <div className="min-w-0 space-y-4">
-      <Button variant="secondary" onClick={() => setEditing(false)}>
-        <ArrowLeft size={18} aria-hidden="true" />{ru ? "К сделке" : "Back to the deal"}
-      </Button>
-      {props.kindSwitch}
-      <CrmClientField
-        contact={props.buyerContact}
-        selectedAdvertiserId={props.selectedAdvertiserId}
-        selectedClient={props.selectedClient}
-        onContactChange={props.onBuyerContact}
-        onTelegramChange={() => undefined}
-        onSelect={props.onSelectAdvertiser}
-        onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
-      />
-      {props.leadFields ?? <FormField label="Sale origin">
-        <CustomSelect value={props.origin} options={adSaleOriginOptions}
-          onChange={(value) => props.onOrigin(value as DealOverviewProps["origin"])} />
-      </FormField>}
-      <FormField label="Sold by">
-        <MemberSelect value={props.sellerMemberId} onChange={props.onSellerMember} />
-      </FormField>
-      {footer}
-    </div>
-  );
   return (
     <div className="min-w-0 space-y-5">
-      <header className="space-y-1 text-center">
-        <h3 className="text-[17px] font-[640]">{client}</h3>
-        <p className="text-[32px] font-bold tabular-nums"><DisplayMoneyAmounts amounts={value} /></p>
-        <PaymentStatus sale={listed} ru={ru} />
-        {owed && received > 0 && <p className="text-sm text-neutral-500">
-          {ru ? "пришло " : "received "}<NativeMoney amount={sale.totalPaidAmount} currency={sale.settlementCurrency} displayMode="code" />
-          {ru ? ", осталось " : ", left "}<NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
-        </p>}
-        <AdSalePostMetrics className="justify-center" sale={sale} />
-        {sale.externalChannelOwner && <p className="text-sm text-neutral-500">External channels · {sale.externalChannelOwner}</p>}
-      </header>
-      {owed && <Button className="w-full" onClick={recordPayment}>
-        {received > 0 ? (ru ? "Изменить оплату" : "Edit payment") : ru ? "Записать оплату" : "Record payment"}
-      </Button>}
-      <section className="space-y-3">
-        <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? "External sale" : "Placements"}</h4>
-        <DealPlacements sale={sale} drafts={props.drafts} channels={props.channels}
-          productsByChannelId={props.productsByChannelId} onPlacement={props.onPlacement} />
-      </section>
-      <div ref={payments}>
-        <DealFinanceTransaction
-          sale={sale}
-          payments={props.payments}
-          accounts={props.accounts}
-          open={props.paymentOpen}
-          onToggle={props.onTogglePayment}
-          onPayment={props.onPayment}
-          onCreatePayment={props.onCreatePayment}
-          onChangeCurrency={props.onChangeCurrency}
-          onDeletePayment={props.onDeletePayment}
-          freeDeal={props.freeDeal}
-          refundsPaidDeal={props.refundsPaidDeal}
-          onFreeDeal={props.onFreeDeal}
-          paymentTimezone={props.paymentTimezone}
-          channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
+      {editing && <div className="space-y-4">
+        <Button variant="secondary" onClick={() => setEditing(false)}>
+          <ArrowLeft size={18} aria-hidden="true" />{ru ? "К сделке" : "Back to the deal"}
+        </Button>
+        {props.kindSwitch}
+        <CrmClientField
+          contact={props.buyerContact}
+          selectedAdvertiserId={props.selectedAdvertiserId}
+          selectedClient={props.selectedClient}
+          onContactChange={props.onBuyerContact}
+          onTelegramChange={() => undefined}
+          onSelect={props.onSelectAdvertiser}
+          onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
         />
-      </div>
-      <button type="button" onClick={() => setEditing(true)}
-        className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-neutral-800 px-4 text-left">
-        <span className="min-w-0 flex-1">
-          <span className="block font-[640]">{ru ? "Клиент" : "Client"}: {client}</span>
-          <span className="block text-sm text-neutral-500">
-            {[props.leadFields ? (ru ? "заявки" : "leads") : origin, sale.sellerMember?.name ?? sale.assignedMember?.name].filter(Boolean).join(" · ")}
-          </span>
-        </span>
-        <ChevronRight size={18} aria-hidden="true" />
-      </button>
-      <details className="rounded-2xl border border-neutral-800 px-4">
-        <summary className="flex min-h-11 cursor-pointer items-center font-[640]">More actions</summary>
-        <div className="space-y-3 pb-4">
-          {!sale.externalChannelOwner && <AdSaleDealPlacementActions
-            key={sale.id}
+        {props.leadFields ?? <FormField label="Sale origin">
+          <CustomSelect value={props.origin} options={adSaleOriginOptions}
+            onChange={(value) => props.onOrigin(value as DealOverviewProps["origin"])} />
+        </FormField>}
+        <FormField label="Sold by">
+          <MemberSelect value={props.sellerMemberId} onChange={props.onSellerMember} />
+        </FormField>
+      </div>}
+      {/* Hidden, not unmounted: the payment form keeps its typed draft. */}
+      <div hidden={editing} className="space-y-5">
+        <header className="space-y-1 text-center">
+          <h3 className="text-[17px] font-[640]">{client}</h3>
+          <p className="text-[32px] font-bold tabular-nums"><DisplayMoneyAmounts amounts={value} /></p>
+          <PaymentStatus sale={listed} ru={ru} />
+          {owed && received > 0 && <p className="text-sm text-neutral-500">
+            {ru ? "пришло " : "received "}<NativeMoney amount={sale.totalPaidAmount} currency={sale.settlementCurrency} displayMode="code" />
+            {ru ? ", осталось " : ", left "}<NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
+          </p>}
+          <AdSalePostMetrics className="justify-center" sale={sale} />
+          {sale.externalChannelOwner && <p className="text-sm text-neutral-500">External channels · {sale.externalChannelOwner}</p>}
+        </header>
+        {owed && <Button className="w-full" onClick={recordPayment}>
+          {received > 0 ? (ru ? "Изменить оплату" : "Edit payment") : ru ? "Записать оплату" : "Record payment"}
+        </Button>}
+        <section className="space-y-3">
+          <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? "External sale" : "Placements"}</h4>
+          <DealPlacements sale={sale} drafts={props.drafts} channels={props.channels}
+            productsByChannelId={props.productsByChannelId} onPlacement={props.onPlacement} />
+        </section>
+        <div ref={payments}>
+          <DealFinanceTransaction
             sale={sale}
-            productsByChannelId={props.productsByChannelId}
-            saving={props.saving}
-            onApplyAll={props.onApplyAll}
-            drafts={props.drafts}
-            onSharedPost={props.onSharedPost}
-            onOperatorAction={props.onAction}
-          />}
-          <Button variant="secondary" onClick={() => setEditing(true)}>{ru ? "Изменить сделку" : "Edit deal"}</Button>
-          {sale.placements.length > 0 && (
-            <Link href={`/ad-sales/campaigns/${encodeURIComponent(sale.id)}`} prefetch={false} target="_blank" rel="noopener"
-              className="flex min-h-11 items-center text-sm font-medium text-sky-300">
-              {i18n?.t("adTracking.title") ?? "Campaign tracking"}
-            </Link>
-          )}
-          {publications.remove && (
-            <Button variant="danger" disabled={props.saving || publications.deleting} onClick={() => void publications.remove?.()}>
-              <Trash2 size={16} aria-hidden="true" />
-              {publications.deleting ? "Deleting…" : "Delete publications"}
-            </Button>
-          )}
+            payments={props.payments}
+            accounts={props.accounts}
+            open={props.paymentOpen}
+            onToggle={props.onTogglePayment}
+            onPayment={props.onPayment}
+            onCreatePayment={props.onCreatePayment}
+            onChangeCurrency={props.onChangeCurrency}
+            onDeletePayment={props.onDeletePayment}
+            freeDeal={props.freeDeal}
+            refundsPaidDeal={props.refundsPaidDeal}
+            onFreeDeal={props.onFreeDeal}
+            paymentTimezone={props.paymentTimezone}
+            channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
+          />
         </div>
-      </details>
-      {footer}
+        <button type="button" onClick={() => setEditing(true)}
+          className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-neutral-800 px-4 text-left">
+          <span className="min-w-0 flex-1">
+            <span className="block font-[640]">{ru ? "Клиент" : "Client"}: {client}</span>
+            <span className="block text-sm text-neutral-500">
+              {[props.leadFields ? (ru ? "заявки" : "leads") : origin, sale.sellerMember?.name ?? sale.assignedMember?.name].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </button>
+        <details className="rounded-2xl border border-neutral-800 px-4">
+          <summary className="flex min-h-11 cursor-pointer items-center font-[640]">More actions</summary>
+          <div className="space-y-3 pb-4">
+            {!sale.externalChannelOwner && <AdSaleDealPlacementActions
+              key={sale.id}
+              sale={sale}
+              productsByChannelId={props.productsByChannelId}
+              saving={props.saving}
+              onApplyAll={props.onApplyAll}
+              drafts={props.drafts}
+              onSharedPost={props.onSharedPost}
+              onOperatorAction={props.onAction}
+            />}
+            <Button variant="secondary" onClick={() => setEditing(true)}>{ru ? "Изменить сделку" : "Edit deal"}</Button>
+            {sale.placements.length > 0 && (
+              <Link href={`/ad-sales/campaigns/${encodeURIComponent(sale.id)}`} prefetch={false} target="_blank" rel="noopener"
+                className="flex min-h-11 items-center text-sm font-medium text-sky-300">
+                {i18n?.t("adTracking.title") ?? "Campaign tracking"}
+              </Link>
+            )}
+            {publications.remove && (
+              <Button variant="danger" disabled={props.saving || publications.deleting} onClick={() => void publications.remove?.()}>
+                <Trash2 size={16} aria-hidden="true" />
+                {publications.deleting ? "Deleting…" : "Delete publications"}
+              </Button>
+            )}
+          </div>
+        </details>
+      </div>
+      <SaveFooter error={props.error} saving={props.saving} onSave={props.onSave} deletingPublications={publications.deleting} />
     </div>
   );
 }
