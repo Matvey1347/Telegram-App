@@ -11,8 +11,11 @@ import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegr
 import { PickRow, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
-export function LinkPickerDialog({ channel, value, onPick, onCreate, onClose }: {
-  channel: TelegramChannel; value: string; onPick: (link: Pick<TelegramInviteLinkOption, "id" | "url">) => void; onCreate: () => void; onClose: () => void;
+export function LinkPickerDialog({ channel, value, hidden, onPick, onCreate, onClose }: {
+  channel: TelegramChannel; value: string;
+  /** Links that cannot be used here, for example taken by another folder. */
+  hidden?: (id: string) => boolean;
+  onPick: (link: { id: string; url: string; name?: string }) => void; onCreate: () => void; onClose: () => void;
 }) {
   const { say } = useCopy();
   const [search, setSearch] = useState("");
@@ -21,7 +24,7 @@ export function LinkPickerDialog({ channel, value, onPick, onCreate, onClose }: 
     channelId: channel.id, selectedId: value, loadAllInitially: true, search: pasted ? "" : search, searchMinimumLength: 2,
   });
   const register = useRegisterTelegramInviteLink({ channelId: channel.id, onRegistered: (link, url) => onPick({ id: link.id, url: link.url || url }) });
-  const known = options.links.filter((link) => pasted ? link.url === search.trim()
+  const known = options.links.filter((link) => !hidden?.(link.id)).filter((link) => pasted ? link.url === search.trim()
     : `${link.name} ${link.url}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <Modal open title={say("Ссылка-приглашение", "Invite link")} onClose={onClose} closeLabel={say("Назад", "Back")} loading={register.isPending}
     footer={<Button variant="secondary" className="w-full" onClick={onCreate}><Plus size={18} aria-hidden />{say("Создать новую ссылку", "Create a new link")}</Button>}>
@@ -44,7 +47,7 @@ export function LinkPickerDialog({ channel, value, onPick, onCreate, onClose }: 
 /** Creates one link, or one per channel in turn: Telegram makes each of them for its own channel. */
 export function LinkCreateDialog({ queue, title, onCreated, onClose }: {
   queue: readonly { channel: TelegramChannel; key: string }[]; title: (key: string) => string;
-  onCreated: (key: string, link: Pick<TelegramInviteLinkOption, "id" | "url">) => void; onClose: () => void;
+  onCreated: (key: string, link: Pick<TelegramInviteLinkOption, "id" | "url" | "name">) => void; onClose: () => void;
 }) {
   const { say } = useCopy();
   const [index, setIndex] = useState(0);

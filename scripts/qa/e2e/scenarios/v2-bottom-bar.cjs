@@ -11,7 +11,7 @@ const moneySheet = (submit) => async (page, action) => {
 const ACTIONS = [
   ['Sold an ad', /^New ad sale\n/],
   ['Bought an ad', /^Create Campaign\n/],
-  ['Plan mutual promotion', /^Promotion type\n/],
+  ['Plan mutual promotion', /^Cancel\nMutual promotion\n/],
   ['Post', null],
   ['Expense', moneySheet('Record expense')],
   ['Income', moneySheet('Record income')],
@@ -41,7 +41,7 @@ module.exports = {
       if (typeof expected === 'function') {
         await expected(page, action);
       } else {
-        const opened = page.locator('[role="dialog"]:not(#v2-create)').first();
+        const opened = page.locator('[role="dialog"]:not(#v2-create), dialog[open]').first();
         await eventually(() => opened.innerText({ timeout: 1000 }).catch(() => ''), (text) => expected.test(text), 'the window of "' + action + '"');
       }
       await page.waitForURL((url) => !url.searchParams.has('create-new'));

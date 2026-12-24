@@ -55,7 +55,9 @@ export function ChannelPicker({ channels, networks, value, onChange, same = [], 
   return <>
     <div role="group" aria-label={copy.say("Выбрать сразу сеть", "Pick a whole network")} className={styles.nets}>
       {chip("all", copy.say("Все", "All"), ids)}
-      {networks.map((network) => chip(network.id, network.name, network.channels.map(({ id }) => id).filter((id) => ids.includes(id))))}
+      {networks.map((network) => ({ ...network, ids: network.channels.map(({ id }) => id).filter((id) => ids.includes(id)) }))
+        // The built-in network of all channels would repeat the first chip.
+        .filter((network) => network.ids.length < ids.length).map((network) => chip(network.id, network.name, network.ids))}
     </div>
     {missing.length > 0 && <button type="button" className={styles.wide} onClick={() => onChange([...value, ...missing])}>
       <CopyIcon size={18} aria-hidden />{copy.say(`Те же каналы, где выйдет у меня: ${same.length}`, `The same channels as on my side: ${same.length}`)}

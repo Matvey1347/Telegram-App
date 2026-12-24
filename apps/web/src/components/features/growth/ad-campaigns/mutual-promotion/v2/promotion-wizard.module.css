@@ -21,6 +21,10 @@
 .dot { border-radius: 50%; }
 .row[aria-checked="true"] .box { background: var(--action); border-color: var(--action); }
 .row[aria-checked="true"] .dot { border: 7px solid var(--action); }
+.switch { flex: none; width: 46px; height: 28px; border-radius: 14px; background: var(--color-neutral-700); transition: background 160ms; }
+.switch::after { content: ""; display: block; width: 22px; height: 22px; margin: 3px; border-radius: 50%; background: #fff; transition: translate 160ms; }
+.row[aria-checked="true"] .switch { background: var(--action); }
+.row[aria-checked="true"] .switch::after { translate: 18px 0; }
 .input { display: flex; align-items: center; gap: 12px; min-height: 64px; border-bottom: 1px solid var(--nx-line); }
 .input > span { flex: none; width: 92px; font-size: 14px; color: var(--text-muted); }
 .input input { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; font-weight: 560; background: none; }

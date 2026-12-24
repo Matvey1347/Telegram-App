@@ -93,7 +93,7 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   await next(user, "Next: 1 channel");
   expect(await screen.findByRole("radio", { name: "Promo a" })).toBeChecked();
   await next(user);
-  await user.click(screen.getByRole("button", { name: "Add Which post goes out on my side?" }));
+  await user.click(screen.getByRole("button", { name: "Add The partner post on my side" }));
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
   await next(user, "Done");
   expect(screen.getByRole("alert")).toHaveTextContent("Add a text or at least one picture.");
