@@ -47,9 +47,7 @@ const sale = (changes: Record<string, unknown> = {}) => ({
 function setup() {
   const jobs = {
     findReplay: jest.fn().mockResolvedValue(null),
-    admit: jest
-      .fn()
-      .mockResolvedValue({ job: { id: 'j1' }, replayed: false }),
+    admit: jest.fn().mockResolvedValue({ job: { id: 'j1' }, replayed: false }),
   };
   const checkout = { create: jest.fn().mockResolvedValue(sale()) };
   const sales = { getSale: jest.fn().mockResolvedValue(sale()) };
@@ -102,31 +100,18 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
     });
   });
 
-  it('keeps both drafts of two places on one channel at one time', async () => {
-    const { service, jobs, checkout } = setup();
-    const scheduledAt = '2026-12-24T15:00:00Z';
-    const placements = ['first', 'second'].map((text) => ({
+  it('refuses a post for two places of one channel at one time before saving', async () => {
+    const { service, checkout } = setup();
+    const placements = [undefined, draft].map((managedPostDraft) => ({
       telegramChannelId: 'c2',
-      scheduledAt,
-      managedPostDraft: { text },
+      scheduledAt: '2026-12-24T15:00:00Z',
+      managedPostDraft,
     }));
-    checkout.create.mockResolvedValue(
-      sale({
-        placements: ['p1', 'p2'].map((id) => ({
-          id,
-          telegramChannelId: 'c2',
-          scheduledAt,
-        })),
-      }),
-    );
 
-    await service.admit('u1', checkoutDto({ placements }), KEY);
-
-    expect(jobs.admit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        payload: { drafts: { p1: { text: 'first' }, p2: { text: 'second' } } },
-      }),
-    );
+    await expect(
+      service.admit('u1', checkoutDto({ placements }), KEY),
+    ).rejects.toThrow('one channel at one time');
+    expect(checkout.create).not.toHaveBeenCalled();
   });
 
   it('answers a repeat with the same job and saves nothing again', async () => {

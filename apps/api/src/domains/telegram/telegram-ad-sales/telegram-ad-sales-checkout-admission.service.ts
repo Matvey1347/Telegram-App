@@ -14,6 +14,9 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
 const KIND = 'ad_sale.checkout';
 const MAX_DRAFT_BYTES = 256 * 1024;
 
+const target = (channelId: string, scheduledAt: string) =>
+  `${channelId}:${Date.parse(scheduledAt)}`;
+
 export type TelegramAdSaleCheckoutAdmission = {
   sale: TelegramAdSale;
   /** `null`: no post is left for a job to make. */
@@ -68,6 +71,20 @@ export class TelegramAdSalesCheckoutAdmissionService {
     if (bytes > MAX_DRAFT_BYTES) {
       throw new BadRequestException('The post drafts are too large');
     }
+    // A saved place is found by its channel and time, so a draft needs both
+    // to itself.
+    const targets = intent.placements.map((item) =>
+      target(item.telegramChannelId, item.scheduledAt),
+    );
+    const shared = drafted.some((item) => {
+      const own = target(item.telegramChannelId, item.scheduledAt);
+      return targets.indexOf(own) !== targets.lastIndexOf(own);
+    });
+    if (shared) {
+      throw new BadRequestException(
+        'A post cannot be made for two places of one channel at one time',
+      );
+    }
     const sale = await this.checkout.create(userId, intent);
     // The job of so old a sale is no longer kept. A new one could schedule
     // again a post the user has since removed.
@@ -78,20 +95,17 @@ export class TelegramAdSalesCheckoutAdmissionService {
       return { sale, job: null, replayed: true };
     }
     if (!drafted.length) return { sale, job: null, replayed: false };
-    // Each draft takes its own place: two may share a channel and a time.
-    const remaining = [...sale.placements];
+    const placements = new Map(
+      sale.placements.map((item) => [
+        target(item.telegramChannelId, item.scheduledAt),
+        item.id,
+      ]),
+    );
     const drafts = Object.fromEntries(
-      drafted.map((item) => {
-        const [placement] = remaining.splice(
-          remaining.findIndex(
-            (saved) =>
-              saved.telegramChannelId === item.telegramChannelId &&
-              Date.parse(saved.scheduledAt) === Date.parse(item.scheduledAt),
-          ),
-          1,
-        );
-        return [placement.id, item.managedPostDraft];
-      }),
+      drafted.map((item) => [
+        placements.get(target(item.telegramChannelId, item.scheduledAt))!,
+        item.managedPostDraft,
+      ]),
     );
     const admission = await this.jobs.admit({
       ...request,

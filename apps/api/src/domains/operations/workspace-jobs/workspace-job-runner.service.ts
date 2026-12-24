@@ -236,8 +236,8 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
     if (this.running.size < MAX_RUNNING) return null;
     const next = await this.prisma.workspaceJob.aggregate({
       where: {
+        // Queued, or left by a process whose lease has run out.
         ...this.scope(),
-        status: 'QUEUED',
         deadlineAt: { gt: new Date(now.getTime() + URGENT_WINDOW_MS) },
       },
       _min: { deadlineAt: true },
