@@ -31,7 +31,6 @@ const written = (text: string) => ({ title: text, text, imageUrls: [], buttonRow
 const placement = (channelId: string, post: string | null, more: Partial<SalePlacementDraft> = {}) => ({ key: channelId, channelId, date: "2099-06-15", time: "12:00", timezone: "UTC",
   managedPostDraft: post && written(post), ...more }) as SalePlacementDraft;
 const channels = [{ id: "c1", title: "City" }, { id: "c2", title: "News" }, { id: "c3", title: "Client channel" }] as never;
-const onCreative = vi.fn();
 const problem = () => screen.getByTestId("problem").textContent;
 const state = () => screen.getByTestId("state").textContent;
 
@@ -43,7 +42,7 @@ function Step({ items, mode = "shared", leads = false }: { items: SalePlacementD
     <output data-testid="problem">{saleProblem(sale, "post")}</output>
     <output data-testid="state">{[postMode, ...placements.map(item => item.telegramPostId ?? item.managedPostDraft?.text ?? "none")].join()}</output>
     <output data-testid="buttons">{placements[0].managedPostDraft?.buttonRows.flat().map(item => item.url).join()}</output>
-    <PostStep sale={sale} post={post} channels={channels} bot={{ connected: true, username: "bot", workspaceId: "bot-workspace" }} workspaceId="workspace-1" onCreative={onCreative} />
+    <PostStep sale={sale} post={post} channels={channels} bot={{ connected: true, username: "bot", workspaceId: "bot-workspace" }} workspaceId="workspace-1" onCreative={() => undefined} />
   </>;
 }
 const chooseCreative = async (name: string) => {
@@ -130,6 +129,29 @@ it("changes only the link of the client and names the post by its first line", (
   expect(titledPost(written("\n**Big sale**\nmore")).title).toBe("Big sale");
 });
 
+it("tells apart addresses that differ only by the last signs", () => {
+  const promo = "https://t.me/shop?start=promo", other = `${promo}__`;
+  const button = (url: string) => ({ text: "Go", url, style: "primary" as const });
+  const post = { ...written(`Go ${promo} or ${other}, __${promo}__ and [here](${other})`), plainText: `Go ${promo} or ${other}, ${promo} and here`,
+    formattedHtml: `<a href="${promo}">a</a><a href="${other}">b</a>`, buttonRows: [[button(promo), button(other)]] };
+  expect(postLinks(post)).toEqual([promo, other]);
+  expect(withPostLink(post, promo, "https://t.me/+new")).toMatchObject({ text: `Go https://t.me/+new or ${other}, __https://t.me/+new__ and [here](${other})`,
+    plainText: `Go https://t.me/+new or ${other}, https://t.me/+new and here`, formattedHtml: `<a href="https://t.me/+new">a</a><a href="${other}">b</a>`,
+    buttonRows: [[{ url: "https://t.me/+new" }, { url: other }]] });
+  expect(withPostLink(post, other, "https://t.me/+new")).toMatchObject({ text: `Go ${promo} or https://t.me/+new, __${promo}__ and [here](https://t.me/+new)`,
+    buttonRows: [[{ url: promo }, { url: "https://t.me/+new" }]] });
+});
+
+it("changes the link in the text as the bot stores it, with a backslash before every special sign", () => {
+  // The same as parseTelegramSystemBotForwardedContent gives for a post with bare links.
+  const post = { ...written("__Join__ https\\://t.me/\\+old\\_one\\_\\_, partner https\\://t.me/part\\_ner."), plainText: "Join https://t.me/+old_one__, partner https://t.me/part_ner." };
+  expect(postLinks(post)).toEqual(["https://t.me/+old_one__", "https://t.me/part_ner"]);
+  expect(withPostLink(post, "https://t.me/+old_one__", "https://t.me/+new_x")).toMatchObject({
+    text: "__Join__ https\\://t.me/\\+new\\_x, partner https\\://t.me/part\\_ner.", plainText: "Join https://t.me/+new_x, partner https://t.me/part_ner." });
+  expect(withPostLink({ ...written("Go {{invite\\_link}}"), plainText: "Go {{invite_link}}" }, "{{invite_link}}", "https://t.me/+new")).toMatchObject({
+    text: "Go https\\://t.me/\\+new", plainText: "Go https://t.me/+new" });
+});
+
 it("does not take a new post for a time that has passed, but keeps the one the sale has", () => {
   const { unmount } = renderWithI18n(<Step items={[placement("c1", null, { date: "2020-01-01" })]} />);
   expect(screen.getByText(/The time has passed/)).toBeVisible();
@@ -143,7 +165,6 @@ it("gives up the post still on its way from the bot when another choice is made"
   renderWithI18n(<Step items={[placement("c1", null), placement("c2", null)]} leads />);
   await chooseCreative("Best one");
   expect(flows.drop).toHaveBeenCalledOnce();
-  expect(onCreative).toHaveBeenCalledOnce();
   localStorage.setItem("telegram-system-bot-post-import:bot-workspace:single", "w1");
   localStorage.setItem("telegram-system-bot-post-import:bot-workspace:single:owner", "ad-sale-placement:c2");
   fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));

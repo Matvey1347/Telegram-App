@@ -53,6 +53,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
   const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), creating = useRef(false);
+  // A post asked from the bot is waited for on every question, also after "Back": it stays the last choice of the post,
+  // because another one can be made only on its own step, and that gives the import up. It fills in the placements as
+  // they are when it comes and changes nothing else in them. When the sale ends or another one is taken, it is given up.
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -109,9 +112,11 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       : counted(i18n, "channels", draft.form.selectedChannelIds.length || draft.form.placements.length) } }));
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
     pendingDrafts: viewingSaved ? [...named(sale.pendingDrafts), ...stored] : named(sale.pendingDrafts),
-    clearCurrentDraft: sale.clearCurrentDraft,
+    clearCurrentDraft: () => { post.botFlow.dropImport(); sale.clearCurrentDraft(); },
     createNewDraft: restart,
     continueDraft: draft => {
+      // Chosen from inside another sale: the post that one still waits for is not for this draft.
+      if (viewingSaved) post.botFlow.dropImport();
       const saved = stored.find(item => item.id === draft.id);
       setSavedDraftId(saved?.id);
       if (saved) { sale.createNewDraft(); sale.restoreDraft(saved.form); } else sale.continueDraft(draft);
@@ -134,7 +139,10 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       const ready = await search.settle();
       if (!ready.canSubmit) return { message: t("newSale.notReady") };
       setSending(true);
-      if (await ready.submit() && savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
+      if (await ready.submit()) {
+        post.botFlow.dropImport();
+        if (savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
+      }
       // The controller closes the window itself, or leaves the reason in `submissionError`.
       return false;
     } finally { creating.current = false; setSending(false); }

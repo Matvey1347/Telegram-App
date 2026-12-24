@@ -16,14 +16,18 @@ vi.setConfig({ testTimeout: 20_000 });
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
+const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
-  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule,
+  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
   workspacesApi: { list: async () => [{ id: "workspace-1", access: { isOwner: true, permissionKeys: [] } }] },
 }));
+
+vi.mock("@/hooks/use-workspace-creative-options", () => ({ useWorkspaceCreativeOptions: () => ({ loading: false, failed: false, items: [
+  { id: "cr1", title: "Best one", text: "", attachment: null, post: { text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] } }] }) }));
 
 type Props = ComponentProps<typeof AdSaleModal>;
 const buyer = (id: string, name: string, lastPurchaseAt: string | null) =>
@@ -73,6 +77,7 @@ const timesKnown = () => waitFor(() => expect(screen.queryByText("Checking which
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  for (const call of Object.values(bot)) call.mockReset();
   localStorage.setItem("selected-workspace-id", "workspace-1");
   vi.useFakeTimers({ toFake: ["Date", "performance"] });
   vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
@@ -689,3 +694,96 @@ it("sends the sale as it is when the search never answers", async () => {
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce(), { timeout: 4_000 });
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ advertiserId: null, createAdvertiser: true, advertiserTelegram: "@regular" });
 }, 10_000);
+
+const withBot = { systemBotConnected: true, systemBotUsername: "sys_bot", systemBotWorkspaceId: "workspace-1" };
+let asked = 0;
+/** Asks the bot for a post and returns what makes it come. */
+const askBot = async () => {
+  let come!: () => Promise<void>;
+  bot.startPostImport.mockResolvedValue({ workflowId: `import-${asked += 1}` });
+  bot.cancelPostImport.mockResolvedValue({});
+  bot.readPostImport.mockReturnValue(new Promise(resolve => { come = () => act(async () => resolve({ status: "COMPLETED", ready: true,
+    drafts: [{ title: "Late", text: "Late post", imageUrls: [], buttonRows: [] }] })); }));
+  fireEvent.click(button("Get the post from the bot"));
+  await waitFor(() => expect(bot.readPostImport).toHaveBeenCalled());
+  return () => come();
+};
+const sentPlacements = (props: Props) => vi.mocked(props.onSubmit).mock.calls[0][0].placements;
+
+it("puts a post that came after Back into the placements as they are then, and changes nothing else in them", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next(); await atPrice(); await next();
+  await question("Where is the post?");
+  const come = await askBot();
+  await next("Back"); await next("Back"); await next("Back");
+  await question("In which channels?");
+  await user.click(await screen.findByRole("checkbox", { name: /News/ }));
+  await next();
+  await question("When and for how long?");
+  // The first channel's 18:00 is sold in the second one, so another time is chosen while the post is on its way.
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+  await next();
+  await question("How much is it?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "350" } });
+  await come();
+  await next(); await question("Where is the post?");
+  expect(screen.getAllByText("Late post")[0]).toBeVisible();
+  await next(); await question("Review");
+  expect(screen.getByText("From the bot")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].paymentAmount).toBe(350);
+  expect(sentPlacements(props).map(item => [item.channelId, item.scheduledAt, item.managedPostDraft?.text])).toEqual([
+    ["channel-1", "2026-06-15T14:00:00.000Z", "Late post"], ["channel-2", "2026-06-15T14:00:00.000Z", "Late post"]]);
+});
+
+it("does not put the post one sale waits for into the draft of another", async () => {
+  const { props } = renderSale({ initialChannelId: "channel-1", ...withBot, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], postMode: "shared",
+    networkPricingMode: "total", networkTotalPrice: "100", placements: [savedPlacement("channel-1", "a-24", "Own post")] }) });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@another" } });
+  await next(); await atPrice(); await next();
+  await question("Where is the post?");
+  const come = await askBot();
+  await next("Back"); await next("Back"); await next("Back"); await next("Back");
+  await openSaved();
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  await come();
+  await toPost("100"); await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props).map(item => item.managedPostDraft?.text)).toEqual(["Own post"]);
+});
+
+it.each([["discarded", async () => { fireEvent.click(button("Cancel")); fireEvent.click(await screen.findByRole("button", { name: "Delete draft" })); }],
+  ["recorded", async () => { await next(); await next("Record the sale"); }]])("gives up the post from the bot when the sale is %s", async (_name, end) => {
+  const { props } = renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@another" } });
+  await next(); await atPrice(); await next();
+  await question("Where is the post?");
+  await askBot();
+  await end();
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  expect(localStorage.getItem("telegram-system-bot-post-import:workspace-1:single")).toBeNull();
+});
+
+it("says in the review where the post came from: the last one chosen", async () => {
+  const user = userEvent.setup();
+  renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  await (await askBot())();
+  await next(); await question("Review");
+  expect(screen.getByText("From the bot")).toBeVisible();
+  fireEvent.click(button("Edit Where is the post?"));
+  await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  await user.click(button("Saved creative"));
+  await user.click(await screen.findByRole("option", { name: "Best one" }));
+  await next("Done"); await question("Review");
+  expect(screen.queryByText("From the bot")).toBeNull();
+  expect(screen.getByText("Post added")).toBeVisible();
+});
