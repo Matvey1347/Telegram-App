@@ -1,13 +1,12 @@
 import type { TranslationCatalog } from "@/i18n/types";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
+import money from "./money";
 import navigation from "./common-navigation";
 import agents from "./agents";
-import money from "./money";
 
 const common = {
   ...agents,
-  ...money,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
@@ -44,6 +43,7 @@ const common = {
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
   "adSale.differentSale": "Start a different sale",
+  ...money,
   "copilot.extra_0": "Stop waiting",
   "copilot.extra_1": "Generation may continue and incur cost; reopen Copilot to recover. No automatic retry.",
   "copilot.extra_2": "Load more products",
