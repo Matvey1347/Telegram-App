@@ -69,3 +69,5 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
     }
   }
 }
+/* Its label is wider than a 390 px phone in Inter: it wraps instead of leaving the page. */
+html[data-design="v2"] [data-reschedule-trigger] { flex-shrink: 1; height: auto; min-height: 42px; max-width: 100%; white-space: normal; }
