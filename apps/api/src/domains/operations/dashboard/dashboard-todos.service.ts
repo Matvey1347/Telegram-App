@@ -20,6 +20,12 @@ type Unpaid = {
   at: Date | null;
   total: number;
 };
+type PlanWithoutPost = {
+  id: string;
+  title: string;
+  undated: boolean;
+  scheduledAt: Date;
+};
 type Content = { text?: unknown; imageUrls?: unknown; mediaItems?: unknown };
 
 const record = (value: unknown) =>
@@ -116,17 +122,7 @@ export class DashboardTodosService {
   /** A promotion is scheduled with its post, so only saved drafts and empty folders can lack one. */
   private async promotionsWithoutPost(workspaceId: string, today: Date) {
     const [plans, folders] = await Promise.all([
-      this.prisma.crossPromotionPlan.findMany({
-        where: { workspaceId, status: 'DRAFT', scheduledAt: { gte: today } },
-        orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
-        take: LIMIT,
-        select: {
-          id: true,
-          title: true,
-          scheduledAt: true,
-          publicationPost: true,
-        },
-      }),
+      this.plansWithoutPost(workspaceId, today),
       this.prisma.mutualPromotionFolder.findMany({
         where: {
           workspaceId,
@@ -140,19 +136,15 @@ export class DashboardTodosService {
       }),
     ]);
     return [
-      ...plans
-        .filter((plan) => !hasContent(record(plan.publicationPost)))
-        .map((plan): DashboardTodo => {
-          const form = record(record(plan.publicationPost).formDraft);
-          return {
-            kind: 'VP_WITHOUT_POST',
-            id: plan.id,
-            folder: false,
-            title: plan.title,
-            // Without a chosen date the draft only stores a placeholder.
-            at: text(form.date) ? plan.scheduledAt.toISOString() : null,
-          };
+      ...plans.map(
+        (plan): DashboardTodo => ({
+          kind: 'VP_WITHOUT_POST',
+          id: plan.id,
+          folder: false,
+          title: plan.title,
+          at: plan.undated ? null : plan.scheduledAt.toISOString(),
         }),
+      ),
       ...folders.map(
         (folder): DashboardTodo => ({
           kind: 'VP_WITHOUT_POST',
@@ -163,6 +155,38 @@ export class DashboardTodosService {
         }),
       ),
     ];
+  }
+
+  /**
+   * Filtered before the limit, so drafts with a post never push out the empty ones.
+   * A draft without a chosen date only stores a placeholder in "scheduledAt" and never expires.
+   * An own-channels draft publishes its first target's promo unless the form is set to a custom post.
+   */
+  private plansWithoutPost(workspaceId: string, today: Date) {
+    return this.prisma.$queryRaw<PlanWithoutPost[]>`
+      SELECT p.id, p.title, p."scheduledAt", draft.undated
+      FROM "CrossPromotionPlan" p
+      CROSS JOIN LATERAL (
+        SELECT p."publicationPost" AS post, p."publicationPost"->'formDraft' AS form
+      ) stored
+      CROSS JOIN LATERAL (
+        SELECT form IS NOT NULL AND COALESCE(form->>'date', '') = '' AS undated,
+          CASE WHEN p.kind = 'OWN_CHANNELS' AND form IS NOT NULL
+            AND COALESCE(form->>'outboundMode', 'PROMO') = 'PROMO'
+          THEN EXISTS (
+            SELECT 1 FROM "Promo" promo
+            WHERE promo.id = p.targets->0->>'promoId' AND promo."workspaceId" = p."workspaceId"
+          )
+          ELSE COALESCE(post->>'text', '') ~ '[^[:space:]]'
+            OR COALESCE(post->'imageUrls', '[]') NOT IN ('[]', 'null')
+            OR COALESCE(post->'mediaItems', '[]') NOT IN ('[]', 'null')
+          END AS "hasPost"
+      ) draft
+      WHERE p."workspaceId" = ${workspaceId} AND p.status = 'DRAFT'
+        AND (draft.undated OR p."scheduledAt" >= ${today.toISOString()}::timestamp)
+        AND NOT draft."hasPost"
+      ORDER BY draft.undated, p."scheduledAt", p.id
+      LIMIT ${LIMIT}`;
   }
 
   /** The member's own chat with the bot; the choice of a channel stays open there for a short time. */
