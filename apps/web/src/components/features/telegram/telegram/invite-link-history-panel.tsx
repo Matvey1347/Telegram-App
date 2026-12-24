@@ -153,20 +153,20 @@ export function InviteLinkHistoryPanel({
       <div className="h-64 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={points}>
-            <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+            <CartesianGrid stroke="var(--nx-chart-grid, #1e293b)" strokeDasharray="3 3" />
             <XAxis
               dataKey="syncedAt"
               tickFormatter={formatShortDate}
-              stroke="#64748b"
+              stroke="var(--nx-chart-axis, #64748b)"
               minTickGap={24}
             />
-            <YAxis stroke="#64748b" />
+            <YAxis stroke="var(--nx-chart-axis, #64748b)" />
             <Tooltip
               contentStyle={{
-                backgroundColor: "#020617",
-                border: "1px solid #334155",
+                backgroundColor: "var(--nx-chart-tip, #020617)",
+                border: "1px solid var(--nx-chart-tip-line, #334155)",
                 borderRadius: 12,
-                color: "#e2e8f0",
+                color: "var(--nx-chart-tip-ink, #e2e8f0)",
               }}
               labelFormatter={(value) =>
                 formatDateTime(String(value))
@@ -176,7 +176,7 @@ export function InviteLinkHistoryPanel({
               type="monotone"
               dataKey="joinedCount"
               name="Joined"
-              stroke="#60a5fa"
+              stroke="var(--nx-chart-blue, #60a5fa)"
               strokeWidth={2.5}
               dot={points.length <= 2}
               activeDot={{ r: 5 }}
@@ -185,7 +185,7 @@ export function InviteLinkHistoryPanel({
               type="monotone"
               dataKey="requestedCount"
               name="Pending"
-              stroke="#f59e0b"
+              stroke="var(--nx-chart-amber, #f59e0b)"
               strokeWidth={2}
               dot={points.length <= 2}
               activeDot={{ r: 5 }}

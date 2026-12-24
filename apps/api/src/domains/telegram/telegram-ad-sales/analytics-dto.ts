@@ -10,6 +10,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
 } from 'class-validator';
@@ -89,6 +90,11 @@ export class TelegramAdAnalyticsQueryDto {
     | 'day'
     | 'week'
     | 'month';
+}
+export class TelegramAdChannelAnalyticsQueryDto extends TelegramAdAnalyticsQueryDto {
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  displayCurrency?: string;
 }
 export class TelegramAdAnalyticsSeriesQueryDto extends TelegramAdAnalyticsQueryDto {
   @IsOptional() @IsString() channelId?: string;

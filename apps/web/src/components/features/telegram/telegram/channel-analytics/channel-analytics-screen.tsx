@@ -74,6 +74,10 @@ const ChannelSettingsModal = dynamic(
 );
 
 export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
+  return <AppShell><TelegramChannelAnalyticsContent id={id} /></AppShell>;
+}
+
+function TelegramChannelAnalyticsContent({ id }: { id: string }) {
   const queries = useChannelAnalyticsQueries(id);
   const report = useChannelAnalyticsReport(id, queries);
   const { syncMutation, manualMetricsMutation } = useChannelAnalyticsMutations(
@@ -120,7 +124,7 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
     hasAudienceChart,
   } = report;
   return (
-    <AppShell>
+    <>
       <PageTabHead
         title={`Analytics · ${
           isInitialPageLoading
@@ -311,7 +315,7 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
         open={syncScopeOpen}
         title="Sync sources and scope"
         description="Choose what to sync for this channel."
-        helperText="Sync selected saves this scope and post count to the channel. Sync all runs the full sync without changing the saved settings."
+        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
         onClose={() => setSyncScopeOpen(false)}
         isSyncing={syncMutation.isPending}
         selection={syncSelection}
@@ -342,15 +346,11 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
             postLimit: syncPostLimit,
           });
         }}
-        onSubmit={() => {
+        onSubmit={(payload) => {
           setSyncScopeOpen(false);
-          syncMutation.mutate({
-            ...syncSelection,
-            postLimit: syncPostLimit,
-            saveSelection: true,
-          });
+          syncMutation.mutate(payload);
         }}
       />
-    </AppShell>
+    </>
   );
 }

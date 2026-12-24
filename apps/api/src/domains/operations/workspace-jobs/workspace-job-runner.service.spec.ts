@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import { PrismaModule } from '../../../prisma/prisma.module';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { OperationsShutdownService } from '../operations-shutdown.service';
+import { ScheduledTasksService } from '../scheduled-tasks/scheduled-tasks.service';
 import {
   ALL_CACHED,
   cachedReads,
@@ -403,7 +405,7 @@ describe('WorkspaceJobRunner', () => {
     await settle();
     expect(remote).toHaveBeenCalledTimes(3);
     expect(job.status).toBe('SUCCEEDED');
-    await Promise.all(processes.map((runner) => runner.onModuleDestroy()));
+    await Promise.all(processes.map((runner) => runner.drainForShutdown()));
   });
 
   it('cancels a running job before its next step', async () => {
@@ -438,7 +440,7 @@ describe('WorkspaceJobRunner', () => {
 
     old.wake();
     await settle();
-    const stopping = old.onModuleDestroy();
+    const stopping = old.drainForShutdown();
     step.open();
     await settle();
     await stopping;
@@ -786,7 +788,7 @@ describe('WorkspaceJobRunner', () => {
       runner.wake();
       await settle();
       expect(job.status).toBe('RUNNING');
-      const stopping = runner.onModuleDestroy();
+      const stopping = runner.drainForShutdown();
       answer.open();
       await settle();
       await stopping;
@@ -824,7 +826,7 @@ describe('WorkspaceJobRunner', () => {
 
     runner.wake();
     await settle();
-    const stopping = runner.onModuleDestroy();
+    const stopping = runner.drainForShutdown();
     await jest.advanceTimersByTimeAsync(20_000);
     await stopping;
 
@@ -848,6 +850,11 @@ describe('WorkspaceJobRunner', () => {
         WorkspaceJobRegistry,
         WorkspaceJobRunner,
         ResponseCacheService,
+        OperationsShutdownService,
+        {
+          provide: ScheduledTasksService,
+          useValue: { drainForShutdown: jest.fn() },
+        },
       ],
     })
       .overrideProvider(PrismaService)
@@ -867,5 +874,57 @@ describe('WorkspaceJobRunner', () => {
     await closing;
 
     expect(seen).toEqual(['QUEUED']);
+  });
+
+  it('drains both workers concurrently before disconnecting and retains a long job lease', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const step = gate();
+    const seen: string[] = [];
+    let claim: string | null = 'scheduled-claim';
+    const scheduler = {
+      drainForShutdown: jest.fn(async () => {
+        seen.push('scheduler');
+        await new Promise<void>((resolve) => setTimeout(resolve, 11_000));
+        claim = null;
+      }),
+    };
+    const app = await Test.createTestingModule({
+      imports: [PrismaModule],
+      providers: [
+        WorkspaceJobRegistry,
+        WorkspaceJobRunner,
+        ResponseCacheService,
+        OperationsShutdownService,
+        { provide: ScheduledTasksService, useValue: scheduler },
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue({ ...table, onModuleDestroy: () => seen.push('disconnect') })
+      .compile();
+    app.get(WorkspaceJobRegistry).register({
+      kind: 'cross_promotion.schedule',
+      authorize: () => Promise.resolve(true),
+      run: threeSteps(() => step.closed),
+    });
+    const runner = app.get(WorkspaceJobRunner);
+    runner.wake();
+    await settle();
+    const drain = jest.spyOn(runner, 'drainForShutdown');
+    const closing = app.close();
+    await jest.advanceTimersByTimeAsync(11_000);
+    expect(scheduler.drainForShutdown).toHaveBeenCalledTimes(1);
+    expect(drain).toHaveBeenCalledTimes(1);
+    expect(claim).toBeNull();
+    expect(seen).toEqual(['scheduler']);
+    expect(job.status).toBe('RUNNING');
+    expect(job.leaseToken).toBeTruthy();
+    await jest.advanceTimersByTimeAsync(9_000);
+    await closing;
+    expect(seen).toEqual(['scheduler', 'disconnect']);
+    expect(job.status).toBe('RUNNING');
+    expect(job.leaseToken).toBeTruthy();
+    step.open();
+    await settle();
   });
 });

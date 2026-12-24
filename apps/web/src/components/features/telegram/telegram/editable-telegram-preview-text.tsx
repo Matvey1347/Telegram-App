@@ -51,6 +51,7 @@ export function EditableTelegramPreviewText({
     () => ({
       copy: t("telegram.posts.editorComponents.preview.copy"),
       copyCode: t("telegram.posts.editorComponents.preview.copyCode"),
+      loadExternalImage: t("telegram.posts.editorComponents.preview.loadExternalImage"),
       internalPostLink: t(
         "telegram.posts.editorComponents.preview.internalPostLink",
       ),

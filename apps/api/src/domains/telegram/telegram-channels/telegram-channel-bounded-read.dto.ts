@@ -11,6 +11,7 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  Matches,
 } from 'class-validator';
 
 export class TelegramManagedPostLookupDto {
@@ -27,4 +28,14 @@ export class TelegramChannelPerformanceHistoryQueryDto {
   @IsOptional()
   @IsIn(['1d', '7d', '30d', '90d', 'all'])
   range?: TelegramChannelPerformanceHistoryRange;
+}
+
+export class TelegramChannelPeriodComparisonQueryDto {
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  dateFrom?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  dateTo?: string;
 }

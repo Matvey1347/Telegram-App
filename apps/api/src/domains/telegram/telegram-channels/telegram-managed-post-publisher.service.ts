@@ -1,9 +1,14 @@
 import {
-  admitManagedPostSchedule,
+  admitNativeManagedPostSchedule,
+  commitManualSchedule,
   managedPostScheduleAdmissionHttpError,
   persistLocalManagedPostSchedule,
   releaseManagedPostSchedule,
+  type AutopilotBotSchedule,
+  type ManualScheduleCommit,
 } from './telegram-managed-post-schedule-admission';
+import { trackScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
+import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import {
   publishNativeManagedPost,
@@ -19,7 +24,7 @@ import { managedPostPublisherInclude } from './managed-post-publisher-read-model
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   Prisma,
   TelegramManagedPostIdVerificationStatus,
@@ -30,18 +35,12 @@ import {
   TelegramUserAccountStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
-import {
-  normalizeTelegramPostButtonRows,
-  toTelegramBotInlineKeyboard,
-} from '@api/telegram/shared/markup/telegram-inline-keyboard';
-import {
-  requiresNativeTelegramRichMessage,
-  telegramHtmlToMtprotoHtml,
-  telegramMarkupToHtml,
-} from '@api/telegram/shared/markup/telegram-markup';
+import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
+import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import {
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
@@ -57,13 +56,11 @@ import {
   telegramPostsNotFound,
   telegramPostPublishErrorCode,
 } from './telegram-posts.errors';
-import {
-  managedPostRequiresBotApi,
-  selectManagedPostPublishingSource,
-} from './managed-post-publishing-source';
+import { resolveManagedPostPublisherSource } from './telegram-managed-post-publisher-source';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
-  BotMessageEntity,
+  ADVERTISE_SYSTEM_GROUP_KEY,
+  MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_TEXT_MESSAGE_LIMIT,
 } from './telegram-channels.internal';
@@ -72,12 +69,12 @@ import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { publishManagedPostViaBot } from './telegram-managed-post-publisher-bot';
+import { richPhotoCaptionRepair } from './managed-post-rich-photo-caption';
 import {
-  deliverTelegramManagedPostViaBot,
-  includeReplyMarkupInBotDelivery,
-  type TelegramBotDeliveryOperation,
-} from './telegram-managed-post-bot-delivery';
-import { telegramBotMediaDelivery } from './telegram-managed-post-media-delivery';
+  editorialDraftWhere,
+  exactBotScheduleDraftWhere,
+} from './telegram-managed-draft-editorial';
 
 @Injectable()
 export class TelegramManagedPostPublisherService {
@@ -107,11 +104,34 @@ export class TelegramManagedPostPublisherService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-  ): Promise<Prisma.TelegramManagedPostGetPayload<{ include: typeof managedPostPublisherInclude }>> {
+    autopilotBotSchedule?: AutopilotBotSchedule,
+    manualSchedule?: ManualScheduleCommit,
+  ): Promise<
+    Prisma.TelegramManagedPostGetPayload<{
+      include: typeof managedPostPublisherInclude;
+    }>
+  > {
     const [foundPost, channel, initialSources] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
-        where: { id: postId, workspaceId, telegramChannelId: channelId },
-        include: { _count: { select: { adSalePlacements: true } } },
+        where: {
+          id: postId,
+          workspaceId,
+          telegramChannelId: channelId,
+          ...(autopilotBotSchedule && {
+            ...editorialDraftWhere({
+              workspaceId,
+              telegramChannelId: channelId,
+            }),
+            deliveryClaimOwner: null,
+            ...(autopilotBotSchedule.exactSlot && exactBotScheduleDraftWhere()),
+          }),
+        },
+        include: {
+          _count: { select: { adSalePlacements: true } },
+          group: { select: { systemKey: true } },
+          mutualPromotionDelivery: { select: { id: true } },
+          ...(autopilotBotSchedule && { botAdLink: { select: { id: true } } }),
+        },
       }),
       this.prisma.telegramChannel.findFirst({
         where: { id: channelId, workspaceId, isActive: true },
@@ -125,118 +145,122 @@ export class TelegramManagedPostPublisherService {
           : 'TELEGRAM_CHANNEL_NOT_FOUND',
         'Post or channel not found',
       );
-    if (foundPost.deliveryClaimOwner?.startsWith('operator:') && managedPostDeliveryContext.getStore()?.owner !== foundPost.deliveryClaimOwner)
-      throw telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_FAILED', 'This publication is owned by a production operator operation.');
-    if (foundPost.status === TelegramManagedPostStatus.PUBLISHED || foundPost.deliveryClaimOwner?.startsWith('native-cancel'))
-      throw telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_FAILED',
+    if (
+      autopilotBotSchedule?.expectedUpdatedAt &&
+      +foundPost.updatedAt !== +autopilotBotSchedule.expectedUpdatedAt
+    ) {
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+        'The post changed during scheduling. Refresh it before retrying.',
+      );
+    }
+    if (
+      foundPost.deliveryClaimOwner?.startsWith('operator:') &&
+      managedPostDeliveryContext.getStore()?.owner !==
+        foundPost.deliveryClaimOwner
+    )
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_PUBLISH_FAILED',
+        'This publication is owned by a production operator operation.',
+      );
+    if (
+      foundPost.status === TelegramManagedPostStatus.PUBLISHED ||
+      foundPost.deliveryClaimOwner?.startsWith('native-cancel')
+    )
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_PUBLISH_FAILED',
         foundPost.status === TelegramManagedPostStatus.PUBLISHED
           ? 'This post is already published; create a new post for another publication'
-          : 'Reconcile the pending Telegram cancellation before publishing.');
-    if (!rescheduleContext.getStore() && foundPost.status === 'SCHEDULED' &&
-        (foundPost.scheduleMode === 'TELEGRAM_NATIVE' || foundPost.telegramScheduledMessageIds.length)) {
+          : 'Reconcile the pending Telegram cancellation before publishing.',
+      );
+    if (
+      !rescheduleContext.getStore() &&
+      foundPost.status === 'SCHEDULED' &&
+      (foundPost.scheduleMode === 'TELEGRAM_NATIVE' ||
+        foundPost.telegramScheduledMessageIds.length)
+    ) {
       return withOrdinaryNativeReplacement({
-        prisma: this.prisma, post: foundPost, scheduleAt,
-        access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
-        channelReference: this.telegramChannelAccessService.mtprotoChannelReference(channel),
-        publish: (next) => this.publishManagedPost(workspaceId, channelId, postId, next,
-          longTextMode, actorUserId, true, onRescheduleProgress),
+        prisma: this.prisma,
+        post: foundPost,
+        scheduleAt,
+        access: this.telegramChannelAccessService,
+        mtprotoClient: this.mtprotoClient,
+        manualRequest: Boolean(manualSchedule),
+        channelReference:
+          this.telegramChannelAccessService.mtprotoChannelReference(channel),
+        publish: (next) =>
+          this.publishManagedPost(
+            workspaceId,
+            channelId,
+            postId,
+            next,
+            longTextMode,
+            actorUserId,
+            true,
+            onRescheduleProgress,
+            undefined,
+            manualSchedule,
+          ),
       });
     }
-    let { _count, ...post } = foundPost;
+    const {
+      _count,
+      group,
+      mutualPromotionDelivery,
+      botAdLink,
+      ...initialPost
+    } = foundPost;
+    let post = initialPost;
     let mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
     );
     const operator = productionOperatorRequest.getStore();
     const actor = operator?.acknowledgedActor;
-    let sources = actor ? initialSources.filter((item) => item.sourceId === actor.id && item.sourceType === actor.type) : initialSources;
+    const eligibleInitialSources = actor
+      ? initialSources.filter(
+          (item) =>
+            item.sourceId === actor.id && item.sourceType === actor.type,
+        )
+      : initialSources;
     if (!post.text?.trim() && !mediaItems.length)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_CONTENT_REQUIRED',
         'Text or at least one image is required',
       );
-    await this.telegramManagedPostRevisionStore.createManagedPostRevision(
-      this.prisma,
-      post,
-      scheduleAt ? 'before_schedule' : 'before_publish',
-      actorUserId,
-    );
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
-    if (requireTelegramNativeSchedule && buttonRows.length) {
+    if (autopilotBotSchedule && buttonRows.length)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOT_SCHEDULED',
-        'Posts with inline buttons must use local scheduled delivery',
+        'Autopilot Bot API scheduling only accepts posts without inline buttons.',
       );
-    }
-    const requiresRichMessage = requiresNativeTelegramRichMessage(
-      post.text || '',
-    );
-    const requiresBotApi = requireTelegramNativeSchedule
-      ? false
-      : managedPostRequiresBotApi({
-          hasInlineButtons: Boolean(buttonRows.length),
-          requiresRichMessage,
-        });
-    const replacement = rescheduleContext.getStore();
-    const eligibleSources = replacement?.replacementFor === post.id
-      ? sources.filter((candidate) =>
-          candidate.sourceId === (replacement.verifiedReplacementSourceId ?? post.sourceId) &&
-          candidate.sourceType === TelegramSourceType.MTPROTO)
-      : sources;
-    const scheduleSources = requireTelegramNativeSchedule
-      ? eligibleSources.filter((candidate) => candidate.permissions.canDeleteMessages)
-      : eligibleSources;
-    let source = selectManagedPostPublishingSource(scheduleSources, {
-      existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
-      requiresBotApi,
+    const recordRevision = (db: Prisma.TransactionClient) =>
+      this.telegramManagedPostRevisionStore.createManagedPostRevision(
+        db,
+        initialPost,
+        scheduleAt ? 'before_schedule' : 'before_publish',
+        actorUserId,
+      );
+    if (!autopilotBotSchedule?.exactSlot) await recordRevision(this.prisma);
+    const delivery = managedPostDeliveryContext.getStore();
+    const requiresScheduledBot =
+      Boolean(autopilotBotSchedule) ||
+      (post.scheduleMode === 'LOCAL' && post.botOnlySchedule);
+    const { source, sources } = await resolveManagedPostPublisherSource({
+      refusedSenders:
+        delivery?.postId === postId ? delivery.refusedSenders : undefined,
+      sourceAccess: this.sourceAccessService,
+      channelAccess: this.telegramChannelAccessService,
+      workspaceId,
+      channelId,
+      channel,
+      post,
+      sources: eligibleInitialSources,
+      hasInlineButtons: Boolean(buttonRows.length),
+      scheduleAt,
+      requireTelegramNativeSchedule,
+      requiresScheduledBot,
     });
-    if (requiresBotApi && !source) {
-      await this.telegramChannelAccessService.refreshSystemBotPublishingAccess(workspaceId, channel);
-      sources = await this.sourceAccessService.sourcesForChannel(
-        workspaceId,
-        channelId,
-      );
-      source = selectManagedPostPublishingSource(sources, {
-        requiresBotApi: true,
-      });
-    }
-    if (requiresBotApi && !source) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        requiresRichMessage
-          ? 'Native Telegram rich content (including pull quotes) requires an active workspace bot with posting permission for this channel.'
-          : buttonRows.length
-            ? 'Publishing inline buttons requires an active workspace bot with posting permission for this channel.'
-            : 'Advertising posts require an active workspace bot with posting permission so inline buttons can be added later.',
-      );
-    }
-    if (
-      (post.status === TelegramManagedPostStatus.FAILED ||
-        post.status === TelegramManagedPostStatus.PUBLISHING) &&
-      post.telegramMessageIds.length
-    ) {
-      const journaledSource = sources.find(
-        (candidate) =>
-          candidate.sourceType === TelegramSourceType.BOT &&
-          candidate.sourceId === post.sourceId &&
-          candidate.permissions.canPostMessages,
-      );
-      if (!journaledSource) {
-        throw telegramPostsBadRequest(
-          'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-          'The bot that started this delivery is no longer available. Restore its channel access before retrying.',
-        );
-      }
-      source = journaledSource;
-    }
-    if (!source || (requireTelegramNativeSchedule && source.sourceType !== TelegramSourceType.MTPROTO)) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        requireTelegramNativeSchedule
-          ? 'A connected Telegram user account with publishing and deletion permission is required to schedule this post in Telegram'
-          : 'No connected source has posting permission',
-      );
-    }
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {
       // LOCAL can schedule production-bot work without reading the production token.
       // The production runtime validates the token before accepting its own schedules.
@@ -251,8 +275,23 @@ export class TelegramManagedPostPublisherService {
           'Scheduled Bot API delivery must use the production bot',
         );
       }
+      const [photo] = mediaItems;
+      const richPhoto =
+        autopilotBotSchedule &&
+        !botAdLink &&
+        mediaItems.length === 1 &&
+        photo.kind === 'PHOTO'
+          ? await this.prepareScheduledRichPhoto(post, scheduleAt, photo)
+          : undefined;
       const scheduled = await persistLocalManagedPostSchedule(
-        this.prisma, post, scheduleAt, source,
+        this.prisma,
+        post,
+        scheduleAt,
+        source,
+        autopilotBotSchedule,
+        richPhoto,
+        autopilotBotSchedule?.exactSlot ? recordRevision : undefined,
+        manualSchedule,
       );
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }
@@ -271,7 +310,7 @@ export class TelegramManagedPostPublisherService {
       sourceId: source.sourceId,
     });
     let repairEmoji: (() => Promise<unknown>) | undefined;
-    let heldScheduleAdmission = false;
+    const admission = trackScheduleAdmission(this.prisma, post.id);
     try {
       const mediaItemsBeforeStorage = mediaItems;
       const persistMediaUrls =
@@ -301,7 +340,9 @@ export class TelegramManagedPostPublisherService {
         post = await this.prisma.telegramManagedPost.update({
           where: {
             id: post.id,
-            ...(scheduleAt ? { updatedAt: post.updatedAt, status: post.status } : {}),
+            ...(scheduleAt
+              ? { updatedAt: post.updatedAt, status: post.status }
+              : {}),
           },
           data: {
             imageUrls: storedMedia.imageUrls,
@@ -340,30 +381,12 @@ export class TelegramManagedPostPublisherService {
             await this.telegramChannelAccessService.refreshMtprotoAccountCapabilities(
               account,
             );
-          (
-            source as {
-              isPremium?: boolean;
-              captionLengthMax?: number;
-              messageLengthMax?: number;
-              premiumCheckedAt?: Date | null;
-            }
-          ).isPremium = refreshedAccount.isPremium;
-          (
-            source as {
-              captionLengthMax?: number;
-              messageLengthMax?: number;
-              premiumCheckedAt?: Date | null;
-            }
-          ).captionLengthMax = refreshedAccount.captionLengthMax;
-          (
-            source as {
-              captionLengthMax?: number;
-              messageLengthMax?: number;
-              premiumCheckedAt?: Date | null;
-            }
-          ).messageLengthMax = refreshedAccount.messageLengthMax;
-          (source as { premiumCheckedAt?: Date | null }).premiumCheckedAt =
-            refreshedAccount.premiumCheckedAt;
+          Object.assign(source, {
+            isPremium: refreshedAccount.isPremium,
+            captionLengthMax: refreshedAccount.captionLengthMax,
+            messageLengthMax: refreshedAccount.messageLengthMax,
+            premiumCheckedAt: refreshedAccount.premiumCheckedAt,
+          });
         }
       }
       const conservativeLimits =
@@ -385,19 +408,31 @@ export class TelegramManagedPostPublisherService {
               captionLengthMax: TELEGRAM_CAPTION_LIMIT,
               messageLengthMax: TELEGRAM_TEXT_MESSAGE_LIMIT,
             };
+      const useStoredRichMessage =
+        post.scheduleMode === 'LOCAL' &&
+        post.botOnlySchedule &&
+        post.publishMode === 'RICH_MESSAGE' &&
+        mediaItems.length === 1 &&
+        mediaItems[0].kind === 'PHOTO' &&
+        source.sourceType === TelegramSourceType.BOT;
+      const render =
+        this.telegramManagedPostPresentationService.renderManagedPostText(
+          resolvedText,
+          mediaItems,
+          renderLimits,
+          post.scheduleMode === 'LOCAL' &&
+            post.publishMode === 'CAPTION_THEN_TEXT'
+            ? 'CAPTION_THEN_TEXT'
+            : longTextMode,
+          useStoredRichMessage,
+        );
       const {
         html,
-        richHtml,
         captionHtml,
         followupHtmlParts,
         textHtmlParts,
         publishMode,
-      } = this.telegramManagedPostPresentationService.renderManagedPostText(
-        resolvedText,
-        mediaItems,
-        renderLimits,
-        longTextMode,
-      );
+      } = render;
       let ids: string[];
       if (source.sourceType === TelegramSourceType.MTPROTO) {
         const account =
@@ -426,12 +461,18 @@ export class TelegramManagedPostPublisherService {
               mediaItems,
               scheduleAt,
               beforeSend: scheduleAt
-                ? async () => {
-                    await this.prisma.$transaction((tx) =>
-                      admitManagedPostSchedule(tx, post, scheduleAt),
-                    );
-                    heldScheduleAdmission = true;
-                  }
+                ? () =>
+                    admission.admit(
+                      this.prisma.$transaction((tx) =>
+                        admitNativeManagedPostSchedule(
+                          tx,
+                          post,
+                          scheduleAt,
+                          manualSchedule,
+                          source.sourceId,
+                        ),
+                      ),
+                    )
                 : undefined,
               signal:
                 rescheduleContext.getStore()?.signal ??
@@ -465,165 +506,71 @@ export class TelegramManagedPostPublisherService {
               publish,
               (messageIds) => messageIds,
             );
+        await admission.accept(post, ids, scheduleAt, source, manualSchedule);
       } else {
-        const token = await this.telegramChannelAccessService.botTokenForSource(
+        const botDelivery = await publishManagedPostViaBot({
+          prisma: this.prisma,
+          channelAccess: this.telegramChannelAccessService,
+          botApi: this.botApiClient,
+          presentation: this.telegramManagedPostPresentationService,
+          sendOperation,
           workspaceId,
-          source.sourceId,
-        );
-        const chatId = this.telegramChannelAccessService.botChatId(channel);
-        if (!chatId) {
-          throw telegramPostsBadRequest(
-            'TELEGRAM_POST_TELEGRAM_REFERENCE_MISSING',
-            'Channel has no Telegram chat id',
-          );
-        }
-        const call = <T>(method: string, body: Record<string, unknown>) =>
-          this.botApiClient.call<T>(token, method, {
-            chat_id: chatId,
-            ...body,
-          });
-        const toBotFormattedText = (html: string) => {
-          const [text, entities] = parseTelegramHtml(
-            telegramHtmlToMtprotoHtml(html),
-          );
-          return {
-            text,
-            entities: entities
-              .map((entity) =>
-                this.telegramManagedPostPresentationService.toBotMessageEntity(
-                  entity,
-                ),
-              )
-              .filter((entity): entity is BotMessageEntity => Boolean(entity)),
-          };
-        };
-        const operations: TelegramBotDeliveryOperation[] = [];
-        const inlineKeyboard = buttonRows.length
-          ? toTelegramBotInlineKeyboard(buttonRows)
-          : undefined;
-        let replyMarkupIncludedOnMedia = false;
-        if (richHtml) {
-          operations.push({
-            method: 'sendRichMessage',
-            body: {
-              rich_message: { html: richHtml },
-            },
-            expectedMessageCount: 1,
-            messageIds: (result) => [
-              String((result as { message_id: number }).message_id),
-            ],
-          });
-        } else if (mediaItems.length) {
-          const caption = toBotFormattedText(captionHtml);
-          const delivery = telegramBotMediaDelivery(
-            mediaItems,
-            caption,
-            inlineKeyboard,
-          );
-          replyMarkupIncludedOnMedia = Boolean(
-            inlineKeyboard && delivery.expectedMessageCount === 1,
-          );
-          operations.push({
-            ...delivery,
-            messageIds: (result) =>
-              delivery.method === 'sendMediaGroup'
-                ? (result as Array<{ message_id: number }>).map((message) =>
-                    String(message.message_id),
-                  )
-                : [String((result as { message_id: number }).message_id)],
-          });
-          for (const followupHtml of followupHtmlParts) {
-            const followup = toBotFormattedText(followupHtml);
-            operations.push({
-              method: 'sendMessage',
-              body: {
-                text: followup.text,
-                entities: followup.entities,
-              },
-              expectedMessageCount: 1,
-              messageIds: (result) => [
-                String((result as { message_id: number }).message_id),
-              ],
-            });
-          }
-        } else {
-          for (const textHtml of textHtmlParts) {
-            const message = toBotFormattedText(textHtml);
-            operations.push({
-              method: 'sendMessage',
-              body: { text: message.text, entities: message.entities },
-              expectedMessageCount: 1,
-              messageIds: (result) => [
-                String((result as { message_id: number }).message_id),
-              ],
-            });
-          }
-        }
-        const journaledMessageIds =
-          !actor && ['FAILED', 'PUBLISHING'].includes(post.status) ? post.telegramMessageIds : [];
-        const replyMarkupIncludedOnSend =
-          replyMarkupIncludedOnMedia ||
-          includeReplyMarkupInBotDelivery(operations, inlineKeyboard);
-        const finalOperationAlreadyJournaled =
-          journaledMessageIds.length >=
-          operations.reduce(
-            (count, operation) => count + operation.expectedMessageCount,
-            0,
-          );
-        ids = await deliverTelegramManagedPostViaBot({
-          operations,
-          executeOperation: (operation, ordinal) =>
-            sendOperation(
-              ordinal,
-              {
-                method: operation.method,
-                body: { chat_id: chatId, ...operation.body },
-              },
-              () => call(operation.method, operation.body),
-              operation.messageIds,
-            ),
-          journaledMessageIds,
-          call,
-          persist: async (messageIds) => {
-            await this.prisma.telegramManagedPost.update({
-              where: managedPostPublicationProjectionWhere(post),
-              data: {
-                telegramMessageIds: messageIds,
-                telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
-                sourceType: source.sourceType,
-                sourceId: source.sourceId,
-              },
-            });
-          },
-          ...(buttonRows.length &&
-          (!replyMarkupIncludedOnSend || (!operator && finalOperationAlreadyJournaled))
-            ? {
-                applyReplyMarkup: async (lastMessageId: string) => {
-                  await this.botApiClient.editMessageReplyMarkup(token, {
-                    chat_id: chatId,
-                    message_id: Number(lastMessageId),
-                    reply_markup: inlineKeyboard,
-                  });
-                },
-              }
-            : {}),
+          channel,
+          post,
+          source,
+          buttonRows,
+          mediaItems,
+          render,
+          hasAcknowledgedActor: Boolean(actor),
+          isOperatorRequest: Boolean(operator),
+          repairOrganicPhotoEmoji:
+            !(_count?.adSalePlacements ?? 0) &&
+            !mutualPromotionDelivery &&
+            group?.systemKey !== ADVERTISE_SYSTEM_GROUP_KEY &&
+            group?.systemKey !== MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
         });
-        repairEmoji = () =>
-          this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
-            {
-              text: post.text,
-              workspaceId,
-              channelId,
-              channel,
-              sources,
-              messageIds: ids,
-              imageCount: mediaItems.length,
-              publishMode,
-              captionHtml,
-              followupHtmlParts,
-              textHtmlParts,
-            },
-          );
+        ids = botDelivery.messageIds;
+        if (botDelivery.needsEmojiRepair || botDelivery.verifyPhotoCaption) {
+          const captionOnly =
+            botDelivery.verifyPhotoCaption && !botDelivery.repairFollowups;
+          const restore = () =>
+            this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
+              {
+                text: post.text,
+                workspaceId,
+                postId: post.id,
+                channelId,
+                channel,
+                sources,
+                messageIds: captionOnly ? ids.slice(0, 1) : ids,
+                imageCount: mediaItems.length,
+                publishMode,
+                captionHtml: botDelivery.captionHtml,
+                verifyPhotoCaption: botDelivery.verifyPhotoCaption,
+                followupHtmlParts: captionOnly ? [] : followupHtmlParts,
+                textHtmlParts,
+              },
+            );
+          repairEmoji =
+            useStoredRichMessage && render.richHtml
+              ? richPhotoCaptionRepair({
+                  prisma: this.prisma,
+                  repair: this.telegramManagedPostPremiumEmojiRepairService,
+                  postId: post.id,
+                  text: post.text ?? '',
+                  captionHtml: html,
+                  photoUrl: mediaItems[0].url,
+                  hasButtons: buttonRows.length > 0,
+                  target: {
+                    workspaceId,
+                    channelId,
+                    channel,
+                    sources,
+                    messageIds: ids,
+                  },
+                })
+              : restore;
+        }
       }
       if (!ids.length) {
         throw telegramPostsBadRequest(
@@ -633,7 +580,10 @@ export class TelegramManagedPostPublisherService {
             : 'Telegram did not confirm the published post.',
         );
       }
-      if (operator?.remainingAckOrdinals?.size) throw new Error('The current render does not cover all acknowledged operations');
+      if (operator?.remainingAckOrdinals?.size)
+        throw new Error(
+          'The current render does not cover all acknowledged operations',
+        );
       const publishedUrls = scheduleAt
         ? []
         : this.telegramChannelAccessService.telegramMessageUrlsForPost(
@@ -641,6 +591,11 @@ export class TelegramManagedPostPublisherService {
             ids,
             mediaItems.length,
           );
+      const reportPublication =
+        !scheduleAt &&
+        channel.organicBotPublicationNotificationsEnabled &&
+        source.sourceType === TelegramSourceType.BOT &&
+        !(_count?.adSalePlacements ?? 0);
       const published = await this.prisma.$transaction(async (tx) => {
         const firstMessageId = scheduleAt ? null : ids[0];
         const linkedTelegramPost =
@@ -654,7 +609,10 @@ export class TelegramManagedPostPublisherService {
               })
             : null;
         const updated = await tx.telegramManagedPost.update({
-          where: managedPostPublicationProjectionWhere(post),
+          where: {
+            ...managedPostPublicationProjectionWhere(post),
+            ...admission.projectionFence,
+          },
           data: {
             status: scheduleAt ? 'SCHEDULED' : 'PUBLISHED',
             telegramRemoteStatus: scheduleAt
@@ -662,7 +620,12 @@ export class TelegramManagedPostPublisherService {
               : TelegramManagedPostRemoteStatus.PUBLISHED,
             scheduledAt: scheduleAt ?? null,
             scheduleMode: scheduleAt ? 'TELEGRAM_NATIVE' : null,
+            ...(post.botOnlySchedule && { botOnlySchedule: false }),
             publishedAt: scheduleAt ? null : new Date(),
+            ...(reportPublication && {
+              organicBotPublicationReportDueAt: new Date(),
+              organicBotPublicationAcceptedSlot: post.scheduledAt,
+            }),
             deleteAt:
               scheduleAt || !post.deleteAfterHours
                 ? null
@@ -691,10 +654,11 @@ export class TelegramManagedPostPublisherService {
             lastError: null,
             lastTelegramSyncedAt: new Date(),
             lastTelegramSyncNote: null,
+            ...(await commitManualSchedule(tx, post, manualSchedule)),
           },
           include: managedPostPublisherInclude,
         });
-        if (heldScheduleAdmission) await releaseManagedPostSchedule(tx, post.id);
+        if (admission.unreleased) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -712,7 +676,17 @@ export class TelegramManagedPostPublisherService {
           );
         return canonical;
       });
-      if (repairEmoji) void repairEmoji().catch(() => undefined);
+      if (reportPublication)
+        notifyScheduledTaskDueWorkChanged(
+          'telegram.managed_posts.organic_bot_report',
+        );
+      if (repairEmoji)
+        void repairEmoji().catch(() =>
+          Logger.warn(
+            `Unable to restore custom emoji on published post ${postId}`,
+            'TelegramManagedPostPublisher',
+          ),
+        );
       return notifyManagedPostSchedulePersisted(
         published,
         scheduleAt,
@@ -720,8 +694,23 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
-      const admissionError = managedPostScheduleAdmissionHttpError(error, Boolean(scheduleAt) && !heldScheduleAdmission);
+      if (await admission.recover())
+        return notifyManagedPostSchedulePersisted(
+          await this.prisma.telegramManagedPost.findUniqueOrThrow({
+            where: { id: post.id },
+            include: managedPostPublisherInclude,
+          }),
+          scheduleAt,
+          (_count?.adSalePlacements ?? 0) > 0,
+          Boolean(post.deleteAfterHours),
+        );
+      await admission.releaseIfRefused(error);
+      const admissionError = managedPostScheduleAdmissionHttpError(
+        error,
+        Boolean(scheduleAt) && !admission.held,
+      );
       if (admissionError) throw admissionError;
+      if (error instanceof PublicationSlotOccupiedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       await rethrowNativeReplacementFailure({
         prisma: this.prisma,
@@ -755,10 +744,17 @@ export class TelegramManagedPostPublisherService {
             },
           });
         }
+        // A parallel call may already have published this post: a failure
+        // record must never overwrite PUBLISHED (deleteAt, VP confirmation).
+        // Reschedule/operator contexts and scheduleAt pin an exact status below,
+        // which is never PUBLISHED, so the guard holds on those paths too.
         const failure = {
           where: {
+            status: { not: TelegramManagedPostStatus.PUBLISHED },
             ...managedPostPublicationProjectionWhere(post),
-            ...(scheduleAt ? { updatedAt: post.updatedAt, status: post.status } : {}),
+            ...(scheduleAt
+              ? { updatedAt: post.updatedAt, status: post.status }
+              : {}),
           },
           data: {
             status: 'FAILED',
@@ -766,9 +762,7 @@ export class TelegramManagedPostPublisherService {
             lastError: publicMessage,
           },
         } as const;
-        const failed = scheduleAt
-          ? (await tx.telegramManagedPost.updateMany(failure)).count
-          : await tx.telegramManagedPost.update(failure);
+        const failed = (await tx.telegramManagedPost.updateMany(failure)).count;
         if (failed && post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -782,5 +776,24 @@ export class TelegramManagedPostPublisherService {
         publicMessage,
       );
     }
+  }
+
+  private async prepareScheduledRichPhoto(
+    post: { workspaceId: string; id: string; text: string | null },
+    scheduleAt: Date,
+    photo: ReturnType<typeof normalizeTelegramPostMediaItems>[number],
+  ) {
+    const presentation = this.telegramManagedPostPresentationService;
+    const text = await presentation.resolveInternalPostLinksForPublish(
+      post.workspaceId,
+      post.id,
+      post.text ?? '',
+      scheduleAt,
+    );
+    const [plainText] = parseTelegramHtml(telegramMarkupToHtml(text));
+    if (plainText.length <= TELEGRAM_CAPTION_LIMIT) return;
+
+    presentation.assertRichPhotoLayout(text, photo);
+    return this.telegramManagedPostMediaStorageService.prepareRichPhoto(photo);
   }
 }

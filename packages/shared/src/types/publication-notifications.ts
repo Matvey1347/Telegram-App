@@ -4,8 +4,11 @@ export type PublicationNotificationPart = {
   text: string;
   href?: string;
   strong?: boolean;
+  icon?: ResolvedEmoji | null;
 };
 export type PublicationNotificationLine = PublicationNotificationPart & {
+  /** Consecutive quoted lines render as one collapsible `<blockquote expandable>`. */
+  quote?: boolean;
   icon?: ResolvedEmoji | null;
   iconFallback?: string;
   indent?: boolean;

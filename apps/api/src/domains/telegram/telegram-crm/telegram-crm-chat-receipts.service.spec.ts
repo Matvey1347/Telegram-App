@@ -124,12 +124,14 @@ describe('TelegramCrmChatReceipts', () => {
     const now = new Date('2026-11-01T12:00:00Z');
     expect(await receipts.cleanup(now)).toBe(0);
     const query = execute.mock.calls[0][0];
-    expect(query.strings.join('')).toContain(
-      "kind <> 'TEXT' AND status <> 'UNKNOWN'",
-    );
+    expect(query.strings.join('')).toContain("status <> 'UNKNOWN'");
+    expect(query.strings.join('')).toContain("kind = 'TEXT' AND");
     expect(query.strings.join('')).toContain(
       'LIMIT 20000 FOR UPDATE SKIP LOCKED',
     );
-    expect(query.values).toEqual([new Date('2026-10-02T12:00:00Z')]);
+    expect(query.values).toEqual([
+      new Date('2026-10-02T12:00:00Z'),
+      new Date('2026-10-25T12:00:00Z'),
+    ]);
   });
 });

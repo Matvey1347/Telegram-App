@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock3,
   ExternalLink,
-  LoaderCircle,
   Pencil,
 } from "lucide-react";
 import {
@@ -24,6 +23,7 @@ import {
   reconcileManagedPost,
 } from "./managed-post-cache";
 import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n, type TranslationFunction } from "@/providers/i18n-provider";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
 
@@ -132,13 +132,17 @@ export function ManagedPostTelegramLink({
   const [telegramUrl, setTelegramUrl] = useState(
     post.telegramMessageUrls[0] ?? "",
   );
-  const [saving, setSaving] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [error, setError] = useState("");
+  const action = useModalAction();
+  const busy = action.pending;
+  const [activeKind, setActiveKind] = useState<"save" | "verify" | null>(null);
+  const savingNow = busy && activeKind === "save";
+  const verifyingNow = busy && activeKind === "verify";
   const publishedUrl = managedPostPublishedTelegramUrl(post);
   const tone = managedPostTelegramIdentityTone(post);
   const storedUrl = post.telegramMessageUrls[0] ?? "";
   const hasUnsavedUrl = telegramUrl.trim() !== storedUrl;
+  // Without a link the check asks Telegram about an unfinished scheduling.
+  const checksQueue = !storedUrl && post.status !== "PUBLISHED";
   const isLocalSchedule =
     post.status === "SCHEDULED" && post.scheduleMode === "LOCAL";
   const scheduledStatusLabel = isLocalSchedule
@@ -150,7 +154,7 @@ export function ManagedPostTelegramLink({
 
   const openModal = () => {
     setTelegramUrl(storedUrl);
-    setError("");
+    action.reset();
     setOpen(true);
   };
 
@@ -173,54 +177,58 @@ export function ManagedPostTelegramLink({
   };
 
   const save = async () => {
-    setSaving(true);
-    setError("");
-    try {
-      const updated = await telegramChannelsApi.setManagedPostTelegramUrl(
-        channelId,
-        post.id,
-        telegramUrl.trim(),
-      );
-      await applyPost(updated);
-      if (!updated.telegramMessageUrls.length) setOpen(false);
-      pushToast(
-        updated.telegramMessageUrls.length
-          ? t("telegram.posts.telegramLink.saved")
-          : t("telegram.posts.telegramLink.removed"),
-        "success",
-      );
-    } catch (saveError) {
-      setError(
-        safeApiErrorMessage(saveError, locale, t, t("telegram.posts.telegramLink.saveError")),
-      );
-    } finally {
-      setSaving(false);
-    }
+    setActiveKind("save");
+    const result = await action.run(
+      async () => {
+        const updated = await telegramChannelsApi.setManagedPostTelegramUrl(
+          channelId,
+          post.id,
+          telegramUrl.trim(),
+        );
+        await applyPost(updated);
+        return updated;
+      },
+      {
+        errorMessage: (saveError) =>
+          safeApiErrorMessage(saveError, locale, t, t("telegram.posts.telegramLink.saveError")),
+        successMessage: (updated) =>
+          updated.telegramMessageUrls.length
+            ? t("telegram.posts.telegramLink.saved")
+            : t("telegram.posts.telegramLink.removed"),
+      },
+    );
+    if (result.status === "success") setOpen(false);
   };
 
   const verify = async () => {
-    setVerifying(true);
-    setError("");
-    try {
-      const updated = await telegramChannelsApi.verifyManagedPostTelegramId(
-        channelId,
-        post.id,
-      );
-      await applyPost(updated);
-      pushToast(
-        updated.telegramIdVerificationStatus === "VERIFIED"
-          ? t("telegram.posts.telegramLink.verified")
-          : verificationDescription(t, updated),
-        updated.telegramIdVerificationStatus === "MISSING" ? "error" : "info",
-        7000,
-      );
-    } catch (verifyError) {
-      setError(
-        safeApiErrorMessage(verifyError, locale, t, t("telegram.posts.telegramLink.verifyError")),
-      );
-    } finally {
-      setVerifying(false);
+    setActiveKind("verify");
+    const result = await action.run(
+      async () => {
+        const updated = await telegramChannelsApi.verifyManagedPostTelegramId(
+          channelId,
+          post.id,
+        );
+        await applyPost(updated);
+        return updated;
+      },
+      {
+        errorMessage: (verifyError) =>
+          safeApiErrorMessage(verifyError, locale, t, t("telegram.posts.telegramLink.verifyError")),
+      },
+    );
+    if (result.status !== "success") return;
+    const updated = result.value;
+    if (updated.scheduleAdmissionReleased) {
+      pushToast(t("telegram.posts.telegramLink.queueChecked"), "info", 7000);
+      return;
     }
+    pushToast(
+      updated.telegramIdVerificationStatus === "VERIFIED"
+        ? t("telegram.posts.telegramLink.verified")
+        : verificationDescription(t, updated),
+      updated.telegramIdVerificationStatus === "MISSING" ? "error" : "info",
+      7000,
+    );
   };
 
   if (post.telegramRemoteStatus === "AUTO_DELETED") {
@@ -315,7 +323,8 @@ export function ManagedPostTelegramLink({
 
       <Modal
         open={open}
-        onClose={() => !saving && !verifying && setOpen(false)}
+        onClose={() => setOpen(false)}
+        loading={busy}
         title={
           post.status === "SCHEDULED"
             ? isLocalSchedule
@@ -324,6 +333,53 @@ export function ManagedPostTelegramLink({
             : storedUrl
               ? t("telegram.posts.telegramLink.linkTitle")
               : t("telegram.posts.telegramLink.setTitle")
+        }
+        footer={
+          post.status === "SCHEDULED" ? (
+            <div className="flex justify-end">
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => setOpen(false)}
+              >
+                {t("common.close")}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => setOpen(false)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="secondary"
+                type="button"
+                loading={verifyingNow}
+                disabled={hasUnsavedUrl || (!storedUrl && !checksQueue)}
+                onClick={() => void verify()}
+              >
+                {verifyingNow
+                  ? t("telegram.posts.telegramLink.checking")
+                  : t(
+                      checksQueue
+                        ? "telegram.posts.telegramLink.checkQueue"
+                        : "telegram.posts.telegramLink.check",
+                    )}
+              </Button>
+              <Button
+                type="button"
+                loading={savingNow}
+                onClick={() => void save()}
+              >
+                {telegramUrl.trim()
+                  ? t("telegram.posts.telegramLink.save")
+                  : t("telegram.posts.telegramLink.remove")}
+              </Button>
+            </div>
+          )
         }
       >
         {post.status === "SCHEDULED" ? (
@@ -341,15 +397,6 @@ export function ManagedPostTelegramLink({
                   ? t("telegram.posts.telegramLink.scheduleError")
                   : scheduledStatusDescription}
               </p>
-            </div>
-            <div className="flex justify-end">
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => setOpen(false)}
-              >
-                {t("common.close")}
-              </Button>
             </div>
           </div>
         ) : (
@@ -380,43 +427,6 @@ export function ManagedPostTelegramLink({
                 {t("telegram.posts.telegramLink.saveBeforeCheck")}
               </p>
             ) : null}
-            {error ? (
-              <div className="rounded-lg border border-red-800/70 bg-red-950/20 px-3 py-2 text-sm text-red-100">
-                {error}
-              </div>
-            ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={saving || verifying}
-                onClick={() => setOpen(false)}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={saving || verifying || hasUnsavedUrl || !storedUrl}
-                onClick={() => void verify()}
-              >
-                {verifying ? (
-                  <LoaderCircle size={14} className="animate-spin" />
-                ) : null}
-                {verifying ? t("telegram.posts.telegramLink.checking") : t("telegram.posts.telegramLink.check")}
-              </Button>
-              <Button
-                type="button"
-                disabled={saving || verifying}
-                onClick={() => void save()}
-              >
-                {saving
-                  ? t("common.saving")
-                  : telegramUrl.trim()
-                    ? t("telegram.posts.telegramLink.save")
-                    : t("telegram.posts.telegramLink.remove")}
-              </Button>
-            </div>
           </div>
         )}
       </Modal>

@@ -433,6 +433,46 @@ describe('TelegramSystemBotConnectionsService', () => {
     );
   });
 
+  it('does not move an active connection to the workspace selected while linking (R285)', async () => {
+    prisma.systemBotLinkToken.findUnique.mockResolvedValue({
+      id: 'link',
+      telegramUserId: '44',
+      telegramChatId: '55',
+      telegramMessageId: 7,
+      username: 'matvii',
+      firstName: 'Matvii',
+      usedAt: null,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    prisma.workspaceMember.findMany.mockResolvedValue([
+      { workspaceId: 'test' },
+      { workspaceId: 'business' },
+    ]);
+    prisma.telegramSystemBotConnection.findUnique.mockResolvedValue({
+      userId: 'user',
+      enabled: true,
+      createdAt: new Date('2026-08-29T08:00:00.000Z'),
+      disconnectedAt: null,
+      currentWorkspaceId: 'business',
+      currentWorkspace: { id: 'business', name: 'Business' },
+    });
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const upsert = jest.fn().mockResolvedValue({ id: 'connection' });
+    prisma.$transaction.mockImplementationOnce(
+      (callback: (tx: unknown) => unknown) =>
+        callback({
+          systemBotLinkToken: { updateMany },
+          telegramSystemBotConnection: { upsert },
+        }),
+    );
+
+    await service.confirmLink('user', 'x'.repeat(32), 'test');
+
+    const args = upsert.mock.calls[0][0];
+    expect(args.update).not.toHaveProperty('currentWorkspaceId');
+  });
+
   it('updates every notifiable task in a group atomically', async () => {
     prisma.telegramSystemBotConnection.findFirst.mockResolvedValue({
       id: 'connection',

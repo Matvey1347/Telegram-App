@@ -1,19 +1,41 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
-import { CampaignAdmissionViewAnalyticsModal } from "@/components/features/growth/ad-campaigns/campaign-admission-view-analytics-modal";
-import { CampaignInviteLinkHistoryModal } from "@/components/features/growth/ad-campaigns/campaign-invite-link-history-modal";
 import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/promo-preview-modal";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
 import { useCampaignText } from "./use-campaign-text";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { InviteLinkPreviewModal } from "@/components/features/telegram/telegram/invite-link-preview-modal";
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import { TelegramInviteLinkCreatorAvatar as SharedInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
 import type { AdCampaign, AdCampaignInviteLinkRefreshProgress, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
+import { Table } from "@/components/ui/primitives";
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
-import { effectiveCampaignKpiStatus, campaignMetrics } from "./campaign-performance-metrics";
+import { campaignRowNumbers } from "./campaign-row-numbers";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
+
+// Модалки с графиками тянут recharts: грузим только при открытии.
+const CampaignAdmissionViewAnalyticsModal = dynamic(
+  () =>
+    import("./campaign-admission-view-analytics-modal").then(
+      (m) => m.CampaignAdmissionViewAnalyticsModal,
+    ),
+  { ssr: false, loading: () => null },
+);
+const CampaignInviteLinkHistoryModal = dynamic(
+  () =>
+    import("./campaign-invite-link-history-modal").then(
+      (m) => m.CampaignInviteLinkHistoryModal,
+    ),
+  { ssr: false, loading: () => null },
+);
+const InviteLinkPreviewModal = dynamic(
+  () =>
+    import("@/components/features/telegram/telegram/invite-link-preview-modal").then(
+      (m) => m.InviteLinkPreviewModal,
+    ),
+  { ssr: false, loading: () => null },
+);
 
 function InviteLinkCreatorAvatar({
   inviteLink,
@@ -261,10 +283,12 @@ function InviteLinkList({
           +{hiddenCount}
         </button>
       ) : null}
-      <InviteLinkPreviewModal
-        inviteLink={previewLink}
-        onClose={() => setPreviewLink(null)}
-      />
+      {previewLink ? (
+        <InviteLinkPreviewModal
+          inviteLink={previewLink}
+          onClose={() => setPreviewLink(null)}
+        />
+      ) : null}
     </>
   );
 
@@ -394,64 +418,7 @@ export function AdCampaignsTable({
 
   const normalizedCampaigns = useMemo(
     () =>
-      campaigns.map((campaign) => {
-        const hasWindows = Boolean(campaign.inviteLinkWindows?.length);
-        const inviteLinkJoined = Number(campaign.inviteLinks?.reduce(
-            (sum, link) => sum + Number(link.joinedCount ?? 0),
-            0,
-          ) ?? 0,
-        );
-        const inviteLinkAttributed = Number(campaign.inviteLinks?.reduce(
-            (sum, link) =>
-              sum +
-              Number(link.joinedCount ?? 0) +
-              Number(link.requestedCount ?? 0),
-            0,
-          ) ?? 0,
-        );
-        const joined =
-          !hasWindows && inviteLinkJoined > 0
-            ? inviteLinkJoined
-            : Number(
-                campaign.analytics?.joinedCount ?? campaign.joinedCount ?? 0,
-              );
-        const pending =
-          !hasWindows && inviteLinkAttributed > 0
-            ? Math.max(0, inviteLinkAttributed - inviteLinkJoined)
-            : Number(campaign.analytics?.requestedCount ?? 0);
-        const attributed =
-          !hasWindows && inviteLinkAttributed > 0
-            ? inviteLinkAttributed
-            : Number(campaign.analytics?.attributedCount ?? joined + pending);
-        const net =
-          campaign.analytics?.netGrowth ?? campaign.netGrowthCount ?? joined;
-        const left = campaign.analytics?.leftCount ?? campaign.leftCount ?? 0;
-        const cost = Number(campaign.price || campaign.costAmount || 0);
-        const primaryCost = Number(campaign.priceInPrimaryCurrency ?? 0);
-        const costPerJoined = attributed > 0 ? cost / attributed : null;
-        const primaryCostPerJoined =
-          attributed > 0 ? primaryCost / attributed : null;
-        const metrics = campaignMetrics(campaign);
-        const kpiStatus = effectiveCampaignKpiStatus(
-          campaign,
-          costPerJoined,
-          rates,
-        );
-        return {
-          campaign,
-          joined,
-          pending,
-          attributed,
-          net,
-          left,
-          cost,
-          primaryCost,
-          costPerJoined,
-          primaryCostPerJoined,
-          metrics,
-          kpiStatus,
-        };
-      }),
+      campaigns.map((campaign) => campaignRowNumbers(campaign, rates)),
     [campaigns, rates],
   );
 
@@ -475,8 +442,10 @@ export function AdCampaignsTable({
 
   return (
     <>
-      <div className="table-scroll mb-5 w-full rounded-lg border border-neutral-800">
-        <table className="w-full min-w-[1120px] table-fixed text-left text-sm">
+      <Table
+        className="mb-5 rounded-lg border border-neutral-800"
+        tableClassName="w-full min-w-[1120px] table-fixed text-left text-sm"
+      >
           <colgroup>
             <col className="w-[350px]" />
             <col className="w-[450px]" />
@@ -623,8 +592,7 @@ export function AdCampaignsTable({
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+      </Table>
       {kpiTooltip ? (
         <KpiTooltip
           channel={kpiTooltip.channel}
@@ -632,14 +600,18 @@ export function AdCampaignsTable({
           top={kpiTooltip.top}
         />
       ) : null}
-      <CampaignInviteLinkHistoryModal
-        campaign={historyCampaign}
-        onClose={() => setHistoryCampaign(null)}
-      />
-      <CampaignAdmissionViewAnalyticsModal
-        campaign={admissionAnalyticsCampaign}
-        onClose={() => setAdmissionAnalyticsCampaign(null)}
-      />
+      {historyCampaign ? (
+        <CampaignInviteLinkHistoryModal
+          campaign={historyCampaign}
+          onClose={() => setHistoryCampaign(null)}
+        />
+      ) : null}
+      {admissionAnalyticsCampaign ? (
+        <CampaignAdmissionViewAnalyticsModal
+          campaign={admissionAnalyticsCampaign}
+          onClose={() => setAdmissionAnalyticsCampaign(null)}
+        />
+      ) : null}
     </>
   );
 }

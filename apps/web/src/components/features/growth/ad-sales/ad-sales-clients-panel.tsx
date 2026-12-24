@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -24,12 +23,12 @@ import { ClientOrdersModal } from "@/components/features/growth/ad-sales/client-
 import type { TelegramAdCrmAdvertiserListItem } from "@/lib/api";
 import { telegramAdSalesApi } from "@/lib/api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 
 const panelClass = "rounded-[22px] border border-neutral-800 bg-[#171717]";
 const clientsCacheOptions = {
   staleTime: 2 * 60 * 1000,
   gcTime: 15 * 60 * 1000,
-  placeholderData: keepPreviousData,
   refetchOnWindowFocus: false,
 } as const;
 
@@ -68,6 +67,7 @@ const clientSortOptions: Array<{ label: string; value: ClientSort }> = [
 
 export function AdSalesClientsPanel() {
   const queryClient = useQueryClient();
+  const displayCurrency = useFinanceValuationCurrency();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
@@ -94,6 +94,7 @@ export function AdSalesClientsPanel() {
     () => ({
       page,
       pageSize,
+      displayCurrency,
       ...(debouncedSearch ? { search: debouncedSearch } : {}),
       ...(status ? { status } : {}),
       ...(lifecycleStage ? { lifecycleStage } : {}),
@@ -105,6 +106,7 @@ export function AdSalesClientsPanel() {
     [
       archived,
       debouncedSearch,
+      displayCurrency,
       lifecycleStage,
       ownerMemberId,
       page,
@@ -119,6 +121,10 @@ export function AdSalesClientsPanel() {
     queryKey: telegramAdSalesKeys.crmAdvertisers(queryParams),
     queryFn: () => telegramAdSalesApi.listCrmAdvertisers(queryParams),
     ...clientsCacheOptions,
+    placeholderData: (previous, query) => {
+      const params = query?.queryKey.at(-1) as { displayCurrency?: string } | undefined;
+      return params?.displayCurrency === displayCurrency ? previous : undefined;
+    },
   });
   const updateClient = useMutation({
     mutationFn: ({

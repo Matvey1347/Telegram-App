@@ -93,6 +93,24 @@ export class TelegramAdSalesEditWorkflowService {
         throw new ConflictException('Payment no longer belongs to the deal');
       assertExpectedEditVersion(current.updatedAt, payment.expectedUpdatedAt);
     }
+    // A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
+    // the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
+    // Money must change together or not at all: validate every payment account before the first write.
+    if (dto.payments.some((payment) => payment.accountId !== undefined && !payment.accountId.trim())) {
+      throw new BadRequestException('Choose an account for every payment');
+    }
+    await this.sales.assertActiveAccounts(
+      userId,
+      // The account the update will use: the one in the draft, else the stored one.
+      dto.payments.map((payment) => payment.accountId ?? originalPayments.get(payment.id)!.accountId),
+    );
+    const paymentsFirst =
+      dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&
+      !dto.placements.some((item) => decimal(item.agreedPrice).gt(originalPlacements.get(item.id)!.agreedPrice));
+    const paymentSteps = dto.payments.map(() => ({
+      operation: 'UPDATE_PAYMENT' as const,
+      message: 'Update payment',
+    }));
     const plan: Array<
       Pick<TelegramAdSaleEditProgress, 'operation' | 'message' | 'placementId'>
     > = [
@@ -105,6 +123,7 @@ export class TelegramAdSalesEditWorkflowService {
             },
           ]
         : []),
+      ...(paymentsFirst ? paymentSteps : []),
       ...dto.placements.flatMap((placement) => [
         ...(placement.managedPostDraft && originalPlacements.get(placement.id)?.managedPostId
           ? [{ operation: 'UPDATE_POST' as const, message: 'Update advertising post', placementId: placement.id }]
@@ -144,10 +163,7 @@ export class TelegramAdSalesEditWorkflowService {
             ]
           : []),
       ]),
-      ...dto.payments.map(() => ({
-        operation: 'UPDATE_PAYMENT' as const,
-        message: 'Update payment',
-      })),
+      ...(paymentsFirst ? [] : paymentSteps),
       { operation: 'REFRESH', message: 'Load saved deal data' },
     ];
     const total = plan.length;
@@ -176,10 +192,20 @@ export class TelegramAdSalesEditWorkflowService {
     };
 
     report('LOAD', 'Deal loaded; preparing requested changes');
-    if (dto.sale && Object.keys(dto.sale).length) {
-      await this.sales.updateSale(userId, saleId, dto.sale);
+    // The external agreed amount feeds the deal total, so it is zeroed last, after payments and prices succeeded.
+    const { externalAgreedAmount, ...saleDetails } = dto.sale ?? {};
+    if (Object.keys(saleDetails).length) {
+      await this.sales.updateSale(userId, saleId, saleDetails);
       report('UPDATE_SALE', 'Deal details saved');
     }
+
+    const savePayments = async () => {
+      for (const payment of dto.payments) {
+        await this.sales.updatePayment(userId, saleId, payment.id, payment);
+        report('UPDATE_PAYMENT', 'Payment updated');
+      }
+    };
+    if (paymentsFirst) await savePayments();
 
     for (const item of dto.placements) {
       const original = originalPlacements.get(item.id);
@@ -253,11 +279,11 @@ export class TelegramAdSalesEditWorkflowService {
       }
     }
 
-    for (const payment of dto.payments) {
-      await this.sales.updatePayment(userId, saleId, payment.id, payment);
-      report('UPDATE_PAYMENT', 'Payment updated');
-    }
+    if (!paymentsFirst) await savePayments();
 
+    if (externalAgreedAmount !== undefined) {
+      await this.sales.updateSale(userId, saleId, { externalAgreedAmount });
+    }
     const sale = await this.sales.getSale(userId, saleId);
     report('REFRESH', 'Saved deal data loaded');
     return sale;

@@ -15,6 +15,8 @@ export type ScheduledTaskExecutionResult = {
   summary?: string | null;
   skipped?: boolean;
   details?: unknown;
+  /** Unfinished work: the scheduled occurrence repeats after this pause, not at the next schedule slot. */
+  continueAfterMs?: number;
 };
 
 export type ScheduledTaskDefinition = {
@@ -29,6 +31,11 @@ export type ScheduledTaskDefinition = {
   group?: ScheduledTaskGroup;
   /** A one-shot task whose next occurrence is derived from persisted domain work. */
   dueDriven?: boolean;
+  /**
+   * Rollout gate. While it returns false the task's configs are created
+   * disabled, stay disarmed, and cannot be enabled or run by hand.
+   */
+  isAvailable?: () => boolean;
   execute: (
     context: ScheduledTaskExecutionContext,
   ) => Promise<ScheduledTaskExecutionResult | void>;

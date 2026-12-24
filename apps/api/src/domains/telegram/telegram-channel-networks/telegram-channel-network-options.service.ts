@@ -53,7 +53,6 @@ export class TelegramChannelNetworkOptionsService {
         id: { notIn: workspace?.systemNetworkExcludedChannelIds ?? [] },
         isActive: true,
         archivedAt: null,
-        isTest: false,
         adminLinks: { some: {} },
       },
       select: { id: true },

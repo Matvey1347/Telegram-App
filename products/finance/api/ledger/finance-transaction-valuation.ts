@@ -24,7 +24,7 @@ export type FinanceTransactionWriteContext = {
 
 type FinanceRateSnapshot = { rate: Prisma.Decimal; rateAt: Date };
 type StoredFinanceRate = { rate: string; rateAt: number };
-type FinanceRateOperation = { currency: string; occurredAt: string };
+type FinanceRateOperation = { currency: string; occurredAt: string; targetCurrency?: string };
 type FinanceTransactionReferenceInput = {
   accountId: string;
   categoryId?: string;
@@ -87,8 +87,9 @@ export async function prepareFinanceTransactionRates(input: {
   conversion?: CurrencyConversionService;
   resolveWorkspaceId: (profileId: string) => Promise<string | undefined>;
 }) {
-  if (!input.operations.length || input.operations.length > 10)
-    throw new BadRequestException('A proposal must contain 1 to 10 operations');
+  const maxOperations = input.operations.some((operation) => operation.targetCurrency) ? 21 : 10;
+  if (!input.operations.length || input.operations.length > maxOperations)
+    throw new BadRequestException(`A ledger write must contain 1 to ${maxOperations} operations`);
   const requests = new Map<
     string,
     { from: string; to: string; occurredAt: Date; asOf?: Date }
@@ -107,6 +108,7 @@ export async function prepareFinanceTransactionRates(input: {
     };
     add('USD');
     add(input.profile.defaultCurrency);
+    if (operation.targetCurrency) add(operation.targetCurrency);
   }
   if (!requests.size) return new FinanceTransactionRateSource(new Map());
   const workspaceId =

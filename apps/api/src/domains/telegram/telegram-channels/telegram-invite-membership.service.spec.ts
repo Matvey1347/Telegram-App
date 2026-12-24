@@ -1,0 +1,167 @@
+import { TelegramInviteMembershipService } from './telegram-invite-membership.service';
+import type { InviteMembershipEvent } from '@api/telegram/shared/invites/telegram-invite-membership-events';
+
+type Row = {
+  id: string;
+  workspaceId: string;
+  telegramChannelId: string;
+  inviteLinkId: string;
+  telegramUserId: string;
+  joinEventId: bigint;
+  joinedAt: Date;
+  leftEventId: bigint | null;
+  leftAt: Date | null;
+};
+
+/** In-memory stand-in for the tables the ledger touches. */
+function fakePrisma() {
+  const rows: Row[] = [];
+  const links = [
+    { id: 'link-a', url: 'https://t.me/+AAA' },
+    { id: 'link-b', url: 'https://t.me/+BBB' },
+    { id: 'link-legacy', url: 'https://t.me/joinchat/LEGACY' },
+  ];
+  const calls = { queries: 0 };
+  const prisma = {
+    telegramInviteLink: {
+      findMany: async ({ where }: any) => {
+        calls.queries += 1;
+        return links.filter((link) => where.url.in.includes(link.url));
+      },
+    },
+    telegramInviteLinkMember: {
+      findMany: async ({ where }: any) => {
+        calls.queries += 1;
+        return rows
+          .filter(
+            (row) =>
+              (!where.workspaceId || where.workspaceId === row.workspaceId) &&
+              (!where.joinEventId || where.joinEventId.in.includes(row.joinEventId)) &&
+              (!where.telegramUserId || where.telegramUserId.in.includes(row.telegramUserId)) &&
+              (where.leftAt !== null || row.leftAt === null),
+          )
+          .sort((a, b) => Number(a.joinEventId - b.joinEventId));
+      },
+      createMany: async ({ data, skipDuplicates }: any) => {
+        calls.queries += 1;
+        for (const item of data) {
+          if (skipDuplicates && rows.some((r) => r.joinEventId === item.joinEventId)) continue;
+          rows.push({ id: `m${rows.length}`, leftEventId: null, leftAt: null, ...item });
+        }
+      },
+      groupBy: async () =>
+        Object.values(
+          rows.reduce<Record<string, any>>((acc, row) => {
+            const key = `${row.inviteLinkId}|${row.leftAt?.getTime() ?? ''}`;
+            acc[key] ??= { inviteLinkId: row.inviteLinkId, leftAt: row.leftAt, _count: { _all: 0 } };
+            acc[key]._count._all += 1;
+            return acc;
+          }, {}),
+        ),
+    },
+    $executeRaw: async (_sql: TemplateStringsArray, ids: string[], eventIds: bigint[], ats: Date[], workspaceId: string) => {
+      calls.queries += 1;
+      ids.forEach((id, i) => {
+        const row = rows.find((r) => r.id === id && r.workspaceId === workspaceId && !r.leftAt);
+        if (row) Object.assign(row, { leftEventId: eventIds[i], leftAt: ats[i] });
+      });
+    },
+  };
+  return { prisma, rows, calls };
+}
+
+const T = new Date('2026-12-15T10:00:00Z'); // every event shares one second
+const join = (eventId: number, userId: string, link: string): InviteMembershipEvent =>
+  ({ kind: 'join', eventId: String(eventId), userId, at: T, link });
+const leave = (eventId: number, userId: string): InviteMembershipEvent =>
+  ({ kind: 'leave', eventId: String(eventId), userId, at: T });
+
+describe('TelegramInviteMembershipService', () => {
+  it('counts a join and a later leave on the same link', async () => {
+    const { prisma } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+AAA'), join(2, '11', 'https://t.me/+AAA'), leave(3, '10')]);
+    const stats = await service.statsForLinks('ws', ['link-a', 'link-b']);
+    expect(stats.get('link-a')).toEqual({ joined: 2, left: 1, unsubscribePercent: 50 });
+    expect(stats.get('link-b')).toEqual({ joined: 0, left: 0, unsubscribePercent: null });
+  });
+
+  it('keeps leave and rejoin through another link apart within one second', async () => {
+    const { prisma } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [
+      join(1, '10', 'https://t.me/+AAA'),
+      leave(2, '10'),
+      join(3, '10', 'https://t.me/+BBB'),
+    ]);
+    const stats = await service.statsForLinks('ws', ['link-a', 'link-b']);
+    expect(stats.get('link-a')).toMatchObject({ joined: 1, left: 1 });
+    expect(stats.get('link-b')).toMatchObject({ joined: 1, left: 0 });
+  });
+
+  it('keeps two joins of the same user on the same link, and closes only the one open at the leave', async () => {
+    const { prisma } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [
+      join(1, '10', 'https://t.me/+AAA'),
+      leave(2, '10'),
+      join(3, '10', 'https://t.me/+AAA'),
+    ]);
+    expect((await service.statsForLinks('ws', ['link-a'])).get('link-a')).toMatchObject({ joined: 2, left: 1 });
+  });
+
+  it('closes a stored membership from a later batch and ignores a replay of both batches', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    const first = [join(1, '10', 'https://t.me/+AAA')];
+    const second = [leave(2, '10'), join(3, '10', 'https://t.me/+BBB')];
+    await service.record('ws', 'ch', first);
+    await service.record('ws', 'ch', second);
+    await service.record('ws', 'ch', first);
+    await service.record('ws', 'ch', second);
+    expect(rows.map((r) => [r.inviteLinkId, r.leftAt !== null])).toEqual([
+      ['link-a', true],
+      ['link-b', false],
+    ]);
+  });
+
+  it('matches a legacy joinchat catalog URL to the admin-log link', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+LEGACY')]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].inviteLinkId).toBe('link-legacy');
+  });
+
+  it('ignores joins on links the catalog does not have and leaves without a known join', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+UNKNOWN'), leave(2, '99')]);
+    expect(rows).toEqual([]);
+  });
+
+  it('does not touch memberships of another workspace', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+AAA')]);
+    rows[0].workspaceId = 'other';
+    await service.record('ws', 'ch', [leave(2, '10')]);
+    expect(rows[0].leftAt).toBeNull();
+  });
+
+  it('uses a bounded number of queries however many leaves a batch has', async () => {
+    const { prisma, calls } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', Array.from({ length: 20 }, (_, i) => join(i + 1, String(i), 'https://t.me/+AAA')));
+    calls.queries = 0;
+    await service.record('ws', 'ch', Array.from({ length: 20 }, (_, i) => leave(100 + i, String(i))));
+    expect(calls.queries).toBeLessThanOrEqual(2);
+    // Mixed batch (joins and leaves, stored and new): the worst case is five queries.
+    calls.queries = 0;
+    await service.record('ws', 'ch', [
+      ...Array.from({ length: 10 }, (_, i) => join(200 + i, String(i), 'https://t.me/+BBB')),
+      ...Array.from({ length: 10 }, (_, i) => leave(300 + i, String(i))),
+    ]);
+    expect(calls.queries).toBeLessThanOrEqual(5);
+  });
+});

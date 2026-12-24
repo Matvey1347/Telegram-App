@@ -8,6 +8,11 @@ import { TelegramChannelAdSalesSection } from "./telegram-channel-ad-sales-secti
 vi.mock("@/lib/api", () => ({
   telegramAdSalesApi: { channelAnalytics: vi.fn() },
 }));
+const selection = vi.hoisted(() => ({ currency: "UAH" }));
+vi.mock("@/providers/finance-display-provider", () => ({
+  useFinanceValuationCurrency: () => selection.currency,
+  useFinanceDisplay: () => ({ canChoose: false, setCurrency: () => undefined }),
+}));
 
 const analytics = {
   channelId: "channel-1",
@@ -73,6 +78,38 @@ const analytics = {
 } satisfies TelegramAdChannelAnalyticsResponse;
 
 describe("TelegramChannelAdSalesSection", () => {
+  it("refetches the channel metrics when the display currency changes", async () => {
+    vi.mocked(telegramAdSalesApi.channelAnalytics).mockImplementation(async (_id, params) => {
+      const currency = String(params?.displayCurrency);
+      const zero = { amount: "0", currency };
+      return {
+        ...analytics,
+        displayMoney: {
+          recommendedPrice: { amount: currency === "UAH" ? "400" : "10", currency },
+          paidRevenue: [zero], actualCpm: [zero], underpricing: [zero], outstanding: [zero],
+        },
+      };
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = <QueryClientProvider client={client}>
+      <TelegramChannelAdSalesSection channelId="channel-1" />
+    </QueryClientProvider>;
+    const { rerender } = render(page);
+    expect(await screen.findByText("400.00 ₴")).toBeVisible();
+    selection.currency = "USD";
+    try {
+      rerender(<QueryClientProvider client={client}>
+        <TelegramChannelAdSalesSection channelId="channel-1" />
+      </QueryClientProvider>);
+      expect(await screen.findByText("10.00 $")).toBeVisible();
+      expect(telegramAdSalesApi.channelAnalytics).toHaveBeenLastCalledWith("channel-1", {
+        rangeDays: 30, displayCurrency: "USD",
+      });
+    } finally {
+      selection.currency = "UAH";
+    }
+  });
+
   it("uses the channel overview panel style and renders an explicit empty sales row", async () => {
     vi.mocked(telegramAdSalesApi.channelAnalytics).mockResolvedValue(analytics);
     const client = new QueryClient({
@@ -97,7 +134,7 @@ describe("TelegramChannelAdSalesSection", () => {
       screen.getByRole("link", { name: "Open full module" }),
     ).toHaveAttribute(
       "href",
-      "/ad-sales/analytics?channelId=channel-1",
+      "/ad-sales/sales",
     );
     expect(
       screen.getByText("Recommended price").parentElement?.parentElement,

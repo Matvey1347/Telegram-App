@@ -19,6 +19,7 @@ export type PreviewLabels = {
   copy: string;
   copyCode: string;
   internalPostLink: string;
+  loadExternalImage: string;
 };
 function renderFencedCodeBlock(
   info: string,
@@ -143,7 +144,7 @@ export function previewHtml(
           const url = new URL(href);
           if (!url.hostname.includes(".")) return _match;
           return token(
-            `<img class="tg-inline-image" src="${escapeHtml(url.toString())}" alt="${escapeHtml(alt)}">`,
+            `<button type="button" data-external-image="${escapeHtml(href)}" data-image-alt="${escapeHtml(alt)}" contenteditable="false">${escapeHtml(labels.loadExternalImage)} (${escapeHtml(url.hostname)})</button>`,
             "block",
           );
         } catch {
@@ -367,6 +368,7 @@ export function RenderedPreviewText({
         __html: previewHtml(text, customEmojiPacks, {
           copy: t("telegram.posts.editorComponents.preview.copy"),
           copyCode: t("telegram.posts.editorComponents.preview.copyCode"),
+          loadExternalImage: t("telegram.posts.editorComponents.preview.loadExternalImage"),
           internalPostLink: t(
             "telegram.posts.editorComponents.preview.internalPostLink",
           ),
@@ -378,6 +380,19 @@ export function RenderedPreviewText({
 }
 export function handlePreviewContentClick(event: MouseEvent<HTMLDivElement>) {
   const target = event.target as HTMLElement;
+  const imageButton = target.closest<HTMLButtonElement>("[data-external-image]");
+  if (imageButton) {
+    event.preventDefault();
+    const image = document.createElement("img");
+    image.className = "tg-inline-image";
+    image.alt = imageButton.dataset.imageAlt ?? "";
+    image.dataset.externalImage = imageButton.dataset.externalImage;
+    image.dataset.imageAlt = image.alt;
+    image.setAttribute("referrerpolicy", "no-referrer");
+    image.src = imageButton.dataset.externalImage ?? "";
+    imageButton.replaceWith(image);
+    return;
+  }
   const copyButton = target.closest("[data-copy-code]");
   if (copyButton) {
     event.preventDefault();

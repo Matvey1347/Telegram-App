@@ -35,6 +35,8 @@ export type AdSaleModalProps = {
     signal?: AbortSignal,
   ) => Promise<TelegramAdQuotePreviewBatchResponse>;
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
+  /** Last price per lead the client paid; prefills the leads price. */
+  onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
   onSubmit: (payload: {
     externalChannelOwner?: string;
     advertiserId?: string | null;
@@ -43,7 +45,10 @@ export type AdSaleModalProps = {
     advertiserTelegram?: string;
     advertiserContact?: string;
     notes?: string;
-    origin: TelegramAdSaleOrigin;
+    dealKind?: "LEADS";
+    leadUnitPrice?: number;
+    leadCount?: number;
+    origin?: TelegramAdSaleOrigin;
     assignedMemberId?: string | null;
     financeSkipped: boolean;
     accountId?: string;
@@ -67,13 +72,16 @@ export type AdSaleModalProps = {
       managedPostDraft?: PlacementManagedPostDraft | null;
       inviteLinkUrl?: string;
     }>;
-  }) => Promise<{
+  }, workspaceId?: string) => Promise<{
     sale: TelegramAdSale;
     conflicts?: TelegramAdStructuredError[];
   }>;
   busy?: boolean;
   initialChannelId?: string | null;
+  /** Only its date part is used, as a workspace-local day. */
   initialScheduledAt?: string | null;
+  /** Workspace-local "HH:mm" of the first placement. */
+  initialTime?: string;
   initialInventoryOpportunityKey?: string | null;
   initialAdvertiser?: TelegramAdvertiser | null;
   headerAction?: ReactNode;
@@ -83,5 +91,5 @@ export type AdSaleModalProps = {
   systemBotWorkspaceId?: string | null;
   savedDrafts?: TelegramAdSaleDraft[];
   onSaveDraft?: (draft: AdSaleModalDraft, existingDraftId?: string) => Promise<string>;
-  onDeleteSavedDraft?: (draftId: string) => Promise<void>;
+  onDeleteSavedDraft?: (draftId: string, workspaceId?: string) => Promise<void>;
 };

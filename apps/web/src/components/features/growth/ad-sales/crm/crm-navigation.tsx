@@ -1,17 +1,14 @@
 "use client";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { useLeadText } from "./leads/lead-copy";
 import Link from "next/link";
+import { InboxBarSpace, SectionTabs, useIsV2, type SectionTab } from "@/components/layout/v2/section-tabs";
 import { CrmAiUsage } from "@/components/features/operations/ai/crm-ai-usage";
 import { usePathname } from "next/navigation";
 import {
-  CalendarRange,
   CircleDollarSign,
-  ChartNoAxesCombined,
   Users,
   Inbox,
-  Radar,
   Settings2,
 } from "lucide-react";
 import { CrmSaleReturnLink } from "./crm-sale-return-link";
@@ -19,44 +16,56 @@ import { crmText } from "./crm-copy";
 import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
-import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
+import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmPermissions } from "./crm-permissions";
 import { useLayoutEffect, useRef } from "react";
+
+import { useAuth } from "@/hooks/use-auth";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
+import {
+  CRM_REMEMBERED_TABS,
+  CRM_REMEMBERED_TAB_SCOPE,
+  crmTabFromPathname,
+} from "@/lib/features/growth/crm-remembered-tab";
 
 import styles from "./crm-navigation.module.css";
 
 const primary = [
   ["nav.contacts", "/ad-sales", Users],
   ["nav.deals", "/ad-sales/sales", CircleDollarSign],
-  ["nav.calendar", "/ad-sales/calendar", CalendarRange],
-  ["nav.analytics", "/ad-sales/analytics", ChartNoAxesCombined],
 ] as const;
 
 export function CrmNavigation({
   canViewInbox,
   canViewSales,
   canViewSettings,
-  inboxUnread,
   inboxLayout = false,
   threadOpen = false,
 }: {
   canViewInbox?: boolean;
   canViewSales?: boolean;
   canViewSettings?: boolean;
-  inboxUnread?: number;
   inboxLayout?: boolean;
   threadOpen?: boolean;
 }) {
-  const t = useLeadText();
   const i18n = useOptionalI18n();
   const ru = i18n?.locale === "ru";
   const navRu = {
     "nav.contacts": "Клиенты",
     "nav.deals": "Сделки",
-    "nav.calendar": "Календарь",
-    "nav.analytics": "Аналитика",
   } as const;
   const pathname = usePathname();
+  const { workspace: authWorkspace } = useAuth();
+  // Every CRM page records its tab; the sidebar CRM link restores it.
+  useRememberedTab({
+    scope: CRM_REMEMBERED_TAB_SCOPE,
+    workspaceId: authWorkspace?.id,
+    allowedValues: CRM_REMEMBERED_TABS,
+    defaultValue: "contacts",
+    explicitValue: crmTabFromPathname(pathname),
+  });
+  const v2 = useIsV2();
   const tabsRef = useRef<HTMLDivElement>(null);
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -72,7 +81,7 @@ export function CrmNavigation({
     pathname.startsWith("/ad-sales/clients");
   const showInbox =
     canViewInbox ?? (permissions.canViewOwn || permissions.canViewAll);
-  const showLeads = leadAccess(me.data?.workspace.access).view;
+  const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), enabled: showInbox, staleTime: 60_000 });
   useLayoutEffect(() => {
     const container = tabsRef.current;
     const active = container?.querySelector<HTMLElement>(
@@ -86,7 +95,21 @@ export function CrmNavigation({
       container.scrollLeft + container.clientWidth
     )
       container.scrollLeft = left + active.offsetWidth - container.clientWidth;
-  }, [pathname, showSales, showInbox, showLeads, canViewSettings]);
+  }, [pathname, showSales, showInbox, canViewSettings]);
+  if (v2) {
+    const inboxActive = pathname.startsWith("/ad-sales/inbox");
+    const settings = i18n?.t("crm.settings.nav") ?? "Settings";
+    const tabs: SectionTab[] = [
+      ...(showInbox ? [{ id: "inbox", label: ru ? "Входящие" : "Inbox", href: "/ad-sales/inbox", active: inboxActive, badge: facets.data?.unread, badgeTitle: ru ? "Непрочитанные диалоги" : "Unread conversations" }] : []),
+      ...primary.filter(([key]) => key !== "nav.deals" || showSales).map(([key, href]) => ({
+        id: key, label: ru ? navRu[key] : crmText(key), href,
+        active: key === "nav.contacts" ? contactsActive : pathname === href || pathname.startsWith(`${href}/`),
+      })),
+      ...(canViewSettings ? [{ id: "settings", label: settings, href: "/ad-sales/settings", active: pathname === "/ad-sales/settings" }] : []),
+    ];
+    if (!inboxLayout) return <><SectionTabs label="CRM navigation" tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
+    return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label="CRM navigation" tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;
+  }
   return (
     <nav
       aria-label="CRM navigation"
@@ -104,31 +127,17 @@ export function CrmNavigation({
           >
             <Inbox size={16} />
             <span>{ru ? "Входящие" : "Inbox"}</span>
-            {inboxUnread ? (
-              <span className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
-                {inboxUnread}
+            {facets.data?.unread ? (
+              <span title={ru ? "Непрочитанные диалоги" : "Unread conversations"} className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
+                {facets.data.unread}
               </span>
             ) : null}
-          </Link>
-        ) : null}
-        {showLeads ? (
-          <Link
-            href="/ad-sales/leads"
-            aria-current={
-              pathname.startsWith("/ad-sales/leads") ? "page" : undefined
-            }
-            className={linkClass(pathname.startsWith("/ad-sales/leads"))}
-          >
-            <Radar size={16} />
-            <span>{t("Lead Discovery")}</span>
           </Link>
         ) : null}
         {primary
           .filter(
             ([copyKey]) =>
-              !["nav.deals", "nav.calendar", "nav.analytics"].includes(
-                copyKey,
-              ) || showSales,
+              copyKey !== "nav.deals" || showSales,
           )
           .map(([copyKey, href, Icon]) => {
             const active =

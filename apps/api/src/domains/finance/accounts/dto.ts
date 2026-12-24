@@ -29,6 +29,7 @@ export class CreateAccountDto {
 
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   initialBalance!: number;
 
   @IsOptional()
@@ -64,6 +65,7 @@ export class UpdateAccountDto {
 }
 
 export class AccountQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsString() assignedMemberId?: string;
   @IsOptional() @IsIn(['mine', 'system', 'all', 'archived']) scope?:
     | 'mine'

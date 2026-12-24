@@ -185,8 +185,30 @@ describe('TelegramChannelsService characterization seams', () => {
       expect(result.status).not.toBe('success');
     });
 
-    it('saves the selected post count with the per-channel sync scope', async () => {
+    it('does not save a one-off sync scope even from an older client', async () => {
       const { service, updateChannel } = setupSync();
+      const saved = {
+        id: 'channel',
+        syncIncludePublicInfo: true,
+        syncIncludeInviteLinks: true,
+        syncIncludeHistoricalPosts: true,
+        syncIncludePostMetrics: true,
+        syncIncludeOlderPosts: true,
+        syncIncludeChannelStats: true,
+        syncIncludeManagedPosts: true,
+        syncIncludeAudienceSnapshot: true,
+      };
+      (service['findOne'] as jest.Mock).mockResolvedValue(saved);
+      service['resolveSyncSelection'].mockReturnValue({
+        syncIncludePublicInfo: false,
+        syncIncludeInviteLinks: false,
+        syncIncludeHistoricalPosts: true,
+        syncIncludePostMetrics: false,
+        syncIncludeOlderPosts: false,
+        syncIncludeChannelStats: false,
+        syncIncludeManagedPosts: false,
+        syncIncludeAudienceSnapshot: false,
+      });
       service['syncHistorical'] = jest.fn().mockResolvedValue({
         imported: 0,
         updated: 0,
@@ -202,12 +224,18 @@ describe('TelegramChannelsService characterization seams', () => {
       await service.syncNow('user', 'channel', {
         saveSelection: true,
         postLimit: 75,
+        syncIncludePublicInfo: false,
+        syncIncludeInviteLinks: false,
+        syncIncludeHistoricalPosts: true,
+        syncIncludeChannelStats: false,
+        syncIncludeAudienceSnapshot: false,
+        syncIncludePostMetrics: false,
+        syncIncludeOlderPosts: false,
+        syncIncludeManagedPosts: false,
       });
 
-      expect(updateChannel).toHaveBeenCalledWith({
-        where: { id: 'channel' },
-        data: expect.objectContaining({ postSyncLimit: 75 }),
-      });
+      expect(updateChannel).not.toHaveBeenCalled();
+      expect(Object.values(saved).filter((value) => value === true)).toHaveLength(8);
       expect(service['syncHistorical']).toHaveBeenCalledWith(
         'user',
         'channel',
@@ -235,15 +263,13 @@ describe('TelegramChannelsService characterization seams', () => {
       };
       const failureUpdate = jest
         .fn()
-        .mockRejectedValueOnce(new Error('database commit failed'))
-        .mockResolvedValueOnce({
-          ...post,
-          status: TelegramManagedPostStatus.FAILED,
-        });
+        .mockRejectedValueOnce(new Error('database commit failed'));
+      const failureUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
       const prisma = {
         telegramManagedPost: {
           findFirst: jest.fn().mockResolvedValue(post),
           update: failureUpdate,
+          updateMany: failureUpdateMany,
           findUnique: jest.fn(),
         },
         telegramChannel: {
@@ -302,8 +328,13 @@ describe('TelegramChannelsService characterization seams', () => {
       ).rejects.toEqual(new BadRequestException('database commit failed'));
 
       expect(publishPost).toHaveBeenCalledTimes(1);
-      expect(failureUpdate).toHaveBeenLastCalledWith({
-        where: { id: 'post', workspaceId: 'workspace', telegramChannelId: 'channel' },
+      expect(failureUpdateMany).toHaveBeenNthCalledWith(1, {
+        where: {
+          id: 'post',
+          workspaceId: 'workspace',
+          telegramChannelId: 'channel',
+          status: { not: TelegramManagedPostStatus.PUBLISHED },
+        },
         data: expect.objectContaining({
           status: TelegramManagedPostStatus.FAILED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
@@ -363,6 +394,16 @@ describe('TelegramChannelsService characterization seams', () => {
         'before_edit',
       ),
     ).resolves.toBeUndefined();
+
+    await expect(
+      store.createManagedPostRevision(
+        { $queryRaw: jest.fn().mockResolvedValue([{ exists: null }]) } as never,
+        {} as never,
+        'before_return_missing_native_to_draft',
+        null,
+        true,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
 
     expect(create).not.toHaveBeenCalled();
   });

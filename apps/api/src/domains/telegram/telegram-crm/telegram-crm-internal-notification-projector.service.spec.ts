@@ -244,4 +244,68 @@ describe('Inbox follow-up notification destinations', () => {
     ]);
     expect(tx.telegramCrmConversation.findFirst).not.toHaveBeenCalled();
   });
+
+  describe('placementMissed', () => {
+    const fact = {
+      id: 'placement-1',
+      workspaceId: 'workspace-1',
+      advertiserId: 'contact-1',
+      telegramAdSaleId: 'deal-1',
+    };
+
+    function setupMissed(overrides: {
+      archivedAt?: Date | null;
+      crmNotificationsEnabled?: boolean;
+    }) {
+      const recipients = {
+        load: jest.fn().mockResolvedValue({
+          contact: () => ({
+            id: 'contact-1',
+            ownerMemberId: 'member-1',
+            archivedAt: overrides.archivedAt ?? null,
+          }),
+          recipient: () => ({ id: 'member-1' }),
+          preferences: () => ({
+            crmNotificationsEnabled: overrides.crmNotificationsEnabled ?? true,
+          }),
+        }),
+      };
+      const store = {
+        insertMany: jest.fn(async (_tx: unknown, rows: unknown[]) =>
+          rows.map((_, index) => ({ id: `n-${index}` })),
+        ),
+      };
+      const projector = new TelegramCrmInternalNotificationProjector(
+        recipients as never,
+        store as never,
+        { publish: jest.fn() } as never,
+        { register: jest.fn() } as never,
+      );
+      return { projector, store };
+    }
+
+    it('links to the client page used by follow-ups', async () => {
+      const { projector, store } = setupMissed({});
+      await projector.placementMissed({} as never, fact);
+      expect(store.insertMany).toHaveBeenCalledWith(expect.anything(), [
+        expect.objectContaining({
+          targetUrl: '/ad-sales/clients/contact-1?workspaceId=workspace-1',
+        }),
+      ]);
+    });
+
+    it('does not alert a recipient with CRM notifications turned off', async () => {
+      const { projector, store } = setupMissed({
+        crmNotificationsEnabled: false,
+      });
+      expect(await projector.placementMissed({} as never, fact)).toEqual([]);
+      expect(store.insertMany).toHaveBeenCalledWith(expect.anything(), []);
+    });
+
+    it('does not alert about an archived contact', async () => {
+      const { projector, store } = setupMissed({ archivedAt: new Date() });
+      expect(await projector.placementMissed({} as never, fact)).toEqual([]);
+      expect(store.insertMany).toHaveBeenCalledWith(expect.anything(), []);
+    });
+  });
 });

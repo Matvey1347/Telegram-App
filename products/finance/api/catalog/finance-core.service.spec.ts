@@ -1,3 +1,4 @@
+import { GROSHLY_EMOJI } from "./groshly-emoji-set";
 import {
   BadRequestException,
   ConflictException,
@@ -681,7 +682,12 @@ describe("FinanceCoreService consumer read models", () => {
         ...stored,
         category: {
           ...stored.category,
-          iconPresentation: { type: "unicode", value: "🍽️" },
+          iconPresentation: {
+            type: "unicode",
+            value: "🍽️",
+            telegramCustomEmojiId: GROSHLY_EMOJI.food[1],
+            telegramCustomEmojiKind: "STATIC",
+          },
         },
         amount: "500",
         spent: "125",

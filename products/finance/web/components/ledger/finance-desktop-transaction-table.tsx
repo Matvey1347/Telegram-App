@@ -48,7 +48,7 @@ export function DesktopTransactionTable({
           const generated = investment;
           const debt = item.purpose === "DEBT_REPAYMENT";
           const protectedSettlement = Boolean(item.debtSettlementDebtId);
-          const hasDetails = (item.itemCount ?? 0) > 0 || protectedSettlement;
+          const hasDetails = (item.itemCount ?? 0) > 0 || protectedSettlement || !!item.sharedParticipants?.length;
           const purposeTone = investment
             ? "text-violet-300"
             : debt
@@ -157,7 +157,7 @@ export function DesktopTransactionTable({
                   ) : null}
                   {protectedSettlement ? (
                     <span className="text-xs text-neutral-400">{t.protectedDebtSettlement}</span>
-                  ) : <>
+                  ) : !item.refundOfId && <>
                   <RowAction
                     label={t.editTransactionLabel}
                     tone="text-neutral-300"

@@ -2,28 +2,14 @@
 
 import Link from "next/link";
 import { publicWebEnvironment } from "@/config/public-env";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { logout } from "@/lib/features/identity/auth";
-import {
-  accountApi,
-  withFreshApiReads,
-  workspacesApi,
-} from "@/lib/api";
-import { runProgressSequence } from "@/lib/progress";
-import {
-  clearPersistedQueryCache,
-  isWorkspaceScopedQuery,
-} from "@/providers/query-provider";
-import { useAppToast } from "@/providers/toast-provider";
+import { useEffect, useState } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AppNavigation } from "@/components/layout/app-navigation";
+import { useAppShellState } from "@/components/layout/use-app-shell-state";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { GlobalRefreshButton } from "@/components/layout/global-refresh-button";
-import { useSystemBotWorkspaceSync } from "@/components/layout/use-system-bot-workspace-sync";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { MobileAccountLink } from "@/components/layout/mobile-account-link";
@@ -31,69 +17,30 @@ import { PullToRefresh } from "@/components/layout/pull-to-refresh";
 import { AppPwaNavigation } from "@/components/layout/app-pwa-navigation";
 import pwaStyles from "@/components/layout/app-pwa-navigation.module.css";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
-import { accountKeys, workspaceKeys } from "@/lib/query-keys";
+import { AppShellV2 } from "./v2/app-shell-v2";
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 
-const sidebarPreferenceEvent = "nexeloq-sidebar-preference";
-
-function subscribeToSidebarPreference(callback: () => void) {
-  window.addEventListener(sidebarPreferenceEvent, callback);
-  const syncStorage = (event: StorageEvent) => {
-    if (event.key !== "nexeloq-sidebar-collapsed" && event.key !== null) return;
-    document.documentElement.dataset.nexeloqSidebarCollapsed = String(event.newValue === "true");
-    callback();
-  };
-  window.addEventListener("storage", syncStorage);
-  return () => {
-    window.removeEventListener(sidebarPreferenceEvent, callback);
-    window.removeEventListener("storage", syncStorage);
-  };
-}
-
-function readSidebarPreference() {
-  return document.documentElement.dataset.nexeloqSidebarCollapsed === "true";
-}
-
-export function AppShell({ children }: {
+type AppShellProps = {
   children?: React.ReactNode | ((regionalControls: React.ReactNode) => React.ReactNode);
-}) {
-  const { locale, setLocale, t } = useI18n();
-  const pathname = usePathname();
-  const qc = useQueryClient();
-  const { pushToast, setProgress, clearProgress } = useAppToast();
+};
+
+/** The only place that picks a shell. Removing the classic design means removing ClassicAppShell. */
+export function AppShell(props: AppShellProps) {
+  const { appearance } = useAppearance();
+  return appearance.design === "v2" ? <AppShellV2 {...props} /> : <ClassicAppShell {...props} />;
+}
+
+function ClassicAppShell({ children }: AppShellProps) {
+  const { t } = useI18n();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
-  const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
-  const toggleSidebar = () => {
-    const next = !sidebarCollapsed;
-    document.documentElement.dataset.nexeloqSidebarCollapsed = String(next);
-    try {
-      localStorage.setItem("nexeloq-sidebar-collapsed", String(next));
-    } catch {
-      // The sidebar remains usable when storage is blocked.
-    }
-    setSidebarPeekBlocked(next);
-    window.dispatchEvent(new Event(sidebarPreferenceEvent));
-  };
-  const [refreshing, setRefreshing] = useState(false);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(() => {
-    if (typeof window === "undefined") return "";
-    return localStorage.getItem("selected-workspace-id") ?? "";
-  });
-  const { data: workspaces } = useQuery({
-    queryKey: workspaceKeys.workspaces(),
-    queryFn: workspacesApi.list,
-  });
-  const { data: currentAccount } = useQuery({
-    queryKey: accountKeys.shell(),
-    queryFn: accountApi.shell,
-  });
-  useEffect(() => {
-    if (currentAccount?.locale && currentAccount.locale !== locale) {
-      void setLocale(currentAccount.locale);
-    }
-  }, [currentAccount?.locale, locale, setLocale]);
+  const {
+    pathname, currentAccount, handleLogout, refreshing, handleGlobalRefresh,
+    workspaces, activeWorkspace, activeWorkspaceId, switchWorkspace,
+    canViewFinance, canViewSystemLogs, canViewNotifications,
+    sidebarCollapsed, sidebarPeekBlocked, setSidebarPeekBlocked, toggleSidebar,
+  } = useAppShellState();
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -107,137 +54,6 @@ export function AppShell({ children }: {
     };
   }, [mobileMenuOpen]);
 
-  useEffect(() => {
-    if (!workspaces?.length) return;
-    if (
-      selectedWorkspaceId &&
-      workspaces.some((workspace) => workspace.id === selectedWorkspaceId)
-    )
-      return;
-    const nextWorkspaceId = workspaces[0].id;
-    localStorage.setItem("selected-workspace-id", nextWorkspaceId);
-    // Workspace list supplies the initial selected workspace fallback.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedWorkspaceId(nextWorkspaceId);
-  }, [selectedWorkspaceId, workspaces]);
-
-  const resetWorkspaceQueries = async () => {
-    await qc.cancelQueries({
-      predicate: (query) => isWorkspaceScopedQuery(query.queryKey),
-    });
-    await qc.resetQueries({
-      predicate: (query) => isWorkspaceScopedQuery(query.queryKey),
-    });
-    qc.removeQueries({
-      predicate: (query) =>
-        isWorkspaceScopedQuery(query.queryKey) &&
-        query.getObserversCount() === 0,
-    });
-  };
-
-  const switchWorkspace = async (workspaceId: string) => {
-    if (!workspaceId || workspaceId === activeWorkspaceId) return;
-    localStorage.setItem("selected-workspace-id", workspaceId);
-    setSelectedWorkspaceId(workspaceId);
-    clearPersistedQueryCache();
-    await resetWorkspaceQueries();
-    await qc.resetQueries({ queryKey: ["auth", "me"] });
-    await qc.invalidateQueries({ queryKey: workspaceKeys.workspaces() });
-  };
-
-  const handleLogout = () => {
-    qc.clear();
-    clearPersistedQueryCache();
-    logout();
-  };
-
-  const handleGlobalRefresh = async () => {
-    setRefreshing(true);
-    const shouldRefreshQuery = (queryKey: readonly unknown[]) => {
-      const [root] = queryKey;
-      return (
-        root === "auth" ||
-        root === "workspaces" ||
-        isWorkspaceScopedQuery(queryKey)
-      );
-    };
-    try {
-      await withFreshApiReads(async () =>
-        runProgressSequence({
-          api: { pushToast, setProgress, clearProgress },
-          id: `global-refresh:${Date.now()}`,
-          title: t("navigation.refreshingWorkspace"),
-          steps: [
-            {
-              message: t("navigation.clearCache"),
-              run: async () => {
-                clearPersistedQueryCache();
-                qc.removeQueries({
-                  predicate: (query) =>
-                    shouldRefreshQuery(query.queryKey) &&
-                    query.getObserversCount() === 0,
-                });
-              },
-            },
-            {
-              message: t("navigation.markStale"),
-              run: async () => {
-                await qc.invalidateQueries({
-                  predicate: (query) => shouldRefreshQuery(query.queryKey),
-                  refetchType: "none",
-                });
-              },
-            },
-            {
-              message: t("navigation.refetch"),
-              run: async () => {
-                await qc.refetchQueries(
-                  {
-                    predicate: (query) => shouldRefreshQuery(query.queryKey),
-                    type: "active",
-                  },
-                  { throwOnError: true },
-                );
-              },
-            },
-            {
-              message: t("navigation.finalize"),
-              run: async () => {
-                await Promise.resolve();
-              },
-            },
-          ],
-        }),
-      );
-    } catch {
-      pushToast(t("navigation.refreshError"), "error");
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const activeWorkspaceId = selectedWorkspaceId || workspaces?.[0]?.id || "";
-  useSystemBotWorkspaceSync(activeWorkspaceId, (workspaceId) => {
-    if (workspaces?.some((workspace) => workspace.id === workspaceId))
-      void switchWorkspace(workspaceId);
-  });
-  const activeWorkspace = (workspaces ?? []).find(
-    (workspace) => workspace.id === activeWorkspaceId,
-  );
-  const canViewFinance = activeWorkspace?.access?.permissionKeys.includes("finance.view") ??
-    ["owner", "admin"].includes(activeWorkspace?.role ?? "");
-  const canViewSystemLogs =
-    activeWorkspace?.access?.permissionKeys.includes(
-      "operations.viewSystemLogs",
-    ) ??
-    (activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin");
-  const canViewNotifications =
-    activeWorkspace?.role === "owner" ||
-    Boolean(
-      activeWorkspace?.access?.permissionKeys.includes(
-        "operations.notifications",
-      ),
-    );
   const regionalControls = <>
     <LanguageSwitcher />
     <GlobalRefreshButton compact refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
@@ -250,7 +66,7 @@ export function AppShell({ children }: {
       workspaceId={activeWorkspaceId}
       primaryCurrency={activeWorkspace?.primaryCurrency}
       canChoose={canViewFinance}
-      loadRates={pathname === "/" || pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
+      loadRates={pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
     >
     <div className={`${pwaStyles.layout} min-h-dvh overflow-x-hidden bg-neutral-950 text-neutral-100`}>
       <PullToRefresh refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
@@ -320,6 +136,7 @@ export function AppShell({ children }: {
 
         <AppNavigation
           pathname={pathname}
+          workspaceId={activeWorkspace?.id}
           canViewAdmin={canViewSystemLogs}
           effectiveFeatureIds={activeWorkspace?.access?.featureIds}
           effectivePermissionKeys={activeWorkspace?.access?.permissionKeys}

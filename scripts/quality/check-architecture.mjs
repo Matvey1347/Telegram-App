@@ -5,6 +5,11 @@ import {
   inspectArchitectureExceptionInventory,
   inspectArchitectureSource,
 } from "./architecture-policy.mjs";
+import {
+  readAllowlist,
+  staleAllowlistFiles,
+  uiSharedControlsFailures,
+} from "./ui-shared-controls.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -16,6 +21,10 @@ const PAGE_LIMIT = 300;
 const API_FACADE_LIMIT = 400;
 const TYPE_BARREL_LIMIT = 250;
 const UI_BARREL_LIMIT = 150;
+// R96: identity service was split; keep it from growing back toward 800.
+const FILE_LIMITS = {
+  "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity.service.ts": 450,
+};
 const STRICT_MODE = process.env.ARCHITECTURE_STRICT === "1";
 
 // Transitional baseline: these files must shrink and may never grow.
@@ -80,6 +89,7 @@ function lineCount(relativePath) {
 }
 
 function policyLimit(file) {
+  if (FILE_LIMITS[file]) return FILE_LIMITS[file];
   if (file.endsWith("/page.tsx")) return PAGE_LIMIT;
   if (file === "apps/web/src/lib/api.ts") return API_FACADE_LIMIT;
   if (/\/index\.(ts|tsx)$/.test(file) && file.includes("/components/ui/")) {
@@ -95,6 +105,7 @@ const files = PRODUCTION_ROOTS.flatMap((sourceRoot) =>
   walk(path.join(root, sourceRoot)),
 ).sort();
 
+const uiAllowlist = readAllowlist();
 const warnings = [];
 const failures = [];
 
@@ -121,11 +132,10 @@ for (const file of files) {
     failures.push(`${file} is ${lines} lines, above hard policy ${limit}.`);
   }
 
+  const source = fs.readFileSync(path.join(root, file), "utf8");
   failures.push(
-    ...inspectArchitectureSource(
-      file,
-      fs.readFileSync(path.join(root, file), "utf8"),
-    ),
+    ...inspectArchitectureSource(file, source),
+    ...uiSharedControlsFailures(file, source, uiAllowlist),
   );
 }
 
@@ -137,6 +147,7 @@ for (const file of TRANSITION_BASELINE.keys()) {
   }
 }
 failures.push(...inspectArchitectureExceptionInventory(files));
+failures.push(...staleAllowlistFiles(uiAllowlist, files));
 
 if (warnings.length) {
   console.log(

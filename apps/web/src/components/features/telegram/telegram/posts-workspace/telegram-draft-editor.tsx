@@ -35,7 +35,7 @@ import {
   postBatchFormatValue,
   postBatchLifetimeFromFormat,
   POST_BATCH_FORMAT_OPTIONS,
-} from "@/components/features/telegram/telegram/post-from-bot/post-batch-format";
+} from "@/components/features/telegram/telegram/posts-workspace/post-batch-format";
 import { TelegramPostSendToBotButton } from "@/components/features/telegram/telegram/telegram-post-send-to-bot-button";
 import {
   type PublishingMode,

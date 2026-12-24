@@ -3,7 +3,7 @@ import {
   dispatchDueAutopilotNotifications,
   type AutopilotDeliveryScope,
 } from './ai-posting-autopilot-delivery';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { PublicationNotificationDestination } from '@telegram-system/shared';
 import { randomUUID } from 'node:crypto';
@@ -46,6 +46,10 @@ type DeliveryPrefs = { telegramBot: boolean; pwaPush: boolean; email: boolean };
 
 @Injectable()
 export class AiPostingAutopilotNotificationsService {
+  private readonly logger = new Logger(
+    AiPostingAutopilotNotificationsService.name,
+  );
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly store: OperationsNotificationStoreService,
@@ -330,6 +334,44 @@ export class AiPostingAutopilotNotificationsService {
       }
     }
     return { recipients: recipients.length, delivered, failed };
+  }
+
+  /** A manual batch has no autopilot run row, so it cannot use the delivery ledger.
+   * An unreachable Telegram destination falls back to the in-app list. */
+  async reportManualRun(input: {
+    workspaceId: string;
+    channelId: string;
+    runId: string;
+    destination: PublicationNotificationDestination;
+    title: string;
+    body: string;
+    html: string;
+  }) {
+    if (input.destination !== 'IN_APP') {
+      try {
+        await this.sendToWorkspaceBot(
+          input.workspaceId,
+          `${input.title}\n\n${input.body}`.slice(0, 4096),
+          input.html,
+          input.destination === 'TELEGRAM_PRIVATE',
+        );
+        return;
+      } catch (error) {
+        this.logger.warn(
+          `Manual generation report not delivered to Telegram: ${classifyTransportError(error)}`,
+        );
+      }
+    }
+    await this.notify({
+      workspaceId: input.workspaceId,
+      channelId: input.channelId,
+      runId: input.runId,
+      event: 'WEEKLY_REPORT',
+      destination: 'IN_APP',
+      title: input.title,
+      body: input.body,
+      targetUrl: `/telegram-posts/${input.channelId}/ai-posting`,
+    });
   }
 
   async nextDueDeliveryAt() {

@@ -130,6 +130,34 @@ describe("ContentHypothesesWorkspace", () => {
     );
   });
 
+  it("disables the footer while saving and keeps the typed data when saving fails", async () => {
+    let reject!: (error: Error) => void;
+    api.create.mockReturnValueOnce(new Promise((_, r) => (reject = r)));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TestI18nProvider>
+          <ContentHypothesesWorkspace channelId="channel-1" />
+        </TestI18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New hypothesis" }));
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "Keep me" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save hypothesis" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled(),
+    );
+    reject(new Error("fail"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled(),
+    );
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("Keep me");
+    expect(screen.getByRole("button", { name: "Save hypothesis" })).toBeEnabled();
+  });
+
   it("shows analytics calculated only for the hypothesis posts", async () => {
     api.list.mockResolvedValueOnce([
       {

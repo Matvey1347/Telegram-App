@@ -15,6 +15,7 @@ describe('TelegramSourceAccessService publishing capabilities', () => {
             sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
             sourceType: TelegramSourceType.BOT,
             role: 'ADMIN',
+            publishingOrder: 2,
             canPostMessages: true,
             canEditMessages: false,
             canDeleteMessages: false,
@@ -38,6 +39,7 @@ describe('TelegramSourceAccessService publishing capabilities', () => {
     expect(sources[0]?.sourceId).toBe(TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID);
     expect(sources[0]?.sourceType).toBe(TelegramSourceType.BOT);
     expect(sources[0]?.displayName).toBe('Production system bot');
+    expect(sources[0]).toHaveProperty('publishingOrder', 2);
     expect(sources[0]?.permissions.canPostMessages).toBe(true);
 
     const capabilities = await service.publishingCapabilitiesForChannel(

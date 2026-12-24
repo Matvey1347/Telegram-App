@@ -58,7 +58,7 @@ describe('TelegramSystemBotPostsService', () => {
       reply_markup: {
         inline_keyboard: [
           [{ text: '➕ Add new', callback_data: 'posts:add' }],
-          [{ text: '🗓 Content plan', callback_data: 'posts:calendar' }],
+          [{ text: '🗓️ Content plan', callback_data: 'posts:calendar' }],
         ],
       },
     });
@@ -126,7 +126,7 @@ describe('TelegramSystemBotPostsService', () => {
           inline_keyboard: expect.arrayContaining([
             [
               {
-                text: '🗓 View 2 channel(s)',
+                text: '🗓️ View 2 channel(s)',
                 callback_data: 'posts:calendar:channel:m3',
               },
             ],

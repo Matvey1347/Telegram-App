@@ -7,15 +7,23 @@ const { createRequire } = require('node:module');
 const { randomBytes } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
+const { waitForVerifiedOrigins, guardBrowserContext, e2eApiBase } = require('./api-guard.cjs');
 const root = process.cwd();
-const req = createRequire(root + '/package.json');
-const apiReq = createRequire(root + '/apps/api/package.json');
-const { chromium } = req('playwright-core');
-const { PrismaClient } = apiReq('@prisma/client');
-const { PrismaPg } = apiReq('@prisma/adapter-pg');
 
-const API = 'http://localhost:4000/api';
-const ORIGIN = 'http://localhost:3000';
+// Loaded after the API ownership check so a refused run touches nothing else.
+function dependencies() {
+  const req = createRequire(root + '/package.json');
+  const apiReq = createRequire(root + '/apps/api/package.json');
+  return {
+    chromium: req('playwright-core').chromium,
+    PrismaClient: apiReq('@prisma/client').PrismaClient,
+    PrismaPg: apiReq('@prisma/adapter-pg').PrismaPg,
+  };
+}
+
+const API = e2eApiBase();
+const ORIGIN = 'http://localhost:' + (process.env.E2E_WEB_PORT ?? '3000');
+const GROSHLY = 'http://localhost:' + (process.env.E2E_GROSHLY_PORT ?? '3001');
 const TIMEZONE = 'Europe/Warsaw';
 
 function databaseUrl() {
@@ -71,9 +79,13 @@ async function chooseDate(page, trigger, iso) {
  * Opens a scenario context: registered synthetic workspace, offline channel
  * fixtures (no Telegram credentials; autosync off) and a logged-in page.
  */
-async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true } = {}) {
+async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true, locale = 'en' } = {}) {
   const marker = 'e2e-' + name + '-' + randomBytes(3).toString('hex');
+  databaseUrl();
+  const allowedOrigins = await waitForVerifiedOrigins(); // fail closed before any registration or database access
+  const { chromium, PrismaClient, PrismaPg } = dependencies();
   let browser, workspaceId;
+  const blockedRequests = [];
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   const cleanup = async () => {
     try {
@@ -82,12 +94,13 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
         await db.workspace.delete({ where: { id: workspaceId } });
         assert.equal(await db.workspace.count({ where: { id: workspaceId } }), 0, 'workspace cleanup failed');
       }
+      assert.deepEqual(blockedRequests, [], 'browser tried to reach a non-E2E local server');
     } finally { await db.$disconnect(); }
   };
   try {
   const response = await fetch(API + '/auth/register', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: marker + '@example.test', password: randomBytes(24).toString('base64'), name: 'E2E ' + marker, workspaceName: marker, locale: 'en' }),
+    body: JSON.stringify({ email: marker + '@example.test', password: randomBytes(24).toString('base64'), name: 'E2E ' + marker, workspaceName: marker, locale }),
   });
   assert.equal(response.status, 201, 'register failed');
   const auth = await response.json();
@@ -108,20 +121,21 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
 
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ['--disable-background-networking'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, timezoneId: TIMEZONE });
-  await context.addInitScript(({ token, workspaceId }) => {
-    localStorage.setItem('telegram_system_access_token', token);
+  await context.addCookies([{ name: 'session', value: auth.accessToken, url: new URL(API).origin, httpOnly: true, sameSite: 'Lax' }]);
+  await context.addInitScript((workspaceId) => {
     localStorage.setItem('selected-workspace-id', workspaceId);
-  }, { token: auth.accessToken, workspaceId });
-  await context.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    return ['localhost', '127.0.0.1'].includes(url.hostname) || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort();
-  });
+  }, workspaceId);
+  // Only verified E2E origins are reachable, `/api` only on the API origin; anything
+  // else is aborted and fails the scenario at cleanup.
+  await guardBrowserContext(context, { origins: allowedOrigins, apiOrigin: new URL(API).origin, blocked: blockedRequests });
+  // E2E_DESIGN=v2 runs a scenario in the new design (the same one-session override as /new/<page>).
+  if (process.env.E2E_DESIGN) await context.addCookies([{ name: 'nexeloq-design-override', value: process.env.E2E_DESIGN, url: ORIGIN }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
 
   const readApi = async (path) => {
     const result = await page.evaluate(async ({ api, path }) => {
-      const r = await fetch(api + path, { headers: { authorization: 'Bearer ' + localStorage.getItem('telegram_system_access_token'), 'X-Workspace-Id': localStorage.getItem('selected-workspace-id') } });
+      const r = await fetch(api + path, { credentials: 'include', headers: { 'X-Workspace-Id': localStorage.getItem('selected-workspace-id') } });
       return { status: r.status, body: await r.json() };
     }, { api: API, path });
     assert.equal(result.status, 200, path + ' -> ' + result.status);
@@ -139,4 +153,4 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   }
 }
 
-module.exports = { API, ORIGIN, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario };
+module.exports = { API, ORIGIN, GROSHLY, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario, chromePath };

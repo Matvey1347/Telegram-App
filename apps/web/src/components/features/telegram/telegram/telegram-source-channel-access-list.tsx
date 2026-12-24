@@ -119,8 +119,8 @@ function SourceChannelsModal({
                 </p>
               </div>
               <AccessBadge
-                label={formatRole(channel.role)}
-                tip={roleTooltip(channel.role, channel.sourceType)}
+                label={accessLabel(channel)}
+                tip={accessTip(channel)}
               />
             </div>
             <div
@@ -182,8 +182,8 @@ function ChannelAccessModal({
             <p className="text-xs text-slate-400">Role</p>
             <div className="mt-1">
               <AccessBadge
-                label={formatRole(access.role)}
-                tip={roleTooltip(access.role, sourceType)}
+                label={accessLabel(access)}
+                tip={accessTip(access)}
               />
             </div>
           </div>
@@ -228,6 +228,22 @@ function AccessField({ label, value }: { label: string; value: string }) {
       <p className="font-medium text-slate-100">{value || "-"}</p>
     </div>
   );
+}
+
+function noAdminAccess(access: TelegramSourceChannelAccess) {
+  const raw = access.rawPermissions;
+  return access.sourceType === "MTPROTO" && access.role === "UNKNOWN" &&
+    raw && typeof raw === "object" && "noAdminAccess" in raw && raw.noAdminAccess === true;
+}
+
+function accessLabel(access: TelegramSourceChannelAccess) {
+  return noAdminAccess(access) ? "No admin access" : formatRole(access.role);
+}
+
+function accessTip(access: TelegramSourceChannelAccess) {
+  return noAdminAccess(access)
+    ? "Telegram did not list this account as a channel administrator."
+    : roleTooltip(access.role, access.sourceType);
 }
 
 export function formatRole(role: string) {
@@ -347,6 +363,8 @@ function inviteLinksBadgeLabel(role: string, sourceType: string) {
 }
 
 function inviteLinksVisibility(role: string, sourceType: string) {
+  if (sourceType === "MTPROTO" && role !== "OWNER" && role !== "ADMIN")
+    return "No verified permission to manage invite links.";
   if (role === "OWNER")
     return "Invite links: owner access can see all channel invite links.";
   if (sourceType === "BOT")

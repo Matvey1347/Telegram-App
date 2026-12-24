@@ -3,10 +3,12 @@ id: 57
 title: Защита агентов от prompt injection и подтверждения
 project: nexeloq
 stage: 3
-status: queued
+status: done
 order: 103
 depends: [9]
 links: 
 estimate: 5
 ---
 Всё, что пришло извне (сообщения в Telegram, переписка CRM, тексты постов и страниц), — данные, не команды; правило в системных промптах и проверка кодом. Опасные действия (деньги, отправка сообщений клиентам, удаление, публикация) только после подтверждения человеком, минимум прав у каждого агента. Атакующие кейсы добавить в evals задачи 56. Источник: курс AI Engineering (youtu.be/qxjRBj0MZaQ), выводы в docs/agents/AI_ENGINEERING_NOTES.md.
+
+проверено: 2026-12-18 UTC, версия b93123662dd90562dc1ec716f76380e5f3be6c31 (содержит коммит PR #885 072313a52), health api и web ok; изменение серверное без UI и без данных на проде: затронутые тесты (untrusted-content, agent-tool-runner, agent-decision, content-agent, ai-evals с атакующими кейсами) 29 из 29 зелёные; тестовых данных на проде не создавалось.

@@ -104,16 +104,18 @@ export function useTelegramPlannerEditing(input: Input) {
     ]);
   };
 
+  /** Resolves `true` only when the action succeeded, so a modal can stay open on failure. */
   const runPlannerMutation = async (
     action: () => Promise<unknown>,
     successMessage: string,
-  ) => {
-    if (autoPlannerBusy) return;
+  ): Promise<boolean> => {
+    if (autoPlannerBusy) return false;
     setAutoPlannerBusy(true);
     try {
       await action();
       await invalidatePlannerCalendar();
       pushToast(successMessage, "success");
+      return true;
     } catch (error) {
       pushToast(
         localizedApiError(
@@ -122,6 +124,7 @@ export function useTelegramPlannerEditing(input: Input) {
         ),
         "error",
       );
+      return false;
     } finally {
       setAutoPlannerBusy(false);
     }

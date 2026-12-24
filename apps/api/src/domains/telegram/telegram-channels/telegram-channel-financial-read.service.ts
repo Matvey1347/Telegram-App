@@ -8,6 +8,8 @@ import {
   valueChannelAdSaleRevenue,
 } from './telegram-channel-ad-sale-revenue';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueCurrentMoney, valueDatedMoney } from '../../../common/value-dated-money';
+import { valueChannelSummarySnapshots } from './telegram-channel-financial-summary-display';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
 import type { TelegramChannelFinancialPreviewInput } from './telegram-channel-financial-read.types';
@@ -24,6 +26,58 @@ export class TelegramChannelFinancialReadService {
     private readonly currencyConversionService: CurrencyConversionService,
     private readonly adPricingReadService: TelegramChannelAdPricingReadService,
   ) {}
+
+  displaySnapshots(workspaceId: string, currency: string, summaries: Record<string, unknown>[]) {
+    return valueChannelSummarySnapshots(this.currencyConversionService, workspaceId, currency, summaries);
+  }
+
+  async displayCards(workspaceId: string, currency: string, cards: ReadonlyArray<{
+    assetEconomics?: unknown;
+    adBaseCpm: { toString(): string } | null;
+    adBaseCurrency: string;
+  }>) {
+    const baseCpm: Array<{ amount: string | number | null; currency: string; rateNote?: string }> = cards.map((card) => ({
+      amount: card.adBaseCpm?.toString() ?? null,
+      currency: card.adBaseCurrency,
+    }));
+    const snapshots = await valueChannelSummarySnapshots(
+      this.currencyConversionService, workspaceId, currency,
+      cards.map(({ assetEconomics }) => ({ assetEconomics })),
+      baseCpm.map((object) => ({ object, fields: ['amount'], labelCurrency: true })),
+    );
+    return snapshots.map(({ assetEconomics }, index) => {
+      const { amount, currency, rateNote } = baseCpm[index];
+      return {
+        displayAssetEconomics: assetEconomics,
+        displayAdBaseCpm: amount == null ? null : {
+          amount: String(amount), currency,
+          ...(rateNote ? { rateUnavailable: true } : {}),
+        },
+      };
+    });
+  }
+
+  async displaySummary(
+    workspaceId: string,
+    summary: Record<string, unknown>,
+    currency: string,
+    purchase?: { id: string; date: Date; currency: string; amount: { toString(): string } } | null,
+  ) {
+    const source = String(summary.currency ?? currency);
+    const fields = ['acquisitionCost', 'totalSpend', 'totalAdSpend', 'avgCpa', 'activeCpa'];
+    const available = fields.filter((field) => summary[field] != null);
+    const values = await valueCurrentMoney(this.currencyConversionService, workspaceId, currency,
+      available.map((field) => ({ amount: String(summary[field]), currency: source })),
+    );
+    const display = Object.fromEntries(available.map((field, index) => [field, values[index]]));
+    if (purchase && !display.acquisitionCost) {
+      const amounts = await valueDatedMoney(this.currencyConversionService, workspaceId, currency, [
+        { ...purchase, amount: purchase.amount.toString() },
+      ]);
+      display.acquisitionCost = amounts.get(purchase.id)!;
+    }
+    return display;
+  }
 
   public async buildChannelFinancialSummaryPreview(
     workspaceId: string,

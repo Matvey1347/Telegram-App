@@ -174,9 +174,9 @@ describe("MutualPromotionFolderDetailModal", () => {
                   unsubscribedIsEstimate: true,
                   audienceDelta: -4,
                   retainedCount: 0,
-                  subscriberPrice: 350 / 29,
+                  subscriberPrice: 0.3,
                   retainedSubscriberPrice: null,
-                  currency: "UAH",
+                  currency: "USD",
                   dataQuality: "PENDING",
                 },
                 attributionHistory: {
@@ -249,12 +249,14 @@ describe("MutualPromotionFolderDetailModal", () => {
     const metricLabels = Array.from(document.querySelectorAll("dt"));
     expect(metricLabels.map((label) => label.textContent?.trim())).toEqual([
       "Folder (joined + requests)",
+      "Requests",
+      "Subscribers retained",
     ]);
     expect(metricLabels[0].querySelector("svg")).toHaveClass(
       "text-emerald-300",
     );
     expect(
-      screen.getByText("12.07 UAH / attributed arrival"),
+      screen.getByText("0.30 $ / attributed arrival"),
     ).toBeInTheDocument();
     expect(screen.getByText("+4")).toBeInTheDocument();
     expect(screen.getByText("Invite-link history")).toBeInTheDocument();

@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import {
   ConflictException,
   Injectable,
@@ -181,6 +182,7 @@ export class TelegramSystemBotPostImportService {
       token: this.config.token!,
       scope,
       draft,
+      storage: this.config.storage,
     });
   }
 
@@ -352,8 +354,8 @@ export class TelegramSystemBotPostImportService {
     const text =
       workflow.status === TelegramSystemBotWorkflowStatus.COMPLETED
         ? [
-            notice ? `⚠️ ${notice}` : null,
-            `✅ ${count} post(s) captured. Return to the website to continue.`,
+            notice ? `${nxIcon('error')} ${notice}` : null,
+            `${nxIcon('successful')} ${count} post(s) captured. Return to the website to continue.`,
             context,
           ]
             .filter(Boolean)
@@ -361,10 +363,10 @@ export class TelegramSystemBotPostImportService {
         : workflow.status === TelegramSystemBotWorkflowStatus.CANCELLED
           ? 'Import cancelled.'
           : [
-              notice ? `⚠️ ${notice}` : null,
+              notice ? `${nxIcon('error')} ${notice}` : null,
               count
-                ? `✅ ${count} post(s) captured. Finish the import${payload.mode === 'multiple' ? ' or add another post' : ''}.`
-                : `📨 Forward a post (text, photo, video, or GIF)${payload.context ? ` for ${payload.context}` : ''}.`,
+                ? `${nxIcon('successful')} ${count} post(s) captured. Finish the import${payload.mode === 'multiple' ? ' or add another post' : ''}.`
+                : `${nxIcon('forward')} Forward a post (text, photo, video, or GIF)${payload.context ? ` for ${payload.context}` : ''}.`,
               active && payload.contents.at(-1)?.mediaGroupId
                 ? 'For an album, wait until all photos arrive, then press Finish.'
                 : null,
@@ -380,7 +382,7 @@ export class TelegramSystemBotPostImportService {
               ? [
                   [
                     {
-                      text: '➕ Add another post',
+                      text: `${nxIcon('add')} Add another post`,
                       callback_data: `sbi:${workflow.id}:${workflow.version}:add`,
                     },
                   ],
@@ -390,7 +392,7 @@ export class TelegramSystemBotPostImportService {
               ? [
                   [
                     {
-                      text: `✅ Finish import (${count})`,
+                      text: `${nxIcon('successful')} Finish import (${count})`,
                       callback_data: `sbi:${workflow.id}:${workflow.version}:finish`,
                     },
                   ],
@@ -398,7 +400,7 @@ export class TelegramSystemBotPostImportService {
               : []),
             [
               {
-                text: '❌ Cancel',
+                text: `${nxIcon('failed')} Cancel`,
                 callback_data: `sbi:${workflow.id}:${workflow.version}:cancel`,
               },
             ],

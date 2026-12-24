@@ -1,0 +1,177 @@
+"use client";
+
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import { IconPicker } from "@/components/icons/icon-picker";
+import { Button, Card, FormField, Input } from "@/components/ui/primitives";
+import { IntegerInput } from "@/components/ui/integer-input";
+import type { AiPostingLength } from "./ai-posting-content-model";
+import {
+  AiPostingSettingsCardActions,
+  settingsCardContent,
+  settingsCardDetails,
+  settingsCardGrid,
+  settingsCardRow,
+  settingsCardTitle,
+} from "./ai-posting-settings-card-layout";
+
+const id = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `entity-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+type LengthDraft = {
+  id: string;
+  name: string;
+  emoji: string;
+  min: string;
+  max: string;
+};
+
+export function AiPostingLengthEditor({
+  lengths,
+  onLengths,
+  onLengthRemoved,
+}: {
+  lengths: AiPostingLength[];
+  onLengths: (value: AiPostingLength[]) => void;
+  /** Called after a length is deleted so the parent can drop its id from rubrics. */
+  onLengthRemoved: (lengthId: string) => void;
+}) {
+  const [draft, setDraft] = useState<LengthDraft | null>(null);
+  const saveLength = () => {
+    if (!draft || !draft.name.trim() || draft.min === "") return;
+    const item = {
+      id: draft.id || id(),
+      name: draft.name.trim(),
+      emoji: draft.emoji || "✍️",
+      minCharacters: Number(draft.min),
+      maxCharacters: draft.max === "" ? null : Number(draft.max),
+    };
+    if (
+      !Number.isInteger(item.minCharacters) ||
+      item.minCharacters < 0 ||
+      (item.maxCharacters !== null &&
+        (!Number.isInteger(item.maxCharacters) ||
+          item.maxCharacters < item.minCharacters))
+    )
+      return;
+    onLengths(
+      draft.id
+        ? lengths.map((length) => (length.id === draft.id ? item : length))
+        : [...lengths, item],
+    );
+    setDraft(null);
+  };
+  const startLengthEdit = (item: AiPostingLength) =>
+    setDraft({
+      id: item.id,
+      name: item.name,
+      emoji: item.emoji,
+      min: String(item.minCharacters),
+      max: item.maxCharacters === null ? "" : String(item.maxCharacters),
+    });
+  return (
+    <Card className="space-y-3 bg-neutral-900/60">
+      <div>
+        <h3 className="font-semibold">Длины публикаций</h3>
+        <p className="text-xs text-neutral-400">
+          Настройте допустимые диапазоны длины.
+        </p>
+      </div>
+      <ul className={settingsCardGrid}>
+        {lengths.map((length) => (
+          <li
+            key={length.id}
+            className={`${settingsCardRow} rounded-xl border border-neutral-700 bg-neutral-950/70`}
+          >
+            <div className={settingsCardContent}>
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-800 text-lg">
+                {length.emoji}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`text-sm ${settingsCardTitle}`} title={length.name}>
+                  {length.name}
+                </span>
+                <span className={settingsCardDetails}>
+                  {length.minCharacters}–{length.maxCharacters ?? "∞"} символов
+                </span>
+              </span>
+            </div>
+            <AiPostingSettingsCardActions
+              editLabel={`Редактировать длину ${length.name}`}
+              onEdit={() => startLengthEdit(length)}
+              deleteLabel={`Удалить длину ${length.name}`}
+              deleteTitle="Удалить длину"
+              onDelete={() => {
+                onLengths(lengths.filter((item) => item.id !== length.id));
+                onLengthRemoved(length.id);
+                if (draft?.id === length.id) setDraft(null);
+              }}
+            />
+          </li>
+        ))}
+      </ul>
+      {draft ? (
+        <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
+          <FormField label="Эмодзи">
+            <IconPicker
+              compact
+              allowImages={false}
+              onChange={() => undefined}
+              onEmojiChange={(emoji) =>
+                setDraft({ ...draft, emoji: emoji ?? "✍️" })
+              }
+              buttonLabel={draft.emoji}
+              ariaLabel="Выбрать эмодзи длины"
+              className="!h-10 !w-12 !min-w-12"
+            />
+          </FormField>
+          <FormField label="Название">
+            <Input
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
+          </FormField>
+          <FormField label="От символов">
+            <IntegerInput
+              min="0"
+              value={draft.min}
+              onChange={(e) => setDraft({ ...draft, min: e.target.value })}
+            />
+          </FormField>
+          <FormField label="До (пусто = ∞)">
+            <IntegerInput
+              min={draft.min || 0}
+              value={draft.max}
+              onChange={(e) => setDraft({ ...draft, max: e.target.value })}
+            />
+          </FormField>
+          <Button
+            type="button"
+            onClick={saveLength}
+            disabled={!draft.name.trim() || draft.min === ""}
+          >
+            Сохранить
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setDraft(null)}
+          >
+            Отмена
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          onClick={() =>
+            setDraft({ id: "", name: "", emoji: "✍️", min: "", max: "" })
+          }
+        >
+          <Plus size={14} /> Добавить длину
+        </Button>
+      )}
+    </Card>
+  );
+}

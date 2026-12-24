@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 import { floatingMenuStyle } from "./select-shared";
 import { Plus } from "lucide-react";
 import {
@@ -10,6 +11,8 @@ import {
   Button,
   CustomSelect,
   CurrencySelect,
+  EditDeleteActions,
+  IconButton,
   DateInput,
   DateRangeInput,
   isValidTimeInputValue,
@@ -19,12 +22,35 @@ import {
   Modal,
   MultiSelect,
   TimeInput,
+  Table,
   Tooltip,
 } from "@/components/ui/primitives";
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("Table", () => {
+  it("keeps the default horizontal-scroll shell and table classes", () => {
+    const { container } = render(<Table><tbody><tr><td>x</td></tr></tbody></Table>);
+    const shell = container.firstElementChild as HTMLElement;
+    expect(shell.className).toBe("table-scroll w-full");
+    expect(shell.querySelector("table")?.className).toBe(
+      "w-max min-w-full text-left text-sm text-neutral-200",
+    );
+  });
+
+  it("lets consumers extend the shell and replace the table width classes", () => {
+    const { container } = render(
+      <Table className="mb-5 rounded-lg border" tableClassName="w-full min-w-[900px] text-left text-sm">
+        <tbody><tr><td>x</td></tr></tbody>
+      </Table>,
+    );
+    const shell = container.firstElementChild as HTMLElement;
+    expect(shell.className).toBe("table-scroll w-full mb-5 rounded-lg border");
+    expect(shell.querySelector("table")?.className).toBe("w-full min-w-[900px] text-left text-sm");
+  });
 });
 
 describe("MasonryGrid", () => {
@@ -199,22 +225,12 @@ describe("Button", () => {
 });
 
 describe("ConfirmDeleteModal", () => {
-  it("uses one-click confirmation instead of requiring the entity name", async () => {
-    const user = userEvent.setup();
+  it("deletes at once without any confirmation dialog", () => {
     const onConfirm = vi.fn();
     render(
-      <ConfirmDeleteModal
-        open
-        onClose={vi.fn()}
-        onConfirm={onConfirm}
-        entityName="Main plan"
-      />,
+      <ConfirmDeleteModal open onClose={vi.fn()} onConfirm={onConfirm} entityName="Main plan" />,
     );
-
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    const remove = screen.getByRole("button", { name: "Confirm deletion" });
-    await user.click(remove);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 });
@@ -820,5 +836,31 @@ describe("time input helpers", () => {
       new Date("2026-09-13T08:15:00").toISOString(),
     );
     expect(localDateTimeInputToIso("2026-09-13", "8:1")).toBeNull();
+  });
+});
+
+describe("EditDeleteActions", () => {
+  it("renders the shared blue edit and red delete buttons in the requested size and omits delete without a handler", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const { rerender } = render(
+      <EditDeleteActions size="sm" onEdit={onEdit} editLabel="Редактировать" onDelete={onDelete} deleteLabel="Удалить" />,
+    );
+    const edit = screen.getByRole("button", { name: "Редактировать" });
+    const remove = screen.getByRole("button", { name: "Удалить" });
+    expect(edit).toHaveClass("bg-blue-600", "h-8", "w-8");
+    expect(remove).toHaveClass("border-red-700", "h-8", "w-8");
+    await userEvent.click(edit);
+    await userEvent.click(remove);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    rerender(<EditDeleteActions onEdit={onEdit} editLabel="Редактировать" />);
+    expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Редактировать" })).toHaveClass("h-10", "w-10");
+  });
+
+  it("keeps IconButton edit blue by default", () => {
+    render(<IconButton aria-label="edit" />);
+    expect(screen.getByRole("button", { name: "edit" })).toHaveClass("bg-blue-600");
   });
 });

@@ -5,6 +5,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 export const crmAccountSelect = {
   id: true,
   workspaceId: true,
+  assignedMemberId: true,
   label: true,
   status: true,
   isActive: true,

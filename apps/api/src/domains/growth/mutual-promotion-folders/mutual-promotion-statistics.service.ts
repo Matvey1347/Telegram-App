@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { buildCampaignFunnel } from '../campaign-funnel';
 import type {
   MutualPromotionFolderExpense,
   MutualPromotionFolderParticipantStats,
@@ -69,11 +70,25 @@ export class MutualPromotionStatisticsService {
         : null;
     const requestedCount =
       row.inviteRequestedAtStart !== null && inviteRequestedAtEnd != null
-          ? Math.max(0, inviteRequestedAtEnd - row.inviteRequestedAtStart)
-          : null;
+        ? Math.max(0, inviteRequestedAtEnd - row.inviteRequestedAtStart)
+        : null;
     const acquiredCount =
       joinedCount !== null && requestedCount !== null
         ? joinedCount + requestedCount
+        : null;
+    // Applications = pending + approved (the campaign definition). Approvals move
+    // people from pending to joined, so the change of the sum is the real intake.
+    const applicationsCount =
+      row.inviteRequestedAtStart !== null &&
+      inviteRequestedAtEnd != null &&
+      row.inviteJoinedAtStart !== null &&
+      inviteJoinedAtEnd != null
+        ? Math.max(
+            0,
+            inviteRequestedAtEnd +
+              inviteJoinedAtEnd -
+              (row.inviteRequestedAtStart + row.inviteJoinedAtStart),
+          )
         : null;
     const audienceDelta =
       row.role === 'PUBLISHER' &&
@@ -97,21 +112,26 @@ export class MutualPromotionStatisticsService {
       row.finalCapturedAt &&
       row.inviteJoinedAtStart !== null &&
       row.inviteJoinedAtEnd !== null &&
-      row.inviteRequestedAtStart !== null && row.inviteRequestedAtEnd !== null;
+      row.inviteRequestedAtStart !== null &&
+      row.inviteRequestedAtEnd !== null;
     const audienceBoundariesComplete =
       row.subscribersAtStart !== null && row.subscribersAtEnd !== null;
     const currentInviteCountersComplete =
       row.baselineCapturedAt &&
       row.inviteJoinedAtStart !== null &&
       inviteJoinedAtEnd != null &&
-      row.inviteRequestedAtStart !== null && inviteRequestedAtEnd != null;
+      row.inviteRequestedAtStart !== null &&
+      inviteRequestedAtEnd != null;
     const currentAudienceCountersComplete =
       row.subscribersAtStart !== null && subscribersAtEnd != null;
     return {
       inviteLinkTotalCount,
       currentJoinedCount: row.currentInviteJoinedCount ?? null,
       currentRequestedCount: row.currentInviteRequestedCount ?? null,
-      peakRequestedCount: observedRequestPeak(row.peakRequestedCount, row.currentInviteRequestedCount ?? null),
+      peakRequestedCount: observedRequestPeak(
+        row.peakRequestedCount,
+        row.currentInviteRequestedCount ?? null,
+      ),
       joinedCount,
       requestedCount,
       acquiredCount,
@@ -127,6 +147,23 @@ export class MutualPromotionStatisticsService {
         expense && retainedCount !== null && retainedCount > 0
           ? expense.amount / retainedCount
           : null,
+      requestPrice: expense
+        ? buildCampaignFunnel({
+            cost: expense.amount,
+            views: null,
+            requests: applicationsCount,
+            subscribers: retainedCount,
+          }).costPerRequest
+        : null,
+      funnel: buildCampaignFunnel({
+        cost: expense?.amount ?? null,
+        views: null,
+        requests: applicationsCount,
+        subscribers:
+          retainedCount === null || applicationsCount === null
+            ? retainedCount
+            : Math.min(retainedCount, applicationsCount),
+      }),
       currency: expense?.currency ?? null,
       dataQuality:
         inviteBoundariesComplete &&

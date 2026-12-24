@@ -1,4 +1,5 @@
 import type { ResolvedEmoji } from "../resolved-emoji";
+import type { ConsumerFinanceExpenseParticipant } from "./debts";
 
 export type ConsumerFinanceAccountType = "CASH" | "CARD" | "SAVINGS" | "OTHER";
 export type ConsumerFinanceTransactionType = "INCOME" | "EXPENSE";
@@ -99,6 +100,19 @@ export type ConsumerFinanceTransaction = {
   recurringPaymentId?: string | null;
   /** Source debt for a receipt-linked settlement, including partial installments. */
   debtSettlementDebtId?: string | null;
+  originatedDebtId?: string;
+  debtGrowths?: { debtId: string; name: string; amount: string }[];
+  refundOfId?: string;
+  sharedParticipants?: ConsumerFinanceExpenseParticipant[];
+  refunds?: {
+    id: string;
+    name: string;
+    accountId: string;
+    accountName: string;
+    currency: string;
+    amount: string;
+    amountInExpenseCurrency: string;
+  }[];
   itemCount?: number;
   /** Equal category parts of one expense; present only when they add up to `amount`. */
   splits?: { categoryId: string | null; amount: string }[];

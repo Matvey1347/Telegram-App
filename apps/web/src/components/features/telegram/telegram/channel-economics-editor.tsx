@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
+import { IconButton } from "@/components/ui/buttons";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
@@ -251,7 +253,8 @@ export function ChannelEconomicsEditor({
       </p>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(150px,0.32fr)]">
         <FormField label="External CPM">
-          <Input
+          <CurrencyAmountInput
+            currency={currency}
             inputMode="decimal"
             value={cpm}
             onChange={(event) => setCpm(event.target.value)}
@@ -259,7 +262,8 @@ export function ChannelEconomicsEditor({
           />
         </FormField>
         <FormField label="Internal CPM">
-          <Input
+          <CurrencyAmountInput
+            currency={currency}
             inputMode="decimal"
             value={internalCpm}
             onChange={(event) => setInternalCpm(event.target.value)}
@@ -282,7 +286,8 @@ export function ChannelEconomicsEditor({
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <FormField label="Good — CPA up to">
-            <Input
+            <CurrencyAmountInput
+              currency={currency}
               inputMode="decimal"
               value={targetCpa}
               onChange={(event) => setTargetCpa(event.target.value)}
@@ -290,7 +295,8 @@ export function ChannelEconomicsEditor({
             />
           </FormField>
           <FormField label="Normal — CPA up to">
-            <Input
+            <CurrencyAmountInput
+              currency={currency}
               inputMode="decimal"
               value={normalCpa}
               onChange={(event) => setNormalCpa(event.target.value)}
@@ -354,23 +360,18 @@ export function ChannelEconomicsEditor({
                 >
                   {product.isActive ? "Active" : "Disabled"}
                 </button>
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   onClick={() => setEditing(formatDraft(product))}
                   aria-label={`Edit ${displayName(product)}`}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                >
-                  <Pencil size={15} />
-                </button>
+                />
                 {!standardFormats.has(product.name.trim()) ? (
-                  <button
-                    type="button"
+                  <IconButton
+                    kind="delete"
+                    size="sm"
                     onClick={() => setDeleting(product)}
                     aria-label={`Delete ${displayName(product)}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-red-950/50 hover:text-red-300"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  />
                 ) : null}
               </div>
             ))}
@@ -440,23 +441,28 @@ export function ChannelEconomicsEditor({
           </div>
         ) : null}
       </section>
-      {!embedded ? (
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => economicsMutation.mutate()}
-            disabled={
-              economicsMutation.isPending ||
-              Boolean(invalidNumber) ||
-              Boolean(invalidKpi)
-            }
-          >
-            Save economics
-          </Button>
-        </div>
-      ) : null}
+    </div>
+  );
+  const footer = (
+    <div className="flex justify-end gap-2">
+      <Button
+        variant="secondary"
+        onClick={onClose}
+        disabled={economicsMutation.isPending}
+      >
+        Cancel
+      </Button>
+      <Button
+        loading={economicsMutation.isPending}
+        onClick={() => economicsMutation.mutate()}
+        disabled={
+          economicsMutation.isPending ||
+          Boolean(invalidNumber) ||
+          Boolean(invalidKpi)
+        }
+      >
+        Save economics
+      </Button>
     </div>
   );
   return (
@@ -469,6 +475,8 @@ export function ChannelEconomicsEditor({
           onClose={onClose}
           title={`Economics · ${channel.title}`}
           size="xl"
+          loading={economicsMutation.isPending}
+          footer={footer}
         >
           {content}
         </Modal>

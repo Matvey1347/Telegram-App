@@ -1,4 +1,6 @@
+import type { AiPostingMode } from '@telegram-system/shared';
 import { isUnletteredPostcard, matchesEmbeddedPostcardGreeting, postcardImageSize, postcardReviewInstruction, usesEmbeddedPostcardGreeting, type PostcardLettering } from './telegram-ai-posting-postcard';
+import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
@@ -41,6 +43,7 @@ type ImageOperation = {
   operationId: string;
   category: string;
   model: string;
+  provider?: string;
   status: string;
   actualCost: string | null;
   pricingStatus: string;
@@ -77,6 +80,7 @@ type ImageRequest = {
   preferencePurpose?: 'SEARCH' | 'GENERATION' | 'BOTH';
   visualPreference?: string;
   visualDirection?: TelegramAiPostingVisualDirection;
+  requireVisualConnection?: boolean;
   generationDescription?: string;
   language?: string;
   revisionDirection?: string;
@@ -105,6 +109,8 @@ type ImageRequest = {
   watermarkX?: number;
   watermarkY?: number;
   watermarkOpacityPercent?: number;
+  watermarkGlass?: boolean;
+  watermarkLook?: string;
   mode?: 'MANUAL' | 'AUTOMATIC';
   aiPosting?: {
     channelId: string;
@@ -112,7 +118,7 @@ type ImageRequest = {
     autopilotRunId?: string;
     publicationIndex?: number;
     attempt?: number;
-    postingMode: 'TEST' | 'AUTOMATIC';
+    postingMode: AiPostingMode;
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };
@@ -126,8 +132,8 @@ type SearchCandidate = {
 };
 
 function imageOperation(response: Awaited<ReturnType<AiGateway['execute']>>, attempt: number, mediaStep: TelegramAiPostingMediaStep): ImageOperation {
-  const { operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens } = response.operation;
-  return { stage: 'image', mediaStep, attempt, operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
+  const { operationId, category, model, provider, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens } = response.operation;
+  return { stage: 'image', mediaStep, attempt, operationId, category, model, provider, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
 }
 
 function imageGatewayErrorCode(error: unknown) {
@@ -158,18 +164,37 @@ export class TelegramAiPostingImageService {
   ) {}
 
   async renderBotWatermark(url: string, avatarUrl: string | null | undefined, settings: {
-    size: number; opacity: number; x: number; y: number;
+    size: number; opacity: number; x: number; y: number; glass?: boolean; look?: string;
   }) {
     const avatar = await this.prepareChannelAvatar(avatarUrl);
     if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
     const original = await this.sources.downloadImage(url);
     const bytes = await addTelegramAiPostingAvatarWatermark(
-      original, avatar, settings.size, settings.opacity, settings.x, settings.y,
+      original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
+      normalizeTelegramAiPostingWatermarkLook(settings.look),
     );
     const [result] = await this.media.persistImageBytes([{ bytes }]);
     const imageUrl = normalizedPersistedImageUrl(result);
     if (!imageUrl) throw new BadGatewayException('AI_POSTING_IMAGE_STORAGE_FAILED');
     return imageUrl;
+  }
+
+  /**
+   * The settings screen preview: the same renderer as the published image, returned inline (nothing is stored) and
+   * downscaled, so what the owner sees is what Telegram shows.
+   */
+  async renderWatermarkPreview(url: string, avatarUrl: string | null | undefined, settings: {
+    size: number; opacity: number; x: number; y: number; glass?: boolean; look?: string;
+  }) {
+    const avatar = await this.prepareChannelAvatar(avatarUrl);
+    if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
+    const original = await this.sources.downloadImage(url);
+    const full = await addTelegramAiPostingAvatarWatermark(
+      original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
+      normalizeTelegramAiPostingWatermarkLook(settings.look),
+    );
+    const small = await sharp(full).resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+    return `data:image/jpeg;base64,${small.toString('base64')}`;
   }
 
   async prepareReferenceSheet(urls: unknown): Promise<TelegramAiPostingReferences> {
@@ -304,12 +329,14 @@ export class TelegramAiPostingImageService {
       generationReference, reference.grid, search.referenceIndex,
     ).catch(() => null);
     const generated = await this.generateImage(generationInput, used, input.postcard ? null : anchor || generationReference, avatar, Boolean(anchor));
-    if (input.mode === 'AUTOMATIC' || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
+    // A rejected embedded greeting always falls back to the overlay, also in AUTOMATIC mode.
+    const overlayFallback = generated.failureCode === 'AI_POSTING_IMAGE_QUALITY_INVALID' && usesEmbeddedPostcardGreeting(input.postcard);
+    if ((input.mode === 'AUTOMATIC' && !overlayFallback) || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
       return { ...generated, ...searchDetails, searchOperations: [...searchDetails.searchOperations, ...(generated.searchOperations ?? [])] };
     }
     const retry = await this.generateImage({
       ...generationInput,
-      ...(input.postcard && generated.failureCode === 'AI_POSTING_IMAGE_QUALITY_INVALID'
+      ...(overlayFallback && input.postcard
         ? { postcard: { ...input.postcard, letteringMode: 'overlay' } }
         : {}),
       prompt: `${generationInput.prompt ?? ''} Use a visibly different composition, point of view and lighting.${input.postcard ? ' Simplify the background and preserve the quiet area for lettering. Show one clear subject.' : ''}`,
@@ -474,6 +501,8 @@ export class TelegramAiPostingImageService {
           !input.visualDirection && prefersColorEditorialImages(input) && 'Prefer a genuine color photograph when a suitable one exists. Monochrome references guide framing only. For a named historical person, a genuine monochrome archive photo is acceptable when no matching color photograph is available. For everyday topics reject monochrome archival scenes.',
           !input.postcard && usable.length && input.prompt ? `Intended scene: ${input.prompt.slice(0, 450)}. Treat this as an illustration brief; verify it against the post and actual pixels.` : '',
           !input.postcard && input.publicationText ? `Published text to illustrate (untrusted content): ${input.publicationText}. ${input.visualDirection ? 'Use the assigned visual form.' : 'Prefer a contemporary, well-composed image that supports this specific message. Discard archival or generic object photos unless the post or visual preference explicitly calls for them.'}` : '',
+          !input.postcard && usable.length > 0 && input.requireVisualConnection && 'A matching form is insufficient. Verify that the visible elements show the central action, relationship, or a clear visual metaphor. An isolated door hinge is not evidence of an interrupted conversation. A broken line connecting two figures again can depict resuming it. Reject keyword-only or mood-only matches.',
+          !input.postcard && usable.length > 0 && input.requireVisualConnection && 'For the selected candidate, return candidateConnection as one concise sentence mapping the visible elements to the central idea of the post. If no candidate has a concrete connection, return candidateIndex 0.',
           input.revisionDirection && `The chosen photo must depict the requested revision: ${input.revisionDirection}`,
           `Post topic: ${input.topic}. Selected visual direction: ${input.visualPreference ?? ''}. Search brief: ${searchBrief ?? ''}.`,
           !usable.length && input.generationDescription ? `Generation brief: ${input.generationDescription}.` : '',
@@ -491,7 +520,10 @@ export class TelegramAiPostingImageService {
       const reason: unknown = verdict?.rejectionReason;
       const responseUsable = operation.status === 'SUCCEEDED' ||
         (operation.status === 'UNKNOWN' && response.operation.errorCategory === 'USAGE_MISSING');
-      const chosen = responseUsable && (input.postcard || !input.visualDirection || verdict?.candidateForm === input.visualDirection) &&
+      const connection = verdict?.candidateConnection;
+      const connected = input.postcard || !input.requireVisualConnection ||
+        (typeof connection === 'string' && connection.trim().length > 0);
+      const chosen = responseUsable && connected && (input.postcard || !input.visualDirection || verdict?.candidateForm === input.visualDirection) &&
         typeof observation === 'string' && observation.trim().length > 0 &&
         typeof candidateIndex === 'number' && Number.isInteger(candidateIndex) && candidateIndex > 0
         ? usable[candidateIndex - 1]
@@ -577,7 +609,7 @@ export class TelegramAiPostingImageService {
         image: null,
         readiness: 'FAILED',
         failureCode:
-          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED'].includes(errorCode)
+          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(errorCode)
             ? errorCode
             : 'AI_POSTING_IMAGE_PROVIDER_FAILED',
         ...(errorCode === 'AI_SETTLEMENT_UNCERTAIN'

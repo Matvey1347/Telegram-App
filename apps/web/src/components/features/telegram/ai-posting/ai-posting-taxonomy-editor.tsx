@@ -35,19 +35,13 @@ import {
   settingsCardRow,
   settingsCardTitle,
 } from "./ai-posting-settings-card-layout";
+import { AiPostingLengthEditor } from "./ai-posting-length-editor";
 
 const id = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `entity-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 type Section = "spheres" | "rubrics" | "lengths";
-type LengthDraft = {
-  id: string;
-  name: string;
-  emoji: string;
-  min: string;
-  max: string;
-};
 
 export function AiPostingTaxonomyEditor({
   spheres,
@@ -72,7 +66,6 @@ export function AiPostingTaxonomyEditor({
   const [expanded, setExpanded] = useState<string[]>([]);
   const [editingSphereId, setEditingSphereId] = useState<string | null>(null);
   const [editingRubricId, setEditingRubricId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<LengthDraft | null>(null);
   const roots = spheres.filter((sphere) => !sphere.parentId);
   const editingSphere =
     spheres.find((sphere) => sphere.id === editingSphereId) ?? null;
@@ -136,38 +129,6 @@ export function AiPostingTaxonomyEditor({
     );
     setEditingSphereId(null);
   };
-  const saveLength = () => {
-    if (!draft || !draft.name.trim() || draft.min === "") return;
-    const item = {
-      id: draft.id || id(),
-      name: draft.name.trim(),
-      emoji: draft.emoji || "✍️",
-      minCharacters: Number(draft.min),
-      maxCharacters: draft.max === "" ? null : Number(draft.max),
-    };
-    if (
-      !Number.isInteger(item.minCharacters) ||
-      item.minCharacters < 0 ||
-      (item.maxCharacters !== null &&
-        (!Number.isInteger(item.maxCharacters) ||
-          item.maxCharacters < item.minCharacters))
-    )
-      return;
-    onLengths(
-      draft.id
-        ? lengths.map((length) => (length.id === draft.id ? item : length))
-        : [...lengths, item],
-    );
-    setDraft(null);
-  };
-  const startLengthEdit = (item: AiPostingLength) =>
-    setDraft({
-      id: item.id,
-      name: item.name,
-      emoji: item.emoji,
-      min: String(item.minCharacters),
-      max: item.maxCharacters === null ? "" : String(item.maxCharacters),
-    });
   const sourceText = (sphere: AiPostingSphere) => sphere.sources.join("\n");
   const patchSources = (sphere: AiPostingSphere, value: string) =>
     patchSphere(sphere.id, {
@@ -260,7 +221,7 @@ export function AiPostingTaxonomyEditor({
                           </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className={settingsCardTitle}>
+                          <span className={settingsCardTitle} title={sphere.name}>
                             {sphere.name || "Новая сфера"}
                           </span>
                           <span className={settingsCardDetails}>
@@ -304,7 +265,7 @@ export function AiPostingTaxonomyEditor({
                                 </span>
                               )}
                               <div className="min-w-0 flex-1">
-                                <p className={`text-sm ${settingsCardTitle}`}>{child.name || "Новая подсфера"}</p>
+                                <p className={`text-sm ${settingsCardTitle}`} title={child.name}>{child.name || "Новая подсфера"}</p>
                                 <p className={`line-clamp-2 ${settingsCardDetails}`}>{child.description || "Без описания"}</p>
                               </div>
                             </div>
@@ -359,7 +320,7 @@ export function AiPostingTaxonomyEditor({
                         </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className={`text-sm ${settingsCardTitle}`}>{rubric.name || "Новая рубрика"}</span>
+                        <span className={`text-sm ${settingsCardTitle}`} title={rubric.name}>{rubric.name || "Новая рубрика"}</span>
                         <span className={settingsCardDetails}>
                           {sphere ? `${sphere.emoji} ${sphere.name}` : "Любая сфера"} · {rubric.lengthIds.length} длин
                         </span>
@@ -378,107 +339,18 @@ export function AiPostingTaxonomyEditor({
       ) : null}
 
       {section === "lengths" ? (
-        <Card className="space-y-3 bg-neutral-900/60">
-          <div>
-            <h3 className="font-semibold">Длины публикаций</h3>
-            <p className="text-xs text-neutral-400">Настройте допустимые диапазоны длины.</p>
-          </div>
-          <ul className={settingsCardGrid}>
-            {lengths.map((length) => (
-              <li key={length.id} className={`${settingsCardRow} rounded-xl border border-neutral-700 bg-neutral-950/70`}>
-                <div className={settingsCardContent}>
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-800 text-lg">
-                    {length.emoji}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className={`text-sm ${settingsCardTitle}`}>{length.name}</span>
-                    <span className={settingsCardDetails}>{length.minCharacters}–{length.maxCharacters ?? "∞"} символов</span>
-                  </span>
-                </div>
-                <AiPostingSettingsCardActions
-                  editLabel={`Редактировать длину ${length.name}`}
-                  onEdit={() => startLengthEdit(length)}
-                  deleteLabel={`Удалить длину ${length.name}`}
-                  deleteTitle="Удалить длину"
-                  onDelete={() => {
-                    onLengths(lengths.filter((item) => item.id !== length.id));
-                    onRubrics(
-                      rubrics.map((item) => ({
-                        ...item,
-                        lengthIds: item.lengthIds.filter(
-                          (itemId) => itemId !== length.id,
-                        ),
-                      })),
-                    );
-                    if (draft?.id === length.id) setDraft(null);
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-          {draft ? (
-            <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
-              <FormField label="Эмодзи">
-                <IconPicker
-                  compact
-                  allowImages={false}
-                  onChange={() => undefined}
-                  onEmojiChange={(emoji) =>
-                    setDraft({ ...draft, emoji: emoji ?? "✍️" })
-                  }
-                  buttonLabel={draft.emoji}
-                  ariaLabel="Выбрать эмодзи длины"
-                  className="!h-10 !w-12 !min-w-12"
-                />
-              </FormField>
-              <FormField label="Название">
-                <Input
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                />
-              </FormField>
-              <FormField label="От символов">
-                <Input
-                  type="number"
-                  min="0"
-                  value={draft.min}
-                  onChange={(e) => setDraft({ ...draft, min: e.target.value })}
-                />
-              </FormField>
-              <FormField label="До (пусто = ∞)">
-                <Input
-                  type="number"
-                  min={draft.min || 0}
-                  value={draft.max}
-                  onChange={(e) => setDraft({ ...draft, max: e.target.value })}
-                />
-              </FormField>
-              <Button
-                type="button"
-                onClick={saveLength}
-                disabled={!draft.name.trim() || draft.min === ""}
-              >
-                Сохранить
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setDraft(null)}
-              >
-                Отмена
-              </Button>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              onClick={() =>
-                setDraft({ id: "", name: "", emoji: "✍️", min: "", max: "" })
-              }
-            >
-              <Plus size={14} /> Добавить длину
-            </Button>
-          )}
-        </Card>
+        <AiPostingLengthEditor
+          lengths={lengths}
+          onLengths={onLengths}
+          onLengthRemoved={(lengthId) =>
+            onRubrics(
+              rubrics.map((item) => ({
+                ...item,
+                lengthIds: item.lengthIds.filter((itemId) => itemId !== lengthId),
+              })),
+            )
+          }
+        />
       ) : null}
 
       <Modal

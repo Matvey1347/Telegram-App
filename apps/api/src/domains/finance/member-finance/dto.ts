@@ -4,8 +4,15 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
 } from 'class-validator';
+
+export class MemberFinanceDisplayQueryDto {
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  displayCurrency?: string;
+}
 
 export class SettleCommissionDto {
   @Type(() => Number)

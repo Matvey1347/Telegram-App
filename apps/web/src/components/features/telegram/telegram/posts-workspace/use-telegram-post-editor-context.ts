@@ -4,6 +4,7 @@ import type { LongTextMode } from "../managed-post-presentation";
 
 import { useEffect, useMemo } from "react";
 import { telegramSyncedPostGroup } from "@/components/features/telegram/telegram/telegram-synced-post-group";
+import { hasUncertainPublication } from "@/components/features/telegram/telegram/managed-post-selection-actions";
 import {
   type TelegramManagedPost,
   telegramChannelsApi,
@@ -218,7 +219,9 @@ export function useTelegramPostEditorContext(input: Input) {
     remotePostMediaItems.length > 0 &&
     !hasReplaceableTelegramPhotos;
 
-  const displayedError = error || editingMeta?.lastError || "";
+  const displayedError = editingMeta && hasUncertainPublication(editingMeta)
+    ? t("telegram.posts.remoteStatus.uncertainPublication")
+    : error || editingMeta?.lastError || "";
 
   const canReturnScheduledPostToDraft = Boolean(
     isScheduled && editingMeta?.origin !== "TELEGRAM",
@@ -322,7 +325,6 @@ export function useTelegramPostEditorContext(input: Input) {
       queryClient.setQueryData<TelegramChannel[]>(
         telegramChannelKeys.select({
           canPostMessagesOnly: true,
-          includeTest: true,
         }),
         (current) =>
           current?.map((item) =>

@@ -5,6 +5,8 @@ import {
   normalizeTelegramGraph,
 } from "./telegram-channel-graphs";
 
+const shaded = (hex: string) => `color-mix(in srgb, ${hex} var(--nx-chart-shade, 100%), black)`;
+
 describe("telegram channel graph normalization", () => {
   it("normalizes Telegram graph columns and timestamp units", () => {
     const chart = normalizeTelegramGraph({
@@ -25,7 +27,7 @@ describe("telegram channel graph normalization", () => {
       { timestamp: 1_730_003_600_000, views: 20 },
     ]);
     expect(chart?.series).toEqual([
-      { key: "views", name: "Views", color: "#123abc", type: "line" },
+      { key: "views", name: "Views", color: shaded("#123abc"), type: "line" },
     ]);
     expect(hasRenderableTelegramGraphItem({ chart })).toBe(true);
   });
@@ -49,5 +51,22 @@ describe("telegram channel graph normalization", () => {
 
     expect(chart?.rows.map((row) => row.total)).toEqual([8, 12]);
     expect(chart?.rows[0].timestamp).toBeLessThan(chart?.rows[1].timestamp ?? 0);
+  });
+
+  it("keeps the hue Telegram sends and lets the light theme only darken it", () => {
+    const stored = normalizeStoredTelegramGraph(
+      [
+        { metric: "views", date: "2026-01-01", series: "joined", value: 1, color: "GREEN#9ed448" },
+        { metric: "views", date: "2026-01-01", series: "left", value: 2, color: "RED#f65143" },
+        { metric: "views", date: "2026-01-01", series: "other", value: 3 },
+      ],
+      "views",
+    );
+
+    expect(stored?.series.map((series) => series.color)).toEqual([
+      shaded("#9ed448"),
+      shaded("#f65143"),
+      "var(--nx-chart-amber, #f59e0b)",
+    ]);
   });
 });

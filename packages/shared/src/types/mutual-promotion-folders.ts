@@ -151,6 +151,7 @@ export type MutualPromotionFolderListItem = {
     stats: MutualPromotionFolderParticipantStats;
     kpi: {
       currency: string;
+      rateUnavailable?: boolean;
       targetFrom: number | null;
       targetTo: number | null;
       acceptableFrom: number | null;
@@ -191,7 +192,19 @@ export type MutualPromotionFolderParticipantStats = {
   retainedCount: number | null;
   subscriberPrice: number | null;
   retainedSubscriberPrice: number | null;
+  requestPrice: number | null;
+  funnel: {
+    views: number | null;
+    requests: number | null;
+    subscribers: number | null;
+    costPerRequest: number | null;
+    costPerSubscriber: number | null;
+    viewsToRequests: number | null;
+    requestsToSubscribers: number | null;
+    viewsToSubscribers: number | null;
+  };
   currency: string | null;
+  rateUnavailable?: boolean;
   dataQuality:
     | "PENDING"
     | "CURRENT_COUNTERS"

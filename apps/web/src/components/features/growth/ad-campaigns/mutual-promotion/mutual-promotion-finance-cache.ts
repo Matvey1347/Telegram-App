@@ -15,6 +15,10 @@ export async function reconcileMutualPromotionFolder(
   queryClient.setQueryData(mutualPromotionFolderKeys.detail(folder.id), folder);
   await Promise.all([
     queryClient.invalidateQueries({
+      queryKey: mutualPromotionFolderKeys.detail(folder.id),
+      predicate: (query) => query.queryKey.length > 3,
+    }),
+    queryClient.invalidateQueries({
       queryKey: [...mutualPromotionFolderKeys.all, "list"],
     }),
     queryClient.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),

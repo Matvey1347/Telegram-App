@@ -7,7 +7,8 @@ import { buildSnapshot } from "./snapshot.mjs";
 import { optimizationPlan } from "./digest-html.mjs";
 import { CODEX_READ_SOURCE } from "./codex-quota-read.mjs";
 import { checkPolicy, enabledProviderInstances, inEveningGuard, quotaWindowFresh } from "./limits-policy.mjs";
-import { attribute, buildAccounts, classifyCwd, collect, readT3Spend } from "./usage-collect.mjs";
+import { attribute, buildAccounts, classifyCwd, codexSessions, collect, readT3Spend } from "./usage-collect.mjs";
+import { loadRates, resetRatesForTests } from "./pricing.mjs";
 
 const DIMA = "acc-dima";
 const OWNER = "acc-owner";
@@ -71,6 +72,17 @@ test("worktree folders map to tasks, reviews and PR numbers", () => {
   assert.equal(classifyCwd("/Users/x/Documents/Other").role, "other");
 });
 
+test("plan-<slug>-<id> and rv-<id><letter> worktrees belong to their task, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([27, 34, 37, 90]);
+  assert.deepEqual(classifyCwd(wt("plan-background-jobs-27"), { taskIds: ids }), { task: 27, role: "impl" });
+  assert.deepEqual(classifyCwd(wt("rv-37a-1797026160"), { taskIds: ids }), { task: 37, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-34b-1797027095"), { taskIds: ids }), { task: 34, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-o27b-1796939909"), { prToTask: { 27: 1 }, taskIds: ids }), { task: 1, role: "review" });
+  // unknown task id stays coordination
+  assert.equal(classifyCwd(wt("plan-something-999"), { taskIds: ids }).task, null);
+});
+
 test("token spend is converted to weekly percent of its own account", () => {
   const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
   const accounts = [{ id: OWNER, plan: "pro", weeklyPct: 40, weeklyResetsAt: "2026-12-15T00:00:00Z" }];
@@ -105,6 +117,40 @@ test("T3 reconciliation uses the 30-day window and preserves unpriced counts", (
     codex: { usd: 12.5, unpricedRecords: 3 },
     claude: { usd: 4, unpricedRecords: 0 },
   });
+});
+
+const writeT3Cache = (summaries) => {
+  const home = mkdtempSync(join(tmpdir(), "t3-spend-"));
+  mkdirSync(join(home, ".t3", "userdata"), { recursive: true });
+  writeFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), JSON.stringify({ entries: summaries.map((summary) => ({ summary })) }));
+  return home;
+};
+const bucket = (day, costUsd, provider = "codex", unpricedRecords = 0) => ({ day, provider, costUsd, unpricedRecords });
+
+test("T3 reconciliation cuts a fresh 90-day report to the last 30 dated days", () => {
+  const home = writeT3Cache([{
+    sinceDay: "2026-09-16", untilDay: "2026-12-14", readAt: "2026-12-14T10:00:00Z", timeZone: "Europe/Warsaw",
+    buckets: [bucket("2026-11-14", 1000), bucket("2026-11-15", 3, "codex", 1), bucket("2026-12-14", 4, "claude"), bucket("2026-12-15", 500)],
+  }]);
+  assert.deepEqual(readT3Spend(home), {
+    sinceDay: "2026-11-15", untilDay: "2026-12-14", readAt: "2026-12-14T10:00:00Z", timeZone: "Europe/Warsaw",
+    byProvider: { codex: { usd: 3, unpricedRecords: 1 }, claude: { usd: 4, unpricedRecords: 0 } },
+  });
+});
+
+test("T3 reconciliation rejects short and undated broader windows and prefers the freshest usable report", () => {
+  const dated = (sinceDay, untilDay, readAt, usd) => ({ sinceDay, untilDay, readAt, buckets: [bucket(untilDay, usd)] });
+  assert.equal(readT3Spend(writeT3Cache([dated("2026-12-06", "2026-12-14", "2026-12-14T00:00:00Z", 1)])), null);
+  assert.equal(readT3Spend(writeT3Cache([{ ...dated("2026-09-16", "2026-12-14", "2026-12-14T00:00:00Z", 1), buckets: [{ provider: "codex", costUsd: 50 }] }])), null);
+  const home = writeT3Cache([
+    dated("2026-11-15", "2026-12-14", "2026-12-14T08:00:00Z", 1),
+    dated("2026-09-16", "2026-12-14", "2026-12-14T09:00:00Z", 2),
+    dated("2026-12-06", "2026-12-14", "2026-12-14T10:00:00Z", 99),
+  ]);
+  const spend = readT3Spend(home);
+  assert.equal(spend.readAt, "2026-12-14T09:00:00Z");
+  assert.equal(spend.byProvider.codex.usd, 2);
+  assert.equal("timeZone" in spend, false);
 });
 
 test("collect reads Claude and Codex limits from local logs", () => {
@@ -318,4 +364,150 @@ test("a reset that has already passed does not block, even when the observation 
   const expired = { plan: "pro", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 95, weeklyResetsAt: "2026-12-13T11:59:00Z" };
   const accounts = buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: expired } }, codex: { accounts: {} } });
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, now, usage: { accounts } }), null);
+});
+
+test("Codex session cost applies long-context and priority tiers per request", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-tier-"));
+  const day = join(home, "2026", "12", "11");
+  mkdirSync(day, { recursive: true });
+  const rateFile = join(home, "rates.json");
+  writeFileSync(rateFile, JSON.stringify({ document: { "tier-model": {
+    input_cost_per_token: 1, output_cost_per_token: 10, cache_read_input_token_cost: 0.1,
+    input_cost_per_token_priority: 2, output_cost_per_token_priority: 20, cache_read_input_token_cost_priority: 0.2,
+    input_cost_per_token_above_272k_tokens_priority: 4, output_cost_per_token_above_272k_tokens_priority: 30, cache_read_input_token_cost_above_272k_tokens_priority: 0.4,
+  } } }));
+  resetRatesForTests();
+  loadRates(rateFile);
+  const usage = (totalInput, totalOutput, input, output) => ({
+    type: "event_msg", timestamp: "2026-12-11T09:05:00Z",
+    payload: { type: "token_count", info: {
+      total_token_usage: { total_tokens: totalInput + totalOutput, input_tokens: totalInput, output_tokens: totalOutput },
+      ...(input == null ? {} : { last_token_usage: { input_tokens: input, output_tokens: output } }),
+    } },
+  });
+  const start = cwd => [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { cwd } },
+    { type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model: "tier-model", service_tier: "priority" } } },
+  ];
+  const fixtures = {
+    "/full": [usage(100, 1, 100, 1), usage(100, 1, 100, 1), usage(300100, 2, 300000, 1)],
+    "/missing": [usage(100, 1), usage(200, 2, 100, 1)],
+    "/late": [usage(300000, 1), usage(300000, 1, 300000, 1), usage(300000, 1, 300000, 1)],
+  };
+  for (const [cwd, events] of Object.entries(fixtures)) {
+    const lines = [...start(cwd), ...events];
+    writeFileSync(join(day, `rollout-${cwd.slice(1)}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+  }
+  try {
+    const costs = Object.fromEntries(codexSessions(home, 0).spend.map(s => [s.cwd, s.usd]));
+    assert.equal(costs["/full"], 220 + 1_200_030);
+    assert.equal(costs["/missing"], 440);
+    assert.equal(costs["/late"], 1_200_030);
+  } finally {
+    resetRatesForTests();
+  }
+});
+
+test("manual quota from the usage page wins only while newer than automatic readings", async () => {
+  const { withManualQuota } = await import("./usage-collect.mjs");
+  const manual = { weeklyPct: 12, weeklyResetsAt: "2026-12-19T07:00:00.000Z", observedAt: "2026-12-13T13:00:00.000Z" };
+  const stale = { weeklyPct: 73, fiveHourPct: 40, observedAt: "2026-12-07T22:00:00.000Z" };
+  const fixed = withManualQuota(stale, manual);
+  assert.equal(fixed.weeklyPct, 12);
+  assert.equal(fixed.fiveHourPct, undefined);
+  const fresh = { weeklyPct: 14, observedAt: "2026-12-13T14:00:00.000Z" };
+  assert.equal(withManualQuota(fresh, manual), fresh);
+});
+
+test("codexPlusOpen lets Plus accounts run like any other account within their reserve", async () => {
+  const { checkPolicy } = await import("./limits-policy.mjs");
+  const config = { codexPlusOpen: true, codexInstanceAccounts: { codex_4: "plus1" }, accounts: { plus1: { label: "Plus", minFreeWeeklyPct: 5 } } };
+  const now = new Date("2026-12-13T22:00:00Z");
+  const usage = (weeklyPct) => ({ accounts: [{ id: "plus1", weeklyPct, weeklyResetsAt: "2026-12-20T00:00:00Z", observedAt: now.toISOString(), plan: "plus" }], codexInstanceQuotas: { codex_4: { plan: "plus" } } });
+  assert.equal(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(20), config, now }), null);
+  assert.match(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(97), config, now }) ?? "", /резерв/);
+});
+
+test("v<id>-verify-<tag> worktrees belong to the verified task, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([5, 85]);
+  assert.deepEqual(classifyCwd(wt("v85-verify-mxabc123"), { taskIds: ids }), { task: 85, role: "impl" });
+  assert.deepEqual(classifyCwd(wt("v5-verify-mxabc123"), { taskIds: ids }), { task: 5, role: "impl" });
+  assert.equal(classifyCwd(wt("v85-verify-o491"), { prToTask: { 491: 119 }, taskIds: new Set([85, 119]) }).task, 85);
+  assert.equal(classifyCwd(wt("v999-verify-mxabc123"), { taskIds: ids }).role, "coordination");
+});
+
+test("rv-c<N>-<epoch> review worktrees belong to the PR's task, else to task N, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([1, 27]);
+  assert.deepEqual(classifyCwd(wt("rv-c34-1796938819"), { prToTask: { 34: 1 }, taskIds: ids }), { task: 1, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-c27-1796938819"), { taskIds: ids }), { task: 27, role: "review" });
+  assert.equal(classifyCwd(wt("rv-c99-1796938819"), { taskIds: ids }).role, "coordination");
+});
+
+test("one Bogdan row: a configured account is not duplicated by the blocked placeholder", () => {
+  const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_2: "acc_b" } };
+  const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(accounts.filter((a) => a.label === "Codex Plus · Богдан").length, 1);
+});
+
+test("the owner's weekly reserve applies when no instance is preferred (undefined is not the Pro route)", () => {
+  const config = { accounts: { acc_p: { label: "Codex Pro", minFreeWeeklyPct: 15 } }, codexInstanceAccounts: { codex_p: "acc_p" } };
+  const [, pro] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(pro.minFreeWeeklyPct, 15);
+});
+
+test("sessions started in a worktree subfolder and review-pr<N> folders keep their task", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([27, 33, 37]);
+  assert.deepEqual(classifyCwd(`${wt("rv-o33-1796938819")}/apps/api`, { prToTask: { 33: 27 }, taskIds: ids }), { task: 27, role: "review" });
+  assert.deepEqual(classifyCwd(`${wt("r37-build")}/apps/api/src`, { taskIds: ids }), { task: 37, role: "impl" });
+  assert.deepEqual(classifyCwd("/Users/x/.t3/worktrees/Telegram-App/review-pr37", { prToTask: { 37: 33 }, taskIds: ids }), { task: 33, role: "review" });
+  assert.equal(classifyCwd("/Users/x/.t3/worktrees/Telegram-App/review-pr99", { prToTask: {}, taskIds: ids }).role, "coordination");
+  assert.equal(classifyCwd(`${wt("t3-175dd312")}/apps/api`).role, "coordination");
+});
+
+test("fix-*/hotfix-* worktrees without a task id are development, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  assert.deepEqual(classifyCwd(wt("hotfix-deal-currency-29")), { task: null, role: "unassigned-dev" });
+  assert.deepEqual(classifyCwd(wt("fix-overdue-missing-pos")), { task: null, role: "unassigned-dev" });
+  assert.equal(classifyCwd("/Users/x/.t3/worktrees/Other/hotfix-a-0123456789abcdef").role, "other");
+  assert.equal(classifyCwd(wt("t3-175dd312")).role, "coordination");
+  assert.equal(classifyCwd(wt("coordinator-next")).role, "coordination");
+  const spend = [{ provider: "claude", account: "claude", cwd: wt("hotfix-x"), model: "m", tokens: 1, weighted: 1, usd: 5, at: "2026-12-01T00:00:00Z" }];
+  const out = attribute({ accounts: [], spend, tasks: [] });
+  assert.equal(out.unassignedDev.usd, 5);
+  assert.equal(out.coordination.usd, 0);
+});
+
+test("anonymous t3-* threads whose first prompt is an executor task count as development", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([119, 250]);
+  const impl = "[T3 Code: the agent in T3 thread \"mcp:f9b\" sent this message, not the user.] Act as the implementation sub-agent for this task.";
+  const exec = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nТы исполнитель. Работай по AGENTS.md.\nЗАДАЧА:\n#250 Что-то";
+  assert.deepEqual(classifyCwd(wt("t3-9ade14f4"), { prompt: impl }), { task: null, role: "unassigned-dev" });
+  assert.deepEqual(classifyCwd(wt("t3-aaaa"), { prompt: exec, taskIds: ids }), { task: 250, role: "impl" });
+  assert.equal(classifyCwd(wt("t3-4ab1617c"), { prompt: "Ты координатор. Прочти docs/agents/COORDINATOR_HANDOFF.md" }).role, "coordination");
+  assert.equal(classifyCwd(wt("t3-bf9b21ae"), { prompt: "начинай" }).role, "coordination");
+  assert.equal(classifyCwd("/Users/x/Documents/Telegram-App", { prompt: impl }).role, "coordination");
+  const spend = [{ provider: "claude", account: "claude", cwd: wt("t3-9ade14f4"), prompt: impl, model: "m", tokens: 1, weighted: 1, usd: 7, at: "2026-12-01T00:00:00Z" }];
+  const out = attribute({ accounts: [], spend, tasks: [] });
+  assert.equal(out.unassignedDev.usd, 7);
+  assert.equal(out.coordination.usd, 0);
+});
+
+test("codex sessions keep the first real user prompt so executor t3-* threads are not coordinators", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-prompt-"));
+  const day = join(home, "2026", "12", "17");
+  mkdirSync(day, { recursive: true });
+  const msg = (text) => ({ timestamp: "2026-12-17T10:00:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+  const lines = [
+    { timestamp: "2026-12-17T10:00:00Z", type: "session_meta", payload: { cwd: "/Users/x/.t3/worktrees/Telegram-App/t3-aaaa-0123456789abcdef", timestamp: "2026-12-17T10:00:00Z" } },
+    msg("# AGENTS.md instructions for /x"), msg("<environment_context>"), msg("Ты исполнитель. ЗАДАЧА:\n#5 x"),
+    { timestamp: "2026-12-17T10:00:02Z", type: "event_msg", payload: { info: { total_token_usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 1, total_tokens: 11 } } } },
+  ];
+  writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  const [s] = codexSessions(home, 0).spend;
+  assert.match(s.prompt, /^Ты исполнитель/);
+  assert.deepEqual(classifyCwd(s.cwd, { prompt: s.prompt }), { task: 5, role: "impl" });
 });

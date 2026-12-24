@@ -10,6 +10,7 @@ import {
 import { TelegramAdQuotePreviewBatchRequestDto } from './telegram-ad-sales-quote-preview.dto';
 import { TelegramAdSalesQuotePreviewService } from './telegram-ad-sales-quote-preview.service';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
+import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 @UseGuards(JwtAuthGuard)
@@ -19,13 +20,15 @@ export class TelegramAdSalesReadController {
     private readonly service: TelegramAdSalesService,
     private readonly quotePreviewService: TelegramAdSalesQuotePreviewService,
     private readonly saleReadService: TelegramAdSalesSaleReadService,
+    private readonly access: TelegramAdSalesHttpAuthorizationService,
   ) {}
 
   @Post('quotes')
-  createQuote(
+  async createQuote(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramAdQuoteDto,
   ) {
+    await this.access.requireCreate(user.sub);
     return this.service.createQuote(user.sub, dto);
   }
 

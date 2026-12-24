@@ -29,6 +29,31 @@ export function registerDevLauncher(ports, workspace = process.cwd()) {
   process.once("exit", () => rmSync(file, { force: true }));
 }
 
+/** PIDs of live launchers of this workspace that registered any of `ports` (verified by process start time). */
+export function findRegisteredDevLaunchers(ports, workspace = process.cwd()) {
+  if (process.platform === "win32") return [];
+  let files;
+  try {
+    files = readdirSync(registryDirectory(workspace));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const found = [];
+  for (const name of files) {
+    if (!/^[1-9]\d*\.json$/u.test(name)) continue;
+    const pid = Number(name.slice(0, -5));
+    if (pid === process.pid) continue;
+    try {
+      const record = JSON.parse(readFileSync(join(registryDirectory(workspace), name), "utf8"));
+      if (record.startedAt && processStartedAt(pid) === record.startedAt && record.ports.some((port) => ports.includes(port))) found.push(pid);
+    } catch {
+      // A launcher that vanished while being read is simply not running.
+    }
+  }
+  return found;
+}
+
 export async function stopRegisteredDevLaunchers(ports, workspace = process.cwd()) {
   if (process.platform === "win32") return;
   const directory = registryDirectory(workspace);

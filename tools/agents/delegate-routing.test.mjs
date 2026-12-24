@@ -4,19 +4,23 @@ import { attempt, candidateOptions, routeCandidates } from "./delegate.mjs";
 
 const models = (o) => routeCandidates(o).map((c) => c.model);
 
-test("review defaults to a cheap Claude reviewer, Opus only when critical", () => {
-  assert.ok(!models({ tier: "review", author: "claude" }).includes("claude-opus-5-5"));
-  assert.ok(models({ tier: "review", author: "claude", critical: true }).includes("claude-opus-5-5"));
+test("reviews never use Opus or Sol, critical ones raise Sonnet and Terra to high", () => {
+  for (const critical of [false, true]) {
+    const list = models({ tier: "review", author: "claude", critical });
+    assert.ok(!list.includes("claude-opus-5-6") && !list.includes("gpt-6.2-sol"));
+  }
 });
 
-test("complex no longer starts on Fable or Opus; critical does", () => {
+test("complex never starts on Fable or Opus; critical starts on Terra and keeps Sol last", () => {
   const complex = models({ tier: "complex" });
-  assert.ok(!complex.includes("claude-fable-5-2") && !complex.includes("claude-opus-5-5"));
-  assert.equal(models({ tier: "critical" })[0], "gpt-6.2-sol");
+  assert.ok(!complex.includes("claude-fable-5-2") && !complex.includes("claude-opus-5-6"));
+  const critical = models({ tier: "critical" });
+  assert.deepEqual([critical[0], critical[1]], ["gpt-6.1-terra", "claude-sonnet-5-6"]);
+  assert.equal(critical.at(-1), "gpt-6.2-sol");
 });
 
 test("standard and quick stay on cheap models", () => {
-  assert.ok(models({ tier: "standard", kind: "ui" })[0] === "claude-sonnet-5-5");
+  assert.ok(models({ tier: "standard", kind: "ui" })[0] === "claude-sonnet-5-6");
   assert.equal(models({ tier: "quick" })[0], "gpt-6.1-luna");
   assert.equal(models({ tier: "standard", kind: "backend" })[0], "gpt-6.1-terra");
 });
@@ -46,6 +50,21 @@ test("launch passes options as separate CLI arguments only for an allowed pair",
 
 test("review preserves provider separation and critical escalation", () => {
   assert.equal(models({ tier: "review", author: "claude" })[0], "gpt-6.1-terra");
-  assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.2-sol");
-  assert.equal(models({ tier: "review", author: "codex" })[0], "claude-sonnet-5-5");
+  assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.1-terra");
+  assert.equal(models({ tier: "review", author: "codex" })[0], "claude-sonnet-5-6");
+});
+
+test("Astra trial requires a live Pro quota and stays within the daily cap", () => {
+  const instance = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
+  const trial = { enabled: true, model: "gpt-6.3-astra", effort: "medium", tiers: ["complex", "critical"], maxStartsPerDay: 3, minFreeWeeklyPct: 15 };
+  const now = new Date("2026-12-17T12:00:00Z");
+  const reading = { quotaSource: "codex-app-server-read", observedAt: now.toISOString(), plan: "pro", weeklyPct: 85 };
+  const opts = { tier: "complex", trial, instance, reading, starts: [], now };
+  assert.equal(routeCandidates(opts)[0].model, "gpt-6.3-astra");
+  assert.equal(routeCandidates({ ...opts, reading: { ...reading, plan: "prolite" } })[0].model, "gpt-6.3-astra");
+  for (const change of [
+    { trial: { ...trial, enabled: false } }, { reading: { ...reading, weeklyPct: 86 } },
+    { reading: { ...reading, plan: "plus" } }, { instance: "another" },
+    { starts: [now.toISOString(), now.toISOString(), now.toISOString()] },
+  ]) assert.equal(routeCandidates({ ...opts, ...change })[0].model, "gpt-6.1-terra");
 });

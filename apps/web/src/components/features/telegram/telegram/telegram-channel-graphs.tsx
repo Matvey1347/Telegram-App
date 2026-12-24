@@ -127,13 +127,13 @@ export const mtprotoGraphConfigs = [
 ] as const;
 
 const telegramGraphColors = [
-  "#38bdf8",
-  "#22c55e",
-  "#f59e0b",
-  "#f472b6",
-  "#a78bfa",
-  "#fb7185",
-  "#2dd4bf",
+  "var(--nx-chart-sky, #38bdf8)",
+  "var(--nx-chart-green, #22c55e)",
+  "var(--nx-chart-amber, #f59e0b)",
+  "var(--nx-chart-pink, #f472b6)",
+  "var(--nx-chart-violet, #a78bfa)",
+  "var(--nx-chart-rose, #fb7185)",
+  "var(--nx-chart-teal, #2dd4bf)",
 ];
 
 export function normalizeStoredTelegramGraph(
@@ -164,10 +164,7 @@ export function normalizeStoredTelegramGraph(
       seriesByKey.set(String(point.series), {
         key: String(point.series),
         name: String(point.seriesLabel || point.series),
-        color: normalizeTelegramColor(
-          point.color,
-          telegramGraphColors[seriesByKey.size % telegramGraphColors.length],
-        ),
+        color: seriesColor(point.color, seriesByKey.size),
         type: String(point.graphType || "line"),
       });
     }
@@ -204,10 +201,7 @@ export function normalizeTelegramGraph(graph: any): TelegramGraphChartData | nul
     return {
       key,
       name: String(payload.names?.[key] || key),
-      color: normalizeTelegramColor(
-        payload.colors?.[key],
-        telegramGraphColors[index % telegramGraphColors.length],
-      ),
+      color: seriesColor(payload.colors?.[key], index),
       type: String(payload.types?.[key] || "line"),
     };
   });
@@ -248,7 +242,10 @@ export function hasRenderableTelegramGraphItem<
   return hasRenderableTelegramChart(item.chart);
 }
 
-function normalizeTelegramColor(value: unknown, fallback: string) {
-  const match = String(value || "").match(/#[0-9a-f]{6}/i);
-  return match?.[0] || fallback;
+/** Telegram's own colour: names like "left" stay red, the light theme only darkens it. */
+function seriesColor(value: unknown, index: number) {
+  const hex = String(value || "").match(/#[0-9a-f]{6}/i)?.[0];
+  return hex
+    ? `color-mix(in srgb, ${hex} var(--nx-chart-shade, 100%), black)`
+    : telegramGraphColors[index % telegramGraphColors.length];
 }

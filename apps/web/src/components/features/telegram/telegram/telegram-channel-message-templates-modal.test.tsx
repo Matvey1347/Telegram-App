@@ -158,7 +158,7 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     const editDraft = await screen.findByRole("button", {
       name: /Continue draft/,
     });
-    expect(editDraft).toHaveClass("border-neutral-700");
+    expect(editDraft).toHaveClass("bg-blue-600");
 
     await userEvent.click(editDraft);
     expect(
@@ -255,25 +255,17 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     ).toBeNull();
   });
 
-  it("requires the shared destructive confirmation before deleting a template", async () => {
+  it("deletes a template in one click, with no confirmation dialog", async () => {
     const user = userEvent.setup();
     mocks.remove.mockResolvedValue({ success: true });
     renderModal();
 
     const actions = await openAllChannelsActions(user);
     await user.click(actions.getByRole("menuitem", { name: "Delete All Channels" }));
-    expect(mocks.remove).not.toHaveBeenCalled();
-
-    const confirmation = screen.getByRole("dialog", {
-      name: "Confirm deletion",
-    });
-    expect(within(confirmation).queryByRole("textbox")).not.toBeInTheDocument();
-    await user.click(
-      within(confirmation).getByRole("button", { name: "Confirm deletion" }),
-    );
 
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce());
     expect(mocks.remove.mock.calls[0]?.[0]).toBe("template-1");
+    expect(screen.queryByRole("dialog", { name: "Confirm deletion" })).toBeNull();
   });
 
   it("shows a network scope without its channels or the last update date", async () => {

@@ -13,19 +13,23 @@ function createService() {
       workspaceId: 'workspace-1',
       ownerMemberId: 'member-1',
     }),
+    requireReadContact: jest.fn(),
     requireEditContact: jest.fn(),
     requireOwnerChange: jest.fn(),
   };
   const tasks = { list: jest.fn() };
+  const leadPrice = { lastLeadPrice: jest.fn() };
   return {
     service: new TelegramAdSalesLegacyCrmService(
       adSales as never,
       authorization as never,
       tasks as never,
+      leadPrice as never,
     ),
     adSales,
     authorization,
     tasks,
+    leadPrice,
   };
 }
 
@@ -75,5 +79,17 @@ describe('TelegramAdSalesLegacyCrmService', () => {
       { q: 'Peer', limit: 10 },
       'member-1',
     );
+  });
+
+  it('checks contact read access before returning the last lead price', async () => {
+    const { service, authorization, leadPrice } = createService();
+    authorization.requireReadContact.mockRejectedValue(
+      new ForbiddenException('Insufficient CRM ownership permission'),
+    );
+
+    await expect(
+      service.getAdvertiserLastLeadPrice('user-1', 'contact-9'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(leadPrice.lastLeadPrice).not.toHaveBeenCalled();
   });
 });

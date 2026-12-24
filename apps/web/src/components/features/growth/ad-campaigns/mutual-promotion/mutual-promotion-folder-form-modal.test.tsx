@@ -272,3 +272,54 @@ describe("MutualPromotionFolderFormModal drafts", () => {
     ).not.toHaveProperty("inviteLinkMode");
   });
 });
+
+describe("MutualPromotionFolderFormModal save feedback", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  function renderSaving(saving: boolean, onSubmit = vi.fn().mockResolvedValue(undefined)) {
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MutualPromotionFolderFormModal
+          open
+          folder={null}
+          timezone="Europe/Warsaw"
+          channels={[]}
+          accounts={[]}
+          resourcesLoading={false}
+          resourcesError={false}
+          saving={saving}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("shows the body loader and disables the footer while the folder saves", () => {
+    renderSaving(true);
+
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(document.querySelector('fieldset[disabled]')).not.toBeNull();
+  });
+
+  it("keeps the typed title and shows no loader after a failed save", async () => {
+    const draft = emptyFolderDraft("Europe/Warsaw");
+    draft.title = "Kept on error";
+    draft.participants = [
+      { channelId: "channel-1", role: "PAID", inviteLinkId: "link-1", accountId: "account-1", amount: "10" },
+    ];
+    window.localStorage.setItem(
+      "mutual-promotion-folder:draft:default",
+      JSON.stringify({ version: 2, drafts: [{ version: 1, id: "kept", form: draft }] }),
+    );
+    const onSubmit = vi.fn().mockRejectedValue(new Error("server down"));
+    renderSaving(false, onSubmit);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue draft Kept on error" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Create folder" }));
+
+    await waitFor(() => expect(screen.getByText(/Could not save the folder|Check/)).toBeTruthy());
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByDisplayValue("Kept on error")).toBeTruthy();
+  });
+});

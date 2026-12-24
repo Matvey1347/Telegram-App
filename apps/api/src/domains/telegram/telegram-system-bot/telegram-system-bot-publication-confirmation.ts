@@ -1,8 +1,21 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import type { PublicationNotificationLine, PublicationNotificationPart } from '@telegram-system/shared';
 import {
   publicationNotificationChannel,
   publicationNotificationHtml,
 } from '../../operations/notifications/publication-notification-message';
+import {
+  autopilotReportIcon,
+  type AutopilotReportIcon,
+} from '../../operations/notifications/autopilot-report-icons';
+
+/** Our custom icons replace the plain emoji; the unicode fallback stays inside each icon. */
+const icon = autopilotReportIcon;
+const iconPart = (key: AutopilotReportIcon, text: string, strong?: boolean): PublicationNotificationPart => ({
+  icon: icon(key),
+  text,
+  strong,
+});
 
 export type PublicationConfirmationChannel = Parameters<typeof publicationNotificationChannel>[0];
 
@@ -52,13 +65,13 @@ export function publicationConfirmationLines(input: PublicationConfirmation): Pu
   return [
     {
       text: '',
+      icon: icon('successful'),
       parts: [
-        { text: '✅ ' },
         { text: input.state === 'published' ? 'Пости опубліковано' : 'Пост заплановано', strong: true },
       ],
     },
     { text: '' },
-    { text: '', parts: [{ text: '🕓 Часовий пояс: ' }, { text: input.timezone, strong: true }] },
+    { text: '', icon: icon('clock'), parts: [{ text: 'Часовий пояс: ' }, { text: input.timezone, strong: true }] },
     ...visibleGroups.flatMap((group) => [
       { text: '' },
       ...renderGroup(group.title, group.placements, channels, input.state, input.timezone),
@@ -82,16 +95,21 @@ function renderGroup(
   const common = shared && timing[0]?.publishedOrScheduledAt
     ? timingLines(timing[0], timezone)
     : null;
-  const channelHeading = state === 'published'
-    ? '✅ Опубліковано в каналах:'
-    : '🗓️ Заплановано в каналах:';
+  // Several channels collapse into one expandable quote; a single channel stays inline.
+  const collapsed = placements.length > 1;
+  const quote = collapsed || undefined;
+  const heading = state === 'published' ? 'Опубліковано в каналах' : 'Заплановано в каналах';
   return [
     { text: `Пост «${title}»:`, strong: true },
     ...(common ?? []),
-    { text: channelHeading, strong: true },
+    {
+      text: '',
+      icon: icon(state === 'published' ? 'successful' : 'days'),
+      parts: [{ text: collapsed ? `${heading}: ${placements.length}` : `${heading}:`, strong: true }],
+    },
     ...placements.flatMap((placement, index) => [
-      channelLine(placement, channels.get(placement.telegramChannelId), state),
-      ...(common ? [] : timingLines(timing[index], timezone, '   ')),
+      { ...channelLine(placement, channels.get(placement.telegramChannelId), state), quote },
+      ...(common ? [] : timingLines(timing[index], timezone, '   ').map((line) => ({ ...line, quote }))),
     ]),
   ];
 }
@@ -115,8 +133,8 @@ function channelLine(
   }
   return {
     text: '',
-    icon: iconPresentation ?? { type: 'unicode', value: '📢' },
-    iconFallback: '📢',
+    icon: iconPresentation ?? { type: 'unicode', value: nxIcon('channel') },
+    iconFallback: nxIcon('channel'),
     parts,
   };
 }
@@ -165,12 +183,12 @@ function timingLines(timing: PublicationTiming, timezone: string, indent = ''): 
   const format = timingFormat(timing);
   const { dayMonth, hourMinute } = formatDateParts(date, timezone);
   return [
-    { text: '', parts: [
-      { text: `${indent}📅 Дата — ` }, { text: dayMonth, strong: true },
-      { text: '; 🕒 Час — ' }, { text: hourMinute, strong: true },
+    { text: '', icon: icon('schedule'), indent: !!indent, parts: [
+      { text: 'Дата — ' }, { text: dayMonth, strong: true },
+      { text: '; ' }, iconPart('clock', 'Час — '), { text: hourMinute, strong: true },
     ] },
-    ...(format ? [{ text: '', parts: [
-      { text: `${indent}🗑️ Формат — ` }, { text: format, strong: true },
+    ...(format ? [{ text: '', icon: icon('trash'), indent: !!indent, parts: [
+      { text: 'Формат — ' }, { text: format, strong: true },
     ] }] : []),
   ];
 }

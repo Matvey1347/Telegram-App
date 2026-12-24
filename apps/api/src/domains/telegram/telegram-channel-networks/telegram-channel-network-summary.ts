@@ -1,6 +1,7 @@
 import type {
   TelegramChannelAudienceTrend,
   TelegramChannelTrafficAttributionPreview,
+  TelegramPendingJoinRequestsCount,
 } from '@telegram-system/shared';
 import { calculateChannelAssetEconomics } from '../../../common/analytics/channel-financial-summary';
 
@@ -68,7 +69,7 @@ function hasMonetaryActivity(channel: ChannelNetworkSummaryInput) {
 export type ChannelNetworkSummaryInput = {
   currency?: string | null;
   subscribersCount?: number | null;
-  pendingJoinRequestsCount?: number | null;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   activeSubscribersEstimate?: number | null;
   paidActiveSubscribersEstimate?: number | null;
   avgViewsAdjusted?: number | null;
@@ -104,24 +105,12 @@ function aggregateTrendMetric(
 
 function aggregatePendingJoinRequests(
   channelSummaries: ChannelNetworkSummaryInput[],
+  current: TelegramPendingJoinRequestsCount,
 ) {
-  const withKnownCounter = channelSummaries.filter(
-    (channel) =>
-      channel.pendingJoinRequestsCount != null ||
-      channel.audienceTrend?.metrics.pendingJoinRequests != null,
-  );
-  if (!withKnownCounter.length) return null;
-  const previous = withKnownCounter.reduce(
+  if (current == null) return null;
+  const previous = channelSummaries.reduce(
     (sum, channel) =>
       sum + (channel.audienceTrend?.metrics.pendingJoinRequests?.previous ?? 0),
-    0,
-  );
-  const current = withKnownCounter.reduce(
-    (sum, channel) =>
-      sum +
-      (channel.pendingJoinRequestsCount ??
-        channel.audienceTrend?.metrics.pendingJoinRequests?.current ??
-        0),
     0,
   );
   const absoluteChange = current - previous;
@@ -136,6 +125,7 @@ function aggregatePendingJoinRequests(
 
 function aggregateAudienceTrend(
   channelSummaries: ChannelNetworkSummaryInput[],
+  pendingJoinRequestsCount: TelegramPendingJoinRequestsCount,
 ) {
   const trends = channelSummaries
     .map((channel) => channel.audienceTrend)
@@ -156,7 +146,10 @@ function aggregateAudienceTrend(
       // Current requests must include every network member. Older snapshots
       // without that counter contribute a zero baseline instead of silently
       // disappearing from the Network Total.
-      pendingJoinRequests: aggregatePendingJoinRequests(channelSummaries),
+      pendingJoinRequests: aggregatePendingJoinRequests(
+        channelSummaries,
+        pendingJoinRequestsCount,
+      ),
       reach: aggregateTrendMetric(trends, 'reach'),
       reactions: aggregateTrendMetric(trends, 'reactions'),
     },
@@ -165,6 +158,7 @@ function aggregateAudienceTrend(
 
 function aggregateTrafficAttribution(
   channelSummaries: ChannelNetworkSummaryInput[],
+  audienceTrend: TelegramChannelAudienceTrend | null,
 ) {
   const previews = channelSummaries
     .map((channel) => channel.trafficAttribution)
@@ -249,7 +243,7 @@ function aggregateTrafficAttribution(
   return {
     // The network card must use the exact same start/end audience snapshots
     // as its member channels, rather than only showing disconnected deltas.
-    observedAudience: aggregateAudienceTrend(channelSummaries),
+    observedAudience: audienceTrend,
     acquired,
     retained,
     unsubscribed,
@@ -419,9 +413,17 @@ export function aggregateChannelNetworkSummary(
     (sum, channel) => sum + Number(channel.activeSubscribersEstimate || 0),
     0,
   );
-  const pendingJoinRequestsCount = channelSummaries.reduce(
-    (sum, channel) => sum + Number(channel.pendingJoinRequestsCount || 0),
-    0,
+  const pendingJoinRequestsCount =
+    channelSummaries.reduce<TelegramPendingJoinRequestsCount>(
+      (sum, channel) =>
+        sum == null || channel.pendingJoinRequestsCount == null
+          ? null
+          : sum + channel.pendingJoinRequestsCount,
+      channelSummaries.length ? 0 : null,
+    );
+  const audienceTrend = aggregateAudienceTrend(
+    channelSummaries,
+    pendingJoinRequestsCount,
   );
   const paidActiveSubscribersEstimate = channelSummaries.reduce(
     (sum, channel) => sum + Number(channel.paidActiveSubscribersEstimate || 0),
@@ -490,7 +492,10 @@ export function aggregateChannelNetworkSummary(
     kpiStatus,
     kpiLabel: kpiLabel(kpiStatus),
     assetEconomics: aggregateAssetEconomics(channelSummaries),
-    audienceTrend: aggregateAudienceTrend(channelSummaries),
-    trafficAttribution: aggregateTrafficAttribution(channelSummaries),
+    audienceTrend,
+    trafficAttribution: aggregateTrafficAttribution(
+      channelSummaries,
+      audienceTrend,
+    ),
   };
 }

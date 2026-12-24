@@ -1,14 +1,43 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChannelSystemBotAccessModal,
   ChannelSystemBotBadge,
+  ChannelStatusBadges,
 } from "./channel-system-bot-access-modal";
 
-const { checkSystemBotAccess } = vi.hoisted(() => ({
+it("marks stale channel statistics only while automatic collection is enabled", () => {
+  const health = {
+    enabled: true,
+    status: "error",
+    lastSuccessAt: "2026-10-01T00:00:00Z",
+    ageDays: 10,
+    isStale: true,
+    autoSyncEnabled: true,
+    errorCode: "CHANNEL_STATS_FAILED",
+  } as const;
+  const { rerender } = render(
+    <ChannelStatusBadges archived={false} statsHealth={health} />,
+  );
+  expect(screen.getByText("Data stale")).toBeInTheDocument();
+  rerender(
+    <ChannelStatusBadges
+      archived={false}
+      statsHealth={{ ...health, autoSyncEnabled: false }}
+    />,
+  );
+  expect(screen.queryByText("Data stale")).not.toBeInTheDocument();
+});
+
+const { checkSystemBotAccess, pushToast } = vi.hoisted(() => ({
   checkSystemBotAccess: vi.fn(),
+  pushToast: vi.fn(),
+}));
+
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast }),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -46,7 +75,10 @@ function renderModal(
 }
 
 describe("ChannelSystemBotAccessModal", () => {
-  beforeEach(() => checkSystemBotAccess.mockReset());
+  beforeEach(() => {
+    checkSystemBotAccess.mockReset();
+    pushToast.mockReset();
+  });
 
   it("shows the minimal Telegram permission instructions", () => {
     renderModal();
@@ -90,6 +122,30 @@ describe("ChannelSystemBotAccessModal", () => {
     ).toBeInTheDocument();
   });
 
+  it("disables the footer while checking and shows one error alert on failure", async () => {
+    let reject!: (error: Error) => void;
+    checkSystemBotAccess.mockReturnValue(
+      new Promise((_, r) => (reject = r)),
+    );
+    renderModal();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Check connection" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Check/ })).toBeDisabled(),
+    );
+    expect(pushToast).not.toHaveBeenCalled();
+
+    reject(new Error("offline"));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledTimes(1));
+    expect(pushToast.mock.calls[0][1]).toBe("error");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Check connection" }),
+    ).toBeEnabled();
+  });
+
   it("renders compact confirmed and unconfirmed card states", () => {
     const { rerender } = render(
       <ChannelSystemBotBadge
@@ -116,5 +172,40 @@ describe("ChannelSystemBotAccessModal", () => {
       />,
     );
     expect(screen.getByText("Bot connected")).toBeInTheDocument();
+  });
+
+  it("renders the embedded actions into the parent footer slot, not the body", () => {
+    const slot = document.createElement("div");
+    slot.setAttribute("data-testid", "parent-footer");
+    document.body.appendChild(slot);
+    const queryClient = new QueryClient();
+    const channel = {
+      id: "channel-1",
+      title: "Freudzone",
+      preview: {
+        systemBotConnection: {
+          connected: false,
+          status: "UNVERIFIED",
+          botUsername: "nexeloq_bot",
+          lastCheckedAt: null,
+          requiredPermission: "POST_MESSAGES",
+        },
+      },
+    } as never;
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChannelSystemBotAccessModal
+          channel={channel}
+          onClose={vi.fn()}
+          embedded
+          footerContainer={slot}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      within(slot).getByRole("button", { name: "Check connection" }),
+    ).toBeInTheDocument();
+    expect(within(slot).getByText("Add in Telegram")).toBeInTheDocument();
+    slot.remove();
   });
 });

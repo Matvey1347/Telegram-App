@@ -66,7 +66,7 @@ export class AiUsageReadService {
     const month = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
     );
-    const [rows, outstanding, config, categoryConfig, periods] =
+    const [rows, outstanding, unconfirmed, config, categoryConfig, periods] =
       await Promise.all([
         this.prisma.$queryRaw<UsageAggregateRow[]>(
           usageAggregateQuery(workspaceId, query, range, now),
@@ -77,6 +77,15 @@ export class AiUsageReadService {
         SELECT COUNT(*) FILTER (WHERE "status" = 'RUNNING' AND "deadlineAt" > ${now}) AS pending,
           COUNT(*) FILTER (WHERE "status" = 'UNKNOWN' OR "deadlineAt" <= ${now}) AS unresolved
         FROM "AiOperation" WHERE "workspaceId" = ${workspaceId} AND "status" IN ('RUNNING', 'UNKNOWN')
+          ${dimensionFilter(query)}`),
+        this.prisma.$queryRaw<
+          Array<{ requests: bigint; reservedCost: Prisma.Decimal | null }>
+        >(Prisma.sql`
+        SELECT COUNT(*) AS requests, SUM("reservedCost") AS "reservedCost"
+        FROM "AiOperation" WHERE "workspaceId" = ${workspaceId}
+          AND ("status" = 'UNKNOWN' OR ("status" = 'RUNNING' AND "deadlineAt" <= ${now}))
+          AND "createdAt" >= ${range.from} AND "createdAt" < ${range.end}
+          ${query.status && query.status !== 'UNKNOWN' ? Prisma.sql`AND FALSE` : Prisma.empty}
           ${dimensionFilter(query)}`),
         this.prisma.aiWorkspaceConfig.findUnique({ where: { workspaceId } }),
         query.category
@@ -110,6 +119,12 @@ export class AiUsageReadService {
       },
     }) : [];
     const channelIcons = new Map(channels.map((channel) => [channel.id, iconToResolvedEmoji(channel.presentationIcon)]));
+    const postingTotals = (row: UsageAggregateRow) => ({
+      ...usageTotals(row),
+      mode: row.provider as NonNullable<
+        AiUsageDashboard['byPostingMode']
+      >[number]['mode'],
+    });
     const summary = (key: string) =>
       usageTotals(
         rows.find((row) => row.kind === 'summary' && row.key === key),
@@ -163,16 +178,22 @@ export class AiUsageReadService {
         product: row.key as NonNullable<AiUsageDashboard['byProduct']>[number]['product'],
         ...usageTotals(row),
       })),
+      byProvider: rows.filter(({ kind }) => kind === 'provider').map((row) => ({
+        provider: row.key as AiProvider,
+        ...usageTotals(row),
+      })),
       byExecution: rows.filter(({ kind }) => kind === 'execution').map((row) => ({
         source: row.key as 'LOCAL' | 'PRODUCTION',
         ...usageTotals(row),
       })),
+      byPostingMode: rows
+        .filter(({ kind }) => kind === 'postingMode')
+        .map(postingTotals),
       byPostingChannel: posting.map((row) => ({
         channelId: row.key,
         title: row.label ?? 'Unknown channel',
         iconPresentation: channelIcons.get(row.key) ?? null,
-        mode: row.provider === 'TEST' || row.provider === 'AUTOMATIC' ? row.provider : 'OTHER',
-        ...usageTotals(row),
+        ...postingTotals(row),
       })),
       budgets: usageBudgets(
         now,
@@ -183,6 +204,12 @@ export class AiUsageReadService {
       ),
       pendingRequests: Number(outstanding[0]?.pending ?? 0),
       unresolvedRequests: Number(outstanding[0]?.unresolved ?? 0),
+      unconfirmed: {
+        requests: Number(unconfirmed[0]?.requests ?? 0),
+        reservedCost: new Prisma.Decimal(
+          unconfirmed[0]?.reservedCost ?? 0,
+        ).toFixed(12),
+      },
     };
   }
 
@@ -216,7 +243,7 @@ export class AiUsageReadService {
     const rows = await this.prisma.$queryRaw<AiOperation[]>(Prisma.sql`
       SELECT "id", "operationId", "workspaceId", "category", "provider", "model", "providerModel",
         "createdAt", "finishedAt", "deadlineAt", "status", "pricingStatus", "actualCost", "reservedCost",
-        "inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens",
+        "inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens", "webSearchCalls",
         "durationMs", "errorCategory", "pricingVersion", "pricingEffectiveAt", "businessObjectId",
         "audioDurationSeconds", "aiPostingChannelId", "aiPostingTestRunId", "aiPostingAutopilotRunId",
         "aiPostingPublicationIndex", "aiPostingAttempt", "aiPostingMode", "aiPostingManagedPostId"

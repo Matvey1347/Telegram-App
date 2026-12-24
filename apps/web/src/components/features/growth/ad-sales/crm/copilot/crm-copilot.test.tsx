@@ -243,6 +243,21 @@ describe("compact one-click CRM suggestions", () => {
       text: "Уточню актуальні умови.",
     });
   });
+  it("shows the modal body loader while a draft update is saving, without a Processing toast", async () => {
+    let finish!: (value: unknown) => void;
+    vi.mocked(crmCopilotApi.update).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }) as never);
+    const { wrapper } = setup();
+    const ref = createRef<CrmCopilotHandle>();
+    render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one" contactId="client-one" canSend onInsert={vi.fn()} />, { wrapper });
+    act(() => ref.current?.activate());
+    generate();
+    await screen.findByRole("textbox", { name: "AI suggested message" });
+    fireEvent.click(screen.getByRole("button", { name: "Заменить черновик" }));
+    expect(await screen.findByRole("status", { name: "Processing" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    finish(undefined);
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Processing" })).not.toBeInTheDocument());
+  });
   it("persists negative feedback and closes the large text editor", async () => {
     mount();
     generate();

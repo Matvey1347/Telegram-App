@@ -1,5 +1,7 @@
 import { Eye, Smile, UserPlus, Users } from "lucide-react";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { ChannelBookingSchedule } from "./channel-booking-indicator";
 
 type ChannelPreviewProps = {
   channel: {
@@ -13,9 +15,7 @@ type ChannelPreviewProps = {
         viewRate?: number | null;
         reactionRate?: number | null;
       } | null;
-      bookingSchedule?: {
-        pendingJoinRequests?: number | null;
-      } | null;
+      bookingSchedule?: Pick<ChannelBookingSchedule, "pendingJoinRequests"> | null;
     } | null;
   };
   rightAction?: React.ReactNode;
@@ -37,6 +37,7 @@ export function ChannelPreview({
   badges,
   compact = false,
 }: ChannelPreviewProps) {
+  const i18n = useOptionalI18n();
   const title = String(channel?.title || "-");
   const subscribers =
     channel?.currentSubscribersCount == null
@@ -58,13 +59,9 @@ export function ChannelPreview({
   const reactionRate = Number(rawReactionRate);
   const showReactionRate =
     !subtitle && rawReactionRate != null && Number.isFinite(reactionRate);
-  const pendingJoinRequests = Number(
-    channel.preview?.bookingSchedule?.pendingJoinRequests ?? 0,
-  );
-  const showPendingJoinRequests =
-    !subtitle &&
-    Number.isFinite(pendingJoinRequests) &&
-    pendingJoinRequests > 0;
+  const bookingSchedule = channel.preview?.bookingSchedule;
+  const pendingJoinRequests = bookingSchedule?.pendingJoinRequests;
+  const showPendingJoinRequests = !subtitle && bookingSchedule != null;
   return (
     <div
       className={`mb-4 flex items-start justify-between ${compact ? "gap-2 p-2" : "gap-3 p-3"} rounded-lg border border-neutral-700 bg-slate-900/70 ${className}`}
@@ -133,9 +130,9 @@ export function ChannelPreview({
               {showPendingJoinRequests ? (
                 <span className="inline-flex items-center gap-1.5">
                   <strong className="font-semibold text-white">
-                    {pendingJoinRequests
-                      .toLocaleString("en-US")
-                      .replace(/,/g, " ")}
+                    {pendingJoinRequests == null
+                      ? i18n?.t("common.noData") ?? "No data"
+                      : pendingJoinRequests.toLocaleString("en-US").replace(/,/g, " ")}
                   </strong>
                   <UserPlus
                   size={compact ? 12 : 14}

@@ -8,12 +8,15 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
-  AUTOPILOT_COVERAGE_DAYS,
+  effectiveAutopilotCoverageDays,
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
   autopilotReadyDraftWhere,
+  readAutopilotBatchRequest,
   automaticPostingAiAvailable,
   readAutopilotCadence,
+  readAutopilotStockTarget,
+  usesAutopilotStockOnly,
 } from './telegram-ai-posting-autopilot-policy';
 
 @Injectable()
@@ -78,7 +81,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotEnabled: true,
           mode: 'AUTOPILOT',
           autopilotNextRunAt: new Date(),
-          targetCoverageDays: AUTOPILOT_COVERAGE_DAYS,
+          targetCoverageDays: effectiveAutopilotCoverageDays(config),
           criticalCoverageDays: AUTOPILOT_REFILL_DAYS,
           draftExpirationDays: Math.max(
             settings?.draftExpirationDays ?? 30,
@@ -96,6 +99,47 @@ export class TelegramAiPostingAutopilotSettingsService {
     }
     notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
     return this.readState(scope);
+  }
+
+  /** Queues one owner batch: the next autopilot run generates exactly `count` drafts, even above the stock cap, with one report. */
+  async requestBatch(userId: string, telegramChannelId: string, dto: { count: number }) {
+    const { workspaceId } = await this.authorization.require(userId, 'posts.manage');
+    await this.authorization.require(userId, 'operations.executeAi');
+    const scope = { workspaceId, telegramChannelId };
+    await this.requireChannel(scope);
+    const count = readAutopilotBatchRequest({ batchRequest: { count: dto.count } });
+    if (!count) throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+    const now = new Date();
+    const settings = await this.prisma.telegramAiPostingSettings.findFirst({
+      where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
+      select: { id: true, configuration: true, autopilotLastSummary: true, updatedAt: true },
+    });
+    if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
+    if (usesAutopilotStockOnly(settings.configuration))
+      throw new ConflictException('AI_POSTING_AUTOPILOT_STOCK_ONLY');
+    const previous = settings.autopilotLastSummary;
+    if (readAutopilotBatchRequest(previous))
+      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
+    const queued = await this.prisma.telegramAiPostingSettings.updateMany({
+      where: {
+        id: settings.id,
+        // Version check: a run that finished or a competing request since the read changes updatedAt.
+        updatedAt: settings.updatedAt,
+        autopilotEnabled: true,
+        mode: 'AUTOPILOT',
+        OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],
+      },
+      data: {
+        autopilotLastSummary: {
+          ...(previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}),
+          batchRequest: { count },
+        },
+        autopilotNextRunAt: now,
+      },
+    });
+    if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
+    notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
+    return { queued: true, count };
   }
 
   private async requireChannel(scope: {
@@ -129,6 +173,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotLastError: true,
           autopilotLastSummary: true,
           draftExpirationDays: true,
+          configuration: true,
         },
       }),
       readAutopilotCadence(this.prisma, scope),
@@ -147,6 +192,10 @@ export class TelegramAiPostingAutopilotSettingsService {
         },
       }),
     ]);
+    const targetReadyDrafts = cadence.weeklySlotsMax
+      ? readAutopilotStockTarget(settings?.configuration)
+      : 0;
+    const stockOnly = usesAutopilotStockOnly(settings?.configuration);
     const now = new Date();
     const [
       drafts,
@@ -161,6 +210,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         where: autopilotReadyDraftWhere(
           scope,
           new Date(+now - (settings?.draftExpirationDays ?? 30) * 86_400_000),
+          settings?.configuration,
         ),
       }),
       this.prisma.telegramManagedPost.findFirst({
@@ -175,7 +225,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         select: { scheduledAt: true },
         orderBy: { scheduledAt: 'desc' },
       }),
-      automaticPostingAiAvailable(this.prisma, scope.workspaceId),
+      !stockOnly && automaticPostingAiAvailable(this.prisma, scope.workspaceId),
     ]);
     const active = settings?.autopilotEnabled &&
       settings.autopilotLeaseExpiresAt &&
@@ -218,8 +268,9 @@ export class TelegramAiPostingAutopilotSettingsService {
     return {
       enabled: settings?.autopilotEnabled ?? false,
       automaticGenerationAvailable,
+      stockOnly,
       drafts,
-      draftsToGenerate: Math.max(0, cadence.targetReadyDrafts - readyDrafts),
+      draftsToGenerate: stockOnly ? 0 : Math.max(0, targetReadyDrafts - readyDrafts),
       nextRunAt: settings?.autopilotNextRunAt?.toISOString() ?? null,
       lastStatus: settings?.autopilotLastStatus ?? null,
       lastError: settings?.autopilotLastError ?? null,
@@ -228,7 +279,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       history,
       weeklySlotsMin: cadence.weeklySlotsMin,
       weeklySlotsMax: cadence.weeklySlotsMax,
-      targetReadyDrafts: cadence.targetReadyDrafts,
+      targetReadyDrafts,
       readyDrafts,
       scheduledThrough: lastScheduled?.scheduledAt?.toISOString() ?? null,
       lastRun: (settings?.autopilotLastSummary ??

@@ -17,7 +17,7 @@ import { Button, Input } from "@/components/ui/primitives";
 const emptyPacks: TelegramCustomEmojiPackSummary[] = [];
 
 function Action({ label, children, disabled, onClick }: { label: string; children: ReactNode; disabled?: boolean; onClick: () => void }) {
-  return <button type="button" aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-300 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">{children}</button>;
+  return <button type="button" aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[color:var(--chat-icon,#d4d4d4)] hover:bg-[color:var(--chat-icon-hover,#262626)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">{children}</button>;
 }
 
 export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit, leading, trailing, expanded = false, focusOnMount = false }: {
@@ -201,7 +201,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
           return;
         }
         if ((event.metaKey || event.ctrlKey) && !event.shiftKey && ["b", "i"].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); format(event.key.toLowerCase() === "b" ? "bold" : "italic"); }
-      }} className={`telegram-preview-text ${expanded ? "min-h-40 max-h-[45dvh]" : "min-h-10 max-h-28"} min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-white outline-none empty:before:block empty:before:truncate empty:before:pointer-events-none empty:before:text-neutral-500 empty:before:content-[attr(data-placeholder)] lg:text-sm`} />
+      }} className={`telegram-preview-text ${expanded ? "min-h-40 max-h-[45dvh]" : "min-h-10 max-h-28"} min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-[color:var(--chat-editor-text,#fff)] outline-none empty:before:block empty:before:truncate empty:before:pointer-events-none empty:before:text-[color:var(--chat-editor-placeholder,#737373)] empty:before:content-[attr(data-placeholder)] lg:text-sm`} />
       {!expanded && <Action label="Formatting" disabled={disabled} onClick={() => { remember(); setFormatOpen(!formatOpen); }}><Type size={18} /></Action>}
       <CrmEmojiPicker disabled={disabled} onOpenChange={(open) => { if (open) remember(); }}
         onSelect={(choice) => {

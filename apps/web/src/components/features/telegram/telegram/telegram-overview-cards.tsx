@@ -64,14 +64,14 @@ export function TelegramNetworkCards({
       iconId: string | null;
     }) => telegramChannelNetworksApi.update(network.id, { iconId }),
     onSuccess: (updated) => {
-      queryClient.setQueryData<TelegramChannelNetwork[]>(
-        networkKeys.list(),
-        (current = []) =>
-          current.map((network) =>
-            network.id === updated.id ? updated : network,
+      queryClient.setQueriesData<TelegramChannelNetwork[]>(
+        { queryKey: networkKeys.list(), predicate: (query) => query.queryKey[1] !== "options" },
+        (current) =>
+          current?.map((network) =>
+            network.id === updated.id ? { ...network, iconId: updated.iconId, iconPresentation: updated.iconPresentation } : network,
           ),
       );
-      queryClient.setQueryData(networkKeys.detail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: networkKeys.detail(updated.id) });
       pushToast("Network emoji updated.", "success");
     },
     onError: (_error, variables) => {

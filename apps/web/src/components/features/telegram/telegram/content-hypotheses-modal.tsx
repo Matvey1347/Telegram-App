@@ -93,9 +93,32 @@ function ContentHypothesisEditorModal({
     onError: () => pushToast(t("telegram.posts.hypotheses.saveError"), "error"),
   });
 
+  const footer = (
+    <div className="flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={save.isPending}
+        onClick={onClose}
+      >
+        {t("common.cancel")}
+      </Button>
+      <Button
+        type="button"
+        loading={save.isPending}
+        disabled={!draft.name.trim() || save.isPending}
+        onClick={() => save.mutate()}
+      >
+        {t("telegram.posts.hypotheses.save")}
+      </Button>
+    </div>
+  );
+
   return (
     <Modal
       open
+      loading={save.isPending}
+      footer={footer}
       onClose={onClose}
       title={
         item
@@ -184,18 +207,6 @@ function ContentHypothesisEditorModal({
             />
           )}
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            disabled={!draft.name.trim() || save.isPending}
-            onClick={() => save.mutate()}
-          >
-            {t("telegram.posts.hypotheses.save")}
-          </Button>
-        </div>
       </div>
     </Modal>
   );

@@ -4,6 +4,7 @@ import {
   Delete,
   Patch,
   Get,
+  GoneException,
   Headers,
   HttpCode,
   Param,
@@ -29,6 +30,7 @@ import {
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
@@ -36,8 +38,20 @@ import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor'
 import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
+import {
+  CrossPromotionPermissionGuard,
+  VpPermission,
+} from './cross-promotion-permission.guard';
 
-@UseGuards(JwtAuthGuard)
+function retiredStreamRoute(replacement: string) {
+  return new GoneException({
+    code: 'CROSS_PROMOTION_STREAM_RETIRED',
+    message: 'This page is out of date. Refresh the page and try again.',
+    replacement,
+  });
+}
+
+@UseGuards(JwtAuthGuard, CrossPromotionPermissionGuard)
 @Controller('cross-promotion-plans')
 export class CrossPromotionPlansController {
   constructor(
@@ -49,6 +63,7 @@ export class CrossPromotionPlansController {
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
     private readonly holds: CrossPromotionPlanHoldService,
     private readonly admission: CrossPromotionScheduleAdmissionService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get()
@@ -56,23 +71,15 @@ export class CrossPromotionPlansController {
     return this.service.list(user.sub, kind);
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post('schedule-stream')
-  createAndSchedule(
-    @CurrentUser() user: JwtUser,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.schedule_stream',
-      heartbeatIntervalMs: 15_000,
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.createAndSchedule(user.sub, dto, onProgress, signal),
-    });
+  retiredCreateStream() {
+    throw retiredStreamRoute('schedule-jobs');
   }
 
   /** Saves the plan and starts the job that creates its posts. */
   @Post('schedule-jobs')
+  @VpPermission('posts.schedule', 'advertising.create')
   @HttpCode(202)
   admitSchedule(
     @CurrentUser() user: JwtUser,
@@ -84,6 +91,7 @@ export class CrossPromotionPlansController {
 
   /** Starts the job for a saved draft; a plan in other hands is refused. */
   @Post(':id/resume-jobs')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @HttpCode(202)
   admitResume(
     @CurrentUser() user: JwtUser,
@@ -93,7 +101,34 @@ export class CrossPromotionPlansController {
     return this.admission.resume(user.sub, id, key);
   }
 
+  /** Takes a saved plan for rescheduling and starts the job that rebuilds it. */
+  @Post(':id/reschedule-jobs')
+  @VpPermission('posts.schedule', 'advertising.editAny')
+  @HttpCode(202)
+  admitReschedule(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.reschedule(user.sub, id, dto, key);
+  }
+
+  /** Takes a saved plan and starts the job that republishes it at once. */
+  @Post(':id/publish-now-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublishNow(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.publishNow(user.sub, id, dto, key);
+  }
+
   @Post('drafts')
+  @VpPermission('advertising.create')
   saveDraft(
     @CurrentUser() user: JwtUser,
     @Body() dto: SaveCrossPromotionPlanDraftDto,
@@ -102,6 +137,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/draft')
+  @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updateDraft(
     @CurrentUser() user: JwtUser,
@@ -112,12 +148,14 @@ export class CrossPromotionPlansController {
   }
 
   @Delete(':id')
+  @VpPermission('advertising.deleteAny')
   @UseInterceptors(CrossPromotionPlanHold)
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.scheduling.remove(user.sub, id);
   }
 
   @Patch(':id/title')
+  @VpPermission('advertising.editAny')
   rename(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -127,6 +165,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/merge')
+  @VpPermission('advertising.editAny', 'advertising.deleteAny')
   @UseInterceptors(CrossPromotionPlanHold)
   async mergeHistorical(
     @CurrentUser() user: JwtUser,
@@ -143,21 +182,40 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/refresh-invite-links')
+  @VpPermission('advertising.editAny')
   refreshInviteLinkData(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.refreshInviteLinkData(user.sub, id);
   }
 
   @Patch(':id')
+  @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updateCompleted(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreateCrossPromotionPlanDto,
   ) {
-    return this.service.updateCompleted(user.sub, id, dto);
+    // New future posts are scheduled in Telegram here too, so a caller never
+    // has to pick between this route and `:id/added-placements`.
+    return this.scheduling.addPlacements(user.sub, id, dto, () =>
+      this.authorization.require(user.sub, 'posts.schedule'),
+    );
+  }
+
+  /** A started plan gets new future partner posts, scheduled in Telegram. */
+  @Post(':id/added-placements')
+  @VpPermission('posts.schedule', 'advertising.editAny')
+  @UseInterceptors(CrossPromotionPlanHold)
+  addPlacements(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.scheduling.addPlacements(user.sub, id, dto);
   }
 
   @Patch(':id/details')
+  @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updateDetails(
     @CurrentUser() user: JwtUser,
@@ -167,52 +225,20 @@ export class CrossPromotionPlansController {
     return this.service.updateDetails(user.sub, id, dto);
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post(':id/schedule-stream')
-  @UseInterceptors(CrossPromotionPlanHold)
-  replaceAndSchedule(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.reschedule_stream',
-      heartbeatIntervalMs: 15_000,
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.replaceAndSchedule(
-          user.sub,
-          id,
-          dto,
-          onProgress,
-          signal,
-        ),
-    });
+  retiredRescheduleStream() {
+    throw retiredStreamRoute(':id/reschedule-jobs');
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post(':id/publish-now-stream')
-  @UseInterceptors(CrossPromotionPlanHold)
-  replaceAndPublishNow(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.publish_now_stream',
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.replaceAndPublishNow(
-          user.sub,
-          id,
-          dto,
-          onProgress,
-          signal,
-        ),
-    });
+  retiredPublishNowStream() {
+    throw retiredStreamRoute(':id/publish-now-jobs');
   }
 
   @Patch(':id/publications/:publicationId/telegram')
+  @VpPermission('posts.publish', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationInTelegram(
     @CurrentUser() user: JwtUser,
@@ -242,6 +268,7 @@ export class CrossPromotionPlansController {
    * Telegram refused a channel. See CrossPromotionPublicationTimesMoveResponse.
    */
   @Patch(':id/publications/:publicationId/times')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   movePublicationTimes(
     @CurrentUser() user: JwtUser,
@@ -256,6 +283,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/channels/:channelId/schedule')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
@@ -274,6 +302,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/channels/:channelId/replace-schedule')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
@@ -292,6 +321,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/publish-now-stream')
+  @VpPermission('posts.publish', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationAndPublishNow(
     @CurrentUser() user: JwtUser,
@@ -315,23 +345,14 @@ export class CrossPromotionPlansController {
     });
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post(':id/resume-stream')
-  @UseInterceptors(CrossPromotionPlanHold)
-  resume(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.resume_stream',
-      heartbeatIntervalMs: 15_000,
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.resume(user.sub, id, onProgress, signal),
-    });
+  retiredResumeStream() {
+    throw retiredStreamRoute(':id/resume-jobs');
   }
 
   @Post(':id/send-to-bot')
+  @VpPermission('advertising.editAny')
   sendToBot(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.botNotification.send(user.sub, id);
   }

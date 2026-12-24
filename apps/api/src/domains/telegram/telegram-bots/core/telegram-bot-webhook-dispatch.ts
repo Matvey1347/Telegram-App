@@ -1,7 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
-  NotFoundException,
+  ServiceUnavailableException,
   type Logger,
 } from '@nestjs/common';
 import {
@@ -23,6 +23,8 @@ import type {
 } from './telegram-bot-runtime-registry.service';
 import type { TelegramBotWebhookUpdate } from './telegram-bot-update.types';
 
+export const MAX_UPDATE_ATTEMPTS = 3;
+
 type WebhookDependencies = {
   prisma: PrismaService;
   encryption: TokenEncryptionService;
@@ -41,8 +43,12 @@ export async function dispatchTelegramBotWebhook(
 ) {
   const startedAt = Date.now();
   const entry = await dependencies.registry.resolve(runtimeId, environment);
-  if (!entry) throw new NotFoundException('Telegram bot runtime not found');
-  assertWebhook(dependencies.encryption, entry, secretHeader);
+  if (
+    !entry ||
+    !isWebhookAuthorized(dependencies.encryption, entry, secretHeader)
+  ) {
+    throw new ForbiddenException('Invalid Telegram webhook secret');
+  }
   if (update.update_id == null) {
     throw new BadRequestException('Telegram update_id is required');
   }
@@ -95,11 +101,9 @@ export async function dispatchTelegramBotWebhook(
         error: sanitizeOperationalError(error),
       },
     });
-    return {
-      ok: false,
-      duplicate: false,
-      status: TelegramBotUpdateStatus.FAILED,
-    };
+    // 5xx makes Telegram redeliver; claimUpdate allows a bounded number of
+    // retries of a FAILED update, so a transient failure is not lost.
+    throw new ServiceUnavailableException('Telegram update processing failed');
   }
 }
 
@@ -137,6 +141,27 @@ async function claimUpdate(
       },
     });
     if (!log) throw error;
+    if (log.status === TelegramBotUpdateStatus.FAILED) {
+      if (log.attempts >= MAX_UPDATE_ATTEMPTS) return { log, duplicate: true };
+      const retried = await prisma.telegramBotUpdateLog.updateMany({
+        where: {
+          id: log.id,
+          status: TelegramBotUpdateStatus.FAILED,
+          attempts: { lt: MAX_UPDATE_ATTEMPTS },
+        },
+        data: {
+          status: TelegramBotUpdateStatus.PROCESSING,
+          attempts: { increment: 1 },
+          processedAt: null,
+          error: null,
+        },
+      });
+      if (retried.count !== 1) {
+        // Another delivery won the retry and is processing it right now.
+        throw new ServiceUnavailableException('Telegram update is in progress');
+      }
+      return { log, duplicate: false };
+    }
     if (log.status !== TelegramBotUpdateStatus.PROCESSING) {
       return { log, duplicate: true };
     }
@@ -148,26 +173,30 @@ async function claimUpdate(
       },
       data: { processedAt: null, error: null },
     });
-    return { log, duplicate: reclaimed.count !== 1 };
+    if (reclaimed.count !== 1) {
+      // Fresh PROCESSING: the first delivery is still running. Answer 5xx so
+      // Telegram redelivers instead of treating it as done.
+      throw new ServiceUnavailableException('Telegram update is in progress');
+    }
+    return { log, duplicate: false };
   }
 }
 
-function assertWebhook(
+function isWebhookAuthorized(
   encryption: TokenEncryptionService,
   entry: RegisteredTelegramBotRuntime,
   candidate: string | undefined,
 ) {
   const { runtime } = entry;
   if (
+    !candidate ||
     (runtime.runtimeStatus !== TelegramBotRuntimeStatus.ACTIVE &&
       runtime.runtimeStatus !== TelegramBotRuntimeStatus.STARTING) ||
     !runtime.botIntegration.isActive ||
     runtime.botIntegration.applicationType === TelegramBotApplicationType.NONE
   ) {
-    throw new ForbiddenException('Telegram bot runtime is not active');
+    return false;
   }
-  if (!candidate)
-    throw new ForbiddenException('Invalid Telegram webhook secret');
   const actual = Buffer.from(candidate);
   const credentials = [
     {
@@ -195,10 +224,10 @@ function assertWebhook(
       expected.length === actual.length &&
       timingSafeEqual(expected, actual)
     ) {
-      return;
+      return true;
     }
   }
-  throw new ForbiddenException('Invalid Telegram webhook secret');
+  return false;
 }
 
 function updateType(update: TelegramBotWebhookUpdate) {

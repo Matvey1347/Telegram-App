@@ -1,18 +1,22 @@
 "use client";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useEffect, useRef, useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { Bot, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { AdSaleOriginPreview } from "./ad-sale-origin";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import {
   EmptyState,
   ErrorState,
+  Button,
   ConfirmDeleteModal,
   Input,
+  Table,
   TableLoadingState,
 } from "@/components/ui/primitives";
 import {
@@ -24,6 +28,7 @@ import { nativeAdSalePayment } from "./ad-sale-native-payment";
 import { AdSalePostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementLifecyclePreview } from "./ad-sale-placement-lifecycle-preview";
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
+import { isUnpaidLeadsDeal } from "./pay-leads-model";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 
 const panelClass = "rounded-[18px] border border-neutral-800 bg-[#111111]";
@@ -56,13 +61,28 @@ export function advertiserAvatarUrl(sale: TelegramAdSaleListItem) {
   return username ? `https://t.me/i/userpic/320/${username}.jpg` : null;
 }
 
-function paymentLabel(sale: TelegramAdSaleListItem) {
+export function paymentLabel(sale: TelegramAdSaleListItem) {
   if (sale.financeSkipped) return "Free";
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);
   if (received <= 0) return "Not paid";
   if (outstanding > 0) return "Partially received";
   return "Money received";
+}
+
+/** A linked post still waiting for publication or deletion: only then the list ticks every second. */
+export function hasActiveCountdown(sales: TelegramAdSaleListItem[]) {
+  return sales.some((sale) =>
+    sale.placements.some(
+      (placement) =>
+        hasLinkedPlacementPost(placement) &&
+        (!placement.publishedAt ||
+          Date.now() - new Date(placement.publishedAt).getTime() < 3_000 ||
+          Boolean(placement.plannedDeleteAt &&
+            !placement.deletedAt &&
+            new Date(placement.plannedDeleteAt).getTime() > Date.now())),
+    ),
+  );
 }
 
 export function SalesTab(props: {
@@ -88,8 +108,13 @@ export function SalesTab(props: {
   rates: Awaited<ReturnType<typeof currenciesApi.listLatestRates>> | undefined;
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
+  onPayLeads?: () => void;
+  /** The v2 list opens the new-sale flow from itself; the classic page has it in the header. */
+  onCreateSale?: () => void;
   embedded?: boolean;
 }) {
+  const i18n = useOptionalI18n();
+  const leadsLabel = i18n?.t("adSale.leads") ?? "Leads";
   const [menuSaleId, setMenuSaleId] = useState<string | null>(null);
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(
     null,
@@ -113,20 +138,7 @@ export function SalesTab(props: {
     };
   }, [menuSaleId]);
   useEffect(() => {
-    const hasCountdown = props.sales.some((sale) =>
-      sale.placements.some(
-        (placement) =>
-          hasLinkedPlacementPost(placement) &&
-          (!placement.publishedAt ||
-            (placement.publishedAt &&
-              Date.now() - new Date(placement.publishedAt).getTime() < 3_000) ||
-            (placement.publishedAt &&
-              placement.plannedDeleteAt &&
-              !placement.deletedAt &&
-              new Date(placement.plannedDeleteAt).getTime() > Date.now())),
-      ),
-    );
-    if (!hasCountdown) return;
+    if (!hasActiveCountdown(props.sales)) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [props.sales]);
@@ -143,13 +155,20 @@ export function SalesTab(props: {
               Complete sales history, independent of the slot calendar period.
             </p>
           </div>
-          <Input
-            value={props.search}
-            onChange={(event) => props.onSearchChange(event.target.value)}
-            placeholder="Search client"
-            aria-label="Search deals"
-            className="w-full sm:w-72"
-          />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {props.onPayLeads ? (
+              <Button type="button" onClick={props.onPayLeads}>
+                {i18n?.t("adSale.payLeads") ?? "Leads paid"}
+              </Button>
+            ) : null}
+            <Input
+              value={props.search}
+              onChange={(event) => props.onSearchChange(event.target.value)}
+              placeholder="Search client"
+              aria-label="Search deals"
+              className="w-full sm:w-72"
+            />
+          </div>
         </div>
       ) : null}
 
@@ -162,8 +181,7 @@ export function SalesTab(props: {
       {props.error ? <ErrorState text="Could not load ad sales." /> : null}
       {!props.loading && !props.error ? (
         <div className={`${panelClass} overflow-hidden`}>
-          <div className="table-scroll w-full">
-            <table className="min-w-[900px] w-full text-left text-sm">
+          <Table tableClassName="min-w-[900px] w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-950/60 text-xs uppercase text-neutral-500">
                 <tr>
                   <th className="px-4 py-3">Client</th>
@@ -198,7 +216,8 @@ export function SalesTab(props: {
                   return (
                     <tr
                       key={sale.id}
-                      className={`cursor-pointer transition hover:bg-neutral-900/70 ${hasMultiplePlacementOutputs ? "[&>td]:align-top" : ""}`}
+                      data-unpaid-leads={isUnpaidLeadsDeal(sale) || undefined}
+                      className={`cursor-pointer transition hover:bg-neutral-900/70 ${hasMultiplePlacementOutputs ? "[&>td]:align-top" : ""} ${isUnpaidLeadsDeal(sale) ? "bg-amber-950/25 [&>td:first-child]:border-l-2 [&>td:first-child]:border-amber-500" : ""}`}
                       onClick={() => props.onOpenSale(sale.id)}
                     >
                       <td className="px-4 py-3">
@@ -235,7 +254,7 @@ export function SalesTab(props: {
                       </td>
                       <td className="px-4 py-3">
                         <div className="space-y-2">
-                          <AdSaleOriginPreview origin={sale.origin} />
+                          {sale.dealKind === "LEADS" ? leadsLabel : <AdSaleOriginPreview origin={sale.origin} />}
                           {soldBy ? (
                             <div className="flex items-center gap-2">
                               <IconAvatar
@@ -266,10 +285,20 @@ export function SalesTab(props: {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {sale.financeSkipped ? (
-                          <span className="text-sm font-semibold text-emerald-300">
-                            Free
+                        {isUnpaidLeadsDeal(sale) && !(Number(sale.totalPaidAmount || 0) > 0) ? (
+                          <span className="text-sm font-semibold text-amber-300">
+                            {i18n?.t("adSale.notPaid") ?? "Not paid"}
                           </span>
+                        ) : sale.financeSkipped ? (
+                          <span className="text-sm font-semibold text-emerald-300">
+                            {sale.dealKind === "LEADS" ? "—" : "Free"}
+                          </span>
+                        ) : sale.displayReceived ? (
+                          sale.displayReceived.map((money) => (
+                            <span key={money.currency} className="block whitespace-nowrap font-semibold text-white">
+                              <DisplayMoneyAmount money={money} />
+                            </span>
+                          ))
                         ) : (
                           <NativeMoney
                             amount={receivedPayment.amount}
@@ -278,7 +307,17 @@ export function SalesTab(props: {
                             className="whitespace-nowrap font-semibold text-white"
                           />
                         )}
-                        {!sale.financeSkipped ? (
+                        {isUnpaidLeadsDeal(sale) && Number(sale.totalPaidAmount || 0) > 0 ? (
+                          <p data-testid="leads-outstanding" className="mt-1 text-xs font-semibold text-amber-300">
+                            {i18n?.t("adSale.notPaid") ?? "Not paid"}{" "}
+                            <NativeMoney
+                              amount={sale.outstandingAmount}
+                              currency={sale.settlementCurrency}
+                              displayMode="code"
+                              className="whitespace-nowrap"
+                            />
+                          </p>
+                        ) : !sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
                           <p
                             className={`mt-1 text-xs ${
                               Number(sale.totalPaidAmount || 0) > 0
@@ -359,8 +398,7 @@ export function SalesTab(props: {
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+          </Table>
           {!props.sales.length ? (
             <div className="p-5">
               <EmptyState text="No deals found." />

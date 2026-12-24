@@ -36,6 +36,12 @@ export type TelegramInviteLink = TelegramInviteCounterObservation & {
   creatorMember?: MemberSummary | null;
   adCampaign?: Pick<AdCampaign, "id" | "title">;
   history?: TelegramInviteLinkHistory | null;
+  /** Joins and leaves recorded from the admin log; unsubscribePercent is null without joins. */
+  membership?: {
+    joined: number;
+    left: number;
+    unsubscribePercent: number | null;
+  } | null;
 };
 
 /** The intentionally small read model used by every invite-link selector. */

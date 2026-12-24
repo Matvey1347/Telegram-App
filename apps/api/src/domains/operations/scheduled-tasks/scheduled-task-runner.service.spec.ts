@@ -78,6 +78,12 @@ describe('ScheduledTaskRunnerService', () => {
         }),
       },
     };
+    Object.assign(prisma, {
+      $transaction: jest.fn(
+        (work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) =>
+          typeof work === 'function' ? work(prisma) : Promise.all(work),
+      ),
+    });
     const locks = {
       acquire: jest.fn().mockResolvedValue(true),
       renew: jest.fn().mockResolvedValue({ count: 1 }),
@@ -240,6 +246,32 @@ describe('ScheduledTaskRunnerService', () => {
         expect.objectContaining({ runId: 'run-1', resultSummary: 'ok' }),
       );
       expect(result?.scheduledFor).toBe('2026-08-08T10:00:00.000Z');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('repeats an unfinished occurrence after the requested pause instead of the next slot', async () => {
+    jest.useFakeTimers().setSystemTime(claimTime);
+    try {
+      const { runner, definition, config, prisma } = setup();
+      definition.execute.mockResolvedValue({
+        summary: 'part',
+        continueAfterMs: 600_000,
+      });
+      await runner.executeScheduledOccurrence(definition, config);
+      // Run result and pause are saved in one transaction, so a restart
+      // cannot keep the result and lose the pause (the claim is the first one).
+      expect(
+        (prisma as unknown as { $transaction: jest.Mock }).$transaction,
+      ).toHaveBeenCalledTimes(2);
+      expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            nextScheduledRunAt: new Date(claimTime.getTime() + 600_000),
+          }),
+        }),
+      );
     } finally {
       jest.useRealTimers();
     }

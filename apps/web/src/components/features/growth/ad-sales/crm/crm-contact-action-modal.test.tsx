@@ -118,7 +118,7 @@ const contact: CrmContactDetail = {
   counts: { conversations: 0, deals: 0, openTasks: 0, activities: 0 },
 };
 
-function renderModal(action: CrmContactAction = "info") {
+function renderModal(action: CrmContactAction = "info", onClose = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -128,7 +128,7 @@ function renderModal(action: CrmContactAction = "info") {
         <CrmContactActionModal
           contactId="contact-1"
           action={action}
-          onClose={vi.fn()}
+          onClose={onClose}
         />
       </ToastProvider>
     </QueryClientProvider>,
@@ -219,6 +219,32 @@ describe("CrmContactActionModal", () => {
         expect.objectContaining({ phone: "+456" }),
       ),
     );
+  });
+
+  it("shows the body loader while saving, closes on success and stays open with data on failure", async () => {
+    let finish!: (value: unknown) => void;
+    mocks.updateContact.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const onClose = vi.fn();
+    renderModal("info", onClose);
+    fireEvent.change(await screen.findByLabelText("Phone"), { target: { value: "+456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("status", { name: "Processing" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("Saving…")).toBeNull();
+    finish(contact);
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the window open with the entered data when saving fails", async () => {
+    mocks.updateContact.mockRejectedValueOnce(new Error("boom"));
+    const onClose = vi.fn();
+    renderModal("info", onClose);
+    fireEvent.change(await screen.findByLabelText("Phone"), { target: { value: "+789" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findAllByText("Contact changes could not be saved.")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("status", { name: "Processing" })).toBeNull();
+    expect(screen.getByLabelText("Phone")).toHaveValue("+789");
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("uses the shared Deals table filtered to the selected contact", async () => {

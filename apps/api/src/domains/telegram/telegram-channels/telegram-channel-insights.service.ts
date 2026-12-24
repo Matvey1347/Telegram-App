@@ -231,12 +231,13 @@ export class TelegramChannelInsightsService {
     return rows.reverse();
   }
 
-  async financialSummary(userId: string, channelId: string) {
+  async financialSummary(userId: string, channelId: string, displayCurrency?: string) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId },
       include: {
+        ...(displayCurrency ? { purchaseTransaction: { select: { id: true, date: true, amount: true, currency: true, deletedAt: true } } } : {}),
         audienceSnapshots: {
           orderBy: { collectedAt: 'desc' },
           take: 1,
@@ -256,7 +257,15 @@ export class TelegramChannelInsightsService {
         workspaceId,
         [channel],
       );
-    return summaries.get(channelId);
+    const summary = summaries.get(channelId);
+    if (!summary || !displayCurrency) return summary;
+    return {
+      ...summary,
+      displayMoney: await this.telegramChannelFinancialReadService.displaySummary(
+        workspaceId, summary, displayCurrency,
+        channel.purchaseTransaction?.deletedAt ? undefined : channel.purchaseTransaction,
+      ),
+    };
   }
 
   async updatePostManualMetrics(
