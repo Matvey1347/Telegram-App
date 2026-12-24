@@ -59,7 +59,7 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
         }} />
     </div>
     <div className={`grid gap-x-2 ${leads ? "grid-cols-2" : "grid-cols-[minmax(0,1fr)_150px] sm:grid-cols-2"}`}>
-      <StepField label={t("newSale.client")}>
+      <StepField label={t("newSale.client")} invalid={Boolean(problem)}>
         <input value={known?.displayName ?? contact} placeholder={t(externalSale ? "newSale.clientAnyPlaceholder" : "newSale.clientPlaceholder")}
           autoComplete="off" onChange={event => search.type(event.target.value)} />
       </StepField>

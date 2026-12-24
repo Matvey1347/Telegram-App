@@ -49,3 +49,9 @@ it("restores a half-typed time as one nobody chose, and a chosen or older one as
   expect(restored[1].autoTime).toBeUndefined();
   expect(restored[2].autoTime).toEqual({ time: "14:00", free: true });
 });
+
+it("keeps a suggestion that is still free, but looks for the earliest one again when a channel is taken away", () => {
+  const free = freeOn({ "1": ["12:00", "18:00"] }), kept = [item("1", "18:00", { autoTime: { time: "18:00", free: true, channels: 1 } })];
+  expect(settleOpenTimes(kept, free)).toBe(kept);
+  expect(settleOpenTimes([{ ...kept[0], autoTime: { ...kept[0].autoTime!, channels: 2 } }], free)[0].time).toBe("12:00");
+});

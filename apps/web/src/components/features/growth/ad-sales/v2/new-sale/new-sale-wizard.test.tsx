@@ -176,6 +176,10 @@ it("records a leads deal without money and a sale in someone else's channel with
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("positive price and a whole number");
+  // The message belongs to the field it speaks about, not only to the bottom of the window.
+  expect(screen.getByRole("textbox", { name: "Lead count" })).toHaveAccessibleDescription(/positive price and a whole number/);
+  expect(screen.getByRole("textbox", { name: "Lead count" })).toBeInvalid();
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toBeValid();
   fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
   await next();
   await question("Where is the post?");
@@ -750,4 +754,89 @@ it("looks for a free time again in a draft that was left without one", async () 
   fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");
   await waitFor(() => expect(chosen()).toEqual([expect.stringMatching(/16/), "18:10", "1/24"]));
+});
+
+it("marks the refused field itself, and only until the answer is right", async () => {
+  renderSale();
+  const client = screen.getByRole("textbox", { name: /Client/ });
+  fireEvent.change(client, { target: { value: "@ab" } });
+  // Typing is not refused yet: the hint is enough.
+  expect(client).toBeValid();
+  await next();
+  expect(client).toBeInvalid();
+  expect(client).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
+  fireEvent.change(client, { target: { value: "@publisher" } });
+  expect(client).toBeValid();
+  expect(client).not.toHaveAttribute("aria-describedby");
+});
+
+const today = (...times: string[]) => ({ "channel-1": times.map(time => ad(`2026-06-15T${time}`)) });
+/** Answers every question over the suggested 14:00 up to the review. */
+async function toReview() {
+  await next();
+  await waitFor(() => expect(chosen()).toEqual(["Today", "14:00", "1/24"]));
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next(); await next();
+  await question("Review");
+}
+
+it.each(["passed", "taken"])("does not go over the time question by the progress bar once the suggested slot is %s", async how => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00"));
+  const { client } = renderSale({ initialChannelId: "channel-1" });
+  await toReview();
+  fireEvent.click(button("Step 1"));
+  vi.advanceTimersByTime(400);
+  if (how === "passed") vi.setSystemTime(new Date("2026-06-15T14:00:01.000Z"));
+  else {
+    schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00")] });
+    await act(async () => { await client.invalidateQueries(); await new Promise(resolve => setTimeout(resolve)); });
+  }
+  fireEvent.click(button("Step 5"));
+  await question("When and for how long?");
+  expect(screen.getByRole("alert")).toHaveTextContent(/No free slots/);
+});
+
+it("suggests the next slot at the moment the suggested one passes", async () => {
+  vi.setSystemTime(new Date("2026-06-15T13:59:58.500Z"));
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
+  renderSale({ initialChannelId: "channel-1" });
+  await next();
+  await waitFor(() => expect(chosen()).toEqual(["Today", "14:00", "1/24"]));
+  vi.setSystemTime(new Date("2026-06-15T14:00:00.000Z"));
+  await waitFor(() => expect(chosen()).toEqual(["Today", "18:10", "1/24"]), { timeout: 3000 });
+});
+
+it("does not record a suggested slot sold in the meantime, and offers the next one", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await toReview();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [{ ...ad("2026-06-15T14:00"), adSold: true }, ad("2026-06-15T18:10")] });
+  await next("Record the sale");
+  await question("When and for how long?");
+  expect(screen.getByRole("alert")).toHaveTextContent("The suggested time has passed or was taken");
+  expect(chosen()).toEqual(["Today", "18:10", "1/24"]);
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  await next("Done");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0].scheduledAt).toBe("2026-06-15T18:10:00.000Z");
+});
+
+it.each([
+  ["stays while it is free, also when an earlier one appears", ["12:00", "14:00"], "2026-06-15T10:00:00.000Z", "14:00"],
+  ["is replaced when it was taken", ["18:10"], "2026-06-15T10:00:00.000Z", "18:10"],
+  ["is replaced when it has passed", ["14:00", "18:10"], "2026-06-15T15:00:00.000Z", "18:10"],
+])("a suggested time of a draft %s", async (_, free, now, time) => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00"));
+  const first = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await toReview();
+  first.unmount();
+  vi.setSystemTime(new Date(now));
+  schedule.occurrencesByChannels.mockResolvedValue(today(...free));
+  renderSale();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?");
+  await waitFor(() => expect(chosen()).toEqual(["Today", time, "1/24"]));
 });

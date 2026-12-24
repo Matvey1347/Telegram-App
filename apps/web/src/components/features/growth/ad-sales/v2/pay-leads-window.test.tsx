@@ -101,3 +101,13 @@ it("repeats a payment with an unknown outcome under the same key after reopening
   expect(keys()[1]).not.toBe(keys()[0]);
   expect(keys().slice(2)).toEqual([keys()[1], keys()[0]]);
 });
+
+it("links a wrong payment time to its message", async () => {
+  open();
+  await screen.findByRole("region", { name: "Not paid" });
+  const time = screen.getByLabelText("Payment time");
+  expect(time).toBeValid();
+  fireEvent.change(time, { target: { value: "99:99" } });
+  expect(time).toBeInvalid();
+  expect(time).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
+});

@@ -6,7 +6,7 @@ export type SalePlacementDraft = {
   date: string;
   time: string;
   /** The time the window put here itself and whether it is known to be free. Void once `time` differs. Never sent. */
-  autoTime?: { time: string; free: boolean };
+  autoTime?: { time: string; free: boolean; /** For how many channels it was found free. */ channels?: number };
   timezone: string;
   productId: string;
   expectedViews: number | null;

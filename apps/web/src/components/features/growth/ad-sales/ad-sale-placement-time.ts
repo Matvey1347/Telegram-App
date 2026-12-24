@@ -32,19 +32,26 @@ export function inheritedPlacementTime({ current, channelId, date, slot, byDay }
   return chosen ? { time } : { time, autoTime: { time, free: false } };
 }
 
-/** Gives the open placements the earliest free time; a chosen time is never touched. */
-export function settleOpenTimes(placements: SalePlacementDraft[], free: (days: string[]) => string[]) {
-  const open = placements.filter(isTimeOpen);
+/**
+ * Checks the open times against the free ones. A suggestion stays while it is free in the same channels, otherwise
+ * the earliest free time takes its place; a chosen time is never touched.
+ */
+export function settleOpenTimes(placements: SalePlacementDraft[], freeOn: (days: string[]) => string[]) {
+  const channels = new Set(placements.map((item) => item.channelId)).size;
+  const holds = (item: SalePlacementDraft, list: string[]) =>
+    !isTimeUnanswered(item) && list.includes(item.time) && (item.autoTime!.channels ?? channels) === channels;
   // One time for all days while none is chosen, afterwards each open day has its own.
-  const common = open.length === placements.length ? free([...new Set(placements.map((item) => item.date))]) : null;
+  const common = placements.every(isTimeOpen) ? freeOn([...new Set(placements.map((item) => item.date))]) : null;
+  const allHold = common && same(placements) && placements.every((item) => holds(item, common));
   let changed = false;
   const next = placements.map((item) => {
     if (!isTimeOpen(item)) return item;
-    const list = common ?? free([item.date]);
-    const time = list[0] ?? item.time;
-    if (time === item.time && item.autoTime!.free === list.length > 0) return item;
+    const list = common ?? freeOn([item.date]);
+    if (allHold ?? holds(item, list)) return item;
+    const time = list[0] ?? item.time, free = list.length > 0;
+    if (time === item.time && item.autoTime!.free === free && item.autoTime!.channels === channels) return item;
     changed = true;
-    return { ...item, time, autoTime: { time, free: list.length > 0 } };
+    return { ...item, time, autoTime: { time, free, channels } };
   });
   return changed ? next : placements;
 }

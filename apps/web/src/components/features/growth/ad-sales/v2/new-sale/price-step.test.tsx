@@ -5,6 +5,7 @@ import { renderWithI18n } from "@/test/render-with-i18n";
 import type { AdSaleLeadPricing } from "../../ad-sale-lead-fields";
 import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem } from "./sale-problems";
+import { saleSummary } from "./sale-summary";
 import type { NewSale } from "./shared";
 
 function Lead({ start, load }: { start: AdSaleLeadPricing; load?: () => Promise<{ unitPrice: string | null }> }) {
@@ -53,9 +54,19 @@ it("takes the client's remembered price in the new currency, even when the numbe
 });
 
 it("asks for the sum when the price list has no price for the format", () => {
-  const sale = { quotePreview: { hasResolvedQuote: true, errors: [] }, paymentCurrency: "UAH", placements: [], productsByChannelId: {}, commonFormats: [],
+  const sale = { advertiserContact: "", quotePreview: { hasResolvedQuote: true, errors: [] }, paymentCurrency: "UAH", placements: [], productsByChannelId: {}, commonFormats: [],
     networkPricing: { mode: "total", totalPrice: "0", recommendedTotal: 0, setTotalPrice: vi.fn() } } as unknown as NewSale;
   renderWithI18n(<PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} onEdit={vi.fn()} />);
   expect(screen.getByText("The price list has no price for this format: enter the sum.")).toBeVisible();
   expect(screen.queryByText(/By the price list/)).toBeNull();
+});
+
+it("reads hryvnias in the Russian review as «грн», for a regular sale and for leads", () => {
+  const sale = { paymentCurrency: "UAH", paymentAmount: 1050, leadPricing: { price: "12,5", count: "20" }, effectiveChannelIds: [], placements: [],
+    productsByChannelId: {}, advertiserContact: "", paymentDate: "2026-06-15", paymentTime: "10:00" } as unknown as NewSale;
+  const i18n = { locale: "ru", t: (key: string) => key } as unknown as Parameters<typeof saleSummary>[0]["i18n"];
+  const rows = saleSummary({ sale, i18n, accounts: [], channels: [], networks: [], timezone: "UTC", choice: "later" });
+  const values = [...rows.price, ...rows.lead].map(([, value]) => value.replace(/\s/g, " "));
+  expect(values).toEqual(expect.arrayContaining(["1 050 грн", "12,50 грн", "250 грн"]));
+  expect(values.join()).not.toContain("UAH");
 });
