@@ -6,6 +6,7 @@
 .days { display: flex; gap: 6px; margin-bottom: 10px; }
 .days button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: pointer; }
 .days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }
+.warning { color: var(--color-amber-300); font-size: 13px; }
 .empty { padding: 20px 0; color: var(--color-neutral-500); font-size: 13px; }
 
 .grid { position: relative; display: grid; grid-template-columns: 44px repeat(var(--n), minmax(44px, 1fr)); gap: 4px; margin: 0 -2px; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; }

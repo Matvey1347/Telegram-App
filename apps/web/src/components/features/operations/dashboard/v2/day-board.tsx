@@ -18,6 +18,7 @@ import { dayLabel, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
+import { useWakeAt } from "./use-wake-at";
 
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
@@ -26,13 +27,16 @@ const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
-  const { days, timezone, now, channels, postableChannels, items, slots, carriedTops } = calendar;
+  const { days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
   const [picked, setPicked] = useState(days[0]);
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<CreateSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
+  const [missed, setMissed] = useState<string | null>(null);
+  useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
+  const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
@@ -64,17 +68,20 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
 
   const create = (slot: CreateSlot) => {
     setWeek(false);
+    // The screen can be older than the slot, so every press checks the clock.
+    const late = new Date(slot.at) <= new Date();
+    setMissed(late ? slot.at : null);
+    setPlaceOpen(!late);
+    if (late) return refreshNow();
     setPlace(slot);
-    setPlaceOpen(true);
   };
-  // Ordered by time: the first publication after the ad, while the ad should still be on top.
-  const nextOf = ({ id, channelId, at, ad }: DayItem) => {
-    const until = Date.parse(at) + (ad?.topMinutes ?? 0) * 60_000;
-    return items.find((row) => row.channelId === channelId && row.id !== id && row.at > at && Date.parse(row.at) < until);
-  };
+  /** Tracks before each column; a column with something beside a block takes more than one. */
+  const tracks = board.lanes.reduce((starts, lanes) => [...starts, starts.at(-1)! + lanes], [0]);
+  const across = (index: number, { lane, span }: { lane: number; span: number }) =>
+    `${tracks[index] + lane + 2}${span > 1 ? ` / span ${span}` : ""}`;
   const entry = (row: DayItem[], covers?: boolean, column?: string) => (
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
-      showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || channelLocalTime(row[0].at, timezone) !== column)} nextOf={nextOf} covers={covers}
+      showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
       onOpenSale={(saleId) => { setWeek(false); onOpenSale(saleId); }} />
   );
 
@@ -90,11 +97,14 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
       </div>
+      {expired && <p role="alert" className={styles.warning}>
+        {ru ? `Время ${channelLocalTime(expired, timezone)} уже прошло. Выберите другое.` : `${channelLocalTime(expired, timezone)} has already passed. Pick another time.`}
+      </p>}
       {!board.columns.length && <p className={styles.empty}>{ru ? "На этот день нет слотов и публикаций." : "No slots or publications on this day."}</p>}
       {board.columns.length > 0 && (
-        <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
+        <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": tracks.at(-1) } as React.CSSProperties}>
           <span className={styles.corner} />
-          {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{board.labels[index]}</span>)}
+          {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined} style={{ gridColumn: across(index, { lane: 0, span: board.lanes[index] }) }}>{board.labels[index]}</span>)}
           {board.rows.map(({ channelId, cells }, row) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             return [
@@ -105,11 +115,17 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                   </Link>
                 </Tooltip>
               </span>,
-              ...cells.map((cell, index) => !cell.merged && (
-                <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}
-                  style={{ gridColumn: index + 2, gridRow: `${row + 2} / span ${cell.block?.length ?? 1}` }}>
-                  {cell.block ? entry(cell.block, undefined, board.labels[index]) : <>
-                    {cell.items.map((item) => entry([item], undefined, board.labels[index]))}
+              ...cells.flatMap((cell, index) => [
+                ...cell.blocks.map((block) => (
+                  <div key={`${channelId} ${block.items[0].id}`} className={styles.cell}
+                    style={{ gridColumn: across(index, block), gridRow: `${row + 2} / span ${block.items.length}` }}>
+                    {entry(block.items, undefined, board.labels[index])}
+                  </div>
+                )),
+                cell.place && (
+                  <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}
+                    style={{ gridColumn: across(index, cell.place), gridRow: `${row + 2} / span 1` }}>
+                    {cell.rest.map((item) => entry([item], undefined, board.labels[index]))}
                     {cell.free.map(({ at, underTop }) => {
                       const time = channelLocalTime(at, timezone);
                       const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
@@ -132,11 +148,10 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                         </Tooltip>
                       );
                     })}
-                    {!cell.items.length && !cell.free.length && cell.taken
-                      && <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>}
-                  </>}
-                </div>
-              )),
+                    {cell.taken && <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>}
+                  </div>
+                ),
+              ]),
             ];
           })}
         </div>
@@ -154,7 +169,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       )}
       {createPortal(
         <CreateSheet
-          id="v2-create-place" open={placeOpen} onClose={() => setPlaceOpen(false)}
+          id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)}
           title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
           actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}

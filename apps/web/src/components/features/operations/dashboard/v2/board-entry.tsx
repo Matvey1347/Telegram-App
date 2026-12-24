@@ -30,13 +30,11 @@ export function entryMoney(items: DayItem[], ru: boolean) {
 }
 
 /** One publication, or one deal or VP that takes the same time in several channels. */
-export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, nextOf, onOpenSale }: {
+export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, onOpenSale }: {
   items: DayItem[];
   /** Channel names, in the order of `items`. */
   titles: string[];
   timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
-  /** What stands above an ad next, to name the post that covers it. */
-  nextOf?: (item: DayItem) => DayItem | undefined;
   onOpenSale: (saleId: string) => void;
 }) {
   const t = (russian: string, english: string) => (ru ? russian : english);
@@ -57,10 +55,10 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
   const views = kind === "CONTENT" ? null : sum(items.map((row) => row.ad?.expectedViews ?? row.expectedViews));
   const arrivals = item.promotion?.arrivals ?? null;
   const format = ad && chosenFormat(ad, ru);
-  const next = check?.state === "bad" && ad?.reason === "TOP_SHORT" ? nextOf?.(item) : undefined;
+  const next = check?.state === "bad" && ad?.reason === "TOP_SHORT" ? ad.coveredBy : undefined;
   const nextTime = next && channelLocalTime(next.at, timezone);
   const nextKind = next && { AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") }[next.kind];
-  const nextOut = next && (next.ad ? next.ad.publishedAt != null : next.status === "PUBLISHED");
+  const nextOut = next?.status === "PUBLISHED";
   // The reason in plain words: "on top 10 min: at 12:10 an ordinary post comes out".
   const closes = next && t(`в ${nextTime} ${nextOut ? (next.kind === "CONTENT" ? "вышел" : "вышла") : "выйдет"} ${nextKind}`,
     `at ${nextTime} ${nextKind} ${nextOut ? "came out" : "comes out"}`);

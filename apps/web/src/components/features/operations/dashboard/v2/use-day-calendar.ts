@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAdSalesChannels } from "@/components/features/growth/ad-sales/use-ad-sales-channels";
 import { useAuth } from "@/hooks/use-auth";
@@ -10,6 +10,7 @@ import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-cale
 import { networkKeys } from "@/lib/query-keys";
 import { orderChannels } from "./channel-order";
 import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
+import { useWakeAt } from "./use-wake-at";
 
 /** How long the board waits for the networks before it opens ordered by size alone. */
 const NETWORKS_WAIT_MS = 3000;
@@ -19,12 +20,13 @@ export function useDayCalendar() {
   const { workspace } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
+  const refreshNow = useCallback(() => setNow(new Date()), []);
   // The installed app stays open overnight: "today" and past slots move when the owner returns to it.
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === "visible") setNow(new Date()); };
+    const refresh = () => { if (document.visibilityState === "visible") refreshNow(); };
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
-  }, []);
+  }, [refreshNow]);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), NETWORKS_WAIT_MS);
@@ -42,8 +44,15 @@ export function useDayCalendar() {
   const channelIds = useMemo(() => sold.map((channel) => channel.id), [sold]);
   const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
   const items = useMemo(() => (calendar.data ? calendarItems(calendar.data) : []), [calendar.data]);
+  // A board left open stops offering a slot when its time comes.
+  const nextSlot = useMemo(() => {
+    const ahead = Object.values(calendar.data?.adSlotsByChannel ?? {}).flat()
+      .filter(({ state }) => state === "AVAILABLE").map(({ scheduledAt }) => Date.parse(scheduledAt)).filter((time) => time > now.getTime());
+    return ahead.length ? ahead.reduce((a, b) => Math.min(a, b)) : null;
+  }, [calendar.data, now]);
+  useWakeAt(nextSlot, refreshNow);
   return {
-    now, timezone, days, channels, items,
+    now, refreshNow, timezone, days, channels, items,
     postableChannels: saleableChannels,
     slots: calendar.data?.adSlotsByChannel,
     carriedTops: calendar.data?.carriedTops,

@@ -5,13 +5,19 @@ import type { DayItem } from "./day-calendar-model";
 export type BoardMode = "ads" | "all";
 type Slot = Pick<TelegramPublicationSlotOccurrence, "state" | "kind" | "slotId"> & { at: string };
 /** `underTop`: the place is free, but another ad was promised the top at that moment. */
-/** `taken`: the slot is occupied by something this view has no entry for. */
+/** `taken`: a slot is occupied by something this view has no entry for, or may not name. */
 /** `past`: times of the slots that went by with nothing in them. */
 export type BoardCell = { items: DayItem[]; free: (Omit<Slot, "state"> & { underTop: boolean })[]; taken: boolean; past: string[];
-  /** One deal or VP over several channels in a row: the first cell holds them all, the rest are skipped. */
-  block?: DayItem[]; merged?: boolean };
-/** `labels`: what stands above the columns. */
-export type Board = { columns: string[]; labels: string[]; rows: { channelId: string; cells: BoardCell[] }[]; free: number };
+  /** Deals and VPs over several channels in a row, starting in this one. `rest`: the items outside them. */
+  blocks: (Place & { items: DayItem[] })[]; rest: DayItem[];
+  /** Where the rest of the cell stands; null when blocks cover the whole of it. */
+  place: Place | null };
+type Place = { lane: number; span: number };
+/**
+ * `labels`: what stands above the columns, never twice the same. `lanes`: how many tracks a column
+ * takes: another sale of a block's minute stands beside the block instead of tearing it.
+ */
+export type Board = { columns: string[]; labels: string[]; lanes: number[]; rows: { channelId: string; cells: BoardCell[] }[]; free: number };
 
 /**
  * Channels × times of one local day. Ad mode has a column per ad slot, passed ones included, and one
@@ -24,16 +30,17 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   slots?: TelegramDashboardCalendar["adSlotsByChannel"];
   carriedTops?: TelegramDashboardCalendar["carriedTops"];
 }): Board {
-  // Each instant is inspected across multiple cells. Format it once per board.
-  const columnsByInstant = new Map<string, string>();
-  const columnOf = (at: string) => {
-    const cached = columnsByInstant.get(at);
-    if (cached) return cached;
-    const time = channelLocalTime(at, timezone);
-    const column = mode !== "all" ? time : `${time.slice(0, 2)}:00`;
-    columnsByInstant.set(at, column);
-    return column;
+  // Real minutes, not clock times: 02:30 comes twice on an autumn night. A post still
+  // belongs to the slot it came out a few seconds after.
+  const minuteOf = (at: string) => Math.floor(Date.parse(at) / 60_000);
+  // Each minute is inspected across multiple cells. Format it once per board.
+  const clock = new Map<number, string>();
+  const clockOf = (minute: number) => {
+    const time = clock.get(minute) ?? channelLocalTime(new Date(minute * 60_000), timezone);
+    clock.set(minute, time);
+    return time;
   };
+  const hourOf = (minute: number) => minute - Number(clockOf(minute).slice(3));
   const onDay = (at: string) => channelLocalDateKey(at, timezone) === day;
   // An ad belongs to the slot it was sold for, even when it was published a few minutes later.
   // Reserve by identity, never proximity. A history-only post a minute later is still its own row.
@@ -55,7 +62,7 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   /** The same deal, or the same publication of a VP, planned for the same minute. */
   const blockKey = (item: DayItem) => {
     const id = item.ad ? `sale:${item.ad.adSaleId}` : item.promotion && `vp:${item.promotion.id}`;
-    return id ? `${id} ${channelLocalTime(plannedOf(item), timezone)}` : null;
+    return id ? `${id} ${minuteOf(plannedOf(item))}` : null;
   };
   const channelsOf = new Map<string, Set<string>>();
   for (const item of items) {
@@ -72,27 +79,26 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   const byChannel = new Map(channelIds.map((id) => [id, (slots?.[id] ?? [])
     .filter((slot) => onDay(slot.scheduledAt)).map(({ state, scheduledAt, slotId, kind }) => ({ state, at: scheduledAt, slotId, kind }))]));
   const slotsOf = (channelId: string): Slot[] => byChannel.get(channelId) ?? [];
-  const timeOf = (item: DayItem) => channelLocalTime(placeOf(item), timezone);
-  // By the minute people see: a post comes out a few seconds after its slot begins.
-  const slotTimes = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${channelLocalTime(slot.at, timezone)}`)));
+  const timeOf = (item: DayItem) => minuteOf(placeOf(item));
+  const slotTimes = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${minuteOf(slot.at)}`)));
   const inSlot = (item: DayItem) => slotTimes.has(`${item.channelId} ${timeOf(item)}`);
   const shown = items.filter((item) => onDay(placeOf(item)) && (mode !== "ads" || item.kind !== "CONTENT" || inSlot(item)));
   const ownTimes = new Set(shown.filter((item) => mode === "all" && item.kind !== "CONTENT" && (inSeveral(item) || !inSlot(item))).map(timeOf));
-  // Every deal, VP and ad slot of that minute stands there; posts keep to their hour, so they do not mix in.
-  const columnAt = (at: string, content: boolean) => {
-    const time = channelLocalTime(at, timezone);
-    return !content && ownTimes.has(time) ? `${time} +` : columnOf(at);
+  // Everything of that very minute stands in its column; the rest of the hour keeps to the hour's.
+  // The week sets days side by side, so its rows are clock times.
+  const columnOf = (minute: number) => mode === "week" ? clockOf(minute)
+    : mode === "ads" || ownTimes.has(minute) ? `${minute}` : `hour ${hourOf(minute)}`;
+  const itemColumn = (item: DayItem) => columnOf(timeOf(item));
+  const firstTimes = new Map<string, number>();
+  for (const minute of [...channelIds.flatMap((id) => slotsOf(id).map((slot) => minuteOf(slot.at))), ...shown.map(timeOf)])
+    firstTimes.set(columnOf(minute), Math.min(minute, firstTimes.get(columnOf(minute)) ?? Infinity));
+  const allColumns = [...firstTimes.keys()].sort((a, b) => firstTimes.get(a)! - firstTimes.get(b)!);
+  // Next to an own column "12:00" would name two of them, so the rest of the hour is called by its first entry.
+  const splitHours = new Set([...ownTimes].map((minute) => `hour ${hourOf(minute)}`));
+  const labelOf = (column: string) => {
+    const time = clockOf(firstTimes.get(column)!);
+    return column.startsWith("hour") && !splitHours.has(column) ? `${time.slice(0, 2)}:00` : time;
   };
-  const itemColumn = (item: DayItem) => columnAt(placeOf(item), item.kind === "CONTENT");
-  const firstTimes = new Map<string, string>();
-  for (const [column, time] of [
-    ...channelIds.flatMap((id) => slotsOf(id).map((slot) => [columnAt(slot.at, false), channelLocalTime(slot.at, timezone)])),
-    ...shown.map((item) => [itemColumn(item), timeOf(item)]),
-  ]) if (time < (firstTimes.get(column) ?? "24")) firstTimes.set(column, time);
-  const allColumns = [...firstTimes.keys()].sort((a, b) => firstTimes.get(a)!.localeCompare(firstTimes.get(b)!) || b.length - a.length);
-  // Next to such a column "12:00" would name two of them, so the rest of the hour is called by its first entry.
-  const splitHours = new Set([...ownTimes].map((time) => time.slice(0, 2)));
-  const labelOf = (column: string) => splitHours.has(column.slice(0, 2)) ? firstTimes.get(column)! : column;
 
   let free = 0;
   const rows = channelIds.map((channelId) => {
@@ -101,46 +107,77 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
     const tops = channelTops(channelId, items, carriedTops);
     const busy = new Set(own.map(timeOf));
     const cells = allColumns.map((column): BoardCell => {
-      const cellSlots = ownSlots.filter((slot) => columnAt(slot.at, false) === column)
-        .map((slot) => ({ ...slot, time: Date.parse(slot.at), busy: busy.has(channelLocalTime(slot.at, timezone)) }));
-      const open = cellSlots.filter((slot) => slot.state === "AVAILABLE" && slot.time > now.getTime() && !slot.busy);
+      const cellSlots = ownSlots.filter((slot) => columnOf(minuteOf(slot.at)) === column && !busy.has(minuteOf(slot.at)))
+        .map((slot) => ({ ...slot, time: Date.parse(slot.at) }));
+      const open = cellSlots.filter((slot) => slot.state === "AVAILABLE" && slot.time > now.getTime());
       free += open.length;
+      const cellItems = own.filter((item) => itemColumn(item) === column);
       return {
-        items: own.filter((item) => itemColumn(item) === column),
+        items: cellItems, rest: cellItems, blocks: [], place: { lane: 0, span: 1 },
         free: open.map(({ at, time, kind, slotId }) => ({ at, kind, slotId, underTop: tops.some((top) => time >= top.from && time < top.to) })),
-        taken: cellSlots.some((slot) => slot.state === "OCCUPIED" && slot.time > now.getTime() && !slot.busy),
-        past: cellSlots.filter((slot) => (slot.state === "PAST" || slot.time <= now.getTime()) && !slot.busy).map(({ at }) => at),
+        taken: cellSlots.some((slot) => slot.state === "OCCUPIED"),
+        past: cellSlots.filter((slot) => slot.state === "PAST" || (slot.state === "AVAILABLE" && slot.time <= now.getTime())).map(({ at }) => at),
       };
     });
     return { channelId, cells };
   });
   // The week reads empty cells itself: there they mark the channel's regular times.
-  if (mode === "week") return { columns: allColumns, labels: allColumns, rows, free };
-  const kept = allColumns.map((_, index) => rows.some(({ cells }) => {
-    const cell = cells[index];
-    return cell.items.length > 0 || cell.free.length > 0 || cell.past.length > 0 || cell.taken;
-  }));
+  if (mode === "week") return { columns: allColumns, labels: allColumns, lanes: allColumns.map(() => 1), rows, free };
+  const kept = allColumns.map((_, index) => rows.some(({ cells }) => hasRest(cells[index])));
   const columns = allColumns.filter((_, index) => kept[index]);
   const shownRows = rows.map(({ channelId, cells }) => ({ channelId, cells: cells.filter((_, index) => kept[index]) }));
-  mergeBlocks(shownRows, blockKey);
-  return { columns, labels: columns.map(labelOf), rows: shownRows, free };
+  const names = columns.map(labelOf);
+  return {
+    columns, rows: shownRows, free,
+    // The clock went back: the second 02:30 of the night says so.
+    labels: names.map((name, index) => names.indexOf(name) < index ? `${name} (2)` : name),
+    lanes: columns.map((_, index) => layBlocks(shownRows.map(({ cells }) => cells[index]), blockKey)),
+  };
 }
 
-function mergeBlocks(rows: Board["rows"], blockKey: (item: DayItem) => string | null) {
-  const only = ({ items, free, past }: BoardCell) => items.length === 1 && !free.length && !past.length ? items[0] : null;
-  for (let column = 0; column < (rows[0]?.cells.length ?? 0); column++) {
-    let first: BoardCell | null = null;
-    for (const { cells } of rows) {
-      const cell = cells[column];
-      const item = only(cell);
-      const key = item && blockKey(item);
-      const above = first && only(first);
-      if (first && item && key && above && blockKey(above) === key) {
-        first.block = [...(first.block ?? [above]), item];
-        cell.merged = true;
-      } else first = cell;
+const hasRest = ({ rest, free, past, taken }: BoardCell) => rest.length > 0 || free.length > 0 || past.length > 0 || taken;
+
+/** Joins each deal or VP of one column over neighbouring rows and returns how many lanes the column needs. */
+function layBlocks(cells: BoardCell[], blockKey: (item: DayItem) => string | null) {
+  const used = cells.map(() => new Set<number>());
+  const freeLane = (from: number, to: number) => {
+    let lane = 0;
+    while (used.slice(from, to).some((row) => row.has(lane))) lane++;
+    used.slice(from, to).forEach((row) => row.add(lane));
+    return lane;
+  };
+  const placed: { place: Place; from: number; to: number }[] = [];
+  cells.forEach((cell, from) => {
+    for (const first of cell.items) {
+      const key = blockKey(first);
+      if (!key || !cell.rest.includes(first)) continue;
+      const block = [first];
+      for (let row = from + 1; row < cells.length; row++) {
+        const same = cells[row].rest.find((item) => blockKey(item) === key);
+        if (!same) break;
+        block.push(same);
+      }
+      if (block.length < 2) continue;
+      const to = from + block.length;
+      for (const row of cells.slice(from, to)) row.rest = row.rest.filter((item) => !block.includes(item));
+      const place = { lane: freeLane(from, to), span: 1, items: block };
+      cell.blocks.push(place);
+      placed.push({ place, from, to });
+    }
+  });
+  cells.forEach((cell, row) => {
+    cell.place = used[row].size && !hasRest(cell) ? null : { lane: freeLane(row, row + 1), span: 1 };
+    if (cell.place) placed.push({ place: cell.place, from: row, to: row + 1 });
+  });
+  const lanes = Math.max(1, ...used.flatMap((row) => [...row].map((lane) => lane + 1)));
+  // Where nothing stands beside it, an entry takes the whole column.
+  for (const { place, from, to } of placed) {
+    while (place.lane + place.span < lanes && !used.slice(from, to).some((row) => row.has(place.lane + place.span))) {
+      used.slice(from, to).forEach((row) => row.add(place.lane + place.span));
+      place.span++;
     }
   }
+  return lanes;
 }
 
 // Same delivery grace as telegram-dashboard-calendar. Deletion ends visibility immediately.
