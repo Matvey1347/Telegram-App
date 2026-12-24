@@ -80,7 +80,6 @@ function mainCheckoutEnvFile() {
 
 /** Starts (or restarts) the hot-reload stack from the preview worktree; only the AI-posting launcher is stopped. */
 async function startStack({ restart }) {
-  assertLocalMachine();
   const root = runningStackRoot();
   const fromPreview = Boolean(root) && realpathSync(root) === realpathSync(WORKTREE);
   if (fromPreview && !restart) return say(`стек уже идёт из превью: ${webUrl}`);
@@ -136,6 +135,7 @@ async function report(label, files, state) {
 }
 
 async function main() {
+  assertLocalMachine();
   const startOnly = flag("--start");
   const positional = args.filter((arg) => !arg.startsWith("--"));
   await withLock(join(HOME, ".lock"), async () => {
