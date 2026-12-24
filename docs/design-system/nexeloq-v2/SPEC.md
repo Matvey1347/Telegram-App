@@ -109,8 +109,10 @@ the list and the bottom bar below it; an open chat hides both.
 A section the member may not open gives its place to the next allowed one. The bar is hidden
 while a chat is open.
 
-**＋** (bar on phones, "Add" button in the menu on desktop) lists sale, purchase, mutual promotion,
-post, expense, income and transfer. Each row links to the page that owns the window with
+**＋** (bar on phones, "Add" button in the menu on desktop) has exactly four rows
+(`createMenuFor`): sale, leads paid, mutual promotion and finance. Finance is one window with
+expense, income and transfer inside; what was typed stays on a switch. A free slot and the calendar
+have their own rows (`createActionsFor`). Each row links to the page that owns the window with
 `?create-new=<kind>`; `useCreateRequest` opens the window there and drops the parameter. Rows
 follow the same create permissions as the API; with none allowed the ＋ is not shown.
 
