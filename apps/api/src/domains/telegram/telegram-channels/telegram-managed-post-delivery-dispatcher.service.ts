@@ -213,9 +213,34 @@ export class TelegramManagedPostDeliveryDispatcherService {
       throw new Error('Publication ownership expired before the next sender');
   }
 
+  /**
+   * A paused sender keeps its post until the pause ends. If this claim already
+   * chose a reserve and ended before the request, the next one tries the reserve
+   * after the ordinary backoff; the journal still keeps it off the paused sender.
+   */
+  private async nextAttemptAt(
+    post: Post,
+    pausedUntil: Date | null,
+    backoffMs: number,
+    rateLimited: ReadonlySet<string>,
+  ) {
+    const ordinary = new Date(Date.now() + backoffMs);
+    if (!pausedUntil) return ordinary;
+    if (!rateLimited.size || pausedUntil <= ordinary) return pausedUntil;
+    const { senders } = await this.journal.rateLimitedSenders(
+      post.id,
+      post.workspaceId,
+      post.telegramChannelId,
+    );
+    return senders.some((sender) => rateLimited.has(sender))
+      ? ordinary
+      : pausedUntil;
+  }
+
   private async run(post: Post, owner: string) {
     const controller = new AbortController();
     let sendersExhausted = false;
+    const rateLimited = new Set<string>();
     const execute = async () => {
       const outcome = await this.journal.summarise(
         post.id,
@@ -251,7 +276,6 @@ export class TelegramManagedPostDeliveryDispatcherService {
           'Telegram rejected publication; channel access or content needs correction',
         );
       const refusedSenders = new Set<string>();
-      const rateLimited = new Set<string>();
       let rateSwitches = 0;
       // A definite sender refusal hands the post to the next sender inside the
       // same claim; a content refusal or an uncertain outcome never does.
@@ -354,7 +378,12 @@ export class TelegramManagedPostDeliveryDispatcherService {
           ? nextUnknownCheckAt(outcome.since)
           : outcome.state === 'BLOCKED' && !outcome.senderRefused
             ? null
-            : (outcome.retryAt ?? new Date(Date.now() + backoff));
+            : await this.nextAttemptAt(
+                post,
+                outcome.retryAt,
+                backoff,
+                rateLimited,
+              );
       const reason =
         error instanceof Error ? error.message : 'Publication failed';
       await this.prisma.telegramManagedPost.updateMany({

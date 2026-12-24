@@ -464,6 +464,37 @@ describe('durable publication dispatch', () => {
       );
     });
 
+    it.each([
+      ['the paused bot still holds it', 'BOT:primary', 30_000],
+      ['the reserve got its own 429', 'BOT:reserve', 60_000],
+    ])(
+      'after a chosen reserve sent nothing, comes back when %s',
+      async (_name, holder, delayMs) => {
+        const now = Date.now();
+        jest.spyOn(Date, 'now').mockReturnValue(now);
+        const { test } = limited();
+        test.publication.publishManagedPost.mockReset();
+        test.publication.publishManagedPost.mockRejectedValue(
+          new Error('Publication claim is no longer active'),
+        );
+        test.journal.rateLimitedSenders
+          .mockResolvedValueOnce({ senders: ['BOT:primary'], pauseMs: 60_000 })
+          .mockResolvedValue({ senders: [holder], pauseMs: 60_000 });
+        await test.service.dispatch(post);
+        await flush();
+        jest.restoreAllMocks();
+        expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+        expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: 'FAILED',
+              deliveryNextAttemptAt: new Date(now + delayMs),
+            }),
+          }),
+        );
+      },
+    );
+
     it('switches at most once per claim', async () => {
       const { test } = limited();
       test.publication.publishManagedPost.mockReset();

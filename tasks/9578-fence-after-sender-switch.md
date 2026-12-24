@@ -21,8 +21,10 @@ estimate: 1
 
 После срыва до отправки следующий claim отправляет пост тем отправителем, которого выбрал. `STARTED`, `UNKNOWN`
 и `ACKED` другому отправителю по-прежнему не передаются.
+Если резерв выбрали из-за паузы 429 у основного бота, операция возвращается к нему вместе с паузой: до её конца
+бот не вызывается, а следующий claim через обычные 30 секунд снова может взять резерв.
 
 ## Регрессионный тест
 
 `telegram-managed-post-sender-failover.postgres.integration.spec.ts`: «sends through the primary again when the
-claim ended between the switch and the send».
+claim ended between the switch and the send», «keeps the pause when the claim ended before the reserve sent anything».

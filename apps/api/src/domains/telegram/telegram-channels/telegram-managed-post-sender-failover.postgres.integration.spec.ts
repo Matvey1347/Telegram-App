@@ -364,6 +364,62 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
       ]);
     });
 
+    it('keeps the pause when the claim ended before the reserve sent anything', async () => {
+      await floodWith(0, 'primary-bot');
+      const [{ retryAt }] = await operations();
+      const call = jest.fn();
+      const begin = journal.begin.bind(journal);
+      const spy = jest
+        .spyOn(journal, 'begin')
+        .mockImplementation(async (value) => {
+          const attempt = await begin(value);
+          await db.telegramManagedPost.update({
+            where: { id: postId },
+            data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+          });
+          return attempt;
+        });
+      await expect(
+        claimedLimited(
+          () =>
+            journal.runOperation(input(0, 'reserve-bot'), call, () => ['1']),
+          ['BOT:primary-bot'],
+        ),
+      ).rejects.toThrow();
+      spy.mockRestore();
+      expect(await operations()).toMatchObject([
+        {
+          sourceId: 'primary-bot',
+          status: 'REJECTED',
+          errorCode: 429,
+          retryAt,
+        },
+      ]);
+
+      // The next claim starts from the primary again: it is not called, and
+      // the reserve can still take over.
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          deliveryClaimOwner: 'owner',
+          deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+        },
+      });
+      await expect(
+        claimed(() =>
+          journal.runOperation(input(0, 'primary-bot'), call, () => ['1']),
+        ),
+      ).rejects.toBeInstanceOf(DeferredManagedPostSendError);
+      expect(call).not.toHaveBeenCalled();
+      await claimedLimited(
+        () => journal.begin(input(0, 'reserve-bot')),
+        ['BOT:primary-bot'],
+      );
+      expect(await operations()).toMatchObject([
+        { sourceId: 'reserve-bot', status: 'STARTED' },
+      ]);
+    });
+
     it('lets any sender take the operation once the pause is over', async () => {
       await floodWith(0, 'primary-bot');
       await db.telegramManagedPostSendOperation.updateMany({

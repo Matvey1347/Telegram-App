@@ -105,6 +105,11 @@ export function managedPostSendPayloadHash(payload: unknown): string {
     .digest('hex');
 }
 
+type PausedOperation = Pick<
+  ManagedPostSendInput,
+  'sourceType' | 'sourceId' | 'payloadHash'
+> & { retryAt: Date };
+
 @Injectable()
 export class TelegramManagedPostSendJournalService {
   private readonly logger = new Logger(
@@ -197,6 +202,8 @@ export class TelegramManagedPostSendJournalService {
       await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
         where,
       });
+    // The sender whose 429 pause this attempt goes around, if it does.
+    let paused: PausedOperation | undefined;
     const sameIdentity =
       row.payloadHash === input.payloadHash &&
       row.workspaceId === input.workspaceId &&
@@ -237,6 +244,13 @@ export class TelegramManagedPostSendJournalService {
           input,
           row.status as 'SENDER_REFUSED' | 'READY' | 'REJECTED',
         );
+        if (row.errorCode === 429 && row.retryAt)
+          paused = {
+            sourceType: row.sourceType,
+            sourceId: row.sourceId,
+            payloadHash: row.payloadHash,
+            retryAt: row.retryAt,
+          };
         row =
           await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
             where,
@@ -278,7 +292,12 @@ export class TelegramManagedPostSendJournalService {
         },
       });
     if (claimed.count !== 1) throw new AmbiguousManagedPostSendError(row.id);
-    return { key: row.id, acknowledged: false, messageIds: [] as string[] };
+    return {
+      key: row.id,
+      acknowledged: false,
+      messageIds: [] as string[],
+      paused,
+    };
   }
 
   async confirmed(
@@ -529,12 +548,16 @@ export class TelegramManagedPostSendJournalService {
     } catch (error) {
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: attempt.key, status: 'STARTED' },
-        // 408 marks a definite non-send, so the next claim may use any sender.
-        data: {
-          status: 'REJECTED',
-          errorCode: 408,
-          retryAt: new Date(Date.now() + 30_000),
-        },
+        data:
+          attempt.paused && attempt.paused.retryAt > new Date()
+            ? // Back to the paused sender: the next claim must not call it early.
+              { status: 'REJECTED', errorCode: 429, ...attempt.paused }
+            : // 408 is a definite non-send: the next claim may use any sender.
+              {
+                status: 'REJECTED',
+                errorCode: 408,
+                retryAt: new Date(Date.now() + 30_000),
+              },
       });
       throw error;
     }
