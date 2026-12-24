@@ -930,7 +930,7 @@ it("takes the posts and the prices along when the last slot of the day passes in
     .toEqual([["2026-06-16T18:10:00.000Z", 77, "First ad"], ["2026-06-16T18:10:00.000Z", 210, "Second ad"]]);
 });
 
-it.each(["fails", "is silent"])("does not record the sale nor hold the button when the last check of the time %s", async how => {
+it.each(["fails", "is silent", "answers too late"])("does not record the sale nor hold the button when the last check of the time %s", async how => {
   schedule.occurrencesByChannels.mockResolvedValue(today("14:00"));
   const { props } = renderSale({ initialChannelId: "channel-1" });
   await toReview();
@@ -938,12 +938,18 @@ it.each(["fails", "is silent"])("does not record the sale nor hold the button wh
   // The ten seconds of waiting are over at once.
   const wait = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => real(run, ms === 10_000 ? 50 : ms)) as never);
   if (how === "fails") schedule.occurrencesByChannels.mockRejectedValue(new Error("Network Error"));
-  else schedule.occurrencesByChannels.mockReturnValue(new Promise(() => undefined));
+  let answer: (value: unknown) => void = () => undefined;
+  if (how !== "fails") schedule.occurrencesByChannels.mockReturnValue(new Promise(resolve => { answer = resolve; }));
   await next("Record the sale");
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not check whether the time is still free");
   expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
   expect(props.onSubmit).not.toHaveBeenCalled();
   wait.mockRestore();
+  if (how === "answers too late") {
+    // Sold meanwhile, but the check is over: the suggested day and time stay as they are.
+    await act(async () => { answer({ "channel-1": [sold("14:00"), ad("2026-06-16T18:10")] }); await new Promise(resolve => real(resolve, 50)); });
+    expect(screen.getByText("Today 14:00 · 1/24")).toBeVisible();
+  }
   schedule.occurrencesByChannels.mockResolvedValue(today("14:00"));
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
