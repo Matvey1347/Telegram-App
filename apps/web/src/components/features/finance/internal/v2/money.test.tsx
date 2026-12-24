@@ -183,6 +183,9 @@ it("tells apart the categories that read the same after translation", async () =
     expect(await screen.findByRole("button", { name: ruCommon[key].replace("{name}", name) })).toBeVisible();
   // Both are expenses, so the system one keeps its stored name.
   for (const own of ["Salary", ruCommon["money.categorySalary"]]) expect(screen.getByRole("button", { name: own })).toBeVisible();
+  // The filter left on the page is named the same way as the choice.
+  fireEvent.click(screen.getByRole("button", { name: "Salary" }));
+  expect(await screen.findByRole("button", { name: ruCommon["money.removeFilter"].replace("{name}", "Salary") })).toBeInTheDocument();
 });
 
 it("edits both sides of a matching transfer and deletes it from the transfers list", async () => {

@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as renderPlain, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
+import ruCommon from "@/i18n/locales/ru/common";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { telegramChannelsApi, type Account } from "@/lib/api";
 import { RecordTransaction, RecordTransfer } from "./forms";
 
@@ -25,6 +27,18 @@ it("records an expense from the chosen account and category", async () => {
   await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({
     accountId: "Wallet", categoryId: "food", type: "expense", amount: 16.25,
   }));
+});
+
+it("tells a system category from a member's one that reads like its translation", () => {
+  vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
+  const translated = ruCommon["money.categorySalary"];
+  renderPlain(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}><QueryClientProvider client={new QueryClient()}>
+    <RecordTransaction open title="Expense" accounts={accounts} members={[]} initialType="expense" onSubmit={vi.fn()} onClose={vi.fn()}
+      categories={[{ id: "system", name: "Salary", type: "expense", isSystem: true },
+        { id: "own", name: translated, type: "expense", isSystem: false }]} />
+  </QueryClientProvider></I18nProvider>);
+  expect(screen.getByRole("button", { name: "Salary" })).toBeVisible();
+  expect(screen.getAllByRole("button", { name: translated })).toHaveLength(1);
 });
 
 it("rejects a self-transfer, then defaults the received amount to the withdrawal", async () => {

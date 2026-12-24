@@ -156,6 +156,9 @@ export class TransactionsService {
           adCampaign: true,
           investment: true,
           memberCompensationSettlement: { select: { notes: true } },
+          mutualPromotionParticipant: {
+            select: { folderId: true, folder: { select: { title: true } } },
+          },
         },
       }),
       this.prisma.transaction.count({ where }),
@@ -212,8 +215,13 @@ export class TransactionsService {
             );
           });
         }
-        const { memberCompensationSettlement, ...visible } = presented;
+        const {
+          memberCompensationSettlement,
+          mutualPromotionParticipant,
+          ...visible
+        } = presented;
         void memberCompensationSettlement;
+        void mutualPromotionParticipant;
         return {
           ...visible,
           systemDescription: isSystemDescription(item),

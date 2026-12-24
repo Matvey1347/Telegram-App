@@ -5,12 +5,14 @@ const row = (description: string | null, more = {}) => ({
   description,
   date: new Date('2026-12-24T00:00:00.000Z'),
   createdAt,
-  mutualPromotionParticipantId: null,
+  member: { user: { name: 'Mary' } },
+  mutualPromotionParticipant: null,
   investment: null,
   memberCompensationSettlement: null,
   ...more,
 });
 const now = { date: new Date('2026-12-24T10:15:30.150Z') };
+const autumn = { folderId: 'folder', folder: { title: 'Autumn' } };
 
 describe('isSystemDescription', () => {
   it.each([
@@ -38,7 +40,7 @@ describe('isSystemDescription', () => {
     [
       'a mutual promotion',
       row('Mutual promotion: Autumn', {
-        mutualPromotionParticipantId: 'participant',
+        mutualPromotionParticipant: autumn,
       }),
     ],
   ])('recognizes %s', (_, item) => {
@@ -70,6 +72,24 @@ describe('isSystemDescription', () => {
       }),
     ],
     ['a manual expense', row('Mutual promotion: Autumn')],
+    [
+      'an edited mutual promotion',
+      row('Mutual promotion: My custom note', {
+        mutualPromotionParticipant: autumn,
+      }),
+    ],
+    [
+      'a mutual promotion with a longer text',
+      row('Mutual promotion: Autumn, paid in cash', {
+        mutualPromotionParticipant: autumn,
+      }),
+    ],
+    [
+      'an edited reinvestment',
+      row('Reinvestment withdrawn by Mary for rent', {
+        investment: { notes: null },
+      }),
+    ],
     [
       'another text of an investment',
       row('Bonus', { investment: { notes: null } }),

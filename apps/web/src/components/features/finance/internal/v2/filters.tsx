@@ -6,7 +6,7 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useI18n } from "@/providers/i18n-provider";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { shortDate } from "./day-label";
-import { categoryName } from "./names";
+import { categoryNames } from "./names";
 import { Heading, Window } from "./window";
 import styles from "./money.module.css";
 
@@ -37,9 +37,7 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
   const category = t("money.category");
   const categories = (m.categories ?? []).filter(item => f.type === "all" || item.type === f.type);
   type Category = typeof categories[number];
-  // A member may have a category named like the translation of a system one: the latter then keeps its stored name.
-  const name = (item: Category) => categories.some(other => other !== item && other.type === item.type
-    && categoryName(other, t) === categoryName(item, t)) ? item.name : categoryName(item, t);
+  const name = categoryNames(categories, t);
   // "Other" exists among both income and expenses, so the same name says which one it is.
   const label = (item: Category) => categories.some(other => other !== item && name(other) === name(item))
     ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: name(item) }) : name(item);
@@ -77,7 +75,7 @@ export function FilterChips({ model: m, transfers }: { model: FinanceOverview; t
     if (f.accountId) chips.push([account ? accountDisplayName(account) : t("money.account"), () => f.setAccountId("")]);
     if (f.type !== "all") chips.push([f.type === "income" ? t("money.incomeOnly")
       : t("money.expensesOnly"), () => f.setType("all")]);
-    if (f.categoryId) chips.push([category ? categoryName(category, t) : t("money.category"), () => f.setCategoryId("")]);
+    if (f.categoryId) chips.push([category ? categoryNames(m.categories ?? [], t)(category) : t("money.category"), () => f.setCategoryId("")]);
     if (f.search) chips.push([`«${f.search}»`, () => f.setSearch("")]);
   }
   if (from) chips.push([t("money.fromDate", { date: shortDate(from, ru, "UTC") }), () => setPeriod({ from: "", to })]);

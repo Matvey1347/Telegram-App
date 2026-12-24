@@ -28,6 +28,17 @@ export function categoryName(category: Pick<TransactionCategory, "name" | "isSys
   return key ? t(key) : category.name;
 }
 
+/**
+ * The names of a list to choose from. A member may have a category named like the translation of a system one:
+ * the latter then keeps its stored name, so that no two of the same type read alike.
+ */
+export function categoryNames<C extends Pick<TransactionCategory, "name" | "isSystem" | "type">>(categories: C[], t: T) {
+  return (item: C) => {
+    const name = categoryName(item, t);
+    return categories.some(other => other !== item && other.type === item.type && categoryName(other, t) === name) ? item.name : name;
+  };
+}
+
 /** Without a link to a category nothing tells whose word it is, so it stays as written. */
 export const operationCategory = (item: Transaction, t: T) => item.categoryRef ? categoryName(item.categoryRef, t) : item.category;
 

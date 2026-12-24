@@ -144,11 +144,14 @@ describe('linked ad sale transactions', () => {
 
     Object.assign(transaction, {
       description: 'Sales commission paid to Mary',
+      member: { user: { name: 'Mary' } },
+      mutualPromotionParticipant: null,
       memberCompensationSettlement: { notes: null },
     });
     const page = await service.findAll('user', { displayCurrency: 'UAH' });
     expect(page.items[0].systemDescription).toBe(true);
     expect(page.items[0]).not.toHaveProperty('memberCompensationSettlement');
+    expect(page.items[0]).not.toHaveProperty('mutualPromotionParticipant');
     expect(page.items[0].displayAmount).toEqual({ amount: '6600', currency: 'UAH' });
     expect(page.items[0].adSalePayment?.allocations[0]).toMatchObject({
       amount: 200, currency: 'PLN', displayAmount: { amount: '2000', currency: 'UAH' },
