@@ -79,6 +79,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
     requestedSaleId,
   );
   const [payLeadsOpen, setPayLeadsOpen] = useState(false);
+  useCreateRequest(["pay-leads"], () => setPayLeadsOpen(true));
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
@@ -701,7 +702,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
       {payLeadsOpen ? (
-        <PayLeadsModal onClose={() => setPayLeadsOpen(false)} />
+        <PayLeadsModal channels={channels} onClose={() => setPayLeadsOpen(false)} />
       ) : null}
       <AdSalesCheckoutDialogs
         adSaleModalOpen={adSaleModalOpen}

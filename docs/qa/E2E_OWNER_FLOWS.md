@@ -61,6 +61,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `vp-move` | Same started VP: moving the still-scheduled post sends the save (Telegram takes the move or reports a channel it refused); the screen shows words, never a `telegramPosts.*` / `CROSS_PROMOTION_*` key. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
+| `v2-sale-multi-channel`, `v2-sale-deal` | The two scenarios above with the sale made in the step window of the v2 design; the stored sale, placements, receipt and ledger are checked by the same assertions |
 | `calendar-import-narrow` | Russian UI: at 1440px the Import and Calendar header buttons share a row; at 390px the calendar import modal has no horizontal overflow before and after a two-post plan loads |
 | `v2-new-address` | With the old design saved, `/new/<page>` opens the new one: menu links, reload, Back, server redirects, a page with an id, a plain in-app address, sign-in and its return path all keep `/new`; `/old/<page>` and plain addresses show the old design. |
 | `v2-shell` | New design at 390 and 1440 px: theme inside the currency and language popover changes the page and is kept after reload; notifications open as the big sheet on a phone and as the side panel on desktop; the account is in the bar and in the menu; the AI group, limits page and Analytics; the menu collapses and stays collapsed. |

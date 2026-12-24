@@ -175,12 +175,21 @@ export type RescheduleChannelScheduledPostProgress = {
   message?: string;
 };
 
+export type TelegramManagedPostCalendarTransport =
+  | "BOT"
+  | "MTPROTO"
+  | "MIXED"
+  | "MISSING"
+  | "BLOCKED"
+  | "UNKNOWN";
+
 export type TelegramManagedPostCalendarItem = {
   id: string;
   telegramChannelId: string;
   title: string;
   text?: string | null;
-  status: "SCHEDULED" | "PUBLISHED";
+  status: "SCHEDULED" | "PUBLISHED" | "FAILED";
+  deliveryTransport?: TelegramManagedPostCalendarTransport;
   scheduledAt?: string | null;
   publishedAt?: string | null;
   origin: TelegramManagedPostOrigin;

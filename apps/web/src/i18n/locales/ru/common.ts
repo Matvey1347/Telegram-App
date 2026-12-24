@@ -1,8 +1,10 @@
 import en from "@/i18n/locales/en/common";
 import agents from "./agents";
+import newSale from "./new-sale";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
@@ -442,6 +444,11 @@ const common = {
   "common.loading": "Загрузка…",
   "common.noData": "Нет данных",
   "common.refresh": "Обновить",
+  "common.previousMonth": "Предыдущий месяц",
+  "common.nextMonth": "Следующий месяц",
+  "common.syncStatus": "Состояние синхронизации",
+  "common.syncInfo": "О синхронизации",
+  "common.addFormat": "Добавить формат",
   "common.open": "Открыть",
   "common.remove": "Убрать",
   "common.import": "Импорт",
@@ -638,6 +645,12 @@ const common = {
     "Не удалось убрать старые посты из Telegram. Повторите попытку.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "Страница устарела. Обновите её и повторите.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateFailed":
+    "Telegram не принял изменение поста партнёра ни в одном канале.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateRefused":
+    "Пост партнёра нельзя обновить: изменилось его время или посты. Откройте ВП и повторите.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
+    "ВП изменилась после запуска этого обновления, поэтому старый текст не применён. Откройте её и обновите пост заново.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;
