@@ -12,7 +12,7 @@ import s from "./calendar-views.module.css";
 
 export type ViewProps = {
   ru: boolean; period: Period; today: string; day: string; days: string[];
-  channels: Channel[]; data: Map<string, Day>; kind?: Event["kind"];
+  channels: Channel[]; allChannels?: Channel[]; partial?: boolean; data: Map<string, Day>; kind?: Event["kind"];
   select: (day: string) => void; showDay: (day: string) => void;
   open: (group: Event[]) => void; add: (day: string, slot?: Slot) => void;
   canMove: (event: Event) => boolean; move: (event: Event, day: string) => void;
@@ -40,8 +40,8 @@ export function formatAd(e: Event) {
 function entries(p: ViewProps, d: string) {
   const day = p.data.get(d);
   return {
-    groups: groupDealEvents(day?.events.filter(e => !p.kind || e.kind === p.kind) ?? []),
-    slots: p.kind === "CONTENT" ? [] : day?.slots ?? [],
+    groups: groupDealEvents(day?.events.filter(e => !p.kind || e.kind === p.kind) ?? [], true),
+    slots: p.partial || p.kind === "CONTENT" ? [] : day?.slots ?? [],
   };
 }
 
@@ -62,9 +62,9 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
               {item.time}{item.top && (ru ? " топ" : " top")}</button> :
             <button key={item.id} data-kind={item.kind} onClick={() => p.open([item])}>
               <b>{item.time}</b> {item.title}</button>)}
-          {!items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
+          {!p.partial && !items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
         </div>
-        {d >= p.today && !p.kind && <small>{posts.length ? (ru ? "посты: " : "posts: ") + posts.map(e => e.time).join(", ")
+        {!p.partial && d >= p.today && !p.kind && <small>{posts.length ? (ru ? "посты: " : "posts: ") + posts.map(e => e.time).join(", ")
           : (ru ? "постов нет" : "No posts")}</small>}</div>
       </div>;
     })}
@@ -97,7 +97,7 @@ export function CalendarViews(p: ViewProps) {
     const row = (group: Event[], regular = false) => {
       const first = group[0], kind = first.kind;
       const channels = p.channels.filter(c => group.some(e => e.channelId === c.id));
-      const movable = !regular && group.length === 1 && p.canMove(first);
+      const movable = !regular && (group.length === 1 || kind === "VP") && group.every(p.canMove);
       const title = regular ? (ru ? "Обычные посты: " : "Regular posts: ") + group.length : first.title;
       const conflict = group.some(e => e.conflict || e.placement?.violation);
       const label = kind === "AD" ? (ru?"Реклама":"Ad") : kind === "VP" ? (ru?"ВП":"VP") : (ru?"пост":"post");
@@ -123,7 +123,7 @@ export function CalendarViews(p: ViewProps) {
       {rows.length>8 && <button className={s.more} onClick={() => setExpanded(all?expanded.filter(x=>x!==d):[...expanded,d])}>
         {all ? (ru?"Свернуть":"Less") : (ru?"Ещё ":"More ")+(rows.length-8)}</button>}
       {!!posts.length && row(posts,true)}
-      {!groups.length && <p>{d<today ? (ru?"Ничего не было":"Nothing published") : (ru?"Ничего не выходит":"Nothing scheduled")}</p>}
+      {!p.partial && !groups.length && <p>{d<today ? (ru?"Ничего не было":"Nothing published") : (ru?"Ничего не выходит":"Nothing scheduled")}</p>}
     </section>;
   };
   if (period==="week") {
@@ -152,7 +152,7 @@ export function CalendarViews(p: ViewProps) {
     })}
   </div>;
   if (strip) return <>{grid(days)}<ChannelDay p={p} d={day}/></>;
-  const sales = period==="month" ? days.flatMap(d=>entries(p,d).groups.flat().filter(e=>e.placementAmount)) : [];
+  const sales = !p.partial && period==="month" ? days.flatMap(d=>entries(p,d).groups.flat().filter(e=>e.placementAmount)) : [];
   const total = sales.length && dealGroupAmount(sales.map(e=>({...e,dealAmount:undefined})));
   return <>
     {compact ? <div className={s.months}>{days.filter(d=>d.endsWith("-01")).map(m=>

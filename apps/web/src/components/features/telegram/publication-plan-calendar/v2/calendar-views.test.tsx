@@ -21,3 +21,20 @@ it("opens a simultaneous sale together, expands posts by time and opens a free p
   fireEvent.click(screen.getByText("13:00"));
   expect(props.add).toHaveBeenCalledWith(day,slot);
 });
+
+it("groups all ten publishers in one movable VP tile without merging another publication", () => {
+  const day = "2030-01-02";
+  const channels = Array.from({length:10},(_,i)=>({id:String(i),title:"Channel "+i}));
+  const siblings = channels.map(c=>({id:c.id,channelId:c.id,title:"Exchange",scheduledAt:day+"T09:00:00Z",
+    time:"09:00",kind:"VP" as const,crossPromotionPlanId:"plan",publicationId:"first",slotId:null}));
+  const events = [...siblings,{...siblings[0],id:"other",publicationId:"second"}];
+  const open = vi.fn();
+  render(<CalendarViews period="week" days={[day]} day={day} today={day} ru={false} channels={channels}
+    data={new Map([[day,{events,slots:[]}]])} select={vi.fn()} open={open} showDay={vi.fn()}
+    add={vi.fn()} canMove={()=>true} move={vi.fn()}/>);
+  expect(screen.getAllByText("Exchange")).toHaveLength(2);
+  const tile = screen.getByRole("button",{name:/Exchange.*10 channels/});
+  expect(tile).toHaveAttribute("draggable","true");
+  fireEvent.click(tile);
+  expect(open).toHaveBeenCalledWith(siblings);
+});
