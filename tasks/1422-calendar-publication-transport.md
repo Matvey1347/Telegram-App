@@ -1,10 +1,10 @@
 ---
-id: 9471
+id: 1422
 title: Подтверждённый транспорт в календаре публикаций
 project: nexeloq
 stage: 1
-status: in_progress
-order: 9471
+status: accepting
+order: 1422
 links: issue #1422
 origin: coordinator
 estimate: 1
