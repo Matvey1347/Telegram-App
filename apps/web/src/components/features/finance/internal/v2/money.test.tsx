@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
-import { transactionsApi, transfersApi } from "@/lib/api";
+import { accountsApi, transactionsApi, transfersApi } from "@/lib/api";
 import { InternalFinanceOverview } from "../internal-finance-overview";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
@@ -30,7 +30,8 @@ vi.mock("@/lib/api", () => {
     iconsApi: { upload: vi.fn(), createCustom: vi.fn(), createTemporaryImage: vi.fn() },
     telegramChannelsApi: { select: async () => [] }, workspaceMembersApi: { select: async () => [] },
     withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
-    accountsApi: { listPage: page([account]), balances: async () => [account], list: async () => [account] },
+    getDashboardSummary: async () => ({ primaryCurrency: "USD", advertisingRevenueForPeriod: 100, cashFlowForPeriod: { expenses: 150 } }),
+    accountsApi: { listPage: vi.fn(page([account])), update: vi.fn(), balances: async () => [account], list: async () => [account] },
     transactionCategoriesApi: { listAll: async () => categories },
     transfersApi: { listPage: page([transfer]), update: vi.fn(), remove: vi.fn() }, currenciesApi: { getSettings: vi.fn() },
     transactionsApi: { update: vi.fn(), remove: vi.fn(), listPage: vi.fn(page([...operations, ...receipts.map(adSalePayment => ({
@@ -69,7 +70,9 @@ it("opens account operations, links to the sale and offers all three recording p
 
 it("edits both sides of a matching transfer and deletes it from the transfers list", async () => {
   openMoney("transfers");
-  fireEvent.click(await screen.findByText(/Archived → Bank/));
+  const open = async () => fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
   const amount = await screen.findByRole("spinbutton", { name: "Amount" });
   expect(screen.getAllByRole("button", { name: /^Archived$/ })).toHaveLength(2);
   fireEvent.change(amount, { target: { value: "150" } });
@@ -77,9 +80,9 @@ it("edits both sides of a matching transfer and deletes it from the transfers li
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transfersApi.update).toHaveBeenCalledWith("transfer",
     expect.objectContaining({ fromAmount: 150, toAmount: 150, fromAccountId: "old", toAccountId: "bank" })));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Actions for Move funds" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  await waitFor(() => expect(screen.queryByRole("spinbutton")).toBeNull());
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Delete transfer" }));
   await waitFor(() => expect(transfersApi.remove).toHaveBeenCalledWith("transfer"));
 });
 
@@ -119,10 +122,38 @@ it("filters operations from the window and clears each choice by its own chip", 
   expect(screen.queryByRole("button", { name: /Remove filter/ })).toBeNull();
 });
 
-it("opens the other lists of Money from its window", async () => {
-  openMoney();
+it("opens the other lists over the current tab and returns to it", async () => {
+  openMoney("transactions");
   fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "Categories" }));
-  expect(window.location.hash).toBe("#categories");
-  expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Categories" }));
+  const list = await screen.findByRole("dialog", { name: "Categories" });
+  expect(window.location.hash).toBe("#transactions/categories");
+  // Both kinds at once, each with its own way to add one.
+  expect(await within(within(list).getByRole("region", { name: "Income" })).findByRole("button", { name: /income$/ })).toBeVisible();
+  expect(within(list).getByRole("region", { name: "Expenses" })).toHaveTextContent("+ Expense category");
+  fireEvent.click(within(list).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(window.location.hash).toBe("#transactions");
+});
+
+it("archives an account and opens its operations from the totals window", async () => {
+  openMoney("manage");
+  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
+  fireEvent.click(await within(list).findByRole("button", { name: /Bank/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+  await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("bank", { isActive: false }));
+  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
+  await waitFor(() => expect(accountsApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "archived" })));
+  fireEvent.click(await within(list).findByRole("button", { name: /Bank/ }));
+  expect(screen.getByRole("button", { name: "Restore from archive" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
+  expect(await screen.findByRole("button", { name: "Remove filter: Bank" })).toBeVisible();
+  expect(window.location.hash).toBe("#transactions");
+});
+
+it("explains the result with the same month figures as Overview", async () => {
+  openMoney("result");
+  const how = await screen.findByRole("dialog", { name: "How the result is counted" });
+  await waitFor(() => expect(how).toHaveTextContent("Result−50 $"));
+  expect(how).toHaveTextContent("All expenses−150 $");
 });

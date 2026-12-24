@@ -62,7 +62,7 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
 }
 
 /** What narrows the list stays on the page, each with its own cross. */
-export function FilterChips({ model: m, transfers }: { model: FinanceOverview; transfers: boolean }) {
+export function FilterChips({ model: m, transfers }: { model: FinanceOverview; transfers?: boolean }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { f, setPeriod, account, category } = useFilters(m);
   const { from, to } = m.period;

@@ -19,7 +19,7 @@
 .row + .row { border-top: 1px solid var(--nx-line); }
 .row:hover { background: var(--color-neutral-950); }
 .caption { display: flex; align-items: center; gap: 12px; color: var(--text-muted); margin-top: 4px; font-size: 13px; font-weight: 400; }
-.icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-neutral-300); background: var(--color-neutral-950); }
+.icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-neutral-300); background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); }
 .icon[data-kind="income"] { background: var(--color-emerald-950); color: var(--color-emerald-300); }
 .icon[data-kind="expense"] { background: var(--color-rose-950); color: var(--color-rose-300); }
 
@@ -37,3 +37,8 @@
 .chosen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .chosen button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 560; background: var(--color-blue-950); color: var(--color-blue-300); overflow-wrap: anywhere; }
 .remove { width: 100%; min-height: 44px; margin-bottom: 18px; font-size: 15px; font-weight: 640; text-align: left; color: var(--color-rose-300); }
+.figures { margin: 4px 0 8px; padding: 14px 16px; border: 1px solid var(--nx-line); border-radius: 16px; font-size: 14px; }
+.figures > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 4px 0; }
+.figures dt { color: var(--color-neutral-300); }
+.figures dd { font-weight: 620; text-align: right; }
+.add { width: 100%; min-height: 50px; margin-top: 12px; border-radius: 12px; font-size: 15px; font-weight: 580; background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); }

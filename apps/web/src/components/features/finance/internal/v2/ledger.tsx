@@ -1,17 +1,16 @@
 import { useState } from "react";
 import Link from "next/link";
-import { Info, Pencil } from "lucide-react";
+import { Info } from "lucide-react";
 import type { Transaction } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { FinanceOverview } from "../internal-finance-overview";
-import { FinanceActionMenu } from "../finance-action-menu";
 import { FinancePagination } from "../finance-pagination";
 import { linkedAdSaleHref, paymentNeedsReview } from "../linked-ad-sale-transaction";
 import { Amount } from "./accounts";
 import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
 import { FilterChips } from "./filters";
-import { Window, WindowRow } from "./window";
+import { Detail } from "./window";
 import styles from "./money.module.css";
 
 const categoryName = (t: Transaction) => t.categoryRef?.name ?? t.category;
@@ -29,31 +28,17 @@ function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
   </p>;
 }
 
-export function Ledger({ model: m, transfers }: { model: FinanceOverview; transfers: boolean }) {
+export function Ledger({ model: m }: { model: FinanceOverview }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [detail, setDetail] = useState<Transaction>();
-  const { transactions } = m;
-  const query = transfers ? m.transfers : transactions;
-  const rows = transactions.data?.items ?? [];
+  const { transactions: query } = m;
+  const rows = query.data?.items ?? [];
   return <>
-    {transfers && <h2 className="mt-4 text-lg font-semibold">{ru ? "Переводы между счетами" : "Transfers between accounts"}</h2>}
-    <FilterChips model={m} transfers={transfers} />
+    <FilterChips model={m} />
     {query.error ? <p role="alert">{ru ? "Ошибка загрузки" : "Could not load operations"}</p> :
       query.isLoading || query.isPlaceholderData ? <p role="status">…</p> :
       !query.data?.items.length ? <p className="mt-4">{ru ? "Таких операций нет" : "No matching operations"}</p> :
-      transfers ? m.transfers.data?.items.map(item => <div key={item.id} className={styles.row}>
-        <Direction kind="transfer" />
-        <button className="min-w-0 flex-1 text-left" onClick={() => m.setEditor({ kind: "transfer", item })}>
-          {item.fromAccount?.name} → {item.toAccount?.name}
-          <span className={styles.caption}>{dayLabel(item.date, ru, m.timezone)} {item.description}</span>
-        </button>
-        <span className="max-w-[35%] text-right">
-          <Amount money={item.displayWithdrawal ?? { currency: item.fromCurrency, amount: String(-item.fromAmount) }} />
-          <span className="block text-emerald-300"><Amount money={item.displayReceipt ?? { currency: item.toCurrency, amount: String(item.toAmount) }} /></span>
-        </span>
-        <FinanceActionMenu label={item.description || "transfer"} onEdit={() => m.setEditor({ kind: "transfer", item })}
-          onDelete={() => m.setDeleting({ kind: "transfer", item })} />
-      </div>) : <>
+      <>
         <Flow rows={rows} partial={query.data.pagination.totalPages > 1} />
         {rows.map(item => {
           const linked = item.adSalePayment;
@@ -83,7 +68,10 @@ export function Ledger({ model: m, transfers }: { model: FinanceOverview; transf
           </div>;
         })}
       </>}
-    {detail && <Window onClose={() => setDetail(undefined)} title={ru ? "Операция" : "Operation"}>
+    {detail && <Detail onClose={() => setDetail(undefined)} title={ru ? "Операция" : "Operation"}
+      remove={{ label: ru ? "Удалить операцию" : "Delete operation", onClick: () => m.setDeleting({ kind: "transaction", item: detail }) }}
+      edit={{ caption: ru ? "сумма, счёт, дата, категория" : "amount, account, date, category",
+        onClick: () => m.setEditor({ kind: "transaction", item: detail }) }}>
       <div className="pt-1 pb-4 text-center">
         <strong className={"block text-4xl font-bold tracking-[-.04em]" + (detail.type === "income" ? " text-emerald-300" : "")}>
           {detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
@@ -91,13 +79,8 @@ export function Ledger({ model: m, transfers }: { model: FinanceOverview; transf
         <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(detail.date, ru, m.timezone), detail.account?.name,
           detail.description && categoryName(detail), detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(", ")}</p>
       </div>
-      <button className={styles.remove} onClick={() => { m.setDeleting({ kind: "transaction", item: detail }); setDetail(undefined); }}>
-        {ru ? "Удалить операцию" : "Delete operation"}</button>
-      <WindowRow icon={<span className={styles.icon}><Pencil size={18} /></span>} title={ru ? "Изменить" : "Edit"}
-        caption={ru ? "сумма, счёт, дата, категория" : "amount, account, date, category"}
-        onClick={() => { m.setEditor({ kind: "transaction", item: detail }); setDetail(undefined); }} />
-    </Window>}
+    </Detail>}
     {query.data && <FinancePagination data={query.data.pagination} loading={query.isFetching}
-      state={transfers ? m.transferPage : m.transactionPage} setState={transfers ? m.setTransferPage : m.setTransactionPage} />}
+      state={m.transactionPage} setState={m.setTransactionPage} />}
   </>;
 }

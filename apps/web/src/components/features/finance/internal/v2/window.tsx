@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Pencil } from "lucide-react";
 import { Modal } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import styles from "./money.module.css";
@@ -25,4 +25,22 @@ export function WindowRow({ icon, title, caption, value, onClick }: {
     <span className="min-w-0 flex-1">{title}{caption && <span className={styles.caption}>{caption}</span>}</span>
     {value ?? <ChevronRight size={16} aria-hidden className="shrink-0 text-neutral-500" />}
   </button>;
+}
+
+/** One chosen item: what it is, delete, then edit. */
+export function Detail({ title, onClose, children, remove, edit }: {
+  title: string; onClose: () => void; children?: ReactNode;
+  remove?: { label: string; onClick: () => void }; edit: { caption?: string; onClick: () => void };
+}) {
+  const ru = useOptionalI18n()?.locale === "ru";
+  return <Window title={title} onClose={onClose}>
+    {children}
+    {remove && <button type="button" className={styles.remove} onClick={() => { onClose(); remove.onClick(); }}>{remove.label}</button>}
+    <WindowRow icon={<span className={styles.icon}><Pencil size={18} /></span>} title={ru ? "Изменить" : "Edit"}
+      caption={edit.caption} onClick={() => { onClose(); edit.onClick(); }} />
+  </Window>;
+}
+
+export function Figures({ rows }: { rows: [label: string, value: ReactNode][] }) {
+  return <dl className={styles.figures}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
