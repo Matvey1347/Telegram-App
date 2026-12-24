@@ -1,3 +1,4 @@
+import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -53,10 +54,15 @@ it("lists the figures once there are posts and explains the missing ones", async
   expect(screen.getAllByText(/^No data:/).length).toBeGreaterThan(0);
 });
 
-it("saves the verdict and then shows how the test ended", async () => {
+it("asks before a verdict: cancel saves nothing, finish saves it and shows how the test ended", async () => {
   vi.mocked(completeDashboardTheory).mockResolvedValue({ ...vp, endedOn: "2026-12-20", outcome: "FAILURE" });
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Unsuccessful" }));
+  expect(screen.getByRole("dialog", { name: "Finish the test as unsuccessful?" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(completeDashboardTheory).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Unsuccessful" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
   expect(await screen.findByText("Dec 12 – Dec 20, unsuccessful")).toBeVisible();
   expect(completeDashboardTheory).toHaveBeenCalledWith("vp", expect.objectContaining({ outcome: "FAILURE" }));
   expect(screen.queryByRole("button", { name: "Successful" })).toBeNull();
@@ -66,6 +72,7 @@ it("gives a member without the right no verdict buttons and says when saving fai
   vi.mocked(completeDashboardTheory).mockRejectedValue(new Error("offline"));
   const first = show();
   fireEvent.click(await screen.findByRole("button", { name: "Successful" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the experiment.");
   first.unmount();
   vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: false, vpTestId: "vp", tests: [vp] });

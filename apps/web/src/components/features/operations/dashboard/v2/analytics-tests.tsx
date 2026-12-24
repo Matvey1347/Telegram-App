@@ -1,9 +1,10 @@
 "use client";
 
-import type { DashboardComparison } from "@telegram-system/shared";
+import { useState } from "react";
+import type { DashboardComparison, DashboardTheoryOutcome } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
-import { Button } from "@/components/ui/v2/primitives";
+import { Button, Modal } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DashboardPeriod } from "../dashboard-period";
 import { useTheoryReportItems } from "../dashboard-theory-period-report";
@@ -51,6 +52,7 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
 
 function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: DashboardComparison["postcardTheory"]; period: DashboardPeriod }) {
   const { query, selected, isVp, selection, selectedEvidence, complete, busy } = useDashboardTheories({ evidence, period });
+  const [verdict, setVerdict] = useState<DashboardTheoryOutcome>();
   const report = selectedEvidence?.periodReport;
   const items = useTheoryReportItems(report, ru);
   if (query.isLoading) return <Skeleton className="mt-3 h-40 w-full" />;
@@ -62,9 +64,10 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
   // Right after a verdict the card keeps the finished test and says how it ended.
   const state = !selected.endedOn ? (ru ? "сегодня, идёт" : "today, running")
     : `${day(selected.endedOn)}, ${selected.outcome === "SUCCESS" ? (ru ? "успешно" : "successful") : ru ? "неуспешно" : "unsuccessful"}`;
+  const title = isVp ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title;
   return (
     <div className={styles.card}>
-      <h3>{isVp ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title}</h3>
+      <h3>{title}</h3>
       <p className={styles.caption}>{day(selected.startedOn)} – {state}</p>
       {isVp && (selection.isFetching ? <Skeleton className="mt-3 h-24 w-full" />
         : selection.isError
@@ -81,13 +84,26 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
               ))}
             </dl>)}
       {!selected.endedOn && query.data?.canManage && <div className={styles.verdict}>
-        <Button variant="secondary" disabled={busy} onClick={() => complete.mutate({ id: selected.id, outcome: "SUCCESS" })}>
+        <Button variant="secondary" disabled={busy} onClick={() => setVerdict("SUCCESS")}>
           {ru ? "Успешно" : "Successful"}
         </Button>
-        <Button variant="secondary" disabled={busy} onClick={() => complete.mutate({ id: selected.id, outcome: "FAILURE" })}>
+        <Button variant="secondary" disabled={busy} onClick={() => setVerdict("FAILURE")}>
           {ru ? "Неуспешно" : "Unsuccessful"}
         </Button>
       </div>}
+      <Modal
+        open={Boolean(verdict)}
+        onClose={() => setVerdict(undefined)}
+        title={verdict === "SUCCESS" ? (ru ? "Завершить тест успешно?" : "Finish the test as successful?") : ru ? "Завершить тест неуспешно?" : "Finish the test as unsuccessful?"}
+        footer={<Button className="w-full" onClick={() => {
+          if (verdict) complete.mutate({ id: selected.id, outcome: verdict });
+          setVerdict(undefined);
+        }}>{ru ? "Завершить" : "Finish"}</Button>}
+      >
+        <p className="text-sm text-neutral-300">
+          {ru ? `«${title}» закончится сегодня. Открыть его снова нельзя.` : `“${title}” ends today. It cannot be opened again.`}
+        </p>
+      </Modal>
       {complete.isError && <p role="alert" className="mt-2 text-sm text-rose-300">
         {ru ? "Не удалось сохранить тест." : "Could not save the experiment."}
       </p>}
