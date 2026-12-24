@@ -50,7 +50,7 @@ export function useCrossPromotionDraftState({
   initial: CrossPromotionPlan | null;
   kind: CrossPromotionPlanKind;
   initialDraftId?: string | null;
-  /** The channel and time a new promotion starts with. */
+  /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
   const [iconId, setIconId] = useState<string | null>(null);
@@ -273,13 +273,14 @@ export function useCrossPromotionDraftState({
     ],
   );
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
-    const instant = slot ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
+    const instant = slot?.channelId ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
+    const day = slot?.channelId === null ? slot.day : channelLocalDateKey(instant, timezone);
     return {
       iconId: null,
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: slot ? [slot.channelId] : [],
+      publisherIds: slot?.channelId ? [slot.channelId] : [],
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
@@ -287,8 +288,8 @@ export function useCrossPromotionDraftState({
       targets: [],
       post: emptyPost(),
       additionalPublisherPosts: [],
-      date: channelLocalDateKey(instant, timezone),
-      partnerDate: channelLocalDateKey(instant, timezone),
+      date: day,
+      partnerDate: day,
       time: channelLocalTime(instant, timezone),
       publisherSettings: emptySettings(),
       partnerSettings: emptySettings(),

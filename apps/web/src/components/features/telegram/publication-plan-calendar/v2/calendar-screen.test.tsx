@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
@@ -44,7 +44,23 @@ it("hands the exact channel and instant to creation",async()=>{
     const url=new URL(screen.getByText("Sell an ad").closest("a")!.href);
     expect(url.searchParams.get("create-channel")).toBe("b");
     expect(url.searchParams.get("create-at")).toBe(at.toISOString());
+    // A post opens the editor of the chosen channel, not of the last used one.
+    const post=new URL(screen.getByText("my own, not an ad").closest("a")!.href);
+    expect(post.searchParams.get("channelId") ?? post.pathname).toContain("b");
+    expect(screen.getByRole("heading",{name:/^Today, .*, 23:59$/})).toBeVisible();
   } finally {unmount(); read.mockRestore();}
+});
+
+it("hands the day of \"Add on\" to creation, with the channel and time still to choose",async()=>{
+  vi.useFakeTimers({toFake:["Date"],now:new Date("2026-12-24T12:00:00Z")});
+  const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  try {
+    const saturday=await screen.findByRole("region",{name:"26 December"});
+    fireEvent.click(await within(saturday).findByRole("button",{name:"add"}));
+    fireEvent.click(screen.getByRole("button",{name:"Add on 26 December"}));
+    expect(screen.getByText("Sell an ad").closest("a")).toHaveAttribute("href","/ad-sales/sales?create-new=sale&create-day=2026-12-26");
+    expect(screen.getByText("Plan a VP").closest("a")!.getAttribute("href")).toContain("create-day=2026-12-26");
+  } finally {unmount(); vi.useRealTimers();}
 });
 
 it("keeps the VP visible with one editor action when a dashboard batch fails",async()=>{

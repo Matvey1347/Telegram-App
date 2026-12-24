@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { canonicalizeTimeInputValue, TimeInput } from "@/components/ui/time-input";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useAuth } from "@/hooks/use-auth";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
@@ -29,7 +29,7 @@ function weekDays(day: string, offset: number) {
 export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }: {
   calendar: DayCalendar; day: string;
   entry: (item: DayItem, covers: boolean) => ReactNode;
-  canCreate: (id: string) => boolean; onCreate: (slot: CreateSlot) => void; onClose: () => void;
+  canCreate: (id: string) => boolean; onCreate: (slot: ExactSlot) => void; onClose: () => void;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();

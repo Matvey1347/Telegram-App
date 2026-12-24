@@ -143,4 +143,13 @@ describe("useCrossPromotionDraftState", () => {
     await waitFor(() => expect(result.current.publisherIds).toEqual(["city"]));
     expect(result.current).toMatchObject({ date: "2026-12-22", time: "18:30" });
   });
+
+  it("starts a new promotion on the chosen day with the channel still to choose", async () => {
+    const slot = { channelId: null, day: "2099-12-26" };
+    const { result } = renderHook(
+      () => useCrossPromotionDraftState({ open: true, initial: null, kind: "DIRECT_MUTUAL", initialDraftId: null, slot }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toMatchObject({ date: "2099-12-26", partnerDate: "2099-12-26", publisherIds: [] }));
+  });
 });
