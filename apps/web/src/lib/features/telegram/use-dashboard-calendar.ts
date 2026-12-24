@@ -17,6 +17,8 @@ async function readCalendar(ids: string[], range: { from: string; to: string }):
     adSlotsByChannel: Object.assign({}, ...parts.map((part) => part.adSlotsByChannel)),
     publications: parts.flatMap((part) => part.publications),
     placements: parts.flatMap((part) => part.placements),
+    // An API deployed a moment later than the web app does not send them yet.
+    carriedTops: parts.flatMap((part) => part.carriedTops ?? []),
   };
 }
 

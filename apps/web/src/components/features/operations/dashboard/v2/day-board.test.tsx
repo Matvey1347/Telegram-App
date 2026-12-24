@@ -1,5 +1,5 @@
 import type { DashboardAdPlacement, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DayBoard } from "./day-board";
 import { calendarItems, shortFormat } from "./day-calendar-model";
@@ -23,7 +23,7 @@ const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT") =>
 function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")]) {
   const onOpenSale = vi.fn();
   render(<DayBoard onOpenSale={onOpenSale} calendar={{
-    now: new Date(at("11:20")), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }],
+    now: new Date(at("11:20")), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
@@ -80,6 +80,31 @@ describe("day board", () => {
     show({}, [ad({ topMinutes: 180, publishedAt: null })]);
     expect(screen.getByRole("button", { name: "City, 12:00: another ad is on top" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "City, 18:30: free" })).toBeDisabled();
+  });
+
+  it("offers only what the channel itself allows", () => {
+    show({ postableChannels: [] });
+    fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
+    const links = within(screen.getByRole("dialog", { name: "Today, 18:30" })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([expect.stringContaining("create-new=mutual-promotion")]);
+  });
+
+  it("does not offer a place in a channel where nothing can be created", () => {
+    Object.assign(access, { isOwner: false, permissionKeys: ["posts.create"] });
+    show({ postableChannels: [] });
+    expect(screen.getByRole("button", { name: "City, 18:30: free" })).toBeDisabled();
+    cleanup();
+    show();
+    expect(screen.getByRole("button", { name: "City, 18:30: free" })).toBeEnabled();
+  });
+
+  it("warns about a top promised yesterday until it ends", () => {
+    show({
+      now: new Date(at("00:05")), slots: { city: [slot("00:15"), slot("00:45")] },
+      carriedTops: [{ channelId: "other", until: at("23:00") }, { channelId: "city", until: at("00:45") }],
+    }, [], []);
+    expect(screen.getByRole("button", { name: "City, 00:15: another ad is on top" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 00:45: free" })).toBeInTheDocument();
   });
 
   it("says a slot is taken when nothing here explains what took it", () => {

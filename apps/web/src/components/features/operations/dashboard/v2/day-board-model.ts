@@ -13,9 +13,10 @@ export type Board = { columns: string[]; rows: { channelId: string; cells: Board
  * Channels × times of one local day. Ad mode shows the ad slots with whatever took them, plus ads
  * and VPs outside the slots; the full mode groups everything by hour, so a busy day stays readable.
  */
-export function buildBoard({ mode, day, timezone, now, channelIds, items, slots }: {
+export function buildBoard({ mode, day, timezone, now, channelIds, items, slots, carriedTops = [] }: {
   mode: BoardMode; day: string; timezone: string; now: Date; channelIds: string[]; items: DayItem[];
   slots?: TelegramDashboardCalendar["adSlotsByChannel"];
+  carriedTops?: TelegramDashboardCalendar["carriedTops"];
 }): Board {
   const columnOf = (at: string) => {
     const time = channelLocalTime(at, timezone);
@@ -38,8 +39,12 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots 
   const rows = channelIds.map((channelId) => {
     const own = shown.filter((item) => item.channelId === channelId);
     const ownSlots = slotsOf(channelId);
-    const tops = items.flatMap(({ ad, at, channelId: owner }) =>
-      ad?.topMinutes && owner === channelId ? [{ from: Date.parse(at), to: Date.parse(at) + ad.topMinutes * 60_000 }] : []);
+    const tops = [
+      ...items.flatMap(({ ad, at, channelId: owner }) =>
+        ad?.topMinutes && owner === channelId ? [{ from: Date.parse(at), to: Date.parse(at) + ad.topMinutes * 60_000 }] : []),
+      // Yesterday's late ads are not on the board, but their time on top reaches into it.
+      ...carriedTops.filter((top) => top.channelId === channelId).map(({ until }) => ({ from: -Infinity, to: Date.parse(until) })),
+    ];
     const cells = columns.map((column): BoardCell => {
       const cellItems = own.filter((item) => columnOf(placeOf(item)) === column);
       const cellSlots = ownSlots.filter((slot) => columnOf(slot.at) === column);

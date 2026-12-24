@@ -24,7 +24,7 @@ const PLACE_KINDS = ["sale", "mutual-promotion", "post"];
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
-  const { days, timezone, now, channels, items, slots } = calendar;
+  const { days, timezone, now, channels, postableChannels, items, slots, carriedTops } = calendar;
   const [picked, setPicked] = useState(days[0]);
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
@@ -33,8 +33,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const [placeOpen, setPlaceOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
-    () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots }),
-    [mode, day, timezone, now, channels, items, slots],
+    () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
+    [mode, day, timezone, now, channels, items, slots, carriedTops],
   );
   const nowTime = channelLocalTime(now, timezone);
   const current = day === days[0] ? board.columns.findLastIndex((time) => time <= nowTime) : 0;
@@ -46,6 +46,9 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   }, [current, day, mode]);
 
   const actions = createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
+  // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
+  const actionsFor = (id: string) => postableChannels.some((channel) => channel.id === id)
+    ? actions : actions.filter(({ kind }) => kind === "mutual-promotion");
   const titleOf = (id: string) => channels.find((channel) => channel.id === id)?.title ?? "";
   const dateText = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
@@ -111,7 +114,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                     const label = `${channel.title}, ${time}: ${underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free")}`;
                     return (
                       <button key={at} type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={label} title={label}
-                        disabled={!actions.length} onClick={() => { setPlace({ channelId, at }); setPlaceOpen(true); }}>
+                        disabled={!actionsFor(channelId).length} onClick={() => { setPlace({ channelId, at }); setPlaceOpen(true); }}>
                         {mode === "all" && <small>{time}</small>}
                         {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
                       </button>
@@ -144,7 +147,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
           id="v2-create-place" open={placeOpen} onClose={() => setPlaceOpen(false)}
           title={place ? `${dayName(day, true)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
-          actions={place ? actions.map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}
+          actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}
         />,
         document.body,
       )}
