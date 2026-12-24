@@ -127,6 +127,21 @@ export class CrossPromotionPlansController {
     return this.admission.publishNow(user.sub, id, dto, key);
   }
 
+  /** Starts the job that edits partner posts in place in every channel. */
+  @Post(':id/publication-update-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublicationUpdate(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query('publicationId') publicationId: string | string[] | undefined,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    const ids = [...new Set([publicationId ?? []].flat())];
+    return this.admission.updatePublication(user.sub, id, ids, dto, key);
+  }
+
   @Post('drafts')
   @VpPermission('advertising.create')
   saveDraft(

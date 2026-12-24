@@ -7,6 +7,7 @@ import { CardActionsMenu, CardMenuLink } from "@/components/ui/card-actions-menu
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { DayBoard } from "./day-board";
 import { DaySchedule } from "./day-schedule";
 import { TodayHero } from "./today-hero";
 import styles from "./today-v2.module.css";
@@ -39,7 +40,10 @@ export function TodayV2() {
       ) : calendar.loading ? (
         <Skeleton className={styles.calendarSkeleton} />
       ) : (
-        <DaySchedule calendar={calendar} onOpenSale={setSaleId} />
+        <div className={styles.cols}>
+          <DayBoard calendar={calendar} onOpenSale={setSaleId} />
+          <DaySchedule calendar={calendar} onOpenSale={setSaleId} />
+        </div>
       )}
       {saleId && (
         <SaleEditor

@@ -19,6 +19,8 @@ import { WorkspaceMembersSection } from "@/components/features/workspace/workspa
 
 import { WorkspaceSelectorSettings } from "@/components/features/workspace/workspace-selector-settings";
 import { useI18n } from "@/providers/i18n-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { SettingRows, type SettingRow } from "@/components/ui/v2/setting-rows";
 
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
@@ -30,6 +32,7 @@ export function WorkspaceSettingsPage() {
 
 function WorkspaceSettings() {
   const { t } = useI18n();
+  const isV2 = useIsV2();
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const workspaceAccess = me.data?.workspace.access;
@@ -95,6 +98,83 @@ function WorkspaceSettings() {
     setWorkspaceIconId(me.data.workspace.avatarIcon?.id ?? null);
   }, [me.data]);
 
+  const workspaceFields = (
+    <>
+      <WorkspaceSelectorSettings />
+      {canManageWorkspace ? <div className="space-y-3 border-t border-neutral-800 pt-4">
+        <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+          <div>
+            <label className="mb-1 block text-sm text-neutral-300">
+              {t("navigation.emoji")}
+            </label>
+            <IconPicker
+              iconId={workspaceIconId}
+              icon={me.data?.workspace.avatarPresentation}
+              onChange={setWorkspaceIconId}
+              compact
+              iconOnly
+              ariaLabel={t("navigation.emoji")}
+              className="!h-10 !min-w-10 !rounded-lg !border-neutral-700 !bg-neutral-950 px-2 text-lg"
+              iconClassName="!h-8 !w-8 !rounded-md !border-0 !bg-transparent"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <label className="mb-1 block text-sm text-neutral-300">
+              Workspace name
+            </label>
+            <Input
+              value={workspaceName}
+              onChange={(e) => setWorkspaceName(e.target.value)}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-sm text-neutral-300">
+            Workspace timezone
+          </label>
+          <TimezoneSelect
+            value={workspaceTimezone}
+            onChange={setWorkspaceTimezone}
+          />
+        </div>
+        <div className="flex justify-end gap-3">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="danger"
+              onClick={() => setWorkspaceDeleteOpen(true)}
+              disabled={deleteWorkspaceMutation.isPending}
+            >
+              Delete
+            </Button>
+            <Button
+              onClick={() =>
+                workspaceMutation.mutate({
+                  name: workspaceName.trim(),
+                  timezone: workspaceTimezone.trim() || "Europe/Warsaw",
+                  avatarIconId: workspaceIconId,
+                })
+              }
+              disabled={
+                !workspaceName.trim() ||
+                !workspaceTimezone.trim() ||
+                workspaceMutation.isPending
+              }
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      </div> : null}
+    </>
+  );
+  const members = <WorkspaceMembersSection embedded />;
+  const rows: SettingRow[] = [
+    { id: "workspace", title: "Workspace", caption: me.data?.workspace.name, content: <div className="space-y-4">{workspaceFields}</div> },
+    ...(canViewMembers ? [{ id: "members", title: "Team and roles", caption: "Members, roles and access", content: members }] : []),
+    { id: "notifications", title: "Notifications", caption: "Telegram delivery and recipients", href: "/settings/notifications" },
+    { id: "profile", title: "Profile", caption: "Name, password and appearance", href: "/account" },
+  ];
+
   return (
     <>
       <PageHeader
@@ -102,82 +182,18 @@ function WorkspaceSettings() {
         subtitle="People, access, automation and workspace settings in one place."
       />
       {me.isLoading ? <LoadingState /> : null}
-      <div className="space-y-4">
+      {isV2 ? <SettingRows rows={rows} /> : <div className="space-y-4">
         <Card>
           <div className="space-y-4">
-            <WorkspaceSelectorSettings />
-            {canManageWorkspace ? <div className="space-y-3 border-t border-neutral-800 pt-4">
-              <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
-                <div>
-                  <label className="mb-1 block text-sm text-neutral-300">
-                    {t("navigation.emoji")}
-                  </label>
-                  <IconPicker
-                    iconId={workspaceIconId}
-                    icon={me.data?.workspace.avatarPresentation}
-                    onChange={setWorkspaceIconId}
-                    compact
-                    iconOnly
-                    ariaLabel={t("navigation.emoji")}
-                    className="!h-10 !min-w-10 !rounded-lg !border-neutral-700 !bg-neutral-950 px-2 text-lg"
-                    iconClassName="!h-8 !w-8 !rounded-md !border-0 !bg-transparent"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <label className="mb-1 block text-sm text-neutral-300">
-                    Workspace name
-                  </label>
-                  <Input
-                    value={workspaceName}
-                    onChange={(e) => setWorkspaceName(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm text-neutral-300">
-                  Workspace timezone
-                </label>
-                <TimezoneSelect
-                  value={workspaceTimezone}
-                  onChange={setWorkspaceTimezone}
-                />
-              </div>
-              <div className="flex justify-end gap-3">
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="danger"
-                    onClick={() => setWorkspaceDeleteOpen(true)}
-                    disabled={deleteWorkspaceMutation.isPending}
-                  >
-                    Delete
-                  </Button>
-                  <Button
-                    onClick={() =>
-                      workspaceMutation.mutate({
-                        name: workspaceName.trim(),
-                        timezone: workspaceTimezone.trim() || "Europe/Warsaw",
-                        avatarIconId: workspaceIconId,
-                      })
-                    }
-                    disabled={
-                      !workspaceName.trim() ||
-                      !workspaceTimezone.trim() ||
-                      workspaceMutation.isPending
-                    }
-                  >
-                    Save
-                  </Button>
-                </div>
-              </div>
-            </div> : null}
+            {workspaceFields}
           </div>
         </Card>
         {canViewMembers ? (
           <section>
-            <WorkspaceMembersSection embedded />
+            {members}
           </section>
         ) : null}
-      </div>
+      </div>}
       <ConfirmDeleteModal
         open={workspaceDeleteOpen}
         onClose={() => setWorkspaceDeleteOpen(false)}
