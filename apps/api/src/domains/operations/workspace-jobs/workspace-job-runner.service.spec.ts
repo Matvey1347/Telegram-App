@@ -361,6 +361,40 @@ describe('WorkspaceJobRunner', () => {
     expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
   });
 
+  it('keeps one more place for a job whose post is due soon', async () => {
+    const table = jobTable();
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    for (let index = 0; index < 3; index += 1) table.add();
+    const started: string[] = [];
+    const step = gate();
+    const runner = startProcess(
+      table,
+      threeSteps((index, jobId) => {
+        if (index === 1) started.push(jobId);
+        return step.closed;
+      }),
+    );
+    runner.wake();
+    await settle();
+
+    // Neither a job without a post time nor one due later takes the place.
+    table.add();
+    table.add({ deadlineAt: at(120) });
+    runner.wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-2', 'job-3']);
+
+    table.add({ deadlineAt: at(10) });
+    table.add({ deadlineAt: at(20) });
+    runner.wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-2', 'job-3', 'job-6']);
+
+    step.open();
+    await settle();
+    expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
+  });
+
   it('continues a job whose process died, once its lease has run out', async () => {
     const table = jobTable();
     const startedAt = new Date(Date.now() - 30_000);

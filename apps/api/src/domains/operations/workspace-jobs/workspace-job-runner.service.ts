@@ -25,6 +25,12 @@ import {
 import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
 
 const MAX_RUNNING = 3;
+/**
+ * One place above the limit, only for a job whose post is due within the
+ * window: long jobs must not make it miss its time.
+ */
+const URGENT_PLACES = 1;
+const URGENT_WINDOW_MS = 30 * 60_000;
 const MAX_FAILURES = 50;
 const SHUTDOWN_WAIT_MS = 20_000;
 const DRAIN_RETRY_MS = [15_000, 60_000, 300_000, 900_000];
@@ -138,8 +144,8 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   }
 
   private async drain() {
-    while (!this.stopped && this.running.size < MAX_RUNNING) {
-      const row = await this.claim();
+    while (!this.stopped && this.running.size < MAX_RUNNING + URGENT_PLACES) {
+      const row = await this.claim(this.running.size >= MAX_RUNNING);
       if (!row) return this.armNextDue();
       this.start(row);
     }
@@ -155,11 +161,14 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   }
 
   /** Nearest deadline first, then oldest. */
-  private async claim() {
+  private async claim(urgentOnly: boolean) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const now = new Date();
       const due: Prisma.WorkspaceJobWhereInput = {
         ...this.scope(),
+        ...(urgentOnly && {
+          deadlineAt: { lte: new Date(now.getTime() + URGENT_WINDOW_MS) },
+        }),
         OR: [
           {
             status: 'QUEUED',
