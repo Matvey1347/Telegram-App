@@ -4,12 +4,19 @@ import actions from "./common-actions";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import newSale from "./new-sale";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  "common.previousMonth": "Previous month",
+  "common.nextMonth": "Next month",
+  "common.syncStatus": "Sync status",
+  "common.syncInfo": "About sync",
+  "common.addFormat": "Add format",
   "adSale.belowReceived": "Less than already received: edit the payment first.",
   "adSale.unpaidBalance": "Received {received}, not paid {outstanding}",
   "adSale.dealKind": "Deal type",

@@ -1,9 +1,11 @@
 import crmClients from "./crm-clients";
 import en from "@/i18n/locales/en/common";
 import agents from "./agents";
+import newSale from "./new-sale";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
@@ -443,6 +445,11 @@ const common = {
   "common.loading": "Загрузка…",
   "common.noData": "Нет данных",
   "common.refresh": "Обновить",
+  "common.previousMonth": "Предыдущий месяц",
+  "common.nextMonth": "Следующий месяц",
+  "common.syncStatus": "Состояние синхронизации",
+  "common.syncInfo": "О синхронизации",
+  "common.addFormat": "Добавить формат",
   "common.open": "Открыть",
   "common.remove": "Убрать",
   "common.import": "Импорт",
