@@ -11,7 +11,7 @@ import { TelegramInviteLinkCreatorAvatar as SharedInviteLinkCreatorAvatar } from
 import type { AdCampaign, AdCampaignInviteLinkRefreshProgress, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
 import { Table } from "@/components/ui/primitives";
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
-import { effectiveCampaignKpiStatus, campaignMetrics } from "./campaign-performance-metrics";
+import { campaignRowNumbers } from "./campaign-row-numbers";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
 
 // Модалки с графиками тянут recharts: грузим только при открытии.
@@ -418,62 +418,7 @@ export function AdCampaignsTable({
 
   const normalizedCampaigns = useMemo(
     () =>
-      campaigns.map((campaign) => {
-        const hasWindows = Boolean(campaign.inviteLinkWindows?.length);
-        const inviteLinkJoined = Number(campaign.inviteLinks?.reduce(
-            (sum, link) => sum + Number(link.joinedCount ?? 0),
-            0,
-          ) ?? 0,
-        );
-        const inviteLinkAttributed = Number(campaign.inviteLinks?.reduce(
-            (sum, link) =>
-              sum +
-              Number(link.joinedCount ?? 0) +
-              Number(link.requestedCount ?? 0),
-            0,
-          ) ?? 0,
-        );
-        const joined =
-          !hasWindows && inviteLinkJoined > 0
-            ? inviteLinkJoined
-            : Number(
-                campaign.analytics?.joinedCount ?? campaign.joinedCount ?? 0,
-              );
-        const pending =
-          !hasWindows && inviteLinkAttributed > 0
-            ? Math.max(0, inviteLinkAttributed - inviteLinkJoined)
-            : Number(campaign.analytics?.requestedCount ?? 0);
-        const attributed =
-          !hasWindows && inviteLinkAttributed > 0
-            ? inviteLinkAttributed
-            : Number(campaign.analytics?.attributedCount ?? joined + pending);
-        const net =
-          campaign.analytics?.netGrowth ?? campaign.netGrowthCount ?? joined;
-        const left = campaign.analytics?.leftCount ?? campaign.leftCount ?? 0;
-        const cost = Number(campaign.price || campaign.costAmount || 0);
-        const primaryCost = Number(campaign.priceInPrimaryCurrency ?? 0);
-        const costPerJoined = attributed > 0 ? cost / attributed : null;
-        const primaryCostPerJoined =
-          attributed > 0 ? primaryCost / attributed : null;
-        const metrics = campaignMetrics(campaign);
-        const kpiStatus = campaign.resultMoney
-          ? campaign.resultMoney.kpi?.status ?? "unknown"
-          : effectiveCampaignKpiStatus(campaign, costPerJoined, rates);
-        return {
-          campaign,
-          joined,
-          pending,
-          attributed,
-          net,
-          left,
-          cost,
-          primaryCost,
-          costPerJoined,
-          primaryCostPerJoined,
-          metrics,
-          kpiStatus,
-        };
-      }),
+      campaigns.map((campaign) => campaignRowNumbers(campaign, rates)),
     [campaigns, rates],
   );
 

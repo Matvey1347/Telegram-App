@@ -21,6 +21,8 @@ import { resolvePaymentTime } from "./payment-time";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { DealOverviewV2 } from "./v2/deal-overview-v2";
 
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
@@ -121,6 +123,7 @@ function saleRevision(sale: TelegramAdSale) {
 }
 
 function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {
+  const Overview = useIsV2() ? DealOverviewV2 : DealOverview;
   // Hold the exact revision the operator began editing. Background query
   // refreshes must not overwrite the draft or silently advance its version.
   const [sourceSale, setSourceSale] = useState(props.sale);
@@ -516,7 +519,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           systemBotConnected={props.systemBotConnected}
         />
       ) : (
-        <DealOverview
+        <Overview
           sale={sale}
           origin={origin}
           sellerMemberId={sellerMemberId}

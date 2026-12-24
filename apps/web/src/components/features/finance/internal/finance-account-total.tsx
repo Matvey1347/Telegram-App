@@ -6,7 +6,7 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { AccountScope } from "./account-groups";
 
-export function FinanceAccountTotal({ scope }: { scope: AccountScope }) {
+export function useAccountTotal(scope: AccountScope) {
   const currency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
   const total = useQuery({
@@ -14,12 +14,17 @@ export function FinanceAccountTotal({ scope }: { scope: AccountScope }) {
     queryFn: () => accountsApi.balances({ scope, displayCurrency: currency }),
     enabled: Boolean(currency),
   });
-  if (!currency) return null;
   const amounts = total.data?.length
     ? total.data.map(({ currency, balance, rateUnavailable }) => ({ currency, amount: String(balance), rateUnavailable }))
-    : [{ amount: "0", currency }];
+    : [{ amount: "0", currency: currency ?? "" }];
   const label = i18n?.locale === "ru" ? "Всего" : "Total";
   const unavailable = i18n?.locale === "ru" ? "Итог недоступен" : "Total unavailable";
+  return { currency, total, amounts, label, unavailable };
+}
+
+export function FinanceAccountTotal({ scope }: { scope: AccountScope }) {
+  const { currency, total, amounts, label, unavailable } = useAccountTotal(scope);
+  if (!currency) return null;
   return (
     <div className="flex min-h-9 items-center gap-2 rounded-lg border border-neutral-800 px-2.5 text-sm tabular-nums">
       <span className="text-neutral-400">{label}</span>

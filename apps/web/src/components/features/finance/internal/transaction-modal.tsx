@@ -154,18 +154,7 @@ function transactionDefaults(
       };
 }
 
-export function InternalTransactionModal({
-  open,
-  onClose,
-  onSubmit,
-  title,
-  accounts,
-  categories,
-  members,
-  initial,
-  initialType,
-  saving = false,
-}: {
+export type TransactionModalProps = {
   open: boolean;
   saving?: boolean;
   onClose: () => void;
@@ -177,7 +166,9 @@ export function InternalTransactionModal({
   initial?: Transaction;
   /** Type of a new transaction; ignored while editing. */
   initialType?: InternalTransactionValues["type"];
-}) {
+};
+
+export function useTransactionForm({ open, initial, initialType, accounts, categories }: TransactionModalProps) {
   const formId = useId();
   const {
     register,
@@ -277,6 +268,20 @@ export function InternalTransactionModal({
     }
   }, [availableCategories, categories, getValues, setValue]);
 
+  return {
+    formId, register, handleSubmit, watch, setValue, errors, type, accountId, categoryId, memberId,
+    telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
+    isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
+  };
+}
+
+export function InternalTransactionModal(props: TransactionModalProps) {
+  const { open, onClose, onSubmit, title, accounts, members, initial, saving = false } = props;
+  const {
+    formId, register, handleSubmit, watch, setValue, errors, type, accountId, categoryId, memberId,
+    telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
+    isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
+  } = useTransactionForm(props);
   return (
     <Modal
       open={open}
