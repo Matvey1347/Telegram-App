@@ -59,6 +59,9 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
     }}
     onKeyDown={e => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      // A window or dropdown portaled beside the sheet closes itself first.
+      if (e.currentTarget.querySelector("[data-app-modal]")) return;
+      if (!e.currentTarget.firstElementChild?.contains(e.target as Node)) return e.preventDefault();
       e.stopPropagation();
       e.preventDefault();
       close();
