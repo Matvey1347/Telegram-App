@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
+import { ORIGINS, acquireLock, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -167,6 +167,21 @@ await new Promise((r) => setTimeout(r, 1500));
   assert.equal(results.filter((r) => /site: published/.test(r)).length, 1, results.join("---"));
   assert.equal(readFileSync(calls, "utf8"), "1\n");
   assert.equal(existsSync(lock), false);
+});
+
+test("only the holder of the takeover guard may replace a stale publication lock", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-guard-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const lock = join(dir, "site-publish.lock"), guard = `${lock}.takeover`;
+  const stale = (file) => { writeFileSync(file, "dead"); utimesSync(file, new Date(0), new Date(0)); };
+  stale(lock);
+  writeFileSync(guard, "other"); // another process is replacing the lock right now
+  assert.equal(acquireLock(lock), false);
+  assert.equal(readFileSync(lock, "utf8"), "dead", "the lock is left to the guard holder");
+  stale(guard); // its owner died: the guard must not block publications for ever
+  assert.equal(acquireLock(lock), false);
+  assert.equal(acquireLock(lock), true);
+  assert.equal(existsSync(guard), false);
 });
 
 test("origin defaults to owner and rejects unknown values", () => {

@@ -308,20 +308,27 @@ export function siteSignature({ tasks, spend, merges = [] }) {
 }
 
 // Atomic single-flight lock ("wx" fails if the file exists). A lock older than 10
-// minutes is left by a dead process: the rename lets only one caller remove it.
-function acquireLock(lock) {
-  const create = () => {
-    try { writeFileSync(lock, String(process.pid), { flag: "wx" }); return true; }
+// minutes is left by a dead process. Replacing it takes a second "wx" guard and
+// re-checks the age under it, so nobody removes a lock another caller just created.
+export function acquireLock(lock) {
+  const create = (file) => {
+    try { writeFileSync(file, String(process.pid), { flag: "wx" }); return true; }
     catch (e) { if (e.code === "EEXIST") return false; throw e; }
   };
-  if (create()) return true;
+  const isStale = (file) => Date.now() - statSync(file).mtimeMs >= 10 * 60_000;
+  if (create(lock)) return true;
+  const guard = `${lock}.takeover`;
   try {
-    if (Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return false;
-    const stale = `${lock}.${process.pid}`;
-    renameSync(lock, stale);
-    unlinkSync(stale);
+    if (!create(guard)) {
+      if (isStale(guard)) unlinkSync(guard); // the next call takes over
+      return false;
+    }
+    try {
+      if (!isStale(lock)) return false;
+      unlinkSync(lock);
+      return create(lock);
+    } finally { unlinkSync(guard); }
   } catch { return false; }
-  return create();
 }
 
 // Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
