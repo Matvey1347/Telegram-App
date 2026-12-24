@@ -262,6 +262,150 @@ describe('CrossPromotionPlanLifecycleService', () => {
     });
   });
 
+  it.each([
+    ['never checked', null],
+    ['checked long ago', new Date('2026-12-20T10:00:00.000Z')],
+  ])(
+    'sleeps until the second publication day while its post is %s',
+    async (_label, telegramIdLastCheckedAt) => {
+      const now = new Date('2026-12-23T09:00:00.000Z');
+      const secondDay = '2026-12-24T08:10:00.000Z';
+      const slot = (scheduledAt: string, deleteAt: string) => ({
+        telegramChannelId: 'channel-1',
+        scheduledAt,
+        deleteAt,
+      });
+      const prisma = {
+        crossPromotionPlan: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              ...duePlan,
+              publicationPost: {
+                ...duePlan.publicationPost,
+                publisherPlacements: undefined,
+                publisherPublications: [
+                  {
+                    id: 'first',
+                    placements: [slot('2026-12-23T08:10:00.000Z', secondDay)],
+                  },
+                  {
+                    id: 'second',
+                    placements: [slot(secondDay, '2026-12-25T08:10:00.000Z')],
+                  },
+                ],
+              },
+              placementPostIds: ['first', 'second'].map((publicationId) => ({
+                telegramChannelId: 'channel-1',
+                managedPostId: publicationId,
+                publicationId,
+              })),
+            },
+          ]),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        telegramManagedPost: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'first',
+              status: 'PUBLISHED',
+              telegramRemoteStatus: 'PUBLISHED',
+            },
+            {
+              id: 'second',
+              status: 'SCHEDULED',
+              scheduledAt: new Date(secondDay),
+              telegramIdLastCheckedAt,
+            },
+          ]),
+        },
+      };
+      const service = new CrossPromotionPlanLifecycleService(
+        prisma as never,
+        { deletePublishedManagedPosts: jest.fn() } as never,
+        { sendPublicationConfirmation: jest.fn() } as never,
+      );
+
+      await service.processDueActions(now);
+
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: {
+          status: 'ACTIVE',
+          nextDueAt: new Date(secondDay),
+          lastError: null,
+        },
+      });
+    },
+  );
+
+  it('returns for the confirmation when a deletion falls on the slot of the next post', async () => {
+    const now = new Date('2026-12-24T08:10:00.000Z');
+    const slot = (scheduledAt: string, deleteAt: string) => ({
+      telegramChannelId: 'channel-1',
+      scheduledAt,
+      deleteAt,
+    });
+    const prisma = {
+      crossPromotionPlan: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            ...duePlan,
+            publicationPost: {
+              ...duePlan.publicationPost,
+              publisherPlacements: undefined,
+              publisherPublications: [
+                {
+                  id: 'first',
+                  placements: [
+                    slot('2026-12-23T08:10:00.000Z', now.toISOString()),
+                  ],
+                },
+                {
+                  id: 'second',
+                  placements: [
+                    slot(now.toISOString(), '2026-12-25T08:10:00.000Z'),
+                  ],
+                },
+              ],
+            },
+            placementPostIds: ['first', 'second'].map((publicationId) => ({
+              telegramChannelId: 'channel-1',
+              managedPostId: publicationId,
+              publicationId,
+            })),
+          },
+        ]),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'first', status: 'PUBLISHED' },
+          { id: 'second', status: 'PUBLISHING', scheduledAt: now },
+        ]),
+      },
+    };
+    const service = new CrossPromotionPlanLifecycleService(
+      prisma as never,
+      {
+        deletePublishedManagedPosts: jest
+          .fn()
+          .mockResolvedValue({ failed: 0, results: [] }),
+      } as never,
+      { sendPublicationConfirmation: jest.fn() } as never,
+    );
+
+    await service.processDueActions(now);
+
+    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+      where: { id: 'plan-1' },
+      data: {
+        status: 'ACTIVE',
+        nextDueAt: new Date('2026-12-24T08:10:45.000Z'),
+        lastError: null,
+      },
+    });
+  });
+
   it('marks a plan active when a partner placement reaches its scheduled time', async () => {
     const plan = {
       ...duePlan,
@@ -460,7 +604,7 @@ describe('CrossPromotionPlanLifecycleService', () => {
         where: { id: 'plan-1' },
         data: expect.objectContaining({
           status: 'SCHEDULED',
-          nextDueAt: now,
+          nextDueAt: new Date(now.getTime() + 45_000),
           lastError: note,
         }) as unknown,
       });
@@ -478,7 +622,7 @@ describe('CrossPromotionPlanLifecycleService', () => {
         where: { id: 'plan-1' },
         data: expect.objectContaining({
           status: 'SCHEDULED',
-          nextDueAt: now,
+          nextDueAt: new Date(now.getTime() + 45_000),
           lastError: note,
         }) as unknown,
       });

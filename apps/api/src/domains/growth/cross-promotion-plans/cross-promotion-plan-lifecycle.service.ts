@@ -213,6 +213,10 @@ export class CrossPromotionPlanLifecycleService {
       const awaitingAt = awaiting.length
         ? new Date(Math.min(...awaiting))
         : null;
+      const pendingPublicationConfirmationAt =
+        !allPublished && !plan.botPublicationConfirmedAt
+          ? nextPublicationConfirmationAt(managedPosts, now)
+          : null;
       if (!dueIds.length && (!hasDueMissingPost || awaitingAt)) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
@@ -228,10 +232,6 @@ export class CrossPromotionPlanLifecycleService {
             (timestamp) =>
               Number.isFinite(timestamp) && timestamp > now.getTime(),
           );
-        const pendingPublicationConfirmationAt =
-          !allPublished && !plan.botPublicationConfirmedAt
-            ? nextPublicationConfirmationAt(managedPosts, now)
-            : null;
         const lifecycleDueAt = isActive
           ? futureDeletion.length
             ? new Date(Math.min(...futureDeletion))
@@ -284,6 +284,11 @@ export class CrossPromotionPlanLifecycleService {
         );
       // Not completed while a post still waits to go out.
       if (awaitingAt) future.push(awaitingAt.getTime());
+      // The first day's deletion often falls on the second day's slot: come back
+      // for the confirmation, not only for the next deletion. Never a reason by
+      // itself to keep the plan open.
+      if (future.length && pendingPublicationConfirmationAt)
+        future.push(pendingPublicationConfirmationAt.getTime());
       await this.prisma.crossPromotionPlan.update({
         where: { id: plan.id },
         data: future.length
@@ -327,25 +332,37 @@ export class CrossPromotionPlanLifecycleService {
   }
 }
 
+/**
+ * When to look again for a publication that is not confirmed yet: not before
+ * its slot or retry, and never at once, or the lifecycle would spin until then.
+ */
 function nextPublicationConfirmationAt(
   managedPosts: Array<{
     status: string;
+    scheduledAt: Date | null;
+    deliveryNextAttemptAt: Date | null;
     telegramIdLastCheckedAt: Date | null;
   }>,
   now: Date,
 ) {
-  const scheduled = managedPosts.filter((post) => post.status === 'SCHEDULED');
-  if (!scheduled.length) return null;
-  return new Date(
-    Math.min(
-      ...scheduled.map((post) =>
-        post.telegramIdLastCheckedAt
-          ? post.telegramIdLastCheckedAt.getTime() +
-            MANAGED_POST_IDENTITY_RETRY_MS
-          : now.getTime(),
-      ),
-    ),
-  );
+  const times = managedPosts
+    .filter(
+      (post) =>
+        ['SCHEDULED', 'PUBLISHING'].includes(post.status) ||
+        (post.status === 'FAILED' && post.deliveryNextAttemptAt),
+    )
+    .map((post) => {
+      const checkedAt = post.telegramIdLastCheckedAt?.getTime() ?? 0;
+      const next = Math.max(
+        checkedAt + MANAGED_POST_IDENTITY_RETRY_MS,
+        post.scheduledAt?.getTime() ?? 0,
+        post.deliveryNextAttemptAt?.getTime() ?? 0,
+      );
+      return next > now.getTime()
+        ? next
+        : now.getTime() + MANAGED_POST_IDENTITY_RETRY_MS;
+    });
+  return times.length ? new Date(Math.min(...times)) : null;
 }
 
 function earliestDate(...dates: Array<Date | null>) {
