@@ -178,6 +178,10 @@ it("records a leads deal without money and a sale in someone else's channel with
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("positive price and a whole number");
+  // The message belongs to the field it speaks about, not only to the bottom of the window.
+  expect(screen.getByRole("textbox", { name: "Lead count" })).toHaveAccessibleDescription(/positive price and a whole number/);
+  expect(screen.getByRole("textbox", { name: "Lead count" })).toBeInvalid();
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toBeValid();
   fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
   await next();
   await question("Where is the post?");
@@ -695,3 +699,17 @@ it("sends the sale as it is when the search never answers", async () => {
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce(), { timeout: 4_000 });
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ advertiserId: null, createAdvertiser: true, advertiserTelegram: "@regular" });
 }, 10_000);
+
+it("marks the refused field itself, and only until the answer is right", async () => {
+  renderSale();
+  const client = screen.getByRole("textbox", { name: /Client/ });
+  fireEvent.change(client, { target: { value: "@ab" } });
+  // Typing is not refused yet: the hint is enough.
+  expect(client).toBeValid();
+  await next();
+  expect(client).toBeInvalid();
+  expect(client).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
+  fireEvent.change(client, { target: { value: "@publisher" } });
+  expect(client).toBeValid();
+  expect(client).not.toHaveAttribute("aria-describedby");
+});

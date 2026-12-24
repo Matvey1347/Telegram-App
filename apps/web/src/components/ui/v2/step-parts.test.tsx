@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { TimeInput } from "../time-input";
-import { StepField } from "./step-parts";
+import { StepField, StepFold, StepRefusal } from "./step-parts";
 
 it("names the control by the label in the border and says it only once", () => {
   const { container } = render(<StepField label="Client" hint="As in Telegram"><input /></StepField>);
@@ -18,4 +18,18 @@ it("shows a time without the clock only where it is asked for", () => {
   rerender(<TimeInput noIcon aria-label="Time" />);
   expect(container.querySelector("svg")).toBeNull();
   expect(screen.getByRole("textbox", { name: "Time" })).not.toHaveAttribute("noIcon");
+});
+
+it("links a wrong answer to its message once the question refuses it", () => {
+  const field = <StepFold title="Paid" invalid><StepField label="Paid at" invalid><TimeInput /></StepField><StepField label="Note"><input /></StepField></StepFold>;
+  const { container, rerender } = render(<StepRefusal value={null}>{field}</StepRefusal>);
+  const fold = container.querySelector("details")!, input = () => fold.querySelector("input")!;
+  expect(fold.open).toBe(false);
+  expect(input()).not.toHaveAttribute("aria-invalid");
+  rerender(<StepRefusal value="reason">{field}<p id="reason">No such time</p></StepRefusal>);
+  // A folded field would hide what has to be corrected.
+  expect(fold.open).toBe(true);
+  expect(screen.getByRole("textbox", { name: "Paid at" })).toHaveAccessibleDescription("No such time");
+  expect(container.querySelectorAll("[data-invalid]")).toHaveLength(1);
+  expect(screen.getByRole("textbox", { name: "Note" })).toBeValid();
 });

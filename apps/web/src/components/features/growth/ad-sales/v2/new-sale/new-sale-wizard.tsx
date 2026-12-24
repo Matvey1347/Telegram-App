@@ -11,6 +11,7 @@ import { StepField, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
 import { workspaceMembersApi, workspacesApi } from "@/lib/api";
 import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { memberKeys, workspaceKeys } from "@/lib/query-keys";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
@@ -117,7 +118,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const problem = (id: SaleStepId) => {
     const key = saleProblem(sale, id);
     if (key === "newSale.problem.quote") return sale.quotePreview.errors[0];
-    if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: sale.leadPricing.currency ?? "", to: sale.paymentCurrency });
+    if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: currencyLabel(sale.leadPricing.currency, i18n.locale), to: currencyLabel(sale.paymentCurrency, i18n.locale) });
     return key && t(key);
   };
   const submit = async () => {
@@ -157,7 +158,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         onPayLeads={() => { close(); router.push(PAY_LEADS_PAGE); }}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),
-    ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")}>
+    ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")} invalid={!sale.externalChannelOwner.trim()}>
       <input value={sale.externalChannelOwner} maxLength={160} placeholder={t("newSale.ownerPlaceholder")} onChange={event => sale.setExternalChannelOwner(event.target.value)} />
     </StepField>)] : [
       step("where", <WhereStep sale={sale} channels={channels} networks={networks} />, {

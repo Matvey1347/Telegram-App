@@ -65,7 +65,7 @@ export function WhoStep({ sale, search, originTouchedRef, onMutual, onPayLeads, 
         }} />
     </div>
     {leads && <div className="mb-3"><StepRow avatar={<StepIcon Icon={Wallet} tone="green" />} title={t("adSale.payLeads")} caption={t("newSale.pay.open")} onClick={onPayLeads} /></div>}
-    <StepField label={t("newSale.client")} hint={hint}>
+    <StepField label={t("newSale.client")} hint={hint} invalid={Boolean(saleProblem(sale, "who"))}>
       <input value={known?.displayName ?? contact} placeholder={t(externalSale ? "newSale.clientAnyPlaceholder" : "newSale.clientPlaceholder")}
         autoComplete="off" onChange={event => search.type(event.target.value)} />
     </StepField>

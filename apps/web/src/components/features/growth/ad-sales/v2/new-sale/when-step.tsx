@@ -14,6 +14,7 @@ import type { TranslationKey } from "@/i18n/catalog";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { isTimeUnanswered, settleOpenTimes } from "../../ad-sale-placement-time";
 import { PlacementSettings } from "./placement-settings";
+import { isTimeWrong } from "./sale-problems";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
 import { useFreeTimes } from "./use-free-times";
 
@@ -76,7 +77,7 @@ export function WhenStep({ sale, channels, timezone, onTimePending, onEdit }: {
         {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}>{own && value ? value : t("newSale.ownTime")}</Chip>
       </div>
-      {own && <div className="mt-2"><StepField label={t("newSale.ownTime")}>
+      {own && <div className="mt-2"><StepField label={t("newSale.ownTime")} invalid={on(date).some(isTimeWrong)}>
         <TimeInput noIcon aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}
           onChange={event => chooseTime(event.target.value, date)} />
       </StepField></div>}

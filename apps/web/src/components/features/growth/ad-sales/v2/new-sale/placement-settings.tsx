@@ -11,6 +11,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { isTimeOpen, isTimeUnanswered } from "../../ad-sale-placement-time";
 import type { SalePlacementDraft } from "../../ad-sale-types";
+import { isTimeWrong } from "./sale-problems";
 import type { NewSale } from "./shared";
 
 export function updatePlacement(sale: NewSale, key: string, change: (placement: SalePlacementDraft) => SalePlacementDraft) {
@@ -34,7 +35,7 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
             ...item, date: event.target.value, inventoryOpportunityKey: null, telegramPostId: null,
             // A suggested time was free on the old day only.
             autoTime: isTimeOpen(item) ? { time: item.time, free: false } : undefined }))} /></StepField>
-          <StepField label={t("newSale.time")}><TimeInput noIcon aria-label={label(t("newSale.time"))} value={isTimeUnanswered(placement) ? "" : placement.time}
+          <StepField label={t("newSale.time")} invalid={isTimeWrong(placement)}><TimeInput noIcon aria-label={label(t("newSale.time"))} value={isTimeUnanswered(placement) ? "" : placement.time}
             onChange={event => update(placement.key, item => ({ ...item, time: event.target.value, autoTime: undefined }))} /></StepField>
           <StepField label={t("newSale.format")} plain><Select aria-label={label(t("newSale.format"))} value={placement.productId} onChange={event => update(placement.key,
             item => applyProductToPlacement(item, products.find(product => product.id === event.target.value)))}>
