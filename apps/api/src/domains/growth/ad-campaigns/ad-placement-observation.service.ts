@@ -48,8 +48,12 @@ export class AdPlacementObservationService {
     });
   }
 
-  /** Names of a channel that was just read; null clears a dropped one. */
-  refreshChannel(
+  /**
+   * Names of a channel that was just read; null clears a dropped one. A username
+   * now held by this channel is removed from the one that had it before, so old
+   * posts never link to someone else. Unchanged rows are not written.
+   */
+  async refreshChannel(
     workspaceId: string,
     observedChannelTgId: string,
     names: {
@@ -57,8 +61,25 @@ export class AdPlacementObservationService {
       observedChannelUsername: string | null;
     },
   ) {
-    return this.prisma.adPlacementObservation.updateMany({
-      where: { workspaceId, observedChannelTgId },
+    const { observedChannelUsername: username } = names;
+    if (username) {
+      await this.prisma.adPlacementObservation.updateMany({
+        where: {
+          workspaceId,
+          observedChannelTgId: { not: observedChannelTgId },
+          observedChannelUsername: { equals: username, mode: 'insensitive' },
+        },
+        data: { observedChannelUsername: null },
+      });
+    }
+    // SQL inequality skips NULL, so both sides of a nullable column are listed.
+    const changed = Object.entries(names).flatMap(([field, value]) =>
+      value === null
+        ? [{ [field]: { not: null } }]
+        : [{ [field]: null }, { [field]: { not: value } }],
+    );
+    await this.prisma.adPlacementObservation.updateMany({
+      where: { workspaceId, observedChannelTgId, OR: changed },
       data: names,
     });
   }
