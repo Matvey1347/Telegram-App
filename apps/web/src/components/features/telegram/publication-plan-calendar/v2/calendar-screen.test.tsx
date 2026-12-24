@@ -67,3 +67,16 @@ it("keeps the VP visible with one editor action when a dashboard batch fails",as
     expect(screen.queryByText("Open post")).toBeNull();
   } finally {unmount(); list.mockRestore();calendar.mockRestore();read.mockRestore();}
 });
+
+it("returns to today after paging a week forward and back",async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-24T12:00:00Z"));
+  const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  try {
+    fireEvent.click(await screen.findByRole("button",{name:"Next period"}));
+    fireEvent.click(screen.getByRole("button",{name:"Previous period"}));
+    fireEvent.click(screen.getByRole("button",{name:"View period"}));
+    fireEvent.click(screen.getByText("Day"));
+    expect(screen.getByText(/^Thu,? 24 December$/)).toBeVisible();
+  } finally {unmount(); vi.useRealTimers();}
+});
