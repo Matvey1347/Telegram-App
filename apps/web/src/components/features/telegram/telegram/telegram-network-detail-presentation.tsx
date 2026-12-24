@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { ReactNode } from "react";
 import { EntityCard } from "@/components/ui/primitives";
 import { NativeMoney } from "@/components/ui/native-money";

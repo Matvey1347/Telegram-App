@@ -648,6 +648,8 @@ describe('TelegramChannelsService syncManagedPosts', () => {
         findMany: jest.fn().mockResolvedValueOnce([
           {
             id: 'imported-calendar',
+            sendOperations: [],
+            telegramScheduledMessageIds: [],
             telegramChannelId: 'channel',
             title: 'цвуакпецуак',
             text: 'цвуакпецуак',
@@ -742,6 +744,8 @@ describe('TelegramChannelsService syncManagedPosts', () => {
         findMany: jest.fn().mockResolvedValue([
           {
             id: 'scheduled-real',
+            sendOperations: [],
+            telegramScheduledMessageIds: [],
             telegramChannelId: 'channel',
             title: 'Scheduled real',
             text: 'Scheduled real',

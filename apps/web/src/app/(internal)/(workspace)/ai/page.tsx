@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirectKeepingDesign } from "@/lib/redirect-keeping-design";
 
-export default function Page() {
-  redirect("/ai/usage");
+export default async function Page() {
+  await redirectKeepingDesign("/ai/usage");
 }

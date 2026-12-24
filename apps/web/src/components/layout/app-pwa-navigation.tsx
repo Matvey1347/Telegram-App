@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { LucideIcon } from "lucide-react";
 import { CalendarDays, Megaphone, MessageCircle } from "lucide-react";
 import type { TranslationKey } from "@/i18n/catalog";

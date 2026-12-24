@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
