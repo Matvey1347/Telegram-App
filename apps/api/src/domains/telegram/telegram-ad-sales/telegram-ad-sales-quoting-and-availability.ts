@@ -17,7 +17,10 @@ export async function createQuote(
   dto: CreateTelegramAdQuoteDto,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const channel = await operations.findWorkspaceChannel(workspaceId, dto.telegramChannelId);
+  const channel = await operations.findWorkspaceChannel(
+    workspaceId,
+    dto.telegramChannelId,
+  );
   const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : null;
   const product = dto.telegramAdProductId
     ? await operations.prisma.telegramAdProduct.findFirst({
@@ -32,20 +35,40 @@ export async function createQuote(
     throw new NotFoundException('Telegram ad product not found');
   }
 
-  const pricingMode = dto.pricingMode ?? product?.defaultPricingMode ?? TelegramAdPricingMode.CPM;
+  const pricingMode =
+    dto.pricingMode ?? product?.defaultPricingMode ?? TelegramAdPricingMode.CPM;
   const quoteOverrides = {
     pricingMode,
     targetCpm: dto.targetCpm ?? channel.adBaseCpm ?? product?.defaultCpm ?? 0,
-    minimumCpm: dto.minimumCpm ?? dto.targetCpm ?? channel.adBaseCpm ?? product?.defaultCpm ?? 0,
+    minimumCpm:
+      dto.minimumCpm ??
+      dto.targetCpm ??
+      channel.adBaseCpm ??
+      product?.defaultCpm ??
+      0,
     fixedPrice: dto.fixedPrice ?? product?.defaultFixedPrice ?? 0,
     asOf: scheduledAt,
   };
-  let preview = await operations.pricingReader.preview(workspaceId, channel, product, quoteOverrides);
-  if (scheduledAt && scheduledAt > new Date() && preview.expectedViews == null) {
-    preview = await operations.pricingReader.preview(workspaceId, channel, product, {
-      ...quoteOverrides,
-      asOf: null,
-    });
+  let preview = await operations.pricingReader.preview(
+    workspaceId,
+    channel,
+    product,
+    quoteOverrides,
+  );
+  if (
+    scheduledAt &&
+    scheduledAt > new Date() &&
+    preview.expectedViews == null
+  ) {
+    preview = await operations.pricingReader.preview(
+      workspaceId,
+      channel,
+      product,
+      {
+        ...quoteOverrides,
+        asOf: null,
+      },
+    );
   }
   if (preview.expectedViews == null) {
     return {
@@ -137,7 +160,9 @@ export async function priceHistory(
     where: {
       workspaceId,
       telegramChannelId: channelId,
-      ...(query.telegramAdProductId ? { telegramAdProductId: query.telegramAdProductId } : {}),
+      ...(query.telegramAdProductId
+        ? { telegramAdProductId: query.telegramAdProductId }
+        : {}),
     },
     orderBy: { calculatedAt: 'desc' },
     take: query.limit ?? 50,
@@ -148,7 +173,11 @@ export async function priceHistory(
 export async function availability(
   operations: Pick<
     TelegramAdSalesOperations,
-    'availabilityCacheKey' | 'availabilityReader' | 'findWorkspaceNetwork' | 'responseCache' | 'workspace'
+    | 'availabilityCacheKey'
+    | 'availabilityReader'
+    | 'findWorkspaceNetwork'
+    | 'responseCache'
+    | 'workspace'
   >,
   userId: string,
   dto: TelegramAdAvailabilityQueryDto,
@@ -156,7 +185,8 @@ export async function availability(
   const workspaceId = await operations.workspace(userId);
   const from = new Date(dto.from);
   const to = new Date(dto.to);
-  const days = Math.ceil((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)) + 1;
+  const days =
+    Math.ceil((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)) + 1;
   if (days > 93) {
     throw new BadRequestException('Availability range cannot exceed 93 days');
   }
@@ -165,11 +195,16 @@ export async function availability(
   }
   let channelIds = dto.channelIds ?? [];
   if (dto.networkId) {
-    const network = await operations.findWorkspaceNetwork(workspaceId, dto.networkId);
+    const network = await operations.findWorkspaceNetwork(
+      workspaceId,
+      dto.networkId,
+    );
     channelIds = network.channels.map((item) => item.telegramChannelId);
   }
   if (channelIds.length > 50) {
-    throw new BadRequestException('Availability request cannot exceed 50 channels');
+    throw new BadRequestException(
+      'Availability request cannot exceed 50 channels',
+    );
   }
   const cacheKey = operations.availabilityCacheKey({
     workspaceId,

@@ -71,7 +71,9 @@ export async function cancelAdSaleRecords(
   });
 }
 
-type CancellablePost = Parameters<TelegramManagedPostPublicationService['cancelScheduledManagedPost']>[1];
+type CancellablePost = Parameters<
+  TelegramManagedPostPublicationService['cancelScheduledManagedPost']
+>[1];
 
 function saleDeleteBlocked(reason: string, action: string) {
   return new ConflictException({
@@ -106,7 +108,9 @@ export async function cancelAdSaleNativePosts(
   // leave other future placements already cancelled in Telegram.
   for (const post of selected.values()) {
     if (!isPast(post)) continue;
-    let outcome: Awaited<ReturnType<typeof publication.inspectPastNativeSchedule>>;
+    let outcome: Awaited<
+      ReturnType<typeof publication.inspectPastNativeSchedule>
+    >;
     try {
       outcome = await publication.inspectPastNativeSchedule(workspaceId, post);
     } catch (error) {
@@ -130,7 +134,10 @@ export async function cancelAdSaleNativePosts(
   const claims = new Map<string, string>();
   for (const post of selected.values()) {
     try {
-      const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
+      const claim = await publication.cancelScheduledManagedPost(
+        workspaceId,
+        post,
+      );
       if (claim) claims.set(post.id, claim);
     } catch (error) {
       if (error instanceof HttpException) throw error;

@@ -37,8 +37,14 @@ export function assertSaleTransition(
   const transitions: Record<TelegramAdSaleStatus, TelegramAdSaleStatus[]> = {
     DRAFT: [TelegramAdSaleStatus.RESERVED, TelegramAdSaleStatus.CANCELLED],
     RESERVED: [TelegramAdSaleStatus.CONFIRMED, TelegramAdSaleStatus.CANCELLED],
-    CONFIRMED: [TelegramAdSaleStatus.IN_PROGRESS, TelegramAdSaleStatus.CANCELLED],
-    IN_PROGRESS: [TelegramAdSaleStatus.COMPLETED, TelegramAdSaleStatus.CANCELLED],
+    CONFIRMED: [
+      TelegramAdSaleStatus.IN_PROGRESS,
+      TelegramAdSaleStatus.CANCELLED,
+    ],
+    IN_PROGRESS: [
+      TelegramAdSaleStatus.COMPLETED,
+      TelegramAdSaleStatus.CANCELLED,
+    ],
     COMPLETED: [],
     CANCELLED: [],
   };
@@ -55,8 +61,14 @@ export function assertPlacementTransition(
   from: TelegramAdPlacementStatus,
   to: TelegramAdPlacementStatus,
 ) {
-  const transitions: Record<TelegramAdPlacementStatus, TelegramAdPlacementStatus[]> = {
-    DRAFT: [TelegramAdPlacementStatus.RESERVED, TelegramAdPlacementStatus.CANCELLED],
+  const transitions: Record<
+    TelegramAdPlacementStatus,
+    TelegramAdPlacementStatus[]
+  > = {
+    DRAFT: [
+      TelegramAdPlacementStatus.RESERVED,
+      TelegramAdPlacementStatus.CANCELLED,
+    ],
     RESERVED: [
       TelegramAdPlacementStatus.SCHEDULED,
       TelegramAdPlacementStatus.CANCELLED,
@@ -99,16 +111,24 @@ export async function schedulePlacement(
 ) {
   const workspaceId = await operations.workspace(userId);
   const sale = await operations.getSaleDetails(workspaceId, saleId);
-  const placement = sale.placements.find((item: any) => item.id === placementId);
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = sale.placements.find(
+    (item: any) => item.id === placementId,
+  );
+  if (!placement)
+    throw new NotFoundException('Telegram ad sale placement not found');
   if (!placement.managedPostId) {
     throw new BadRequestException('Managed post is required before scheduling');
   }
   if (sale.status === TelegramAdSaleStatus.DRAFT) {
     throw new BadRequestException('Confirm sale before scheduling');
   }
-  operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.SCHEDULED);
-  const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
+  operations.assertPlacementTransition(
+    placement.status,
+    TelegramAdPlacementStatus.SCHEDULED,
+  );
+  const scheduledAt = dto.scheduledAt
+    ? new Date(dto.scheduledAt)
+    : placement.scheduledAt;
   // A stop between scheduling the post and marking the placement leaves only
   // the mark to make: the post already waits for this time.
   // A post under a pending move or another operation's claim (a cancellation,
@@ -151,7 +171,9 @@ export async function schedulePlacement(
       data: { status: TelegramAdSaleStatus.IN_PROGRESS },
     });
   }
-  dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
+  dispatchConfirmation(() =>
+    operations.botConfirmation.sendScheduledOnce(userId, saleId),
+  );
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
 
@@ -176,7 +198,9 @@ export async function recreateScheduledPostsViaBot(
       placement.managedPost.telegramScheduledMessageIds?.length,
   );
   if (!placements.length) {
-    throw new BadRequestException('This deal has no MTProto scheduled advertising posts to recreate');
+    throw new BadRequestException(
+      'This deal has no MTProto scheduled advertising posts to recreate',
+    );
   }
 
   for (const placement of placements) {
@@ -205,7 +229,11 @@ export async function recreateScheduledPostsViaBot(
 export async function scheduleSale(
   operations: Pick<
     TelegramAdSalesOperations,
-    'botConfirmation' | 'getSaleDetails' | 'publishPlacement' | 'schedulePlacement' | 'workspace'
+    | 'botConfirmation'
+    | 'getSaleDetails'
+    | 'publishPlacement'
+    | 'schedulePlacement'
+    | 'workspace'
   >,
   userId: string,
   saleId: string,
@@ -217,11 +245,15 @@ export async function scheduleSale(
     ? sale.placements.filter((placement: any) =>
         dto.placements?.some((item) => item.placementId === placement.id),
       )
-    : sale.placements.filter((placement: any) => Boolean(placement.managedPostId));
+    : sale.placements.filter((placement: any) =>
+        Boolean(placement.managedPostId),
+      );
   const results: Array<Record<string, unknown>> = [];
   for (const placement of targets) {
     try {
-      const override = dto.placements?.find((item) => item.placementId === placement.id);
+      const override = dto.placements?.find(
+        (item) => item.placementId === placement.id,
+      );
       const targetDate = override?.scheduledAt
         ? new Date(override.scheduledAt)
         : new Date(placement.scheduledAt);
@@ -246,11 +278,16 @@ export async function scheduleSale(
       results.push({
         placementId: placement.id,
         success: false,
-        error: error instanceof Error ? error.message : 'Could not schedule placement',
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Could not schedule placement',
       });
     }
   }
-  dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
+  dispatchConfirmation(() =>
+    operations.botConfirmation.sendScheduledOnce(userId, saleId),
+  );
   return { saleId, results };
 }
 
@@ -271,7 +308,12 @@ export async function publishPlacement(
   dto: PublishPlacementDto,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await loadAdPublicationPlacement(operations.prisma, workspaceId, saleId, placementId);
+  const placement = await loadAdPublicationPlacement(
+    operations.prisma,
+    workspaceId,
+    saleId,
+    placementId,
+  );
   const updated = await publishAdPlacement(operations.prisma, placement, () =>
     operations.telegramManagedPostPublicationService.publishManagedPostNow(
       userId,
@@ -281,8 +323,12 @@ export async function publishPlacement(
     ),
   );
   operations.notifyAdDeletionDueWorkChanged();
-  dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
-  dispatchConfirmation(() => operations.botConfirmation.sendPublishedOnce(saleId));
+  dispatchConfirmation(() =>
+    operations.botConfirmation.sendScheduledOnce(userId, saleId),
+  );
+  dispatchConfirmation(() =>
+    operations.botConfirmation.sendPublishedOnce(saleId),
+  );
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
 
@@ -296,7 +342,12 @@ export async function reconcilePublishedPlacement(
   placementId: string,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await loadAdPublicationPlacement(operations.prisma, workspaceId, saleId, placementId);
+  const placement = await loadAdPublicationPlacement(
+    operations.prisma,
+    workspaceId,
+    saleId,
+    placementId,
+  );
   await reconcileAdPlacement(operations.prisma, placement);
   operations.notifyAdDeletionDueWorkChanged();
   return operations.getSale(userId, saleId);
@@ -330,15 +381,21 @@ export async function cancelPlacement(
       managedPost: true,
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (!placement)
+    throw new NotFoundException('Telegram ad sale placement not found');
   if (placement.status === TelegramAdPlacementStatus.PUBLISHED) {
-    throw new BadRequestException('Published placement requires a separate completion/deletion flow');
+    throw new BadRequestException(
+      'Published placement requires a separate completion/deletion flow',
+    );
   }
   const hasPaidAllocation = (placement.paymentAllocations ?? []).some(
-    (allocation: any) => allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
+    (allocation: any) =>
+      allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
   );
   if (hasPaidAllocation) {
-    throw new BadRequestException('Paid placement cannot be cancelled without payment reversal');
+    throw new BadRequestException(
+      'Paid placement cannot be cancelled without payment reversal',
+    );
   }
   const updated = await operations.prisma.telegramAdSalePlacement.update({
     where: { id: placementId },
@@ -360,7 +417,11 @@ export async function cancelSalePublications(
   >,
   userId: string,
   saleId: string,
-  onProgress?: (item: TelegramAdSalePublicationDeletionProgress, current: number, total: number) => void,
+  onProgress?: (
+    item: TelegramAdSalePublicationDeletionProgress,
+    current: number,
+    total: number,
+  ) => void,
   signal?: AbortSignal,
 ) {
   const workspaceId = await operations.workspace(userId);
@@ -376,10 +437,13 @@ export async function cancelSalePublications(
   const placements = sale.placements.filter(
     (placement) =>
       cancellableStatuses.includes(placement.status) ||
-      (placement.status === TelegramAdPlacementStatus.CANCELLED && Boolean(placement.managedPostId)),
+      (placement.status === TelegramAdPlacementStatus.CANCELLED &&
+        Boolean(placement.managedPostId)),
   );
   if (!placements.length) {
-    throw new BadRequestException('This deal has no unpublished placements to cancel');
+    throw new BadRequestException(
+      'This deal has no unpublished placements to cancel',
+    );
   }
 
   const results: TelegramAdSalePublicationDeletionProgress[] = [];
@@ -436,7 +500,9 @@ export async function cancelSalePublications(
         managedPostId,
         state: 'DELETED' as const,
         success: true,
-        message: managedPostId ? 'Publication deleted from the system' : 'Unpublished placement cancelled',
+        message: managedPostId
+          ? 'Publication deleted from the system'
+          : 'Unpublished placement cancelled',
       };
       results.push(result);
       onProgress?.(result, offset + 1, placements.length);
@@ -447,7 +513,10 @@ export async function cancelSalePublications(
         managedPostId,
         state: 'FAILED' as const,
         success: false,
-        message: error instanceof Error ? error.message : 'Could not delete publication',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Could not delete publication',
       };
       results.push(result);
       onProgress?.(result, offset + 1, placements.length);
@@ -478,21 +547,33 @@ export async function completePermanentPlacement(
   _dto: CompletePermanentPlacementDto,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await operations.ensurePlacementBelongsToSale(workspaceId, saleId, placementId);
+  const placement = await operations.ensurePlacementBelongsToSale(
+    workspaceId,
+    saleId,
+    placementId,
+  );
   if (!placement.isPermanentSnapshot) {
-    throw new BadRequestException('Only permanent placements can be completed manually');
+    throw new BadRequestException(
+      'Only permanent placements can be completed manually',
+    );
   }
   if (placement.status !== TelegramAdPlacementStatus.PUBLISHED) {
-    throw new BadRequestException('Only published permanent placements can be completed');
+    throw new BadRequestException(
+      'Only published permanent placements can be completed',
+    );
   }
-  const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
+  const metrics = await operations.reconcilePlacementMetrics(
+    workspaceId,
+    placement.id,
+  );
   const updated = await operations.prisma.telegramAdSalePlacement.update({
     where: { id: placement.id },
     data: {
       status: TelegramAdPlacementStatus.COMPLETED,
       completedAt: new Date(),
       actualViewsFinal: metrics.actualViewsFinal ?? placement.actualViewsFinal,
-      actualReactionsFinal: metrics.actualReactionsFinal ?? placement.actualReactionsFinal,
+      actualReactionsFinal:
+        metrics.actualReactionsFinal ?? placement.actualReactionsFinal,
       actualCpm: metrics.actualCpm ?? placement.actualCpm,
     },
     include: { paymentAllocations: { include: { payment: true } } },
@@ -505,7 +586,11 @@ export async function reconcilePlacementMetrics(
   workspaceId: string,
   placementId: string,
 ) {
-  return reconcileTelegramAdPlacementMetrics(operations.prisma, workspaceId, placementId);
+  return reconcileTelegramAdPlacementMetrics(
+    operations.prisma,
+    workspaceId,
+    placementId,
+  );
 }
 
 export async function reconcileSale(
@@ -524,15 +609,25 @@ export async function reconcileSale(
 ) {
   const workspaceId = await operations.workspace(userId);
   const sale = await operations.getSaleDetails(workspaceId, saleId);
-  const channelIds = [...new Set(sale.placements.map((placement: any) => placement.telegramChannelId))];
+  const channelIds = [
+    ...new Set(
+      sale.placements.map((placement: any) => placement.telegramChannelId),
+    ),
+  ];
   for (const channelId of channelIds) {
-    await operations.telegramManagedPostRemoteSyncService.syncManagedPosts(userId, channelId);
+    await operations.telegramManagedPostRemoteSyncService.syncManagedPosts(
+      userId,
+      channelId,
+    );
   }
 
   const refreshed = await operations.getSaleDetails(workspaceId, saleId);
   let dueWorkChanged = false;
   await runBounded(refreshed.placements, 4, async (placement) => {
-    const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
+    const metrics = await operations.reconcilePlacementMetrics(
+      workspaceId,
+      placement.id,
+    );
     const managedPost = await operations.prisma.telegramManagedPost.findFirst({
       where: { id: placement.managedPostId ?? undefined, workspaceId },
     });
@@ -545,11 +640,13 @@ export async function reconcileSale(
     };
     const managedIdentityVerified =
       managedPost?.status === TelegramManagedPostStatus.PUBLISHED &&
-      managedPost.telegramIdVerificationStatus === TelegramManagedPostIdVerificationStatus.VERIFIED;
+      managedPost.telegramIdVerificationStatus ===
+        TelegramManagedPostIdVerificationStatus.VERIFIED;
     const telegramPublishedAt = placement.telegramPost?.postDate ?? null;
     if (managedIdentityVerified) {
       updateData.status = TelegramAdPlacementStatus.PUBLISHED;
-      const publishedAt = telegramPublishedAt ?? managedPost.publishedAt ?? new Date();
+      const publishedAt =
+        telegramPublishedAt ?? managedPost.publishedAt ?? new Date();
       updateData.publishedAt = publishedAt;
       updateData.plannedDeleteAt = calculateAdPlacementDeleteAt({
         scheduledAt: placement.scheduledAt,
@@ -559,7 +656,11 @@ export async function reconcileSale(
       });
       dueWorkChanged = true;
     }
-    if (managedPost && !managedIdentityVerified && placement.telegramPostId != null) {
+    if (
+      managedPost &&
+      !managedIdentityVerified &&
+      placement.telegramPostId != null
+    ) {
       updateData.telegramPost = { disconnect: true };
     }
     if (
@@ -602,7 +703,10 @@ export async function saleMetrics(
   const sale = await operations.getSaleDetails(workspaceId, saleId);
   const updated: Array<Record<string, unknown>> = [];
   for (const placement of sale.placements) {
-    const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
+    const metrics = await operations.reconcilePlacementMetrics(
+      workspaceId,
+      placement.id,
+    );
     updated.push({
       placementId: placement.id,
       ...metrics,

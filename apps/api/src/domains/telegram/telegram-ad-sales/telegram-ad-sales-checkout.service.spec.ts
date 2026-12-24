@@ -161,23 +161,36 @@ function setup(overrides?: { account?: unknown }) {
 describe('TelegramAdSalesCheckoutService', () => {
   it('records an external sale, client and workspace income without placing ads', async () => {
     const { service, prisma, tx, salesService } = setup();
-    const dto = { ...checkoutDto(), placements: [], externalChannelOwner: ' @publisher ', advertiserContact: '@same_client' };
+    const dto = {
+      ...checkoutDto(),
+      placements: [],
+      externalChannelOwner: ' @publisher ',
+      advertiserContact: '@same_client',
+    };
     await service.create('user-1', dto);
 
     expect(tx.telegramAdSale.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        externalChannelOwner: '@publisher', externalAgreedAmount: new Prisma.Decimal(102),
-        advertiserId: 'advertiser-1', status: 'COMPLETED',
+        externalChannelOwner: '@publisher',
+        externalAgreedAmount: new Prisma.Decimal(102),
+        advertiserId: 'advertiser-1',
+        status: 'COMPLETED',
       }),
     });
     expect(tx.transaction.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        accountId: 'account-1', workspaceId: 'workspace-1', telegramChannelId: null,
-        type: 'income', amount: new Prisma.Decimal(102),
+        accountId: 'account-1',
+        workspaceId: 'workspace-1',
+        telegramChannelId: null,
+        type: 'income',
+        amount: new Prisma.Decimal(102),
       }),
     });
     expect(tx.telegramAdSalePayment.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ transactionId: 'transaction-1', allocations: { create: [] } }),
+      data: expect.objectContaining({
+        transactionId: 'transaction-1',
+        allocations: { create: [] },
+      }),
     });
     expect(tx.telegramAdSalePlacement.create).not.toHaveBeenCalled();
     expect(prisma.telegramChannel.findMany).not.toHaveBeenCalled();
@@ -208,10 +221,19 @@ describe('TelegramAdSalesCheckoutService', () => {
 
   it('rejects an external sale that has placements or lacks a client', async () => {
     const { service, prisma } = setup();
-    await expect(service.create('user-1', { ...checkoutDto(), externalChannelOwner: 'Publisher' }))
-      .rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.create('user-1', { ...checkoutDto(), placements: [], externalChannelOwner: 'Publisher' }))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.create('user-1', {
+        ...checkoutDto(),
+        externalChannelOwner: 'Publisher',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.create('user-1', {
+        ...checkoutDto(),
+        placements: [],
+        externalChannelOwner: 'Publisher',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
   it('transforms array-based checkout buttons into managed-post button rows', () => {
@@ -885,15 +907,27 @@ describe('TelegramAdSalesCheckoutService', () => {
       { id: 'channel-2', currentSubscribersCount: 70_000 },
     ]);
     tx.telegramAdSalePlacement.create
-      .mockResolvedValueOnce({ id: 'placement-1', telegramChannelId: 'channel-1', agreedPrice: new Prisma.Decimal(0.57) })
-      .mockResolvedValueOnce({ id: 'placement-2', telegramChannelId: 'channel-2', agreedPrice: new Prisma.Decimal(1.34) });
+      .mockResolvedValueOnce({
+        id: 'placement-1',
+        telegramChannelId: 'channel-1',
+        agreedPrice: new Prisma.Decimal(0.57),
+      })
+      .mockResolvedValueOnce({
+        id: 'placement-2',
+        telegramChannelId: 'channel-2',
+        agreedPrice: new Prisma.Decimal(1.34),
+      });
     const dto = checkoutDto();
 
     await service.create('user-1', {
       ...dto,
       placements: [
         { ...dto.placements[0], recommendedPrice: 30 },
-        { ...dto.placements[0], telegramChannelId: 'channel-2', recommendedPrice: 70 },
+        {
+          ...dto.placements[0],
+          telegramChannelId: 'channel-2',
+          recommendedPrice: 70,
+        },
       ],
       priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount: 1.91 },
       payment: { ...dto.payment, amount: 0.57 + 1.34 },

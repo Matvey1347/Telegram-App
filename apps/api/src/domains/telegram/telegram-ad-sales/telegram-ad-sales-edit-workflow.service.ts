@@ -96,17 +96,33 @@ export class TelegramAdSalesEditWorkflowService {
     // A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
     // the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
     // Money must change together or not at all: validate every payment account before the first write.
-    if (dto.payments.some((payment) => payment.accountId !== undefined && !payment.accountId.trim())) {
+    if (
+      dto.payments.some(
+        (payment) =>
+          payment.accountId !== undefined && !payment.accountId.trim(),
+      )
+    ) {
       throw new BadRequestException('Choose an account for every payment');
     }
     await this.sales.assertActiveAccounts(
       userId,
       // The account the update will use: the one in the draft, else the stored one.
-      dto.payments.map((payment) => payment.accountId ?? originalPayments.get(payment.id)!.accountId),
+      dto.payments.map(
+        (payment) =>
+          payment.accountId ?? originalPayments.get(payment.id)!.accountId,
+      ),
     );
     const paymentsFirst =
-      dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&
-      !dto.placements.some((item) => decimal(item.agreedPrice).gt(originalPlacements.get(item.id)!.agreedPrice));
+      dto.placements.some((item) =>
+        decimal(item.agreedPrice).lt(
+          originalPlacements.get(item.id)!.agreedPrice,
+        ),
+      ) &&
+      !dto.placements.some((item) =>
+        decimal(item.agreedPrice).gt(
+          originalPlacements.get(item.id)!.agreedPrice,
+        ),
+      );
     const paymentSteps = dto.payments.map(() => ({
       operation: 'UPDATE_PAYMENT' as const,
       message: 'Update payment',
@@ -125,8 +141,15 @@ export class TelegramAdSalesEditWorkflowService {
         : []),
       ...(paymentsFirst ? paymentSteps : []),
       ...dto.placements.flatMap((placement) => [
-        ...(placement.managedPostDraft && originalPlacements.get(placement.id)?.managedPostId
-          ? [{ operation: 'UPDATE_POST' as const, message: 'Update advertising post', placementId: placement.id }]
+        ...(placement.managedPostDraft &&
+        originalPlacements.get(placement.id)?.managedPostId
+          ? [
+              {
+                operation: 'UPDATE_POST' as const,
+                message: 'Update advertising post',
+                placementId: placement.id,
+              },
+            ]
           : []),
         {
           operation: 'UPDATE_PLACEMENT' as const,
@@ -220,7 +243,8 @@ export class TelegramAdSalesEditWorkflowService {
             imageUrls: item.managedPostDraft.imageUrls,
             mediaItems: item.managedPostDraft.mediaItems,
             buttonRows: item.managedPostDraft.buttonRows,
-            assignedMemberId: item.managedPostDraft.assignedMemberId ?? undefined,
+            assignedMemberId:
+              item.managedPostDraft.assignedMemberId ?? undefined,
             icon: item.managedPostDraft.icon,
             inPlaceOnly: true,
           },

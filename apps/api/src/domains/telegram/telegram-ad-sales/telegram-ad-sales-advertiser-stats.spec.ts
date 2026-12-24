@@ -138,9 +138,16 @@ describe('recalculateAdvertiserStats', () => {
       status: TelegramAdSaleStatus.DRAFT,
       createdAt: at(day),
       placements: [{ agreedPrice: agreed === null ? null : D(agreed) }],
-      payments: paid ? [{ amount: D(paid), amountInPrimaryCurrency: D(paid) }] : [],
+      payments: paid
+        ? [{ amount: D(paid), amountInPrimaryCurrency: D(paid) }]
+        : [],
     });
-    const sales = [draft(1, 100, 100), draft(2, 100, 60), draft(3, null, 50), draft(4, 100, 150)];
+    const sales = [
+      draft(1, 100, 100),
+      draft(2, 100, 60),
+      draft(3, null, 50),
+      draft(4, 100, 150),
+    ];
     const { data } = await run(sales);
     expect(data).toEqual(reference(sales));
     expect(data.firstPurchaseAt).toEqual(at(1));

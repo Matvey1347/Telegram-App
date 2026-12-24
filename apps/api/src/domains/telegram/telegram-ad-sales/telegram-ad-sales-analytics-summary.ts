@@ -85,14 +85,11 @@ export function buildAdSalesAnalyticsSummary(params: {
   );
   const averageCpm =
     actualViews > 0 ? adRevenue.div(actualViews).mul(1000) : decimal(0);
-  const underpricingLoss = adPlacements.reduce(
-    (sum, placement) => {
-      const minimum = decimal(placement.minimumPrice);
-      const agreed = decimal(placement.agreedPrice);
-      return sum.add(minimum.gt(agreed) ? minimum.sub(agreed) : decimal(0));
-    },
-    decimal(0),
-  );
+  const underpricingLoss = adPlacements.reduce((sum, placement) => {
+    const minimum = decimal(placement.minimumPrice);
+    const agreed = decimal(placement.agreedPrice);
+    return sum.add(minimum.gt(agreed) ? minimum.sub(agreed) : decimal(0));
+  }, decimal(0));
   const overdueCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const paymentOverdueCount = params.dataset.placements.filter(
     (placement) =>

@@ -1,13 +1,27 @@
 import { BadRequestException } from '@nestjs/common';
-import { TelegramAdSalePaymentStatus, TelegramAdPlacementStatus, WorkspaceRole } from '@prisma/client';
-import { TelegramAdInventoryRebuildDto, TelegramAdPriceFillCorrelationQueryDto } from './dto';
+import {
+  TelegramAdSalePaymentStatus,
+  TelegramAdPlacementStatus,
+  WorkspaceRole,
+} from '@prisma/client';
+import {
+  TelegramAdInventoryRebuildDto,
+  TelegramAdPriceFillCorrelationQueryDto,
+} from './dto';
 import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from './telegram-ad-sales-reservation';
-import { bucketAdSalesAnalyticsDate, endOfUtcDay, startOfUtcDay } from './telegram-ad-sales-analytics-utils';
+import {
+  bucketAdSalesAnalyticsDate,
+  endOfUtcDay,
+  startOfUtcDay,
+} from './telegram-ad-sales-analytics-utils';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function resolveAnalyticsChannelIds(
-  operations: Pick<TelegramAdSalesOperations, 'findWorkspaceNetwork' | 'prisma'>,
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'findWorkspaceNetwork' | 'prisma'
+  >,
   params: {
     workspaceId: string;
     channelId?: string;
@@ -17,7 +31,10 @@ export async function resolveAnalyticsChannelIds(
 ) {
   if (params.channelId) return [params.channelId];
   if (params.networkId) {
-    const network = await operations.findWorkspaceNetwork(params.workspaceId, params.networkId);
+    const network = await operations.findWorkspaceNetwork(
+      params.workspaceId,
+      params.networkId,
+    );
     return network.channels.map((item) => item.telegramChannelId);
   }
   return (
@@ -55,7 +72,12 @@ export async function buildInventorySnapshotForDate(
         workspaceId: params.workspaceId,
         telegramChannelId: params.channelId,
       },
-    })) ?? (await operations.resolvePolicy(params.workspaceId, params.channelId, 'UTC'));
+    })) ??
+    (await operations.resolvePolicy(
+      params.workspaceId,
+      params.channelId,
+      'UTC',
+    ));
   const products = await operations.prisma.telegramAdProduct.findMany({
     where: {
       workspaceId: params.workspaceId,
@@ -76,7 +98,9 @@ export async function buildInventorySnapshotForDate(
     from: dayStart,
     to: dayEnd,
   });
-  const channelSlots = slots.filter((slot) => slot.channelId === params.channelId);
+  const channelSlots = slots.filter(
+    (slot) => slot.channelId === params.channelId,
+  );
   const placements = await operations.prisma.telegramAdSalePlacement.findMany({
     where: {
       workspaceId: params.workspaceId,
@@ -128,14 +152,20 @@ export async function buildInventorySnapshotForDate(
   const underpricingLoss = bookedPlacements.reduce((sum, placement) => {
     const recommended = decimal(placement.recommendedPrice);
     const agreed = decimal(placement.agreedPrice);
-    return sum.add(recommended.gt(agreed) ? recommended.sub(agreed) : decimal(0));
+    return sum.add(
+      recommended.gt(agreed) ? recommended.sub(agreed) : decimal(0),
+    );
   }, decimal(0));
   const recommendedInventoryRevenue = channelSlots.reduce(
-    (sum, slot) => (slot.state === 'MANUAL_ONLY' ? sum : sum.add(decimal(slot.recommendedPrice))),
+    (sum, slot) =>
+      slot.state === 'MANUAL_ONLY'
+        ? sum
+        : sum.add(decimal(slot.recommendedPrice)),
     decimal(0),
   );
   const minimumInventoryRevenue = channelSlots.reduce(
-    (sum, slot) => (slot.state === 'MANUAL_ONLY' ? sum : sum.add(decimal(slot.minimumPrice))),
+    (sum, slot) =>
+      slot.state === 'MANUAL_ONLY' ? sum : sum.add(decimal(slot.minimumPrice)),
     decimal(0),
   );
   const unsoldInventoryOpportunity = channelSlots.reduce((sum, slot) => {
@@ -144,7 +174,10 @@ export async function buildInventorySnapshotForDate(
     }
     return sum;
   }, decimal(0));
-  const expectedViews = bookedPlacements.reduce((sum, placement) => sum + placement.expectedViews, 0);
+  const expectedViews = bookedPlacements.reduce(
+    (sum, placement) => sum + placement.expectedViews,
+    0,
+  );
   const actualViews = publishedPlacements.reduce(
     (sum, placement) => sum + (placement.actualViewsFinal ?? 0),
     0,
@@ -204,14 +237,15 @@ export async function saveInventorySnapshot(
   const recalculationCutoff = operations.startOfUtcDay(new Date());
   recalculationCutoff.setUTCDate(recalculationCutoff.getUTCDate() - 7);
   const canOverwrite = options?.force || snapshot.date >= recalculationCutoff;
-  const existing = await operations.prisma.telegramAdInventoryDailySnapshot.findFirst({
-    where: {
-      workspaceId: snapshot.workspaceId,
-      telegramChannelId: snapshot.telegramChannelId,
-      date: snapshot.date,
-    },
-    select: { id: true },
-  });
+  const existing =
+    await operations.prisma.telegramAdInventoryDailySnapshot.findFirst({
+      where: {
+        workspaceId: snapshot.workspaceId,
+        telegramChannelId: snapshot.telegramChannelId,
+        date: snapshot.date,
+      },
+      select: { id: true },
+    });
   if (existing && !canOverwrite) {
     return { status: 'skipped' as const, snapshotId: existing.id };
   }
@@ -251,7 +285,10 @@ export async function loadInventorySnapshots(
   });
 }
 
-export function aggregateInventorySnapshots(_operations: unknown, items: Array<any>) {
+export function aggregateInventorySnapshots(
+  _operations: unknown,
+  items: Array<any>,
+) {
   const zero = decimal(0);
   const total = items.reduce(
     (acc, item) => ({
@@ -261,13 +298,19 @@ export function aggregateInventorySnapshots(_operations: unknown, items: Array<a
       cancelledSlots: acc.cancelledSlots + item.cancelledSlots,
       missedSlots: acc.missedSlots + item.missedSlots,
       blockedSlots: acc.blockedSlots + item.blockedSlots,
-      recommendedInventoryRevenue: acc.recommendedInventoryRevenue.add(item.recommendedInventoryRevenue),
-      minimumInventoryRevenue: acc.minimumInventoryRevenue.add(item.minimumInventoryRevenue),
+      recommendedInventoryRevenue: acc.recommendedInventoryRevenue.add(
+        item.recommendedInventoryRevenue,
+      ),
+      minimumInventoryRevenue: acc.minimumInventoryRevenue.add(
+        item.minimumInventoryRevenue,
+      ),
       agreedRevenue: acc.agreedRevenue.add(item.agreedRevenue),
       paidRevenue: exactSum([acc.paidRevenue, item.paidRevenue]),
       outstandingRevenue: acc.outstandingRevenue.add(item.outstandingRevenue),
       underpricingLoss: acc.underpricingLoss.add(item.underpricingLoss),
-      unsoldInventoryOpportunity: acc.unsoldInventoryOpportunity.add(item.unsoldInventoryOpportunity),
+      unsoldInventoryOpportunity: acc.unsoldInventoryOpportunity.add(
+        item.unsoldInventoryOpportunity,
+      ),
       expectedViews: acc.expectedViews + item.expectedViews,
       actualViews: acc.actualViews + item.actualViews,
     }),
@@ -289,28 +332,58 @@ export function aggregateInventorySnapshots(_operations: unknown, items: Array<a
       actualViews: 0,
     },
   );
-  const averageAgreedPrice = total.bookedSlots > 0 ? total.agreedRevenue.div(total.bookedSlots) : zero;
+  const averageAgreedPrice =
+    total.bookedSlots > 0 ? total.agreedRevenue.div(total.bookedSlots) : zero;
   const averageRecommendedPrice =
-    total.eligibleSlots > 0 ? total.recommendedInventoryRevenue.div(total.eligibleSlots) : zero;
+    total.eligibleSlots > 0
+      ? total.recommendedInventoryRevenue.div(total.eligibleSlots)
+      : zero;
   const averageMinimumPrice =
-    total.eligibleSlots > 0 ? total.minimumInventoryRevenue.div(total.eligibleSlots) : zero;
+    total.eligibleSlots > 0
+      ? total.minimumInventoryRevenue.div(total.eligibleSlots)
+      : zero;
   return {
     ...total,
-    bookingFillRate: total.eligibleSlots ? (total.bookedSlots / total.eligibleSlots) * 100 : 0,
-    publishedFillRate: total.eligibleSlots ? (total.publishedSlots / total.eligibleSlots) * 100 : 0,
-    cancellationRate: total.bookedSlots ? (total.cancelledSlots / total.bookedSlots) * 100 : 0,
+    bookingFillRate: total.eligibleSlots
+      ? (total.bookedSlots / total.eligibleSlots) * 100
+      : 0,
+    publishedFillRate: total.eligibleSlots
+      ? (total.publishedSlots / total.eligibleSlots) * 100
+      : 0,
+    cancellationRate: total.bookedSlots
+      ? (total.cancelledSlots / total.bookedSlots) * 100
+      : 0,
     averageAgreedPrice,
     medianAgreedPrice: averageAgreedPrice,
     averageRecommendedPrice,
     averageMinimumPrice,
-    revenuePerEligibleSlot: total.eligibleSlots > 0 ? total.agreedRevenue.div(total.eligibleSlots) : zero,
-    revenuePerPublishedSlot: total.publishedSlots > 0 ? total.agreedRevenue.div(total.publishedSlots) : zero,
+    revenuePerEligibleSlot:
+      total.eligibleSlots > 0
+        ? total.agreedRevenue.div(total.eligibleSlots)
+        : zero,
+    revenuePerPublishedSlot:
+      total.publishedSlots > 0
+        ? total.agreedRevenue.div(total.publishedSlots)
+        : zero,
     inventoryRevenueEfficiency: total.recommendedInventoryRevenue.gt(0)
-      ? Number(total.agreedRevenue.div(total.recommendedInventoryRevenue).mul(100).toFixed(2))
+      ? Number(
+          total.agreedRevenue
+            .div(total.recommendedInventoryRevenue)
+            .mul(100)
+            .toFixed(2),
+        )
       : 0,
-    totalMonetizationGap: total.unsoldInventoryOpportunity.add(total.underpricingLoss),
-    expectedCpm: total.expectedViews > 0 ? total.agreedRevenue.div(total.expectedViews).mul(1000) : zero,
-    effectiveCpm: total.actualViews > 0 ? total.agreedRevenue.div(total.actualViews).mul(1000) : zero,
+    totalMonetizationGap: total.unsoldInventoryOpportunity.add(
+      total.underpricingLoss,
+    ),
+    expectedCpm:
+      total.expectedViews > 0
+        ? total.agreedRevenue.div(total.expectedViews).mul(1000)
+        : zero,
+    effectiveCpm:
+      total.actualViews > 0
+        ? total.agreedRevenue.div(total.actualViews).mul(1000)
+        : zero,
   };
 }
 
@@ -330,10 +403,10 @@ export async function rebuildInventorySnapshots(
   userId: string,
   dto: TelegramAdInventoryRebuildDto,
 ) {
-  const membership = await operations.workspaceService.requireWorkspaceRole(userId, [
-    WorkspaceRole.owner,
-    WorkspaceRole.admin,
-  ]);
+  const membership = await operations.workspaceService.requireWorkspaceRole(
+    userId,
+    [WorkspaceRole.owner, WorkspaceRole.admin],
+  );
   const workspaceId = membership.workspaceId;
   const from = operations.startOfUtcDay(new Date(dto.dateFrom));
   const to = operations.endOfUtcDay(new Date(dto.dateTo));
@@ -344,9 +417,9 @@ export async function rebuildInventorySnapshots(
   const channelIds = dto.channelIds?.length
     ? dto.channelIds
     : dto.networkId
-      ? (await operations.findWorkspaceNetwork(workspaceId, dto.networkId)).channels.map(
-          (item) => item.telegramChannelId,
-        )
+      ? (
+          await operations.findWorkspaceNetwork(workspaceId, dto.networkId)
+        ).channels.map((item) => item.telegramChannelId)
       : [];
   if (channelIds.length > 50) {
     throw new BadRequestException('Rebuild cannot exceed 50 channels');
@@ -354,13 +427,14 @@ export async function rebuildInventorySnapshots(
   const uniqueChannelIds = [...new Set(channelIds)];
   const jobRunId = `inventory-rebuild:${Date.now()}`;
   if (dto.dryRun) {
-    const existing = await operations.prisma.telegramAdInventoryDailySnapshot.count({
-      where: {
-        workspaceId,
-        telegramChannelId: { in: uniqueChannelIds },
-        date: { gte: from, lte: operations.startOfUtcDay(to) },
-      },
-    });
+    const existing =
+      await operations.prisma.telegramAdInventoryDailySnapshot.count({
+        where: {
+          workspaceId,
+          telegramChannelId: { in: uniqueChannelIds },
+          date: { gte: from, lte: operations.startOfUtcDay(to) },
+        },
+      });
     return {
       dryRun: true,
       force: dto.force,
@@ -372,7 +446,9 @@ export async function rebuildInventorySnapshots(
     };
   }
   if (dto.force !== true) {
-    throw new BadRequestException('force must be explicitly true for a rebuild run');
+    throw new BadRequestException(
+      'force must be explicitly true for a rebuild run',
+    );
   }
   let processed = 0;
   let success = 0;
@@ -470,12 +546,18 @@ export async function priceFillCorrelation(
         fillRate: Number(metrics.bookingFillRate.toFixed(2)),
         averageAgreedPrice: decimalToString(metrics.averageAgreedPrice),
         medianAgreedPrice: decimalToString(metrics.medianAgreedPrice),
-        averageRecommendedPrice: decimalToString(metrics.averageRecommendedPrice),
+        averageRecommendedPrice: decimalToString(
+          metrics.averageRecommendedPrice,
+        ),
         agreedRevenue: decimalToString(metrics.agreedRevenue),
         paidRevenue: decimalToString(metrics.paidRevenue),
         revenuePerEligibleSlot: decimalToString(metrics.revenuePerEligibleSlot),
-        revenuePerPublishedSlot: decimalToString(metrics.revenuePerPublishedSlot),
-        unsoldInventoryOpportunity: decimalToString(metrics.unsoldInventoryOpportunity),
+        revenuePerPublishedSlot: decimalToString(
+          metrics.revenuePerPublishedSlot,
+        ),
+        unsoldInventoryOpportunity: decimalToString(
+          metrics.unsoldInventoryOpportunity,
+        ),
         underpricingLoss: decimalToString(metrics.underpricingLoss),
       };
     });
@@ -483,9 +565,16 @@ export async function priceFillCorrelation(
     if (pairs.length < 2) return null;
     const xMean = pairs.reduce((sum, pair) => sum + pair.x, 0) / pairs.length;
     const yMean = pairs.reduce((sum, pair) => sum + pair.y, 0) / pairs.length;
-    const numerator = pairs.reduce((sum, pair) => sum + (pair.x - xMean) * (pair.y - yMean), 0);
-    const xDenominator = Math.sqrt(pairs.reduce((sum, pair) => sum + (pair.x - xMean) ** 2, 0));
-    const yDenominator = Math.sqrt(pairs.reduce((sum, pair) => sum + (pair.y - yMean) ** 2, 0));
+    const numerator = pairs.reduce(
+      (sum, pair) => sum + (pair.x - xMean) * (pair.y - yMean),
+      0,
+    );
+    const xDenominator = Math.sqrt(
+      pairs.reduce((sum, pair) => sum + (pair.x - xMean) ** 2, 0),
+    );
+    const yDenominator = Math.sqrt(
+      pairs.reduce((sum, pair) => sum + (pair.y - yMean) ** 2, 0),
+    );
     if (xDenominator === 0 || yDenominator === 0) return null;
     return Number((numerator / (xDenominator * yDenominator)).toFixed(4));
   };
@@ -507,12 +596,17 @@ export async function priceFillCorrelation(
     dateTo: to.toISOString(),
     timezone,
     sampleSize,
-    confidence: sampleSize < 6 ? 'INSUFFICIENT_DATA' : sampleSize < 12 ? 'LOW' : 'NORMAL',
+    confidence:
+      sampleSize < 6 ? 'INSUFFICIENT_DATA' : sampleSize < 12 ? 'LOW' : 'NORMAL',
     warnings:
       sampleSize < 6
-        ? ['Observed correlation is unavailable because fewer than 6 buckets were found.']
+        ? [
+            'Observed correlation is unavailable because fewer than 6 buckets were found.',
+          ]
         : sampleSize < 12
-          ? ['Observed correlation is based on a small sample and has low confidence.']
+          ? [
+              'Observed correlation is based on a small sample and has low confidence.',
+            ]
           : ['Observed correlation does not prove causation.'],
     priceFillCorrelation: correlation(priceFillPairs),
     priceRevenueCorrelation: correlation(priceRevenuePairs),

@@ -12,7 +12,11 @@ import {
   normalizeCheckoutPayment,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -41,7 +45,10 @@ import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import {
+  CreateTelegramAdSaleCheckoutDto,
+  CreateTelegramAdSaleCheckoutPaymentDto,
+} from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -155,7 +162,12 @@ export class TelegramAdSalesCheckoutService {
       placementId?: string;
     }) => onProgress?.(item, ++current, total);
     const sale = await this.create(userId, dto);
-    report({ operation: 'CREATE_SALE', message: sale.externalChannelOwner ? 'Sale and payment saved' : 'Sale and placements saved' });
+    report({
+      operation: 'CREATE_SALE',
+      message: sale.externalChannelOwner
+        ? 'Sale and payment saved'
+        : 'Sale and placements saved',
+    });
     const placementByTarget = new Map(
       sale.placements.map((placement) => [
         `${placement.telegramChannelId}:${placement.scheduledAt}`,
@@ -306,14 +318,32 @@ export class TelegramAdSalesCheckoutService {
     const externalOwner = dto.externalChannelOwner?.trim();
     if (dto.externalChannelOwner !== undefined && !externalOwner)
       throw new BadRequestException('External channel owner is required');
-    if (externalOwner && (
-      dto.placements.length || !dto.payment || dto.financeSkipped || dto.priceAllocation ||
-      dto.settlementCurrency !== dto.payment.currency ||
-      !dto.payment.idempotencyKey?.trim() ||
-      !(dto.advertiserId || isExternalAdSaleClientContact(dto.advertiserTelegram || dto.advertiserContact || ""))
-    )) throw new BadRequestException('External sales require a client and a received payment, with no placements');
-    if (externalOwner && dto.payment && decimal(dto.payment.amount).decimalPlaces() > 2)
-      throw new BadRequestException('Payment amount must have at most two decimal places');
+    if (
+      externalOwner &&
+      (dto.placements.length ||
+        !dto.payment ||
+        dto.financeSkipped ||
+        dto.priceAllocation ||
+        dto.settlementCurrency !== dto.payment.currency ||
+        !dto.payment.idempotencyKey?.trim() ||
+        !(
+          dto.advertiserId ||
+          isExternalAdSaleClientContact(
+            dto.advertiserTelegram || dto.advertiserContact || '',
+          )
+        ))
+    )
+      throw new BadRequestException(
+        'External sales require a client and a received payment, with no placements',
+      );
+    if (
+      externalOwner &&
+      dto.payment &&
+      decimal(dto.payment.amount).decimalPlaces() > 2
+    )
+      throw new BadRequestException(
+        'Payment amount must have at most two decimal places',
+      );
     if (!externalOwner && !dto.placements.length) {
       throw new BadRequestException('At least one placement is required');
     }
@@ -413,10 +443,12 @@ export class TelegramAdSalesCheckoutService {
             where: { id: payment.accountId, workspaceId, isActive: true },
           })
         : Promise.resolve(null),
-      channelIds.length ? this.prisma.telegramChannel.findMany({
-        where: { id: { in: channelIds }, workspaceId },
-        select: { id: true, currentSubscribersCount: true },
-      }) : Promise.resolve([]),
+      channelIds.length
+        ? this.prisma.telegramChannel.findMany({
+            where: { id: { in: channelIds }, workspaceId },
+            select: { id: true, currentSubscribersCount: true },
+          })
+        : Promise.resolve([]),
       productsPromise,
       postsPromise,
       networksPromise,
@@ -772,9 +804,10 @@ export class TelegramAdSalesCheckoutService {
         advertiserId,
       );
     }
-    if (channelIds.length) this.responseCache.clearByPrefix(
-      `telegram-ad-sales:availability:${workspaceId}:`,
-    );
+    if (channelIds.length)
+      this.responseCache.clearByPrefix(
+        `telegram-ad-sales:availability:${workspaceId}:`,
+      );
     if (postIds.length) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
     }

@@ -293,82 +293,99 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
     );
   });
 
-  it.each([undefined, 'USD'])('hydrates CRM revenue in %s from current sale payments', async (displayCurrency) => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-08-08T12:00:00.000Z'));
-    const { service, prisma } = createService();
-    prisma.telegramAdCrmWorkspaceSettings.findUnique.mockResolvedValue({
-      highValueCustomerThreshold: decimal(100),
-    });
-    prisma.telegramAdvertiser.findMany.mockReturnValue('advertisers-query');
-    prisma.telegramAdvertiser.count.mockReturnValue('count-query');
-    prisma.$transaction.mockResolvedValue([
-      [
-        makeCrmAdvertiser({
-          completedSalesCount: 0,
-          totalSalesCount: 0,
-          totalRevenueInPrimaryCurrency: decimal(0),
-          averageOrderValueInPrimaryCurrency: decimal(0),
-          firstPurchaseAt: null,
-          lastPurchaseAt: null,
+  it.each([undefined, 'USD'])(
+    'hydrates CRM revenue in %s from current sale payments',
+    async (displayCurrency) => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-08T12:00:00.000Z'));
+      const { service, prisma } = createService();
+      prisma.telegramAdCrmWorkspaceSettings.findUnique.mockResolvedValue({
+        highValueCustomerThreshold: decimal(100),
+      });
+      prisma.telegramAdvertiser.findMany.mockReturnValue('advertisers-query');
+      prisma.telegramAdvertiser.count.mockReturnValue('count-query');
+      prisma.$transaction.mockResolvedValue([
+        [
+          makeCrmAdvertiser({
+            completedSalesCount: 0,
+            totalSalesCount: 0,
+            totalRevenueInPrimaryCurrency: decimal(0),
+            averageOrderValueInPrimaryCurrency: decimal(0),
+            firstPurchaseAt: null,
+            lastPurchaseAt: null,
+          }),
+        ],
+        1,
+      ]);
+      const paidAt = new Date('2026-08-06T00:00:00.000Z');
+      prisma.$queryRaw.mockResolvedValue([
+        {
+          asOf: paidAt,
+          date: paidAt,
+          baseCurrency: 'UAH',
+          targetCurrency: 'USD',
+          rate: decimal('0.02'),
+        },
+      ]);
+      prisma.telegramAdSale.findMany.mockResolvedValue([
+        {
+          advertiserId: 'advertiser-1',
+          status: TelegramAdSaleStatus.CONFIRMED,
+          createdAt: new Date('2026-08-05T00:00:00.000Z'),
+          placements: [
+            {
+              id: 'placement-1',
+              status: TelegramAdPlacementStatus.PUBLISHED,
+              agreedPrice: decimal(500),
+            },
+            {
+              id: 'placement-2',
+              status: TelegramAdPlacementStatus.SCHEDULED,
+              agreedPrice: decimal(280),
+            },
+          ],
+          payments: [
+            {
+              id: 'payment-1',
+              paidAt,
+              amount: decimal(780),
+              currency: 'UAH',
+              amountInPrimaryCurrency: decimal(19.5),
+            },
+          ],
+        },
+      ]);
+
+      const result = await service.listCrmAdvertisers('user-1', {
+        page: 1,
+        pageSize: 10,
+        displayCurrency,
+      });
+
+      expect(result.items[0]).toEqual(
+        expect.objectContaining({
+          status: TelegramAdvertiserStatus.ACTIVE,
+          completedSalesCount: 1,
+          totalSalesCount: 1,
+          paidSalesCount: 1,
+          completedPlacementsCount: 1,
+          totalPlacementsCount: 2,
+          totalRevenueInPrimaryCurrency: '19.5',
+          averageOrderValueInPrimaryCurrency: '19.5',
+          revenueByCurrency: [
+            displayCurrency
+              ? { currency: 'USD', amount: '15.6' }
+              : { currency: 'UAH', amount: '780' },
+          ],
+          averageOrderValueByCurrency: [
+            displayCurrency
+              ? { currency: 'USD', amount: '15.6' }
+              : { currency: 'UAH', amount: '780' },
+          ],
+          lastPurchaseAt: '2026-08-05T00:00:00.000Z',
         }),
-      ],
-      1,
-    ]);
-    const paidAt = new Date('2026-08-06T00:00:00.000Z');
-    prisma.$queryRaw.mockResolvedValue([
-      { asOf: paidAt, date: paidAt, baseCurrency: 'UAH', targetCurrency: 'USD', rate: decimal('0.02') },
-    ]);
-    prisma.telegramAdSale.findMany.mockResolvedValue([
-      {
-        advertiserId: 'advertiser-1',
-        status: TelegramAdSaleStatus.CONFIRMED,
-        createdAt: new Date('2026-08-05T00:00:00.000Z'),
-        placements: [
-          {
-            id: 'placement-1',
-            status: TelegramAdPlacementStatus.PUBLISHED,
-            agreedPrice: decimal(500),
-          },
-          {
-            id: 'placement-2',
-            status: TelegramAdPlacementStatus.SCHEDULED,
-            agreedPrice: decimal(280),
-          },
-        ],
-        payments: [
-          {
-            id: 'payment-1',
-            paidAt,
-            amount: decimal(780),
-            currency: 'UAH',
-            amountInPrimaryCurrency: decimal(19.5),
-          },
-        ],
-      },
-    ]);
-
-    const result = await service.listCrmAdvertisers('user-1', {
-      page: 1,
-      pageSize: 10,
-      displayCurrency,
-    });
-
-    expect(result.items[0]).toEqual(
-      expect.objectContaining({
-        status: TelegramAdvertiserStatus.ACTIVE,
-        completedSalesCount: 1,
-        totalSalesCount: 1,
-        paidSalesCount: 1,
-        completedPlacementsCount: 1,
-        totalPlacementsCount: 2,
-        totalRevenueInPrimaryCurrency: '19.5',
-        averageOrderValueInPrimaryCurrency: '19.5',
-        revenueByCurrency: [displayCurrency ? { currency: 'USD', amount: '15.6' } : { currency: 'UAH', amount: '780' }],
-        averageOrderValueByCurrency: [displayCurrency ? { currency: 'USD', amount: '15.6' } : { currency: 'UAH', amount: '780' }],
-        lastPurchaseAt: '2026-08-05T00:00:00.000Z',
-      }),
-    );
-  });
+      );
+    },
+  );
 
   it('attributes an unlinked legacy sale to the unique client with the same Telegram username', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-27T12:00:00.000Z'));

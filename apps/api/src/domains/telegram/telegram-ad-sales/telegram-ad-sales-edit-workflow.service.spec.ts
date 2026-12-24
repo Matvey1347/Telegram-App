@@ -66,26 +66,66 @@ describe('TelegramAdSalesEditWorkflowService', () => {
   it('saves payments (clearing shares) before a placement price cut to 0 and zeroes the external amount', async () => {
     const { sales, service } = setup();
     const order: string[] = [];
-    sales.updatePayment.mockImplementation(() => { order.push('payment'); return Promise.resolve(); });
-    sales.updatePlacement.mockImplementation(() => { order.push('placement'); return Promise.resolve({ id: 'placement-a', status: 'RESERVED', managedPostId: null }); });
-    sales.updateSale.mockImplementation(() => { order.push('sale'); return Promise.resolve(); });
-    await service.save('user-a', 'sale-a', {
-      sale: { externalAgreedAmount: 0 },
-      placements: [{ ...placement, agreedPrice: 0, managedPostDraft: undefined }],
-      payments: [{ id: 'payment-a', amount: 0, allocations: [] }],
-    } as never, () => undefined);
+    sales.updatePayment.mockImplementation(() => {
+      order.push('payment');
+      return Promise.resolve();
+    });
+    sales.updatePlacement.mockImplementation(() => {
+      order.push('placement');
+      return Promise.resolve({
+        id: 'placement-a',
+        status: 'RESERVED',
+        managedPostId: null,
+      });
+    });
+    sales.updateSale.mockImplementation(() => {
+      order.push('sale');
+      return Promise.resolve();
+    });
+    await service.save(
+      'user-a',
+      'sale-a',
+      {
+        sale: { externalAgreedAmount: 0 },
+        placements: [
+          { ...placement, agreedPrice: 0, managedPostDraft: undefined },
+        ],
+        payments: [{ id: 'payment-a', amount: 0, allocations: [] }],
+      } as never,
+      () => undefined,
+    );
     expect(order).toEqual(['payment', 'placement', 'sale']);
-    expect(sales.updateSale).toHaveBeenCalledWith('user-a', 'sale-a', { externalAgreedAmount: 0 });
+    expect(sales.updateSale).toHaveBeenCalledWith('user-a', 'sale-a', {
+      externalAgreedAmount: 0,
+    });
   });
 
   it('writes nothing when a payment account is inactive, including the external amount', async () => {
     const { sales, service } = setup();
-    sales.assertActiveAccounts.mockRejectedValue(new Error('Account not found'));
-    await expect(service.save('user-a', 'sale-a', {
-      sale: { externalAgreedAmount: 0 },
-      placements: [{ ...placement, agreedPrice: 0, managedPostDraft: undefined }],
-      payments: [{ id: 'payment-a', accountId: 'inactive', amount: 0, allocations: [] }],
-    } as never, () => undefined)).rejects.toThrow('Account not found');
+    sales.assertActiveAccounts.mockRejectedValue(
+      new Error('Account not found'),
+    );
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        {
+          sale: { externalAgreedAmount: 0 },
+          placements: [
+            { ...placement, agreedPrice: 0, managedPostDraft: undefined },
+          ],
+          payments: [
+            {
+              id: 'payment-a',
+              accountId: 'inactive',
+              amount: 0,
+              allocations: [],
+            },
+          ],
+        } as never,
+        () => undefined,
+      ),
+    ).rejects.toThrow('Account not found');
     expect(sales.updateSale).not.toHaveBeenCalled();
     expect(sales.updatePayment).not.toHaveBeenCalled();
     expect(sales.updatePlacement).not.toHaveBeenCalled();
@@ -93,30 +133,65 @@ describe('TelegramAdSalesEditWorkflowService', () => {
 
   it('checks the stored account of a payment whose draft omits accountId before writing anything', async () => {
     const { sales, service, sale } = setup();
-    (sale.payments as unknown[]).push({ id: 'payment-b', accountId: 'inactive-stored', updatedAt: '2026-11-01T00:00:00.000Z' });
+    (sale.payments as unknown[]).push({
+      id: 'payment-b',
+      accountId: 'inactive-stored',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    });
     (sale.payments[0] as { accountId?: string }).accountId = 'active';
-    sales.assertActiveAccounts.mockImplementation((_u: string, ids: string[]) =>
-      ids.includes('inactive-stored') ? Promise.reject(new Error('Account not found')) : Promise.resolve());
-    await expect(service.save('user-a', 'sale-a', {
-      placements: [],
-      payments: [
-        { id: 'payment-a', accountId: 'active', amount: 0, allocations: [] },
-        { id: 'payment-b', amount: 0, allocations: [] },
-      ],
-    } as never, () => undefined)).rejects.toThrow('Account not found');
-    expect(sales.assertActiveAccounts).toHaveBeenCalledWith('user-a', ['active', 'inactive-stored']);
+    sales.assertActiveAccounts.mockImplementation(
+      (_u: string, ids: string[]) =>
+        ids.includes('inactive-stored')
+          ? Promise.reject(new Error('Account not found'))
+          : Promise.resolve(),
+    );
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        {
+          placements: [],
+          payments: [
+            {
+              id: 'payment-a',
+              accountId: 'active',
+              amount: 0,
+              allocations: [],
+            },
+            { id: 'payment-b', amount: 0, allocations: [] },
+          ],
+        } as never,
+        () => undefined,
+      ),
+    ).rejects.toThrow('Account not found');
+    expect(sales.assertActiveAccounts).toHaveBeenCalledWith('user-a', [
+      'active',
+      'inactive-stored',
+    ]);
     expect(sales.updatePayment).not.toHaveBeenCalled();
   });
 
   it('rejects an empty payment accountId before writing anything', async () => {
     const { sales, service } = setup();
-    await expect(service.save('user-a', 'sale-a', {
-      placements: [],
-      payments: [
-        { id: 'payment-a', accountId: 'active', amount: 0, allocations: [] },
-        { id: 'payment-a', accountId: '', amount: 0, allocations: [] },
-      ],
-    } as never, () => undefined)).rejects.toThrow('Choose an account');
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        {
+          placements: [],
+          payments: [
+            {
+              id: 'payment-a',
+              accountId: 'active',
+              amount: 0,
+              allocations: [],
+            },
+            { id: 'payment-a', accountId: '', amount: 0, allocations: [] },
+          ],
+        } as never,
+        () => undefined,
+      ),
+    ).rejects.toThrow('Choose an account');
     expect(sales.updatePayment).not.toHaveBeenCalled();
     expect(sales.updateSale).not.toHaveBeenCalled();
   });
@@ -124,12 +199,29 @@ describe('TelegramAdSalesEditWorkflowService', () => {
   it('keeps placements before payments when a price is raised', async () => {
     const { sales, service } = setup();
     const order: string[] = [];
-    sales.updatePayment.mockImplementation(() => { order.push('payment'); return Promise.resolve(); });
-    sales.updatePlacement.mockImplementation(() => { order.push('placement'); return Promise.resolve({ id: 'placement-a', status: 'RESERVED', managedPostId: null }); });
-    await service.save('user-a', 'sale-a', {
-      placements: [{ ...placement, agreedPrice: 20, managedPostDraft: undefined }],
-      payments: [{ id: 'payment-a', amount: 20 }],
-    } as never, () => undefined);
+    sales.updatePayment.mockImplementation(() => {
+      order.push('payment');
+      return Promise.resolve();
+    });
+    sales.updatePlacement.mockImplementation(() => {
+      order.push('placement');
+      return Promise.resolve({
+        id: 'placement-a',
+        status: 'RESERVED',
+        managedPostId: null,
+      });
+    });
+    await service.save(
+      'user-a',
+      'sale-a',
+      {
+        placements: [
+          { ...placement, agreedPrice: 20, managedPostDraft: undefined },
+        ],
+        payments: [{ id: 'payment-a', amount: 20 }],
+      } as never,
+      () => undefined,
+    );
     expect(order).toEqual(['placement', 'payment']);
   });
 

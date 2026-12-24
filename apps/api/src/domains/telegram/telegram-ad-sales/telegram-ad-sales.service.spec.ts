@@ -479,7 +479,9 @@ function createFinancialReviewService() {
       $transaction: jest.Mock;
     };
     telegramChannelsService: Delegate<
-      'cancelScheduledManagedPost' | 'scheduleManagedPost' | 'inspectPastNativeSchedule'
+      | 'cancelScheduledManagedPost'
+      | 'scheduleManagedPost'
+      | 'inspectPastNativeSchedule'
     >;
   };
 }
@@ -617,37 +619,65 @@ describe('TelegramAdSalesService', () => {
     ['UAH', 41, { amount: '738', currency: 'UAH' }],
     ['USD', null, { amount: '18', currency: 'USD' }],
     ['UAH', null, { amount: '18', currency: 'USD', rateUnavailable: true }],
-  ])('values a USD deal displayed in %s with dated rate %s', async (currency, rate, expected) => {
-    const { service, prisma, currencyConversionService } = createService();
-    const sale = makeSale({ externalAgreedAmount: decimal(18), placements: [] });
-    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
-    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
-      new Map([[sale.createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(rate) }]]),
-    );
+  ])(
+    'values a USD deal displayed in %s with dated rate %s',
+    async (currency, rate, expected) => {
+      const { service, prisma, currencyConversionService } = createService();
+      const sale = makeSale({
+        externalAgreedAmount: decimal(18),
+        placements: [],
+      });
+      prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+      currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
+        new Map([
+          [
+            sale.createdAt.toISOString(),
+            { getRate: jest.fn().mockResolvedValue(rate) },
+          ],
+        ]),
+      );
 
-    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, currency);
+      const result = await service.getSaleForDisplay(
+        sale.workspaceId,
+        sale.id,
+        currency,
+      );
 
-    expect(result.displayAgreedAmount).toEqual(expected);
-    expect(result.totalAgreedAmount).toBe('18');
-    expect(prisma.telegramAdSale.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: sale.id, workspaceId: sale.workspaceId } }),
-    );
-    if (currency === 'USD') {
-      expect(currencyConversionService.prepareHistoricalRateSources).not.toHaveBeenCalled();
-    } else {
-      expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledWith(sale.workspaceId, [sale.createdAt]);
-    }
-  });
+      expect(result.displayAgreedAmount).toEqual(expected);
+      expect(result.totalAgreedAmount).toBe('18');
+      expect(prisma.telegramAdSale.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: sale.id, workspaceId: sale.workspaceId },
+        }),
+      );
+      if (currency === 'USD') {
+        expect(
+          currencyConversionService.prepareHistoricalRateSources,
+        ).not.toHaveBeenCalled();
+      } else {
+        expect(
+          currencyConversionService.prepareHistoricalRateSources,
+        ).toHaveBeenCalledWith(sale.workspaceId, [sale.createdAt]);
+      }
+    },
+  );
 
   it('shows a zeroed external deal as free (total 0)', async () => {
     const { service, prisma } = createService();
     const sale = makeSale({ externalAgreedAmount: decimal(0), placements: [] });
     prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
 
-    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'USD');
+    const result = await service.getSaleForDisplay(
+      sale.workspaceId,
+      sale.id,
+      'USD',
+    );
 
     expect(result.totalAgreedAmount).toBe('0');
-    expect(result.displayAgreedAmount).toEqual({ amount: '0', currency: 'USD' });
+    expect(result.displayAgreedAmount).toEqual({
+      amount: '0',
+      currency: 'USD',
+    });
   });
 
   it('values placement and payment displays on their respective dates and keeps missing-rate amounts', async () => {
@@ -656,17 +686,30 @@ describe('TelegramAdSalesService', () => {
     const sale = makeSale({
       placements: [
         makePlacement({ agreedPrice: decimal(18) }),
-        makePlacement({ id: 'eur-placement', currency: 'EUR', agreedPrice: decimal(5) }),
+        makePlacement({
+          id: 'eur-placement',
+          currency: 'EUR',
+          agreedPrice: decimal(5),
+        }),
       ],
       payments: [payment],
     });
     prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
-    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(new Map([
-      [sale.createdAt.toISOString(), { getRate: (from: string) => from === 'USD' ? 40 : null }],
-      [payment.paidAt.toISOString(), { getRate: () => 41 }],
-    ]));
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
+      new Map([
+        [
+          sale.createdAt.toISOString(),
+          { getRate: (from: string) => (from === 'USD' ? 40 : null) },
+        ],
+        [payment.paidAt.toISOString(), { getRate: () => 41 }],
+      ]),
+    );
 
-    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'UAH');
+    const result = await service.getSaleForDisplay(
+      sale.workspaceId,
+      sale.id,
+      'UAH',
+    );
 
     expect(result.displayAgreedByCurrency).toEqual([
       { amount: '5', currency: 'EUR', rateUnavailable: true },
@@ -674,11 +717,17 @@ describe('TelegramAdSalesService', () => {
     ]);
     expect(result.displayPlacementAmounts).toEqual({
       'placement-1': [{ amount: '4920', currency: 'UAH' }],
-      'eur-placement': [{ amount: '5', currency: 'EUR', rateUnavailable: true }],
+      'eur-placement': [
+        { amount: '5', currency: 'EUR', rateUnavailable: true },
+      ],
     });
-    expect(result.displayPaymentAmounts).toEqual({ 'payment-1': { amount: '4920', currency: 'UAH' } });
+    expect(result.displayPaymentAmounts).toEqual({
+      'payment-1': { amount: '4920', currency: 'UAH' },
+    });
     expect(result.payments[0].amount).toBe('120');
-    expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledTimes(1);
+    expect(
+      currencyConversionService.prepareHistoricalRateSources,
+    ).toHaveBeenCalledTimes(1);
   });
 
   it('hydrates deal-detail metrics from the same managed post as the sale list', async () => {
@@ -905,7 +954,11 @@ describe('TelegramAdSalesService', () => {
         placements: [
           makePlacement({
             publishedAt: null,
-            managedPost: { id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
+            managedPost: {
+              id: 'managed-post-1',
+              telegramMessageIds: [],
+              telegramScheduledMessageIds: [],
+            },
             telegramPost: { id: 'telegram-post-1', telegramMessageId: '42' },
           }),
         ],
@@ -955,7 +1008,11 @@ describe('TelegramAdSalesService', () => {
           makePlacement({
             publishedAt: new Date('2026-08-22T09:00:00.000Z'),
             deletedAt: null,
-            managedPost: { id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
+            managedPost: {
+              id: 'managed-post-1',
+              telegramMessageIds: ['42'],
+              telegramScheduledMessageIds: [],
+            },
           }),
         ],
       }),
@@ -986,23 +1043,35 @@ describe('TelegramAdSalesService', () => {
       });
 
     it('answers 409 and keeps the sale when the past message left the queue (may be published, never orphaned)', async () => {
-      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const { service, prisma, telegramChannelsService } =
+        createFinancialReviewService();
       prisma.telegramAdSale.findFirst.mockResolvedValue(
         makeSale({ advertiserId: null, placements: [pastPlacement()] }),
       );
-      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue('NOT_IN_QUEUE');
+      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue(
+        'NOT_IN_QUEUE',
+      );
 
-      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({
+      await expect(
+        service.deleteSale('user-1', 'sale-1'),
+      ).rejects.toMatchObject({
         status: 409,
-        response: expect.objectContaining({ code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED' }),
+        response: expect.objectContaining({
+          code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED',
+        }),
       });
-      expect(telegramChannelsService.cancelScheduledManagedPost).not.toHaveBeenCalled();
-      expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(
+        telegramChannelsService.cancelScheduledManagedPost,
+      ).not.toHaveBeenCalled();
+      expect(
+        telegramChannelsService.scheduleManagedPost,
+      ).not.toHaveBeenCalled();
       expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
     });
 
     it('does not cancel a future placement when another placement is past-due and blocked', async () => {
-      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const { service, prisma, telegramChannelsService } =
+        createFinancialReviewService();
       const future = makePlacement({
         id: 'placement-2',
         publishedAt: null,
@@ -1016,14 +1085,21 @@ describe('TelegramAdSalesService', () => {
       prisma.telegramAdSale.findFirst.mockResolvedValue(
         makeSale({ advertiserId: null, placements: [future, pastPlacement()] }),
       );
-      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue('STILL_SCHEDULED');
+      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue(
+        'STILL_SCHEDULED',
+      );
 
-      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({ status: 409 });
-      expect(telegramChannelsService.cancelScheduledManagedPost).not.toHaveBeenCalled();
+      await expect(
+        service.deleteSale('user-1', 'sale-1'),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        telegramChannelsService.cancelScheduledManagedPost,
+      ).not.toHaveBeenCalled();
     });
 
     it('turns a plain cancellation error for a future schedule into 409', async () => {
-      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const { service, prisma, telegramChannelsService } =
+        createFinancialReviewService();
       const future = makePlacement({
         publishedAt: null,
         managedPost: {
@@ -1037,35 +1113,51 @@ describe('TelegramAdSalesService', () => {
         makeSale({ advertiserId: null, placements: [future] }),
       );
       telegramChannelsService.cancelScheduledManagedPost.mockRejectedValue(
-        new Error('The Telegram cancellation is active or requires reconciliation.'),
+        new Error(
+          'The Telegram cancellation is active or requires reconciliation.',
+        ),
       );
 
-      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({ status: 409 });
+      await expect(
+        service.deleteSale('user-1', 'sale-1'),
+      ).rejects.toMatchObject({ status: 409 });
       expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
     });
 
     it('answers 409 (not 500) and keeps the sale when the past message is still queued', async () => {
-      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const { service, prisma, telegramChannelsService } =
+        createFinancialReviewService();
       prisma.telegramAdSale.findFirst.mockResolvedValue(
         makeSale({ advertiserId: null, placements: [pastPlacement()] }),
       );
-      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue('STILL_SCHEDULED');
+      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue(
+        'STILL_SCHEDULED',
+      );
 
-      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({
+      await expect(
+        service.deleteSale('user-1', 'sale-1'),
+      ).rejects.toMatchObject({
         status: 409,
-        response: expect.objectContaining({ code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED' }),
+        response: expect.objectContaining({
+          code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED',
+        }),
       });
       expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
     });
 
     it('answers 409 with an action when Telegram cannot be reached', async () => {
-      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const { service, prisma, telegramChannelsService } =
+        createFinancialReviewService();
       prisma.telegramAdSale.findFirst.mockResolvedValue(
         makeSale({ advertiserId: null, placements: [pastPlacement()] }),
       );
-      telegramChannelsService.inspectPastNativeSchedule.mockRejectedValue(new Error('timeout'));
+      telegramChannelsService.inspectPastNativeSchedule.mockRejectedValue(
+        new Error('timeout'),
+      );
 
-      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({
+      await expect(
+        service.deleteSale('user-1', 'sale-1'),
+      ).rejects.toMatchObject({
         status: 409,
         response: expect.objectContaining({ action: expect.any(String) }),
       });
@@ -1094,14 +1186,24 @@ describe('TelegramAdSalesService', () => {
     );
     prisma.telegramAdSalePayment.findMany.mockResolvedValue([]);
     telegramChannelsService.cancelScheduledManagedPost.mockResolvedValue(claim);
-    prisma.telegramManagedPost.update.mockRejectedValueOnce(new Error('Claim changed'));
+    prisma.telegramManagedPost.update.mockRejectedValueOnce(
+      new Error('Claim changed'),
+    );
 
-    await expect(service.deleteSale('user-1', 'sale-1')).rejects.toThrow('Claim changed');
+    await expect(service.deleteSale('user-1', 'sale-1')).rejects.toThrow(
+      'Claim changed',
+    );
     expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
 
-    await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject({ id: 'sale-1' });
+    await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject(
+      { id: 'sale-1' },
+    );
     expect(prisma.telegramManagedPost.update).toHaveBeenLastCalledWith({
-      where: { id: 'managed-post-1', workspaceId: 'ws-1', deliveryClaimOwner: claim },
+      where: {
+        id: 'managed-post-1',
+        workspaceId: 'ws-1',
+        deliveryClaimOwner: claim,
+      },
       data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
@@ -1414,7 +1516,9 @@ describe('TelegramAdSalesService', () => {
   it('schedules every future placement without publishing up to a minute early', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-27T07:30:00.000Z'));
     const { service, prisma, botConfirmation } = createService();
-    botConfirmation.sendScheduledOnce.mockImplementation(() => new Promise(() => {}));
+    botConfirmation.sendScheduledOnce.mockImplementation(
+      () => new Promise(() => {}),
+    );
     const placements = [
       makePlacement({
         id: 'placement-1',
@@ -2209,19 +2313,28 @@ describe('TelegramAdSalesService', () => {
     });
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
     prisma.telegramAdProduct.findFirst.mockResolvedValue({
-      id: 'new-format', topDurationMinutes: 120, feedDurationHours: 48,
-      deleteAfterHours: 48, isPermanent: false,
+      id: 'new-format',
+      topDurationMinutes: 120,
+      feedDurationHours: 48,
+      deleteAfterHours: 48,
+      isPermanent: false,
     });
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
     await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
       telegramAdProductId: 'new-format',
     });
     expect(telegramChannelsService.scheduleManagedPost).toHaveBeenCalledWith(
-      'user-1', 'channel-1', 'managed-post-1', { scheduledAt: scheduledAt.toISOString() },
+      'user-1',
+      'channel-1',
+      'managed-post-1',
+      { scheduledAt: scheduledAt.toISOString() },
     );
     expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ telegramAdProductId: 'new-format', scheduledManagedAt: scheduledAt }),
+        data: expect.objectContaining({
+          telegramAdProductId: 'new-format',
+          scheduledManagedAt: scheduledAt,
+        }),
       }),
     );
   });
@@ -2779,9 +2892,15 @@ describe('TelegramAdSalesService', () => {
     const { service, prisma } = createService();
     // Read before the change committed, then again under the deal's currency lock.
     prisma.telegramAdSale.findFirst
-      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce(
+        makeSale({ placements: [], settlementCurrency: 'UAH' }),
+      )
       .mockResolvedValueOnce({ settlementCurrency: 'USD' });
-    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', workspaceId: 'ws-1', timePosts: [] });
+    prisma.telegramChannel.findFirst.mockResolvedValue({
+      id: 'channel-1',
+      workspaceId: 'ws-1',
+      timePosts: [],
+    });
     prisma.telegramAdSalePlacement.create.mockResolvedValue(makePlacement());
 
     await service.addPlacement('user-1', 'sale-1', {
@@ -2794,12 +2913,16 @@ describe('TelegramAdSalesService', () => {
       prisma.telegramAdSalePlacement.create.mock.invocationCallOrder[0],
     );
     expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ currency: 'USD' }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ currency: 'USD' }),
+      }),
     );
 
     // A currency the client, snapshot or product still carries from before the change is refused.
     prisma.telegramAdSale.findFirst
-      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce(
+        makeSale({ placements: [], settlementCurrency: 'UAH' }),
+      )
       .mockResolvedValueOnce({ settlementCurrency: 'USD' });
     await expect(
       service.addPlacement('user-1', 'sale-1', {
@@ -2808,7 +2931,9 @@ describe('TelegramAdSalesService', () => {
         timezone: 'UTC',
         currency: 'UAH',
       }),
-    ).rejects.toThrow('Placement currency (UAH) must match the deal currency (USD)');
+    ).rejects.toThrow(
+      'Placement currency (UAH) must match the deal currency (USD)',
+    );
     expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledTimes(1);
   });
 
@@ -3459,11 +3584,14 @@ describe('TelegramAdSalesService', () => {
       { channelId: 'channel-1', state: 'PAST', existingPlacement: null },
     ]);
     const controller = new TelegramAdSalesAnalyticsController(service);
-    const result = await controller.analyticsSummary({ sub: 'user-1' } as never, {
-      dateFrom: '2026-08-01',
-      dateTo: '2026-08-31',
-      networkId: 'network-1',
-    });
+    const result = await controller.analyticsSummary(
+      { sub: 'user-1' } as never,
+      {
+        dateFrom: '2026-08-01',
+        dateTo: '2026-08-31',
+        networkId: 'network-1',
+      },
+    );
 
     expect(result.paidRevenue).toBe('100');
     expect(result.currency).toBe('USD');
@@ -4501,7 +4629,11 @@ describe('TelegramAdSalesService', () => {
       .spyOn(service, 'getSale')
       .mockResolvedValue({ id: 'sale-1' } as any);
 
-    await service.reconcilePublishedPlacement('user-1', 'sale-1', 'placement-1');
+    await service.reconcilePublishedPlacement(
+      'user-1',
+      'sale-1',
+      'placement-1',
+    );
 
     expect(prisma.telegramAdSalePlacement.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({

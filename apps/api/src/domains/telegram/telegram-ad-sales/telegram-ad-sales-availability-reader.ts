@@ -333,7 +333,14 @@ export class TelegramAdSalesAvailabilityReader {
       managedOrganicPosts,
     });
     if (dto.displayCurrency) {
-      await valueAdSalesAvailability(this.conversion, workspaceId, dto.displayCurrency, calendar.slots, sales, placements);
+      await valueAdSalesAvailability(
+        this.conversion,
+        workspaceId,
+        dto.displayCurrency,
+        calendar.slots,
+        sales,
+        placements,
+      );
     }
     return calendar;
   }

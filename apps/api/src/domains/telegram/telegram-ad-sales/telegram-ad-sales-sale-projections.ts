@@ -11,7 +11,8 @@ import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { settleSale } from './domain/sale-settlement';
 
 export function mapPlacement(_operations: unknown, placement: any) {
-  const hasLifecyclePolicy = placement.isPermanentSnapshot || placement.deleteAfterHoursSnapshot != null;
+  const hasLifecyclePolicy =
+    placement.isPermanentSnapshot || placement.deleteAfterHoursSnapshot != null;
   const effectivePlannedDeleteAt = calculateAdPlacementDeleteAt({
     scheduledAt: placement.scheduledAt,
     publishedAt: placement.publishedAt,
@@ -38,7 +39,8 @@ export function mapPlacement(_operations: unknown, placement: any) {
       ? (effectivePlannedDeleteAt?.toISOString() ?? null)
       : (placement.plannedDeleteAt?.toISOString() ?? null),
     deletedAt: placement.deletedAt?.toISOString() ?? null,
-    lastDeletionAttemptAt: placement.lastDeletionAttemptAt?.toISOString() ?? null,
+    lastDeletionAttemptAt:
+      placement.lastDeletionAttemptAt?.toISOString() ?? null,
     completedAt: placement.completedAt?.toISOString() ?? null,
     createdAt: placement.createdAt.toISOString(),
     updatedAt: placement.updatedAt.toISOString(),
@@ -73,7 +75,9 @@ export function mapPayment(
       ? payment.allocations.map((allocation) => ({
           ...allocation,
           amount: decimalToString(allocation.amount),
-          amountInPrimaryCurrency: decimalToString(allocation.amountInPrimaryCurrency),
+          amountInPrimaryCurrency: decimalToString(
+            allocation.amountInPrimaryCurrency,
+          ),
           createdAt: allocation.createdAt.toISOString(),
         }))
       : [],
@@ -106,7 +110,9 @@ export function mapSale(
             sale.assignedMember.user?.email ||
             'Workspace member',
           email: sale.assignedMember.user?.email ?? null,
-          avatarPresentation: iconToResolvedEmoji(sale.assignedMember.avatarIcon),
+          avatarPresentation: iconToResolvedEmoji(
+            sale.assignedMember.avatarIcon,
+          ),
         }
       : null,
     sellerMemberId: sale.sellerMemberId ?? null,
@@ -236,12 +242,22 @@ export function includeSaleRelations(_operations: unknown) {
   };
 }
 
-export function appendPlacementFinancials(_operations: unknown, placement: any) {
-  const paidAllocatedAmount = exactSum((placement.paymentAllocations ?? [])
-    .filter((allocation: any) => allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED)
-    .map((allocation: any) => allocation.amount));
+export function appendPlacementFinancials(
+  _operations: unknown,
+  placement: any,
+) {
+  const paidAllocatedAmount = exactSum(
+    (placement.paymentAllocations ?? [])
+      .filter(
+        (allocation: any) =>
+          allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
+      )
+      .map((allocation: any) => allocation.amount),
+  );
   const unpaidAmount = decimal(placement.agreedPrice).sub(paidAllocatedAmount);
-  const underpricingAmount = decimal(placement.minimumPrice).gt(decimal(placement.agreedPrice))
+  const underpricingAmount = decimal(placement.minimumPrice).gt(
+    decimal(placement.agreedPrice),
+  )
     ? decimal(placement.minimumPrice).sub(decimal(placement.agreedPrice))
     : decimal(0);
   const underpricingPercent =
@@ -267,16 +283,21 @@ export function buildSaleSummary(
   const payments = (sale.payments ?? []).filter(
     (payment: any) => payment.status !== TelegramAdSalePaymentStatus.VOIDED,
   );
-  const totalAgreedAmount = sale.externalAgreedAmount ?? placements.reduce(
-    (sum: Prisma.Decimal, placement: any) => sum.add(decimal(placement.agreedPrice)),
-    decimal(0),
-  );
+  const totalAgreedAmount =
+    sale.externalAgreedAmount ??
+    placements.reduce(
+      (sum: Prisma.Decimal, placement: any) =>
+        sum.add(decimal(placement.agreedPrice)),
+      decimal(0),
+    );
   const totalRecommendedAmount = placements.reduce(
-    (sum: Prisma.Decimal, placement: any) => sum.add(decimal(placement.recommendedPrice)),
+    (sum: Prisma.Decimal, placement: any) =>
+      sum.add(decimal(placement.recommendedPrice)),
     decimal(0),
   );
   const totalMinimumAmount = placements.reduce(
-    (sum: Prisma.Decimal, placement: any) => sum.add(decimal(placement.minimumPrice)),
+    (sum: Prisma.Decimal, placement: any) =>
+      sum.add(decimal(placement.minimumPrice)),
     decimal(0),
   );
   const totalPaidAmount = payments.reduce(
@@ -284,7 +305,8 @@ export function buildSaleSummary(
     decimal(0),
   );
   const totalAmountInPrimaryCurrency = payments.reduce(
-    (sum: Prisma.Decimal, payment: any) => sum.add(decimal(payment.amountInPrimaryCurrency)),
+    (sum: Prisma.Decimal, payment: any) =>
+      sum.add(decimal(payment.amountInPrimaryCurrency)),
     decimal(0),
   );
   const settlement = settleSale({
@@ -318,14 +340,19 @@ export function buildSaleSummary(
       outstandingAmount: decimalToString(settlement.outstanding),
       overpaidAmount: decimalToString(settlement.overpaid),
       paymentStatus: settlement.status,
-      totalAmountInPrimaryCurrency: decimalToString(totalAmountInPrimaryCurrency),
+      totalAmountInPrimaryCurrency: decimalToString(
+        totalAmountInPrimaryCurrency,
+      ),
       channelBreakdown,
     },
   };
 }
 
 export async function getSaleDetails(
-  operations: Pick<TelegramAdSalesOperations, 'includeSaleRelations' | 'prisma'>,
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'includeSaleRelations' | 'prisma'
+  >,
   workspaceId: string,
   id: string,
 ) {

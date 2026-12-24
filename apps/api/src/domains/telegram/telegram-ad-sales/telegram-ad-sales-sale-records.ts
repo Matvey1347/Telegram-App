@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   Prisma,
@@ -36,7 +40,10 @@ export async function listSales(
 }
 
 export async function getSale(
-  operations: Pick<TelegramAdSalesOperations, 'getSaleDetails' | 'mapSale' | 'workspace'>,
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'getSaleDetails' | 'mapSale' | 'workspace'
+  >,
   userId: string,
   id: string,
 ) {
@@ -45,7 +52,10 @@ export async function getSale(
 }
 
 export async function getSaleForDisplay(
-  operations: Pick<TelegramAdSalesOperations, 'getSaleDetails' | 'mapSale' | 'prisma'>,
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'getSaleDetails' | 'mapSale' | 'prisma'
+  >,
   conversion: CurrencyConversionService,
   workspaceId: string,
   id: string,
@@ -55,11 +65,16 @@ export async function getSaleForDisplay(
   const sale = operations.mapSale(row);
   const target =
     displayCurrency ??
-    (await operations.prisma.workspace.findUniqueOrThrow({
-      where: { id: workspaceId },
-      select: { primaryCurrency: true },
-    })).primaryCurrency;
-  return { ...sale, ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)) };
+    (
+      await operations.prisma.workspace.findUniqueOrThrow({
+        where: { id: workspaceId },
+        select: { primaryCurrency: true },
+      })
+    ).primaryCurrency;
+  return {
+    ...sale,
+    ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)),
+  };
 }
 
 export async function createSale(
@@ -77,16 +92,26 @@ export async function createSale(
   userId: string,
   dto: CreateTelegramAdSaleDto,
 ) {
-  const { workspaceId, assignedMemberId } = await operations.workspaceService.resolveAssignedMemberId(
+  const { workspaceId, assignedMemberId } =
+    await operations.workspaceService.resolveAssignedMemberId(
+      userId,
+      dto.assignedMemberId,
+    );
+  const advertiser = await operations.resolveAdvertiserForSale(
+    workspaceId,
     userId,
-    dto.assignedMemberId,
+    dto,
+    assignedMemberId,
   );
-  const advertiser = await operations.resolveAdvertiserForSale(workspaceId, userId, dto, assignedMemberId);
   const sellerMemberId =
     dto.sellerMemberId === undefined
       ? assignedMemberId
-      : (await operations.workspaceService.resolveAssignedMemberId(userId, dto.sellerMemberId))
-          .assignedMemberId;
+      : (
+          await operations.workspaceService.resolveAssignedMemberId(
+            userId,
+            dto.sellerMemberId,
+          )
+        ).assignedMemberId;
   const commissionSnapshot = await resolveAdSaleCommissionSnapshot(
     operations.prisma,
     workspaceId,
@@ -99,15 +124,20 @@ export async function createSale(
       advertiserName: dto.advertiserName.trim(),
       advertiserTelegram: dto.advertiserTelegram?.trim() || null,
       advertiserContact: dto.advertiserContact?.trim() || null,
-      advertiserNameSnapshot: advertiser?.displayName ?? dto.advertiserName.trim(),
+      advertiserNameSnapshot:
+        advertiser?.displayName ?? dto.advertiserName.trim(),
       advertiserTelegramSnapshot:
-        advertiser?.telegramUsername ?? operations.normalizeTelegramUsername(dto.advertiserTelegram),
-      advertiserCompanySnapshot: advertiser?.companyName ?? (dto.advertiserCompanyName?.trim() || null),
+        advertiser?.telegramUsername ??
+        operations.normalizeTelegramUsername(dto.advertiserTelegram),
+      advertiserCompanySnapshot:
+        advertiser?.companyName ?? (dto.advertiserCompanyName?.trim() || null),
       title: dto.title?.trim() || null,
       notes: dto.notes?.trim() || null,
       origin: dto.origin ?? TelegramAdSaleOrigin.DIRECT,
       crmDealStage: dto.crmDealStage ?? TelegramAdCrmDealStage.NEW_LEAD,
-      expectedCloseAt: dto.expectedCloseAt ? new Date(dto.expectedCloseAt) : null,
+      expectedCloseAt: dto.expectedCloseAt
+        ? new Date(dto.expectedCloseAt)
+        : null,
       lostReason: dto.lostReason?.trim() || null,
       nextActionAt: dto.nextActionAt ? new Date(dto.nextActionAt) : null,
       settlementCurrency: dto.settlementCurrency,
@@ -152,26 +182,42 @@ export async function updateSale(
   id: string,
   dto: UpdateTelegramAdSaleDto,
 ) {
-  if (isDedicatedSaleCancellation(dto)) return operations.cancelSale(userId, id);
+  if (isDedicatedSaleCancellation(dto))
+    return operations.cancelSale(userId, id);
   const workspaceId = await operations.workspace(userId);
   const existing = await operations.getSaleDetails(workspaceId, id);
   const assignedMemberId =
     dto.assignedMemberId === undefined
       ? undefined
-      : (await operations.workspaceService.resolveAssignedMemberId(userId, dto.assignedMemberId))
-          .assignedMemberId;
+      : (
+          await operations.workspaceService.resolveAssignedMemberId(
+            userId,
+            dto.assignedMemberId,
+          )
+        ).assignedMemberId;
   const sellerMemberId =
     dto.sellerMemberId === undefined
       ? undefined
-      : (await operations.workspaceService.resolveAssignedMemberId(userId, dto.sellerMemberId))
-          .assignedMemberId;
+      : (
+          await operations.workspaceService.resolveAssignedMemberId(
+            userId,
+            dto.sellerMemberId,
+          )
+        ).assignedMemberId;
   const commissionSnapshot =
     sellerMemberId === undefined
       ? undefined
-      : await resolveAdSaleCommissionSnapshot(operations.prisma, workspaceId, sellerMemberId);
+      : await resolveAdSaleCommissionSnapshot(
+          operations.prisma,
+          workspaceId,
+          sellerMemberId,
+        );
   if (dto.status) {
     operations.assertSaleTransition(existing.status, dto.status);
-    if (dto.status === TelegramAdSaleStatus.CONFIRMED && !existing.placements.length) {
+    if (
+      dto.status === TelegramAdSaleStatus.CONFIRMED &&
+      !existing.placements.length
+    ) {
       throw new BadRequestException('Cannot confirm sale without placements');
     }
   }
@@ -181,8 +227,14 @@ export async function updateSale(
       : dto.advertiserId
         ? await operations.getAdvertiser(workspaceId, dto.advertiserId)
         : null;
-  if (dto.crmDealStage === TelegramAdCrmDealStage.LOST && !dto.lostReason && !existing.lostReason) {
-    throw new BadRequestException('lostReason is required when crmDealStage is LOST');
+  if (
+    dto.crmDealStage === TelegramAdCrmDealStage.LOST &&
+    !dto.lostReason &&
+    !existing.lostReason
+  ) {
+    throw new BadRequestException(
+      'lostReason is required when crmDealStage is LOST',
+    );
   }
   const currencyChanged =
     dto.settlementCurrency !== undefined &&
@@ -198,8 +250,12 @@ export async function updateSale(
   const saleUpdate = {
     where: { id, workspaceId },
     data: {
-      ...(dto.advertiserId === undefined ? {} : { advertiserId: dto.advertiserId }),
-      ...(dto.advertiserName === undefined ? {} : { advertiserName: dto.advertiserName.trim() }),
+      ...(dto.advertiserId === undefined
+        ? {}
+        : { advertiserId: dto.advertiserId }),
+      ...(dto.advertiserName === undefined
+        ? {}
+        : { advertiserName: dto.advertiserName.trim() }),
       ...(dto.advertiserTelegram === undefined
         ? {}
         : { advertiserTelegram: dto.advertiserTelegram?.trim() || null }),
@@ -209,36 +265,54 @@ export async function updateSale(
       ...(dto.advertiserCompanyName === undefined
         ? {}
         : {
-            advertiserCompanySnapshot: dto.advertiserCompanyName?.trim() || null,
+            advertiserCompanySnapshot:
+              dto.advertiserCompanyName?.trim() || null,
           }),
       ...(dto.title === undefined ? {} : { title: dto.title?.trim() || null }),
       ...(dto.notes === undefined ? {} : { notes: dto.notes?.trim() || null }),
       ...(dto.returnType === undefined ? {} : { returnType: dto.returnType }),
-      ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
-      ...(dto.externalAgreedAmount === 0 && existing.externalAgreedAmount != null ? { externalAgreedAmount: 0 } : {}),
+      ...(dto.returnComment === undefined
+        ? {}
+        : { returnComment: dto.returnComment?.trim() || null }),
+      ...(dto.externalAgreedAmount === 0 &&
+      existing.externalAgreedAmount != null
+        ? { externalAgreedAmount: 0 }
+        : {}),
       ...(dto.origin === undefined ? {} : { origin: dto.origin }),
-      ...(dto.settlementCurrency === undefined ? {} : { settlementCurrency: dto.settlementCurrency }),
+      ...(dto.settlementCurrency === undefined
+        ? {}
+        : { settlementCurrency: dto.settlementCurrency }),
       ...(dto.reservedUntil === undefined
         ? {}
         : {
-            reservedUntil: dto.reservedUntil ? new Date(dto.reservedUntil) : null,
+            reservedUntil: dto.reservedUntil
+              ? new Date(dto.reservedUntil)
+              : null,
           }),
       ...(assignedMemberId === undefined ? {} : { assignedMemberId }),
       ...(commissionSnapshot ?? {}),
       ...(dto.status === undefined ? {} : { status: dto.status }),
-      ...(dto.crmDealStage === undefined ? {} : { crmDealStage: dto.crmDealStage }),
+      ...(dto.crmDealStage === undefined
+        ? {}
+        : { crmDealStage: dto.crmDealStage }),
       ...(dto.expectedCloseAt === undefined
         ? {}
         : {
-            expectedCloseAt: dto.expectedCloseAt ? new Date(dto.expectedCloseAt) : null,
+            expectedCloseAt: dto.expectedCloseAt
+              ? new Date(dto.expectedCloseAt)
+              : null,
           }),
-      ...(dto.lostReason === undefined ? {} : { lostReason: dto.lostReason?.trim() || null }),
+      ...(dto.lostReason === undefined
+        ? {}
+        : { lostReason: dto.lostReason?.trim() || null }),
       ...(dto.nextActionAt === undefined
         ? {}
         : {
             nextActionAt: dto.nextActionAt ? new Date(dto.nextActionAt) : null,
           }),
-      ...(dto.sourceTaskId === undefined ? {} : { sourceTaskId: dto.sourceTaskId }),
+      ...(dto.sourceTaskId === undefined
+        ? {}
+        : { sourceTaskId: dto.sourceTaskId }),
       ...(dto.sourceAdvertiserActivityId === undefined
         ? {}
         : { sourceAdvertiserActivityId: dto.sourceAdvertiserActivityId }),
@@ -250,7 +324,9 @@ export async function updateSale(
         : {
             advertiserNameSnapshot:
               dto.advertiserName?.trim() ||
-              (linkedAdvertiser?.displayName ?? existing.advertiserNameSnapshot ?? existing.advertiserName),
+              (linkedAdvertiser?.displayName ??
+                existing.advertiserNameSnapshot ??
+                existing.advertiserName),
             advertiserTelegramSnapshot:
               dto.advertiserTelegram === undefined
                 ? (linkedAdvertiser?.telegramUsername ??
@@ -259,7 +335,9 @@ export async function updateSale(
                 : dto.advertiserTelegram?.trim() || null,
             advertiserCompanySnapshot:
               dto.advertiserCompanyName === undefined
-                ? (linkedAdvertiser?.companyName ?? existing.advertiserCompanySnapshot ?? null)
+                ? (linkedAdvertiser?.companyName ??
+                  existing.advertiserCompanySnapshot ??
+                  null)
                 : dto.advertiserCompanyName?.trim() || null,
           }),
     },
@@ -335,14 +413,18 @@ export async function deleteSale(
   const existing = await operations.getSaleDetails(workspaceId, id);
   const channelIds = [
     ...new Set(
-      existing.placements.map((placement: { telegramChannelId: string }) => placement.telegramChannelId),
+      existing.placements.map(
+        (placement: { telegramChannelId: string }) =>
+          placement.telegramChannelId,
+      ),
     ),
   ];
   const publishedPlacements = existing.placements.filter(
     (placement) =>
       placement.publishedAt &&
       !placement.deletedAt &&
-      (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId),
+      (placement.managedPost?.telegramMessageIds.length ||
+        placement.telegramPost?.telegramMessageId),
   );
   const cancellationClaims = await cancelAdSaleNativePosts(
     workspaceId,
@@ -375,7 +457,11 @@ export async function deleteSale(
   );
   operations.invalidateAvailabilityCache(workspaceId);
   operations.notifyAdDeletionDueWorkChanged();
-  if (existing.advertiserId) await operations.recalculateAdvertiserStats(workspaceId, existing.advertiserId);
+  if (existing.advertiserId)
+    await operations.recalculateAdvertiserStats(
+      workspaceId,
+      existing.advertiserId,
+    );
   return { id, channelIds };
 }
 
@@ -397,7 +483,9 @@ export async function reserveSale(
   const workspaceId = await operations.workspace(userId);
   const sale = await operations.getSaleDetails(workspaceId, saleId);
   const targetPlacements = dto.placements?.length
-    ? sale.placements.filter((placement) => dto.placements?.some((item) => item.placementId === placement.id))
+    ? sale.placements.filter((placement) =>
+        dto.placements?.some((item) => item.placementId === placement.id),
+      )
     : sale.placements;
   if (!targetPlacements.length) {
     throw new BadRequestException('No placements selected for reservation');
@@ -406,8 +494,12 @@ export async function reserveSale(
   const reserved = await operations.prisma.$transaction(async (tx) => {
     operations.assertSaleTransition(sale.status, TelegramAdSaleStatus.RESERVED);
     for (const placement of targetPlacements) {
-      const override = dto.placements?.find((item) => item.placementId === placement.id);
-      const scheduledAt = override?.scheduledAt ? new Date(override.scheduledAt) : placement.scheduledAt;
+      const override = dto.placements?.find(
+        (item) => item.placementId === placement.id,
+      );
+      const scheduledAt = override?.scheduledAt
+        ? new Date(override.scheduledAt)
+        : placement.scheduledAt;
       await tx.telegramAdSalePlacement.update({
         where: { id: placement.id },
         data: {
@@ -520,9 +612,15 @@ export async function cancelSale(
 }
 
 /** Fails with "Account not found" before any write when a payment points at an unknown or inactive account. */
-export async function assertActiveAccounts(prisma: PrismaService, workspaceId: string, accountIds: string[]) {
+export async function assertActiveAccounts(
+  prisma: PrismaService,
+  workspaceId: string,
+  accountIds: string[],
+) {
   const ids = [...new Set(accountIds)];
   if (!ids.length) return;
-  const found = await prisma.account.count({ where: { id: { in: ids }, workspaceId, isActive: true } });
+  const found = await prisma.account.count({
+    where: { id: { in: ids }, workspaceId, isActive: true },
+  });
   if (found !== ids.length) throw new NotFoundException('Account not found');
 }

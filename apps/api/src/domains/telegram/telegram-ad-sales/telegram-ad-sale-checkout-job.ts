@@ -19,7 +19,10 @@ import type { CreatePlacementManagedPostDto } from './dto';
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
-/** A run other than the first sends a passed time only this soon after it. */
+/**
+ * A passed time is still sent this soon after it, or after the request when it
+ * had passed already. Attempts cannot tell: a retry starts them over.
+ */
 const LATE_SEND_MS = 15 * 60_000;
 
 export type TelegramAdSaleCheckoutPorts = {
@@ -32,6 +35,7 @@ export type TelegramAdSaleCheckoutPorts = {
 
 export type TelegramAdSaleCheckoutPayload = {
   drafts: Record<string, CreatePlacementManagedPostDto>;
+  admittedAt: string;
 };
 
 type Placement = {
@@ -110,7 +114,7 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
   ): Promise<WorkspaceJobRunResult> {
     const userId = job.actorUserId;
     const saleId = job.subjectId ?? '';
-    const { drafts } = job.payload as TelegramAdSaleCheckoutPayload;
+    const { drafts, admittedAt } = job.payload as TelegramAdSaleCheckoutPayload;
     const read = async () =>
       (await sales.getSale(userId, saleId)) as unknown as {
         placements: Placement[];
@@ -201,8 +205,9 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
           false,
         );
       } else if (
-        job.attemptCount > 1 &&
-        Date.now() - Date.parse(placement.scheduledAt) > LATE_SEND_MS
+        Date.now() -
+          Math.max(Date.parse(placement.scheduledAt), Date.parse(admittedAt)) >
+        LATE_SEND_MS
       ) {
         fail(
           placement,

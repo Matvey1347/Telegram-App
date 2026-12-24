@@ -29,7 +29,7 @@ const placement = (
 });
 
 /** A sale that the fake service changes the way the real one does. */
-function setup(placements: Placement[], attemptCount = 1) {
+function setup(placements: Placement[], admittedMinutesAgo = 0) {
   const calls: string[] = [];
   const find = (id: string) => placements.find((item) => item.id === id)!;
   const sales = {
@@ -78,8 +78,8 @@ function setup(placements: Placement[], attemptCount = 1) {
         job: {
           actorUserId: 'u1',
           subjectId: 's1',
-          attemptCount,
           payload: {
+            admittedAt: at(-admittedMinutesAgo),
             drafts: Object.fromEntries(
               placements.map(({ id }) => [id, { text: id }]),
             ),
@@ -120,20 +120,17 @@ describe('TelegramAdSaleCheckoutJob', () => {
   });
 
   it('skips what an earlier run already did', async () => {
-    const { run, calls } = setup(
-      [
-        placement('done', {
-          managedPostId: 'm1',
-          status: 'SCHEDULED',
-          managedPost: { status: 'SCHEDULED' },
-        }),
-        placement('drafted', {
-          managedPostId: 'm2',
-          managedPost: { status: 'DRAFT' },
-        }),
-      ],
-      2,
-    );
+    const { run, calls } = setup([
+      placement('done', {
+        managedPostId: 'm1',
+        status: 'SCHEDULED',
+        managedPost: { status: 'SCHEDULED' },
+      }),
+      placement('drafted', {
+        managedPostId: 'm2',
+        managedPost: { status: 'DRAFT' },
+      }),
+    ]);
 
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
 
@@ -210,15 +207,17 @@ describe('TelegramAdSaleCheckoutJob', () => {
     },
   );
 
-  // The first run follows the click, as the stream did: a passed time is sent.
+  // A time already past at the request is sent at once, as the stream did;
+  // no run later than 15 minutes after that sends it.
   it.each([
-    ['the first run, long after the time', -600, 1, true],
-    ['a later run, just after the time', -10, 2, true],
-    ['a later run, long after the time', -30, 2, false],
-  ])('on %s publishes: %s', async (_name, minutes, attempt, sent) => {
+    ['a time past at the request, run at once', -600, 0, true],
+    ['a time missed by a few minutes', -10, 30, true],
+    ['a time missed while the job waited', -30, 60, false],
+    ['a retry hours after the request', -600, 120, false],
+  ])('on %s publishes: %s', async (_name, minutes, ago, sent) => {
     const { run, calls } = setup(
       [placement('p1', { scheduledAt: at(minutes) })],
-      attempt,
+      ago,
     );
 
     const result = await run();
@@ -231,6 +230,45 @@ describe('TelegramAdSaleCheckoutJob', () => {
       );
     }
   });
+
+  // Each checkpoint is where a killed process or a lost lease leaves the job.
+  it.each([1, 2, 3, 4])(
+    'resumed after a stop before call %i, makes each call once',
+    async (stopAt) => {
+      const { run, checkpoint, calls } = setup([
+        placement('a', { scheduledAt: at(10) }),
+        placement('b'),
+      ]);
+      for (let index = 1; index < stopAt; index += 1) {
+        checkpoint.mockResolvedValueOnce(undefined);
+      }
+      checkpoint.mockRejectedValueOnce(new WorkspaceJobStop('lease'));
+      await expect(run()).rejects.toBeInstanceOf(WorkspaceJobStop);
+
+      await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+      expect(calls).toEqual(['post a', 'schedule a', 'post b', 'schedule b']);
+    },
+  );
+
+  it.each(['post', 'schedule'])(
+    'resumed after a stop right after the %s call, does not repeat it',
+    async (step) => {
+      const { run, progress, calls } = setup([placement('p1')]);
+      // The call took effect, then the process died before reporting it.
+      progress.mockImplementation(({ phase }) =>
+        phase === (step === 'post' ? 'CREATING_POSTS' : 'SCHEDULING')
+          ? Promise.reject(new Error('killed'))
+          : Promise.resolve(),
+      );
+      await expect(run()).rejects.toThrow('killed');
+      progress.mockResolvedValue(undefined);
+
+      await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+      expect(calls).toEqual(['post p1', 'schedule p1']);
+    },
+  );
 
   it('stops before the next call when the job is cancelled', async () => {
     const { run, checkpoint, calls } = setup([placement('p1')]);
