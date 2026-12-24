@@ -54,11 +54,21 @@ export type CodexOutcome = {
   picture: Buffer | null;
 };
 
+const isRoot = () => process.getuid?.() === 0;
 /** What isolation needs from the machine. Only root can give every run its own user. */
+let homesOverride: string | null = null;
 export const codexHost = {
-  homes: '/var/lib/nexeloq-codex',
-  isolated: () => process.getuid?.() === 0,
-  chown,
+  /** Set by AiDeploymentConfig on a developer's machine only: it has one owner and no root, so runs share that user. */
+  localHome: null as string | null,
+  get homes(): string {
+    return homesOverride ?? this.localHome ?? '/var/lib/nexeloq-codex';
+  },
+  set homes(path: string) {
+    homesOverride = path;
+  },
+  isolated: () => isRoot() || codexHost.localHome !== null,
+  chown: (path: string, uid: number, gid: number) =>
+    codexHost.localHome ? Promise.resolve() : chown(path, uid, gid),
 };
 
 /** A private folder and user for one CLI run. It holds the login, so it is always removed afterwards.
@@ -98,6 +108,8 @@ async function reserveHome(root: string) {
 /** Folders left by a killed process. */
 async function sweep(root: string) {
   for (const name of await readdir(root)) {
+    // The folder is configurable on a developer's machine: only our own run folders may be removed.
+    if (!/^run-\d+$/.test(name)) continue;
     const path = join(root, name);
     const info = await stat(path).catch(() => null);
     if (info && Date.now() - info.mtimeMs > STALE_HOME_MS)
@@ -134,8 +146,7 @@ export function spawnCodex(cli: CodexBinary, home: string, args: string[]) {
       TMPDIR: home,
       LANG: 'C.UTF-8',
     } as unknown as NodeJS.ProcessEnv,
-    uid,
-    gid: uid,
+    ...(codexHost.localHome ? {} : { uid, gid: uid }),
   });
   child.stdin.on('error', () => undefined);
   return {
