@@ -116,13 +116,13 @@ test("every env file the API, Prisma or Next may load is covered by blanking", (
   for (const file of [".env", "apps/api/.env", "apps/web/.env.local", "apps/web/.env.development.local"]) assert.ok(ENV_FILE_CANDIDATES.includes(file), file);
 });
 
-test("the JWT secret survives launcher restarts while bot encryption stays fresh", () => {
+test("the local secrets survive launcher restarts, so sign-ins and saved connections stay", () => {
   const file = join(mkdtempSync(join(tmpdir(), "nexeloq-secrets-")), "secrets.json");
   const first = persistedLocalSecrets(file);
   const second = persistedLocalSecrets(file);
   assert.equal(second.jwt, first.jwt);
   assert.ok(first.jwt.length >= 32);
-  assert.notEqual(second.botEncryption, first.botEncryption);
+  assert.equal(second.botEncryption, first.botEncryption);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).jwt, first.jwt);
   assert.equal(statSync(file).mode & 0o777, 0o600);
 });
@@ -164,4 +164,14 @@ test("a LOCAL system bot token that is the production bot never opens the transp
     localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "777:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }).TELEGRAM_SYSTEM_BOT_ENVIRONMENT,
     "LOCAL",
   );
+});
+
+test("a secret that cannot be saved stops the launcher", () => {
+  const folder = mkdtempSync(join(tmpdir(), "nexeloq-secrets-"));
+  chmodSync(folder, 0o500);
+  try {
+    assert.throws(() => persistedLocalSecrets(join(folder, "secrets.json")), /Cannot save the local secrets/);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
 });
