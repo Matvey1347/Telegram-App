@@ -2,7 +2,7 @@
 
 import type { OperationsNotificationItem } from "@telegram-system/shared";
 import { AlertTriangle, ArrowUpRight, BellRing } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { formatDateTime } from "@/lib/date-format";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { useI18n } from "@/providers/i18n-provider";

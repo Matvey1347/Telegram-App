@@ -1,15 +1,9 @@
 "use client";
 
 
+import { ArrowUpRight } from "lucide-react";
 import type { TelegramCustomEmojiPackSummary, TelegramPostButtonRows } from "@telegram-system/shared";
 import { TelegramCustomEmojiRenderer } from "./telegram-custom-emoji";
-
-const styles = {
-  default: "bg-[#1f3244] text-[#f5f7fa]",
-  primary: "bg-[#2b7eb6] text-white",
-  success: "bg-[#277e5b] text-white",
-  danger: "bg-[#a94e56] text-white",
-} as const;
 
 export function TelegramInlineKeyboardPreview({
   buttonRows,
@@ -28,26 +22,28 @@ export function TelegramInlineKeyboardPreview({
     ),
   );
   return (
-    <div className="space-y-1.5 rounded-[14px] bg-[#1f3042] p-1.5 shadow-md" data-testid="telegram-inline-keyboard-preview">
+    <div className="min-w-0 space-y-1" data-testid="telegram-inline-keyboard-preview">
       {rows.map((row, rowIndex) => (
-        <div className="flex gap-1.5" key={`row-${rowIndex}`}>
+        <div className="flex gap-1" key={`row-${rowIndex}`}>
           {row.map((button, buttonIndex) => (
             <button
               key={`button-${rowIndex}-${buttonIndex}`}
               type="button"
               onClick={(event) => event.preventDefault()}
-              className={`min-w-0 flex-1 rounded-[9px] px-2 py-2.5 text-center text-[15px] font-medium leading-tight shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)] ${styles[button.style]}`}
+              data-style={button.style}
+              className={`telegram-inline-button min-w-0 flex-1 ${row.length > 2 ? "px-1.5" : "px-3"} py-2.5 text-center text-[15px] font-medium leading-tight`}
               title={button.text}
             >
-              <span className="flex items-center justify-center gap-1 break-words">
+              <span className="flex min-w-0 items-center justify-center gap-1">
                 {button.iconCustomEmojiId && customEmojiById.get(button.iconCustomEmojiId) ? (
                   <TelegramCustomEmojiRenderer
                     emoji={customEmojiById.get(button.iconCustomEmojiId)!}
                     className="h-5 w-5 shrink-0"
                   />
                 ) : null}
-                <span>{button.text.replace(/!\[([^\]\r\n]*)\]\(tg:\/\/emoji\?id=[0-9]+\)/g, "$1")}</span>
+                <span className="truncate">{button.text.replace(/!\[([^\]\r\n]*)\]\(tg:\/\/emoji\?id=[0-9]+\)/g, "$1")}</span>
               </span>
+              <ArrowUpRight size={11} aria-hidden="true" className="absolute right-1.5 top-1.5" />
             </button>
           ))}
         </div>

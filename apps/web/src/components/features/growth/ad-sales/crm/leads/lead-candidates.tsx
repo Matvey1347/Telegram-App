@@ -1,7 +1,8 @@
 "use client";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Brain, Search, Sparkles, Tag } from "lucide-react";
 import type { LeadPreparationQueueInput } from "@telegram-system/shared";
 import { Button, Card, FormField, Input, Select } from "@/components/ui/primitives";
@@ -20,7 +21,7 @@ export function LeadCandidates({ workspace, canReview, compact = false, external
   const t = useQualificationText();
   const ru = useOptionalI18n()?.locale !== "en";
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const [filter, setFilter] = useState<LeadPreparationQueueInput>({ limit: 20 });
   const [pageIndex, setPageIndex] = useState(0);

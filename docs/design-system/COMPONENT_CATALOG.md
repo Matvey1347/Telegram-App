@@ -145,6 +145,10 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 - Import: `@/components/features/telegram/telegram/telegram-post-preview`
 - Use for Telegram post rendering and preview.
 - Keep Telegram-specific formatting here rather than duplicating preview markup.
+- For a fragment that is not a whole post (for example a channel ending), use
+  `TelegramPreviewChat` and `TelegramPreviewMessage` from `telegram-post-preview-chat`.
+- The look (green wallpaper, white bubble, colours) lives in `apps/web/src/app/telegram-preview.css`
+  and is the same in both designs and themes.
 
 ### `InviteLinksTable`
 
