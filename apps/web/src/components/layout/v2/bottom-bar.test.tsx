@@ -1,13 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BottomBar, bottomBarItems } from "./bottom-bar";
-import { createActionsFor, createHrefForSlot } from "./create-actions";
+import { createActionsFor, createHrefForSlot, createMenuFor } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
 
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 const kinds = (isOwner: boolean, ...permissionKeys: string[]) =>
-  createActionsFor({ isOwner, permissionKeys }).map((action) => action.kind);
+  createMenuFor({ isOwner, permissionKeys }).map((action) => action.kind);
 
 describe("bottom bar", () => {
   it("fills the place of a closed section with the next allowed one", () => {
@@ -30,18 +30,19 @@ describe("bottom bar", () => {
 
 describe("＋ actions", () => {
   it("offers only what the member may create", () => {
-    expect(kinds(true)).toEqual(["sale", "purchase", "mutual-promotion", "post", "expense", "income", "transfer"]);
-    expect(kinds(false, "posts.create", "finance.view")).toEqual(["post"]);
-    expect(kinds(false, "finance.create")).toEqual(["expense", "income", "transfer"]);
-    expect(createActionsFor(undefined)).toEqual([]);
+    expect(kinds(true)).toEqual(["sale", "pay-leads", "mutual-promotion", "finance"]);
+    expect(kinds(false, "finance.create", "adSales.sales.create")).toEqual(["sale", "finance"]);
+    expect(kinds(false, "finance.view")).toEqual([]);
+    expect(createMenuFor(undefined)).toEqual([]);
   });
 
   // Each key is the one the API requires to create that record.
   it.each([
     ["adSales.sales.create", ["sale"]],
-    ["advertising.create", ["purchase", "mutual-promotion"]],
-    ["posts.create", ["post"]],
-    ["finance.create", ["expense", "income", "transfer"]],
+    ["adSales.sales.registerPayment", ["pay-leads"]],
+    ["advertising.create", ["mutual-promotion"]],
+    ["posts.create", []],
+    ["finance.create", ["finance"]],
   ])("%s alone opens only its own actions", (permission, expected) => {
     expect(kinds(false, permission)).toEqual(expected);
   });
@@ -60,6 +61,12 @@ describe("＋ actions", () => {
     expect(href("post")).toBe(`/telegram-posts/city/editor?${query}&create-new=post`);
   });
 
+  it("keeps the rows of a free slot", () => {
+    expect(createActionsFor({ isOwner: true, permissionKeys: [] }).map(({ kind, label }) => [kind, label])).toEqual(expect.arrayContaining([
+      ["sale", "navigation.create.sale"], ["mutual-promotion", "navigation.create.mutual"], ["post", "navigation.create.post"],
+    ]));
+  });
+
   it("carries only a day when the channel and time are still to choose", () => {
     const href = (kind: string) => createHrefForSlot(createActionsFor({ isOwner: true, permissionKeys: [] }).find((action) => action.kind === kind)!, { channelId: null, day: "2026-12-26" });
     expect(href("sale")).toBe("/ad-sales/sales?create-new=sale&create-day=2026-12-26");
@@ -67,11 +74,15 @@ describe("＋ actions", () => {
     expect(href("post")).toBe("/telegram-posts?postView=editor&create-new=post");
   });
 
-  it("links to the page that owns the window and closes on Escape", () => {
+  it("has exactly four rows, links to the page that owns the window and closes on Escape", () => {
     const onClose = vi.fn();
-    render(<CreateSheet open actions={createActionsFor({ isOwner: true, permissionKeys: [] })} onClose={onClose} />);
-    expect(screen.getByRole("link", { name: "navigation.create.purchase" })).toHaveAttribute("href", "/ad-campaigns?section=campaigns&create-new=purchase");
-    expect(screen.getByRole("link", { name: "navigation.create.income" })).toHaveAttribute("href", "/finance?create-new=income");
+    render(<CreateSheet open actions={createMenuFor({ isOwner: true, permissionKeys: [] })} onClose={onClose} />);
+    expect(screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["navigation.create.sale", "/ad-sales/sales?create-new=sale"],
+      ["navigation.create.payLeads", "/ad-sales/sales?create-new=pay-leads"],
+      ["navigation.create.promotion", "/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion"],
+      ["navigation.create.finance", "/finance?create-new=finance"],
+    ]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();
   });

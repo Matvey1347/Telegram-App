@@ -18,9 +18,12 @@ const SENDER_REFUSAL_TEXTS = [
 export function isSenderRefusal(input: {
   errorCode?: number;
   message?: string;
+  errorMessage?: string;
 }) {
   if (input.errorCode === 401) return true;
   if (input.errorCode !== 400 && input.errorCode !== 403) return false;
-  const text = (input.message ?? '').toLowerCase();
+  // The MTProto rights check keeps the RPC name beside a readable message.
+  const text =
+    `${input.message ?? ''} ${input.errorMessage ?? ''}`.toLowerCase();
   return SENDER_REFUSAL_TEXTS.some((known) => text.includes(known));
 }

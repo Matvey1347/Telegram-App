@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { ChevronRight } from "lucide-react";
 import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";

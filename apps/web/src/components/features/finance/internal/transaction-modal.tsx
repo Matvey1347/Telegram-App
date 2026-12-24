@@ -108,6 +108,7 @@ function transactionDefaults(
   initial?: Transaction,
   categories?: TransactionCategory[],
   newType: InternalTransactionValues["type"] = "expense",
+  draft?: Partial<InternalTransactionValues>,
 ): InternalTransactionValues {
   const legacyCategoryId = initial
     ? categories?.find((category) => {
@@ -151,6 +152,7 @@ function transactionDefaults(
         description: "",
         date: formatLocalDate(new Date()),
         iconId: null,
+        ...draft,
       };
 }
 
@@ -166,9 +168,11 @@ export type TransactionModalProps = {
   initial?: Transaction;
   /** Type of a new transaction; ignored while editing. */
   initialType?: InternalTransactionValues["type"];
+  /** Already typed values a new transaction starts with. Keep the object stable: a new one resets the form. */
+  draft?: Partial<InternalTransactionValues>;
 };
 
-export function useTransactionForm({ open, initial, initialType, accounts, categories }: TransactionModalProps) {
+export function useTransactionForm({ open, initial, initialType, draft, accounts, categories }: Omit<TransactionModalProps, "title">) {
   const formId = useId();
   const {
     register,
@@ -179,7 +183,7 @@ export function useTransactionForm({ open, initial, initialType, accounts, categ
     getValues,
     formState: { errors },
   } = useForm<InternalTransactionValues>({
-    defaultValues: transactionDefaults(initial, categories, initialType),
+    defaultValues: transactionDefaults(initial, categories, initialType, draft),
   });
   const lastAutoMemberIdRef = useRef("");
   const type = watch("type");
@@ -220,11 +224,13 @@ export function useTransactionForm({ open, initial, initialType, accounts, categ
     [accounts, accountId],
   );
 
+  // A draft needs no categories, so their arrival must not wipe what is typed by then.
+  const categoriesForDefaults = draft ? undefined : categories;
   useEffect(() => {
     if (!open) return;
     lastAutoMemberIdRef.current = "";
-    reset(transactionDefaults(initial, categories, initialType));
-  }, [open, initial, initialType, categories, reset]);
+    reset(transactionDefaults(initial, categoriesForDefaults, initialType, draft));
+  }, [open, initial, initialType, draft, categoriesForDefaults, reset]);
 
   useEffect(() => {
     if (!requiresMember) {
@@ -269,7 +275,7 @@ export function useTransactionForm({ open, initial, initialType, accounts, categ
   }, [availableCategories, categories, getValues, setValue]);
 
   return {
-    formId, register, handleSubmit, watch, setValue, errors, type, accountId, categoryId, memberId,
+    formId, register, handleSubmit, watch, setValue, getValues, errors, type, accountId, categoryId, memberId,
     telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
     isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
   };

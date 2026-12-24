@@ -113,9 +113,9 @@ export function useTelegramCalendarModel(input: Input) {
     >();
     for (const item of calendarData.data?.items || []) {
       const key = toLocalDateKey(
-        item.status === "SCHEDULED"
-          ? item.scheduledAt || item.publishedAt || new Date()
-          : item.publishedAt || item.scheduledAt || new Date(),
+        item.status === "PUBLISHED"
+          ? item.publishedAt || item.scheduledAt || new Date()
+          : item.scheduledAt || item.publishedAt || new Date(),
       );
       grouped.set(key, [...(grouped.get(key) || []), item]);
     }
@@ -124,14 +124,14 @@ export function useTelegramCalendarModel(input: Input) {
         key,
         [...items].sort((left, right) => {
           const leftDate = new Date(
-            left.status === "SCHEDULED"
-              ? left.scheduledAt || 0
-              : left.publishedAt || 0,
+            left.status === "PUBLISHED"
+              ? left.publishedAt || 0
+              : left.scheduledAt || 0,
           ).getTime();
           const rightDate = new Date(
-            right.status === "SCHEDULED"
-              ? right.scheduledAt || 0
-              : right.publishedAt || 0,
+            right.status === "PUBLISHED"
+              ? right.publishedAt || 0
+              : right.scheduledAt || 0,
           ).getTime();
           return leftDate - rightDate;
         }),

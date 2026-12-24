@@ -64,6 +64,7 @@ describe("launchGuardScript (no default-page frame)", () => {
   it("hides the page only for a plain launch with a remembered page", () => {
     expect(run("/", "/trash")).toBe(true);
     expect(run("/?source=pwa", "/trash")).toBe(true);
+    expect(run("/new?source=pwa", "/trash")).toBe(true);
     expect(run("/", null)).toBe(false);
     expect(run("/", "/")).toBe(false);
     expect(run("/?startapp=x", "/trash")).toBe(false);

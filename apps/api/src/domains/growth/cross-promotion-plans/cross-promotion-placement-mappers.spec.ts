@@ -35,6 +35,9 @@ function setup() {
     ],
   };
   const update = jest.fn(({ data }: { data: object }) => Promise.resolve(data));
+  const updateHeld = jest.fn(({ data }: { data: object }) =>
+    Promise.resolve([data]),
+  );
   const posts = ['a', 'b', 'c'].map((id, index) => ({
     id,
     status: index === 1 ? 'PUBLISHING' : 'DRAFT',
@@ -47,6 +50,7 @@ function setup() {
       crossPromotionPlan: {
         findFirst: jest.fn().mockResolvedValue(row),
         update,
+        updateManyAndReturn: updateHeld,
       },
       telegramManagedPost: { findMany: jest.fn().mockResolvedValue(posts) },
     } as never,
@@ -59,7 +63,7 @@ function setup() {
       publisherPublications: [publication('p1', 'new')],
     },
   } as unknown as CreateCrossPromotionPlanDto;
-  return { row, store, dto, update };
+  return { row, store, dto, update, updateHeld };
 }
 
 describe('cross-promotion placement mapping', () => {
@@ -108,7 +112,7 @@ describe('cross-promotion placement mapping', () => {
   });
 
   it('replaces one channel of one publication', async () => {
-    const { store, dto, update } = setup();
+    const { store, dto, updateHeld } = setup();
     const next = linked('p1', 'c2', 'n');
     await store.replacePublicationChannelPlacement(
       'w',
@@ -118,8 +122,9 @@ describe('cross-promotion placement mapping', () => {
       dto,
       next,
       'SCHEDULED',
+      'token',
     );
-    expect(update.mock.calls[0][0].data).toEqual({
+    expect(updateHeld.mock.calls[0][0].data).toEqual({
       publicationPost: {
         title: 'Old',
         publisherPublications: [
@@ -138,7 +143,7 @@ describe('cross-promotion placement mapping', () => {
   });
 
   it('writes nothing for an unknown channel or publication', async () => {
-    const { store, dto, update } = setup();
+    const { store, dto, updateHeld } = setup();
     const replace = (publicationId: string, channel: string) =>
       store.replacePublicationChannelPlacement(
         'w',
@@ -148,11 +153,12 @@ describe('cross-promotion placement mapping', () => {
         dto,
         linked(publicationId, channel, 'n'),
         'ACTIVE',
+        'token',
       );
     await expect(replace('p1', 'c9')).rejects.toThrow(BadRequestException);
     await expect(replace('p2', 'c1')).rejects.toThrow(BadRequestException);
     dto.publicationPost.publisherPublications![0].id = 'p3';
     await expect(replace('p3', 'c1')).rejects.toThrow(NotFoundException);
-    expect(update).not.toHaveBeenCalled();
+    expect(updateHeld).not.toHaveBeenCalled();
   });
 });

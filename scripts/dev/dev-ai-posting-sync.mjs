@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -135,6 +136,56 @@ export function hasLocalChanges(user, database, state) {
 }
 
 /**
+ * A sign-in made on this machine exists only here (task 9724): the new copy would
+ * drop it. Secrets copied from production were all sanitized, so a readable row
+ * in the previous copy is a local one. Rows travel on stdin, never in argv.
+ */
+function carryOverLocalConnections({ user, live, next }) {
+  if (psqlValue(user, live, `SELECT to_regclass('public."AiProviderConnection"') IS NOT NULL`) !== "t") return 0;
+  const json = psqlValue(user, live, `SELECT coalesce(jsonb_agg(c), '[]')::text FROM "AiProviderConnection" c WHERE c."secretEncrypted" NOT LIKE 'sanitized-%'`);
+  const rows = JSON.parse(json);
+  if (!rows.length) return 0;
+  // Only columns both copies have: the stand may run migrations production does not have yet.
+  const columns = psqlValue(user, next, "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'AiProviderConnection'")
+    .split("\n")
+    .filter((column) => Object.hasOwn(rows[0], column))
+    .map((column) => `"${column}"`);
+  const tag = `$carry_${randomBytes(8).toString("hex")}$`;
+  const result = psql(user, next, {
+    input: `INSERT INTO "AiProviderConnection" (${columns.join(", ")})
+SELECT ${columns.join(", ")} FROM jsonb_populate_recordset(NULL::public."AiProviderConnection", ${tag}${json}${tag}::jsonb) r
+WHERE EXISTS (SELECT 1 FROM "Workspace" w WHERE w."id" = r."workspaceId")
+ON CONFLICT ("workspaceId", "kind") DO UPDATE SET ${columns.map((column) => `${column} = EXCLUDED.${column}`).join(", ")};
+`,
+  });
+  // The psql output could quote the rows, so it is not repeated here.
+  if (result.status !== 0) throw new Error("could not keep the local AI connections in the new copy");
+  return rows.length;
+}
+
+const databaseExists = (user, name) => psqlValue(user, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${name}'`) === "1";
+
+/**
+ * Puts the finished staging copy in place of the live one, which stays as
+ * `prev`. Local AI connections are carried first (after the residue check: they
+ * are the only real secrets the new copy may hold), so a failure there leaves
+ * the live database as it was.
+ */
+export function activateSnapshot({ user, live, next, prev, log = console.log }) {
+  const exists = (name) => databaseExists(user, name);
+  if (exists(live) && carryOverLocalConnections({ user, live, next })) log("carried the AI connections made on this machine into the new copy");
+  psql(user, "postgres", {
+    sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${live}', '${next}') AND pid <> pg_backend_pid()`,
+  });
+  if (exists(prev)) psql(user, "postgres", { sql: `DROP DATABASE "${prev}"` });
+  if (exists(live) && psql(user, "postgres", { sql: `ALTER DATABASE "${live}" RENAME TO "${prev}"` }).status !== 0) throw new Error("could not set the previous copy aside");
+  if (psql(user, "postgres", { sql: `ALTER DATABASE "${next}" RENAME TO "${live}"` }).status !== 0) {
+    psql(user, "postgres", { sql: `ALTER DATABASE "${prev}" RENAME TO "${live}"` });
+    throw new Error("could not activate the sanitized copy; the previous copy was restored");
+  }
+}
+
+/**
  * Builds the sanitized copy in a staging database, verifies it, and only then
  * swaps it in (the previous live database stays as `<name>_prev`).
  * Throws without touching the live database on any failure.
@@ -149,7 +200,7 @@ export async function runSync({ envFileContents, force = false, log = console.lo
   const next = `${live}_next`;
   const prev = `${live}_prev`;
   await assertDockerDatabase(source, user);
-  const exists = (name) => psqlValue(user, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${name}'`) === "1";
+  const exists = (name) => databaseExists(user, name);
   // Only databases this tool created (marked by a database comment) may be renamed or dropped.
   const owned = (name) => psqlValue(user, "postgres", `SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '${name}'`) === OWNERSHIP_MARKER;
   for (const name of [live, next, prev]) {
@@ -181,15 +232,7 @@ export async function runSync({ envFileContents, force = false, log = console.lo
       if (result.status !== 0) throw new Error(`${label} failed: ${result.stderr.split("\n").find((line) => line.includes("ERROR")) ?? "see psql output"}`);
     }
     log("swapping the sanitized copy in...");
-    psql(user, "postgres", {
-      sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${live}', '${next}') AND pid <> pg_backend_pid()`,
-    });
-    if (exists(prev)) psql(user, "postgres", { sql: `DROP DATABASE "${prev}"` });
-    if (exists(live) && psql(user, "postgres", { sql: `ALTER DATABASE "${live}" RENAME TO "${prev}"` }).status !== 0) throw new Error("could not set the previous copy aside");
-    if (psql(user, "postgres", { sql: `ALTER DATABASE "${next}" RENAME TO "${live}"` }).status !== 0) {
-      psql(user, "postgres", { sql: `ALTER DATABASE "${prev}" RENAME TO "${live}"` });
-      throw new Error("could not activate the sanitized copy; the previous copy was restored");
-    }
+    activateSnapshot({ user, live, next, prev, log });
   } catch (error) {
     if (exists(next)) psql(user, "postgres", { sql: `DROP DATABASE "${next}"` });
     throw error;

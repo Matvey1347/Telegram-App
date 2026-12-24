@@ -2,7 +2,8 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
 import { adSaleSeedFromSlot, type AdSaleSeedSlot } from "./ad-sale-seed-slot";
@@ -47,7 +48,7 @@ const adSalesDataCacheOptions = {
 } as const;
 
 export function AdSalesPage() {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const surface = resolveAdSalesSurface(pathname, searchParams);
   if (surface.kind !== "legacy") return <CrmWorkspace surface={surface} />;
@@ -57,7 +58,7 @@ export function AdSalesPage() {
 function LegacyAdSalesPage() {
   const SalesView = useIsV2() ? SalesListV2 : SalesTab;
   const displayCurrency = useFinanceValuationCurrency();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
   const requestedSaleId = searchParams.get("saleId")?.trim() || null;
@@ -78,6 +79,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
     requestedSaleId,
   );
   const [payLeadsOpen, setPayLeadsOpen] = useState(false);
+  useCreateRequest(["pay-leads"], () => setPayLeadsOpen(true));
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
@@ -700,7 +702,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
       {payLeadsOpen ? (
-        <PayLeadsModal onClose={() => setPayLeadsOpen(false)} />
+        <PayLeadsModal channels={channels} onClose={() => setPayLeadsOpen(false)} />
       ) : null}
       <AdSalesCheckoutDialogs
         adSaleModalOpen={adSaleModalOpen}

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/v2/primitives";
