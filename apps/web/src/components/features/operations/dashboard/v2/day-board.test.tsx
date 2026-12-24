@@ -219,6 +219,19 @@ describe("day board", () => {
     ]);
   });
 
+  it("checks the clock when a free slot is pressed, not when the day was opened", () => {
+    show();
+    const noon = screen.getByRole("button", { name: "City, 12:00: free" });
+    vi.setSystemTime(new Date(at("12:01")));
+    fireEvent.click(noon);
+    expect(screen.queryByRole("dialog", { name: "today, 12:00" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("12:00 has already passed");
+    expect(screen.queryByRole("button", { name: "City, 12:00: free" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
+    expect(screen.getByRole("dialog", { name: "today, 18:30" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("warns about another ad's top and does not offer the place without the right to create", () => {
     access.isOwner = false;
     show({}, [ad({ topMinutes: 180, publishedAt: null })]);

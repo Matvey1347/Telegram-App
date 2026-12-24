@@ -17,6 +17,7 @@ import { buildBoard, channelTops } from "./day-board-model";
 import { boardRange, calendarItems, type DayItem } from "./day-calendar-model";
 import { initials } from "./name-avatar";
 import type { DayCalendar } from "./use-day-calendar";
+import { useFutureSlot } from "./use-future-slot";
 import styles from "./day-board.module.css";
 
 function weekDays(day: string, offset: number) {
@@ -33,10 +34,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
   const { channels, timezone } = calendar;
-  // The sheet can stay open past a slot's time, so every press checks the clock again.
-  const [pressedAt, setPressedAt] = useState<Date | null>(null);
-  const [missed, setMissed] = useState("");
-  const now = pressedAt && pressedAt > calendar.now ? pressedAt : calendar.now;
+  const { now, create, warning: missed } = useFutureSlot({ calendarNow: calendar.now, timezone, ru, onCreate });
   const [selected, setSelected] = useState(channels[0].id);
   const { id, title } = channels.find((channel) => channel.id === selected) ?? channels[0];
   const [offset, setOffset] = useState(0);
@@ -72,12 +70,6 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   const short = { month: "short", day: "numeric" } as const;
   const failed = dashboard.isError || schedule.isError;
   const enabled = canCreate(id);
-  const create = (at: string) => {
-    const pressed = new Date();
-    if (Date.parse(at) > pressed.getTime()) return onCreate({ channelId: id, at });
-    setPressedAt(pressed);
-    setMissed(channelLocalTime(at, timezone));
-  };
   const busy = (key: string, time: string) => {
     const cell = grid?.columns[days.indexOf(key)]?.get(time);
     return Boolean(cell && (cell.items.length || cell.taken));
@@ -122,7 +114,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
                 const label = `${title}, ${date(days[i], short)}, ${time}: ${status}${warning}`;
                 return <button key={`${slotId} ${at}`} type="button" className={styles.entry} disabled={!enabled}
                   data-tone={underTop ? "top" : regular ? "plain" : "free"}
-                  aria-label={label} title={label} onClick={() => create(at)}>
+                  aria-label={label} title={label} onClick={() => create({ channelId: id, at })}>
                   {regular ? (ru ? "пост" : "post") : <Plus size={15} />}
                   {underTop && <small>{ru ? "топ" : "top"}</small>}
                 </button>;
@@ -142,8 +134,8 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
         <span><i data-bad="true" />{ru ? "Нарушение формата или перекрытие топа" : "Broken format or ad covered"}</span>
       </p>
       {enabled && days[6] >= calendar.days[0] && <CustomTime key={days[0]} days={days} initial={days.includes(day) ? day : days[0]}
-        timezone={timezone} now={now} ru={ru} ready={Boolean(grid) || failed} busy={busy} onPick={create} />}
-      {missed && <p role="alert" className={styles.warning}>{ru ? `Время ${missed} уже прошло. Выберите другое.` : `${missed} has already passed. Pick another time.`}</p>}
+        timezone={timezone} now={now} ru={ru} ready={Boolean(grid) || failed} busy={busy} onPick={(at) => create({ channelId: id, at })} />}
+      {missed && <p role="alert" className={styles.warning}>{missed}</p>}
     </div>
   </SlideSheet>;
 }
