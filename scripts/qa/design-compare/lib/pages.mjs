@@ -8,7 +8,7 @@ export const WIDTHS = [1440, 390];
 const signedOut = ['/login', '/register', '/forgot-password', '/reset-password'].map((path) => ({ path, public: true }));
 
 const sections = [
-  '/', '/finance', '/accounts', '/transactions', '/transfers', '/categories', '/currencies',
+  '/', '/analytics', '/finance', '/accounts', '/transactions', '/transfers', '/categories', '/currencies',
   '/telegram-channels', '/telegram-channel-networks', '/publication-calendar', '/telegram-posts', '/ai-posting',
   '/telegram-bots', '/telegram-bots/global-config', '/telegram-user-accounts', '/system-bot/connect',
   '/ad-sales', '/ad-sales/leads', '/ad-campaigns', '/ad-campaigns/mutual-promotion', '/ad-sources', '/promos', '/advertising-channels',
