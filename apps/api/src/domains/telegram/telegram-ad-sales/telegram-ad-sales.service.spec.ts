@@ -2197,7 +2197,7 @@ describe('TelegramAdSalesService', () => {
     );
   });
 
-  it('replaces a future managed schedule when only the format changes', async () => {
+  it('changes only the format of a scheduled ad: its schedule, price and post text stay', async () => {
     const { service, prisma, telegramChannelsService } = createService();
     const scheduledAt = new Date('2099-08-25T12:00:00.000Z');
     const current = makePlacement({
@@ -2205,27 +2205,51 @@ describe('TelegramAdSalesService', () => {
       managedPostId: 'managed-post-1',
       managedPost: { status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
       scheduledAt,
-      telegramAdProductId: 'old-format',
+      telegramAdProductId: 'format-24',
     });
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
     prisma.telegramAdProduct.findFirst.mockResolvedValue({
-      id: 'new-format', name: '2/48', topDurationMinutes: 120, feedDurationHours: 48,
-      deleteAfterHours: 48, isPermanent: false,
+      id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 48,
+      deleteAfterHours: 48, isPermanent: false, defaultFixedPrice: decimal(999),
     });
+    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$executeRaw.mockResolvedValue(1);
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+
     await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
-      telegramAdProductId: 'new-format',
+      telegramAdProductId: 'format-48',
+      topDurationMinutes: 120,
     });
-    expect(telegramChannelsService.scheduleManagedPost).toHaveBeenCalledWith(
-      'user-1', 'channel-1', 'managed-post-1', { scheduledAt: scheduledAt.toISOString() },
+
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith({
+      where: { id: 'placement-1' },
+      data: {
+        telegramAdProductId: 'format-48',
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
+        deleteAfterHoursSnapshot: 48,
+        isPermanentSnapshot: false,
+      },
+    });
+    // The post's own removal time follows in the same transaction.
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw.mock.calls[0]).toContain(48);
+  });
+
+  it('saves nothing when the publication started while the format was being changed', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(
+      makePlacement({ status: TelegramAdPlacementStatus.SCHEDULED, managedPostId: 'managed-post-1' }),
     );
-    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          telegramAdProductId: 'new-format', scheduledManagedAt: scheduledAt, topDurationMinutesSnapshot: 60,
-        }),
-      }),
-    );
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$executeRaw.mockResolvedValue(0);
+
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { telegramAdProductId: 'format-48' }),
+    ).rejects.toThrow('before the ad is published');
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
   });
 
   it.each([

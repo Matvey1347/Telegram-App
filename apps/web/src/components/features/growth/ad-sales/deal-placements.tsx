@@ -11,6 +11,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { formatDateTime } from "@/lib/date-format";
+import { placementFormatId } from "./ad-format-choice";
 import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
 import { PostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
@@ -54,7 +55,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
       {sale.placements.map((placement) => {
         const draft = drafts.find((item) => item.id === placement.id);
         const linked = hasLinkedPlacementPost(placement);
-        const product = draft?.telegramAdProductId !== placement.telegramAdProductId
+        const product = draft?.telegramAdProductId !== placementFormatId(placement)
           ? productsByChannelId[placement.telegramChannelId]?.find((item) => item.id === draft?.telegramAdProductId)
           : undefined;
         const scheduledAt = draft && isValidZonedDateTimeInput(draft.date, draft.time)

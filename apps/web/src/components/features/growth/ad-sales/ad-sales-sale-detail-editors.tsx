@@ -19,6 +19,8 @@ import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useDealText } from "../use-deal-text";
 import { DealChannelAvatar } from "./deal-placements";
+import { chosenFormatId } from "./ad-format-choice";
+import { canCancelPlacement } from "./v2/placement-stage";
 import { placementProductLabel } from "./ad-placement-lifecycle";
 import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -117,7 +119,8 @@ export function PlacementEditor(props: PlacementEditorProps) {
           </FormField>
           <FormField label={t("dealCard.placement.format")}>
             <CustomSelect
-              value={props.draft.telegramAdProductId}
+              value={chosenFormatId(props.draft.telegramAdProductId, props.products)}
+              disabled={!canCancelPlacement(props.placement)}
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
                 { value: "", label: t("dealCard.placement.noFormat") },

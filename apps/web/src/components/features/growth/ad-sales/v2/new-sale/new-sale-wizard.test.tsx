@@ -161,6 +161,25 @@ it("sends exactly what the classic window sends for the same answers", async () 
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual(vi.mocked(classic.props.onSubmit).mock.calls[0][0]);
 });
 
+it("sells 2/48 only when it is chosen, at the price of 1/48", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  expect(button(/^1\/24/)).toHaveAttribute("aria-pressed", "true");
+  await user.click(button(/^2\/48/));
+  expect(button(/^1\/48/)).toHaveAttribute("aria-pressed", "false");
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("150"));
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 150, placements: [{ channelId: "channel-1", productId: "a-48:top120" }] });
+});
+
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
   const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
   await user.click(button("Leads"));

@@ -20,6 +20,7 @@ import {
   toNumber,
   zonedDateTimeToUtc,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { adFormatRequest } from "./ad-format-choice";
 import { productPrice } from "./ad-sale-placement-draft";
 import type { QuoteRequestDraft, SalePlacementDraft } from "./ad-sale-types";
 
@@ -33,7 +34,7 @@ export function buildQuotePreviewRequests(
           {
             requestId: placement.key,
             telegramChannelId: placement.channelId,
-            telegramAdProductId: placement.productId || undefined,
+            telegramAdProductId: adFormatRequest(placement.productId).telegramAdProductId ?? undefined,
             pricingMode: placement.pricingMode,
             currency,
             scheduledAt: zonedDateTimeToUtc(

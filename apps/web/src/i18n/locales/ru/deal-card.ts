@@ -144,6 +144,7 @@ const dealCard = {
   "dealCard.placement.pickDate": "Выбрать: {label}",
   "dealCard.placement.format": "Формат",
   "dealCard.placement.noFormat": "Формат не выбран",
+  "dealCard.placement.formatFixed": "После публикации формат изменить нельзя.",
   "dealCard.placement.price": "Цена ({currency})",
   "dealCard.placement.publishesIn": "Выйдет через {time}",
   "dealCard.placement.pending": "Ждёт публикации",

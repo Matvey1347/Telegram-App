@@ -143,6 +143,7 @@ const dealCard = {
   "dealCard.placement.pickDate": "Select {label}",
   "dealCard.placement.format": "Format",
   "dealCard.placement.noFormat": "No format selected",
+  "dealCard.placement.formatFixed": "The format cannot be changed after the ad is published.",
   "dealCard.placement.price": "Price ({currency})",
   "dealCard.placement.publishesIn": "Publishes in {time}",
   "dealCard.placement.pending": "Publication pending",

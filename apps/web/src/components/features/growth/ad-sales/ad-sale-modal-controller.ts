@@ -12,6 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { withLongTopFormats } from "./ad-format-choice";
 import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -121,7 +122,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => ({
+    () => withLongTopFormats({
       ...providedProductsByChannelId,
       ...(modalProductsQuery.data ?? {}),
     }),

@@ -121,6 +121,8 @@ export type TelegramAdSaleEditWorkflowPlacement = {
   currency: string;
   manualPriceReason?: string | null;
   telegramAdProductId?: string | null;
+  /** The same choice as at the sale; both fields together name the format. */
+  topDurationMinutes?: number | null;
   managedPostId?: string | null;
   managedPostDraft?: TelegramAdSaleCheckoutPlacement["managedPostDraft"];
   postAttachment?: { telegramPostId?: string; telegramPostUrl?: string };

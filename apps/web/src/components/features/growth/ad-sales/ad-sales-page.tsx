@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
+import { adFormatRequest } from "./ad-format-choice";
 import { adSaleSeedFromSlot, type AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { AppShell } from "@/components/layout/app-shell";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
@@ -382,7 +383,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         priceAllocation: payload.priceAllocation,
         placements: payload.placements.map((placement) => ({
           telegramChannelId: placement.channelId,
-          telegramAdProductId: placement.productId,
+          ...adFormatRequest(placement.productId),
           inventoryOpportunityKey: placement.inventoryOpportunityKey,
           scheduledAt: placement.scheduledAt,
           timezone: placement.timezone,

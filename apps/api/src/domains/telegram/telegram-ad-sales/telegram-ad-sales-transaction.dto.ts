@@ -172,6 +172,9 @@ export class UpdateTelegramAdSalePlacementDto {
   @IsIn([TelegramAdPlacementStatus.MISSED])
   status?: TelegramAdPlacementStatus;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsIn(AD_PLACEMENT_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
   @IsOptional() @IsDateString() scheduledAt?: string;
   @IsOptional() @IsString() timezone?: string;
   @IsOptional()
@@ -324,6 +327,9 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
   currency!: string;
   @IsOptional() @IsString() manualPriceReason?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsIn(AD_PLACEMENT_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
   @IsOptional() @IsString() managedPostId?: string | null;
   @IsOptional()
   @ValidateNested()

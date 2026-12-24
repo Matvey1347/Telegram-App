@@ -12,6 +12,7 @@ import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { PostMetrics } from "../ad-sale-post-metrics";
+import { chosenFormatId } from "../ad-format-choice";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
 import { PlacementPostComposer } from "../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../placement-post/placement-post-content";
@@ -117,10 +118,10 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
       <TimeInput aria-label={t("dealCard.placement.time")} placeholder={t("dealCard.placement.timePlaceholder")} value={draft.time}
         onChange={(event) => props.onChange({ time: event.target.value })} />
     </StepField>
-    <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips mb-2.5">
-      {formats.map((product) => <Chip key={product.id} on={product.id === draft.telegramAdProductId}
+    {canCancelPlacement(placement) ? <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips mb-2.5">
+      {formats.map((product) => <Chip key={product.id} on={product.id === chosenFormatId(draft.telegramAdProductId, props.products)}
         onClick={() => props.onChange({ telegramAdProductId: product.id })}>{adProductLabel(product.name, locale === "ru")}</Chip>)}
-    </div>
+    </div> : <StepHint>{t("dealCard.placement.formatFixed")}</StepHint>}
     </>}
     {part === "price" && <>
     <StepField label={t("dealCard.placement.price", { currency })}
