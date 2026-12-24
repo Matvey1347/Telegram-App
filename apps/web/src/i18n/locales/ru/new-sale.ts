@@ -146,6 +146,8 @@ const newSale = {
   "newSale.problem.contact": "Укажите клиента: @username, почту или телефон.",
   "newSale.problem.username": "Выберите клиента из списка или впишите @username (5–32 латинские буквы, цифры или _).",
   "newSale.problem.lead": "Укажите положительную цену и целое число заявок или оставьте оба поля пустыми.",
+  "newSale.problem.leadCurrency": "Цена вписана в {from}, а выбранные каналы продают в {to}. Впиши цену заново.",
+  "newSale.problem.leadCurrencyUnknown": "В черновике не указано, в какой валюте была цена. Впиши её заново в {to}.",
   "newSale.problem.owner": "Укажите владельца канала.",
   "newSale.problem.channels": "Выберите хотя бы один канал.",
   "newSale.problem.day": "Выберите день.",
