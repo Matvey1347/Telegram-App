@@ -69,11 +69,12 @@ type Props<T> = {
 };
 
 export function StepWindow<T>(props: Props<T>) {
+  const ru = useOptionalI18n()?.locale === "ru";
   if (!props.open) return null;
   const { drafts, title, onClose } = props;
   if (drafts?.pendingDrafts.length) return <Modal open={!props.hidden} title={title} onClose={onClose}>
     <div className="[&_button]:min-h-11 [&_button]:min-w-11">
-      <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
+      <ModalDraftPicker ru={ru} drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
     </div>
   </Modal>;

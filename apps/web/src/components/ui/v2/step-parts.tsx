@@ -2,6 +2,7 @@
 
 import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 
 /** Bordered box with a small label above the control. `plain` is for controls that are buttons (Select, dates). */
@@ -31,8 +32,6 @@ export function StepFold({ title, children }: { title: ReactNode; children: Reac
     <div className="pb-3">{children}</div>
   </details>;
 }
-
-const initials = (name: string) => name.replace(/^@/, "").split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
 
 export function StepAvatar({ name, url, channel, size = "md" }: { name: string; url?: string | null; channel?: boolean; size?: "sm" | "md" }) {
   let hue = 0;

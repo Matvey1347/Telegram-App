@@ -80,8 +80,13 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
   const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft(); };
+  // The form's own preview is English and shared with the classic window.
+  const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
+    title: draft.form.advertiserContact || t("newSale.draftUntitled"),
+    subtitle: draft.form.externalSale ? draft.form.externalChannelOwner || t("newSale.externalChannels")
+      : counted(i18n, "channels", draft.form.selectedChannelIds.length || draft.form.placements.length) } }));
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
-    pendingDrafts: viewingSaved ? [...sale.pendingDrafts, ...stored] : sale.pendingDrafts,
+    pendingDrafts: viewingSaved ? [...named(sale.pendingDrafts), ...stored] : named(sale.pendingDrafts),
     clearCurrentDraft: sale.clearCurrentDraft,
     createNewDraft: restart,
     continueDraft: draft => {

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import type { AdSaleLeadPricing } from "../../ad-sale-lead-fields";
-import { LeadStep } from "./price-step";
+import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem } from "./sale-problems";
 import type { NewSale } from "./shared";
 
@@ -50,4 +50,12 @@ it("takes the client's remembered price in the new currency, even when the numbe
   fireEvent.click(screen.getByText("EUR channel"));
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(problem()).toBe(""));
+});
+
+it("asks for the sum when the price list has no price for the format", () => {
+  const sale = { quotePreview: { hasResolvedQuote: true, errors: [] }, paymentCurrency: "UAH", placements: [], productsByChannelId: {}, commonFormats: [],
+    networkPricing: { mode: "total", totalPrice: "0", recommendedTotal: 0, setTotalPrice: vi.fn() } } as unknown as NewSale;
+  renderWithI18n(<PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} timeTouchedRef={{ current: false }} onEdit={vi.fn()} />);
+  expect(screen.getByText("The price list has no price for this format: enter the sum.")).toBeVisible();
+  expect(screen.queryByText(/By the price list/)).toBeNull();
 });

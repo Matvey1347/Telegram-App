@@ -6,7 +6,9 @@ import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Chip, StepField, StepFold, StepGroup, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { TelegramChannel } from "@/lib/api";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
+import { zoneLabel } from "@/lib/zone-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { PlacementSettings } from "./placement-settings";
@@ -24,7 +26,7 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
   /** The user changed an answer here; a suggested time does not count. */
   onEdit: () => void;
 }) {
-  const i18n = useI18n(), { t } = i18n;
+  const i18n = useI18n(), { t } = i18n, ru = i18n.locale === "ru";
   const { placements, productsByChannelId } = sale;
   const [otherDay, setOtherDay] = useState(false);
   const [ownTime, setOwnTime] = useState(false);
@@ -59,8 +61,8 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
 
   const times = (date?: string) => {
     const list = free(date ? [date] : dates), value = timeOf(date), own = ownTime || !list.includes(value);
-    return <StepGroup key={`time-${date}`} title={date ? `${t("newSale.time")} · ${dayLabel(i18n, date, today)}` : t("newSale.time")}
-      hint={!ready ? undefined : t(list.length ? "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
+    return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
+      hint={!ready ? undefined : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
       <div className="nx-chips">
         {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}><Clock size={18} aria-hidden />{own && value ? value : t("newSale.ownTime")}</Chip>
@@ -79,7 +81,7 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
   const formats = (date?: string) => <StepGroup key={`format-${date}`} title={date ? `${t("newSale.format")} · ${dayLabel(i18n, date, today)}` : t("newSale.format")}
     hint={sale.commonFormats.length ? formatHint(formatOf(date)) : t("newSale.noCommonFormat")}>
     <div className="nx-chips">
-      {sale.commonFormats.map(product => <Chip key={product.id} on={formatOf(date) === product.name} onClick={() => setFormat(product.name, date)}>{product.name}</Chip>)}
+      {sale.commonFormats.map(product => <Chip key={product.id} on={formatOf(date) === product.name} onClick={() => setFormat(product.name, date)}>{adProductLabel(product.name, ru)}</Chip>)}
     </div>
   </StepGroup>;
   const many = dates.length > 1;
@@ -88,7 +90,7 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
       <div className="nx-chips">
         {[...near, ...dates.filter(date => !near.includes(date))].map(date => <Chip key={date} on={dates.includes(date)}
           onClick={() => setDates(dates.includes(date) ? dates.filter(item => item !== date) : addAdSalePlacementDate(dates, date))}>{dayLabel(i18n, date, today)}</Chip>)}
-        <Chip partial onClick={() => setOtherDay(value => !value)} aria-expanded={otherDay}><CalendarDays size={18} aria-hidden />{t("newSale.otherDay")}</Chip>
+        <Chip style={{ borderStyle: "dashed" }} onClick={() => setOtherDay(value => !value)} aria-expanded={otherDay}><CalendarDays size={18} aria-hidden />{t("newSale.otherDay")}</Chip>
       </div>
       {otherDay && <div className="mt-2 [&_button]:min-h-11"><DateInput aria-label={t("newSale.otherDay")} value=""
         onChange={event => { if (event.target.value) { setDates(addAdSalePlacementDate(dates, event.target.value)); setOtherDay(false); } }} /></div>}

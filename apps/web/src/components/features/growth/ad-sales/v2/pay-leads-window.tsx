@@ -60,7 +60,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
       footer={!choosingDraft && <Button className="w-full" loading={pay.pending} disabled={pay.disabled} onClick={() => void pay.submit()}>
         {t("newSale.pay.submit")}</Button>}>
       {choosingDraft ? <div className="[&_button]:min-h-11 [&_button]:min-w-11">
-        <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft} onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
+        <ModalDraftPicker ru={i18n.locale === "ru"} drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft} onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
       </div> : <>
         <div className="mb-3"><StepHint>{t("newSale.pay.note")}</StepHint></div>
         <StepField label={t("adSale.pricePerLead")} big>

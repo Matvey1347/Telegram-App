@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Chip, StepAvatar, StepField, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi, type TelegramChannel, type TelegramChannelNetwork } from "@/lib/api";
 import { formatCompactMoney } from "@/lib/features/finance/money";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useI18n } from "@/providers/i18n-provider";
 import { productPrice } from "../../ad-sale-placement-draft";
@@ -57,7 +58,7 @@ export function WhereStep({ sale, channels, networks }: { sale: NewSale; channel
       return <StepRow key={channel.id} mark="checkbox" checked={selected.has(channel.id)} title={channel.title}
         avatar={<StepAvatar name={channel.title} url={channel.photoUrl} channel />} onClick={() => toggle([channel.id])}
         caption={[channel.currentSubscribersCount != null && people(channel.currentSubscribersCount),
-          product && `${product.name} ${formatCompactMoney(productPrice(product), product.currency)}`].filter(Boolean).join(" · ")} />;
+          product && `${adProductLabel(product.name, locale === "ru")} ${Number(productPrice(product)) > 0 ? formatCompactMoney(productPrice(product), product.currency) : t("newSale.noPrice")}`].filter(Boolean).join(" · ")} />;
     })}
     {!channels.length && <StepHint>{t("newSale.noChannels")}</StepHint>}
     {chosen.length > 0 && <div className="flex min-h-13 items-center justify-between gap-3 text-[13px] text-neutral-500">

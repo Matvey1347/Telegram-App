@@ -100,6 +100,7 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPa
           sale.setSelectedAdvertiserId(null);
         }} />
     </StepField>
+    {!searching && recent.isPending && <StepHint>{t("common.loading")}</StepHint>}
     {clients.length > 0 && <StepGroup title={t(searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}
         title={client.displayName} caption={[client.telegramUsername, client.totalSalesCount > 0 && counted(i18n, "deals", client.totalSalesCount)].filter(Boolean).join(" · ")}

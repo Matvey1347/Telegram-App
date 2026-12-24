@@ -42,4 +42,5 @@ it("suggests a free time, but never over a time set for a single placement", asy
   turn();
   await screen.findByRole("button", { name: "18:00" });
   expect(times()).toBe("09:30,18:00");
+  expect(screen.getByRole("region", { name: "Time, UTC" })).toHaveTextContent("Slots free in every chosen channel are shown.");
 });

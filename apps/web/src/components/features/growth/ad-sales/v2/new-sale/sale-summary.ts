@@ -2,6 +2,7 @@ import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { formatCompactMoney } from "@/lib/features/finance/money";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
 import { payLeadsSummary } from "../../pay-leads-model";
@@ -25,7 +26,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   const network = networks.find(item => item.channels.length === titles.length && item.channels.every(channel => sale.effectiveChannelIds.includes(channel.id)));
   const outings = [...new Set(sale.placements.map(item => [
     `${dayLabel(i18n, item.date, today)} ${item.time}`,
-    sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name,
+    adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
   const account = accounts.find(item => item.id === sale.accountId);

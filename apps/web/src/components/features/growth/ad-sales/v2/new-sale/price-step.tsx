@@ -56,7 +56,7 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, timeT
         onChange={event => sale.setExternalAmount(event.target.value)} />
     </StepField>
     : <StepField label={t("newSale.total")} big hint={!ready ? quotePreview.errors.length ? undefined : t("newSale.quoting")
-      : t("newSale.byPriceList", { placements: counted(i18n, "placements", sale.placements.length), total: money(recommended) })}>
+      : !(recommended > 0) ? t("newSale.noListPrice") : t("newSale.byPriceList", { placements: counted(i18n, "placements", sale.placements.length), total: money(recommended) })}>
       <CurrencyAmountInput currency={currency} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
         onChange={event => setTotal(event.target.value)} />
     </StepField>;
