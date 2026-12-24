@@ -244,10 +244,78 @@ integration('dashboard to-do list in PostgreSQL', () => {
       expect((await read([])).total).toBe(before - 1);
     });
 
+    it('counts every item behind the limit, whatever its kind', async () => {
+      const before = (await read([])).total;
+      const many = Array.from({ length: 101 }, (_, index) => index);
+      await db.crossPromotionPlan.createMany({
+        data: many.map((index) => draft(`Empty ${index}`, {})),
+      });
+      expect(await listed()).toHaveLength(100);
+      expect((await read([])).total).toBe(before + 101);
+
+      await db.mutualPromotionFolder.createMany({
+        data: many.map((index) => ({
+          workspaceId,
+          createdByUserId: userId,
+          title: `Many ${index}`,
+          startsAt: inDays(5),
+          endsAt: inDays(6),
+        })),
+      });
+      expect((await read([])).total).toBe(before + 202);
+      await db.mutualPromotionFolder.deleteMany({
+        where: { workspaceId, title: { startsWith: 'Many' } },
+      });
+
+      // Paid, so each of these sales is one item: an ad without a post.
+      for (const index of many)
+        await sale(`Many ${index}`, { price: 5, paid: 5 });
+      expect((await read([])).total).toBe(before + 202);
+      await db.telegramAdSale.deleteMany({
+        where: { workspaceId, advertiserName: { startsWith: 'Many' } },
+      });
+    });
+
+    it('does not take empty markup for a post', async () => {
+      const post = (title: string, content: object) =>
+        draft(title, {
+          publicationPost: { ...content, formDraft: { date: '' } },
+        });
+      await db.crossPromotionPlan.createMany({
+        data: [
+          post('A. Tags', {
+            text: '<b> </b>\n<a href="https://t.me">&nbsp;</a>',
+          }),
+          post('B. Marks', { text: '** ** __\u00a0__' }),
+          post('Bold text', { text: '<b>Hi</b>' }),
+          post('Not a tag', { text: '<3' }),
+          post('Emoji', { text: '<tg-emoji emoji-id="1">🔥</tg-emoji>' }),
+          post('Picture', {
+            text: '<b> </b>',
+            imageUrls: ['https://x.test/1'],
+          }),
+        ],
+      });
+      expect((await listed()).map(({ title }) => title).sort()).toEqual([
+        'A. Tags',
+        'B. Marks',
+      ]);
+    });
+
     it('takes the chosen promo of an own-channels draft for its post', async () => {
       const { id: promoId } = await db.promo.create({
         data: { workspaceId, title: 'Promo', text: 'Join us' },
       });
+      const channelPromo = async (archivedAt: Date | null) => {
+        const { id: telegramChannelId } = await db.telegramChannel.create({
+          data: { workspaceId, title: 'Promoted', archivedAt },
+        });
+        return db.promo.create({
+          data: { workspaceId, telegramChannelId, title: 'P', text: 'Join' },
+        });
+      };
+      const live = await channelPromo(null);
+      const archived = await channelPromo(new Date());
       const own = (title: string, outboundMode: string, promo: string | null) =>
         draft(title, {
           kind: 'OWN_CHANNELS',
@@ -257,6 +325,8 @@ integration('dashboard to-do list in PostgreSQL', () => {
       await db.crossPromotionPlan.createMany({
         data: [
           own('Promo chosen', 'PROMO', promoId),
+          own('Live channel', 'PROMO', live.id),
+          own('E. Archived channel', 'PROMO', archived.id),
           own('A. No promo', 'PROMO', ''),
           own('B. Deleted promo', 'PROMO', 'gone'),
           own('C. Empty custom post', 'CUSTOM', promoId),
@@ -271,6 +341,7 @@ integration('dashboard to-do list in PostgreSQL', () => {
         'B. Deleted promo',
         'C. Empty custom post',
         'D. Mutual',
+        'E. Archived channel',
       ]);
     });
   });
