@@ -65,7 +65,11 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
   const botConfirmation = useSendPublicationConfirmation(telegramAdSalesApi.sendToBot);
   useEffect(() => {
     if (!hasActiveCountdown(props.sales)) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      // The last countdown has run out: this tick drew its end, no more are needed.
+      if (!hasActiveCountdown(props.sales)) window.clearInterval(timer);
+    }, 1_000);
     return () => window.clearInterval(timer);
   }, [props.sales]);
   const channelsById = new Map(props.channels.map((channel) => [channel.id, channel]));

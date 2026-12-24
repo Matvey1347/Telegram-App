@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
@@ -52,6 +52,26 @@ describe("sales list countdown", () => {
     const linked = (extra: object) => [{ placements: [{ telegramPostId: "1", ...extra }] }] as unknown as TelegramAdSaleListItem[];
     expect(hasActiveCountdown(linked({}))).toBe(true);
     expect(hasActiveCountdown(linked({ publishedAt: "2020-01-01T00:00:00Z", plannedDeleteAt: "2020-01-02T00:00:00Z" }))).toBe(false);
+  });
+});
+
+describe("SalesListV2 timer", () => {
+  it("stops the one-second timer once the last countdown has run out", () => {
+    vi.useFakeTimers({ now: new Date("2026-03-01T10:00:00.000Z") });
+    const running = sale("a", "Ann", "2026-03-01", "0", "10");
+    Object.assign(running.placements[0], { telegramPostId: "1", publishedAt: "2026-03-01T09:00:00.000Z", plannedDeleteAt: "2026-03-01T10:00:02.000Z" });
+    const interval = vi.spyOn(window, "setInterval");
+    const clear = vi.spyOn(window, "clearInterval");
+    wrap(<SalesListV2 sales={[running]} channels={[]} loading={false} error={null} page={1} pageSize={20} search=""
+      settings={undefined} rates={undefined} onPageChange={vi.fn()} onPageSizeChange={vi.fn()} onSearchChange={vi.fn()}
+      onOpenSale={vi.fn()} onDeleteSale={vi.fn()} />);
+    const call = interval.mock.calls.findIndex(([, ms]) => ms === 1_000);
+    const timer = interval.mock.results[call].value;
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(clear).not.toHaveBeenCalledWith(timer);
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(clear).toHaveBeenCalledWith(timer);
+    vi.useRealTimers();
   });
 });
 
