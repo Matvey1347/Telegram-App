@@ -1,9 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
-import {
-  applicationLogMinimumLevel,
-  consoleLogLevels,
-} from '@api/domains/operations/application-logs/application-logger.service';
+import { ApplicationLoggerService } from '@api/domains/operations/application-logs/application-logger.service';
 import { Api } from 'telegram';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
@@ -103,20 +100,40 @@ describe('Premium emoji confirmation after bot delivery', () => {
     ]);
   });
 
-  it('writes the confirmation at a level the production log filter keeps', async () => {
-    const { service } = setup();
+  it('keeps the confirmation through the production application logger', async () => {
+    const previousEnv = process.env.NODE_ENV;
+    const previousLevel = process.env.APP_LOG_MIN_LEVEL;
+    process.env.NODE_ENV = 'production';
+    delete process.env.APP_LOG_MIN_LEVEL;
+    // Route the static Nest Logger through the real production logger.
+    log.mockRestore();
+    warn.mockRestore();
+    const writer = { enqueue: jest.fn() };
+    const requestContext = { get: jest.fn().mockReturnValue(null) };
+    Logger.overrideLogger(
+      new ApplicationLoggerService(writer as never, requestContext as never),
+    );
+    try {
+      const { service } = setup();
 
-    await service.restoreCustomEmojiAfterBotDelivery(params);
+      await service.restoreCustomEmojiAfterBotDelivery(params);
+    } finally {
+      Logger.overrideLogger(false);
+      if (previousEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousEnv;
+      if (previousLevel === undefined) delete process.env.APP_LOG_MIN_LEVEL;
+      else process.env.APP_LOG_MIN_LEVEL = previousLevel;
+    }
 
-    // Info lines are dropped on production (default minimum level: warn).
-    expect(log).not.toHaveBeenCalled();
-    const production = { NODE_ENV: 'production' } as NodeJS.ProcessEnv;
-    expect(consoleLogLevels(production)).toContain('warn');
-    expect(consoleLogLevels(production)).not.toContain('log');
-    expect(applicationLogMinimumLevel(production)).toBe('warn');
-    expect(logged(warn)).toEqual([
-      expect.stringContaining('confirmed on post post-1'),
-    ]);
+    expect(writer.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        message: expect.stringContaining('confirmed on post post-1'),
+      }),
+    );
+    expect(writer.enqueue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info' }),
+    );
   });
 
   it('logs a confirmed text post without a second edit', async () => {

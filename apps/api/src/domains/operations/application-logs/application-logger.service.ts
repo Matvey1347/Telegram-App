@@ -73,11 +73,9 @@ export function applicationLogMinimumLevel(environment?: NodeJS.ProcessEnv) {
   );
 }
 
-export function consoleLogLevels(environment?: NodeJS.ProcessEnv): LogLevel[] {
+function consoleLogLevels(): LogLevel[] {
   const minimum = normalizeMinimumLevel(
-    (environment
-      ? deploymentValue('APP_CONSOLE_LOG_LEVEL', environment)
-      : deploymentValue('APP_CONSOLE_LOG_LEVEL')) || 'warn',
+    deploymentValue('APP_CONSOLE_LOG_LEVEL') || 'warn',
   );
   const levels: Array<[ApplicationLogLevel, LogLevel]> = [
     ['debug', 'debug'],
