@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AgentRun } from '@prisma/client';
+import type { AgentRun, Prisma } from '@prisma/client';
 import type {
   AgentChangeView,
   AgentReport,
@@ -159,11 +159,8 @@ export class AgentControlService {
   async requestRun(
     workspaceId: string,
     agentKey: string,
-    input: {
-      subjectKey?: string;
-      dryRun?: boolean;
-      trigger?: 'MANUAL' | 'ALARM';
-    },
+    input: { subjectKey?: string; dryRun?: boolean },
+    alongside?: (tx: Prisma.TransactionClient, queued: number) => Promise<void>,
   ) {
     const definition = this.definition(agentKey);
     const dryRun = input.dryRun ?? false;
@@ -178,17 +175,20 @@ export class AgentControlService {
       this.prisma,
       scope,
       subjects.map(({ key }) => key),
-      { trigger: input.trigger ?? 'MANUAL', dryRun },
+      { trigger: 'MANUAL', dryRun },
+      async (tx, count) => {
+        await alongside?.(tx, count);
+        await tx.agentState.update({
+          where: { workspaceId_agentKey: scope },
+          data: { nextRunAt: new Date() },
+        });
+      },
     ).catch((error: unknown) => {
       if (error instanceof AgentStoppedError)
         throw new ConflictException(
           error.scope === 'ALL' ? 'AGENTS_STOPPED' : 'AGENT_DISABLED',
         );
       throw error;
-    });
-    await this.prisma.agentState.update({
-      where: { workspaceId_agentKey: scope },
-      data: { nextRunAt: new Date() },
     });
     notifyScheduledTaskDueWorkChanged(AGENT_TASK_KEY);
     return { queued };

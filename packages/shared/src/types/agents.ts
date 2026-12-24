@@ -82,3 +82,24 @@ export type AgentMessageView = {
   proposal: AgentProposal | null;
   createdAt: string;
 };
+/** One line of the lead agent's plan. The owner agrees or declines. */
+export type AgentPlanItemView = {
+  id: string;
+  kind: "DECISION" | "THEORY";
+  title: string;
+  reason: string;
+  /** Numbers the suggestion rests on. */
+  evidence: string[];
+  /** Starts when the owner agrees; null when a person does the work. */
+  command:
+    | (AgentProposal & {
+        type: "RUN";
+        /** Keys of the troubles it answers: declining it declines only these. */
+        signals?: string[];
+      })
+    | null;
+  status: "PROPOSED" | "ACCEPTED" | "REJECTED" | "DONE";
+  createdAt: string;
+  decidedAt: string | null;
+};
+export type AgentPlanDecision = "ACCEPT" | "REJECT" | "DONE";
