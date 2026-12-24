@@ -102,6 +102,33 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
     });
   });
 
+  it('keeps both drafts of two places on one channel at one time', async () => {
+    const { service, jobs, checkout } = setup();
+    const scheduledAt = '2026-12-24T15:00:00Z';
+    const placements = ['first', 'second'].map((text) => ({
+      telegramChannelId: 'c2',
+      scheduledAt,
+      managedPostDraft: { text },
+    }));
+    checkout.create.mockResolvedValue(
+      sale({
+        placements: ['p1', 'p2'].map((id) => ({
+          id,
+          telegramChannelId: 'c2',
+          scheduledAt,
+        })),
+      }),
+    );
+
+    await service.admit('u1', checkoutDto({ placements }), KEY);
+
+    expect(jobs.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: { drafts: { p1: { text: 'first' }, p2: { text: 'second' } } },
+      }),
+    );
+  });
+
   it('answers a repeat with the same job and saves nothing again', async () => {
     const { service, jobs, checkout, sales } = setup();
     jobs.findReplay.mockResolvedValue({

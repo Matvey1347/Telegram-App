@@ -78,19 +78,20 @@ export class TelegramAdSalesCheckoutAdmissionService {
       return { sale, job: null, replayed: true };
     }
     if (!drafted.length) return { sale, job: null, replayed: false };
-    const target = (channelId: string, scheduledAt: string) =>
-      `${channelId}:${Date.parse(scheduledAt)}`;
-    const placements = new Map(
-      sale.placements.map((item) => [
-        target(item.telegramChannelId, item.scheduledAt),
-        item.id,
-      ]),
-    );
+    // Each draft takes its own place: two may share a channel and a time.
+    const remaining = [...sale.placements];
     const drafts = Object.fromEntries(
-      drafted.map((item) => [
-        placements.get(target(item.telegramChannelId, item.scheduledAt))!,
-        item.managedPostDraft,
-      ]),
+      drafted.map((item) => {
+        const [placement] = remaining.splice(
+          remaining.findIndex(
+            (saved) =>
+              saved.telegramChannelId === item.telegramChannelId &&
+              Date.parse(saved.scheduledAt) === Date.parse(item.scheduledAt),
+          ),
+          1,
+        );
+        return [placement.id, item.managedPostDraft];
+      }),
     );
     const admission = await this.jobs.admit({
       ...request,

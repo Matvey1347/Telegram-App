@@ -90,6 +90,7 @@ function jobTable() {
         _min: {
           nextAttemptAt: earliest(hit(where), 'nextAttemptAt'),
           leaseUntil: earliest(hit(where), 'leaseUntil'),
+          deadlineAt: earliest(hit(where), 'deadlineAt'),
         },
       })),
     ),
@@ -393,6 +394,32 @@ describe('WorkspaceJobRunner', () => {
     step.open();
     await settle();
     expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
+  });
+
+  it('takes the extra place once a waiting post time comes into the window', async () => {
+    const table = jobTable();
+    for (let index = 0; index < 3; index += 1) table.add();
+    const step = gate();
+    const runner = startProcess(
+      table,
+      threeSteps(() => step.closed),
+    );
+    runner.wake();
+    await settle();
+    const later = table.add({
+      deadlineAt: new Date(Date.now() + 40 * 60_000),
+    });
+    runner.wake();
+    await settle();
+    expect(later.status).toBe('QUEUED');
+
+    // No job ends and nothing else wakes the runner.
+    await jest.advanceTimersByTimeAsync(10 * 60_000 + 100);
+    await settle();
+
+    expect(later.status).toBe('RUNNING');
+    step.open();
+    await settle();
   });
 
   it('continues a job whose process died, once its lease has run out', async () => {

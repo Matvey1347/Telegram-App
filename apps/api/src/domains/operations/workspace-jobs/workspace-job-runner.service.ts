@@ -218,10 +218,32 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
       },
       _min: { nextAttemptAt: true, leaseUntil: true },
     });
-    const instants = [next._min.nextAttemptAt, next._min.leaseUntil]
+    const instants = [
+      next._min.nextAttemptAt,
+      next._min.leaseUntil,
+      await this.nextUrgent(now),
+    ]
       .filter((value): value is Date => value instanceof Date)
       .map((value) => value.getTime());
     this.arm(instants.length ? Math.min(...instants) : null);
+  }
+
+  /**
+   * With the usual places taken, nothing else wakes the runner when the post
+   * time of a waiting job comes into the window of the extra place.
+   */
+  private async nextUrgent(now: Date) {
+    if (this.running.size < MAX_RUNNING) return null;
+    const next = await this.prisma.workspaceJob.aggregate({
+      where: {
+        ...this.scope(),
+        status: 'QUEUED',
+        deadlineAt: { gt: new Date(now.getTime() + URGENT_WINDOW_MS) },
+      },
+      _min: { deadlineAt: true },
+    });
+    const deadline = next._min.deadlineAt;
+    return deadline && new Date(deadline.getTime() - URGENT_WINDOW_MS);
   }
 
   private arm(at: number | null) {
