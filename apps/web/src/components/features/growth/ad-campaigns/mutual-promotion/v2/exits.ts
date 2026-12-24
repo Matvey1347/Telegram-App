@@ -9,6 +9,8 @@ export type Products = Readonly<Record<string, readonly Pick<TelegramAdProduct, 
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const fill = <T,>(ids: readonly string[], value: (id: string) => T) => Object.fromEntries(ids.map((id) => [id, value(id)]));
+/** While no channel is chosen, a repeat keeps its day and time under an empty key instead of losing them. */
+const keysOf = (ids: readonly string[]) => ids.length ? ids : [""];
 const first = (values: Record<string, string> | undefined) => Object.values(values ?? {}).find(Boolean) ?? "";
 
 /** Formats every chosen channel sells; a channel without a price list never narrows the choice. */
@@ -41,7 +43,7 @@ export function withPublishers(exits: Exits, ids: string[]): Exits {
     publisherIds: ids,
     publisherSettings: settle(ids, exits.publisherSettings, exits.date, exits.time),
     additionalPublisherPosts: exits.additionalPublisherPosts.map((item) => ({
-      ...item, settings: settle(ids, item.settings, first(item.settings.dates) || exits.date, first(item.settings.times) || exits.time),
+      ...item, settings: settle(keysOf(ids), item.settings, first(item.settings.dates), first(item.settings.times)),
     })),
   };
 }
@@ -51,13 +53,13 @@ export function withDay(exits: Exits, date: string): Exits {
 }
 
 export function withTime(exits: Exits, time: string): Exits {
-  const all = () => fill(exits.publisherIds, () => time);
+  const all = (ids: readonly string[]) => fill(ids, () => time);
   return {
     ...exits,
     time,
-    publisherSettings: { ...exits.publisherSettings, times: all() },
+    publisherSettings: { ...exits.publisherSettings, times: all(exits.publisherIds) },
     additionalPublisherPosts: exits.additionalPublisherPosts.map((item) =>
-      Object.values(item.settings.times).every((value) => value === exits.time) ? { ...item, settings: { ...item.settings, times: all() } } : item),
+      Object.values(item.settings.times).every((value) => value === exits.time) ? { ...item, settings: { ...item.settings, times: all(keysOf(exits.publisherIds)) } } : item),
   };
 }
 
@@ -91,7 +93,7 @@ export function addExit(exits: Exits, date: string, id: string): Exits {
   return {
     ...exits,
     additionalPublisherPosts: [...exits.additionalPublisherPosts, {
-      id, post: exits.post, settings: settle(exits.publisherIds, { formatIds: exits.publisherSettings.formatIds, times: {} }, date, exits.time),
+      id, post: exits.post, settings: settle(keysOf(exits.publisherIds), { formatIds: exits.publisherSettings.formatIds, times: {} }, date, exits.time),
     }],
   };
 }
@@ -107,8 +109,8 @@ export function changeExit(exits: Exits, id: string, patch: { date?: string; tim
       post: patch.post ?? item.post,
       settings: {
         ...item.settings,
-        dates: patch.date === undefined ? item.settings.dates : fill(exits.publisherIds, () => patch.date!),
-        times: patch.time === undefined ? item.settings.times : fill(exits.publisherIds, () => patch.time!),
+        dates: patch.date === undefined ? item.settings.dates : fill(keysOf(exits.publisherIds), () => patch.date!),
+        times: patch.time === undefined ? item.settings.times : fill(keysOf(exits.publisherIds), () => patch.time!),
       },
     }),
   };

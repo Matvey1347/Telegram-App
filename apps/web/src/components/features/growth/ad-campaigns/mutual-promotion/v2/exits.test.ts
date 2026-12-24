@@ -42,6 +42,23 @@ describe("exits of a promotion", () => {
     expect(toggleDay(exits, "2030-01-13", "x")).toMatchObject({ date: "2030-01-13", additionalPublisherPosts: [] });
   });
 
+  it("keeps the repeat days and times while every channel is taken off and another one is picked", () => {
+    let exits = addExit(addExit(withPublishers(start, ["a", "b"]), "2030-01-12", "second"), "2030-01-14", "third");
+    exits = withPublishers(withPublishers(changeExit(exits, "third", { time: "21:00" }), ["b"]), []);
+    expect(exitSlots(exits)).toEqual([]);
+    // Days can be changed before a channel is chosen again.
+    exits = withTime(changeExit(addExit(exits, "2030-01-16", "fourth"), "second", { date: "2030-01-13" }), "19:00");
+    expect(exitSlots(withPublishers(exits, ["c"]))).toEqual([
+      { channelId: "c", date: "2030-01-10", time: "19:00" }, { channelId: "c", date: "2030-01-13", time: "19:00" },
+      { channelId: "c", date: "2030-01-14", time: "21:00" }, { channelId: "c", date: "2030-01-16", time: "19:00" },
+    ]);
+  });
+
+  it("never puts a repeat without a day on the first day", () => {
+    const exits = changeExit(addExit(withPublishers(start, ["a"]), "2030-01-12", "second"), "second", { date: "" });
+    expect(exitSlots(withPublishers(exits, ["b"])).map(({ date }) => date)).toEqual(["2030-01-10", ""]);
+  });
+
   it("moves the repeats that share the time and leaves a repeat with its own time alone", () => {
     let exits = addExit(addExit(withPublishers(start, ["a"]), "2030-01-11", "one"), "2030-01-12", "two");
     exits = withTime(changeExit(exits, "two", { time: "21:00" }), "19:00");
