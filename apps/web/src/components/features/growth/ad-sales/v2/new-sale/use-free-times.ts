@@ -23,7 +23,7 @@ function slotsByDay(answers: (TelegramPublicationSlotOccurrencesByChannel | unde
     const [date, time] = place(item.scheduledAt);
     const day = days.get(date) ?? days.set(date, new Map()).get(date)!;
     const slot = day.get(time) ?? day.set(time, { at: Date.parse(item.scheduledAt), free: new Map() }).get(time)!;
-    slot.free.set(channel, item.state === "AVAILABLE" && slot.free.get(channel) !== false);
+    slot.free.set(channel, item.state === "AVAILABLE" && !item.adSold && slot.free.get(channel) !== false);
   }
   return days;
 }

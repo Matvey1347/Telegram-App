@@ -626,8 +626,8 @@ const ad = (scheduledAt: string, state = "AVAILABLE") => ({ slotId: scheduledAt,
 const chosen = () => screen.getAllByRole("button", { pressed: true }).map(item => item.textContent);
 
 it("chooses the nearest day and time free in all channels, and again for other channels", async () => {
-  // Together they are free only on the 17th; City alone is free today, but its 09:00 has already passed.
-  const city = [ad("2026-06-15T09:00"), ad("2026-06-15T18:10"), ad("2026-06-17T20:00"), ad("2026-06-17T21:00")];
+  // Together they are free only on the 17th; City alone is free today, but its 09:00 has already passed and 11:00 is sold without a post yet.
+  const city = [ad("2026-06-15T09:00"), { ...ad("2026-06-15T11:00"), adSold: true }, ad("2026-06-15T18:10"), ad("2026-06-17T20:00"), ad("2026-06-17T21:00")];
   const news = [ad("2026-06-15T18:10", "OCCUPIED"), ad("2026-06-16T18:10"), ad("2026-06-17T20:00"), ad("2026-06-17T21:00")];
   schedule.occurrencesByChannels.mockImplementation(async (ids: string[]) => Object.fromEntries(ids.map(id => [id, id === "channel-1" ? city : news])));
   const { props } = renderSale();
