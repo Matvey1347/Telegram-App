@@ -5,7 +5,7 @@ export const SYSTEM_BRAND = {
   developmentLogo: "/brand/telegram-system-dev.png",
   productionFavicon: "/brand/favicon-prod.png",
   developmentFavicon: "/brand/favicon-dev.png",
-  v2Mark: "/brand/v2/nexeloq-mark.svg",
+  v2Mark: "/brand/v2/nexeloq-circle.png",
   financeLogo: "/brand/finance.png",
   financeFavicon: "/brand/favicon-finance.png",
 } as const;

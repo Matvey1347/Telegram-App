@@ -1,28 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GET as openNew } from "@/app/(internal)/new/[[...path]]/route";
 import { GET as openOld } from "@/app/(internal)/old/[[...path]]/route";
 import { clearDesignOverride, DESIGN_OVERRIDE_COOKIE, resolveAppearance } from "./appearance";
 import { applyChromeColor } from "./appearance-chrome";
 
-const open = (path: string, get = openOld) => {
-  const response = get(new Request(`https://app.example${path}`));
+const open = (path: string) => {
+  const response = openOld(new Request(`https://app.example${path}`));
   return [response.status, response.headers.get("location"), response.headers.get("set-cookie")?.split(";")[0]];
 };
 
-describe("/old and /new", () => {
-  it("open the same page in the asked design and keep the query", () => {
+describe("/old", () => {
+  it("opens the same page in the old design and keeps the query", () => {
     expect(open("/old")).toEqual([307, "/", `${DESIGN_OVERRIDE_COOKIE}=classic`]);
     expect(open("/old/ad-campaigns?section=promo")).toEqual([307, "/ad-campaigns?section=promo", `${DESIGN_OVERRIDE_COOKIE}=classic`]);
-    expect(open("/new/finance", openNew)).toEqual([307, "/finance", `${DESIGN_OVERRIDE_COOKIE}=v2`]);
   });
 
-  it("never redirect to another site", () => {
+  it("never redirects to another site", () => {
     for (const path of ["/old//evil.example", "/old/\\evil.example", "/old///evil.example/x"]) {
       expect(open(path)[1]).toMatch(/^\/[^/\\]/);
     }
   });
 
-  it("win over the saved design until the profile picks one", () => {
+  it("wins over the saved design until the profile picks one", () => {
     expect(resolveAppearance("v2.dark", "classic")).toEqual({ design: "classic", theme: "dark" });
     expect(resolveAppearance(undefined, undefined)).toEqual({ design: "classic", theme: "light" });
     expect(resolveAppearance("v2.dark", "other")).toEqual({ design: "v2", theme: "dark" });

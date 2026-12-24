@@ -1,2 +1,2 @@
-import { redirect } from 'next/navigation';
-export default function TransfersPage() { redirect('/finance#transfers'); }
+import { redirectKeepingDesign } from '@/lib/redirect-keeping-design';
+export default async function TransfersPage() { await redirectKeepingDesign('/finance#transfers'); }
