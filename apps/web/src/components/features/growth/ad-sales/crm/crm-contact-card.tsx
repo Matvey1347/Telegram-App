@@ -215,7 +215,7 @@ function PurchasedChannels({ contact }: { contact: CrmContactListItem }) {
   return (
     channels.length ? (
       <CrmCardPreviewPopover
-        label={t("crmClients.card.purchasedChannels", { count: channels.length })}
+        label={t(channels.length === 1 ? "crmClients.card.purchasedChannel" : "crmClients.card.purchasedChannels", { count: channels.length })}
         trigger={
           <span className="flex -space-x-1 rounded-full">
           {channels.slice(0, 3).map((channel) => (
@@ -308,10 +308,10 @@ function ContactActionsMenu({ contact, canEdit, onMoveStatus, onAction }: {
   const t = useCrmSalesCopy();
   return <ActionMenu label={t("crmClients.card.actions", { name: contact.displayName })}
     triggerClassName="grid size-8 place-items-center rounded-md text-neutral-300 hover:bg-neutral-800">
-    {canEdit ? <ActionSubmenu label="Назначить теги" icon={<Tags size={17} />}>
+    {canEdit ? <ActionSubmenu label={t("crmClients.card.assignTags")} icon={<Tags size={17} />}>
       <div className="p-1.5"><CrmContactTagsEditor contact={contact} canEdit inline /></div>
-    </ActionSubmenu> : <ActionMenuItem icon={<Tags size={17} />} onClick={() => onAction("tags")}>Теги</ActionMenuItem>}
-    <ActionMenuItem icon={<Contact size={17} />} onClick={() => onAction("info")}>О клиенте</ActionMenuItem>
+    </ActionSubmenu> : <ActionMenuItem icon={<Tags size={17} />} onClick={() => onAction("tags")}>{t("crmClients.card.tagsAction")}</ActionMenuItem>}
+    <ActionMenuItem icon={<Contact size={17} />} onClick={() => onAction("info")}>{t("crmClients.card.info")}</ActionMenuItem>
     {onMoveStatus && <CrmMoveStatusMenu status={contact.manualSalesStatus} effectiveStatus={deriveCrmBoardStatus(contact)} onMove={onMoveStatus} closeOnMove />}
   </ActionMenu>;
 }
@@ -359,7 +359,9 @@ function ContactChannelsStatus({ contact }: { contact: CrmContactListItem }) {
     <>
         {channels.slice(0, 4).map((channel) => {
           const name = channelName(channel);
-          const label = t(channel.isPrimary ? "crmClients.card.activeContact" : "crmClients.card.contact", { name });
+          const label = t(channel.isPrimary ? "crmClients.card.activeContact" : "crmClients.card.contact", {
+            name: name === "Other" ? t("crmClients.card.otherChannel") : name,
+          });
           return (
             <a
               key={channel.id}

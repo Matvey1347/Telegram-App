@@ -26,7 +26,7 @@ export function CrmContactFiltersV2({ total, search, onSearch, segment, onSegmen
     { value: "UNTAGGED", label: t("crmClients.segment.untagged") },
   ];
   return <div className="mb-3 flex flex-col gap-2">
-    <CrmFiltersV2 label={t("crmClients.filters.title")} summary={total === undefined ? undefined : t("crmClients.filters.total", { count: total })} active={[
+    <CrmFiltersV2 label={t("crmClients.filters.title")} summary={total === undefined ? undefined : t(total === 1 ? "crmClients.filters.totalOne" : "crmClients.filters.total", { count: total })} active={[
       ...(search.trim() ? [{ key: "search", label: `“${search.trim()}”`, clear: () => onSearch("") }] : []),
       ...(segment === "ALL" ? [] : [{ key: "segment", label: segments.find(({ value }) => value === segment)!.label, clear: () => onSegment("ALL") }]),
       ...tags.map((tag) => ({ key: tag.id, label: tag.name, clear: () => onRemoveTag(tag.id) })),

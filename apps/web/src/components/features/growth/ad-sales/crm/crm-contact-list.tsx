@@ -262,15 +262,15 @@ export function CrmContactList({
           value: facet.id,
           label: `${crmTagDisplayName(facet)} (${facet.contactCount})`,
           selectedLabel: crmTagDisplayName(facet),
-          editLabel: `Редактировать тег ${crmTagDisplayName(facet)}`,
-          deleteLabel: `Удалить тег ${crmTagDisplayName(facet)}`,
+          editLabel: t("crmClients.tags.edit", { name: crmTagDisplayName(facet) }),
+          deleteLabel: t("crmClients.tags.delete", { name: crmTagDisplayName(facet) }),
           badgeClassName: "rounded-full border px-1.5 py-0.5",
           badgeStyle: crmTagColorStyle(facet),
           icon: <CrmTagIcon tag={facet} />,
         };
       })}
       allowEmptyCreate
-      createOptionLabel={() => "Добавить тег"}
+      createOptionLabel={() => t("crmClients.tags.add")}
       onCreateOption={createTag && (permissions.canEditAll || permissions.canEditOwn) ? (name) => createTag({ name }) : undefined}
       onEditOption={createTag && permissions.canEditAll ? (id) => {
         const tag = query.data?.availableTags.find((option) => option.id === id);

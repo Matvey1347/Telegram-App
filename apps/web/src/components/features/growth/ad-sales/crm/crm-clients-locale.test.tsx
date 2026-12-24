@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { CrmContactListItem } from "@telegram-system/shared";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,7 +30,7 @@ const contact = {
   id: "contact-1", workspaceId: "workspace-1", displayName: "Иван", telegramUsername: null,
   tags: ["Один", "Два", "Три"].map((name) => ({ id: name, name, color: null, assignmentMode: "MANUAL" })),
   ownerMember: member, ownerMemberId: member.id, peer: { photoUrl: "https://example.com/client.jpg" }, isUnassignedClient: false,
-  contactChannels: [], replySummary: { hasTelegramConversation: true },
+  contactChannels: [{ id: "site", type: "OTHER", label: "Сайт", value: "https://example.com", isPrimary: true }], replySummary: { hasTelegramConversation: true },
   salesSummary: {
     totalSalesCount: 1, revenueByCurrency: [], dealMembers: [member], lastDealReturnType: "UNSPECIFIED",
     purchasedChannels: [{ id: "channel-1", title: "Канал", photoUrl: "https://example.com/channel.jpg" }],
@@ -67,7 +67,7 @@ describe("Clients screen language", () => {
     vi.spyOn(telegramCrmApi, "getUnread").mockResolvedValue({} as never);
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.spyOn(telegramCrmApi, "listContacts").mockResolvedValue({
-      items: [], availableTags: [], counts: { tagged: 0, untagged: 0 }, pagination: { totalPages: 1 },
+      items: [], availableTags: [{ id: "tag-1", name: "Важный", color: null, assignmentMode: "MANUAL", contactCount: 2 }], counts: { tagged: 0, untagged: 0 }, pagination: { totalPages: 1 },
     } as never);
   });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -90,6 +90,36 @@ describe("Clients screen language", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search and filters" }));
     expect(screen.getByRole("button", { name: "Export clients" })).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Search contacts")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ru", "Поиск и фильтры", "Фильтр по тегам", ["Редактировать тег Важный", "Удалить тег Важный"], "Добавить тег"],
+    ["en", "Search and filters", "Filter by tags", ["Edit tag Важный", "Delete tag Важный"], "Add tag"],
+  ] as const)("opens the tag filter in the interface language (%s)", async (locale, filters, tags, actions, add) => {
+    renderIn(locale, <CrmWorkspace surface={{ kind: "contacts" }} />);
+    await waitFor(() => expect(telegramCrmApi.listContacts).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: filters }));
+    fireEvent.click(screen.getByText(tags));
+    for (const name of actions) expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByText(add)).toBeInTheDocument();
+    if (locale === "ru") expect(englishTexts()).toEqual([]);
+  });
+
+  it.each([
+    ["ru", "Действия: Иван", "Назначить теги", "Теги клиента", "О клиенте", "Переместить в статус", "Отказался покупать", "Основной контакт: другой канал связи"],
+    ["en", "Actions for Иван", "Assign tags", "Client tags", "About the client", "Move to status", "Declined to buy", "Active contact: Other"],
+  ] as const)("opens the client menu in the interface language (%s)", async (locale, actions, assign, editor, info, move, status, channel) => {
+    renderIn(locale, <CrmContactCard contact={contact} canEdit canViewSales onMoveStatus={vi.fn()} onAction={vi.fn()} />);
+    expect(screen.getByTitle(channel)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: actions }));
+    expect(screen.getByRole("menuitem", { name: info })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: assign }));
+    expect(await screen.findByText(editor)).toBeInTheDocument();
+    if (locale === "ru") expect(englishTexts()).toEqual([]);
+    fireEvent.click(screen.getByRole("menuitem", { name: move }));
+    expect(await screen.findByRole("menuitem", { name: status })).toBeInTheDocument();
+    if (locale === "ru") expect(englishTexts()).toEqual([]);
+    else expect(screen.getByRole("menu", { name: move }).textContent).not.toMatch(/[А-Яа-я]/);
   });
 
   it("names every part of a client card in Russian and leaves user data alone", () => {
