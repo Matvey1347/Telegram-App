@@ -44,6 +44,10 @@ it("hands the exact channel and instant to creation",async()=>{
     const url=new URL(screen.getByText("Sell an ad").closest("a")!.href);
     expect(url.searchParams.get("create-channel")).toBe("b");
     expect(url.searchParams.get("create-at")).toBe(at.toISOString());
+    // A post opens the editor of the chosen channel, not of the last used one.
+    const post=new URL(screen.getByText("my own, not an ad").closest("a")!.href);
+    expect(post.searchParams.get("channelId") ?? post.pathname).toContain("b");
+    expect(screen.getByRole("heading",{name:/^Today, .*, 23:59$/})).toBeVisible();
   } finally {unmount(); read.mockRestore();}
 });
 

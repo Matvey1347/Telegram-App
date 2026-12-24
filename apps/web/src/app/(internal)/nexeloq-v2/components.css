@@ -24,6 +24,13 @@ html[data-design="v2"] .nx-sheet[data-tall="true"] { height: 92%; }
 html[data-design="v2"] .nx-head { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
 html[data-design="v2"] .nx-head button { color: var(--color-blue-300); font-size: 15px; }
 html[data-design="v2"] .nx-head h2 { font-size: 18px; font-weight: 640; overflow-wrap: anywhere; }
+/* The close word keeps its width, and the title stands in the middle of a phone sheet. */
+html[data-design="v2"] .nx-head > button { flex: none; }
+@media (max-width: 767px) {
+  html[data-design="v2"] .nx-head:not(:has(fieldset)) { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(0, 1fr); }
+  html[data-design="v2"] .nx-head:not(:has(fieldset)) > button { justify-self: start; }
+  html[data-design="v2"] .nx-head:not(:has(fieldset)) h2 { text-align: center; }
+}
 html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
 html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; min-width: 0; }
 /* Step window: title in the middle, steps as thin bars, a footer that never scrolls away. */

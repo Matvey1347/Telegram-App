@@ -75,7 +75,7 @@ function entries(p: ViewProps, d: string) {
 /** Regular posts come by the dozen every day, so they only fill cells and counters under the "Posts" filter. */
 const planned = (p: ViewProps, d: string) => entries(p,d).groups.filter(([e]) => p.kind || e.kind !== "CONTENT");
 
-export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
+export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWindow?: boolean }) {
   const [more,setMore] = useState(false);
   const { ru, channels } = p;
   const { groups, slots } = entries(p,d);
@@ -99,7 +99,7 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
       </div>;
     })}
     {channels.length > 12 && <button className={s.more} onClick={() => setMore(!more)}>{more ? (ru?"Свернуть":"Less") : (ru?"Показать все":"Show all")}</button>}
-    {d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
+    {!inWindow && d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
   </>;
 }
 
