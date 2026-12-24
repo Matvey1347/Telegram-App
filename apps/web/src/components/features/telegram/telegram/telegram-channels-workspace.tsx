@@ -164,6 +164,7 @@ function TelegramChannelsContent() {
     saveAnalysisMutation,
     deleteAnalysisMutation,
     deleteMutation,
+    isDeleting,
     archiveMutation,
     restoreMutation,
     createNetworkMutation,
@@ -256,7 +257,7 @@ function TelegramChannelsContent() {
     // A channel that is being deleted right now is not deleted twice.
     onDelete: can.canDelete
       ? (target: TelegramChannel) => {
-          if (!deleteMutation.isPending || deleteMutation.variables !== target.id) setDeleting(target);
+          if (!isDeleting(target.id)) setDeleting(target);
         }
       : undefined,
   };

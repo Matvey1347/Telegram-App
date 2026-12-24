@@ -39,6 +39,11 @@ import {
   createChannelSettingsDraft,
   type ChannelSettingsDraft,
 } from "./channel-settings-draft";
+import {
+  samePublicationSchedule,
+  savedPublicationSchedule,
+  savedPublisherOrder,
+} from "./channel-settings-saved";
 import { ChannelSystemBotAccessModal } from "./channel-system-bot-access-modal";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
@@ -113,14 +118,20 @@ export function ChannelSettingsModal({
   }).percent;
   const updateDraft = (patch: Partial<ChannelSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
+  // Loaded by the sources tab, the only place where the publishers can be changed.
+  const savedSources = queryClient.getQueryData<
+    Awaited<ReturnType<typeof telegramChannelsApi.analyticsSources>>
+  >(telegramChannelKeys.analyticsSources(channel.id));
   const settingsOf = (value: ChannelSettingsDraft) =>
     JSON.stringify({ ...buildChannelSettingsPayload(value), autoSyncEnabled: null });
   const unsaved =
     settingsOf(draft) !== settingsOf(openedDraft) ||
     Object.keys(syncChanges).length > 0 ||
     autoSyncChange !== undefined ||
-    publisherDraft !== null ||
-    publicationScheduleDraft !== null;
+    (publisherDraft !== null &&
+      publisherDraft.join() !== savedPublisherOrder(savedSources?.sources ?? []).join()) ||
+    (publicationScheduleDraft !== null &&
+      !samePublicationSchedule(publicationScheduleDraft, savedPublicationSchedule(scheduleAssignment.data)));
   /** Escape, the backdrop and the cross; «Cancel» drops the changes on purpose. */
   const leave = () => {
     // Escape reaches this window too while the question is open: it only closes the question.

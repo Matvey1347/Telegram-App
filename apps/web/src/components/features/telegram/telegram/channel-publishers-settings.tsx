@@ -9,6 +9,7 @@ import {
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAuth } from "@/hooks/use-auth";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { savedPublisherOrder } from "./channel-settings-saved";
 import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 
 /** Bot publisher list of a channel: position 1 is primary, the rest are reserves. */
@@ -27,11 +28,7 @@ export function ChannelPublishersSettings({
   const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
   const queryClient = useQueryClient();
   const bots = sources.filter((source) => source.sourceType === "BOT");
-  const saved = bots
-    .filter((bot) => bot.publishingOrder != null)
-    .sort((a, b) => a.publishingOrder! - b.publishingOrder!)
-    .map((bot) => bot.sourceId);
-  const order = draft ?? saved;
+  const order = draft ?? savedPublisherOrder(sources);
   const save = useMutation({
     mutationFn: () => telegramChannelsApi.setPublishers(channelId, order),
     onSuccess: async () => {

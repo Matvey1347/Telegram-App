@@ -11,6 +11,7 @@ import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { ErrorState, CustomSelect, FormField } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { savedPublicationSchedule } from "./channel-settings-saved";
 import { useWindowText } from "./use-window-text";
 
 export type ChannelPublicationScheduleDraft = {
@@ -74,14 +75,9 @@ function ChannelPublicationScheduleForm({
   onChange?: (value: ChannelPublicationScheduleDraft) => void;
 }) {
   const { say } = useWindowText();
-  const initialValue = {
-    scheduleId: assignment?.scheduleId ?? "",
-    selectedSlotIds:
-      assignment?.selectionMode === "FULL"
-        ? (assignment.schedule.slots.map((slot) => slot.id) ?? [])
-        : (assignment?.selectedSlotIds ?? []),
-  };
-  const [localValue, setLocalValue] = useState(initialValue);
+  const [localValue, setLocalValue] = useState(() =>
+    savedPublicationSchedule(assignment),
+  );
   const resolvedValue = value ?? localValue;
   const scheduleId = resolvedValue.scheduleId;
   const selectedSlotIds = resolvedValue.selectedSlotIds;

@@ -16,6 +16,8 @@ export const telegramChannelKeys = {
   lifecycleList: (lifecycle: "active" | "archive", owned?: boolean, displayCurrency?: string) =>
     ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all", ...(displayCurrency ? [displayCurrency] : [])] as const,
   details: () => ["telegram-channels", "detail"] as const,
+  /** Mutation key: the channels that are being deleted right now. */
+  deletion: () => ["telegram-channels", "delete"] as const,
   select: (params?: {
     canPostMessagesOnly?: boolean;
     owned?: boolean;

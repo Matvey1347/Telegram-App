@@ -193,6 +193,7 @@ export function useTelegramChannelsWorkspaceMutations({
       ),
   });
   const deleteMutation = useMutation({
+    mutationKey: telegramChannelKeys.deletion(),
     mutationFn: (id: string) => telegramChannelsApi.remove(id),
     onSuccess: (_result, channelId) => {
       removeTelegramChannelFromCaches(queryClient, channelId);
@@ -205,6 +206,12 @@ export function useTelegramChannelsWorkspaceMutations({
         "error",
       ),
   });
+  /** Asks about every running deletion: the mutation itself remembers only the last one. */
+  const isDeleting = (channelId: string) =>
+    queryClient.isMutating({
+      mutationKey: telegramChannelKeys.deletion(),
+      predicate: (mutation) => mutation.state.variables === channelId,
+    }) > 0;
   const {
     archiveMutation,
     restoreMutation,
@@ -344,6 +351,7 @@ export function useTelegramChannelsWorkspaceMutations({
     saveAnalysisMutation,
     deleteAnalysisMutation,
     deleteMutation,
+    isDeleting,
     archiveMutation,
     restoreMutation,
     createNetworkMutation,

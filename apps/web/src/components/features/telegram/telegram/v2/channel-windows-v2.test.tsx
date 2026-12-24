@@ -1,6 +1,6 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,7 +117,6 @@ describe("ChannelWindowsV2", () => {
     const cpm = within(sheet).getAllByRole<HTMLInputElement>("textbox")[0];
     await userEvent.clear(cpm);
     await userEvent.type(cpm, "321");
-    const question = () => screen.queryByRole("dialog", { name: "Закрыть без сохранения?" });
     const outside = () => fireEvent.mouseDown(sheet.parentElement!);
     for (const close of [() => userEvent.keyboard("{Escape}"), outside, () => userEvent.click(within(sheet).getByRole("button", { name: "Закрыть диалог" }))]) {
       await close();
@@ -133,6 +132,63 @@ describe("ChannelWindowsV2", () => {
     outside();
     await userEvent.click(within(question()!).getByRole("button", { name: "Закрыть без сохранения" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  const question = () => screen.queryByRole("dialog", { name: "Закрыть без сохранения?" });
+  /** Escape asks first, and the answer keeps the window; or it closes the window at once. */
+  async function expectQuestion(asked: boolean) {
+    onClose.mockClear();
+    await userEvent.keyboard("{Escape}");
+    if (!asked) {
+      expect(question()).toBeNull();
+      return expect(onClose).toHaveBeenCalledOnce();
+    }
+    await userEvent.click(within(question()!).getByRole("button", { name: "Вернуться" }));
+    expect(onClose).not.toHaveBeenCalled();
+  }
+
+  it("asks about a changed publication plan until it is as it was", async () => {
+    const slots = [{ id: "s1", title: "Утро", kind: "AD", time: "09:00" }, { id: "s2", title: "Вечер", kind: "AD", time: "19:00" }];
+    const schedule = { id: "plan", name: "План", slots };
+    vi.spyOn(telegramPublicationSchedulesApi, "list").mockResolvedValue([schedule] as never);
+    vi.spyOn(telegramPublicationSchedulesApi, "getAssignment").mockResolvedValue({ scheduleId: "plan", schedule, selectionMode: "FULL", selectedSlotIds: [], updatedAt: "1" } as never);
+    const sheet = await show("settings");
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Расписание" }));
+    const morning = await within(sheet).findByRole("checkbox", { name: /Утро/ });
+    await userEvent.click(morning);
+    await expectQuestion(true);
+    // The slot is now the last one ticked, and still the plan is the saved one.
+    await userEvent.click(morning);
+    await expectQuestion(false);
+  });
+
+  it("asks about changed publishers and synchronization until they are as they were", async () => {
+    const bot = (sourceId: string, publishingOrder: number) => ({ sourceId, sourceType: "BOT", displayName: sourceId, publishingOrder, permissions: { canPostMessages: true } });
+    vi.spyOn(telegramChannelsApi, "analyticsSources").mockResolvedValue({ sources: [bot("second", 2), bot("first", 1)] } as never);
+    const sheet = await show("settings", testChannel("1", { autoSyncEnabled: true, syncIncludePostMetrics: true }));
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Источники" }));
+    for (const [change, back] of [["Выше second", "Выше first"], ["Метрики постов", "Метрики постов"], ["Автосинхронизация", "Автосинхронизация"]]) {
+      await userEvent.click(await within(sheet).findByRole("button", { name: change }));
+      await expectQuestion(true);
+      await userEvent.click(within(sheet).getByRole("button", { name: back }));
+      await expectQuestion(false);
+    }
+  });
+
+  it("keeps the changes and still asks after a failed save", async () => {
+    const save = vi.spyOn(telegramChannelsApi, "updateQuiet").mockRejectedValue(new Error("offline"));
+    const sheet = await show("settings");
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Экономика" }));
+    const cpm = within(sheet).getAllByRole<HTMLInputElement>("textbox")[0];
+    await userEvent.clear(cpm);
+    await userEvent.type(cpm, "321");
+    const button = within(sheet).getByRole("button", { name: "Сохранить" });
+    await userEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(cpm).toHaveValue("321");
+    await expectQuestion(true);
   });
 
   it("does not take the saved links it loads for a change of the member", async () => {

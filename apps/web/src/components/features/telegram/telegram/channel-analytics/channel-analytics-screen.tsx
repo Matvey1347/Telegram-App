@@ -6,8 +6,11 @@ import dynamic from "next/dynamic";
 import { CircleHelp, RefreshCw, Settings } from "lucide-react";
 import { TelegramChannelAdSalesSection } from "@/components/features/growth/ad-sales/telegram-channel-ad-sales-section";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useAuth } from "@/hooks/use-auth";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { ChannelPreview } from "@/components/features/telegram/telegram/channel-preview";
+import { telegramChannelsPermissions } from "@/components/features/telegram/telegram/telegram-channels-permissions";
 import { ChannelAccessBadge } from "@/components/features/telegram/telegram/channel-access-badge";
 import {
   ChannelSyncScopeModal,
@@ -80,6 +83,9 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
 
 function TelegramChannelAnalyticsContent({ id }: { id: string }) {
   const i18n = useOptionalI18n();
+  const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
+  // As on the card of the channel, the new design has no settings without the right to edit.
+  const settingsAllowed = !useIsV2() || canEdit;
   const queries = useChannelAnalyticsQueries(id);
   const report = useChannelAnalyticsReport(id, queries);
   const { syncMutation, manualMetricsMutation } = useChannelAnalyticsMutations(
@@ -150,14 +156,16 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
         }
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setChannelSettingsOpen(true)}
-              className="inline-flex h-11 items-center justify-center gap-2"
-            >
-              <Settings size={16} /> Settings
-            </Button>
+            {settingsAllowed ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setChannelSettingsOpen(true)}
+                className="inline-flex h-11 items-center justify-center gap-2"
+              >
+                <Settings size={16} /> Settings
+              </Button>
+            ) : null}
             <InfoTooltip
               tip={
                 latestSnapshot
@@ -308,7 +316,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
         latestSnapshot={latestSnapshot}
         mtprotoStats={mtprotoStats}
       />
-      {channelSettingsOpen && activeChannel ? (
+      {settingsAllowed && channelSettingsOpen && activeChannel ? (
         <ChannelSettingsModal
           channel={activeChannel}
           currencySettings={currencySettings}
