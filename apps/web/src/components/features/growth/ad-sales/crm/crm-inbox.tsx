@@ -35,6 +35,8 @@ import { useInboxViewport } from "./use-inbox-viewport";
 import { CrmSavedMessages } from "./crm-saved-messages";
 import { CrmSuccessNotice } from "./crm-success-notice";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { CrmInboxFiltersV2 } from "./v2/crm-inbox-filters-v2";
 import styles from "./crm-inbox.module.css";
 
 export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEditOwn = false, currentMemberId, conversationId, peerId, regionalControls }: {
@@ -47,6 +49,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   peerId: string | null;
   regionalControls?: React.ReactNode;
 }) {
+  const v2 = useIsV2();
   const createTag = useCrmTagCreation();
   const t = useCrmSalesCopy();
   const client = useQueryClient();
@@ -166,9 +169,31 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const validDetail = detail.data && (!peerId || detail.data.telegramCrmPeerId === peerId);
   const preview = previewId && previewTitle ? <CrmInboxPreview conversationId={previewId} title={previewTitle}
     onClose={() => setPreviewId(null)} onOpen={() => { setPreviewId(null); if (previewId === conversationId) closeDetails(); else select(previewId); }} /> : null;
+  const toggleArchived = () => { setArchived(!archived); setUnread(false); setStatus(undefined); setTagId(""); setSearch(""); };
+  const tagSelect = <CustomSelect ariaLabel="Фильтр по тегам CRM" value={tagId} onChange={setTagId} searchable fitMenuContent
+      allowEmptyCreate createOptionLabel={() => "Добавить тег"}
+      onCreateOption={createTag && (canManage || canEditOwn) ? (name) => createTag({ name }) : undefined}
+      onEditOption={createTag && canManage ? (id) => {
+        const tag = tagOptions.find((option) => option.id === id);
+        if (tag) createTag({ edit: tag });
+      } : undefined}
+      onDeleteOption={createTag && canManage ? (id) => {
+        const tag = tagOptions.find((option) => option.id === id);
+        if (tag) createTag({ remove: tag, onDeleted: () => setTagId((current) => current === id ? "" : current) });
+      } : undefined}
+      options={[{ value: "", label: "Теги", icon: <CrmTagIcon /> }, ...tagOptions.map((tag) => {
+        const name = crmTagDisplayName(tag);
+        return {
+          value: tag.id,
+          label: "count" in tag ? `${name} · ${tag.count}` : name,
+          editLabel: `Редактировать тег ${name}`,
+          deleteLabel: `Удалить тег ${name}`,
+          icon: <CrmTagIcon tag={tag} />,
+        };
+      })]} />;
   return <div ref={viewport} className={styles.inbox} data-selected={Boolean(conversationId)}>
-    <div className={styles.toolbar}>
-      <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
+    {(!v2 || regionalControls) && <div className={styles.toolbar}>
+      {!v2 && <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
         {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass, ...option }) => (
           <InboxStatusButton key={key ?? "all"} label={label}
             compactLabel={"compactLabel" in option ? option.compactLabel : undefined}
@@ -182,47 +207,36 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           active={unread} onClick={() => { setStatus(undefined); setArchived(false); setUnread((active) => !active); }}>
           <Mail size={16} aria-hidden className="text-blue-400" />
         </InboxStatusButton>
-      </div>
+      </div>}
       <div className={styles.toolbarActions}>
         {regionalControls}
       </div>
-    </div>
+    </div>}
     <ChatShell selected={Boolean(conversationId)} list={<div className={styles.listLayout}>
       <div className={styles.listContent}>
       <div className={styles.listToolbar}>
         <Link href="/ad-sales" aria-label="К клиентам" className="hidden size-9 shrink-0 lg:grid place-items-center rounded-lg border border-neutral-800 hover:bg-neutral-800"><ChevronLeft size={18} /></Link>
         <div className="relative min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" /><Input className="pl-9 max-lg:!text-base" type="search" aria-label="Поиск по чатам" placeholder="Поиск по чатам" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-        <div className={styles.tagFilter}><CustomSelect ariaLabel="Фильтр по тегам CRM" value={tagId} onChange={setTagId} searchable fitMenuContent
-          allowEmptyCreate createOptionLabel={() => "Добавить тег"}
-          onCreateOption={createTag && (canManage || canEditOwn) ? (name) => createTag({ name }) : undefined}
-          onEditOption={createTag && canManage ? (id) => {
-            const tag = tagOptions.find((option) => option.id === id);
-            if (tag) createTag({ edit: tag });
-          } : undefined}
-          onDeleteOption={createTag && canManage ? (id) => {
-            const tag = tagOptions.find((option) => option.id === id);
-            if (tag) createTag({ remove: tag, onDeleted: () => setTagId((current) => current === id ? "" : current) });
-          } : undefined}
-          options={[{ value: "", label: "Теги", icon: <CrmTagIcon /> }, ...tagOptions.map((tag) => {
-            const name = crmTagDisplayName(tag);
-            return {
-              value: tag.id,
-              label: "count" in tag ? `${name} · ${tag.count}` : name,
-              editLabel: `Редактировать тег ${name}`,
-              deleteLabel: `Удалить тег ${name}`,
-              icon: <CrmTagIcon tag={tag} />,
-            };
-          })]} /></div>
+        {v2 ? <CrmInboxFiltersV2
+          statuses={[{ key: undefined, label: "Все" }, ...crmStatusColumns].map(({ key, label }) => ({ key, label, count: key ? facets.data?.statuses[key] : facets.data?.total }))}
+          status={status} unread={unread} unreadCount={facets.data?.unread} archived={archived} archivedCount={facets.data?.archived}
+          tagName={tagId ? tagOptions.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) })).find((tag) => tag.id === tagId)?.name ?? "Тег" : undefined}
+          tagFilter={tagSelect}
+          onStatus={(key) => { setStatus(key); setUnread(false); setArchived(false); }}
+          onUnread={() => { setStatus(undefined); setArchived(false); setUnread((active) => !active); }}
+          onArchived={toggleArchived}
+          onClearTag={() => setTagId("")}
+        /> : <div className={styles.tagFilter}>{tagSelect}</div>}
         <CrmSavedMessages />
       </div>
       <div className="mx-3 my-2 flex shrink-0 items-center gap-2">
-      <button type="button" className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
-        aria-expanded={archived} onClick={() => { setArchived(!archived); setUnread(false); setStatus(undefined); setTagId(""); setSearch(""); }}>
+      {!v2 && <button type="button" className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
+        aria-expanded={archived} onClick={toggleArchived}>
         {archived ? <ChevronLeft size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
         {archived ? "Вернуться к чатам" : "Архив чатов"}
         {!archived && typeof facets.data?.archived === "number" && <span className="text-xs tabular-nums text-neutral-400">{facets.data.archived}</span>}
         {!archived && <ChevronRight size={15} aria-hidden />}
-      </button>
+      </button>}
       {items.length > 0 && <button type="button" className="min-h-9 shrink-0 rounded-lg border border-neutral-800 px-3 text-sm text-blue-300 hover:bg-neutral-800"
         onClick={selection.active ? selection.exit : selection.enter}>{t(selection.active ? "crmInbox.select.done" : "crmInbox.select.edit")}</button>}
       </div>

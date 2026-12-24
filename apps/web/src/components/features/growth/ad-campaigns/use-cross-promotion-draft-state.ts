@@ -1,5 +1,6 @@
 "use client";
 
+import type { CreateSlot } from "@/hooks/use-create-request";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
@@ -43,11 +44,14 @@ export function useCrossPromotionDraftState({
   initial,
   kind,
   initialDraftId,
+  slot,
 }: {
   open: boolean;
   initial: CrossPromotionPlan | null;
   kind: CrossPromotionPlanKind;
   initialDraftId?: string | null;
+  /** The channel and time a new promotion starts with. */
+  slot?: CreateSlot | null;
 }) {
   const [iconId, setIconId] = useState<string | null>(null);
   const [iconPresentation, setIconPresentation] =
@@ -269,13 +273,13 @@ export function useCrossPromotionDraftState({
     ],
   );
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
-    const instant = new Date(Date.now() + 86_400_000);
+    const instant = slot ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
     return {
       iconId: null,
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: [],
+      publisherIds: slot ? [slot.channelId] : [],
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
@@ -292,7 +296,7 @@ export function useCrossPromotionDraftState({
       outboundPost: emptyPost(),
       importedChannels: [],
     };
-  }, [timezone]);
+  }, [slot, timezone]);
   const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
     namespace: promotionDraftNamespace(kind),

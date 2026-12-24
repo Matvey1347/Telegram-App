@@ -53,6 +53,10 @@ import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admi
 import type { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
 import type { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
 import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
+import {
+  readTelegramPlacementPosts,
+  type TelegramPlacementReadParams,
+} from './telegram-placement-link-reader';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 export type { TelegramAccountProfile } from './telegram-mtproto-account-profile';
 export type {
@@ -652,6 +656,10 @@ export class TelegramMtprotoClient {
     messageIds: string[];
   }) {
     return this.publicationTransport.deletePublishedMessages(params);
+  }
+
+  findPlacementPosts(params: TelegramPlacementReadParams) {
+    return readTelegramPlacementPosts(this, params);
   }
 
   getPublishedPhotoCaption(
