@@ -37,7 +37,6 @@
 .corner { position: relative; z-index: 1; display: flex; flex: none; margin-right: -12px; }
 .top .corner { align-self: flex-start; margin-top: -10px; }
 .setup, .dots { width: 44px; height: 44px; }
-.setup { margin-right: -8px; }
 .item { min-height: 44px; }
 .separator { margin: 4px 0; border-top: 1px solid var(--nx-line); }
 .figures { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-variant-numeric: tabular-nums; }

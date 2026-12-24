@@ -30,12 +30,13 @@ export function useChannelText() {
       return ru ? russian[rule === "one" ? 0 : rule === "few" ? 1 : 2] : english[rule === "one" ? 0 : 1];
     };
     /** Totals are whole; prices keep cents when they have them. */
-    const money = (value: number, currency: string, whole = false) => {
+    const money = (value: number, currency: string, whole = false, cents = 2) => {
       const shown = toDisplayMoney(value, currency, rates);
-      const cents = !whole && Math.round(Math.abs(shown.amount) * 100) % 100 !== 0;
-      const digits = { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 };
-      return `${shown.amount.toLocaleString(locale, digits)} ${currencyPresentation(shown.currency).symbol}`;
+      const digits = whole || Math.round(Math.abs(shown.amount) * 10 ** cents) % 10 ** cents === 0 ? 0 : cents;
+      return `${shown.amount.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${currencyPresentation(shown.currency).symbol}`;
     };
+    /** The price of a format on a channel card, rounded to a tenth as in the classic one. */
+    const price = (value: number, currency: string) => money(value, currency, false, 1);
     /** The year is written only when the date is far enough to be misread. */
     const day = (iso: string) => {
       const date = new Date(iso);
@@ -47,7 +48,7 @@ export function useChannelText() {
     const channels = (count: number) => `${num(count)} ${plural(count, ["канал", "канала", "каналов"], ["channel", "channels"])}`;
     const month = (change: number) => `${signed(change)} ${t("за 30 дней", "in 30 days")}`;
     const count = (value: number | null) => (value == null ? say("channelsV2.noData") : num(value));
-    return { say, t, num, count, signed, plural, money, day, subscribers, channels, month };
+    return { say, t, num, count, signed, plural, money, price, day, subscribers, channels, month };
   }, [ru, rates, translate]);
 }
 

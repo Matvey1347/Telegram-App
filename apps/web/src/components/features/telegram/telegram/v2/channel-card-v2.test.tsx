@@ -15,7 +15,7 @@ vi.mock("./channel-windows-v2", () => ({
   ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p>,
 }));
 
-const actions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn(), onDelete: vi.fn(), onRefreshPublicData: vi.fn() };
+const actions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn(), onDelete: vi.fn(), onRefreshPublicData: vi.fn(), canEdit: true };
 const list = { loading: false, failed: false, sort: "subscribers" as const, ...actions };
 const card = (channel = testChannel("1"), onOpen = vi.fn(), props: Partial<typeof actions> = actions) => {
   render(<ChannelCardV2 channel={channel} onOpen={onOpen} onSync={actions.onSync} onEditAnalysis={actions.onEditAnalysis} onDeleteAnalysis={actions.onDeleteAnalysis} {...props} />);
@@ -36,7 +36,7 @@ describe("ChannelCardV2", () => {
     expect(shown).toContain("Views: 12.5%Reactions: 1.4%");
     expect(shown).toContain("Payback50%");
     expect(shown).toContain("earned 500 ₴ of 1,000 ₴. To break even: 4 ads");
-    expect(shown).toContain("24 hours120 ₴600 views48 hours150.50 ₴750 viewsNo deletionno price1 of 3 posts");
+    expect(shown).toContain("24 hours120 ₴600 views48 hours150.5 ₴750 viewsNo deletionno price1 of 3 posts");
     expect(shown).not.toMatch(/72|Forever|1\/24|2\/48/);
     expect(shown).toMatch(/content until Jan 10/);
     expect(shown).toContain("autopilot on");
@@ -51,13 +51,13 @@ describe("ChannelCardV2", () => {
   });
 
   it("prices a post without deletion by the number of the classic card", () => {
-    const formatPricing = { currency: "UAH", cpm: 200, h24: null, h48: null, h72: null, permanent: { estimatedPrice: 134.9, expectedViews: 675, postsSampleCount: 4, dataQuality: "READY" } };
+    const formatPricing = { currency: "UAH", cpm: 200, h24: null, h48: null, h72: null, permanent: { estimatedPrice: 134.94, expectedViews: 675, postsSampleCount: 4, dataQuality: "READY" } };
     const channel = testChannel("1", {}, {}, { formatPricing });
     render(<ChannelEconomicsSummary channel={channel} />);
     const classic = text(document.body);
-    expect(classic).toContain("134.9");
+    expect(classic).toContain("134.9 UAH");
     cleanup();
-    expect(text(card(channel))).toContain("No deletion134.90 ₴675 views");
+    expect(text(card(channel))).toContain("No deletion134.9 ₴675 views");
   });
 
   it("does not show requests, rates or a price it has no data for", () => {
@@ -132,7 +132,15 @@ describe("ChannelCardV2", () => {
     cleanup();
     card(testChannel("1", {}, { canPostMessages: false }), vi.fn(), { onDelete: undefined });
     await openMenu();
-    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel settings", "Channel page", "Sync"]);
+    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel page", "Sync"]);
+  });
+
+  it("only shows the setup progress to a member who may not edit channels", () => {
+    const channel = testChannel("1");
+    card(channel, vi.fn(), { canEdit: false });
+    const { percent } = getOverallChannelSettingsCompletion(channel);
+    expect(screen.getByRole("img", { name: `Channel setup ${percent}%` })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Channel setup/ })).toBeNull();
   });
 
   it("refreshes the public data of an external channel instead of a sync", async () => {

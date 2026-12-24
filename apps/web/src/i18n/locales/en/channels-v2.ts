@@ -34,6 +34,7 @@ const channelsV2 = {
   "channelsV2.noRate": "Exchange rate unavailable",
   "channelsV2.noConversion": "Some revenue cannot be converted to {currency}: the exchange rate is missing.",
   "channelsV2.setup": "Channel setup {percent}%. Open settings",
+  "channelsV2.setupOnly": "Channel setup {percent}%",
   "channelsV2.actionsFor": "Actions for {title}",
   "channelsV2.statistics": "Statistics",
   "channelsV2.trafficSources": "Traffic sources",

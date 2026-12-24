@@ -1,6 +1,6 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,8 +11,9 @@ import { ToastProvider } from "@/providers/toast-provider";
 import { testChannel } from "./channel-fixture";
 import { type ChannelView, ChannelWindowsV2 } from "./channel-windows-v2";
 
+const links = vi.hoisted(() => ({ saved: [] as object[] }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", timezone: "Europe/Kyiv", access: { isOwner: true, permissionKeys: [] } } }) }));
-vi.mock("@/lib/features/telegram/use-telegram-invite-link-options", () => ({ useTelegramInviteLinkOptions: () => ({ links: [], loading: false, initialLink: null, requestAll: () => undefined }) }));
+vi.mock("@/lib/features/telegram/use-telegram-invite-link-options", () => ({ useTelegramInviteLinkOptions: () => ({ links: links.saved, loading: false, initialLink: null, requestAll: () => undefined }) }));
 vi.mock("recharts", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const None = () => null;
@@ -43,6 +44,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  links.saved = [];
   window.localStorage.clear();
   vi.spyOn(telegramChannelsApi, "performanceHistory").mockResolvedValue({ range: "7d", periodDays: 7, currency: "UAH", points: [point("2026-02-01T00:00:00.000Z", 1250), point("2026-02-07T00:00:00.000Z", 1200)] } as never);
   vi.spyOn(telegramChannelsApi, "periodComparison").mockResolvedValue({} as never);
@@ -104,5 +106,39 @@ describe("ChannelWindowsV2", () => {
       await new Promise((done) => setTimeout(done));
       expect({ tab: tab.textContent, english: text(sheet).replace(SAME, "").match(LATIN_WORD) }).toEqual({ tab: tab.textContent, english: null });
     }
+    // Nothing was changed, so there is nothing to ask about.
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("asks before the settings close with unsaved changes", async () => {
+    const sheet = await show("settings");
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Экономика" }));
+    const cpm = within(sheet).getAllByRole<HTMLInputElement>("textbox")[0];
+    await userEvent.clear(cpm);
+    await userEvent.type(cpm, "321");
+    const question = () => screen.queryByRole("dialog", { name: "Закрыть без сохранения?" });
+    const outside = () => fireEvent.mouseDown(sheet.parentElement!);
+    for (const close of [() => userEvent.keyboard("{Escape}"), outside, () => userEvent.click(within(sheet).getByRole("button", { name: "Закрыть диалог" }))]) {
+      await close();
+      expect(question()).toBeInTheDocument();
+      await userEvent.click(within(question()!).getByRole("button", { name: "Вернуться" }));
+      expect(question()).toBeNull();
+    }
+    outside();
+    await userEvent.keyboard("{Escape}");
+    expect(question()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(cpm).toHaveValue("321");
+    outside();
+    await userEvent.click(within(question()!).getByRole("button", { name: "Закрыть без сохранения" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not take the saved links it loads for a change of the member", async () => {
+    links.saved = [{ id: "l", name: "Main", url: "https://t.me/+l", isDefaultForChannel: true }];
+    await show("settings", testChannel("1", { defaultInviteLinkId: null }));
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

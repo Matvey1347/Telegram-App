@@ -57,15 +57,16 @@ export function PaybackBar({ payback, currency, text }: { payback: Payback; curr
   );
 }
 
-export function PriceGrid({ figures, text }: { figures: Pick<ChannelFigures, "prices" | "priceCurrency">; text: ChannelText }) {
-  const { say, t, money, num } = text;
+/** `format` is `text.price` for a channel and `text.money` for a network: each rounds like its classic card. */
+export function PriceGrid({ figures, text, format }: { figures: Pick<ChannelFigures, "prices" | "priceCurrency">; text: ChannelText; format: ChannelText["price"] }) {
+  const { say, t, num } = text;
   if (!figures.prices.length) return null;
   return (
     <span className={styles.prices}>
       {figures.prices.map(({ key, label, price, views, posts }) => (
         <span key={key}>
           <small>{say(label)}</small>
-          <b>{price ? money(price, figures.priceCurrency) : t("нет цены", "no price")}</b>
+          <b>{price ? format(price, figures.priceCurrency) : t("нет цены", "no price")}</b>
           <small>
             {views != null
               ? `${num(views)} ${t("просм.", "views")}`

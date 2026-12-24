@@ -38,7 +38,8 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
           </small>
         </div>
         <div className={styles.corner}>
-          <ChannelSetupButton className={styles.setup} percent={percent} label={say("channelsV2.setup", { percent })} onClick={() => onOpen(channel, "settings")} />
+          <ChannelSetupButton className={styles.setup} percent={percent} label={say(actions.canEdit ? "channelsV2.setup" : "channelsV2.setupOnly", { percent })}
+            onClick={actions.canEdit ? () => onOpen(channel, "settings") : undefined} />
           <ChannelMenuV2 channel={channel} onOpen={onOpen} {...actions} />
         </div>
       </div>
@@ -49,7 +50,7 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
       </small>
       <PaybackBar payback={figures.payback} currency={figures.currency} text={text} />
       {notes.map((note) => <small key={note} className={styles.warning} data-tone="low">{note}</small>)}
-      <PriceGrid figures={figures} text={text} />
+      <PriceGrid figures={figures} text={text} format={text.price} />
       <small className={styles.foot}>
         <span data-tone={figures.contentLow ? "low" : undefined}>{contentSay(figures, text)}</span>
         <span>{autopilotSay(figures, text)}</span>
@@ -61,7 +62,7 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
 /** The same channel as one line: the brief view, and the channels of a network. */
 export function ChannelRowV2({ channel, onOpen, menu }: { channel: TelegramChannel; onOpen: OpenChannel; menu?: ReactNode }) {
   const text = useChannelText();
-  const { say, count, money } = text;
+  const { say, count, price } = text;
   const figures = channelFigures(channel);
   const { payback } = figures;
   const day = figures.prices.find((price) => price.key === "h24");
@@ -77,7 +78,7 @@ export function ChannelRowV2({ channel, onOpen, menu }: { channel: TelegramChann
         <span className={styles.facts}>
           <MonthChange month={figures.month} text={text} />
           {figures.contentLow ? content : null}
-          {day?.price ? <span>{say("channelsV2.dayPrice", { price: money(day.price, figures.priceCurrency) })}</span> : null}
+          {day?.price ? <span>{say("channelsV2.dayPrice", { price: price(day.price, figures.priceCurrency) })}</span> : null}
           {figures.contentLow ? null : content}
         </span>
         <span className={styles.line}>

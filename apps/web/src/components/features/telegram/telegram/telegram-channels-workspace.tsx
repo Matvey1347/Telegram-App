@@ -250,6 +250,16 @@ function TelegramChannelsContent() {
     onDeleteAnalysis: (target: TelegramChannel, analysis: TelegramChannelAdAnalysis) =>
       setDeletingAnalysis({ channel: target, analysis }),
   };
+  const v2Actions = {
+    ...cardActions,
+    canEdit: can.canEdit,
+    // A channel that is being deleted right now is not deleted twice.
+    onDelete: can.canDelete
+      ? (target: TelegramChannel) => {
+          if (!deleteMutation.isPending || deleteMutation.variables !== target.id) setDeleting(target);
+        }
+      : undefined,
+  };
   const addV2 = {
     channels: can.canCreate ? () => setImportOpen(true) : undefined,
     networks: can.canCreate ? openCreateNetwork : undefined,
@@ -302,7 +312,7 @@ function TelegramChannelsContent() {
           loading={channelsInitialLoading}
           failed={channelsInitialError}
           sort={sort}
-          {...cardActions}
+          {...v2Actions}
         />
       ) : tab === "channels" ? (
         <>
@@ -346,7 +356,7 @@ function TelegramChannelsContent() {
           onOpen={setOpenNetworkId}
           channels={channels}
           candidates={networkCandidates}
-          channelActions={cardActions}
+          channelActions={v2Actions}
           onEdit={(network) => {
             setEditingNetwork(network);
             setNetworkFormOpen(true);

@@ -58,7 +58,7 @@ export function NetworkFiguresV2({ network, text, onEdit, onClose }: { network: 
           <Fact label={t("Цена активного", "Cost per active reader")}>{sum(costs.active)}</Fact>
           <Fact label="CPM">{pricing?.cpm == null ? none : money(pricing.cpm, pricing.currency)}</Fact>
         </Block>
-        {pricing ? <><h3 className={styles.heading}>{t("Цены за рекламу", "Ad prices")}</h3><PriceGrid figures={{ prices: pricesOf(pricing), priceCurrency: pricing.currency }} text={text} /></> : null}
+        {pricing ? <><h3 className={styles.heading}>{t("Цены за рекламу", "Ad prices")}</h3><PriceGrid figures={{ prices: pricesOf(pricing), priceCurrency: pricing.currency }} text={text} format={money} /></> : null}
         {traffic ? <TrafficBlockV2 traffic={traffic} trend={traffic.observedAudience ?? summary.audienceTrend} text={text} /> : null}
         {onEdit ? <ActionRow title={t("Название, значок и описание", "Name, icon and description")} onClick={onEdit} /> : null}
         {traffic ? <ActionRow title={t("Источники и ссылки", "Sources and links")} caption={t("привлечено, удержано, потеряно, расход", "acquired, kept, lost, spent")} onClick={() => setOpen("sources")} /> : null}

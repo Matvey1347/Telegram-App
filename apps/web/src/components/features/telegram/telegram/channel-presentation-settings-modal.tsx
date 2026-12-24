@@ -33,6 +33,7 @@ export function ChannelPresentationSettingsModal({
   embedded = false,
   draft,
   onDraftChange,
+  onDraftLoaded = onDraftChange,
   onRegisterPendingChange,
 }: {
   channel: TelegramChannel;
@@ -40,6 +41,8 @@ export function ChannelPresentationSettingsModal({
   embedded?: boolean;
   draft?: ChannelSettingsDraft;
   onDraftChange?: (patch: Partial<ChannelSettingsDraft>) => void;
+  /** Saved links the channel came without: they fill the form but are not a change of the member. */
+  onDraftLoaded?: (patch: Partial<ChannelSettingsDraft>) => void;
   onRegisterPendingChange?: (pending: boolean) => void;
 }) {
   const { say } = useWindowText();
@@ -117,7 +120,7 @@ export function ChannelPresentationSettingsModal({
     )
       patch.mutualPromotionInviteLinkIds = savedMutualPromotion;
     if (!Object.keys(patch).length) return;
-    if (onDraftChange) onDraftChange(patch);
+    if (onDraftLoaded) onDraftLoaded(patch);
     // The query is the source of truth when a compact channel card omits its saved link roles.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     else setLocalDraft((current) => ({ ...current, ...patch }));
@@ -125,7 +128,7 @@ export function ChannelPresentationSettingsModal({
     channel.id,
     linkOptions.links,
     linkOptions.loading,
-    onDraftChange,
+    onDraftLoaded,
     values.botInviteLinkId,
     values.broadcastInviteLinkId,
     values.audienceTransferInviteLinkId,

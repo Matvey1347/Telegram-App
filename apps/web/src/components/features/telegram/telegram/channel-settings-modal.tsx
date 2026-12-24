@@ -76,6 +76,8 @@ export function ChannelSettingsModal({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [publisherDraft, setPublisherDraft] = useState<string[] | null>(null);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+  const [openedDraft, setOpenedDraft] = useState(draft);
+  const [leaving, setLeaving] = useState(false);
   const channelDraftBaseline = createChannelSettingsDraft(channel);
   const [syncChanges, setSyncChanges] = useState<
     Partial<TelegramChannelSyncSelection>
@@ -111,6 +113,21 @@ export function ChannelSettingsModal({
   }).percent;
   const updateDraft = (patch: Partial<ChannelSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
+  const settingsOf = (value: ChannelSettingsDraft) =>
+    JSON.stringify({ ...buildChannelSettingsPayload(value), autoSyncEnabled: null });
+  const unsaved =
+    settingsOf(draft) !== settingsOf(openedDraft) ||
+    Object.keys(syncChanges).length > 0 ||
+    autoSyncChange !== undefined ||
+    publisherDraft !== null ||
+    publicationScheduleDraft !== null;
+  /** Escape, the backdrop and the cross; «Cancel» drops the changes on purpose. */
+  const leave = () => {
+    // Escape reaches this window too while the question is open: it only closes the question.
+    if (leaving) return;
+    if (v2 && unsaved) setLeaving(true);
+    else onClose();
+  };
   const save = async () => {
     const result = await modalAction.run(
       async () => {
@@ -178,9 +195,10 @@ export function ChannelSettingsModal({
   };
 
   return (
+    <>
     <Modal
       open
-      onClose={onClose}
+      onClose={leave}
       title={say("channelWindows.settings")}
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
@@ -291,6 +309,10 @@ export function ChannelSettingsModal({
           onClose={onClose}
           draft={draft}
           onDraftChange={updateDraft}
+          onDraftLoaded={(patch) => {
+            setOpenedDraft((current) => ({ ...current, ...patch }));
+            updateDraft(patch);
+          }}
           onRegisterPendingChange={setRegisterPending}
           embedded
         />
@@ -354,5 +376,12 @@ export function ChannelSettingsModal({
         />
       ) : null}
     </Modal>
+    <Modal open={leaving} size="xs" onClose={() => setLeaving(false)} title={say("channelWindows.leaveTitle")}>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={() => setLeaving(false)}>{say("channelWindows.leaveStay")}</Button>
+        <Button type="button" variant="danger" onClick={onClose}>{say("channelWindows.leaveClose")}</Button>
+      </div>
+    </Modal>
+    </>
   );
 }

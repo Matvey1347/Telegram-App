@@ -11,12 +11,12 @@ import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { useChannelText } from "./use-channel-text";
 
-/** What may be done with a channel; a left out handler hides its action (no permission). */
-export type ChannelActions = Omit<TelegramChannelCatalogCardProps, "channel">;
+/** What may be done with a channel; a left out handler hides its action (no permission), and without `canEdit` there are no settings. */
+export type ChannelActions = Omit<TelegramChannelCatalogCardProps, "channel"> & { canEdit?: boolean };
 export type OpenChannel = (channel: TelegramChannel, view: ChannelView) => void;
 
 /** «⋮» of a channel: its three windows and, under a line, the rare actions of the classic menu. */
-export function ChannelMenuV2({ channel, onOpen, onSync, onDelete, onRefreshPublicData }: { channel: TelegramChannel; onOpen: OpenChannel } & ChannelActions) {
+export function ChannelMenuV2({ channel, onOpen, canEdit, onSync, onDelete, onRefreshPublicData }: { channel: TelegramChannel; onOpen: OpenChannel } & ChannelActions) {
   const text = useChannelText();
   const { say, t } = text;
   const [deleting, setDeleting] = useState(false);
@@ -28,7 +28,7 @@ export function ChannelMenuV2({ channel, onOpen, onSync, onDelete, onRefreshPubl
       <CardActionsMenu keyboard label={say("channelsV2.actionsFor", { title: channel.title })} triggerClassName={styles.dots}>
         <CardMenuAction className={item} label={say("channelsV2.statistics")} icon={<ChartNoAxesCombined size={17} />} onClick={() => onOpen(channel, "stats")} />
         <CardMenuAction className={item} label={say("channelsV2.trafficSources")} icon={<Waypoints size={17} />} onClick={() => onOpen(channel, "sources")} />
-        <CardMenuAction className={item} label={say("channelsV2.channelSettings")} icon={<Settings size={17} />} onClick={() => onOpen(channel, "settings")} />
+        {canEdit ? <CardMenuAction className={item} label={say("channelsV2.channelSettings")} icon={<Settings size={17} />} onClick={() => onOpen(channel, "settings")} /> : null}
         {owned || username || onDelete ? <div role="separator" className={styles.separator} /> : null}
         {owned ? <CardMenuLink className={item} label={say("channelsV2.channelPage")} href={`/telegram/channels/${channel.id}`} icon={<ArrowUpRight size={17} />} /> : null}
         {owned && channel.preview?.canPostMessages ? (

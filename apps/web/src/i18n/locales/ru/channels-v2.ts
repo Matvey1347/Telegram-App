@@ -36,6 +36,7 @@ const channelsV2 = {
   "channelsV2.noRate": "Курс валюты недоступен",
   "channelsV2.noConversion": "Часть выручки нельзя перевести в {currency}: нет курса.",
   "channelsV2.setup": "Канал настроен на {percent}%. Открыть настройки",
+  "channelsV2.setupOnly": "Канал настроен на {percent}%",
   "channelsV2.actionsFor": "Действия: {title}",
   "channelsV2.statistics": "Статистика",
   "channelsV2.trafficSources": "Источники трафика",
