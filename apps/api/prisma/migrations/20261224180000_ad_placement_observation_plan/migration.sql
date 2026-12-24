@@ -11,9 +11,3 @@ ALTER TABLE "AdPlacementObservation"
   ADD CONSTRAINT "AdPlacementObservation_crossPromotionPlanId_fkey"
   FOREIGN KEY ("crossPromotionPlanId") REFERENCES "CrossPromotionPlan"("id")
   ON DELETE CASCADE ON UPDATE CASCADE;
-
-CREATE UNIQUE INDEX "AdPlacementObservation_plan_message_key"
-  ON "AdPlacementObservation"("workspaceId", "crossPromotionPlanId", "observedChannelTgId", "observedMessageId");
-
-CREATE INDEX "AdPlacementObservation_crossPromotionPlanId_idx"
-  ON "AdPlacementObservation"("crossPromotionPlanId");
