@@ -45,9 +45,11 @@ html[data-design="v2"] .nx-box-line legend::before { content: attr(data-label); 
 html[data-design="v2"] .nx-box:focus-within .nx-box-line { padding: 0 8px; border: 2px solid var(--action); }
 html[data-design="v2"] .nx-box:focus-within .nx-box-label { color: var(--color-blue-300); }
 html[data-design="v2"] .nx-box:has(:disabled) :is(.nx-box-line, .nx-box-label) { opacity: .5; }
-html[data-design="v2"] .nx-box:has([aria-invalid="true"]) .nx-box-line { border-color: var(--color-rose-400); }
-html[data-design="v2"] .nx-box:has([aria-invalid="true"]) .nx-box-label { color: var(--color-rose-300); }
+html[data-design="v2"] .nx-box[data-invalid] .nx-box-line { border-color: var(--color-rose-400); }
+html[data-design="v2"] .nx-box[data-invalid] .nx-box-label { color: var(--color-rose-300); }
 html[data-design="v2"] .nx-box-control :is(input, button) { width: 100%; min-height: 46px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
+/* A long sum stops before its currency. */
+html[data-design="v2"] .nx-box-control .relative > input:has(+ span) { padding-right: 48px; }
 /* The whole box opens its select or calendar, not only the line of the value. */
 html[data-design="v2"] .nx-box-control button::after { content: ""; position: absolute; inset: 0; }
 html[data-design="v2"] .nx-box-control :has(> button) { position: static; }

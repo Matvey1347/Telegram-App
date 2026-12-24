@@ -4,9 +4,14 @@ import { isValidZonedDateTimeInput } from "@/lib/features/growth/telegram-ad-sal
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
 import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
+import { isTimeUnanswered } from "../../ad-sale-placement-time";
+import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { NewSale } from "./shared";
 
 export type SaleStepId = "who" | "lead" | "owner" | "where" | "when" | "price" | "post";
+
+/** Nobody has chosen this time yet, or it is not a time at all. */
+export const isTimeWrong = (item: SalePlacementDraft) => isTimeUnanswered(item) || !isValidZonedDateTimeInput(item.date, item.time);
 
 /** The controller's own `canSubmit` rules, split by question, so each one is explained where it is answered. */
 export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | null {

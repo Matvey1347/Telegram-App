@@ -22,6 +22,7 @@ import {
   productPrice,
   resolveAdSaleCurrency,
 } from "./ad-sale-placement-draft";
+import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
 import {
   defaultAdSaleAccountId,
@@ -42,14 +43,15 @@ export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 /**
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
  * `ownTotal`: the window fills in the total price itself.
  */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, ownTotal = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
     productsByChannelId: providedProductsByChannelId,
-    defaultCurrency, workspaceTimezone, initialTime,
+    defaultCurrency, workspaceTimezone, initialTime, initialChannelId, initialScheduledAt,
     onLoadPublishedPosts, onRequestQuotePreview, onSubmit,
   } = options;
   const [postMode, setPostMode] = useState<"shared" | "individual" | "none">(
@@ -206,10 +208,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         )
           ? currentFormatNames[0]
           : undefined;
-      const inheritedTime =
-        current.length && current.every((item) => item.time === current[0].time)
-          ? current[0].time
-          : (initialTime ?? "12:00");
+      const slot = { channelId: initialChannelId, date: initialScheduledAt?.slice(0, 10), time: initialTime };
       const sharedDraft =
         postMode === "shared"
           ? current.find((placement) => placement.managedPostDraft)
@@ -249,7 +248,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
             channelId,
             product: defaultProduct,
             date,
-            time: inheritedTime,
+            ...inheritedPlacementTime({ current, channelId, date, slot, byDay: timeByDay }),
             timezone: workspaceTimezone,
             ...(sharedDraft
               ? {
@@ -269,6 +268,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     postMode,
     workspaceTimezone,
     initialTime,
+    initialChannelId,
+    initialScheduledAt,
+    timeByDay,
   ]);
 
   const { loadPublishedPosts } = useAdSalePlacementLoaders({

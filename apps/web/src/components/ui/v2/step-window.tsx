@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import { apiErrorMessage } from "@/lib/http/api-client";
 import type { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
@@ -8,6 +8,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
 import { ExitDialog } from "./exit-dialog";
 import { Button, Modal } from "./primitives";
+import { StepRefusal } from "./step-parts";
 
 export type StepProblem = { stepId?: string; message: string };
 
@@ -113,7 +114,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const heading = useRef<HTMLHeadingElement>(null);
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
-  const error = refused ? step?.validate?.() : failure;
+  const error = refused ? step?.validate?.() : failure, errorId = useId();
   const previousStep = useRef(step?.id);
   const edit = ru ? "Изменить" : "Edit", add = ru ? "Добавить" : "Add";
   const review = ru ? "Всё верно?" : "Review", question = step?.question ?? review;
@@ -211,7 +212,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       title={title} onClose={close}
       headerAction={<span className="nx-count">{index + 1} {ru ? "из" : "of"} {steps.length + 1}</span>}
       footer={<>
-      {error && <p role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
+      {error && <p id={errorId} role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
       <div className="flex gap-2.5">
         {(index > 0 || editing) && <Button variant="secondary" onClick={() => go(editing ? undefined : steps[index - 1])}>
           {ru ? "Назад" : "Back"}
@@ -229,7 +230,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       {notice}
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
-      }}><StepContent content={step.content} navigation={navigation} /></div> : <>
+      }}><StepRefusal value={refused && error ? errorId : null}><StepContent content={step.content} navigation={navigation} /></StepRefusal></div> : <>
         {reviewNote}
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;

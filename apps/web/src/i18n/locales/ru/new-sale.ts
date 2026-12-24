@@ -159,6 +159,8 @@ const newSale = {
   "newSale.problem.owner": "Укажи владельца канала.",
   "newSale.problem.channels": "Выбери хотя бы один канал.",
   "newSale.problem.day": "Выбери день.",
+  "newSale.problem.timeOpen": "Для нового дня или канала время ещё не выбрано. Проверь его.",
+  "newSale.problem.timeGone": "Предложенное время уже прошло или занято. Проверь новое.",
   "newSale.problem.time": "Укажи время в формате ЧЧ:ММ.",
   "newSale.problem.tooMany": "Слишком много размещений сразу. Выбери меньше каналов или дней.",
   "newSale.problem.quote": "Не удалось посчитать цену.",
