@@ -50,6 +50,7 @@ import {
 } from "./crm-tag-presentation";
 
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import type { CrmContactFiltersV2Props } from "./v2/crm-contact-filters-v2";
 
 export { CrmContactCard } from "./crm-contact-card";
 
@@ -57,10 +58,13 @@ export function CrmContactList({
   initialContactId,
   initialConversationId,
   view = "board",
+  renderFilters,
 }: {
   initialContactId?: string;
   initialConversationId?: string;
   view?: "board" | "cards";
+  /** v2 draws its own filters over the same state; classic keeps the toolbar below. */
+  renderFilters?: (props: CrmContactFiltersV2Props) => React.ReactNode;
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -245,84 +249,100 @@ export function CrmContactList({
     }
   };
 
+  const tagFilter = (
+    <MultiSelect
+      fitMenuContent
+      value={tagIds}
+      onChange={(value) => {
+        setTagIds(value);
+      }}
+      options={(query.data?.availableTags ?? []).filter(isCrmLocalTag).map((facet) => {
+        return {
+          value: facet.id,
+          label: `${crmTagDisplayName(facet)} (${facet.contactCount})`,
+          selectedLabel: crmTagDisplayName(facet),
+          editLabel: `Редактировать тег ${crmTagDisplayName(facet)}`,
+          deleteLabel: `Удалить тег ${crmTagDisplayName(facet)}`,
+          badgeClassName: "rounded-full border px-1.5 py-0.5",
+          badgeStyle: crmTagColorStyle(facet),
+          icon: <CrmTagIcon tag={facet} />,
+        };
+      })}
+      allowEmptyCreate
+      createOptionLabel={() => "Добавить тег"}
+      onCreateOption={createTag && (permissions.canEditAll || permissions.canEditOwn) ? (name) => createTag({ name }) : undefined}
+      onEditOption={createTag && permissions.canEditAll ? (id) => {
+        const tag = query.data?.availableTags.find((option) => option.id === id);
+        if (tag && isCrmLocalTag(tag)) createTag({ edit: tag });
+      } : undefined}
+      onDeleteOption={createTag && permissions.canEditAll ? (id) => {
+        const tag = query.data?.availableTags.find((option) => option.id === id);
+        if (tag && isCrmLocalTag(tag)) createTag({ remove: tag, onDeleted: () => setTagIds((current) => current.filter((value) => value !== id)) });
+      } : undefined}
+      placeholder="Filter by tags"
+      searchPlaceholder="Search tags"
+      className="min-w-0 flex-1"
+    />
+  );
+  const exportButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      onClick={() => void downloadExport()}
+      disabled={exporting}
+      aria-busy={exporting}
+      aria-label="Export clients"
+    >
+      <Download size={15} />
+      {exporting ? "Exporting…" : "Export"}
+    </Button>
+  );
+
   return (
     <section>
-      <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <p className="text-sm font-medium text-neutral-300">
-            {query.data
-              ? `${(query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0)} all clients · ${query.data.counts?.tagged ?? 0} with tags · ${query.data.counts?.untagged ?? 0} without tags`
-              : "All clients, clients with tags, and clients without tags"}
-          </p>
+      {renderFilters ? renderFilters({
+        total: query.data ? (query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0) : undefined,
+        search, onSearch: setSearch,
+        segment, onSegment: setSegment,
+        tagFilter, exportButton,
+        tags: (query.data?.availableTags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) })),
+        onRemoveTag: (id) => setTagIds((current) => current.filter((value) => value !== id)),
+      }) : (
+        <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <p className="text-sm font-medium text-neutral-300">
+              {query.data
+                ? `${(query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0)} all clients · ${query.data.counts?.tagged ?? 0} with tags · ${query.data.counts?.untagged ?? 0} without tags`
+                : "All clients, clients with tags, and clients without tags"}
+            </p>
+          </div>
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:flex-row lg:max-w-2xl">
+            <Select
+              value={segment}
+              onChange={(event) => {
+                setSegment(event.target.value as CrmContactSegment);
+              }}
+              aria-label="Client segment"
+              className="min-w-44"
+            >
+              <option value="ALL">All clients</option>
+              <option value="TAGGED">With tags</option>
+              <option value="UNTAGGED">Without tags</option>
+            </Select>
+            {tagFilter}
+            <Input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+              }}
+              placeholder="Search contacts"
+              aria-label="Search contacts"
+              className="min-w-0 flex-1"
+            />
+            {exportButton}
+          </div>
         </div>
-        <div className="flex w-full shrink-0 flex-col gap-2 sm:flex-row lg:max-w-2xl">
-          <Select
-            value={segment}
-            onChange={(event) => {
-              setSegment(event.target.value as CrmContactSegment);
-            }}
-            aria-label="Client segment"
-            className="min-w-44"
-          >
-            <option value="ALL">All clients</option>
-            <option value="TAGGED">With tags</option>
-            <option value="UNTAGGED">Without tags</option>
-          </Select>
-          <MultiSelect
-            fitMenuContent
-            value={tagIds}
-            onChange={(value) => {
-              setTagIds(value);
-            }}
-            options={(query.data?.availableTags ?? []).filter(isCrmLocalTag).map((facet) => {
-              return {
-                value: facet.id,
-                label: `${crmTagDisplayName(facet)} (${facet.contactCount})`,
-                selectedLabel: crmTagDisplayName(facet),
-                editLabel: `Редактировать тег ${crmTagDisplayName(facet)}`,
-                deleteLabel: `Удалить тег ${crmTagDisplayName(facet)}`,
-                badgeClassName: "rounded-full border px-1.5 py-0.5",
-                badgeStyle: crmTagColorStyle(facet),
-                icon: <CrmTagIcon tag={facet} />,
-              };
-            })}
-            allowEmptyCreate
-            createOptionLabel={() => "Добавить тег"}
-            onCreateOption={createTag && (permissions.canEditAll || permissions.canEditOwn) ? (name) => createTag({ name }) : undefined}
-            onEditOption={createTag && permissions.canEditAll ? (id) => {
-              const tag = query.data?.availableTags.find((option) => option.id === id);
-              if (tag && isCrmLocalTag(tag)) createTag({ edit: tag });
-            } : undefined}
-            onDeleteOption={createTag && permissions.canEditAll ? (id) => {
-              const tag = query.data?.availableTags.find((option) => option.id === id);
-              if (tag && isCrmLocalTag(tag)) createTag({ remove: tag, onDeleted: () => setTagIds((current) => current.filter((value) => value !== id)) });
-            } : undefined}
-            placeholder="Filter by tags"
-            searchPlaceholder="Search tags"
-            className="min-w-0 flex-1"
-          />
-          <Input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-            }}
-            placeholder="Search contacts"
-            aria-label="Search contacts"
-            className="min-w-0 flex-1"
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => void downloadExport()}
-            disabled={exporting}
-            aria-busy={exporting}
-            aria-label="Export clients"
-          >
-            <Download size={15} />
-            {exporting ? "Exporting…" : "Export"}
-          </Button>
-        </div>
-      </div>
+      )}
       {exportError ? <p className="mb-3 text-sm text-rose-300">{exportError}</p> : null}
       {showContactsSkeleton ? <CrmContactsSkeleton count={12} /> : null}
       {query.error && !query.data && <ErrorState text="Contacts could not be loaded." onRetry={() => void query.refetch()} />}

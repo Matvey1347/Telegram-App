@@ -285,7 +285,15 @@ describe('CrossPromotionPublicationTimeMoveService', () => {
 
     const error: unknown = await move().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ConflictException);
-    expect((error as ConflictException).getResponse()).toMatchObject({
+    const response = (error as ConflictException).getResponse();
+    // The HTTP filter forwards details. Keep raw transport errors private.
+    expect(response).toHaveProperty('details', {
+      channels: [
+        { telegramChannelId: 'ch-a', managedPostId: 'post-a', state: 'REFUSED' },
+        { telegramChannelId: 'ch-b', managedPostId: 'post-b', state: 'MOVED' },
+      ],
+    });
+    expect(response).toMatchObject({
       message: 'Telegram did not move the post in 1 of 2 channels.',
       channels: [
         {

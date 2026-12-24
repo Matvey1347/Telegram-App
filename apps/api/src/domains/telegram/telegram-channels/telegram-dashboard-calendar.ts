@@ -25,6 +25,27 @@ type Message = {
   album: string | null;
 };
 
+const saleSelect = {
+  title: true,
+  advertiserName: true,
+  financeSkipped: true,
+  placements: { select: { agreedPrice: true } },
+  payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
+} satisfies Prisma.TelegramAdSaleSelect;
+
+/** The ad calendar's rule: nothing received is unpaid, unless the deal was agreed as free. */
+function isSalePaid(
+  sale: Prisma.TelegramAdSaleGetPayload<{ select: typeof saleSelect }>,
+) {
+  if (!sale.payments.length) return sale.financeSkipped;
+  const agreed = Prisma.Decimal.sum(
+    0,
+    ...sale.placements.map((p) => p.agreedPrice),
+  );
+  const received = Prisma.Decimal.sum(0, ...sale.payments.map((p) => p.amount));
+  return received.gt(0) && received.gte(agreed);
+}
+
 export async function readDashboardCalendar(
   db: PrismaService,
   workspaceId: string,
@@ -64,7 +85,10 @@ export async function readDashboardCalendar(
         id: true,
         telegramChannelId: true,
         telegramAdSaleId: true,
-        sale: canReadSales && { select: { title: true, advertiserName: true } },
+        // Read below only with access to sales; the cast keeps the row type exact.
+        sale: (canReadSales && { select: saleSelect }) as {
+          select: typeof saleSelect;
+        },
         publishedAt: true,
         scheduledAt: true,
         deletedAt: true,
@@ -157,6 +181,7 @@ export async function readDashboardCalendar(
       title: kind === 'AD' && !canReadSales ? '' : post.title,
       at,
       kind,
+      managedPostId: post.id,
       status: post.publishedAt
         ? 'PUBLISHED'
         : post.status === 'PUBLISHING'
@@ -184,6 +209,7 @@ export async function readDashboardCalendar(
       channelId: m.telegramChannelId,
       title: m.title ?? '',
       kind: 'CONTENT',
+      managedPostId: null,
       at: m.postDate.toISOString(),
       status: 'PUBLISHED',
     });
@@ -216,6 +242,7 @@ export async function readDashboardCalendar(
         channelId,
         title,
         at: at.toISOString(),
+        managedPostId: ad.managedPostId,
         kind: 'AD',
         status: published
           ? 'PUBLISHED'
@@ -318,6 +345,8 @@ export async function readDashboardCalendar(
     placements.push({
       id: ad.id,
       title,
+      paid: canReadSales ? isSalePaid(ad.sale) : null,
+      hasPost: Boolean(ad.managedPostId ?? ad.telegramPostId ?? published),
       adSaleId: ad.telegramAdSaleId,
       channelId,
       scheduledAt: ad.scheduledAt.toISOString(),
