@@ -48,10 +48,16 @@ export function EventDetails({ group, p, close, edit }: {
   const whole = kind==="VP" ? group.every(p.canMove) : group.length===1 && p.canMove(first);
   const broken = group.find(e=>e.placement?.violation)?.placement;
   const posts = group.map(hasPost);
-  const amounts = paid(group), format = formatAd(first);
-  const top = first.placement?.topMinutes;
+  const amounts = paid(group);
+  const formatOf = (e: Event) => {
+    const format = formatAd(e), top = e.placement?.topMinutes;
+    return format && top ? format+(ru?", в топе до ":", on top until ")+calendarDisplayTime(new Date(Date.parse(e.scheduledAt)+top*60000).toISOString(),zone) : format;
+  };
+  const formats = new Set(group.map(formatOf));
   const facts: [string, ReactNode][] = [[group.length>1?(ru?"Каналы":"Channels"):(ru?"Канал":"Channel"),group.map(nameOf).join(", ")]];
-  if (format) facts.push([ru?"Формат":"Format",format+(top ? (ru?", в топе до ":", on top until ")+calendarDisplayTime(new Date(Date.parse(first.scheduledAt)+top*60000).toISOString(),zone) : "")]);
+  // One deal may run in a different format on each channel.
+  if (formats.size>1) facts.push([ru?"Формат":"Format",group.map(e=><div key={e.id}>{nameOf(e)}: {formatOf(e)||"–"}</div>)]);
+  else if (formatOf(first)) facts.push([ru?"Формат":"Format",formatOf(first)]);
   if (amounts.length) facts.push([ru?"Цена":"Price",<DisplayMoneyAmounts key="price" amounts={amounts}/>]);
   if (posts.includes(false)) facts.push([ru?"Пост":"Post",<span key="post" className="text-amber-300">{ru?"ещё нет":"not yet"}</span>]);
   else if (posts.every(Boolean)) facts.push([ru?"Пост":"Post",ru?"готов":"ready"]);

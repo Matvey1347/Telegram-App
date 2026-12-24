@@ -133,6 +133,7 @@ export function CalendarViews(p: ViewProps) {
       const movable = !regular && (group.length === 1 || kind === "VP") && group.every(p.canMove);
       const title = regular ? (ru ? "Обычные посты: " : "Regular posts: ") + group.length : first.title;
       const past = group.every(e => Date.parse(e.scheduledAt) <= p.now);
+      const formats = [...new Set(group.map(formatAd).filter(Boolean))].join(", ");
       const alert = group.some(e=>e.conflict) ? (ru?"топ пересекается":"overlap") :
         group.some(e=>e.placement?.violation) ? (ru?"формат нарушен":"format broken") : "";
       const noPost = !past && group.some(e=>e.placement && !e.placement.hasPost);
@@ -147,7 +148,7 @@ export function CalendarViews(p: ViewProps) {
           {noPost && <><span className="text-amber-300">{ru?"нет поста":"no post"}</span> · </>}
           {!p.partial && regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
           {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
-          {formatAd(first) && " · " + formatAd(first)}
+          {formats && " · " + formats}
         </small></span>
         {!regular && <EventPill event={first} ru={ru}/>}
       </button>;

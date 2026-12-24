@@ -27,7 +27,7 @@ export function AddWindow({ day, slot, channel, today, ru, access, close }: {
     {channel && <div className={s.head}><Avatar channel={channel}/><b>{channel.title}</b></div>}
     {actions.map(action => {
       const [title,caption] = TEXT[action.kind][ru?"ru":"en"];
-      return <Link key={action.kind} className={s.row} href={slot ? createHrefForSlot(action,{channelId:slot.channelId,at:slot.scheduledAt}) : action.href}>
+      return <Link key={action.kind} className={s.row} href={createHrefForSlot(action,slot ? {channelId:slot.channelId,at:slot.scheduledAt} : {channelId:null,day})}>
         <span className={s.icon} data-tone={action.tone}><action.Icon size={20} strokeWidth={1.8} aria-hidden/></span>
         <span className={s.text}><b>{title}</b><small>{caption}</small></span>
         <ChevronRight size={16} aria-hidden className={s.arrow}/>

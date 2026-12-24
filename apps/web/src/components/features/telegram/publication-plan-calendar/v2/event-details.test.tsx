@@ -39,6 +39,12 @@ it("sums up one deal on two channels and moves each channel on its own", () => {
   expect(edit).toHaveBeenCalledWith(group[0]);
 });
 
+it("names the format of every channel when one deal runs in different formats", () => {
+  const long = ad("b",true,"20");
+  open([ad("a",true,"100"),{ ...long, placement:{ ...long.placement!, topMinutes:120, feedHours:48 } }]);
+  expect(screen.getByText("Формат").nextSibling).toHaveTextContent("One: 1/24, в топе до 19:00Two: 2/48, в топе до 20:00");
+});
+
 it("hides a zero price and names the broken format", () => {
   open([{ ...ad("a",true,"0"), payment:"FREE", placement:{ ...placement("a",true), violation:true, reason:"TOP_SHORT" } }]);
   expect(screen.queryByText("Цена")).toBeNull();
