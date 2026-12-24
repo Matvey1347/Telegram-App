@@ -28,6 +28,11 @@ export function groupDeals(sales: TelegramAdSaleListItem[], now: number) {
   return (["today", "upcoming", "past"] as const).filter((key) => groups[key].length).map((key) => [key, groups[key]] as const);
 }
 
+const isDeleted = (placement: Placement) =>
+  Boolean(placement.deletedAt) || placement.managedPost?.telegramRemoteStatus === "AUTO_DELETED";
+const hasFailed = (placement: Placement) =>
+  !placement.publishedAt && Boolean(placement.managedPost?.status === "FAILED" || placement.managedPost?.lastError);
+
 /** The run the line is about: today's one for a deal under "Today", else the first. */
 export function shownPlacement(sale: TelegramAdSaleListItem, group: DealGroup, now: number): Placement | undefined {
   const active = activePlacements(sale);
@@ -42,7 +47,7 @@ export function hasRunningSpan(sales: TelegramAdSaleListItem[], now: number) {
     const active = activePlacements(sale);
     if (active.length !== 1) return false;
     const [only] = active;
-    if (only.deletedAt || only.managedPost?.telegramRemoteStatus === "AUTO_DELETED") return false;
+    if (isDeleted(only) || hasFailed(only)) return false;
     const next = only.publishedAt ? only.plannedDeleteAt : only.scheduledAt;
     return Boolean(next) && new Date(next!).getTime() > now;
   });
@@ -60,10 +65,10 @@ function span(ms: number, ru: boolean) {
 /** Where a single placement stands, in the prototype's words. */
 export function placementStateText(placement: Placement, now: number, ru: boolean) {
   const say = (en: string, russian: string) => (ru ? russian : en);
-  if (placement.deletedAt || placement.managedPost?.telegramRemoteStatus === "AUTO_DELETED") {
+  if (isDeleted(placement)) {
     return say("deleted automatically", "удалён автоматически");
   }
-  if (!placement.publishedAt && (placement.managedPost?.status === "FAILED" || placement.managedPost?.lastError)) {
+  if (hasFailed(placement)) {
     return say("publication failed", "публикация не удалась");
   }
   const post = hasLinkedPlacementPost(placement);

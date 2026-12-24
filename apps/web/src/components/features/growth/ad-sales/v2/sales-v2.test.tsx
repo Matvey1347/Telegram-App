@@ -83,6 +83,9 @@ describe("SalesListV2 one line", () => {
     const ticking = () => interval.mock.calls.some(([, ms]) => ms === 30_000);
     wrap(<SalesListV2 {...listProps} sales={[]} />);
     wrap(<SalesListV2 {...listProps} sales={[sale("p", "Past", "2026-03-01", "0", "10")]} />);
+    const failed = sale("x", "Xi", "2026-03-05", "0", "10");
+    Object.assign(failed.placements[0], { managedPostId: "m", managedPost: { status: "FAILED" } });
+    wrap(<SalesListV2 {...listProps} sales={[failed]} />);
     expect(ticking()).toBe(false);
     wrap(<SalesListV2 {...listProps} sales={[sale("f", "Fut", "2026-03-05", "0", "10")]} />);
     expect(ticking()).toBe(true);
