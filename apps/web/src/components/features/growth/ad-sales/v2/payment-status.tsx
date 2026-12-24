@@ -20,7 +20,9 @@ export function PaymentStatus({ sale, ru }: { sale: TelegramAdSaleListItem; ru: 
     </>;
   }
   if (sale.financeSkipped && sale.dealKind === "LEADS") return <StatusPill value="—" />;
-  const label = paymentLabel(sale);
+  const stored = paymentLabel(sale);
+  // One recorded payment closes a regular deal; only leads are paid in parts.
+  const label = stored === "Partially received" && sale.dealKind !== "LEADS" ? "Money received" : stored;
   const shown = label === "Money received" ? "Received" : label;
   return <StatusPill tone={label === "Money received" || label === "Free" ? "paid" : "waiting"} value={ru ? PAYMENT_RU[label] : shown} />;
 }
