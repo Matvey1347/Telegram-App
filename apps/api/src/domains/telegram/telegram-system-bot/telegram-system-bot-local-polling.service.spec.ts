@@ -4,7 +4,12 @@ import { TelegramSystemBotLocalPollingService } from './telegram-system-bot-loca
 describe('TelegramSystemBotLocalPollingService', () => {
   const saved = { ...process.env };
   const flush = () => new Promise((resolve) => setImmediate(resolve));
-  const message = (update_id: number, from = 42, chat = from, type = 'private') => ({
+  const message = (
+    update_id: number,
+    from = 42,
+    chat = from,
+    type = 'private',
+  ) => ({
     update_id,
     message: { from: { id: from }, chat: { id: chat, type } },
   });
@@ -113,7 +118,10 @@ describe('TelegramSystemBotLocalPollingService', () => {
       [message(8)],
       [message(9)],
     ]);
-    expect(api.getUpdates.mock.calls[2][1]).toEqual({ timeout: 10, offset: 10 });
+    expect(api.getUpdates.mock.calls[2][1]).toEqual({
+      timeout: 10,
+      offset: 10,
+    });
   });
 
   it('stops for good when another server reads the same bot', async () => {

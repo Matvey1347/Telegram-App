@@ -93,7 +93,12 @@ describe('TelegramSystemBotRuntimeService', () => {
     await expect(service.receivesUpdates()).resolves.toBe(true);
     expect(api.setWebhook).toHaveBeenCalledTimes(3);
     config.token = null;
-    const unset = new TelegramSystemBotRuntimeService(prisma, config, api, handler);
+    const unset = new TelegramSystemBotRuntimeService(
+      prisma,
+      config,
+      api,
+      handler,
+    );
     await expect(unset.receivesUpdates()).resolves.toBe(false);
   });
 

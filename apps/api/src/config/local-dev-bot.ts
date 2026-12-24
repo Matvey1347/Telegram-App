@@ -30,7 +30,9 @@ function databaseIsLocal(url: string | undefined) {
 export function localDevBot(environment: DeploymentEnvironment = process.env) {
   const token = telegramTransportAllowedBotToken(environment);
   const botId = token?.split(':')[0] ?? '';
-  const [productionBotId] = list(environment.TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID);
+  const [productionBotId] = list(
+    environment.TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID,
+  );
   const ownerIds = list(environment.TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS);
   const localStand =
     environment.NODE_ENV === 'development' &&

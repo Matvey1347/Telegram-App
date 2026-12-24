@@ -55,7 +55,9 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
 
   async onModuleInit() {
     if (telegramTransportDisabled()) {
-      this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
+      this.logger.log(
+        'Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.',
+      );
       return;
     }
     const target = this.webhookTarget();
