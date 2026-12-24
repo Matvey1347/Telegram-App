@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { AccountShell } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useI18n } from "@/providers/i18n-provider";

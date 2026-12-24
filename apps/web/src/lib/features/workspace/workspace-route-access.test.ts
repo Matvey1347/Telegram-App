@@ -53,6 +53,16 @@ describe("workspace route access", () => {
     ).toBe("/telegram-posts?view=calendar");
   });
 
+  it("checks a /new address by the same rules and answers with a /new address", () => {
+    for (const [requested, target] of [
+      ["/new/finance?tab=overview", "/new/telegram-posts"],
+      ["/new", "/new/telegram-posts"],
+      ["/new/telegram-posts?view=calendar", "/new/telegram-posts?view=calendar"],
+      ["/new/finance?workspaceId=other", "/new/finance?workspaceId=other"],
+    ])
+      expect(resolveWorkspacePath(requested, contentManagerAccess, "current")).toBe(target);
+  });
+
   it("falls back to account settings when no product is accessible", () => {
     expect(workspaceLandingPath({ featureIds: [] })).toBe("/account");
   });

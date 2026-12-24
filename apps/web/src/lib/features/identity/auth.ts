@@ -1,4 +1,5 @@
 import { publicWebEnvironment } from '@/config/public-env';
+import { keepDesign, withoutNewDesign } from '@/lib/new-design-url';
 import { resolveBrowserApiBase } from '../../http/api-base';
 
 export const AUTH_TOKEN_KEY = 'telegram_system_access_token';
@@ -7,7 +8,7 @@ export const SESSION_HINT = 'telegram_system_session_state';
 const AUTH_PATHS = new Set(['/login', '/register', '/forgot-password', '/reset-password']);
 
 export function isAuthPath(pathname: string): boolean {
-  return AUTH_PATHS.has(pathname);
+  return AUTH_PATHS.has(withoutNewDesign(pathname));
 }
 
 // A hint for cache writes and cross-tab logout. Only /auth/me grants access.
@@ -47,7 +48,7 @@ export function getAuthRedirectPath(path?: string): string {
           ? null
           : `${window.location.pathname}${window.location.search}${window.location.hash}`),
     ) ?? '/';
-  return `/login?redirect=${encodeURIComponent(nextPath)}`;
+  return keepDesign(`/login?redirect=${encodeURIComponent(nextPath)}`);
 }
 
 export function getAuthRedirectParam(): string | null {
@@ -84,6 +85,6 @@ export async function logout({ redirect = true }: { redirect?: boolean } = {}): 
   await revokeServerSession();
   markSession('signed-out');
   if (redirect && typeof window !== 'undefined') {
-    window.location.href = '/login';
+    window.location.href = keepDesign('/login');
   }
 }
