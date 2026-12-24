@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { describe, expect, it, vi } from "vitest";
 import { Modal as ClassicModal } from "../modal";
 import "./dialog-test";
 import { SettingRows } from "./setting-rows";
@@ -16,11 +18,26 @@ describe("SettingRows", () => {
     expect(screen.getByRole("link", { name: "Roles" }).getAttribute("href")).toBe("/roles");
   });
 
-  it("stays open while a window inside it is open", () => {
+  it("leaves Escape to a window opened inside it", () => {
+    const close = vi.fn();
     render(<SettingRows rows={[{ id: "team", title: "Team",
-      content: <ClassicModal open onClose={() => {}} title="Add member">form</ClassicModal> }]} />);
+      content: <ClassicModal open onClose={close} title="Add member"><input aria-label="Member" /></ClassicModal> }]} />);
     fireEvent.click(screen.getByRole("button", { name: "Team" }));
-    fireEvent.keyDown(screen.getByText("form"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByLabelText("Member"), { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
     expect(screen.getByRole("dialog", { name: "Team" })).toBeTruthy();
+  });
+
+  it("stays open when Escape closes a dropdown beside its sheet", () => {
+    const Dropdown = () => createPortal(<input aria-label="Search" />, document.querySelector("dialog")!);
+    function Content() {
+      const [open, setOpen] = useState(false);
+      return <><button onClick={() => setOpen(true)}>Pick</button>{open && <Dropdown />}</>;
+    }
+    render(<SettingRows rows={[{ id: "a", title: "Space", content: <Content /> }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Space" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pick" }));
+    fireEvent.keyDown(screen.getByLabelText("Search"), { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Space" })).toBeTruthy();
   });
 });
