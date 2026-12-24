@@ -57,6 +57,8 @@ const newSale = {
   "newSale.otherDay": "Другой",
   "newSale.time": "Время",
   "newSale.ownTime": "Своё",
+  "newSale.slotsLoading": "Проверяем, какое время свободно…",
+  "newSale.slotsFailed": "Не удалось проверить свободное время. Поставь своё.",
   "newSale.freeSlots": "Показаны свободные слоты.",
   "newSale.commonSlots": "Показаны слоты, свободные во всех выбранных каналах.",
   "newSale.noSlots": "В этот день свободных слотов нет. Поставь своё время или выбери другой день.",

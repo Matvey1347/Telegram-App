@@ -46,7 +46,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // Answers given over a preselected slot; what the window fills in itself does not count.
   const [edited, setEdited] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), timePendingRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -58,11 +58,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   useEffect(() => {
     if (!open) return;
     originTouchedRef.current = false;
-    timeTouchedRef.current = Boolean(props.initialScheduledAt);
+    // A day alone still needs a time.
+    timeTouchedRef.current = Boolean(props.initialTime);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
-  }, [open, props.initialScheduledAt]);
+  }, [open, props.initialScheduledAt, props.initialTime]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -144,8 +145,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         skip: Boolean(props.initialChannelId) && sale.effectiveChannelIds.length > 0,
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
-      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef} onEdit={onEdit}
-        reader={{ workspaceId: selectedWorkspace(), dashboard: workspaceCan(access, "dashboard.view") }} />),
+      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef}
+        timePendingRef={timePendingRef} onEdit={onEdit} />, { validate: () => timePendingRef.current ? t("newSale.slotsLoading") : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}

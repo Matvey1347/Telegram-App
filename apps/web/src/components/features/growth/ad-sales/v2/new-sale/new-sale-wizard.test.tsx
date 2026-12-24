@@ -10,7 +10,7 @@ import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
-const schedule = vi.hoisted(() => ({ dashboardCalendar: vi.fn(), occurrencesByChannels: vi.fn() }));
+const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
@@ -58,6 +58,9 @@ async function question(name: string) {
   return heading;
 }
 
+/** The time question is not left before the taken places are known. */
+const timesKnown = () => waitFor(() => expect(screen.queryByText("Checking which times are free…")).toBeNull());
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -68,8 +71,7 @@ beforeEach(() => {
   api.listProductsByChannels.mockResolvedValue(products);
   const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
   // 18:00 is sold in one of the channels, so it is not a common free time.
-  schedule.dashboardCalendar.mockResolvedValue({ placements: [], publications: [],
-    adSlotsByChannel: { "channel-1": [slot("14:00"), slot("18:00")], "channel-2": [slot("14:00"), slot("18:00", "OCCUPIED")] } });
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [slot("14:00"), slot("18:00")], "channel-2": [slot("14:00"), slot("18:00", "OCCUPIED")] });
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -115,7 +117,6 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
 
 it("sends exactly what the classic window sends for the same answers", async () => {
   api.availability.mockResolvedValue({ slots: [] });
-  schedule.dashboardCalendar.mockResolvedValue({ adSlotsByChannel: {}, placements: [], publications: [] });
   schedule.occurrencesByChannels.mockResolvedValue({});
   const seed = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" };
   const classic = renderSale(seed, "classic");
@@ -189,7 +190,7 @@ it("finds an existing client by a typed @username instead of creating a duplicat
 
 it("sends only the post that is on the screen: a linked post replaces the written one", async () => {
   const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" });
-  await next(); await next();
+  await next(); await timesKnown(); await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
   await next();
   await user.click(screen.getByRole("radio", { name: /Paste a link/ }));
@@ -213,7 +214,7 @@ it("keeps the answers and the reason after a refused sale, and saves the draft o
   const onSubmit = vi.fn().mockRejectedValue(new Error("The slot is taken")), onSaveDraft = vi.fn().mockResolvedValue("draft-1");
   const { props } = renderSale({ initialChannelId: "channel-1", onSubmit, onSaveDraft });
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
-  await next(); await next();
+  await next(); await timesKnown(); await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
   await next(); await next();
   await next("Record the sale");
@@ -249,14 +250,14 @@ it("asks for the lead price again when a channel in another currency is chosen",
   await user.click(button("Leads"));
   await next();
   await user.click(await screen.findByRole("checkbox", { name: /City/ }));
-  await next(); await next();
+  await next(); await timesKnown(); await next();
   await question("How much per lead?");
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "50" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
   await next("Back"); await next("Back");
   await user.click(await screen.findByRole("checkbox", { name: /City/ }));
   await user.click(screen.getByRole("checkbox", { name: /News/ }));
-  await next(); await next();
+  await next(); await timesKnown(); await next();
   await question("How much per lead?");
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("given in UAH, but the chosen channels sell in EUR");
@@ -269,9 +270,9 @@ it("asks for the lead price again when a channel in another currency is chosen",
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentCurrency: "EUR", leadUnitPrice: 1.2, leadCount: 20 });
 });
 
-const slot = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" };
+const slot = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z", initialTime: "12:00" };
 const atPrice = async () => {
-  await next(); await next();
+  await next(); await timesKnown(); await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
 };
 
@@ -379,7 +380,7 @@ it("records a new client typed by name alone, and says what a single Latin word 
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("check the @username");
   fireEvent.change(field, { target: { value: "Иван Петров 2" } });
-  await next(); await next();
+  await next(); await timesKnown(); await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
   await next(); await next();
   await question("Review");
@@ -391,4 +392,45 @@ it("records a new client typed by name alone, and says what a single Latin word 
   expect(sent).toMatchObject({ createAdvertiser: true, advertiserName: "Иван Петров 2" });
   expect(sent.advertiserContact).toBeUndefined();
   expect(sent.advertiserTelegram).toBeUndefined();
+});
+
+it("does not leave the time question before the taken places are known", async () => {
+  let answer!: (slots: object) => void;
+  schedule.occurrencesByChannels.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  renderSale({ initialChannelId: "channel-1" });
+  await next();
+  await question("When and for how long?");
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("Checking which times are free");
+  answer({ "channel-1": [{ slotId: "s", kind: "AD", state: "AVAILABLE", time: "14:00", timezone: "UTC", scheduledAt: "2026-06-15T14:00:00.000Z" }] });
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+  await next();
+  await question("How much is it?");
+});
+
+it("suggests a time for a day that came from the calendar without one", async () => {
+  renderSale({ initialScheduledAt: "2026-06-15T12:00:00.000Z" });
+  await next();
+  await userEvent.setup().click(await screen.findByRole("button", { name: /^Local/ }));
+  await next("Next: 2 channels");
+  await question("When and for how long?");
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+});
+
+it("saves the time in the zone on the screen after the workspace changed its zone", async () => {
+  const placements = [savedPlacement("channel-1", "a-24"), savedPlacement("channel-2", "b-24")].map(item => ({ ...item, timezone: "Europe/Kyiv" }));
+  const { props } = renderSale({ workspaceTimezone: "Europe/Warsaw",
+    savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "shared", networkPricingMode: "total", networkTotalPrice: "400", placements }) });
+  await openSaved();
+  expect(screen.getByRole("region", { name: "Time, Warsaw" })).toBeVisible();
+  fireEvent.change(await screen.findByLabelText("Own time"), { target: { value: "18:00" } });
+  await toPost();
+  await next();
+  await question("Review");
+  expect(screen.getByText(/18:00 · /)).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  // 18:00 in Warsaw, not 18:00 in Kyiv.
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.scheduledAt, item.timezone])).toEqual([
+    ["2026-06-16T16:00:00.000Z", "Europe/Warsaw"], ["2026-06-16T16:00:00.000Z", "Europe/Warsaw"]]);
 });
