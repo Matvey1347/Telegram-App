@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeAuthReturnTo } from "./auth";
+import { getAuthRedirectPath, normalizeAuthReturnTo } from "./auth";
 
 describe("normalizeAuthReturnTo (audit 2026-12-20 H-1)", () => {
   it.each([
@@ -22,5 +22,13 @@ describe("normalizeAuthReturnTo (audit 2026-12-20 H-1)", () => {
 
   it("rejects auth pages", () => {
     expect(normalizeAuthReturnTo("/login")).toBeNull();
+    expect(normalizeAuthReturnTo("/new/login?x=1")).toBeNull();
+  });
+
+  it("signs in inside the new design when it is open by its address", () => {
+    window.history.replaceState(null, "", "/new/finance");
+    expect(getAuthRedirectPath()).toBe("/new/login?redirect=%2Fnew%2Ffinance");
+    window.history.replaceState(null, "", "/finance");
+    expect(getAuthRedirectPath()).toBe("/login?redirect=%2Ffinance");
   });
 });

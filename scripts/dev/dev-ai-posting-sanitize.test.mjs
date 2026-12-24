@@ -50,6 +50,12 @@ test("sanitizing neutralizes nullable and NOT NULL secrets in one transaction", 
   assert.match(sql, /"webhookStatus" = 'NOT_CONFIGURED'/u);
 });
 
+test("rows with a short NOT NULL token are deleted before the generic placeholder can overflow it", () => {
+  const sql = buildSanitizeSql(parseColumns("AiSubscriptionLease|token|character varying|NO"));
+  const removed = sql.indexOf('DELETE FROM public."AiSubscriptionLease"');
+  assert.ok(removed > 0 && removed < sql.indexOf('UPDATE "AiSubscriptionLease"'));
+});
+
 test("login hashes are copied as they are, in sanitizing and in the residue check", () => {
   assert.doesNotMatch(buildSanitizeSql(columns), /passwordHash/u);
   assert.doesNotMatch(buildResidueCheckSql(columns), /passwordHash/u);
