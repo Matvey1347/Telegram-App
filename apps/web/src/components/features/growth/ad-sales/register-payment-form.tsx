@@ -11,6 +11,7 @@ import {
   toNumber,
 } from "@/lib/features/growth/telegram-ad-sales";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
+import { useDealText } from "../use-deal-text";
 import { resolvePaymentTime } from "./payment-time";
 import {
   PaymentEditor,
@@ -44,6 +45,7 @@ export function RegisterPaymentForm({
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
 }) {
+  const { t } = useDealText();
   const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
   const preferredAccount = matchingAccounts.find((account) => account.isActive);
   const initialAmount = toNumber(
@@ -79,8 +81,8 @@ export function RegisterPaymentForm({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone}), independent of the placement schedule.</p>
-      {!preferredAccount && <p className="text-sm text-amber-300" role="status">No active account in the deal currency ({sale.settlementCurrency}). Select or create a matching account in Finance. Cross-currency allocations are not supported.</p>}
+      <p className="text-xs text-neutral-400">{t("dealCard.finance.timeHint", { timezone: paymentTimezone })}</p>
+      {!preferredAccount && <p className="text-sm text-amber-300" role="status">{t("dealCard.payment.noAccount", { currency: sale.settlementCurrency })}</p>}
       <PaymentEditor
         payment={payment}
         accounts={matchingAccounts}
@@ -89,19 +91,16 @@ export function RegisterPaymentForm({
         }
       />
       <div className="rounded-lg border border-sky-900/60 bg-sky-950/25 px-3 py-2.5 text-sm text-sky-100">
-        The payment will be split automatically across the unpaid channel
-        placements.
+        {t("dealCard.payment.split")}
         {allocation.allocations.length ? (
           <span className="ml-1 text-sky-300">
-            {allocation.allocations.length} placement
-            {allocation.allocations.length === 1 ? "" : "s"} covered.
+            {t(allocation.allocations.length === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: allocation.allocations.length })}
           </span>
         ) : null}
       </div>
       {allocation.unallocatedAmount !== "0" ? (
         <p className="text-sm text-sky-300">
-          {allocation.unallocatedAmount} {payment.currency} will be recorded as
-          an unallocated payment amount, not attributed to a placement.
+          {t("dealCard.payment.unallocated", { amount: `${allocation.unallocatedAmount} ${payment.currency}` })}
         </p>
       ) : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
@@ -112,7 +111,7 @@ export function RegisterPaymentForm({
           onClick={onCancel}
           disabled={isBusy}
         >
-          Cancel
+          {t("dealCard.payment.cancel")}
         </Button>
         <Button
           type="button"
@@ -127,11 +126,11 @@ export function RegisterPaymentForm({
           onClick={async () => {
             const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
             if (!paidAt) {
-              setError("Choose a valid payment date and time.");
+              setError(t("dealCard.payment.invalidTime"));
               return;
             }
             if (!fitsMoneyColumn(sent(amount))) {
-              setError("Amounts can have at most 30 digits after the decimal point.");
+              setError(t("dealCard.error.digits"));
               return;
             }
             setSubmitting(true);
@@ -150,14 +149,14 @@ export function RegisterPaymentForm({
               setError(
                 cause instanceof Error
                   ? cause.message
-                  : "Could not create the finance transaction.",
+                  : t("dealCard.payment.error"),
               );
             } finally {
               setSubmitting(false);
             }
           }}
         >
-          {isBusy ? "Saving…" : "Create transaction"}
+          {isBusy ? t("dealCard.payment.saving") : t("dealCard.payment.submit")}
         </Button>
       </div>
     </div>

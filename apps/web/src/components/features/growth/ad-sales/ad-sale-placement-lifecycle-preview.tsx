@@ -59,7 +59,7 @@ function lifecycleLabel(placements: Placement[]) {
 
 function formatsLabel(placements: Placement[]) {
   return [
-    ...new Set(placements.map(placementFormatLabel).filter(Boolean)),
+    ...new Set(placements.map((placement) => placementFormatLabel(placement)).filter(Boolean)),
   ].join(", ");
 }
 
