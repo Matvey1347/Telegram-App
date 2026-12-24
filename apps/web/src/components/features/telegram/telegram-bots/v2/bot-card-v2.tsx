@@ -111,7 +111,7 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
   const runtime = bot.runtimes.find((item) => item.environment === environment);
   const finance = bot.applicationType === "FINANCE";
   const summary = bot.applicationSummary?.finance;
-  const metrics = summary?.PRODUCTION ?? summary?.LOCAL;
+  const metrics = summary?.[environment];
   const refreshing = checking?.id === bot.id && checking.environment === environment;
   const other = bot.runtimes[0]?.environment === "LOCAL" ? "PRODUCTION" : "LOCAL";
   return (

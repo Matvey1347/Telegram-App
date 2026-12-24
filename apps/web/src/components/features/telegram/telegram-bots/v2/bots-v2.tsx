@@ -10,6 +10,7 @@ import type {
   TelegramBotRuntimeEnvironment,
 } from "@telegram-system/shared";
 import { CardMenuLink } from "@/components/ui/card-actions-menu";
+import { ErrorState } from "@/components/ui/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import { Button, PageHeader, Row, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
 import type { TelegramBot } from "@/lib/api";
@@ -125,6 +126,8 @@ export function BotsV2(props: BotsV2Props) {
                   />
                 }
               />
+            ) : system.overview.isError ? (
+              <ErrorState text="Could not load system bot analytics." onRetry={() => void system.overview.refetch()} />
             ) : null}
             <QueryContentState
               isLoading={botsQuery.isLoading}

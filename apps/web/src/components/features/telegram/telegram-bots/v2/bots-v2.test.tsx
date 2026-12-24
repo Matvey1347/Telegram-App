@@ -119,4 +119,26 @@ describe("Telegram bots in v2", () => {
     expect(screen.getByRole("button", { name: "Refresh from Telegram" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit bot" })).toBeInTheDocument();
   });
+
+  it("shows the metrics of the chosen Groshly version", async () => {
+    const groshly = bot("fin", "FINANCE", "Groshly");
+    const metrics = (registeredUsers: number) => ({ registeredUsers, paidUsers: 0, activeSubscriptions: 0, failedPayments: 0 });
+    groshly.runtimes.push({ ...groshly.runtimes[0]!, id: "fin-local", environment: "LOCAL" });
+    groshly.applicationSummary = { applicationType: "FINANCE", finance: { PRODUCTION: metrics(901), LOCAL: metrics(17) } };
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([groshly]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
+    expect(screen.getByText("901")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Local" }));
+    expect(screen.getByText("17")).toBeInTheDocument();
+    expect(screen.queryByText("901")).toBeNull();
+  });
+
+  it("reports a failed system bot load and retries", async () => {
+    const overview = vi.spyOn(configuredBotsApi, "overview").mockRejectedValue(new Error("boom"));
+    renderPage();
+    expect(await screen.findByText("Could not load system bot analytics.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(overview).toHaveBeenCalledTimes(2);
+  });
 });
