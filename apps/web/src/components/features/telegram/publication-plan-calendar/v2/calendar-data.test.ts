@@ -1,0 +1,47 @@
+import { expect, it } from "vitest";
+import { calendarDays, requestRanges, combineCalendar } from "./calendar-data";
+
+it("requests three calendar months across DST using consecutive workspace midnights", () => {
+  const days = calendarDays("threeMonths", "2028-02-29");
+  expect(days).toHaveLength(90);
+  const ranges = requestRanges(days, "Europe/Warsaw");
+  expect(ranges[0].from).toBe("2028-01-31T23:00:00.000Z");
+  expect(ranges.at(-1)?.to).toBe("2028-04-30T22:00:00.000Z");
+  expect(ranges.every((r,i) => (!i || ranges[i-1].to === r.from) &&
+    Date.parse(r.to) - Date.parse(r.from) <= 62 * 86400000)).toBe(true);
+});
+
+it("keeps plan prices, counts an ad only once and blocks a free slot even under a post filter", () => {
+  const at = "2030-01-01T22:30:00.000Z";
+  const ad = { id:"ad", channelId:"a", title:"Example", kind:"AD" as const, adSaleId:"s", scheduledAt:at, slotId:null };
+  const slot = { slotId:"1", title:"", kind:"AD" as const, scheduledAt:at, time:"22:30", timezone:"UTC", state:"AVAILABLE" as const };
+  const data = combineCalendar([{ ...ad, placementAmount:{currency:"USD",amount:"4"} }], [{
+    placements:[], adSlotsByChannel:{a:[slot], b:[slot]}, publications:[
+      { ...ad, at, status:"SCHEDULED" },
+      { id:"p", channelId:"a", at, title:"Post", kind:"CONTENT", status:"SCHEDULED" }
+    ]}], "Asia/Tokyo");
+  const day = data.get("2030-01-02")!;
+  expect(day.events.map(e => e.id)).toEqual(["ad","p"]);
+  expect(day.events[0].placementAmount?.amount).toBe("4");
+  expect(day.events.every(e => e.conflict)).toBe(true);
+  expect(day.slots.map(s => s.channelId)).toEqual(["b"]);
+});
+
+it("attaches sibling deliveries to their publication by managed ID, even after delivery lag", () => {
+  const at="2030-01-02T18:00:00.000Z";
+  const deliveries = ["a","b"].map(channelId=>({channelId,scheduledAt:at,managedPostId:"m"+channelId}));
+  const plan = {id:"plan:pub:a:"+at,channelId:"a",title:"Exchange",scheduledAt:at,kind:"VP" as const,
+    crossPromotionPlanId:"plan",publicationId:"pub",slotId:null,deliveries};
+  const data = combineCalendar([plan], [{placements:[],adSlotsByChannel:{},publications:deliveries.map(d=>({
+    channelId:d.channelId,id:d.managedPostId,title:"Other title",kind:"VP",status:"PUBLISHED",at:"2030-01-02T18:01:01.000Z",
+  }))}],"UTC");
+  expect(data.get("2030-01-02")?.events.map(e=>[e.channelId,e.crossPromotionPlanId,e.status])).toEqual([
+    ["a","plan","PUBLISHED"], ["b","plan","PUBLISHED"],
+  ]);
+});
+
+it("marks unpaid inventory without treating an absent payment status as paid", () => {
+  const ad = {id:"a",title:"Sale",channelId:"a",kind:"AD" as const,slotId:null,scheduledAt:"2030-01-02T18:00:00Z"};
+  const result = combineCalendar([ad,{...ad,id:"b"}],[],"UTC",new Map([["a","UNPAID"]]));
+  expect(result.get("2030-01-02")?.events.map(e=>e.payment)).toEqual(["UNPAID",undefined]);
+});

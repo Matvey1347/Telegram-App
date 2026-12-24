@@ -31,6 +31,7 @@ export function useFinanceTransactionFilters(
 ) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [type, changeType] = useState<"income" | "expense" | "all">("all");
   const [accountId, setAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
 
@@ -46,10 +47,11 @@ export function useFinanceTransactionFilters(
     () => ({
       ...financeOverviewQuery(period, page),
       ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      ...(type !== "all" ? { type } : {}),
       ...(accountId ? { accountId } : {}),
       ...(categoryId ? { categoryId } : {}),
     }),
-    [accountId, categoryId, debouncedSearch, page, period],
+    [accountId, categoryId, debouncedSearch, page, period, type],
   );
   const resetPage = () => setPage((current) => ({ ...current, page: 1 }));
 
@@ -58,6 +60,8 @@ export function useFinanceTransactionFilters(
     search,
     accountId,
     categoryId,
+    type,
+    setType: (value: typeof type) => { changeType(value); resetPage(); },
     setSearch: (value: string) => {
       setSearch(value);
       resetPage();

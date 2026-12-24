@@ -21,6 +21,7 @@ export type Config = {
   historyMode: string;
   historyFrom: string;
   variedLength: boolean;
+  editorialRotation?: { lengthId: string; rubricId?: string; visualDirection?: string }[];
   emojiPolicy: "start" | "end" | "contextual";
   ending: string;
   hashtags: string;
@@ -81,6 +82,7 @@ function comparableConfig(value?: Config): Config {
     historyMode: config.historyMode ?? "all",
     historyFrom: config.historyFrom ?? "",
     variedLength: config.variedLength ?? true,
+    editorialRotation: config.editorialRotation ?? [],
     emojiPolicy: config.emojiPolicy ?? "contextual",
     ending: config.ending ?? "",
     hashtags: config.hashtags ?? "disabled",

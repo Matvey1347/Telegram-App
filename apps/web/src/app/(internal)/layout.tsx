@@ -5,6 +5,7 @@ import { APPEARANCE_COOKIE, appearanceScript, DESIGN_OVERRIDE_COOKIE, resolveApp
 import "./nexeloq-v2.css";
 import "./nexeloq-v2/charts.css";
 import "./nexeloq-v2/components.css";
+import "./nexeloq-v2/crm.css";
 
 export default async function InternalLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
