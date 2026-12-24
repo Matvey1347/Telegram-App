@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button, Input, Modal } from "@/components/ui/v2/primitives";
+import { Button, Modal } from "@/components/ui/v2/primitives";
+import { TimeInput } from "@/components/ui/time-input";
 import { useAuth } from "@/hooks/use-auth";
 import { telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/http/api-client";
@@ -105,7 +106,7 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
         return <button key={slot.scheduledAt} aria-pressed={t===time} onClick={()=>setTime(t)}>{t}</button>;
       })}</div>
       {(occupancy.isError || plan.isError) && <p role="alert">{ru?"Не удалось проверить свободное время":"Could not check availability"}</p>}
-      <label>{ru?"Своё время":"Custom time"} · {zone}<Input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>
+      <label>{ru?"Своё время":"Custom time"} · {zone}<TimeInput value={time} onChange={e=>setTime(e.target.value)}/></label>
       {busy && <p role="alert" className="text-amber-300">{ru?"Пересечение с другим выходом":"Overlaps another publication"}</p>}
       {move.isError && <p role="alert" className="text-rose-300">{apiErrorMessage(move.error)}</p>}
       <Button loading={move.isPending} disabled={!target || same || Date.parse(target)<=Date.now()}
