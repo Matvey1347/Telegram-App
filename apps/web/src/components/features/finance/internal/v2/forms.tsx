@@ -13,20 +13,34 @@ import { convertMoney } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
-import { transactionCategoryPurpose, useTransactionForm, type TransactionModalProps } from "../transaction-modal";
+import { transactionCategoryPurpose, useTransactionForm, type InternalTransactionValues, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
 import styles from "./forms.module.css";
 
-function Sheet({ title, question, form, action, saving, onClose, children }: {
-  title: string; question: string; form: string; action: string;
+export type MoneyKind = "expense" | "income" | "transfer";
+export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues> };
+/** Set when the form is one tab of the "Finance" window: `values` start the form, `leave` takes them to another tab. */
+export type MoneyTab = { values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
+
+function MoneyTabs({ kind, choose }: { kind: MoneyKind; choose: (kind: MoneyKind) => void }) {
+  const { t } = useI18n();
+  return <div className="mb-4"><SegmentedControl tabs ariaLabel={t("moneyForm.whatToRecord")} value={kind} onChange={choose} options={[
+    { value: "expense", label: t("moneyForm.expense") }, { value: "income", label: t("moneyForm.income") },
+    { value: "transfer", label: t("moneyForm.transfer") },
+  ]} /></div>;
+}
+
+function Sheet({ title, question, form, action, saving, onClose, tabs, children }: {
+  title: string; question: string; form: string; action: string; tabs?: ReactNode;
   saving?: boolean; onClose: () => void; children: ReactNode;
 }) {
   const { t } = useI18n();
   // DateInput and IconPicker use document-level popovers, so keep the shared portal host.
-  return <Modal open onClose={onClose} size="sm" loading={saving} title={title}
+  return <Modal open onClose={onClose} size="sm" loading={saving} title={tabs ? t("moneyForm.finance") : title}
     leadingHeaderAction={<button className="text-blue-300" onClick={onClose}>{t("moneyForm.cancel")}</button>}
     footer={<Button type="submit" form={form} loading={saving} className="w-full">{action}</Button>}>
     <div className={styles.sheet}>
+      {tabs}
       <h2 className="mb-3 text-2xl font-semibold tracking-tight">{question}</h2>
       {children}
     </div>
@@ -104,10 +118,10 @@ function Details({ date, description, children }: { date: string; description?: 
   </details>;
 }
 
-export function RecordTransaction(props: TransactionModalProps) {
+export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps, "title"> & { title?: string; tab?: MoneyTab }) {
   const { t } = useI18n();
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
-  const f = useTransactionForm(props);
+  const f = useTransactionForm({ ...props, draft: tab?.values.transaction });
   const { register, watch, setValue, type, formId, errors } = f;
   const income = type === "income";
   const title = income ? t("moneyForm.income") : t("moneyForm.expense");
@@ -129,8 +143,14 @@ export function RecordTransaction(props: TransactionModalProps) {
   const amount = watch("amount");
   // The shared form starts every new record at 0, on opening and when its lists arrive. A zero typed later ("0.50") is the user's.
   const { open, initialType, categories } = props;
-  useEffect(() => { if (open && !initial) setValue("amount", Number.NaN); }, [open, initial, initialType, categories, setValue]);
+  // A tab of "Finance" keeps the amount brought from another tab, and its form is not reset when the categories arrive.
+  const brought = Boolean(tab?.values.transaction?.amount);
+  const resetBy = tab ? undefined : categories;
+  useEffect(() => { if (open && !initial && !brought) setValue("amount", Number.NaN); }, [open, initial, brought, initialType, resetBy, setValue]);
   return <Sheet title={title} question={question} onClose={onClose} saving={saving} form={formId}
+    // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
+    tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
+      ? tab.leave(kind, { ...tab.values, transaction: f.getValues() }) : setValue("type", kind)} />}
     action={initial ? t("moneyForm.save") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
       <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
@@ -163,23 +183,23 @@ export function RecordTransaction(props: TransactionModalProps) {
         <DateInput {...register("date", { required: true })} value={watch("date")} />
         <Input aria-label={t("moneyForm.description")} placeholder={t("moneyForm.description")} {...register("description")} />
         <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onChange={id => setValue("iconId", id)} />
-        <SegmentedControl value={type} onChange={next => setValue("type", next)}
-          options={[{ value: "income", label: t("moneyForm.income") }, { value: "expense", label: t("moneyForm.expense") }]} />
+        {!tab && <SegmentedControl value={type} onChange={next => setValue("type", next)}
+          options={[{ value: "income", label: t("moneyForm.income") }, { value: "expense", label: t("moneyForm.expense") }]} />}
       </Details>
       {!!Object.keys(errors).length && <p role="alert">{t("moneyForm.check")}</p>}
     </form>
   </Sheet>;
 }
 
-export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }: ComponentProps<typeof TransferModal>) {
+export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, tab }: ComponentProps<typeof TransferModal> & { tab?: MoneyTab }) {
   const { t } = useI18n();
   const id = useId();
   const { choices, start } = useRichestFirst(mergeTransferAccounts(accounts, initial));
-  const { register, handleSubmit, control, setValue, formState: { errors } } = useForm<TransferFormValues>({
+  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<TransferFormValues>({
     defaultValues: {
       fromAccountId: initial?.fromAccountId ?? "", toAccountId: initial?.toAccountId ?? "",
       fromAmount: initial ? Number(initial.fromAmount) : undefined, toAmount: initial ? Number(initial.toAmount) : undefined,
-      date: localDate(initial?.date), description: initial?.description ?? "",
+      date: localDate(initial?.date), description: initial?.description ?? "", ...tab?.values.transfer,
     },
   });
   const [from, to, amount, date, description] = useWatch({
@@ -194,7 +214,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
   useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
   const different = fromCurrency !== toCurrency;
   // A saved fee or FX conversion is already an explicit receipt.
-  const [manualReceipt, setManualReceipt] = useState(Boolean(initial && (initial.fromCurrency !== initial.toCurrency ||
+  const [manualReceipt, setManualReceipt] = useState(Boolean(tab?.values.transfer?.toAmount || initial && (initial.fromCurrency !== initial.toCurrency ||
     Number(initial.fromAmount) !== Number(initial.toAmount))));
   useEffect(() => {
     if (manualReceipt || !fromCurrency || !toCurrency) return;
@@ -202,6 +222,8 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
   }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
   return <Sheet title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
+    tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
+      transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
     action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
       <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}

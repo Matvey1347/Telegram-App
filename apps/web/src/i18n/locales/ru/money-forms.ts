@@ -4,6 +4,8 @@ const moneyForms = {
   "moneyForm.cancel": "Отмена",
   "moneyForm.lowBalance": "На счёте меньше",
   "moneyForm.lowBalanceNote": "Записать всё равно можно.",
+  "moneyForm.finance": "Финансы",
+  "moneyForm.whatToRecord": "Что записать",
   "moneyForm.today": "Сегодня",
   "moneyForm.noDescription": "без описания",
   "moneyForm.description": "Описание",

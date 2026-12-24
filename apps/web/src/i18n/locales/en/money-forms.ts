@@ -2,6 +2,8 @@ const moneyForms = {
   "moneyForm.cancel": "Cancel",
   "moneyForm.lowBalance": "The account holds less",
   "moneyForm.lowBalanceNote": "You can still record it.",
+  "moneyForm.finance": "Finance",
+  "moneyForm.whatToRecord": "What to record",
   "moneyForm.today": "Today",
   "moneyForm.noDescription": "no description",
   "moneyForm.description": "Description",
