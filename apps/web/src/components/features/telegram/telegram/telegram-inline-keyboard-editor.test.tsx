@@ -66,12 +66,13 @@ describe("TelegramInlineKeyboardEditor", () => {
 });
 
 describe("TelegramInlineKeyboardPreview", () => {
-  it("lets the text of four buttons in a row shrink instead of overlapping the next button", () => {
+  it("cuts long labels of four buttons in a row like Telegram instead of overlapping the next button", () => {
     const names = ["Subscribe", "Comment", "Website", "Contacts"];
     render(<TelegramInlineKeyboardPreview buttonRows={[names.map((text) => ({ text, url: "https://example.com", style: "default" as const }))]} />);
     for (const name of names) {
-      expect(screen.getByText(name)).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+      expect(screen.getByText(name)).toHaveClass("truncate");
       expect(screen.getByText(name).parentElement).toHaveClass("min-w-0");
+      expect(screen.getByTitle(name)).toBeInTheDocument();
     }
   });
 });

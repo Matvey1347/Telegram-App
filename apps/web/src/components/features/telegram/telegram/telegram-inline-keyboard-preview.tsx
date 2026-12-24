@@ -41,7 +41,7 @@ export function TelegramInlineKeyboardPreview({
                     className="h-5 w-5 shrink-0"
                   />
                 ) : null}
-                <span className="min-w-0 [overflow-wrap:anywhere]">{button.text.replace(/!\[([^\]\r\n]*)\]\(tg:\/\/emoji\?id=[0-9]+\)/g, "$1")}</span>
+                <span className="truncate">{button.text.replace(/!\[([^\]\r\n]*)\]\(tg:\/\/emoji\?id=[0-9]+\)/g, "$1")}</span>
               </span>
               <ArrowUpRight size={11} aria-hidden="true" className="absolute right-1.5 top-1.5" />
             </button>
