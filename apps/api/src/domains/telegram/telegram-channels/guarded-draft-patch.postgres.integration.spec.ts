@@ -204,4 +204,41 @@ integration('Guarded managed draft PATCH with PostgreSQL', () => {
       }),
     ).resolves.toBe(0);
   });
+
+  it('rejects the exact revision of a draft that holds a Bot Ads creative', async () => {
+    const bot = await db.telegramBotIntegration.create({
+      data: { workspaceId, label: 'Bot Ads fixture' },
+    });
+    const runtime = await db.telegramBotRuntimeInstance.create({
+      data: {
+        workspaceId,
+        botIntegrationId: bot.id,
+        environment: 'LOCAL',
+        botTokenEncrypted: 'fixture',
+        botTokenIv: 'fixture',
+        botTokenAuthTag: 'fixture',
+        botTokenMasked: 'fixture',
+      },
+    });
+    try {
+      await db.botAdLink.create({
+        data: {
+          id: randomUUID(),
+          runtimeInstanceId: runtime.id,
+          title: 'Bot Ads creative',
+          telegramChannelId: channelId,
+          managedPostId: postId,
+        },
+      });
+
+      await expect(patch(guardedPatch())).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }),
+      ).resolves.toMatchObject({ text: 'Original draft text', updatedAt });
+    } finally {
+      await db.telegramBotIntegration.delete({ where: { id: bot.id } });
+    }
+  });
 });

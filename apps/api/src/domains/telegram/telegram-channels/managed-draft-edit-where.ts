@@ -62,6 +62,8 @@ export function managedDraftEditWhere(
       : { none: {} },
     mutualPromotionDelivery: { is: null },
     ...(precondition && {
+      // Bot Ads keep the creative of a campaign in an ordinary SYSTEM draft.
+      botAdLink: { is: null },
       deliveryClaimExpiresAt: null,
       telegramPostId: null,
       telegramMessageUrls: { isEmpty: true },
