@@ -125,6 +125,38 @@ describe('DashboardTheoryService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('reopens only a completed experiment of this workspace, for managers', async () => {
+    db.dashboardTheoryTest.updateManyAndReturn.mockResolvedValue([row]);
+    expect(await service.reopen('actor', row.id)).toEqual({
+      ...row,
+      startedOn: '2026-11-01',
+    });
+    expect(db.dashboardTheoryTest.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: 'workspace-a',
+          id: row.id,
+          endedOn: { not: null },
+        },
+        data: { endedOn: null, outcome: null },
+      }),
+    );
+    db.dashboardTheoryTest.updateManyAndReturn.mockResolvedValue([]);
+    await expect(service.reopen('actor', 'running')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    db.dashboardTheoryTest.updateManyAndReturn.mockClear();
+    authorization.require.mockResolvedValue({
+      workspaceId: 'workspace-a',
+      isOwner: false,
+      permissionKeys: [],
+    });
+    await expect(service.reopen('actor', row.id)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(db.dashboardTheoryTest.updateManyAndReturn).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid dates and cross-workspace mutations', async () => {
     await expect(
       service.create('actor', { title: 'Postcards', startedOn: '2026-02-30' }),
