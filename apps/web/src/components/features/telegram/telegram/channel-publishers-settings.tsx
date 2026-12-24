@@ -17,18 +17,21 @@ export function ChannelPublishersSettings({
   channelId,
   sources,
   draft,
-  onDraftChange: setDraft,
+  onDraftChange,
 }: {
   channelId: string;
   sources: TelegramChannelSourceAccess[];
   draft: string[] | null;
-  onDraftChange: (draft: string[] | null) => void;
+  /** Also tells the saved order that the draft changes. */
+  onDraftChange: (draft: string[] | null, saved: string[]) => void;
 }) {
   const isRussian = useOptionalI18n()?.locale === "ru";
   const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
   const queryClient = useQueryClient();
   const bots = sources.filter((source) => source.sourceType === "BOT");
-  const order = draft ?? savedPublisherOrder(sources);
+  const saved = savedPublisherOrder(sources);
+  const order = draft ?? saved;
+  const setDraft = (next: string[] | null) => onDraftChange(next, saved);
   const save = useMutation({
     mutationFn: () => telegramChannelsApi.setPublishers(channelId, order),
     onSuccess: async () => {

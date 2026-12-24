@@ -8,7 +8,9 @@ import { telegramAdSalesApi, telegramChannelsApi, telegramPublicationSchedulesAp
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
+import { telegramChannelKeys } from "@/lib/query-keys";
 import { testChannel } from "./channel-fixture";
+import { ChannelListV2 } from "./channel-list-v2";
 import { type ChannelView, ChannelWindowsV2 } from "./channel-windows-v2";
 
 const links = vi.hoisted(() => ({ saved: [] as object[] }));
@@ -21,19 +23,21 @@ vi.mock("recharts", () => {
 });
 
 const point = (date: string, subscribers: number) => ({ date, subscribers, averageViews: 90, averageReactions: 3, postsPublished: 1, invested: 1000, revenue: 500, paybackPercent: 50, adsLeft: 4 });
-const actions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
+const actions = { canEdit: true, onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
 const onClose = vi.fn();
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const LATIN_WORD = /[A-Za-z]{3,}/g;
 /** Names, addresses and terms that are the same in both languages. */
 const SAME = /Channel 1|Nexeloq|Telegram|TgStat|MTProto|Post Messages|https?:\S*|CPM|CPA|KPI|UAH|USD|EUR|[Ee]moji|Bot\b/g;
 
+let client: QueryClient;
+const page = (children: ReactNode) => (
+  <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
+    <ToastProvider>{children}</ToastProvider>
+  </QueryClientProvider></I18nProvider></AppearanceProvider>
+);
 async function show(view: ChannelView, channel = testChannel("1")) {
-  render(
-    <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ToastProvider><ChannelWindowsV2 channel={channel} view={view} onClose={onClose} {...actions} /></ToastProvider>
-    </QueryClientProvider></I18nProvider></AppearanceProvider>,
-  );
+  render(page(<ChannelWindowsV2 channel={channel} view={view} onClose={onClose} {...actions} />));
   return screen.findByRole("dialog");
 }
 
@@ -44,6 +48,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   links.saved = [];
   window.localStorage.clear();
   vi.spyOn(telegramChannelsApi, "performanceHistory").mockResolvedValue({ range: "7d", periodDays: 7, currency: "UAH", points: [point("2026-02-01T00:00:00.000Z", 1250), point("2026-02-07T00:00:00.000Z", 1200)] } as never);
@@ -160,6 +165,66 @@ describe("ChannelWindowsV2", () => {
     // The slot is now the last one ticked, and still the plan is the saved one.
     await userEvent.click(morning);
     await expectQuestion(false);
+  });
+
+  it("still knows the saved publishers when the loaded ones are long forgotten", async () => {
+    const bot = { sourceId: "first", sourceType: "BOT", displayName: "first", publishingOrder: 1, permissions: { canPostMessages: true } };
+    vi.spyOn(telegramChannelsApi, "analyticsSources").mockResolvedValue({ sources: [bot] } as never);
+    const sheet = await show("settings");
+    const open = (tab: string) => userEvent.click(within(sheet).getByRole("tab", { name: tab }));
+    const forget = async () => {
+      await open("Экономика");
+      client.removeQueries({ queryKey: telegramChannelKeys.analyticsSources("1") });
+      await open("Оформление");
+    };
+    await open("Источники");
+    await userEvent.click(await within(sheet).findByRole("button", { name: "Убрать first" }));
+    await forget();
+    await expectQuestion(true);
+    await open("Источники");
+    await userEvent.click(await within(sheet).findByRole("button", { name: "Назначить first" }));
+    await forget();
+    await expectQuestion(false);
+  });
+
+  it("takes the publishers as saved once they are, even if the rest of the save failed", async () => {
+    const bot = { sourceId: "first", sourceType: "BOT", displayName: "first", publishingOrder: 1, permissions: { canPostMessages: true } };
+    vi.spyOn(telegramChannelsApi, "analyticsSources").mockResolvedValue({ sources: [bot] } as never);
+    vi.spyOn(telegramChannelsApi, "updateQuiet").mockRejectedValue(new Error("offline"));
+    const publishers = vi.spyOn(telegramChannelsApi, "setPublishers").mockResolvedValue([] as never);
+    const sheet = await show("settings");
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Источники" }));
+    await userEvent.click(await within(sheet).findByRole("button", { name: "Убрать first" }));
+    const save = within(sheet).getByRole("button", { name: "Сохранить" });
+    await userEvent.click(save);
+    await waitFor(() => expect(publishers).toHaveBeenCalledWith("1", []));
+    await waitFor(() => expect(save).toBeEnabled());
+    // Back in the list is now the change: the server has no publishers.
+    await userEvent.click(await within(sheet).findByRole("button", { name: "Назначить first" }));
+    await expectQuestion(true);
+  });
+
+  it("closes the settings, unsaved, when the right to edit is taken away, and does not bring them back with it", async () => {
+    const save = vi.spyOn(telegramChannelsApi, "updateQuiet").mockResolvedValue({} as never);
+    const list = (canEdit: boolean) => page(<ChannelListV2 channels={[testChannel("1")]} loading={false} failed={false} sort="subscribers" {...actions} canEdit={canEdit} />);
+    const { rerender } = render(list(true));
+    await userEvent.click(screen.getByRole("button", { name: /Открыть настройки/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Настройки канала" });
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Экономика" }));
+    await userEvent.type(within(sheet).getAllByRole("textbox")[0], "1");
+    await userEvent.keyboard("{Escape}");
+    expect(question()).toBeInTheDocument();
+    for (const canEdit of [false, true]) {
+      rerender(list(canEdit));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(["stats", "sources"] as const)("keeps the window of the %s, which only shows, without the right to edit", async (view) => {
+    render(page(<ChannelWindowsV2 channel={testChannel("1")} view={view} onClose={onClose} {...actions} canEdit={false} />));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("asks about changed publishers and synchronization until they are as they were", async () => {

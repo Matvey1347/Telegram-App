@@ -42,7 +42,6 @@ import {
 import {
   samePublicationSchedule,
   savedPublicationSchedule,
-  savedPublisherOrder,
 } from "./channel-settings-saved";
 import { ChannelSystemBotAccessModal } from "./channel-system-bot-access-modal";
 import { useModalAction } from "@/hooks/use-modal-action";
@@ -79,7 +78,9 @@ export function ChannelSettingsModal({
 }) {
   const { say, v2 } = useWindowText();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
-  const [publisherDraft, setPublisherDraft] = useState<string[] | null>(null);
+  /** `saved` is remembered with the first change: the loaded sources may be forgotten before the window closes. */
+  const [publisherChange, setPublisherChange] = useState<{ order: string[]; saved: string[] } | null>(null);
+  const publisherDraft = publisherChange?.order ?? null;
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
   const [openedDraft, setOpenedDraft] = useState(draft);
   const [leaving, setLeaving] = useState(false);
@@ -118,18 +119,14 @@ export function ChannelSettingsModal({
   }).percent;
   const updateDraft = (patch: Partial<ChannelSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  // Loaded by the sources tab, the only place where the publishers can be changed.
-  const savedSources = queryClient.getQueryData<
-    Awaited<ReturnType<typeof telegramChannelsApi.analyticsSources>>
-  >(telegramChannelKeys.analyticsSources(channel.id));
   const settingsOf = (value: ChannelSettingsDraft) =>
     JSON.stringify({ ...buildChannelSettingsPayload(value), autoSyncEnabled: null });
   const unsaved =
     settingsOf(draft) !== settingsOf(openedDraft) ||
     Object.keys(syncChanges).length > 0 ||
     autoSyncChange !== undefined ||
-    (publisherDraft !== null &&
-      publisherDraft.join() !== savedPublisherOrder(savedSources?.sources ?? []).join()) ||
+    (publisherChange !== null &&
+      publisherChange.order.join() !== publisherChange.saved.join()) ||
     (publicationScheduleDraft !== null &&
       !samePublicationSchedule(publicationScheduleDraft, savedPublicationSchedule(scheduleAssignment.data)));
   /** Escape, the backdrop and the cross; «Cancel» drops the changes on purpose. */
@@ -163,6 +160,9 @@ export function ChannelSettingsModal({
             ? Promise.resolve(null)
             : telegramChannelsApi.setPublishers(channel.id, publisherDraft),
         ]);
+        // The publishers are saved even if the rest is not.
+        if (publisherDraft !== null && settled[2].status === "fulfilled")
+          setPublisherChange({ order: publisherDraft, saved: publisherDraft });
         const failed = settled.find(
           (item): item is PromiseRejectedResult => item.status === "rejected",
         );
@@ -351,7 +351,11 @@ export function ChannelSettingsModal({
         <ChannelSourcesSettings
           channel={channel}
           publisherDraft={publisherDraft}
-          onPublisherDraftChange={setPublisherDraft}
+          onPublisherDraftChange={(order, saved) =>
+            setPublisherChange(
+              (current) => order && { order, saved: current?.saved ?? saved },
+            )
+          }
           autoSyncEnabled={autoSyncChange}
           syncChanges={syncChanges}
           onSyncChange={(key, value, baseline) =>

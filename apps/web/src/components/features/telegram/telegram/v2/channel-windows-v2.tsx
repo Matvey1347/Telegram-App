@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
 import type { TelegramChannel } from "@/lib/api";
 import { ChannelDynamicsSkeleton } from "../channel-dynamics-skeleton";
 import { ExternalChannelAdAnalysis } from "../external-channel-ad-analysis";
@@ -20,6 +21,12 @@ export function ChannelWindowsV2({ channel, view, onClose, ...actions }: { chann
   const { say } = useWindowText();
   const { preview } = channel;
   const owned = Boolean(channel.adminLinks?.length);
+  // The right to edit may be taken away while the settings are open; the other windows only show.
+  const forbidden = view === "settings" && !actions.canEdit;
+  useEffect(() => {
+    if (forbidden) onClose();
+  }, [forbidden, onClose]);
+  if (forbidden) return null;
   if (view === "sources") return <TrafficModal channel={channel} onClose={onClose} />;
   if (view === "settings") return <SettingsModal channel={channel} currencySettings={actions.currencySettings} canManageBot={owned} onClose={onClose} />;
   const economics = preview?.displayAssetEconomics ?? preview?.financialSummary?.assetEconomics;
