@@ -1,5 +1,6 @@
 import en from "@/i18n/locales/en/common";
 import agents from "./agents";
+import crmClients from "./crm-clients";
 
 const common = {
   ...agents,
@@ -178,6 +179,7 @@ const common = {
   "aiSection.limit_reached": "Лимит достигнут: новая генерация остановлена, готовые посты публикуются.",
   "aiSection.limit_scope": "Финансовый бот и подписка ChatGPT в лимит не входят.",
   "aiSection.agents": "Агенты",
+  ...crmClients,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",

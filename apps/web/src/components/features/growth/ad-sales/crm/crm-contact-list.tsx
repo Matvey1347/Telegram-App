@@ -25,7 +25,7 @@ import {
   type CrmContactsParams,
 } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { crmText } from "./crm-copy";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { crmPermissions } from "./crm-permissions";
 import {
@@ -66,6 +66,7 @@ export function CrmContactList({
   /** v2 draws its own filters over the same state; classic keeps the toolbar below. */
   renderFilters?: (props: CrmContactFiltersV2Props) => React.ReactNode;
 } = {}) {
+  const t = useCrmSalesCopy();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -243,7 +244,7 @@ export function CrmContactList({
       link.remove();
       URL.revokeObjectURL(url);
     } catch {
-      setExportError("Could not export clients. Please try again.");
+      setExportError(t("crmClients.export.failed"));
     } finally {
       setExporting(false);
     }
@@ -279,8 +280,8 @@ export function CrmContactList({
         const tag = query.data?.availableTags.find((option) => option.id === id);
         if (tag && isCrmLocalTag(tag)) createTag({ remove: tag, onDeleted: () => setTagIds((current) => current.filter((value) => value !== id)) });
       } : undefined}
-      placeholder="Filter by tags"
-      searchPlaceholder="Search tags"
+      placeholder={t("crmClients.filters.tags")}
+      searchPlaceholder={t("crmClients.filters.searchTags")}
       className="min-w-0 flex-1"
     />
   );
@@ -291,10 +292,10 @@ export function CrmContactList({
       onClick={() => void downloadExport()}
       disabled={exporting}
       aria-busy={exporting}
-      aria-label="Export clients"
+      aria-label={t("crmClients.export.label")}
     >
       <Download size={15} />
-      {exporting ? "Exporting…" : "Export"}
+      {exporting ? t("crmClients.export.pending") : t("crmClients.export.action")}
     </Button>
   );
 
@@ -312,8 +313,12 @@ export function CrmContactList({
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <p className="text-sm font-medium text-neutral-300">
               {query.data
-                ? `${(query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0)} all clients · ${query.data.counts?.tagged ?? 0} with tags · ${query.data.counts?.untagged ?? 0} without tags`
-                : "All clients, clients with tags, and clients without tags"}
+                ? t("crmClients.counts", {
+                    total: (query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0),
+                    tagged: query.data.counts?.tagged ?? 0,
+                    untagged: query.data.counts?.untagged ?? 0,
+                  })
+                : t("crmClients.countsPending")}
             </p>
           </div>
           <div className="flex w-full shrink-0 flex-col gap-2 sm:flex-row lg:max-w-2xl">
@@ -322,12 +327,12 @@ export function CrmContactList({
               onChange={(event) => {
                 setSegment(event.target.value as CrmContactSegment);
               }}
-              aria-label="Client segment"
+              aria-label={t("crmClients.filters.segment")}
               className="min-w-44"
             >
-              <option value="ALL">All clients</option>
-              <option value="TAGGED">With tags</option>
-              <option value="UNTAGGED">Without tags</option>
+              <option value="ALL">{t("crmClients.segment.all")}</option>
+              <option value="TAGGED">{t("crmClients.segment.tagged")}</option>
+              <option value="UNTAGGED">{t("crmClients.segment.untagged")}</option>
             </Select>
             {tagFilter}
             <Input
@@ -335,8 +340,8 @@ export function CrmContactList({
               onChange={(event) => {
                 setSearch(event.target.value);
               }}
-              placeholder="Search contacts"
-              aria-label="Search contacts"
+              placeholder={t("crmClients.filters.search")}
+              aria-label={t("crmClients.filters.search")}
               className="min-w-0 flex-1"
             />
             {exportButton}
@@ -345,12 +350,12 @@ export function CrmContactList({
       )}
       {exportError ? <p className="mb-3 text-sm text-rose-300">{exportError}</p> : null}
       {showContactsSkeleton ? <CrmContactsSkeleton count={12} /> : null}
-      {query.error && !query.data && <ErrorState text="Contacts could not be loaded." onRetry={() => void query.refetch()} />}
+      {query.error && !query.data && <ErrorState text={t("crmClients.list.failed")} onRetry={() => void query.refetch()} />}
       {!showContactsSkeleton && !query.error && !query.data?.items.length ? (
-        <EmptyState text={crmText("states.emptyContacts")} />
+        <EmptyState text={t("crmClients.list.empty")} />
       ) : null}
       {!showContactsSkeleton && query.data?.items.length ? (
-        <div aria-label="Contacts">
+        <div aria-label={t("crmClients.list.label")}>
           <CrmStatusBoard view={view} contacts={query.data.items} canSend={permissions.canSendManual} renderCard={(contact, moveStatus) => {
               const canEdit =
                 !contact.isUnassignedClient &&
