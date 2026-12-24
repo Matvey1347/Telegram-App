@@ -163,9 +163,13 @@ export class TransactionsService {
       }),
       this.prisma.transaction.count({ where }),
     ]);
-    const linkedPayments = query.displayCurrency
-      ? items.map(getTransactionAdSalePayment)
-      : undefined;
+    const withClient = await this.authorization.can(
+      userId,
+      'adSales.sales.view',
+    );
+    const linkedPayments = items.map((item) =>
+      getTransactionAdSalePayment(item, { withClient }),
+    );
     const [enrichedItems, displayAmounts] = await Promise.all([
       this.purchaseChannels.attach(workspaceId, items),
       query.displayCurrency
@@ -174,7 +178,7 @@ export class TransactionsService {
             workspaceId,
             query.displayCurrency,
             items.flatMap(({ id, amount, currency, date }, index) => {
-              const payment = linkedPayments?.[index];
+              const payment = linkedPayments[index];
               const rows = [{ id, amount: amount.toString(), currency, date }];
               if (!payment) return rows;
               const paidAt = new Date(payment.paidAt);
@@ -203,7 +207,7 @@ export class TransactionsService {
     ]);
     return createPaginatedResponse(
       enrichedItems.map((item, index) => {
-        const presented = presentTransaction(item, linkedPayments?.[index]);
+        const presented = presentTransaction(item, linkedPayments[index]);
         const payment = presented.adSalePayment;
         if (payment && displayAmounts) {
           payment.displayUnallocatedAmount = displayAmounts.get(

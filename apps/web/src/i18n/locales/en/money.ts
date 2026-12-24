@@ -75,6 +75,8 @@ const money = {
   "money.result": "Result",
   "money.resultNote": "Investments and transfers between accounts are not included: they are not earnings.",
   "money.adSale": "Ad sale",
+  "money.adSaleOf": "Ad sale · {name}",
+  "money.leadsOf": "Leads · {name}",
   "money.openingInvestment": "Opening investment",
   "money.investmentFrom": "Investment from {name}",
   "money.commissionTo": "Sales commission: {name}",

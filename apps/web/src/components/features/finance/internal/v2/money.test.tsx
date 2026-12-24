@@ -170,6 +170,19 @@ it("names what the system recorded in the language of the interface and leaves t
   expect(screen.getByRole("button", { name: /Доход Реклама/ })).toBeVisible();
 });
 
+it("names the client of an advertising payment unless the deal has a name of its own", async () => {
+  const page = await transactionsApi.listPage({} as never);
+  const payment = page.items.at(-1)!;
+  const deal = (id: string, more: object) => ({ ...payment, id, adSalePayment: { ...payment.adSalePayment, saleTitle: "Ad sale", untitled: true, ...more } });
+  vi.mocked(transactionsApi.listPage).mockResolvedValueOnce({ ...page, items: [
+    deal("1", { client: "Анна К.", dealKind: "PLACEMENT" }), deal("2", { client: "Олег", dealKind: "LEADS" }),
+    deal("3", { client: "Мария", dealKind: "PLACEMENT", saleTitle: "Осенний пакет", untitled: undefined }),
+  ] } as never);
+  openMoney("transactions", "ru");
+  for (const name of ["Реклама · Анна К.", "Заявки · Олег", "Осенний пакет"]) expect(await screen.findByText(name)).toBeVisible();
+  expect(screen.queryByText(/Мария/)).toBeNull();
+});
+
 it("tells apart the categories that read the same after translation", async () => {
   const category = (id: string, name: string, type: string, isSystem: boolean) => ({ id, name, type, isSystem });
   vi.mocked(transactionCategoriesApi.listAll).mockResolvedValueOnce([

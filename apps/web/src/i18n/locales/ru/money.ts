@@ -77,6 +77,8 @@ const money: Record<keyof typeof en, string> = {
   "money.result": "Результат",
   "money.resultNote": "Инвестиции и переводы между счетами сюда не входят: это не заработок.",
   "money.adSale": "Реклама",
+  "money.adSaleOf": "Реклама · {name}",
+  "money.leadsOf": "Заявки · {name}",
   "money.openingInvestment": "Начальная инвестиция",
   "money.investmentFrom": "Инвестиция: {name}",
   "money.commissionTo": "Комиссия за продажи: {name}",

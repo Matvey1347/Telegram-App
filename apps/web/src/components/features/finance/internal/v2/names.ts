@@ -44,8 +44,9 @@ export const operationCategory = (item: Transaction, t: T) => item.categoryRef ?
 
 /** The name of the deal or what the member wrote; nothing when the operation has only its category. */
 export function operationTitle(item: Transaction, t: T) {
-  if (item.adSalePayment?.untitled) return t("money.adSale");
-  if (item.adSalePayment?.saleTitle) return item.adSalePayment.saleTitle;
+  const deal = item.adSalePayment;
+  if (deal?.untitled) return deal.client ? t(deal.dealKind === "LEADS" ? "money.leadsOf" : "money.adSaleOf", { name: deal.client }) : t("money.adSale");
+  if (deal?.saleTitle) return deal.saleTitle;
   if (item.systemDescription) for (const [pattern, key] of TITLES) {
     const match = item.description?.match(pattern);
     if (match) return t(key, { name: match[1] ?? "" });

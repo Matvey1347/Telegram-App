@@ -123,6 +123,46 @@ describe('linked ad sale transactions', () => {
     });
   });
 
+  it.each([
+    [true, { client: 'Anna K.', dealKind: 'LEADS' }],
+    [false, {}],
+  ])(
+    'names the client in the list only with access to sales: %s',
+    async (allowed, expected) => {
+      const { transaction, payment } = fixture();
+      Object.assign(payment.sale, {
+        dealKind: 'LEADS',
+        advertiserNameSnapshot: '@Anna K.',
+        advertiserName: '@anna_old',
+        advertiserTelegram: '@anna',
+      });
+      const can = jest.fn((_user: string, key: string) =>
+        Promise.resolve(allowed && key === 'adSales.sales.view'),
+      );
+      const service = new TransactionsService(
+        {
+          transaction: { findMany: jest.fn(), count: jest.fn() },
+          $transaction: jest.fn().mockResolvedValue([[transaction], 1]),
+          $queryRaw: jest.fn().mockResolvedValue([]),
+        } as never,
+        {} as never,
+        {} as never,
+        { ensureSystemCategories: jest.fn() } as never,
+        {
+          require: jest.fn().mockResolvedValue({ workspaceId: 'workspace' }),
+          can,
+        } as never,
+      );
+
+      const { adSalePayment } = (await service.findAll('user')).items[0];
+      const { client, dealKind } = adSalePayment!;
+      expect(JSON.parse(JSON.stringify({ client, dealKind }))).toEqual(
+        expected,
+      );
+      expect(JSON.stringify(adSalePayment).includes('anna')).toBe(false);
+    },
+  );
+
   it('values linked allocations by payment date and unrecognized cash by ledger date', async () => {
     const { transaction, payment } = fixture();
     transaction.date = new Date('2026-10-24T12:00:00Z');
