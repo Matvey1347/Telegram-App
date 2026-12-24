@@ -86,7 +86,7 @@ it("says how long an ad stays on top and still lets the person move the post the
   } as DashboardAdPlacement] });
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
   render(<QueryClientProvider client={client}><MoveDialog initial="2099-01-03" zone="Europe/Kyiv" close={vi.fn()} done={vi.fn()}
-    p={{ru:true,period:"week",today:"2099-01-02",days:[],day:"2099-01-03",channels:[{id:"a",title:"First"}],
+    p={{ru:true,period:"week",today:"2099-01-02",now:0,days:[],day:"2099-01-03",channels:[{id:"a",title:"First"}],
       data:new Map(),open:vi.fn(),add:vi.fn(),move:vi.fn(),select:vi.fn(),showDay:vi.fn(),canMove:()=>true}}
     event={{kind:"CONTENT",title:"Post",slotId:null,id:"post",channelId:"a",time:"12:10",
       scheduledAt:"2099-01-02T10:10:00.000Z"}}/></QueryClientProvider>);
