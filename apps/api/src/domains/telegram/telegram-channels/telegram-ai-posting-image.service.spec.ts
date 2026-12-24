@@ -1102,6 +1102,25 @@ describe('TelegramAiPostingImageService', () => {
 
       expect(result.readiness).toBe('READY');
       expect(gateway.execute).toHaveBeenCalled();
+      expect(result.mediaSearch?.rounds.at(-1)?.outcome).toBe('NO_MATCH');
+    });
+
+    it('treats unreadable hand counts as an unchecked picture', async () => {
+      inspector.mockResolvedValue(inspection('{"people":[{"who":"man","arms":2,"hands":"three"}],"defects":[]}'));
+
+      await expect(service.resolve(request('ai'))).resolves.toMatchObject({ failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED' });
+      expect(media.persistImageBytes).not.toHaveBeenCalled();
+    });
+
+    it('rejects an animated PNG, which reports no pages', async () => {
+      // The animation control chunk goes right after the header chunk.
+      const apng = Buffer.concat([imageBytes.subarray(0, 33), Buffer.from('\0\0\0\x08acTL\0\0\0\x02\0\0\0\0\xf3\x8d\x93\x70', 'latin1'), imageBytes.subarray(33)]);
+      gateway.execute.mockResolvedValue(aiResponse(apng.toString('base64')));
+
+      const result = await service.resolve(request('ai'));
+
+      expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' });
+      expect(inspector).not.toHaveBeenCalled();
     });
 
     it('rejects a downloaded picture with defects too', async () => {

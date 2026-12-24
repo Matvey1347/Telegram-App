@@ -36,6 +36,9 @@ export function telegramAiPostingDefectImage(bytes: Buffer) {
 
 /** An animation is stored whole, while the inspector would see its first frame only. */
 export async function telegramAiPostingAnimated(bytes: Buffer) {
+  // sharp reports no pages for an animated PNG; its animation control chunk gives it away.
+  if (bytes.subarray(0, 4).toString('latin1') === '\x89PNG' && bytes.includes('acTL'))
+    return true;
   return ((await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata()).pages ?? 1) > 1;
 }
 
@@ -47,8 +50,12 @@ export function parseTelegramAiPostingDefects(reply: unknown): string[] | null {
   if (!Array.isArray(defects)) return null;
   // A model can count a third hand and still approve: its own counts overrule the verdict.
   const people: unknown[] = Array.isArray(verdict?.people) ? verdict.people : [];
-  const miscounted = people.flatMap((person) => {
-    const { who, arms, hands } = (person ?? {}) as Record<string, unknown>;
+  const counts = people.map((person) => (person ?? {}) as Record<string, unknown>);
+  const unreadable = counts.some(({ arms, hands }) =>
+    [arms, hands].some((count) => count !== undefined && !Number.isFinite(Number(count))),
+  );
+  if (unreadable) return null;
+  const miscounted = counts.flatMap(({ who, arms, hands }) => {
     return Number(arms) > 2 || Number(hands) > 2
       ? [`${String(who || 'a figure').slice(0, 60)} has more than two arms or hands`]
       : [];

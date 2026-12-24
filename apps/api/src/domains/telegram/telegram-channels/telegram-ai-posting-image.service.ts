@@ -288,6 +288,8 @@ export class TelegramAiPostingImageService {
     const found = searched?.selected
       ? await this.inspectDefects(input, searched.selected.bytes, input.aiPosting?.attempt ?? 1, 'SEARCH_REVIEW')
       : undefined;
+    const round = searched?.mediaSearch?.rounds.at(-1);
+    if (found && !found.passed && round) round.outcome = found.defects ? 'NO_MATCH' : 'REVIEW_UNAVAILABLE';
     const search = {
       ...referenceReview, ...searched,
       // A defective find is replaced by a generated picture where the channel allows one.
