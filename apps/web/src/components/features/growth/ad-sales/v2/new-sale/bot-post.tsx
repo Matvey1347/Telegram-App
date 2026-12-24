@@ -65,6 +65,8 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
   // Both views start with the preview, so it is brought back to the top when they change.
   const edit = () => { setEditing(!editing); requestAnimationFrame(() => scrollStepTo(top.current)); };
   const change = (next: PlacementManagedPostDraft) => onChange(titledPost(next));
+  // The bot may still be waited for; what the user did last with the post is what stays.
+  const changeByHand = (next: PlacementManagedPostDraft) => { flow.dropImport(); change(next); };
   if (attached) return <div className="flex min-h-16 items-center gap-3 py-2.5">
     <StepIcon Icon={FileText} tone="sky" />
     <span className="min-w-0 flex-1 text-[15px] font-[600]">{t("newSale.postExisting")}</span>
@@ -77,17 +79,16 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
       { value: "bot", title: t("newSale.postBot"), caption: t("newSale.postBotHint"), Icon: Send, tone: "sky" },
       { value: "creative", title: t("newSale.postCreative"), caption: t("newSale.postCreativeHint"), Icon: Sparkles, tone: "sky" }]} />}
     {leads && way === "creative" && <CreativePost workspaceId={workspaceId} value={creative} onChoose={(id, next) => {
-      // The bot may still be waited for; the post chosen last is the one that stays.
-      flow.dropImport(); setCreative(id); onCreative(); change(next);
+      setCreative(id); onCreative(); changeByHand(next);
     }} />}
     {way === "bot" && (!received || waiting || editing || leads || flow.error) && <BotPost flow={flow} bot={bot} received={received} />}
     {draft && (received || editing) && <div ref={top} className="pt-3">
       {received && <p role="status" className="mb-2 flex items-center gap-2 text-[15px] font-[600] text-blue-300"><Check size={18} aria-hidden />{t("newSale.postReady")}</p>}
-      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={change} />
+      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={changeByHand} />
         : <TelegramPostPreview {...preview} text={draft.text} plainText={draft.plainText} formattedHtml={draft.formattedHtml} imageUrls={draft.imageUrls}
           mediaItems={draft.mediaItems} buttonRows={draft.buttonRows} captionLengthMax={4_096} messageLengthMax={4_096} />}
       <Button variant="secondary" className="mt-3 w-full" onClick={edit}>{t(editing ? "newSale.editDone" : "newSale.editPost")}</Button>
-      {(leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName} onChange={change} />}
+      {(leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName} onEdit={flow.dropImport} onChange={change} />}
     </div>}
   </>;
 }

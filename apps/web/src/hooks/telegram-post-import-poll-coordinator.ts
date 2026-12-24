@@ -45,15 +45,30 @@ export function postImportStorageKey(
   return owner ? `${shared}:${owner}` : shared;
 }
 
-/** Forgets the stored own imports of `owner` and of its parts ("owner:part"), so they are not restored later. */
+const starts = new Map<string | symbol, number>();
+
+/**
+ * Counts a start, or the giving up of one, for its owner only. The returned check says whether it is still the last
+ * for that owner; what other owners do does not change it, and it holds after the window that asked was closed.
+ */
+export function nextPostImportStart(owner: string | symbol) {
+  const start = (starts.get(owner) ?? 0) + 1;
+  starts.set(owner, start);
+  return () => starts.get(owner) === start;
+}
+
+/** Forgets the own imports of `owner` and of its parts ("owner:part"), stored or only being started. */
 export function forgetOwnPostImports(
   workspaceId: string,
   mode: TelegramSystemBotPostImportMode,
   owner: string,
 ) {
   const own = postImportStorageKey(workspaceId, mode, owner);
+  const isOwn = (key: string) => key === own || key.startsWith(`${own}:`);
+  for (const key of starts.keys())
+    if (typeof key === "string" && isOwn(key)) nextPostImportStart(key);
   for (const key of Object.keys(window.localStorage)) {
-    if (key !== own && !key.startsWith(`${own}:`)) continue;
+    if (!isOwn(key)) continue;
     const value = window.localStorage.getItem(key);
     window.localStorage.removeItem(key);
     if (value && !key.endsWith(":owner"))

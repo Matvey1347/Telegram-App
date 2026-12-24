@@ -12,8 +12,10 @@ import { isPostLink, postLinks, sameLink, withPostLink } from "./post-link";
 type Request = { channelId: string; draft: PlacementManagedPostDraft };
 
 /** The link the requests come through. A channel we manage gives its own new one, with approval of requests. */
-export function PostLinkField({ draft, channels, linkName, onChange }: {
-  draft: PlacementManagedPostDraft; channels: TelegramChannel[]; linkName: string; onChange: (draft: PlacementManagedPostDraft) => void;
+export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
+  draft: PlacementManagedPostDraft; channels: TelegramChannel[]; linkName: string;
+  /** The user began to change the link; a created one reaches `onChange` later. */
+  onEdit: () => void; onChange: (draft: PlacementManagedPostDraft) => void;
 }) {
   const { t } = useI18n();
   const links = postLinks(draft);
@@ -42,7 +44,9 @@ export function PostLinkField({ draft, channels, linkName, onChange }: {
   };
   const choose = async (id: string) => {
     setFailed(null);
-    if (!id || created[id]) return id ? put(created[id]) : undefined;
+    if (!id) return;
+    onEdit();
+    if (created[id]) return put(created[id]);
     const mine: Request = { channelId: id, draft };
     latest.current.request = mine;
     setRequest(mine);
@@ -73,7 +77,7 @@ export function PostLinkField({ draft, channels, linkName, onChange }: {
     {failed === draft && <p role="alert" className="mb-2.5 text-sm text-rose-300">{t("newSale.linkFailed")}</p>}
     {current && <StepField label={t("newSale.postLink")} hint={wrong && <span role="alert" className="text-rose-300">{t("newSale.linkWrong")}</span>}>
       <input type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? shown} disabled={working}
-        onChange={event => setTyped(event.target.value)} onBlur={event => put(event.target.value)} />
+        onChange={event => { onEdit(); setTyped(event.target.value); }} onBlur={event => put(event.target.value)} />
     </StepField>}
   </div>;
 }

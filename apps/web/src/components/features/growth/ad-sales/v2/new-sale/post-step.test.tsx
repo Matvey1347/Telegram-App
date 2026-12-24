@@ -202,6 +202,20 @@ it("never puts a late link into another post, and uses it when it is asked for a
   expect(flows.createInviteLink).toHaveBeenCalledOnce();
 });
 
+it("gives up the awaited post when a channel link is asked for, but not when that link comes", async () => {
+  let answer!: (link: { url: string }) => void;
+  flows.createInviteLink.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  renderWithI18n(<Step items={[placement("c1", "Go https://t.me/+own")]} leads />);
+  fireEvent.click(screen.getByRole("button", { name: "Where the ad leads" }));
+  fireEvent.click(await screen.findByRole("option", { name: /Client channel/ }));
+  expect(flows.drop).toHaveBeenCalledOnce();
+  // Asked for after the link, so it is the last choice and the link must not end the wait.
+  fireEvent.click(screen.getByRole("button", { name: "Get another post" }));
+  await act(async () => answer({ url: "https://t.me/+ours" }));
+  expect(state()).toBe("shared,Go https://t.me/+ours");
+  expect(flows.drop).toHaveBeenCalledOnce();
+});
+
 it("forgets a link that comes after the step was left", async () => {
   let answer!: (link: { url: string }) => void;
   flows.createInviteLink.mockReturnValue(new Promise(resolve => { answer = resolve; }));

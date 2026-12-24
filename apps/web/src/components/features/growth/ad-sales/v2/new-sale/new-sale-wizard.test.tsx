@@ -706,13 +706,13 @@ it("sends the sale as it is when the search never answers", async () => {
 const withBot = { systemBotConnected: true, systemBotUsername: "sys_bot", systemBotWorkspaceId: "workspace-1" };
 let asked = 0;
 /** Asks the bot for a post and returns what makes it come. */
-const askBot = async () => {
+const askBot = async (name = "Get the post from the bot") => {
   let come!: () => Promise<void>;
   bot.startPostImport.mockResolvedValue({ workflowId: `import-${asked += 1}` });
   bot.cancelPostImport.mockResolvedValue({});
   bot.readPostImport.mockReturnValue(new Promise(resolve => { come = () => act(async () => resolve({ status: "COMPLETED", ready: true,
     drafts: [{ title: "Late", text: "Late post", imageUrls: [], buttonRows: [] }] })); }));
-  fireEvent.click(button("Get the post from the bot"));
+  fireEvent.click(button(name));
   await waitFor(() => expect(bot.readPostImport).toHaveBeenCalled());
   return () => come();
 };
@@ -848,6 +848,30 @@ it.each([["discarded", async () => { fireEvent.click(button("Cancel")); fireEven
   await end();
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  expect(storedImports()).toEqual([]);
+});
+
+it.each([["link", "Join https://t.me/+mine"], ["text", "My words https://t.me/+own"]])("keeps the %s changed by hand while another post was asked for", async (what, text) => {
+  const { props } = renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  const come = await askBot("Get another post");
+  if (what === "link") {
+    const link = screen.getByRole("textbox", { name: /Link in the post/ });
+    fireEvent.change(link, { target: { value: "https://t.me/+mine" } });
+    fireEvent.blur(link);
+  } else {
+    fireEvent.click(button("Edit"));
+    fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: text } });
+  }
+  expect(screen.queryByText(/Waiting for the post/)).toBeNull();
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  await come();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props).map(item => item.managedPostDraft?.text)).toEqual([text]);
   expect(storedImports()).toEqual([]);
 });
 

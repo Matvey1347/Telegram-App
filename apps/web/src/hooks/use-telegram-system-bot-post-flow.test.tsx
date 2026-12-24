@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetOwnPostImports } from "./telegram-post-import-poll-coordinator";
 import { useTelegramSystemBotPostFlow } from "./use-telegram-system-bot-post-flow";
 
 const mocks = vi.hoisted(() => ({
@@ -285,6 +286,59 @@ describe("useTelegramSystemBotPostFlow", () => {
         workflowId: "import-a",
         importStatus: "waiting",
       });
+    });
+
+    it.each([
+      ["gives up its own wait", "import-a"],
+      ["asks for a post too", "import-a"],
+      ["deletes the first one", null],
+    ])("keeps a late start for its owner when another one %s", async (what, kept) => {
+      const answers: ((value: unknown) => void)[] = [];
+      mocks.startPostImport.mockImplementation(
+        () => new Promise((resolve) => answers.push(resolve)),
+      );
+      const flow = own("sale-a");
+      await settle();
+      act(() => void flow.result.current.startImport());
+      flow.rerender({ recoveryKey: "sale-b" });
+      await settle();
+      if (what === "asks for a post too") {
+        act(() => void flow.result.current.startImport());
+        await act(async () => answers[1]({ workflowId: "import-b" }));
+      } else act(() => flow.result.current.dropImport());
+      if (!kept) forgetOwnPostImports("workspace-1", "single", "sale-a");
+      await act(async () => answers[0]({ workflowId: "import-a" }));
+
+      expect(window.localStorage.getItem(`${base}:sale-a`)).toBe(kept);
+      expect(window.localStorage.getItem(`${base}:sale-b`)).toBe(
+        what === "asks for a post too" ? "import-b" : null,
+      );
+      expect(mocks.cancelPostImport.mock.calls).toEqual(
+        kept ? [] : [["import-a"]],
+      );
+      flow.rerender({ recoveryKey: "sale-a" });
+      await settle();
+      expect(flow.result.current).toMatchObject({
+        workflowId: kept ?? "",
+        importStatus: kept ? "waiting" : "idle",
+      });
+    });
+
+    it("gives up a start whose window was closed before the answer", async () => {
+      let started!: (value: unknown) => void;
+      mocks.startPostImport.mockReturnValueOnce(
+        new Promise((resolve) => (started = resolve)),
+      );
+      const closed = own("sale-a");
+      await settle();
+      act(() => void closed.result.current.startImport());
+      closed.unmount();
+      const reopened = own("sale-a");
+      await settle();
+      act(() => reopened.result.current.dropImport());
+      await act(async () => started({ workflowId: "import-a" }));
+      expect(window.localStorage.getItem(`${base}:sale-a`)).toBeNull();
+      expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
     });
 
     it("never takes a recent post of another owner instead of a missing one", async () => {
