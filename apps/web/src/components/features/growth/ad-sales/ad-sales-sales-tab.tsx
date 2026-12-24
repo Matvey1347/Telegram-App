@@ -109,6 +109,8 @@ export function SalesTab(props: {
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
   onPayLeads?: () => void;
+  /** The v2 list opens the new-sale flow from itself; the classic page has it in the header. */
+  onCreateSale?: () => void;
   embedded?: boolean;
 }) {
   const i18n = useOptionalI18n();
