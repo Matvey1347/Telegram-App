@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState, type ReactNode } from "react";
 import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { useI18n } from "@/providers/i18n-provider";
