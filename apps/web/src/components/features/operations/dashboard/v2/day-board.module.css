@@ -13,6 +13,8 @@
 .time { color: var(--color-neutral-500); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
 .corner, .who { position: sticky; left: -2px; z-index: 1; background: var(--nx-paper); }
 .corner, .who { box-shadow: -2px 0 0 var(--nx-paper), 4px 0 0 var(--nx-paper); }
+/* A long block also fills the gaps between rows: hide it there while it scrolls by. */
+.who { box-shadow: -2px 0 0 var(--nx-paper), 4px 0 0 var(--nx-paper), -2px 4px 0 var(--nx-paper), 4px 4px 0 var(--nx-paper); }
 .who { display: block; width: 44px; padding: 5px 4px; }
 .who [aria-hidden] { width: 36px; height: 36px; }
 .cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; container-type: inline-size; }
