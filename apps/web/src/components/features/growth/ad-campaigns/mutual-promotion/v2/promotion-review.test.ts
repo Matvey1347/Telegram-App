@@ -40,4 +40,6 @@ it("shows the links that are sent, not the shared one they replace", () => {
   expect(linkRow(["x"])).toEqual(["Link", "Channel x: https://t.me/+own-x"]);
   expect(linkRow(["x", "y"])).toEqual(["Link", "Link a\nhttps://t.me/+a\nChannel x: https://t.me/+own-x"]);
   expect(linkRow(["x"], 3)?.[1]).toContain("Channel x: https://t.me/+own-x");
+  // Three or more channels are listed compactly, the shared address included.
+  expect(linkRow(["x", "y"], 3)?.[1]).toContain("Link a\nhttps://t.me/+a");
 });

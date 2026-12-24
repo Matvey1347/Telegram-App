@@ -60,23 +60,23 @@ export function promotionReview({ copy, form, postMode, channels, networks, prod
   const postText = (id: string) => !direct && id !== targets[0]?.telegramChannelId ? "" : post(id) || say("решим позже", "decide later");
   const linkOf = (id: string) => sources[id]?.link;
   /** What is really sent: a channel with a separate link never uses the shared one. */
-  const links = ({ telegramChannelId: id, publisherInviteLinks }: (typeof targets)[number], none: string, withUrl: boolean) => {
+  const links = ({ telegramChannelId: id, publisherInviteLinks }: (typeof targets)[number], none: string) => {
     const separate = direct ? [] : exits.publisherIds.filter((publisher) => publisherInviteLinks?.[publisher]);
     const shared = linkOf(id), usesShared = direct || !separate.length || separate.length < exits.publisherIds.length;
     return [
-      ...(usesShared ? [shared ? shared.name + (withUrl ? `\n${shared.url}` : "") : none] : []),
+      ...(usesShared ? [shared ? `${shared.name}\n${shared.url}` : none] : []),
       ...separate.map((publisher) => `${title(publisher)}: ${publisherInviteLinks![publisher].url}`),
     ].join("\n");
   };
   const side = direct ? say("Партнёр рекламирует", "The partner advertises") : say("Продвигаем", "We advertise");
   const creative: ReviewBlock[] = targets.length > 2
     ? [{ title: `${side}: ${channelsCount(copy, targets.length)}`, rows: targets.map((target) =>
-      [title(target.telegramChannelId), [postText(target.telegramChannelId), links(target, say("ссылка не выбрана", "no link"), false)].filter(Boolean).join("\n")] as const) }]
+      [title(target.telegramChannelId), [postText(target.telegramChannelId), links(target, say("ссылка не выбрана", "no link"))].filter(Boolean).join("\n")] as const) }]
     : targets.map((target) => ({
       title: `${direct ? say("У партнёра", "At the partner") : side}: ${title(target.telegramChannelId)}`,
       rows: [
         ...(postText(target.telegramChannelId) ? [[say("Пост", "Post"), postText(target.telegramChannelId)] as const] : []),
-        [say("Ссылка", "Link"), links(target, say("не выбрана", "not chosen"), true)] as const,
+        [say("Ссылка", "Link"), links(target, say("не выбрана", "not chosen"))] as const,
       ],
     }));
   const text = exits.post.text.trim().slice(0, 80);
