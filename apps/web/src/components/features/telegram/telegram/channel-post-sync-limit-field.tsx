@@ -2,6 +2,7 @@
 
 import { MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from "@telegram-system/shared";
 import { Input } from "@/components/ui/primitives";
+import { useWindowText } from "./use-window-text";
 
 export function ChannelPostSyncLimitField({
   value,
@@ -12,13 +13,14 @@ export function ChannelPostSyncLimitField({
   onChange: (value: number) => void;
   className?: string;
 }) {
+  const { say, locale } = useWindowText();
   return (
     <label className={`block text-xs text-neutral-400 ${className}`}>
       <span className="mb-1.5 block font-medium text-neutral-300">
-        Posts to sync
+        {say("channelWindows.postsToSync")}
       </span>
       <Input
-        aria-label="Posts to sync"
+        aria-label={say("channelWindows.postsToSync")}
         type="number"
         min={1}
         max={MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT}
@@ -37,8 +39,7 @@ export function ChannelPostSyncLimitField({
         }
       />
       <span className="mt-1.5 block text-neutral-500">
-        From 1 to {MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT.toLocaleString()} posts.
-        Larger histories take longer to synchronize.
+        {say("channelWindows.syncLimitHint", { max: MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT.toLocaleString(locale) })}
       </span>
     </label>
   );

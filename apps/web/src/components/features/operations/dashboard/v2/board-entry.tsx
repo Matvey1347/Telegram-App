@@ -75,7 +75,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
     <b>{kind === "AD" ? t("Рекл.", "Ad") : kindName}</b>
     {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
   </> : <>
-    {who && <span className={styles.face}><NameAvatar name={who.name} photoUrl={who.photoUrl} /></span>}
+    {who && <span className={styles.face}><NameAvatar name={who.name} photoUrl={who.photoUrl} channel /></span>}
     <span className={styles.facts}>
       {(showTime || off) && <small>{time}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
@@ -100,7 +100,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
     <Tooltip className={styles.tipHost} content={
       <span className={styles.tip}>
         <span className={styles.tipHead}>
-          {who && <NameAvatar name={who.name} photoUrl={who.photoUrl} />}
+          {who && <NameAvatar name={who.name} photoUrl={who.photoUrl} channel />}
           <span><b>{name || kindName}</b>{who?.username && who.username !== who.name && <small>@{who.username}</small>}</span>
         </span>
         {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), [time, offText].filter(Boolean).join(", "))}

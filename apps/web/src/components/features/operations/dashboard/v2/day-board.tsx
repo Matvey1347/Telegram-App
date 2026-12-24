@@ -106,7 +106,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
               <span key={channelId} className={styles.who} style={{ gridRow: row + 2 }}>
                 <Tooltip content={channel.title}>
                   <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={channel.title}>
-                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} />
+                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
                   </Link>
                 </Tooltip>
               </span>,
