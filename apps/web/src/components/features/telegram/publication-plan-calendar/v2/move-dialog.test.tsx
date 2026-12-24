@@ -45,10 +45,16 @@ it("checks hidden sibling channels, waits for confirmation, locks while pending 
   expect(screen.getByText("Cancel")).toBeDisabled();
   fireEvent.keyDown(screen.getByRole("dialog"),{key:"Escape"});
   expect(close).not.toHaveBeenCalled();
-  reject({response:{status:409,data:{message:"Partial",channels:[
-    {telegramChannelId:"a",managedPostId:"one",state:"MOVED"},
-    {telegramChannelId:"b",managedPostId:"two",state:"REFUSED"},
-  ]}}});
+  const message = "Telegram did not move the post in 1 of 2 channels.";
+  reject({isAxiosError:true,response:{status:409,data:{
+    statusCode:409,code:"ConflictException",error:"ConflictException",message,correlationId:null,
+    details:{channels:[
+      {telegramChannelId:"a",managedPostId:"one",state:"MOVED"},
+      {telegramChannelId:"b",managedPostId:"two",state:"REFUSED"},
+    ]},
+  }}});
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByText(/First.*moved/i)).toBeVisible();
   expect(await screen.findByText(/Second.*refused/i)).toBeVisible();
   expect(screen.getByText("Cancel")).toBeEnabled();
   expect(done).not.toHaveBeenCalled();
