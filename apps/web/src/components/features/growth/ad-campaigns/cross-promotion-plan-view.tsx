@@ -30,6 +30,7 @@ import { crossPromotionModalTitle, type CrossPromotionModalMode } from "./cross-
 import { emptyCrossPromotionPost } from "./cross-promotion-plan-draft";
 import { FormSectionNumber } from "../form-section-number";
 import { CrossPromotionPlanSummary } from "./cross-promotion-plan-summary";
+import { PlanPlacements } from "./ad-campaign-placements-panel";
 import { CrossPromotionPlanActions } from "./cross-promotion-plan-actions";
 import { canUpdatePublicationInTelegram } from "./cross-promotion-publication-actions";
 import { buildCrossPromotionChannelActions } from "./cross-promotion-channel-actions";
@@ -703,6 +704,7 @@ export function CrossPromotionPlanView({
           productsByChannelId={productsByChannelId}
           initial={initial}
         />
+        <PlanPlacements plan={initial} />
         </div>
       )}
     </Modal>
