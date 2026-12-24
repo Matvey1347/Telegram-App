@@ -27,6 +27,7 @@ export const telegramChannelKeys = {
       params?.owned ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
+  publicationSummary: () => ["telegram-channels", "publication-summary"] as const,
   detail: (channelId: string) =>
     ["telegram-channels", "detail", channelId] as const,
   analytics: (channelId: string) =>

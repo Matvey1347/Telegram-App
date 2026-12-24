@@ -78,6 +78,7 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
     expect(activeSubPage("/telegram-posts", "/telegram-posts/c1/calendar", none, "campaigns")).toBe("calendar");
+    expect(activeSubPage("/telegram-posts", "/telegram-posts/summary", none, "campaigns")).toBe("summary");
     expect(activeSubPage("/telegram-channels", "/telegram-channels", new URLSearchParams("tab=networks"), "campaigns")).toBe("networks");
   });
 });

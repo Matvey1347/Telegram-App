@@ -65,6 +65,7 @@ const navigation = {
   "navigation.sub.channels": "Channels",
   "navigation.sub.networks": "Networks",
   "navigation.sub.accounts": "Telegram accounts",
+  "navigation.sub.postSummary": "Summary",
   "navigation.sub.postCalendar": "Channel calendar",
   "navigation.sub.postEditor": "Post editor",
   "navigation.sub.inbox": "Inbox",

@@ -65,6 +65,7 @@ const navigation = {
   "navigation.sub.channels": "Каналы",
   "navigation.sub.networks": "Сети",
   "navigation.sub.accounts": "Аккаунты Telegram",
+  "navigation.sub.postSummary": "Сводка",
   "navigation.sub.postCalendar": "Календарь канала",
   "navigation.sub.postEditor": "Редактор постов",
   "navigation.sub.inbox": "Входящие",

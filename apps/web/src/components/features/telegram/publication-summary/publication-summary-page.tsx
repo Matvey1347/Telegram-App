@@ -1,0 +1,105 @@
+"use client";
+
+import { useEffect, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import type { PublicationSummaryChannel } from "@telegram-system/shared";
+import Link from "@/components/navigation/link";
+import { AppShell } from "@/components/layout/app-shell";
+import { PageTabHead } from "@/components/layout/page-tab-head";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useChannelOrder } from "@/components/features/operations/dashboard/v2/use-channel-order";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
+import { PageHeader } from "@/components/ui/v2/primitives";
+import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { readPublicationSummary } from "@/lib/features/telegram/publication-summary-api";
+import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
+import { telegramChannelKeys } from "@/lib/query-keys";
+import { useI18n } from "@/providers/i18n-provider";
+import { aiPostingMoney } from "../ai-posting/ai-posting-costs";
+import { ChannelAvatarV2 } from "../telegram/v2/channel-parts";
+import styles from "./publication-summary.module.css";
+
+/** The year is written only when the date is far enough to be misread. */
+function dayLabel(iso: string, locale: string, timeZone: string) {
+  const date = new Date(iso);
+  const far = date.getTime() - Date.now() > 300 * 24 * 60 * 60 * 1000;
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone, ...(far ? { year: "numeric" } : {}) })
+    .format(date).replace(".", "");
+}
+
+function Fact({ label, muted, children }: { label: string; muted: boolean; children: React.ReactNode }) {
+  return <span className={styles.fact} data-muted={muted}><small>{label}</small> <span>{children}</span></span>;
+}
+
+function ChannelRow({ channel, days }: { channel: PublicationSummaryChannel; days?: number }) {
+  const { t, locale } = useI18n();
+  const timeZone = useWorkspaceTimezone();
+  const { drafts, scheduledByBot, scheduledByBotUntil, postCost } = channel;
+  const date = scheduledByBotUntil && dayLabel(scheduledByBotUntil, locale, timeZone);
+  const content = <>
+    <span className={styles.channel}><ChannelAvatarV2 channel={channel} /><b>{channel.title}</b></span>
+    <Fact label={t("telegram.posts.summary.drafts")} muted={!drafts}>{drafts || t("telegram.posts.summary.none")}</Fact>
+    <Fact label={t("telegram.posts.summary.bot")} muted={!scheduledByBot}>
+      {date ? t("telegram.posts.summary.until", { count: scheduledByBot, date }) : t("telegram.posts.summary.none")}
+    </Fact>
+    {postCost ? (
+      <Fact label={t("telegram.posts.summary.cost", { days: days ?? 30 })} muted={postCost.average === null}>
+        {postCost.average !== null ? aiPostingMoney(postCost.average, locale === "ru")
+          : t(postCost.generated ? "telegram.posts.summary.costPartial" : "telegram.posts.summary.costNone")}
+      </Fact>
+    ) : null}
+  </>;
+  // Publications of a channel the workspace cannot post to do not open: the page would switch to another channel.
+  return channel.canPostMessages
+    ? <Link href={buildTelegramPostsUrl({ channelId: channel.id, postView: "editor" })} className={styles.row}>{content}</Link>
+    : <div className={styles.row}>{content}</div>;
+}
+
+/** Every channel at once: what is in stock, until when the bot has posts, and what a post costs. */
+function PublicationSummary() {
+  const { t } = useI18n();
+  const summary = useQuery({
+    queryKey: telegramChannelKeys.publicationSummary(),
+    queryFn: ({ signal }) => readPublicationSummary(signal),
+    // The numbers change with every draft and scheduled post, so each visit reads them again.
+    refetchOnMount: "always",
+  });
+  const loaded = summary.data?.channels;
+  const { channels, settling } = useChannelOrder(useMemo(() => loaded ?? [], [loaded]));
+  const cost = summary.data?.cost;
+  if (summary.isPending || (settling && channels.length > 1)) return <LoadingState />;
+  if (!loaded) return <ErrorState text={t("telegram.posts.summary.error")} onRetry={() => void summary.refetch()} />;
+  if (!channels.length) return <EmptyState text={t("telegram.posts.summary.empty")} />;
+  return (
+    <div className={styles.table} data-cost={Boolean(cost)}>
+      <div aria-hidden className={styles.head}>
+        <span>{t("telegram.posts.summary.channel")}</span>
+        <span>{t("telegram.posts.summary.drafts")}</span>
+        <span>{t("telegram.posts.summary.bot")}</span>
+        {cost ? <span>{t("telegram.posts.summary.cost", { days: cost.days })}</span> : null}
+      </div>
+      <ul>{channels.map((channel) => <li key={channel.id}><ChannelRow channel={channel} days={cost?.days} /></li>)}</ul>
+    </div>
+  );
+}
+
+/** A page of the v2 design only; in the classic one its address leads to the publications. */
+export function PublicationSummaryPage() {
+  const { t } = useI18n();
+  const v2 = useIsV2();
+  const router = useRouter();
+  useEffect(() => { if (!v2) router.replace("/telegram-posts"); }, [router, v2]);
+  const title = t("navigation.sub.postSummary");
+  return (
+    <AppShell>
+      {v2 ? (
+        <div className={styles.page}>
+          <PageTabHead title={`${title} · ${t("navigation.posts")}`} emoji="✈️" color="#23734c" />
+          <PageHeader title={title} />
+          <PublicationSummary />
+        </div>
+      ) : <LoadingState />}
+    </AppShell>
+  );
+}
