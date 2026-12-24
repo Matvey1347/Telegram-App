@@ -1,5 +1,8 @@
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
 
+/** The API's own network of every channel. The owner can take channels out of it, so its size says nothing. */
+const ALL_CHANNELS = "system-all";
+
 type Sized = { id: string; currentSubscribersCount?: number | null };
 
 /**
@@ -11,9 +14,8 @@ export function orderChannels<T extends Sized>(channels: T[], networks: Pick<Tel
   const bySize = [...channels].sort((a, b) => (b.currentSubscribersCount ?? 0) - (a.currentSubscribersCount ?? 0));
   const shown = new Set(channels.map(({ id }) => id));
   const topics = networks
+    .filter(({ id }) => id !== ALL_CHANNELS)
     .map((network) => network.channels.filter(({ id }) => shown.has(id)).map(({ id }) => id))
-    // "All channels" and any other network with every channel groups nothing.
-    .filter((ids) => ids.length < channels.length)
     .sort((a, b) => a.length - b.length);
   // Largest first, so a topic takes the place of its largest channel; the rest of the topic follows.
   const groups = new Map<unknown, T[]>();

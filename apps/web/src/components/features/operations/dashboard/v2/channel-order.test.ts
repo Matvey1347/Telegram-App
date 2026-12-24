@@ -25,6 +25,11 @@ describe("board channel order", () => {
     expect(ids(orderChannels(channels, [network("topic", "a", "b", "gone")]))).toEqual(["b", "a", "huge", "new"]);
   });
 
+  it("does not take the built-in network of all channels for a topic, even with channels taken out of it", () => {
+    const channels = [channel("a", 100), channel("b", 10), channel("c", 90), channel("d", 80)];
+    expect(ids(orderChannels(channels, [network("system-all", "a", "b"), network("topic", "a", "c")]))).toEqual(["a", "c", "d", "b"]);
+  });
+
   it("orders by size alone when there are no networks", () => {
     expect(ids(orderChannels([channel("a", 10), channel("b", 20)], [network("system-all", "a", "b")]))).toEqual(["b", "a"]);
     expect(orderChannels([], [])).toEqual([]);

@@ -1,6 +1,6 @@
 import type { DashboardAdPlacement, DashboardPublication } from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
@@ -84,6 +84,19 @@ describe("board channels", () => {
     expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "town", "sea"]);
     // The same read before and after the networks arrive.
     expect(new Set(read.mock.calls.map((call: unknown[]) => String(call[1])))).toEqual(new Set(["city,sea,town"]));
+  });
+
+  it("does not wait for hanging networks for long", () => {
+    vi.useFakeTimers();
+    try {
+      listOptions.mockReturnValue(new Promise(() => {}));
+      const { result } = board();
+      act(() => { vi.advanceTimersByTime(2900); });
+      expect(result.current.loading).toBe(true);
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(result.current.loading).toBeFalsy();
+      expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("still opens, ordered by size, when the networks could not be read", async () => {

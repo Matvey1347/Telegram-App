@@ -11,6 +11,9 @@ import { networkKeys } from "@/lib/query-keys";
 import { orderChannels } from "./channel-order";
 import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
 
+/** How long the board waits for the networks before it opens ordered by size alone. */
+const NETWORKS_WAIT_MS = 3000;
+
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days. */
 export function useDayCalendar() {
   const { workspace } = useAuth();
@@ -21,6 +24,11 @@ export function useDayCalendar() {
     const refresh = () => { if (document.visibilityState === "visible") setNow(new Date()); };
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
+  }, []);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), NETWORKS_WAIT_MS);
+    return () => clearTimeout(timer);
   }, []);
   const today = boardDays(timezone, now)[0];
   const days = useMemo(() => boardDays("UTC", new Date(`${today}T12:00:00Z`)), [today]);
@@ -40,7 +48,7 @@ export function useDayCalendar() {
     slots: calendar.data?.adSlotsByChannel,
     carriedTops: calendar.data?.carriedTops,
     // Rows must not jump under a finger. Without networks the board still works, ordered by size.
-    loading: channelsQuery.isLoading || networks.isLoading || calendar.isLoading,
+    loading: channelsQuery.isLoading || (networks.isLoading && !waited) || calendar.isLoading,
     failed: channelsQuery.isError || calendar.isError,
     retry: () => void (channelsQuery.isError ? channelsQuery.refetch() : calendar.refetch()),
   };
