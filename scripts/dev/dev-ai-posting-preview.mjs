@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { previewHome, resolveAiPostingPorts } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
-  classifyChanges,
   ensureClean,
   fetchTarget,
   git,
+  markConflict,
   mergeRef,
   parseTarget,
   readState,
@@ -20,6 +20,7 @@ import {
   worktreeExists,
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
+import { conflictLines, removeWebCache, settle as settleSteps, touchApiEntry } from "./dev-ai-posting-preview-steps.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 import { waitForHttpReady } from "./dev-service-readiness.mjs";
 
@@ -42,11 +43,13 @@ const flag = (name) => args.includes(name);
 const quiet = flag("--quiet");
 const say = (line) => !quiet && console.log(`[preview] ${line}`);
 
-function install() {
-  say("pnpm install (зависимости изменились или worktree новый)");
-  const result = spawnSync("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: WORKTREE, stdio: quiet ? "ignore" : "inherit" });
-  if (result.status !== 0) throw new Error("pnpm install в worktree превью не удался");
+function pnpm(args, why) {
+  say(`pnpm ${args.join(" ")} (${why})`);
+  const result = spawnSync("pnpm", args, { cwd: WORKTREE, stdio: quiet ? "ignore" : "inherit" });
+  if (result.status !== 0) throw new Error(`pnpm ${args.join(" ")} в worktree превью не удался; следующая команда превью повторит шаг`);
 }
+
+const install = () => pnpm(["install", "--frozen-lockfile", "--prefer-offline"], "зависимости изменились или worktree новый");
 
 function ensureWorktree() {
   if (worktreeExists(WORKTREE)) return;
@@ -66,6 +69,12 @@ function runningStackRoot() {
   return cwd ? cwd.replace(/\/apps\/web\/?$/u, "") : null;
 }
 
+/** The port alone is not enough: a Next that is restarting has no listener but keeps its lock file open. */
+const webCacheInUse = () => {
+  const lock = join(realpathSync(WORKTREE), "apps/web/.next/dev/lock");
+  return stackRunsFromPreview() || Boolean(existsSync(lock) && spawnSync("lsof", ["-t", lock], { encoding: "utf8" }).stdout?.trim());
+};
+
 const stackRunsFromPreview = () => {
   const root = runningStackRoot();
   return Boolean(root) && realpathSync(root) === realpathSync(WORKTREE);
@@ -79,7 +88,7 @@ function mainCheckoutEnvFile() {
 }
 
 /** Starts (or restarts) the hot-reload stack from the preview worktree; only the AI-posting launcher is stopped. */
-async function startStack({ restart }) {
+async function startStack({ restart, environment = {} }) {
   const root = runningStackRoot();
   const fromPreview = Boolean(root) && realpathSync(root) === realpathSync(WORKTREE);
   if (fromPreview && !restart) return say(`стек уже идёт из превью: ${webUrl}`);
@@ -96,6 +105,7 @@ async function startStack({ restart }) {
     stdio: ["ignore", log, log],
     env: {
       ...process.env,
+      ...environment,
       NEXELOQ_LOCAL_PREVIEW: "1",
       NEXELOQ_LOCAL_STATE_DIR: HOME,
       NEXELOQ_LOCAL_PREVIEW_HOME: HOME,
@@ -108,22 +118,30 @@ async function startStack({ restart }) {
   say(`стек готов: ${webUrl}`);
 }
 
-/**
- * Dependency installs and stack restarts are recorded as pending in the state
- * before they run, so a failure is retried by the next preview command instead
- * of being forgotten because the merge itself is already in place.
- */
-async function settle(state, files) {
-  const changes = classifyChanges(files);
-  const pending = { install: Boolean(state.pending?.install || changes.install), restart: Boolean(state.pending?.restart || changes.install || changes.prisma) };
-  if (!pending.install && !pending.restart) return;
-  state.pending = pending;
-  writeState(STATE_FILE, state);
-  if (pending.install) install();
-  if (pending.restart && stackRunsFromPreview()) await startStack({ restart: true });
-  delete state.pending;
-  writeState(STATE_FILE, state);
+/** Stops the preview launcher, deletes only the preview's apps/web/.next and starts the stack again. */
+async function cleanWeb() {
+  const root = runningStackRoot();
+  if (root && !stackRunsFromPreview()) throw new Error(`Порт ${ports.web} занят стеком не из превью (${root}), ничего не тронуто. Переключить стенд на превью: --start`);
+  await stopRegisteredDevLaunchers([ports.api, ports.web], realpathSync(WORKTREE));
+  say((await removeWebCache(WORKTREE, { inUse: webCacheInUse })) ? "удалён apps/web/.next превью" : "apps/web/.next превью уже нет");
+  // Clearing a web cache must not switch on the scheduled replacement of the local database.
+  await startStack({ restart: true, environment: { NEXELOQ_LOCAL_SYNC_HOURS: process.env.NEXELOQ_LOCAL_SYNC_HOURS ?? "0" } });
 }
+
+const settle = (state, files) =>
+  settleSteps(state, files, {
+    save: (next) => writeState(STATE_FILE, next),
+    install,
+    buildShared: () => pnpm(["--filter", "@telegram-system/shared", "build"], "изменился packages/shared"),
+    reloadApi: () => touchApiEntry(WORKTREE),
+    restart: async () => {
+      if (stackRunsFromPreview()) await startStack({ restart: true });
+    },
+  });
+
+const printConflicts = (state) => {
+  for (const line of conflictLines(state)) console.log(`[preview] ${line}`);
+};
 
 async function report(label, files, state) {
   await settle(state, files);
@@ -141,9 +159,13 @@ async function main() {
     ensureWorktree();
     ensureClean(WORKTREE);
     const state = readState(STATE_FILE);
-    await settle(state, []);
+    // Every path settles after its git step: a pending step that a new merge fixes must not block that merge.
     if (flag("--status")) {
-      console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${state.refs.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
+      const merged = state.refs.filter((target) => !target.conflict);
+      console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${merged.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
+      printConflicts(state);
+      if (merged.length < state.refs.length) process.exitCode = 2;
+      await settle(state, []);
     } else if (flag("--reset")) {
       git(WORKTREE, ["fetch", "origin", "main"]);
       git(WORKTREE, ["reset", "--hard", "refs/remotes/origin/main"]);
@@ -154,23 +176,40 @@ async function main() {
       const { state: next, files, notes } = refreshPreview(WORKTREE, state);
       writeState(STATE_FILE, next);
       for (const note of notes) console.log(`[preview] ! ${note}`);
+      printConflicts(next);
       if (files.length) await report("обновление с origin/main", files, next);
-      else say("без изменений");
+      else {
+        await settle(next, []);
+        say("без изменений");
+      }
+    } else if (flag("--clean-web")) {
+      await settle(state, []);
+      await cleanWeb();
     } else if (startOnly) {
+      await settle(state, []);
       await startStack({ restart: true });
     } else {
-      if (!positional[0]) throw new Error("Укажи ветку или номер PR: pnpm dev:ai-posting:preview -- <branch|PR#> (также --refresh, --reset, --start, --status)");
+      if (!positional[0]) throw new Error("Укажи ветку или номер PR: pnpm dev:ai-posting:preview -- <branch|PR#> (также --refresh, --reset, --start, --status, --clean-web)");
       const target = parseTarget(positional[0]);
       const ref = fetchTarget(WORKTREE, target);
       if (!ref) throw new Error(`${targetLabel(target)}: ветка не найдена ни на origin, ни локально (для PR из форка нужен номер PR)`);
       const result = mergeRef(WORKTREE, ref, targetLabel(target));
+      const index = state.refs.findIndex((tracked) => targetKey(tracked) === targetKey(target));
       if (result.status === "conflict") {
-        throw new Error(`${targetLabel(target)} не влилась: конфликт в ${result.conflicts.join(", ") || "файлах"}. Превью не изменено (merge отменён). Влей в ветку свежий origin/main, разреши конфликт и повтори`);
+        if (index >= 0) {
+          state.refs[index] = markConflict(state.refs[index], result.conflicts);
+          writeState(STATE_FILE, state);
+        }
+        throw new Error(`${targetLabel(target)} не влилась: конфликт в ${result.conflicts.join(", ") || "файлах"}. Превью не изменено (merge отменён). Влей в ветку свежий origin/main, разреши конфликт и повтори${index >= 0 ? " (ветка в списке, обновление повторит и само)" : ""}`);
       }
-      if (!state.refs.some((tracked) => targetKey(tracked) === targetKey(target))) state.refs.push(target);
+      if (index >= 0) state.refs[index] = target;
+      else state.refs.push(target);
       writeState(STATE_FILE, state);
-      if (result.status === "up-to-date") say(`${targetLabel(target)} уже в превью (или влита в main), стек: ${webUrl}`);
-      else await report(targetLabel(target), result.files, state);
+      if (result.status === "up-to-date") {
+        await settle(state, []);
+        say(`${targetLabel(target)} уже в превью (или влита в main), стек: ${webUrl}`);
+      } else await report(targetLabel(target), result.files, state);
+      printConflicts(state);
     }
   });
 }
