@@ -1,10 +1,13 @@
 import "@/components/ui/v2/dialog-test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { transactionsApi, transfersApi } from "@/lib/api";
 import { InternalFinanceOverview } from "../internal-finance-overview";
+import styles from "./money.module.css";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD" } }) }));
@@ -98,6 +101,24 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   await open();
   fireEvent.click(await screen.findByRole("button", { name: "Delete operation" }));
   await waitFor(() => expect(transactionsApi.remove).toHaveBeenCalledWith(type));
+});
+
+it("opens the calendar from any point of the period control", async () => {
+  openMoney("transactions");
+  expect((await screen.findByText(/^Received/)).textContent).toMatch(/^Received \S+ \$, spent \S+ \$$/);
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const button = within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Select From" });
+  // The styles are not loaded here, so the size comes from the rule of the class the button really has.
+  expect(styles.dateButton).toBeTruthy();
+  expect(button).toHaveClass(styles.dateButton);
+  const css = readFileSync(resolve(__dirname, "money.module.css"), "utf8");
+  const rule = (name: string) => css.match(new RegExp(`${name} \\{([^}]*)\\}`))![1];
+  expect(Number(rule("\\.dateButton").match(/min-height: (\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
+  // The name lies over the button without taking its presses, and nothing else around it has a size of its own.
+  expect(rule("\\.date > span")).toContain("pointer-events: none");
+  expect(rule("\\.date")).not.toMatch(/padding|height/);
+  fireEvent.click(button);
+  expect(screen.getByRole("dialog", { name: "Select start date" })).toBeInTheDocument();
 });
 
 it("filters operations from the window and clears each choice by its own chip", async () => {

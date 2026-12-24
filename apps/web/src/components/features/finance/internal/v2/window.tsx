@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Modal } from "@/components/ui/v2/primitives";
-import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useI18n } from "@/providers/i18n-provider";
 import styles from "./money.module.css";
 
 /** A window of Money over the page. */
 export function Window({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  return <Modal open onClose={onClose} title={title} closeLabel={ru ? "Закрыть" : "Close"}>
+  const { t } = useI18n();
+  return <Modal open onClose={onClose} title={title} closeLabel={t("money.close")}>
     <div className={styles.window}>{children}</div>
   </Modal>;
 }
