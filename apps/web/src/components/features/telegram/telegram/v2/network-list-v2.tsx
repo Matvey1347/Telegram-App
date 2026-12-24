@@ -46,7 +46,7 @@ function NetworkRowV2({ network, onOpen }: { network: TelegramChannelNetwork; on
           <span className={styles.facts} data-wrap>
             <span>{channels(summary.channelsCount)}</span>
             <MonthChange month={summary.audienceTrend?.metrics.subscribers ?? null} text={text} />
-            {traffic ? <span>{t("отписалось", "unsubscribed")} {num(traffic.unsubscribed)}{periodSay(traffic.attributionPeriod?.startsAt, traffic.attributionPeriod?.endsAt, text)}</span> : null}
+            {traffic ? <span>{t("ушло", "lost")} {num(traffic.unsubscribed)}{periodSay(traffic.attributionPeriod?.startsAt, traffic.attributionPeriod?.endsAt, text)}</span> : null}
           </span>
           <small data-auto>{subscribers(summary.totalSubscribers)}</small>
         </span>

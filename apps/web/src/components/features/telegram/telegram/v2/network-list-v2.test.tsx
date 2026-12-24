@@ -35,20 +35,20 @@ const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 beforeEach(() => vi.clearAllMocks());
 
-it("lists networks by size with people, unsubscribes and payback", async () => {
+it("lists networks by size with people, losses and payback", async () => {
   show([network("small", channels.slice(0, 2)), network("big", channels)]);
   const [big, small] = screen.getAllByRole("button");
-  expect(text(big)).toContain("+3Network big7,2006 channels−50 in 30 daysunsubscribed 1,240, since Jan 20");
+  expect(text(big)).toContain("+3Network big7,2006 channels−50 in 30 dayslost 1,240, since Jan 20");
   expect(text(big)).toContain("subscribers50% paid back");
   expect(text(small)).toContain("Network small2,400");
   await userEvent.click(small);
   expect(actions.onOpen).toHaveBeenCalledWith("small");
 });
 
-it("does not invent unsubscribes or payback without data", () => {
+it("does not invent losses or payback without data", () => {
   show([network("1", channels.slice(0, 2), {}, { trafficAttribution: null, assetEconomics: undefined, audienceTrend: null })]);
   const row = text(screen.getByRole("button"));
-  expect(row).not.toContain("unsubscribed");
+  expect(row).not.toContain("lost");
   expect(row).toContain("no data");
 });
 
@@ -108,7 +108,7 @@ it("asks before deleting and keeps the figures, sources, charts and page of the 
   expect(figures).toContain("Earned500 ₴Spent1,000 ₴");
   expect(figures).toContain("Cost per active reader10 ₴CPM200 ₴");
   expect(figures).toMatch(/Audience change, Feb 1( 2026)? – Mar 1( 2026)?Subscribers−50/);
-  expect(figures).toMatch(/Where people come from, since Jan 20( 2026)?Came through links\+30Of them unsubscribed1,240/);
+  expect(figures).toMatch(/Where people come from, since Jan 20( 2026)?Came through links\+30Lost1,240/);
   expect(figures).toContain("Paid ads, all timeCost per kept subscriber or request4 ₴");
   expect(screen.getByRole("link", { name: /^By channel/ })).toHaveAttribute("href", "/telegram-channel-networks/1");
   await click(/^Name, icon/);

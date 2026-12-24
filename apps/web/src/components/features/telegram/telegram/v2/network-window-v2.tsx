@@ -80,7 +80,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
           <MembersEditor key={`${members}/${network.excludedTelegramChannelIds?.join()}`} network={network} candidates={candidates} text={text} onSave={onSave} saving={saving} />
         ) : null}
         {network.canDelete ? <Button variant="secondary" className={styles.remove} onClick={() => setOpen("delete")}><span data-tone="bad">{t("Удалить сеть", "Delete network")}</span></Button> : null}
-        <ActionRow title={t("Название, цифры и описание", "Name, figures and description")} caption={t("расход, окупаемость, цены, отписки", "spend, payback, prices, unsubscribes")} onClick={() => setOpen("figures")} />
+        <ActionRow title={t("Название, цифры и описание", "Name, figures and description")} caption={t("расход, окупаемость, цены, сколько ушло", "spend, payback, prices, people lost")} onClick={() => setOpen("figures")} />
       </div>
       {channel ? <ChannelWindowV2 key={channel.id} channel={channel} {...channelActions} onClose={() => setChannelId(undefined)} /> : null}
       {open === "figures" ? <NetworkFiguresV2 network={network} text={text} onEdit={network.canEdit ? () => onEdit(network) : undefined} onClose={() => setOpen(undefined)} /> : null}
