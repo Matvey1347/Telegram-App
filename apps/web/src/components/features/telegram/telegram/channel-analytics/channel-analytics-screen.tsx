@@ -36,7 +36,8 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
 }
 
 function TelegramChannelAnalyticsContent({ id }: { id: string }) {
-  const queries = useChannelAnalyticsQueries(id);
+  const v2 = useIsV2();
+  const queries = useChannelAnalyticsQueries(id, !v2);
   const report = useChannelAnalyticsReport(id, queries);
   const { syncMutation, manualMetricsMutation } = useChannelAnalyticsMutations(
     id,
@@ -44,7 +45,6 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
   );
   const { rangeMode, setRangeMode, customFrom, customTo, setCustomFrom, setCustomTo, openSections, setOpenSections, setSyncScopeOpen, setSyncStatusOpen, setChannelSettingsOpen } = queries;
   const { activeChannel, computed, latestSnapshot, isInitialPageLoading, statCards } = report;
-  const v2 = useIsV2();
   if (v2) {
     return <ChannelAnalyticsV2 id={id} queries={queries} report={report} syncMutation={syncMutation} manualMetricsMutation={manualMetricsMutation} />;
   }

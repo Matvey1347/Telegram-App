@@ -82,7 +82,11 @@ function readStoredChannelSections(channelId: string): ChannelSectionState {
   }
 }
 
-export function useChannelAnalyticsQueries(id: string) {
+/**
+ * `persistSections` is the classic page, which remembers its open sections. The v2 tabs
+ * pass false: opening a tab must not expand (and fetch) anything on a later visit.
+ */
+export function useChannelAnalyticsQueries(id: string, persistSections = true) {
   const displayCurrency = useFinanceValuationCurrency();
   const [todayIso] = useState(() => formatLocalDate(new Date()));
   const [thirtyDaysAgoIso] = useState(() =>
@@ -101,9 +105,12 @@ export function useChannelAnalyticsQueries(id: string) {
   const [inviteLinksSearch, setInviteLinksSearch] = useState("");
   const [campaignsSearch, setCampaignsSearch] = useState("");
   const [lastSyncResult, setLastSyncResult] = useState<any>(null);
-  const [openSections, setOpenSections] = useState<ChannelSectionState>(() =>
+  const [storedSections, setStoredSections] = useState<ChannelSectionState>(() =>
     readStoredChannelSections(id),
   );
+  const [tabSections, setTabSections] = useState(closedChannelSections);
+  const openSections = persistSections ? storedSections : tabSections;
+  const setOpenSections = persistSections ? setStoredSections : setTabSections;
   const [settings, setSettings] = useState<SettingsState>({
     knownFakeSubscribersCount: "0",
     ownViewsPerPost: "0",
@@ -247,9 +254,9 @@ export function useChannelAnalyticsQueries(id: string) {
   useEffect(() => {
     window.localStorage.setItem(
       channelSectionsStorageKey(id),
-      JSON.stringify(openSections),
+      JSON.stringify(storedSections),
     );
-  }, [id, openSections]);
+  }, [id, storedSections]);
 
   useEffect(() => {
     postsPagination.resetPage();

@@ -48,7 +48,7 @@ vi.mock("@/providers/toast-provider", () => ({
   }),
 }));
 
-function configureChannel() {
+function configureChannel(persistSections = true) {
   const id = "analytics-channel";
   const channel = { id, title: "Analytics", currentSubscribersCount: 98 };
   api.analytics.mockResolvedValue({
@@ -68,7 +68,7 @@ function configureChannel() {
   );
   const view = renderHook(
     () => {
-      const queries = useChannelAnalyticsQueries(id);
+      const queries = useChannelAnalyticsQueries(id, persistSections);
       const report = useChannelAnalyticsReport(id, queries);
       const mutations = useChannelAnalyticsMutations(id, queries);
       return { queries, report, mutations };
@@ -141,5 +141,32 @@ describe("channel analytics data", () => {
       "telegram-channel-sync:" + view.id,
     );
     expect(api.pushToast).toHaveBeenCalledWith("Sync failed.", "error");
+  });
+});
+
+describe("sections of the v2 tabs", () => {
+  const key = "telegram-channel:analytics-channel:open-sections";
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it("neither inherits nor overwrites the classic open sections, so nothing is fetched early", async () => {
+    const stored = JSON.stringify({ charts: false, posts: true, inviteLinks: false, campaigns: false });
+    localStorage.setItem(key, stored);
+
+    const v2 = configureChannel(false);
+    await waitFor(() => expect(v2.result.current.queries.data).toBeDefined());
+    expect(v2.result.current.queries.openSections.posts).toBe(false);
+    expect(api.posts).not.toHaveBeenCalled();
+
+    act(() => v2.result.current.queries.setOpenSections((previous) => ({ ...previous, charts: true })));
+    await waitFor(() => expect(api.audienceSnapshots).toHaveBeenCalled());
+    expect(localStorage.getItem(key)).toBe(stored);
+    v2.unmount();
+
+    const classic = configureChannel();
+    await waitFor(() => expect(api.posts).toHaveBeenCalled());
+    expect(classic.result.current.queries.openSections.charts).toBe(false);
   });
 });
