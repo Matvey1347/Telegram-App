@@ -3,13 +3,14 @@ id: 9710
 title: "Новый дизайн: «Деньги»"
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 11
 depends: [9702, 9704, 9705]
 links:
 origin: owner
 estimate: 3
 ---
+Требования владельца: `docs/design-system/nexeloq-v2/OWNER_REQUIREMENTS.md` (перенос экрана из прототипа, не перекраска).
 Итог, счета, операции, категории, переводы. «Записать деньги»: доход, расход, перевод в существующих формах. Только внутренние финансы Nexeloq, Groshly не трогать.
 
 Спецификация: `docs/design-system/nexeloq-v2/SPEC.md` (правила двух дизайнов в разделе 1). Группа 3; файлы: `finance/internal/v2/*, finance/accounts/v2/*`.
