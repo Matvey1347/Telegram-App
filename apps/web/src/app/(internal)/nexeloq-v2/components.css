@@ -33,6 +33,22 @@ html[data-design="v2"] .nx-option small { display: block; color: var(--text-mute
 html[data-design="v2"] .nx-layer[data-menu] input { position: sticky; top: 0; }
 html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: var(--nx-ink); color: var(--surface); border-radius: 16px; }
 html[data-design="v2"] .nx-undo button { font-weight: 700; }
+/* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
+@media (max-width: 767px) {
+  html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
+  /* min-width wins over the size classes of the modal without !important. */
+  html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+  html[data-design="v2"] [data-app-modal] button:not([role="switch"], :has(> .rounded-full.bg-white)),
+  html[data-design="v2"] [data-app-modal] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]), select) { min-height: 44px; }
+  /* A switch keeps its 36 x 20 shape and widens only its touch zone. */
+  html[data-design="v2"] [data-app-modal] [role="switch"]:not(.absolute) { position: relative; }
+  html[data-design="v2"] [data-app-modal] [role="switch"]::after { content: ""; position: absolute; inset: -13px -5px; }
+  /* Width only for icon buttons: a wider minimum would break grids of small buttons. */
+  html[data-design="v2"] [data-app-modal] button:has(> svg:only-child),
+  html[data-design="v2"] [data-app-modal] [role="dialog"] button { min-width: 44px; }
+  /* The date popup is 300 px by default: too narrow for seven 44 px days, so it takes the bottom of the visible screen, above the keyboard. */
+  html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px calc(100% - var(--modal-top, 0px) - var(--modal-vh, 100dvh) + 8px) !important; width: auto !important; max-height: calc(var(--modal-vh, 100dvh) - 16px) !important; }
+}
 @media (min-width: 768px) {
   html[data-design="v2"] .nx-btn { min-height: 46px; }
   html[data-design="v2"] .nx-layer[open] { align-items: center; }
@@ -42,14 +58,14 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-sheet { padding: 8px; border-radius: 16px; border: 1px solid var(--nx-line); max-width: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-design="v2"] .nx-sheet { transition: translate 260ms cubic-bezier(.23,1,.32,1), opacity 260ms; }
+  html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { transition: translate 260ms cubic-bezier(.23,1,.32,1), opacity 260ms; }
   html[data-design="v2"] .nx-undo { transition: translate 220ms cubic-bezier(.23,1,.32,1); }
   html[data-design="v2"] .nx-btn { transition: background 160ms cubic-bezier(.23,1,.32,1); }
   @starting-style {
-    html[data-design="v2"] .nx-sheet { translate: 0 100%; opacity: 0; }
+    html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 100%; opacity: 0; }
     html[data-design="v2"] .nx-undo { translate: 0 150%; }
     @media (min-width: 768px) {
-      html[data-design="v2"] .nx-sheet { translate: 0 12px; }
+      html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 12px; }
     }
   }
 }
