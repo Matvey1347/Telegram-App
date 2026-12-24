@@ -59,7 +59,7 @@ export function ChannelSourcesSettings({
   onAutoSyncChange: (enabled: boolean, baseline: boolean) => void;
   onPostSyncLimitChange: (value: number) => void;
   publisherDraft: string[] | null;
-  onPublisherDraftChange: (draft: string[] | null) => void;
+  onPublisherDraftChange: (draft: string[] | null, saved: string[]) => void;
 }) {
   const isRussian = useOptionalI18n()?.locale === "ru";
   const { say } = useWindowText();

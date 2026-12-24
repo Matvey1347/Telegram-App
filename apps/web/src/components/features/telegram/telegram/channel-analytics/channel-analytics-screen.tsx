@@ -119,6 +119,8 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
     currencySettings,
     isAudienceSnapshotsLoading,
   } = queries;
+  // Taken away while the settings are open, the right to edit closes them for good.
+  if (!settingsAllowed && channelSettingsOpen) setChannelSettingsOpen(false);
   const {
     activeChannel,
     computed,
@@ -318,6 +320,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
       />
       {settingsAllowed && channelSettingsOpen && activeChannel ? (
         <ChannelSettingsModal
+          key={activeChannel.id}
           channel={activeChannel}
           currencySettings={currencySettings}
           onClose={() => setChannelSettingsOpen(false)}
