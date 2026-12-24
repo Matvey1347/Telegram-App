@@ -122,7 +122,7 @@ async function startStack({ takeover = false } = {}) {
       NEXELOQ_LOCAL_PREVIEW: "1",
       NEXELOQ_LOCAL_STATE_DIR: HOME,
       NEXELOQ_LOCAL_PREVIEW_HOME: HOME,
-      NEXELOQ_LOCAL_SYNC_HOURS: String(scheduledSyncHours(worktree)),
+      NEXELOQ_LOCAL_SYNC_HOURS: String(scheduledSyncHours()),
       ...(mainCheckoutEnvFile() ? { NEXELOQ_LOCAL_ENV_FILE: mainCheckoutEnvFile() } : {}),
     },
   });

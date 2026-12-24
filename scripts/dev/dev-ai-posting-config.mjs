@@ -10,14 +10,6 @@ const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json",
 export const previewHome = (environment = process.env) =>
   environment.NEXELOQ_LOCAL_PREVIEW_HOME || join(homedir(), ".config", "nexeloq-agents", "local-preview");
 
-function isPreviewWorktree(repoRoot, environment) {
-  try {
-    return realpathSync(repoRoot) === realpathSync(join(previewHome(environment), "worktree"));
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Sync state and requests live next to the preview when the repository root is
  * the preview worktree (so a manual `pnpm dev:ai-posting:sync` there talks to
@@ -25,18 +17,25 @@ function isPreviewWorktree(repoRoot, environment) {
  */
 export function syncStateDirectory(repoRoot, environment = process.env) {
   if (environment.NEXELOQ_LOCAL_STATE_DIR) return environment.NEXELOQ_LOCAL_STATE_DIR;
-  return isPreviewWorktree(repoRoot, environment) ? previewHome(environment) : ".";
+  try {
+    return realpathSync(repoRoot) === realpathSync(join(previewHome(environment), "worktree")) ? previewHome(environment) : ".";
+  } catch {
+    return ".";
+  }
 }
 
+/** Node fires a timer longer than this many hours immediately and over and over. */
+const MAX_TIMER_HOURS = (2 ** 31 - 1) / 3_600_000;
+
 /**
- * Hours between scheduled syncs, which REPLACE the local database; 0 is off.
- * The preview holds the owner's manual settings, so there it is off however the
- * stack was started, unless NEXELOQ_LOCAL_SYNC_HOURS is set on purpose.
+ * Hours between scheduled syncs, which REPLACE the local database with the
+ * owner's manual AI settings in it. Off (0) everywhere by default: only an
+ * explicit positive NEXELOQ_LOCAL_SYNC_HOURS turns it on, a wrong value does not.
  */
-export function scheduledSyncHours(repoRoot, environment = process.env) {
-  const configured = environment.NEXELOQ_LOCAL_SYNC_HOURS?.trim();
-  if (configured) return Number(configured);
-  return isPreviewWorktree(repoRoot, environment) ? 0 : 6;
+export function scheduledSyncHours(environment = process.env) {
+  const value = environment.NEXELOQ_LOCAL_SYNC_HOURS?.trim() ?? "";
+  const hours = /^\d+(\.\d+)?$/u.test(value) ? Number(value) : 0;
+  return hours <= MAX_TIMER_HOURS ? hours : 0;
 }
 
 export const DEFAULT_AI_POSTING_API_PORT = 4310;
