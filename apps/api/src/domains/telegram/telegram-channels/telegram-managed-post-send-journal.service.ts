@@ -107,9 +107,20 @@ export function managedPostSendPayloadHash(payload: unknown): string {
     .digest('hex');
 }
 
+type PausedOperation = Pick<
+  ManagedPostSendInput,
+  'sourceType' | 'sourceId' | 'payloadHash'
+> & {
+  retryAt: Date;
+  // When Telegram answered 429: later checks measure the evidence from here.
+  updatedAt: Date;
+};
+
 @Injectable()
 export class TelegramManagedPostSendJournalService {
-  private readonly logger = new Logger(TelegramManagedPostSendJournalService.name);
+  private readonly logger = new Logger(
+    TelegramManagedPostSendJournalService.name,
+  );
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -206,6 +217,8 @@ export class TelegramManagedPostSendJournalService {
       await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
         where,
       });
+    // The sender whose 429 pause this attempt goes around, if it does.
+    let paused: PausedOperation | undefined;
     const sameChannel =
       row.workspaceId === input.workspaceId &&
       row.channelId === input.channelId;
@@ -249,6 +262,14 @@ export class TelegramManagedPostSendJournalService {
           input,
           row.status as 'SENDER_REFUSED' | 'READY' | 'REJECTED',
         );
+        if (row.errorCode === 429 && row.retryAt)
+          paused = {
+            sourceType: row.sourceType,
+            sourceId: row.sourceId,
+            payloadHash: row.payloadHash,
+            retryAt: row.retryAt,
+            updatedAt: row.updatedAt,
+          };
         row =
           await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
             where,
@@ -294,7 +315,12 @@ export class TelegramManagedPostSendJournalService {
         },
       });
     if (claimed.count !== 1) throw new AmbiguousManagedPostSendError(row.id);
-    return { key: row.id, acknowledged: false, messageIds: [] as string[] };
+    return {
+      key: row.id,
+      acknowledged: false,
+      messageIds: [] as string[],
+      paused,
+    };
   }
 
   async confirmed(
@@ -550,7 +576,16 @@ export class TelegramManagedPostSendJournalService {
     } catch (error) {
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: attempt.key, status: 'STARTED' },
-        data: { status: 'REJECTED', retryAt: new Date(Date.now() + 30_000) },
+        data:
+          attempt.paused && attempt.paused.retryAt > new Date()
+            ? // Back to the paused sender: the next claim must not call it early.
+              { status: 'REJECTED', errorCode: 429, ...attempt.paused }
+            : // 408 is a definite non-send: the next claim may use any sender.
+              {
+                status: 'REJECTED',
+                errorCode: 408,
+                retryAt: new Date(Date.now() + 30_000),
+              },
       });
       throw error;
     }

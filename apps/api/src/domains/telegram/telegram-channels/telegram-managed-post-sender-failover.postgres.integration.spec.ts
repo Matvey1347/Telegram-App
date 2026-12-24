@@ -258,6 +258,45 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
     ]);
   });
 
+  it('sends through the primary again when the claim ended between the switch and the send', async () => {
+    await refuseWith(0, 'primary-bot');
+    const call = jest.fn();
+    // The claim is lost after the reserve took the operation, before its request.
+    const begin = journal.begin.bind(journal);
+    const spy = jest
+      .spyOn(journal, 'begin')
+      .mockImplementation(async (value) => {
+        const attempt = await begin(value);
+        await db.telegramManagedPost.update({
+          where: { id: postId },
+          data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+        });
+        return attempt;
+      });
+    await expect(
+      claimed(() =>
+        journal.runOperation(input(0, 'reserve-bot'), call, () => ['1']),
+      ),
+    ).rejects.toThrow();
+    spy.mockRestore();
+    expect(call).not.toHaveBeenCalled();
+
+    // The next claim starts from the primary sender, whose rights may be back.
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        deliveryClaimOwner: 'owner',
+        deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+      },
+    });
+    const attempt = await claimed(() => journal.begin(input(0, 'primary-bot')));
+
+    expect(attempt.acknowledged).toBe(false);
+    expect(await operations()).toMatchObject([
+      { sourceId: 'primary-bot', status: 'STARTED' },
+    ]);
+  });
+
   it('lists the senders that refused this post and nothing else', async () => {
     await refuseWith(0, 'primary-bot');
     await journal.begin(input(1, 'other-bot'));
@@ -322,6 +361,63 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
 
       expect(await operations()).toMatchObject([
         { sourceId: 'primary-bot', status: 'REJECTED', errorCode: 429 },
+      ]);
+    });
+
+    it('keeps the pause when the claim ended before the reserve sent anything', async () => {
+      await floodWith(0, 'primary-bot');
+      const [{ retryAt, updatedAt }] = await operations();
+      const call = jest.fn();
+      const begin = journal.begin.bind(journal);
+      const spy = jest
+        .spyOn(journal, 'begin')
+        .mockImplementation(async (value) => {
+          const attempt = await begin(value);
+          await db.telegramManagedPost.update({
+            where: { id: postId },
+            data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+          });
+          return attempt;
+        });
+      await expect(
+        claimedLimited(
+          () =>
+            journal.runOperation(input(0, 'reserve-bot'), call, () => ['1']),
+          ['BOT:primary-bot'],
+        ),
+      ).rejects.toThrow();
+      spy.mockRestore();
+      expect(await operations()).toMatchObject([
+        {
+          sourceId: 'primary-bot',
+          status: 'REJECTED',
+          errorCode: 429,
+          retryAt,
+          updatedAt,
+        },
+      ]);
+
+      // The next claim starts from the primary again: it is not called, and
+      // the reserve can still take over.
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          deliveryClaimOwner: 'owner',
+          deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+        },
+      });
+      await expect(
+        claimed(() =>
+          journal.runOperation(input(0, 'primary-bot'), call, () => ['1']),
+        ),
+      ).rejects.toBeInstanceOf(DeferredManagedPostSendError);
+      expect(call).not.toHaveBeenCalled();
+      await claimedLimited(
+        () => journal.begin(input(0, 'reserve-bot')),
+        ['BOT:primary-bot'],
+      );
+      expect(await operations()).toMatchObject([
+        { sourceId: 'reserve-bot', status: 'STARTED' },
       ]);
     });
 
