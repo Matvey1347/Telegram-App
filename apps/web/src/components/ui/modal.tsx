@@ -100,6 +100,8 @@ export function Modal({
     });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // A window opened over this one takes Escape first.
+        if (Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).at(-1) !== dialog) return;
         event.preventDefault();
         onCloseRef.current();
         return;

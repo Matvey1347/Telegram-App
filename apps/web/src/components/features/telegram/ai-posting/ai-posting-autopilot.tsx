@@ -9,20 +9,24 @@ import { useI18n } from "@/providers/i18n-provider";
 import { AiPostingCosts } from "./ai-posting-costs";
 import { AiPostingAutopilotActivity } from "./ai-posting-autopilot-activity";
 
+export function useAiPostingAutopilotState(channelId: string) {
+  return useQuery({
+    queryKey: telegramAiPostingKeys.autopilot(channelId),
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }) =>
+      (await api.get<TelegramAiPostingAutopilotState>(`/telegram-channels/${channelId}/ai-posting/autopilot`, { signal }))
+        .data,
+  });
+}
+
 export function AiPostingAutopilot({ channelId }: { channelId: string }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const queryKey = telegramAiPostingKeys.autopilot(channelId);
   const endpoint = `/telegram-channels/${channelId}/ai-posting/autopilot`;
-  const state = useQuery({
-    queryKey,
-    staleTime: 15_000,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: true,
-    queryFn: async ({ signal }) =>
-      (await api.get<TelegramAiPostingAutopilotState>(endpoint, { signal }))
-        .data,
-  });
+  const state = useAiPostingAutopilotState(channelId);
   const update = useMutation({
     onMutate: () => client.cancelQueries({ queryKey, exact: true }),
     mutationFn: async (data: { enabled: boolean }) =>
