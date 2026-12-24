@@ -51,6 +51,9 @@ import { EditableTelegramPreviewText } from "../telegram/telegram-post-preview";
 import { workspaceKeys } from "@/lib/query-keys";
 import { DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT, telegramAiPostingImageSourceUrls, type ResolvedEmoji } from "@telegram-system/shared";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
+import type { TelegramPublishingCapabilities } from "@telegram-system/shared";
+
+const BOT_PREVIEW_MESSAGE_LIMIT = 4_096;
 
 type Config = {
   language: string;
@@ -169,14 +172,12 @@ export function AiPostingPage({
   viewNavigation,
   channelId,
   channelTitle: selectedChannelTitle,
-  captionLengthMax,
-  messageLengthMax,
+  publishingCapabilities,
 }: {
   viewNavigation?: ReactNode;
   channelId: string;
   channelTitle: string;
-  captionLengthMax?: number;
-  messageLengthMax?: number;
+  publishingCapabilities?: TelegramPublishingCapabilities;
 }) {
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
@@ -309,6 +310,11 @@ export function AiPostingPage({
     Boolean(settings.data) &&
     !isAiPostingConfigDirty(effectiveConfig, settings.data?.configuration) &&
     !save.isPending;
+  const previewsViaBot = settings.data?.configuration.autopilotScheduleViaBot === true ||
+    publishingCapabilities?.source?.sourceType === "BOT";
+  const previewLimits = previewsViaBot
+    ? { captionLengthMax: BOT_PREVIEW_MESSAGE_LIMIT, messageLengthMax: BOT_PREVIEW_MESSAGE_LIMIT }
+    : publishingCapabilities;
   const section = "space-y-4 bg-neutral-900/60";
   return (
     <div className="@container min-w-0 space-y-4">
@@ -346,8 +352,8 @@ export function AiPostingPage({
                 key={channelId}
                 channelId={channelId}
                 channelTitle={channelTitle}
-                captionLengthMax={captionLengthMax}
-                messageLengthMax={messageLengthMax}
+                captionLengthMax={previewLimits?.captionLengthMax}
+                messageLengthMax={previewLimits?.messageLengthMax}
                 channelPhotoUrl={settings.data?.channel?.photoUrl ?? cachedChannelPhotoUrl}
                 watermarkPreview={{
                   enabled: config.useChannelAvatarInMedia,
