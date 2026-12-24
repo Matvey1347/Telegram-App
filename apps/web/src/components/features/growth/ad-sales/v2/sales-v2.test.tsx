@@ -1,9 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
 import { ToastProvider } from "@/providers/toast-provider";
-import { hasActiveCountdown } from "../ad-sales-sales-tab";
 import { DealOverviewV2 } from "./deal-overview-v2";
 import { SalesListV2 } from "./sales-list-v2";
 
@@ -24,20 +23,30 @@ const wrap = (node: React.ReactNode) => render(
   <QueryClientProvider client={new QueryClient()}><ToastProvider>{node}</ToastProvider></QueryClientProvider>,
 );
 
+const listProps = {
+  channels: [{ id: "a-p", title: "Alpha" }] as never, loading: false, error: null, page: 1, pageSize: 20, search: "",
+  settings: undefined, rates: undefined, onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onSearchChange: vi.fn(),
+  onOpenSale: vi.fn(), onDeleteSale: vi.fn(),
+};
+
 describe("SalesListV2", () => {
-  it("groups deals by publication day, newest first, with payment status and row actions", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-03-02T08:00:00.000Z"), toFake: ["Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("groups deals into today, upcoming and past, with payment status and row actions", () => {
     const onOpenSale = vi.fn();
-    wrap(<SalesListV2
-      sales={[sale("a", "Ann", "2026-03-01", "10", "0"), sale("b", "Bob", "2026-03-02", "0", "10"), sale("c", "Cat", "2026-03-01", "4", "6")]}
-      channels={[]} loading={false} error={null} page={1} pageSize={20} search="" settings={undefined} rates={undefined}
-      onPageChange={vi.fn()} onPageSizeChange={vi.fn()} onSearchChange={vi.fn()} onOpenSale={onOpenSale} onDeleteSale={vi.fn()}
-    />);
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      expect.stringContaining("02/03/2026"), expect.stringContaining("01/03/2026"),
-    ]);
-    expect(screen.getByText("Money received")).toBeInTheDocument();
-    expect(screen.getByText("Not paid")).toBeInTheDocument();
+    const onCreateSale = vi.fn();
+    wrap(<SalesListV2 {...listProps} onOpenSale={onOpenSale} onCreateSale={onCreateSale} sales={[
+      sale("a", "Ann", "2026-03-01", "10", "0"), sale("b", "Bob", "2026-03-02", "0", "10"),
+      sale("c", "Cat", "2026-03-05", "4", "6"), sale("d", "Dan", "2026-02-20", "0", "10"),
+    ]} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Today", "Upcoming", "Past"]);
+    expect(screen.getAllByRole("button", { name: /^Open deal/ }).map((b) => b.textContent)).toEqual(["Bob", "Cat", "Ann", "Dan"]);
+    expect(screen.getByText("Received")).toBeInTheDocument();
     expect(screen.getByText("Partially received")).toBeInTheDocument();
+    expect(screen.getAllByText("Not paid")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Sold an ad" }));
+    expect(onCreateSale).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Open deal Bob" }));
     expect(onOpenSale).toHaveBeenCalledWith("b");
     fireEvent.click(screen.getByRole("button", { name: "Actions for Bob" }));
@@ -45,33 +54,42 @@ describe("SalesListV2", () => {
       expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
     }
   });
-});
 
-describe("sales list countdown", () => {
-  it("ticks only while a linked post still waits for publication or deletion", () => {
-    const linked = (extra: object) => [{ placements: [{ telegramPostId: "1", ...extra }] }] as unknown as TelegramAdSaleListItem[];
-    expect(hasActiveCountdown(linked({}))).toBe(true);
-    expect(hasActiveCountdown(linked({ publishedAt: "2020-01-01T00:00:00Z", plannedDeleteAt: "2020-01-02T00:00:00Z" }))).toBe(false);
+  it("says in one line what a deal still lacks and when it runs", () => {
+    const two = sale("a", "Ann", "2026-03-05", "0", "10");
+    two.placements.push({ ...two.placements[0], id: "second" });
+    const failed = sale("b", "Bob", "2026-03-02", "0", "10");
+    Object.assign(failed.placements[0], { managedPostId: "m", managedPost: { status: "FAILED" } });
+    wrap(<SalesListV2 {...listProps} sales={[two, failed, sale("c", "Cat", "2026-03-03", "0", "10")]} />);
+    expect(screen.getByTestId("deal-facts-a")).toHaveTextContent("5 Mar 10:00 · 2 without a post · Alpha · 2 runs");
+    expect(screen.getByTestId("deal-facts-b")).toHaveTextContent("10:00 · Unknown channel · publication failed");
+    expect(screen.getByTestId("deal-facts-c")).toHaveTextContent("3 Mar 10:00 · no post · Unknown channel · starts in 1 d 2 h");
   });
 });
 
-describe("SalesListV2 timer", () => {
-  it("stops the one-second timer once the last countdown has run out", () => {
-    vi.useFakeTimers({ now: new Date("2026-03-01T10:00:00.000Z") });
-    const running = sale("a", "Ann", "2026-03-01", "0", "10");
-    Object.assign(running.placements[0], { telegramPostId: "1", publishedAt: "2026-03-01T09:00:00.000Z", plannedDeleteAt: "2026-03-01T10:00:02.000Z" });
+describe("SalesListV2 one line", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-03-02T08:00:00.000Z") }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("shows today's run time, not an earlier one, for a deal under Today", () => {
+    const deal = sale("a", "Ann", "2026-03-01", "0", "10");
+    deal.placements.push({ ...deal.placements[0], id: "today", scheduledAt: "2026-03-02T18:30:00.000Z" });
+    wrap(<SalesListV2 {...listProps} sales={[deal]} />);
+    expect(screen.getByTestId("deal-facts-a").textContent).toMatch(/^18:30 /);
+  });
+
+  it("ticks only while a single run still counts down", () => {
     const interval = vi.spyOn(window, "setInterval");
-    const clear = vi.spyOn(window, "clearInterval");
-    wrap(<SalesListV2 sales={[running]} channels={[]} loading={false} error={null} page={1} pageSize={20} search=""
-      settings={undefined} rates={undefined} onPageChange={vi.fn()} onPageSizeChange={vi.fn()} onSearchChange={vi.fn()}
-      onOpenSale={vi.fn()} onDeleteSale={vi.fn()} />);
-    const call = interval.mock.calls.findIndex(([, ms]) => ms === 1_000);
-    const timer = interval.mock.results[call].value;
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(clear).not.toHaveBeenCalledWith(timer);
-    act(() => { vi.advanceTimersByTime(2_000); });
-    expect(clear).toHaveBeenCalledWith(timer);
-    vi.useRealTimers();
+    const ticking = () => interval.mock.calls.some(([, ms]) => ms === 30_000);
+    wrap(<SalesListV2 {...listProps} sales={[]} />);
+    wrap(<SalesListV2 {...listProps} sales={[sale("p", "Past", "2026-03-01", "0", "10")]} />);
+    const failed = sale("x", "Xi", "2026-03-05", "0", "10");
+    Object.assign(failed.placements[0], { managedPostId: "m", managedPost: { status: "FAILED" } });
+    wrap(<SalesListV2 {...listProps} sales={[failed]} />);
+    expect(ticking()).toBe(false);
+    wrap(<SalesListV2 {...listProps} sales={[sale("f", "Fut", "2026-03-05", "0", "10")]} />);
+    expect(ticking()).toBe(true);
+    interval.mockRestore();
   });
 });
 
