@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { telegramAdSalesApi, type Account } from "@/lib/api";
 import { AppearanceProvider } from "@/providers/appearance-provider";
@@ -46,6 +46,11 @@ const save = () => fireEvent.click(button("Save changes"));
 const review = (name: string) => screen.getByRole("region", { name });
 const saved = () => vi.mocked(props.onSave).mock.lastCall![1];
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+// A closed window takes its extra history entry away a moment later; the next test starts after that.
+afterEach(async () => {
+  cleanup();
+  await waitFor(() => expect((window.history.state as { nxUnsavedDeal?: boolean } | null)?.nxUnsavedDeal).toBeUndefined());
+});
 beforeEach(() => {
   vi.spyOn(telegramAdSalesApi, "listAdvertisers").mockResolvedValue({ items: [boris, { ...boris, id: "ann", displayName: "Ann", telegramUsername: "ann_lee" }] } as never);
   delete document.body.dataset.refused;
@@ -185,9 +190,9 @@ describe("nothing typed is lost without a question", () => {
   it("asks when the browser goes back, and leaves history as it was after saving", async () => {
     window.history.replaceState({ page: 1 }, "");
     open();
-    const length = window.history.length;
     change();
-    expect(window.history.length).toBe(length + 1);
+    // An extra entry of the same page takes the press.
+    expect(window.history.state).toEqual({ page: 1, nxUnsavedDeal: true });
     act(() => window.history.back());
     expect(await screen.findByText("Discard changes?")).toBeInTheDocument();
     expect(props.onClose).not.toHaveBeenCalled();
