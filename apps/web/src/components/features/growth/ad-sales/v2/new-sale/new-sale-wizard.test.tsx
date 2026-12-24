@@ -713,3 +713,29 @@ it("marks the refused field itself, and only until the answer is right", async (
   expect(client).toBeValid();
   expect(client).not.toHaveAttribute("aria-describedby");
 });
+
+it("opens the placements on the one that has to be corrected", async () => {
+  const user = userEvent.setup();
+  renderSale({ initialChannelId: "channel-1" });
+  const fold = () => screen.getByText(/Set up each placement/).closest("details")!;
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  const time = screen.getByRole("textbox", { name: /Time: City/ });
+  fireEvent.change(time, { target: { value: "25:" } });
+  expect(fold().open).toBe(false);
+  await next();
+  expect(fold().open).toBe(true);
+  expect(time).toBeInvalid();
+  fireEvent.change(time, { target: { value: "19:00" } });
+  await next("Back"); await next("Back"); await user.click(button("Regular"));
+  await next(); await next();
+  await question("How much is it?");
+  const price = await screen.findByRole("textbox", { name: /Amount: City/ });
+  await waitFor(() => expect(price).toHaveValue("100"));
+  fireEvent.change(price, { target: { value: "0" } });
+  expect(fold().open).toBe(false);
+  await next();
+  expect(fold().open).toBe(true);
+  expect(price).toBeInvalid();
+  expect(price).toHaveAccessibleDescription(screen.getAllByRole("alert").at(-1)!.textContent!);
+});
