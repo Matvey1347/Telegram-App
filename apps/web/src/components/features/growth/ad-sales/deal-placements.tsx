@@ -5,6 +5,8 @@ import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared"
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { IconButton } from "@/components/ui/primitives";
+import { StepAvatar } from "@/components/ui/v2/step-parts";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import type { TelegramChannel } from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
@@ -14,6 +16,7 @@ import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, place
 import { PostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { allowedSaleActions, type SaleActionKey } from "./sale-status-actions";
+import { useDealText } from "../use-deal-text";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export function useDeletePublications(sale: TelegramAdSale, onAction: (action: SaleActionKey) => Promise<void>) {
@@ -31,6 +34,13 @@ export function useDeletePublications(sale: TelegramAdSale, onAction: (action: S
   return { deleting, remove };
 }
 
+/** A channel without a photo: its initials in v2, the generic icon in the classic design. */
+export function DealChannelAvatar({ title, url }: { title: string; url?: string | null }) {
+  return useIsV2()
+    ? <StepAvatar channel name={title} url={url} size="sm" />
+    : <TelegramEntityAvatar imageUrl={url} kind="channel" alt={title} size="sm" />;
+}
+
 export function DealPlacements({ sale, drafts, channels, productsByChannelId, onPlacement, ru = false }: {
   sale: TelegramAdSale;
   drafts: PlacementDraft[];
@@ -40,6 +50,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
   /** Only the v2 card passes it: the classic one stays in English. */
   ru?: boolean;
 }) {
+  const { t, locale } = useDealText();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const hasCountdown = sale.placements.some(
@@ -67,8 +78,8 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
           ? zonedDateTimeToUtc(draft.date, draft.time, draft.timezone).toISOString()
           : placement.scheduledAt;
         const p = { ...placement, scheduledAt };
-        const format = product?.name ?? placementFormatLabel(p);
-        const timer = linked ? placementTimer(p, now) : null;
+        const format = product?.name ?? placementFormatLabel(p, t);
+        const timer = linked ? placementTimer(p, now, t) : null;
         return (
         <div
           key={p.id}
@@ -87,26 +98,19 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2 truncate font-medium text-white">
-                <TelegramEntityAvatar
-                  imageUrl={
-                    channels.get(p.telegramChannelId)?.photoUrl
-                  }
-                  kind="channel"
-                  alt={
-                    channels.get(p.telegramChannelId)?.title ??
-                    "Telegram channel"
-                  }
-                  size="sm"
+                <DealChannelAvatar
+                  title={channels.get(p.telegramChannelId)?.title ?? t("dealCard.channelFallback")}
+                  url={channels.get(p.telegramChannelId)?.photoUrl}
                 />
                 <span className="truncate">
                   {channels.get(p.telegramChannelId)?.title ??
-                    "Telegram channel"}
+                    t("dealCard.channelFallback")}
                 </span>
               </div>
             </div>
             <IconButton
               type="button"
-              aria-label={`${ru ? "Изменить размещение" : "Edit placement"} ${channels.get(p.telegramChannelId)?.title ?? "Telegram channel"}`}
+              aria-label={`${ru ? "Изменить размещение" : "Edit placement"} ${channels.get(p.telegramChannelId)?.title ?? t("dealCard.channelFallback")}`}
               onClick={(event) => {
                 event.stopPropagation();
                 onPlacement(p.id);
@@ -116,8 +120,8 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 break-words text-xs">
             <span className="inline-flex items-center gap-1.5 text-neutral-500">
               <CalendarDays size={13} className="shrink-0" aria-hidden="true" />
-              {placementRunWindow(p) ??
-                `${ru ? "Выйдет" : "Scheduled"} ${formatDateTime(p.scheduledAt, undefined, p.timezone)}`}
+              {placementRunWindow(p, locale) ??
+                `${ru ? "Выйдет" : "Scheduled"} ${formatDateTime(p.scheduledAt, locale, p.timezone)}`}
             </span>
             {format ? <span className="text-neutral-400">{ru ? "Формат" : "Format"} {format}</span> : null}
             {timer ? <LifecycleCountdown value={timer} /> : null}

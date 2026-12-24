@@ -20,6 +20,7 @@ import {
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useAppToast } from "@/providers/toast-provider";
+import { useDealText } from "../use-deal-text";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
@@ -67,6 +68,7 @@ export function AdSalesSaleDetailsDialog({
     finance?: boolean,
   ) => Promise<void>;
 }) {
+  const { t } = useDealText();
   const { startOperation } = useAppToast();
   return (
     <SaleDetailsModal
@@ -185,7 +187,7 @@ export function AdSalesSaleDetailsDialog({
             ),
           );
           if (!datesSaved) {
-            throw new Error("The server did not save the requested publication date or format.");
+            throw new Error(t("dealCard.error.notSaved"));
           }
           if (draft.pricing) {
             await telegramAdSalesApi.convertDeal(sale.id, draft.pricing);
@@ -227,7 +229,7 @@ export function AdSalesSaleDetailsDialog({
         );
         if (linkedPlacements.length !== sale.placements.length) {
           throw new Error(
-            "Every placement must have a configured post before the shared post can be updated.",
+            t("dealCard.error.sharedMissing"),
           );
         }
         await Promise.all(
@@ -297,8 +299,8 @@ export function AdSalesSaleDetailsDialog({
         } else if (action === "delete-publications") {
           const operation = startOperation({
             id: `delete-sale-publications-${sale.id}`,
-            title: "Deleting publications",
-            message: "Preparing publication deletion…",
+            title: t("dealCard.publications.title"),
+            message: t("dealCard.publications.preparing"),
           });
           try {
             const result = await telegramAdSalesApi.cancelSalePublications(
@@ -313,7 +315,7 @@ export function AdSalesSaleDetailsDialog({
             );
             if (result.failed) {
               operation.fail({
-                message: `${result.deleted} deleted · ${result.failed} failed`,
+                message: t("dealCard.publications.partial", { deleted: result.deleted, failed: result.failed }),
                 details: result.results
                   .filter((item) => !item.success)
                   .map((item) => item.message)
@@ -321,9 +323,7 @@ export function AdSalesSaleDetailsDialog({
               });
             } else {
               operation.succeed({
-                message: `${result.deleted} publication${
-                  result.deleted === 1 ? "" : "s"
-                } deleted`,
+                message: t(result.deleted === 1 ? "dealCard.publications.doneOne" : "dealCard.publications.doneMany", { count: result.deleted }),
               });
             }
           } catch (error) {
@@ -331,7 +331,7 @@ export function AdSalesSaleDetailsDialog({
               message:
                 error instanceof Error
                   ? error.message
-                  : "Could not delete publications",
+                  : t("dealCard.publications.error"),
             });
             throw error;
           }
@@ -371,7 +371,7 @@ export function AdSalesSaleDetailsDialog({
           id: post.id,
           title:
             post.text?.trim().split("\n").find(Boolean)?.slice(0, 90) ||
-            `Post ${post.telegramMessageId}`,
+            t("dealCard.postFallback", { id: post.telegramMessageId }),
           publishedAt: post.postDate,
         }));
       }}

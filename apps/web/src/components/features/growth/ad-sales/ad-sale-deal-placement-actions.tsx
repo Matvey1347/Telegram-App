@@ -6,6 +6,7 @@ import { Pencil } from "lucide-react";
 import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/primitives";
 import { publicWebEnvironment } from "@/config/public-env";
 import { commonAdSaleFormats } from "./ad-sale-placement-draft";
+import { useDealText } from "../use-deal-text";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export type AdSaleApplyAllChanges = {
@@ -33,6 +34,7 @@ export function AdSaleDealPlacementActions({
   onSharedPost?: () => void;
   onOperatorAction?: (action: OperatorPlacementAction, placement: TelegramAdSale["placements"][number]) => Promise<void>;
 }) {
+  const { t } = useDealText();
   const firstPlacement = sale.placements[0];
   const [operatorError, setOperatorError] = useState("");
   const [operatorBusy, setOperatorBusy] = useState(false);
@@ -74,16 +76,16 @@ export function AdSaleDealPlacementActions({
       try {
         await onOperatorAction(action, firstPlacement);
       } catch (error) {
-        setOperatorError(error instanceof Error ? error.message : "Operator action failed.");
+        setOperatorError(error instanceof Error ? error.message : t("dealCard.operator.error"));
       } finally {
         setOperatorBusy(false);
       }
     };
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {editable && onSharedPost && <Button onClick={onSharedPost}>Edit selected post</Button>}
+        {editable && onSharedPost && <Button onClick={onSharedPost}>{t("dealCard.operator.edit")}</Button>}
         <Button disabled={operatorBusy} onClick={() => void submit()}>
-          {editable ? "Publish selected placement" : "Reconcile publication"}
+          {editable ? t("dealCard.operator.publish") : t("dealCard.operator.reconcile")}
         </Button>
         {operatorError && <p role="alert">{operatorError}</p>}
       </div>
@@ -95,14 +97,14 @@ export function AdSaleDealPlacementActions({
       <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3 lg:items-end">
         {formats.length ? (
           <div className="min-w-0">
-            <span className="mb-1 block text-xs text-neutral-400">Format</span>
+            <span className="mb-1 block text-xs text-neutral-400">{t("dealCard.placement.format")}</span>
             <CustomSelect
-              aria-label="Format for all placements"
+              aria-label={t("dealCard.all.formatLabel")}
               value={commonSelectedFormat}
               onChange={(formatName) => { if (formatName) onApplyAll({ formatName }); }}
               disabled={saving}
               options={[
-                { value: "", label: "Format for all" },
+                { value: "", label: t("dealCard.all.format") },
                 ...formats.map((format) => ({
                   value: format.name,
                   label: format.name,
@@ -112,10 +114,11 @@ export function AdSaleDealPlacementActions({
           </div>
         ) : null}
         <label className="min-w-0 space-y-1">
-          <span className="block text-xs text-neutral-400">Date for all</span>
+          <span className="block text-xs text-neutral-400">{t("dealCard.all.date")}</span>
           <DateInput
             id={`ad-sale-date-for-all-${sale.id}`}
-            aria-label="Date for all"
+            aria-label={t("dealCard.all.date")}
+            triggerLabel={t("dealCard.placement.pickDate", { label: t("dealCard.all.date") })}
             value={date}
             disabled={saving}
             onChange={(event) => onApplyAll({ date: event.target.value })}
@@ -123,9 +126,10 @@ export function AdSaleDealPlacementActions({
           />
         </label>
         <label className="min-w-0 space-y-1">
-          <span className="block text-xs text-neutral-400">Time for all</span>
+          <span className="block text-xs text-neutral-400">{t("dealCard.all.time")}</span>
           <TimeInput
-            aria-label="Time for all"
+            aria-label={t("dealCard.all.time")}
+            placeholder={t("dealCard.placement.timePlaceholder")}
             value={time}
             disabled={saving}
             onChange={(event) => onApplyAll({ time: event.target.value })}
@@ -136,7 +140,7 @@ export function AdSaleDealPlacementActions({
           <Button className="w-full lg:w-auto" onClick={onSharedPost}>
             <span className="inline-flex items-center gap-2">
               <Pencil size={16} aria-hidden="true" />
-              Edit shared post
+              {t("dealCard.all.sharedPost")}
             </span>
           </Button>
         ) : null}

@@ -11,7 +11,8 @@ import { CustomSelect, FormField } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AdSaleDealPlacementActions } from "../ad-sale-deal-placement-actions";
-import { adSaleOriginOptions } from "../ad-sale-origin";
+import { useDealText } from "../../use-deal-text";
+import { dealOriginOptions } from "../ad-sale-origin";
 import { adSaleClientLabel } from "../ad-sales-sales-tab";
 import { AdSalePostMetrics } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
@@ -24,6 +25,8 @@ import { PaymentStatus } from "./payment-status";
 export function DealOverviewV2(props: DealOverviewProps) {
   const { sale } = props;
   const i18n = useOptionalI18n();
+  const { t } = useDealText();
+  const origins = dealOriginOptions(t);
   const publications = useDeletePublications(sale, props.onAction);
   const ru = i18n?.locale === "ru";
   const [editing, setEditing] = useState(false);
@@ -34,7 +37,8 @@ export function DealOverviewV2(props: DealOverviewProps) {
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);
   const owed = !sale.financeSkipped && !props.freeDeal && sale.status !== "CANCELLED" && outstanding > 0;
-  const origin = adSaleOriginOptions.find((option) => option.value === props.origin)?.label;
+  const chosen = origins.find((option) => option.value === props.origin);
+  const origin = chosen && (chosen.meta ? `${chosen.label} (${chosen.meta})` : chosen.label);
   const recordPayment = () => {
     if (!props.paymentOpen) props.onTogglePayment();
     payments.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
@@ -58,12 +62,12 @@ export function DealOverviewV2(props: DealOverviewProps) {
           onSelect={props.onSelectAdvertiser}
           onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
         />
-        {props.leadFields ?? <FormField label="Sale origin">
-          <CustomSelect value={props.origin} options={adSaleOriginOptions}
+        {props.leadFields ?? <FormField label={t("dealCard.origin.title")}>
+          <CustomSelect value={props.origin} options={origins}
             onChange={(value) => props.onOrigin(value as DealOverviewProps["origin"])} />
         </FormField>}
-        <FormField label="Sold by">
-          <MemberSelect value={props.sellerMemberId} onChange={props.onSellerMember} />
+        <FormField label={t("dealCard.seller")}>
+          <MemberSelect unassignedLabel={t("dealCard.noSeller")} value={props.sellerMemberId} onChange={props.onSellerMember} />
         </FormField>
       </div>}
       {/* Hidden, not unmounted: the payment form keeps its typed draft. */}
@@ -144,7 +148,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
           </div>
         </details>
       </div>
-      <SaveFooter saveLabel={ru ? "Сохранить" : undefined} error={props.error} saving={props.saving} onSave={props.onSave} deletingPublications={publications.deleting} />
+      <SaveFooter error={props.error} saving={props.saving} onSave={props.onSave} deletingPublications={publications.deleting} />
     </div>
   );
 }

@@ -4,12 +4,12 @@ import { useEffect, useState, type ComponentProps } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { Bot, Plus, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmDeleteModal, EmptyState, ErrorState, TableLoadingState } from "@/components/ui/primitives";
+import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { Button, Card, Input, Row, StatusPill } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -96,7 +96,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
                     <Row
                       avatar={avatar
                         ? <IconAvatar icon={avatar} label={name} size="sm" />
-                        : <TelegramEntityAvatar imageUrl={advertiserAvatarUrl(sale)} kind="person" alt={name} size="sm" />}
+                        : <StepAvatar name={name} url={advertiserAvatarUrl(sale)} />}
                       title={<button type="button" className="min-h-11 text-left" aria-label={`${ru ? "Открыть сделку" : "Open deal"} ${name}`}>{name}</button>}
                       caption={<DealFacts sale={sale} group={group} channelTitles={channelTitles} now={now} ru={ru} />}
                       amount={<Amount sale={sale} />}
