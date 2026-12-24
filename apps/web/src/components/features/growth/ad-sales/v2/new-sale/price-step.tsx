@@ -13,7 +13,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
 import { PlacementSettings } from "./placement-settings";
 import { saleProblem } from "./sale-problems";
-import { counted, dayLabel, type NewSale } from "./shared";
+import { counted, dayLabel, isDate, type NewSale } from "./shared";
 
 export function AccountField({ accounts, value, invalid, onChange }: { accounts: Account[]; value: string; invalid?: boolean; onChange: (id: string) => void }) {
   const { t, locale } = useI18n();
@@ -33,8 +33,8 @@ export function PaidAtFields({ date, time, timezone, invalid, onDate, onTime }:
   const i18n = useI18n(), { t } = i18n;
   return <StepFold invalid={invalid} title={`${t("newSale.paidAt")}: ${date ? dayLabel(i18n, date, channelLocalDateKey(new Date(), timezone)) : "—"} ${time}`}>
     <div className="grid grid-cols-2 gap-x-2">
-      <StepField label={t("newSale.date")} plain><DateInput aria-label={t("adSale.paidDate")} value={date} onChange={event => onDate(event.target.value)} /></StepField>
-      <StepField label={t("newSale.time")} invalid={invalid}><TimeInput noIcon aria-label={t("newSale.paidTime")} value={time} onChange={event => onTime(event.target.value)} /></StepField>
+      <StepField label={t("newSale.date")} plain invalid={invalid && !isDate(date)}><DateInput aria-label={t("adSale.paidDate")} value={date} onChange={event => onDate(event.target.value)} /></StepField>
+      <StepField label={t("newSale.time")} invalid={invalid && isDate(date)}><TimeInput noIcon aria-label={t("newSale.paidTime")} value={time} onChange={event => onTime(event.target.value)} /></StepField>
     </div>
     <StepHint>{t("newSale.paidAtHint")}</StepHint>
   </StepFold>;

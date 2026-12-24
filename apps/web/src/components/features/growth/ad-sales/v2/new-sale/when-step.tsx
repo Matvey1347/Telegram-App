@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays } from "lucide-react";
-import { useState, type RefObject } from "react";
+import { useState } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Chip, StepField, StepFold, StepGroup, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { TelegramChannel } from "@/lib/api";
@@ -18,13 +18,11 @@ import { DAYS_AHEAD, saleDays, type FreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
-export function WhenStep({ sale, channels, timezone, times: freeTimes, dayTouchedRef, onEdit }: {
+export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }: {
   sale: NewSale;
   channels: TelegramChannel[];
   timezone: string;
   times: FreeTimes;
-  /** Set once a day was chosen: it is never replaced by a nearer one. */
-  dayTouchedRef: RefObject<boolean>;
   /** The user changed an answer here; a suggested time does not count. */
   onEdit: () => void;
 }) {
@@ -54,7 +52,7 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, dayTouche
     return product ? applyProductToPlacement(item, product) : item;
   })); };
   const setDates = (next: string[]) => {
-    dayTouchedRef.current = true;
+    sale.setDayChosen(true);
     onEdit();
     setTimesByDay(value => value || null);
     sale.setPlacementDates(next);
