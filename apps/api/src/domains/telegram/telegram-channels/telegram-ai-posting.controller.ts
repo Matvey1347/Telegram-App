@@ -21,9 +21,11 @@ import {
   CurrentUser,
   type JwtUser,
 } from '../../../common/current-user.decorator';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
+import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingFailedRetryService } from './telegram-ai-posting-failed-retry.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
@@ -86,6 +88,8 @@ export class TelegramAiPostingController {
     private readonly streams: StreamResponseService,
     private readonly referenceAnalysis: TelegramAiPostingReferenceAnalysisService,
     private readonly channelAnalysis: TelegramAiPostingChannelAnalysisService,
+    private readonly authorization: WorkspaceAuthorizationService,
+    private readonly backgroundRuns: TelegramAiPostingBackgroundRunService,
   ) {}
   @Get() get(@CurrentUser() user: JwtUser, @Param('channelId') id: string) {
     return this.service.get(user.sub, id);
@@ -96,14 +100,16 @@ export class TelegramAiPostingController {
   @Get('settings/export') exportSettings(@CurrentUser() user: JwtUser, @Param('channelId') id: string) {
     return this.service.exportSettings(user.sub, id);
   }
-  @Post('settings/import') importSettings(@CurrentUser() user: JwtUser, @Param('channelId') id: string, @Body() dto: ImportTelegramAiPostingSettingsDto) {
+  @Post('settings/import') async importSettings(@CurrentUser() user: JwtUser, @Param('channelId') id: string, @Body() dto: ImportTelegramAiPostingSettingsDto) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.importSettings(user.sub, id, dto);
   }
-  @Put() save(
+  @Put() async save(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Body() dto: SaveTelegramAiPostingDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.save(user.sub, id, dto);
   }
   @Post('media-preferences/analyze-references')
@@ -115,19 +121,21 @@ export class TelegramAiPostingController {
   analyzeChannel(@CurrentUser() user: JwtUser, @Param('channelId') id: string) {
     return this.channelAnalysis.analyze(user.sub, id);
   }
-  @Post('generate') generate(
+  @Post('generate') async generate(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Body() dto: GenerateTelegramAiPostingDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.generator.generate(user.sub, id, dto.count);
   }
-  @Post('generate/stream') generateStream(
+  @Post('generate/stream') async generateStream(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Body() dto: GenerateTelegramAiPostingDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.streams.stream(response, {
       eventPrefix: 'telegram_ai_posting.generate',
       heartbeatIntervalMs: 15_000,
@@ -137,16 +145,13 @@ export class TelegramAiPostingController {
   }
   @Post('generate/background')
   @HttpCode(202)
-  generateInBackground(
+  async generateInBackground(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Body() dto: GenerateTelegramAiPostingDto,
   ): Promise<TelegramAiPostingRunAccepted> {
-    return new Promise((resolve, reject) => {
-      void this.generator
-        .generate(user.sub, id, dto.count, 'MANUAL', undefined, undefined, undefined, undefined, (runId) => resolve({ runId }))
-        .catch(reject);
-    });
+    await this.authorization.require(user.sub, 'posts.create');
+    return this.backgroundRuns.start(user.sub, id, dto.count);
   }
   @Get('test-runs')
   @Header('Cache-Control', 'no-store')
@@ -165,28 +170,31 @@ export class TelegramAiPostingController {
   ) {
     return this.testRuns.readRunProgress(user.sub, id, runId);
   }
-  @Delete('test-runs') clearTestRuns(
+  @Delete('test-runs') async clearTestRuns(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.testRuns.clearHistory(user.sub, id);
   }
   @Post('test-runs/:runId/stop')
   @HttpCode(200)
-  stopTestRun(
+  async stopTestRun(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Param('runId') runId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.testRuns.stopRun(user.sub, id, runId);
   }
-  @Post('test-runs/:runId/regenerate-failure/stream') regenerateFailure(
+  @Post('test-runs/:runId/regenerate-failure/stream') async regenerateFailure(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Param('runId') runId: string,
     @Body() dto: RegenerateFailedPublicationDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.streams.stream(response, {
       eventPrefix: 'telegram_ai_posting.retry_failed_publication',
       heartbeatIntervalMs: 15_000,
@@ -201,21 +209,33 @@ export class TelegramAiPostingController {
         ),
     });
   }
-  @Post('test-runs/:runId/bot-image') prepareBotImage(
+  @Post('test-runs/:runId/bot-image') async prepareBotImage(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Param('runId') runId: string,
     @Body() input: Parameters<TelegramAiPostingTestRunService['prepareBotImage']>[3],
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.testRuns.prepareBotImage(user.sub, channelId, runId, input);
   }
 
-  @Post('test-runs/:runId/review') review(
+  @Post('test-runs/:runId/watermark-preview') async previewWatermark(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Param('runId') runId: string,
+    @Body() input: Parameters<TelegramAiPostingTestRunService['previewWatermark']>[3],
+  ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
+    return this.testRuns.previewWatermark(user.sub, channelId, runId, input);
+  }
+
+  @Post('test-runs/:runId/review') async review(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
     @Param('runId') runId: string,
     @Body() dto: ReviewTelegramAiPostingDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.testRuns.reviewPublication(
       user.sub,
       id,

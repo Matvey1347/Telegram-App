@@ -126,6 +126,13 @@ export type ConsumerFinanceImportTransaction = RefRow & {
   occurredAt: string;
   description?: string | null;
   merchantDisplay?: string | null;
+  refund?: {
+    expenseRef: string;
+    participant: string;
+    debtRef?: string;
+    amountInExpenseCurrency: string;
+    share?: string;
+  };
   items?: Array<{
     displayName: string;
     quantity?: string | null;
@@ -272,6 +279,7 @@ export type ConsumerFinanceImportDebtSettlement = RefRow & {
   currency: string;
   balanceBefore: string;
   balanceAfter: string;
+  debtVersion?: number;
   occurredAt: string;
   createdAt: string;
   valuation?: {
@@ -302,8 +310,10 @@ export type ConsumerFinanceImportDocumentV2 = Omit<
     debtGrowths?: Array<
       RefRow & {
         debtRef: string;
-        transactionRef: string;
+        transactionRef: string | null;
         amount: string;
+        debtVersion?: number;
+        reversedDebtVersion?: number;
         createdAt: string;
       }
     >;

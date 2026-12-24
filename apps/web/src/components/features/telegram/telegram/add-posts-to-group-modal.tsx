@@ -1,6 +1,5 @@
 "use client";
 
-
 import { useState } from "react";
 import type { PostGroup, TelegramManagedPost } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
@@ -8,6 +7,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { PostStatusIcon } from "./managed-post-presentation";
 import { Button, EmptyState, Modal } from "@/components/ui/primitives";
 import { Pagination } from "@/components/ui/pagination";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
 
 export function AddPostsModal({
@@ -34,10 +34,38 @@ export function AddPostsModal({
 }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const action = useModalAction();
   const available = posts.filter((post) => post.groupId !== group?.id);
   return (
-    <Modal open onClose={onClose} title={t("telegram.posts.support.addPosts")} loading={busy}>
+    <Modal
+      open
+      onClose={onClose}
+      title={t("telegram.posts.support.addPosts")}
+      loading={action.pending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={!group || !selected.length}
+            loading={action.pending}
+            onClick={() => {
+              if (!group) return;
+              void action.run(
+                async () => {
+                  await telegramChannelsApi.addPostsToGroup(group.id, selected);
+                  await onAdded();
+                },
+                { successMessage: t("telegram.posts.support.postsAdded") },
+              );
+            }}
+          >
+            {t("telegram.posts.support.addSelected")}
+          </Button>
+        </div>
+      }
+    >
       <div className="space-y-3">
         {available.length ? (
           available.map((post) => (
@@ -78,26 +106,6 @@ export function AddPostsModal({
             loading={loading}
           />
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={!group || !selected.length || busy}
-            onClick={async () => {
-              if (!group) return;
-              setBusy(true);
-              try {
-                await telegramChannelsApi.addPostsToGroup(group.id, selected);
-                await onAdded();
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {t("telegram.posts.support.addSelected")}
-          </Button>
-        </div>
       </div>
     </Modal>
   );

@@ -49,6 +49,7 @@ export function CrossPromotionTargetEditor({
     [],
   );
   const [creatingInviteLink, setCreatingInviteLink] = useState(false);
+  const [inviteLinkPending, setInviteLinkPending] = useState(false);
   const [inviteLinkSearch, setInviteLinkSearch] = useState("");
   const promosQuery = usePromoChoices(channel.id, showPromo);
   const linkOptions = useTelegramInviteLinkOptions({
@@ -202,6 +203,7 @@ export function CrossPromotionTargetEditor({
           <Modal
             open={creatingInviteLink}
             onClose={() => setCreatingInviteLink(false)}
+            loading={inviteLinkPending}
             title="Create tracking invite link"
             size="sm"
           >
@@ -210,7 +212,11 @@ export function CrossPromotionTargetEditor({
             initialTitle={inviteLinkTitle}
                 channelId={channel.id}
                 open
-                onOpenChange={setCreatingInviteLink}
+                onOpenChange={(next) => {
+                  setCreatingInviteLink(next);
+                  if (!next) setInviteLinkPending(false);
+                }}
+                onPendingChange={setInviteLinkPending}
                 onCreated={(link) => {
                   setRegisteredLinks((current) => [
                     ...current.filter((item) => item.id !== link.id),

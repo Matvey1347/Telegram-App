@@ -24,4 +24,12 @@ describe("AiPostingSettingsTabs", () => {
     expect(onChange).toHaveBeenCalledWith("images");
     expect(screen.getByRole("link", { name: "Медиа" })).toHaveAttribute("href", "?aiPostingTab=images");
   });
+
+  it("has no chat tab and keeps every remaining settings section", () => {
+    renderWithI18n(<AiPostingSettingsTabs value="idea" onChange={vi.fn()} />);
+
+    expect(screen.queryByRole("link", { name: "Чат" })).not.toBeInTheDocument();
+    for (const name of ["Autopilot", "Идея канала", "Как писать", "Медиа", "Import / export"])
+      expect(screen.getByRole("link", { name })).toBeVisible();
+  });
 });

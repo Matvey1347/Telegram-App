@@ -5,6 +5,7 @@ import type { ResolvedEmoji } from "./resolved-emoji";
 export type WorkspaceJobKind =
   | "cross_promotion.schedule"
   | "cross_promotion.reschedule"
+  | "cross_promotion.reschedule_publish_now"
   | "ad_sale.checkout"
   | "ad_sale.edit"
   | "ad_sale.cancel_publications"

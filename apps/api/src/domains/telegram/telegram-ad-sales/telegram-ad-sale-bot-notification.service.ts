@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TelegramSystemBotNotificationsService } from '../telegram-system-bot/telegram-system-bot-notifications.service';
+import { sendWithScheduledConfirmationClaim } from '../telegram-system-bot/scheduled-confirmation-claim';
 import { renderPublicationConfirmation } from '../telegram-system-bot/telegram-system-bot-publication-confirmation';
 import { publicationNotificationChannelSelect } from '../../operations/notifications/publication-notification-message';
 
@@ -50,18 +51,19 @@ export class TelegramAdSaleBotNotificationService {
     )
       return;
     const message = this.render(sale, 'scheduled');
-    const delivery = await this.notifications.sendToWorkspaceUser({
-      workspaceId,
-      userId,
-      publicationState: 'scheduled',
-      text: message,
-      parseMode: 'HTML',
-    });
-    if (delivery.status !== 'SENT') return;
-    await this.prisma.telegramAdSale.update({
-      where: { id: saleId },
-      data: { scheduledBotConfirmationSentAt: new Date() },
-    });
+    await sendWithScheduledConfirmationClaim(
+      async (at) => (await this.prisma.telegramAdSale.updateMany({
+        where: { id: saleId, workspaceId, scheduledBotConfirmationSentAt: null },
+        data: { scheduledBotConfirmationSentAt: at },
+      })).count === 1,
+      (at) => this.prisma.telegramAdSale.updateMany({
+        where: { id: saleId, workspaceId, scheduledBotConfirmationSentAt: at },
+        data: { scheduledBotConfirmationSentAt: null },
+      }),
+      () => this.notifications.sendToWorkspaceUser({
+        workspaceId, userId, publicationState: 'scheduled', text: message, parseMode: 'HTML',
+      }),
+    );
   }
 
   async sendPublishedOnce(saleId: string) {

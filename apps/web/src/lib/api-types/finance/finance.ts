@@ -1,4 +1,4 @@
-import type { TransactionAdSalePayment } from "@telegram-system/shared";
+import type { DisplayMoney, TransactionAdSalePayment } from "@telegram-system/shared";
 import type {
   EntityAssignment,
   Icon,
@@ -25,6 +25,7 @@ export type Account = EntityAssignment & {
   initialBalance: number;
   balance?: number;
   calculatedBalance?: number | null;
+  displayBalance?: DisplayMoney;
   convertedBalance?: number | null;
   convertedCurrency?: Currency;
   transactionStats?: AccountTransactionStats;
@@ -50,6 +51,7 @@ export type Transaction = EntityAssignment & {
   type: TransactionType;
   amount: number;
   currency: Currency;
+  displayAmount?: DisplayMoney;
   exchangeRateToPrimary: number;
   amountInPrimaryCurrency: number;
   category: string;
@@ -91,6 +93,8 @@ export type Transfer = EntityAssignment & {
   toAmount: number;
   fromCurrency: Currency;
   toCurrency: Currency;
+  displayWithdrawal?: DisplayMoney;
+  displayReceipt?: DisplayMoney;
   exchangeRate?: number;
   transferLossAmount?: number;
   date: string;

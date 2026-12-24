@@ -1,5 +1,6 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { FinancePrismaService } from '../prisma/finance-prisma.service';
+import { deployedCommit } from '../config/deployment-version';
 
 @Controller('health')
 export class FinanceHealthController {
@@ -7,7 +8,11 @@ export class FinanceHealthController {
 
   @Get()
   health() {
-    return { status: 'ok', service: 'finance-api' };
+    return {
+      status: 'ok',
+      service: 'finance-api',
+      version: deployedCommit(),
+    };
   }
 
   @Get('ready')

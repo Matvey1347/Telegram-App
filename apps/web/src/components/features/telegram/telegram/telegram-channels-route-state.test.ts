@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseTelegramChannelLifecycle,
   parseTelegramChannelsTab,
+  TELEGRAM_CHANNEL_LIFECYCLE_TABS,
   TELEGRAM_CHANNEL_TAB_LABELS,
   TELEGRAM_CHANNEL_TAB_OPTIONS,
 } from "./telegram-channels-route-state";
@@ -26,5 +28,15 @@ describe("telegram channels route state", () => {
         (tab) => TELEGRAM_CHANNEL_TAB_LABELS[tab],
       ),
     ).toEqual(["Channels", "Network", "MTProto"]);
+  });
+
+  it("has no For Test sub-tab and sends a stale lifecycle=test link to Active", () => {
+    expect(TELEGRAM_CHANNEL_LIFECYCLE_TABS.map((tab) => tab.label)).toEqual([
+      "Active",
+      "Archive",
+    ]);
+    expect(parseTelegramChannelLifecycle("test")).toBe("active");
+    expect(parseTelegramChannelLifecycle("archive")).toBe("archive");
+    expect(parseTelegramChannelLifecycle(null)).toBe("active");
   });
 });

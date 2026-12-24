@@ -67,7 +67,6 @@ export const botAdLinkSelect = {
     select: {
       id: true,
       title: true,
-      isTest: true,
       presentationIcon: {
         select: {
           id: true,
@@ -143,7 +142,6 @@ export function botAdLinkView(
       ? {
           id: row.channel.id,
           title: row.channel.title,
-          isTest: row.channel.isTest,
           avatarPresentation: iconToResolvedEmoji(row.channel.presentationIcon),
         }
       : null,

@@ -155,7 +155,7 @@ describe('TelegramSystemBotPostFlowService groups', () => {
         reply_markup: {
           inline_keyboard: expect.arrayContaining([
             expect.arrayContaining([
-              expect.objectContaining({ text: '★ System Bot posts' }),
+              expect.objectContaining({ text: '⭐ System Bot posts' }),
               expect.objectContaining({ text: 'Ideas' }),
             ]),
           ]),

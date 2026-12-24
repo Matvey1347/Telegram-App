@@ -39,6 +39,7 @@ type Model = Pick<
   | "autoPlannerPreview"
   | "autoPlannerPreviewSource"
   | "scheduleAutoPlannerPreview"
+  | "scheduleAutoPlannerPending"
   | "removeAutoPlannerAssignment"
   | "replaceAutoPlannerAssignmentPost"
   | "openPostInNewTab"
@@ -108,6 +109,7 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
     autoPlannerPreview,
     autoPlannerPreviewSource,
     scheduleAutoPlannerPreview,
+    scheduleAutoPlannerPending,
     removeAutoPlannerAssignment,
     replaceAutoPlannerAssignmentPost,
     openPostInNewTab,
@@ -134,9 +136,10 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
       onClose={() => onImportModeChange(null)}
       title={t("telegram.posts.import.title")}
       size="xl"
+      loading={scheduleAutoPlannerPending}
     >
-      <div className="grid gap-4">
-        <div className="space-y-4">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        <div className="min-w-0 space-y-4">
           <ChannelImportNavigation
             value="calendar"
             onChange={onImportModeChange}
@@ -164,7 +167,10 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
                 preview={autoPlannerPreview}
                 busy={autoPlannerBusy}
                 rerollingDate={null}
-                onScheduleAll={scheduleAutoPlannerPreview}
+                onScheduleAll={async () => {
+                  if (await scheduleAutoPlannerPreview())
+                    onImportModeChange(null);
+                }}
                 availablePosts={calendarPlanImportPosts}
                 onRemoveAssignment={removeAutoPlannerAssignment}
                 onReplaceAssignmentPost={replaceAutoPlannerAssignmentPost}
@@ -309,7 +315,10 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
                 busy={autoPlannerBusy}
                 rerollingDate={autoPlannerRerollingDate}
                 onRerollDay={rerollAutoPlannerDay}
-                onScheduleAll={scheduleAutoPlannerPreview}
+                onScheduleAll={async () => {
+                  if (await scheduleAutoPlannerPreview())
+                    onImportModeChange(null);
+                }}
                 availablePosts={calendarSchedulablePosts.map((post) => ({
                   id: post.id,
                   title: post.title,

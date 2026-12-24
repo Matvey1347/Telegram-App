@@ -16,6 +16,7 @@ import {
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { FinanceCategoriesService } from '../finance-categories/finance-categories.service';
 import {
   DistributeReinvestmentDto,
@@ -30,6 +31,7 @@ import {
 } from './member-finance-calculations';
 import { MemberFinanceReadService } from './member-finance-read.service';
 
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 @Injectable()
 export class MemberFinanceService {
   constructor(
@@ -64,11 +66,7 @@ export class MemberFinanceService {
     tx: Prisma.TransactionClient,
     workspaceId: string,
   ) {
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${`member-finance:${workspaceId}`}, 0)
-      )
-    `;
+    await acquirePostgresTransactionLock(tx, `member-finance:${workspaceId}`);
   }
 
   async payCommission(
@@ -117,6 +115,7 @@ export class MemberFinanceService {
     const nativeAmount = roundMoney(dto.amount / rate);
     return this.prisma.$transaction(async (tx) => {
       await this.lockMemberFinance(tx, owner.workspaceId);
+      await lockAccountCurrency(tx, [account]);
       await this.reads.assertPayable(
         tx,
         owner.workspaceId,
@@ -438,6 +437,7 @@ export class MemberFinanceService {
     const nativeAmount = roundMoney(dto.amount / rate);
     return this.prisma.$transaction(async (tx) => {
       await this.lockMemberFinance(tx, owner.workspaceId);
+      await lockAccountCurrency(tx, [account]);
       const rows = await this.reads.summaryRows(
         owner.workspaceId,
         [memberId],

@@ -14,6 +14,7 @@ import {
   TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
   TelegramAdAnalyticsSeriesQueryDto,
+  TelegramAdChannelAnalyticsQueryDto,
   TelegramAdInventoryDetailsQueryDto,
   TelegramAdInventoryRebuildDto,
   TelegramAdNetworkAnalyticsQueryDto,
@@ -47,7 +48,7 @@ export class TelegramAdSalesAnalyticsController {
   channelAnalytics(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
-    @Query() query: TelegramAdAnalyticsQueryDto,
+    @Query() query: TelegramAdChannelAnalyticsQueryDto,
   ) {
     return this.service.channelAnalytics(user.sub, channelId, query);
   }

@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramSystemBotHandlerService } from './telegram-system-bot-handler.service';
@@ -115,7 +116,7 @@ export class TelegramSystemBotNotificationsService {
     const seconds = Math.max(0, Math.round(input.durationMs / 1000));
     try {
       const lines = [
-        `🚨 ${input.taskName}`,
+        `${nxIcon('urgent')} ${input.taskName}`,
         `Рабочее пространство: ${workspace.name}`,
       ];
       lines.push(

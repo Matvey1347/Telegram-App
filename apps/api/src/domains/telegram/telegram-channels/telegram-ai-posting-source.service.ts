@@ -1,10 +1,11 @@
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { readLocalObject } from '../../../common/object-storage/local-object-storage';
 import { createHash } from 'node:crypto';
-import * as https from 'node:https';
-import { Injectable } from '@nestjs/common';
+import { fetchPublicMedia, PublicFetchError } from '../../../telegram/shared/core/public-http-fetch';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { TelegramAiPostingImageCatalog } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { telegramPostUrl } from './telegram-post-engagement';
 import {
   isValidTelegramAiPostingSourceId,
   telegramAiPostingSourceWhere,
@@ -39,27 +40,6 @@ export type TelegramAiPostingSourceDiagnostic = {
     | 'SOURCE_TYPE_UNSUPPORTED';
 };
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
-const privateIpv4 = (ip: string) => {
-  const p = ip.split('.').map(Number);
-  return (
-    p[0] === 0 ||
-    p[0] === 10 ||
-    p[0] === 127 ||
-    p[0] >= 224 ||
-    (p[0] === 100 && p[1] >= 64 && p[1] <= 127) ||
-    (p[0] === 169 && p[1] === 254) ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && (p[1] === 168 || (p[1] === 0 && p[2] === 0))) ||
-    (p[0] === 198 && (p[1] === 18 || p[1] === 19))
-  );
-};
-function publicAddress(ip: string) {
-  const version = isIP(ip);
-  if (version === 4) return !privateIpv4(ip);
-  if (version === 6)
-    return ip.toLowerCase().startsWith('2') || ip.toLowerCase().startsWith('3');
-  return false;
-}
 function cleanMarkup(value: string) {
   return value
     .replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
@@ -150,6 +130,7 @@ function safeSourceValue(source: PostingSource) {
 export class TelegramAiPostingSourceService {
   constructor(
     private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async checkWebSource(type: string, value: string) {
@@ -217,6 +198,7 @@ export class TelegramAiPostingSourceService {
         select: {
           title: true,
           username: true,
+          accessMode: true,
           niche: true,
           shortDescription: true,
           description: true,
@@ -256,12 +238,14 @@ export class TelegramAiPostingSourceService {
               text: true,
               formattedText: true,
               postDate: true,
+              telegramMessageId: true,
               imageUrls: true,
             },
             orderBy: { postDate: 'desc' },
             take: 200,
           });
     const contexts: string[] = [];
+    const historyContexts: string[] = [];
     const historyImages: ImageCandidate[] = [];
     const permittedSourceImages: ImageCandidate[] = [];
     const telegramSourceIds = [
@@ -301,7 +285,7 @@ export class TelegramAiPostingSourceService {
       for (const post of history) {
         const text = (post.formattedText || post.text || '').trim();
         if (text)
-          contexts.push(
+          historyContexts.push(
             `[history ${post.postDate.toISOString().slice(0, 10)}] ${text.slice(0, 2500)}`,
           );
         for (const url of post.imageUrls)
@@ -477,12 +461,15 @@ export class TelegramAiPostingSourceService {
           : history
               .filter((post) => Boolean((post.formattedText || post.text || '').trim()))
               .slice(0, 100)
-              .map((post) => ({
-              date: post.postDate.toISOString(),
-              text: (post.formattedText || post.text || '').slice(0, 1500),
+              .map((post): { date: string; text: string; publicPostUrl?: string } => ({
+                date: post.postDate.toISOString(),
+                text: (post.formattedText || post.text || '').slice(0, 1500),
+                publicPostUrl: channel.accessMode === 'PUBLIC' && /^[1-9]\d*$/u.test(post.telegramMessageId)
+                  ? telegramPostUrl({ username: channel.username }, post.telegramMessageId) ?? undefined
+                  : undefined,
               })),
       existingPosts: activePosts,
-      sourceContexts: contexts.slice(0, 100),
+      sourceContexts: contexts.concat(historyContexts).slice(0, 100),
       imageCandidates: [...sourceImages, ...historyImages.slice(0, 1)],
       sourceDiagnostics: diagnostics,
       sourceRefs: diagnostics
@@ -646,95 +633,36 @@ export class TelegramAiPostingSourceService {
   }
 
   async downloadImage(urlValue: string, maxBytes = 5 * 1024 * 1024) {
-    const bytes = await this.fetchPublic(urlValue, maxBytes, 5_000, 2);
+    // The local AI-posting stack keeps generated media on disk under a localhost URL,
+    // which the public-only fetch rightly refuses (task 192).
+    const bytes =
+      (this.config && readLocalObject(this.config, urlValue)) ??
+      (await this.fetchPublic(urlValue, maxBytes, 5_000, 2));
     if (bytes.length < 256) throw new Error('AI_POSTING_IMAGE_EMPTY');
     return bytes;
   }
 
   private async fetchPublic(
     value: string, limit: number, timeoutMs = 8_000, redirectsRemaining = 0,
-    deadline = Date.now() + timeoutMs,
   ): Promise<Buffer> {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password)
-      throw new Error('AI_POSTING_SOURCE_URL_INVALID');
-    const addresses = await lookup(url.hostname, { all: true, verbatim: true });
-    if (
-      !addresses.length ||
-      addresses.some((item) => !publicAddress(item.address))
-    )
-      throw new Error('AI_POSTING_SOURCE_HOST_BLOCKED');
-    const pinned = addresses.find(({ family }) => family === 4) ?? addresses[0];
-    if (Date.now() >= deadline) throw new Error('AI_POSTING_SOURCE_TIMEOUT');
-    return new Promise<Buffer>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      const request = https.request(
-        {
-          hostname: url.hostname,
-          port: 443,
-          path: `${url.pathname}${url.search}`,
-          method: 'GET',
-          signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-          servername: url.hostname,
-          headers: {
-            'User-Agent': 'Nexeloq/1.0 (https://www.nexeloq.com)',
-            Accept:
-              'application/json,text/html,application/rss+xml,application/atom+xml,image/*',
-          },
-          lookup: ((
-            _hostname: string,
-            options: unknown,
-            callback: (...args: any[]) => void,
-          ) => {
-            const family = pinned.family as 4 | 6;
-            const record = { address: pinned.address, family };
-            if ((options as { all?: boolean })?.all) callback(null, [record]);
-            else callback(null, record.address, record.family);
-          }) as never,
+    try {
+      const { status, body } = await fetchPublicMedia(value, {
+        limitBytes: limit,
+        timeoutMs,
+        maxRedirects: redirectsRemaining,
+        headers: {
+          'User-Agent': 'Nexeloq/1.0 (https://www.nexeloq.com)',
+          Accept:
+            'application/json,text/html,application/rss+xml,application/atom+xml,image/*',
         },
-        (response) => {
-          const status = response.statusCode ?? 0;
-          if ([301, 302, 303, 307, 308].includes(status) && redirectsRemaining && response.headers.location) {
-            response.destroy();
-            try {
-              const next = new URL(response.headers.location, url);
-              resolve(this.fetchPublic(next.href, limit, timeoutMs, redirectsRemaining - 1, deadline));
-            } catch (error) {
-              reject(error);
-            }
-            return;
-          }
-          if (
-            status < 200 ||
-            (response.statusCode ?? 0) >= 300
-          ) {
-            response.destroy();
-            reject(new Error('AI_POSTING_SOURCE_UNAVAILABLE'));
-            return;
-          }
-          if (Number(response.headers['content-length'] ?? 0) > limit) {
-            response.destroy();
-            reject(new Error('AI_POSTING_SOURCE_TOO_LARGE'));
-            return;
-          }
-          response.on('data', (chunk: Buffer) => {
-            size += chunk.length;
-            if (size > limit) {
-              response.destroy(new Error('AI_POSTING_SOURCE_TOO_LARGE'));
-              return;
-            }
-            chunks.push(chunk);
-          });
-          response.on('end', () => resolve(Buffer.concat(chunks)));
-          response.on('error', reject);
-        },
-      );
-      request.setTimeout(timeoutMs, () =>
-        request.destroy(new Error('AI_POSTING_SOURCE_TIMEOUT')),
-      );
-      request.on('error', reject);
-      request.end();
-    });
+      });
+      if (status < 200 || status >= 300)
+        throw new Error('AI_POSTING_SOURCE_UNAVAILABLE');
+      return body;
+    } catch (error) {
+      if (error instanceof PublicFetchError)
+        throw new Error(`AI_POSTING_SOURCE_${error.code}`);
+      throw error;
+    }
   }
 }

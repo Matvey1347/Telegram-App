@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { workspaceMembersApi } from "@/lib/api";
 import { workspaceRolesApi } from "@/lib/features/workspace/workspace-roles-api";
+import { ToastProvider } from "@/providers/toast-provider";
 import { RolesWorkspace } from "./roles-workspace";
 
 describe("RolesWorkspace assignments", () => {
@@ -13,7 +14,9 @@ describe("RolesWorkspace assignments", () => {
     });
     return render(
       <QueryClientProvider client={queryClient}>
-        <RolesWorkspace />
+        <ToastProvider>
+          <RolesWorkspace />
+        </ToastProvider>
       </QueryClientProvider>,
     );
   };

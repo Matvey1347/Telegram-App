@@ -64,7 +64,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
   return (
     <>
       {move.isError && <ErrorState text="Не удалось изменить статус клиента" />}
-      {view === "cards" ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      {view === "cards" ? <div data-crm-list className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {contacts.map((contact) => <div key={contact.id}>{renderCard(contact, requestMove(contact))}</div>)}
       </div> : <div className="grid snap-x auto-cols-[min(85vw,19rem)] grid-flow-col gap-3 overflow-x-auto pb-3">
         {crmStatusColumns.map(({ key, label, Icon, iconClass }) => {

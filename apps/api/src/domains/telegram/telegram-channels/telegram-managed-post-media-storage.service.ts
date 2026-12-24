@@ -10,6 +10,10 @@ import {
 import sharp from 'sharp';
 import { B2ObjectStorageService } from '../../../common/object-storage/b2-object-storage.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import {
+  fetchPublicMedia,
+  isUnsafeMediaUrl,
+} from '../../../telegram/shared/core/public-http-fetch';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TELEGRAM_POST_MEDIA_BYTES = 20 * 1024 * 1024;
@@ -28,11 +32,60 @@ export class TelegramManagedPostMediaStorageService {
     return (await this.storage.persistImmutableImages(normalized)).urls;
   }
 
+  async prepareRichPhoto(photo: TelegramPostMediaItem) {
+    const fetchOptions = { limitBytes: MAX_IMAGE_BYTES, timeoutMs: 5_000 };
+    try {
+      const { status, body } = await fetchPublicMedia(photo.url, {
+        ...fetchOptions,
+        allowHttp: true,
+        maxRedirects: 2,
+      });
+      if (status !== 200 || !body.length) throw new Error();
+
+      const image = sharp(body);
+      const originalType = detectedImageMimeType(body);
+      let bytes = body;
+      if (originalType === 'image/jpeg' || originalType === 'image/png') {
+        await image.stats();
+      } else {
+        bytes = await image.rotate().jpeg({ quality: 95 }).toBuffer();
+      }
+
+      const [storedUrl] = await this.persistImageBytes([{ bytes }]);
+      const publicUrl = new URL(storedUrl);
+      if (publicUrl.search || publicUrl.hash) throw new Error();
+      const stored = await fetchPublicMedia(publicUrl, {
+        ...fetchOptions,
+        maxRedirects: 0,
+      });
+      const mimeType = detectedImageMimeType(bytes);
+      if (
+        stored.status !== 200 ||
+        !stored.body.equals(bytes) ||
+        stored.headers['content-type']?.split(';')[0] !== mimeType
+      )
+        throw new Error();
+
+      return this.persistMediaUrls([
+        { ...photo, mimeType, url: publicUrl.href },
+      ]);
+    } catch {
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_MEDIA_INVALID',
+        'The photo could not be prepared as a publicly readable image for Bot API delivery.',
+      );
+    }
+  }
+
   async persistImageUrls(imageUrls: string[]) {
     return imageUrls.map((value, index) => {
       try {
         const url = new URL(value.trim());
-        if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+        if (
+          !['http:', 'https:'].includes(url.protocol) ||
+          isUnsafeMediaUrl(url)
+        )
+          throw new Error();
         return url.toString();
       } catch {
         throw telegramPostsBadRequest(
@@ -124,7 +177,8 @@ export class TelegramManagedPostMediaStorageService {
   private validHttpUrl(value: string, index: number) {
     try {
       const url = new URL(value.trim());
-      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+      if (!['http:', 'https:'].includes(url.protocol) || isUnsafeMediaUrl(url))
+        throw new Error();
       return url.toString();
     } catch {
       throw telegramPostsBadRequest(

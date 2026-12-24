@@ -8,9 +8,14 @@ import {
   IsEnum,
   IsOptional,
   IsString,
+  Matches,
   MinLength,
   ArrayUnique,
 } from 'class-validator';
+
+export class WorkspaceMemberInvestmentQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
+}
 
 export class CreateWorkspaceMemberDto {
   @IsEmail()

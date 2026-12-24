@@ -26,6 +26,7 @@ import {
   UpsertTelegramBotRuntimeDto,
 } from './dto';
 import { TelegramBotsService } from './telegram-bots.service';
+import { WorkspaceAuthorizationService } from '../../../workspace/workspace-authorization/workspace-authorization.service';
 import { ConfiguredBotAnalyticsService } from './configured-bot-analytics.service';
 
 @UseGuards(JwtAuthGuard)
@@ -34,6 +35,7 @@ export class TelegramBotsController {
   constructor(
     private readonly service: TelegramBotsService,
     private readonly configuredBots: ConfiguredBotAnalyticsService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get() findAll(@CurrentUser() user: JwtUser) {
@@ -64,16 +66,18 @@ export class TelegramBotsController {
   }
 
   @Post('configured/system/avatars/refresh')
-  refreshConfiguredSystemAvatars(@CurrentUser() user: JwtUser) {
+  async refreshConfiguredSystemAvatars(@CurrentUser() user: JwtUser) {
+    await this.authorization.require(user.sub, 'systemBots.manage');
     return this.configuredBots.refreshSystemBotAvatars(user.sub);
   }
 
   @Patch('configured/system/:environment/profile')
-  updateConfiguredSystemProfile(
+  async updateConfiguredSystemProfile(
     @CurrentUser() user: JwtUser,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
     @Body() dto: UpdateConfiguredSystemBotProfileDto,
   ) {
+    await this.authorization.require(user.sub, 'systemBots.manage');
     return this.configuredBots.updateSystemBotProfile(user.sub, environment, {
       name: dto.name,
       description: dto.description,
@@ -106,26 +110,29 @@ export class TelegramBotsController {
   }
 
   @Post('configured/finance/avatars/refresh')
-  refreshConfiguredFinanceAvatars(@CurrentUser() user: JwtUser) {
+  async refreshConfiguredFinanceAvatars(@CurrentUser() user: JwtUser) {
+    await this.authorization.require(user.sub, 'systemBots.manage');
     return this.configuredBots.refreshFinanceBotAvatars(user.sub);
   }
 
   @Patch('configured/finance/:environment/profile')
-  updateConfiguredFinanceProfile(
+  async updateConfiguredFinanceProfile(
     @CurrentUser() user: JwtUser,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
     @Body() dto: UpdateConfiguredSystemBotProfileDto,
   ) {
+    await this.authorization.require(user.sub, 'systemBots.manage');
     return this.configuredBots.updateFinanceBotProfile(user.sub, environment, {
       name: dto.name,
       description: dto.description,
     });
   }
 
-  @Post() create(
+  @Post() async create(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramBotDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.create');
     return this.service.create(user.sub, dto);
   }
 
@@ -133,38 +140,42 @@ export class TelegramBotsController {
     return this.service.findOne(user.sub, id);
   }
 
-  @Patch(':id') update(
+  @Patch(':id') async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateTelegramBotDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.service.update(user.sub, id, dto);
   }
 
-  @Post(':id/application') switchApplication(
+  @Post(':id/application') async switchApplication(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: SwitchTelegramBotApplicationDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.manageCredentials');
     return this.service.switchApplication(user.sub, id, dto);
   }
 
   @Post(':id/runtimes/:environment')
-  upsertRuntime(
+  async upsertRuntime(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
     @Body() dto: UpsertTelegramBotRuntimeDto,
   ) {
+    await this.authorization.require(user.sub, 'bots.manageCredentials');
     return this.service.upsertRuntime(user.sub, id, environment, dto);
   }
 
   @Post(':id/runtimes/:environment/check')
-  checkRuntime(
+  async checkRuntime(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
   ) {
+    await this.authorization.require(user.sub, 'bots.manageRuntime');
     return this.service.checkRuntime(user.sub, id, environment);
   }
 
@@ -172,13 +183,14 @@ export class TelegramBotsController {
   @UseInterceptors(
     FileInterceptor('avatar', { limits: { fileSize: 5 * 1024 * 1024 } }),
   )
-  updateRuntimeProfile(
+  async updateRuntimeProfile(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
     @Body() dto: UpdateTelegramBotRuntimeProfileDto,
     @UploadedFile() avatar: Express.Multer.File | undefined,
   ) {
+    await this.authorization.require(user.sub, 'bots.editAny');
     return this.service.updateRuntimeProfile(user.sub, id, environment, {
       name: dto.name,
       avatar,
@@ -186,29 +198,32 @@ export class TelegramBotsController {
   }
 
   @Post(':id/runtimes/:environment/enable')
-  enableRuntime(
+  async enableRuntime(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
   ) {
+    await this.authorization.require(user.sub, 'bots.manageRuntime');
     return this.service.enableRuntime(user.sub, id, environment);
   }
 
   @Post(':id/runtimes/:environment/disable')
-  disableRuntime(
+  async disableRuntime(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
   ) {
+    await this.authorization.require(user.sub, 'bots.manageRuntime');
     return this.service.disableRuntime(user.sub, id, environment);
   }
 
   @Delete(':id/runtimes/:environment')
-  removeRuntime(
+  async removeRuntime(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('environment') environment: 'LOCAL' | 'PRODUCTION',
   ) {
+    await this.authorization.require(user.sub, 'bots.manageRuntime');
     return this.service.removeRuntime(user.sub, id, environment);
   }
 
@@ -219,7 +234,11 @@ export class TelegramBotsController {
     return this.service.channels(user.sub, id);
   }
 
-  @Delete(':id') remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  @Delete(':id') async remove(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+  ) {
+    await this.authorization.require(user.sub, 'bots.deleteAny');
     return this.service.remove(user.sub, id);
   }
 }

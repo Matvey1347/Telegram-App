@@ -21,7 +21,7 @@ function scheduledPost(id = 'post-1') {
     origin: 'SYSTEM',
     remoteImportKey: `remote-${id}` as string | null,
     jsonImportKey: null,
-    status: TelegramManagedPostStatus.SCHEDULED,
+    status: TelegramManagedPostStatus.SCHEDULED as TelegramManagedPostStatus,
     scheduledAt: new Date('2026-09-01T08:00:00.000Z'),
     scheduleMode: 'TELEGRAM_NATIVE',
     publishedAt: null,
@@ -32,7 +32,8 @@ function scheduledPost(id = 'post-1') {
     telegramLinkSource: 'AUTO',
     telegramIdVerifiedAt: new Date('2026-08-25T08:00:00.000Z'),
     telegramIdLastCheckedAt: new Date('2026-08-25T08:00:00.000Z'),
-    telegramRemoteStatus: TelegramManagedPostRemoteStatus.SCHEDULED as TelegramManagedPostRemoteStatus,
+    telegramRemoteStatus:
+      TelegramManagedPostRemoteStatus.SCHEDULED as TelegramManagedPostRemoteStatus,
     lastTelegramSyncedAt: null,
     lastTelegramSyncNote: null,
     sourceType: TelegramSourceType.MTPROTO,
@@ -70,6 +71,9 @@ function harness(options?: {
     data: Record<string, unknown>;
   }> = [];
   const tx = {
+    telegramManagedPostNativeRecovery: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     telegramManagedPost: {
       updateMany: jest
         .fn()
@@ -178,10 +182,18 @@ function harness(options?: {
     publication as never,
     identity as never,
   );
-  const cancellation = { cancelScheduledManagedPost: jest.fn().mockResolvedValue('native-cancel-acked:fixture') };
+  const cancellation = {
+    cancelScheduledManagedPost: jest
+      .fn()
+      .mockResolvedValue('native-cancel-acked:fixture'),
+  };
   const service = new TelegramManagedPostScheduledResetService(
-    prisma as never, support as never, revisions as never, groups as never,
-    cancellation as never, rescheduler,
+    prisma as never,
+    support as never,
+    revisions as never,
+    groups as never,
+    cancellation as never,
+    rescheduler,
   );
   return {
     cancellation,
@@ -277,9 +289,19 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('does not cancel or draft an overdue post when published history is incomplete', async () => {
-    const { service, mtproto, publication } = harness({ posts: [scheduledPost()] });
-    mtproto.getManagedPostMessages.mockResolvedValue({ published: [], scheduled: [], recentPublished: [], recentPublishedComplete: false });
-    const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
+    const { service, mtproto, publication } = harness({
+      posts: [scheduledPost()],
+    });
+    mtproto.getManagedPostMessages.mockResolvedValue({
+      published: [],
+      scheduled: [],
+      recentPublished: [],
+      recentPublishedComplete: false,
+    });
+    const result = await service.rescheduleChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+    );
     expect(result.failedCount).toBe(1);
     expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
     expect(publication.returnManagedPostToDraft).not.toHaveBeenCalled();
@@ -480,16 +502,121 @@ describe('TelegramManagedPostScheduledResetService', () => {
     expect(publication.publishManagedPost).not.toHaveBeenCalled();
   });
 
-  it('does not draft an overdue post just because bounded history contains no match', async () => {
-    const { service, mtproto, publication, updateInputs } = harness();
-    mtproto.getScheduledHistory.mockResolvedValue([]);
+  it('does not draft an overdue post which is still in the sender queue', async () => {
+    const { service, publication, updateInputs } = harness();
     const result = await service.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
     expect(result.failedCount).toBe(1);
-    expect(result.results?.[0].message).toContain('Reconcile publication');
-    expect(publication.returnManagedPostToDraft).not.toHaveBeenCalled();
+    expect(result.results?.[0].message).toContain('remains scheduled');
+    expect(publication.publishManagedPost).not.toHaveBeenCalled();
+    expect(updateInputs).toEqual([]);
+  });
+
+  it.each([
+    TelegramManagedPostStatus.SCHEDULED,
+    TelegramManagedPostStatus.FAILED,
+  ])(
+    'returns a confirmed missed native post in %s to drafts without a Telegram mutation',
+    async (status) => {
+      const post = {
+        ...scheduledPost(),
+        status,
+        ...(status === 'FAILED'
+          ? {
+              lastError: 'NATIVE_SCHEDULE_MISSING',
+              telegramRemoteStatus: TelegramManagedPostRemoteStatus.MISSING,
+              telegramMessageIds: [],
+              telegramMessageUrls: [],
+            }
+          : {}),
+      };
+      const { service, mtproto, updateInputs, publication, findManyInputs } =
+        harness({ posts: [post] });
+      mtproto.getScheduledHistory.mockResolvedValue([]);
+      const plan = await service.listChannelRescheduleCandidates(
+        'user-1',
+        'channel-1',
+      );
+      expect(findManyInputs[0]).toMatchObject({
+        where: {
+          workspaceId: post.workspaceId,
+          telegramChannelId: post.telegramChannelId,
+          OR: [
+            { status: 'SCHEDULED' },
+            {
+              status: 'FAILED',
+              lastError: 'NATIVE_SCHEDULE_MISSING',
+              telegramRemoteStatus: 'MISSING',
+            },
+          ],
+        },
+      });
+      const result = await service.rescheduleChannelScheduledPosts(
+        'user-1',
+        'channel-1',
+        undefined,
+        plan.postIds,
+      );
+      expect(result).toMatchObject({ returnedToDraftCount: 1, failedCount: 0 });
+      expect(updateInputs).toHaveLength(1);
+      expect(updateInputs[0]).toMatchObject({
+        where: { id: post.id, workspaceId: post.workspaceId, status },
+        data: {
+          status: 'DRAFT',
+          scheduledAt: null,
+          telegramScheduledMessageIds: [],
+          deliveryClaimOwner: null,
+        },
+      });
+      expect(publication.publishManagedPost).not.toHaveBeenCalled();
+      expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps a recently due native post scheduled while Telegram may still publish it', async () => {
+    const post = {
+      ...scheduledPost(),
+      scheduledAt: new Date(Date.now() - 60_000),
+    };
+    const { service, mtproto, updateInputs } = harness({ posts: [post] });
+    mtproto.getScheduledHistory.mockResolvedValue([]);
+    const result = await service.rescheduleChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+    );
+    expect(result.results?.[0].message).toContain('15 minutes');
+    expect(updateInputs).toEqual([]);
+  });
+
+  it('keeps a missed album actionable when history contains a possible published item', async () => {
+    const post = {
+      ...scheduledPost(),
+      imageUrls: ['https://example.invalid/fixture.jpg'],
+    };
+    const { service, mtproto, updateInputs } = harness({ posts: [post] });
+    mtproto.getScheduledHistory.mockResolvedValue([]);
+    mtproto.getManagedPostMessages.mockResolvedValue({
+      published: [],
+      scheduled: [],
+      recentPublishedComplete: true,
+      recentPublished: [
+        {
+          id: '597',
+          text: '',
+          hasMedia: true,
+          date: post.scheduledAt.toISOString(),
+        },
+      ],
+    } as never);
+    const result = await service.rescheduleChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+    );
+    expect(result.results?.[0].message).toContain(
+      'An album may already be published',
+    );
     expect(updateInputs).toEqual([]);
   });
 
@@ -586,40 +713,67 @@ describe('TelegramManagedPostScheduledResetService', () => {
   it.each([true, false])(
     'pins the alternate publisher only when the exact Telegram schedule date matches (%s)',
     async (matchesDate) => {
-      const post = { ...scheduledPost(), scheduledAt: new Date(Date.now() + 120_000) };
-      const { access, mtproto, publication, recoveryPublisherIds, service } = harness({ posts: [post] });
+      const post = {
+        ...scheduledPost(),
+        scheduledAt: new Date(Date.now() + 120_000),
+      };
+      const { access, mtproto, publication, recoveryPublisherIds, service } =
+        harness({ posts: [post] });
       recoveryPublisherIds.mockResolvedValue(['alternate']);
       access.connectedAccount
         .mockResolvedValueOnce({ id: 'alternate' })
         .mockRejectedValue(new Error('Original account unavailable'));
-      mtproto.getScheduledHistory.mockResolvedValue([{
-        id: '101',
-        text: post.text,
-        hasMedia: false,
-        date: new Date(post.scheduledAt.getTime() + (matchesDate ? 0 : 60_000)).toISOString(),
-      }]);
+      mtproto.getScheduledHistory.mockResolvedValue([
+        {
+          id: '101',
+          text: post.text,
+          hasMedia: false,
+          date: new Date(
+            post.scheduledAt.getTime() + (matchesDate ? 0 : 60_000),
+          ).toISOString(),
+        },
+      ]);
       publication.publishManagedPost.mockImplementation(async () => {
-        expect(rescheduleContext.getStore()?.verifiedReplacementSourceId)
-          .toBe(matchesDate ? 'alternate' : undefined);
+        expect(rescheduleContext.getStore()?.verifiedReplacementSourceId).toBe(
+          matchesDate ? 'alternate' : undefined,
+        );
         return { id: post.id };
       });
-      const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
+      const result = await service.rescheduleChannelScheduledPosts(
+        'user-1',
+        'channel-1',
+      );
       expect(result.rescheduledCount).toBe(Number(matchesDate));
       expect(result.failedCount).toBe(Number(!matchesDate));
-      expect(publication.publishManagedPost).toHaveBeenCalledTimes(Number(matchesDate));
+      expect(publication.publishManagedPost).toHaveBeenCalledTimes(
+        Number(matchesDate),
+      );
     },
   );
 
   it('releases the claim when source selection rejects before Telegram can change', async () => {
-    const post = { ...scheduledPost(), scheduledAt: new Date(Date.now() + 120_000) };
+    const post = {
+      ...scheduledPost(),
+      scheduledAt: new Date(Date.now() + 120_000),
+    };
     const { publication, prisma, service } = harness({ posts: [post] });
     publication.publishManagedPost.mockRejectedValue(
-      telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE', 'No connected source has posting permission'),
+      telegramPostsBadRequest(
+        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
+        'No connected source has posting permission',
+      ),
     );
-    const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
-    expect(result.results?.[0].message).toBe('No connected source has posting permission');
+    const result = await service.rescheduleChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+    );
+    expect(result.results?.[0].message).toBe(
+      'No connected source has posting permission',
+    );
     expect(prisma.telegramManagedPost.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null } }),
+      expect.objectContaining({
+        data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+      }),
     );
   });
 
@@ -1111,8 +1265,12 @@ describe('TelegramManagedPostScheduledResetService', () => {
 
   it('makes no storage or Telegram mutation for an empty selection', async () => {
     const { service, prisma, remoteSync, cancellation } = harness();
-    expect(await service.resetChannelScheduledPosts('user-1', 'channel-1', [])).toMatchObject({
-      postsReturnedToDraftCount: 0, remoteScheduledDeletedCount: 0, results: [],
+    expect(
+      await service.resetChannelScheduledPosts('user-1', 'channel-1', []),
+    ).toMatchObject({
+      postsReturnedToDraftCount: 0,
+      remoteScheduledDeletedCount: 0,
+      results: [],
     });
     expect(prisma.telegramManagedPost.findMany).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -1121,27 +1279,72 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('only cancels selected native IDs and uses CAS for selected local work', async () => {
-    const native = { ...scheduledPost(), remoteImportKey: null, telegramMessageIds: [], telegramMessageUrls: [] };
-    const local = { ...scheduledPost('local'), scheduleMode: 'LOCAL', remoteImportKey: null,
-      telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE, telegramScheduledMessageIds: [], telegramMessageIds: [] };
-    const { service, cancellation, updateInputs, remoteSync } = harness({ posts: [native, local] });
-    const result = await service.resetChannelScheduledPosts('user-1', 'channel-1', ['post-1', 'local', 'foreign']);
+    const native = {
+      ...scheduledPost(),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+      telegramMessageUrls: [],
+    };
+    const local = {
+      ...scheduledPost('local'),
+      scheduleMode: 'LOCAL',
+      remoteImportKey: null,
+      telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
+      telegramScheduledMessageIds: [],
+      telegramMessageIds: [],
+    };
+    const { service, cancellation, updateInputs, remoteSync } = harness({
+      posts: [native, local],
+    });
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['post-1', 'local', 'foreign'],
+    );
     expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledTimes(1);
-    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledWith('workspace-1', expect.objectContaining({
-      telegramScheduledMessageIds: ['101'],
-    }));
-    expect(updateInputs[0].where).toMatchObject({ id: 'post-1', deliveryClaimOwner: 'native-cancel-acked:fixture' });
-    expect(updateInputs[1].where).toMatchObject({ id: 'local', deliveryClaimOwner: null, updatedAt: local.updatedAt });
-    expect(result.results.map(({ status }) => status)).toEqual(['DRAFTED', 'DRAFTED', 'SKIPPED']);
+    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledWith(
+      'workspace-1',
+      expect.objectContaining({
+        telegramScheduledMessageIds: ['101'],
+      }),
+    );
+    expect(updateInputs[0].where).toMatchObject({
+      id: 'post-1',
+      deliveryClaimOwner: 'native-cancel-acked:fixture',
+    });
+    expect(updateInputs[1].where).toMatchObject({
+      id: 'local',
+      deliveryClaimOwner: null,
+      updatedAt: local.updatedAt,
+    });
+    expect(result.results.map(({ status }) => status)).toEqual([
+      'DRAFTED',
+      'DRAFTED',
+      'SKIPPED',
+    ]);
     expect(remoteSync.syncManagedPosts).not.toHaveBeenCalled();
   });
 
   it('reports a denied remote cancellation without a draft write', async () => {
-    const native = { ...scheduledPost(), remoteImportKey: null, telegramMessageIds: [] };
+    const native = {
+      ...scheduledPost(),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
     const { service, cancellation, prisma } = harness({ posts: [native] });
-    cancellation.cancelScheduledManagedPost.mockRejectedValue(new Error('ACK lost'));
-    const result = await service.resetChannelScheduledPosts('user-1', 'channel-1', ['post-1']);
-    expect(result.results[0]).toMatchObject({ status: 'FAILED', reason: 'ACK lost', remoteDeletedCount: 0 });
+    cancellation.cancelScheduledManagedPost.mockRejectedValue(
+      new Error('ACK lost'),
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['post-1'],
+    );
+    expect(result.results[0]).toMatchObject({
+      status: 'FAILED',
+      reason: 'ACK lost',
+      remoteDeletedCount: 0,
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

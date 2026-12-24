@@ -158,6 +158,14 @@ export function setup(overrides: Row = {}) {
         return Promise.resolve();
       },
     ),
+    getScheduledMessagesByIds: jest.fn(
+      ({ messageIds }: { messageIds: string[] }) =>
+        Promise.resolve(
+          messageIds.flatMap((id) =>
+            queue.has(id) ? [{ id, date: queue.get(id)! }] : [],
+          ),
+        ),
+    ),
     getScheduledHistory: jest.fn(() =>
       Promise.resolve([...queue].map(([id, date]) => ({ id, date }))),
     ),

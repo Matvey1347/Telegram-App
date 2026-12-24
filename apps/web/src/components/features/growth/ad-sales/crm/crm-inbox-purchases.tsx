@@ -9,12 +9,14 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { formatDateTime } from "@/lib/date-format";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmContactRevenue } from "./crm-contact-card-support";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 
 export function CrmInboxPurchases({ contactId, conversationId, workspaceId }: { contactId: string; conversationId: string; workspaceId: string }) {
   const t = useCrmSalesCopy();
+  const displayCurrency = useFinanceValuationCurrency();
   const sales = useInfiniteQuery({
-    queryKey: telegramCrmKeys.purchases(contactId),
-    queryFn: ({ pageParam, signal }) => crmSalesWorkflowApi.purchases(contactId, pageParam, signal),
+    queryKey: telegramCrmKeys.purchases(contactId, displayCurrency),
+    queryFn: ({ pageParam, signal }) => crmSalesWorkflowApi.purchases(contactId, pageParam, signal, displayCurrency),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.hasMore ? page.nextCursor : undefined,
     staleTime: 60_000,

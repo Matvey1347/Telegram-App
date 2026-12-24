@@ -49,8 +49,9 @@ function applyInboxPatch(item: CrmInboxConversationItem, patch: Partial<CrmInbox
   return next;
 }
 
-export function patchInboxConversation(client: QueryClient, id: string, patch: Partial<CrmInboxConversationItem>) {
-  const known = findInboxConversation(client, id);
+export function patchInboxConversation(client: QueryClient, id: string, patch: Partial<CrmInboxConversationItem>,
+  removedItem?: CrmInboxConversationItem) {
+  const known = findInboxConversation(client, id) ?? removedItem;
   for (const [key, data] of client.getQueriesData<CrmInboxData>({ queryKey: telegramCrmKeys.inboxConversations() })) {
     if (!data) continue;
     const params = key[2] as CrmInboxConversationParams;

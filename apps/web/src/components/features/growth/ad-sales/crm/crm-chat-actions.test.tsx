@@ -10,7 +10,6 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useCrmChatActions } from "./use-crm-chat-actions";
 import { toChatMessage } from "./crm-chat-adapter";
 import { messageEditorMarkup, renderChatEntities } from "./crm-chat-entities";
-import { CrmMessageActionDialog } from "./crm-message-action-dialog";
 import { AttachmentPreview } from "@/components/chat/attachment-preview";
 import { CrmChatMediaControls } from "./crm-chat-media-controls";
 
@@ -120,16 +119,7 @@ describe("entities, reply and action presentation", () => {
     expect(screen.getByRole("img", { name: "📌" })).toHaveAttribute("src", "/emoji.webp");
     expect(messageEditorMarkup(text, entities)).toBe("😀 ![📌](tg://emoji?id=314)\nDetails");
   });
-  it("requires explicit delete confirmation and selected revoke mode", async () => {
-    const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "DELETE", message }} accountId="a-1" workspaceId="workspace-a" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
-    expect(run).not.toHaveBeenCalled();
-    const revoke = screen.getByRole("checkbox", { name: "Delete for everyone" });
-    expect(revoke).toBeChecked();
-    await userEvent.click(revoke);
-    await userEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
-    expect(run).toHaveBeenCalledWith({ kind: "DELETE", messageId: message.id, revoke: false });
-  });
+
 
 });
 describe("lazy media and voice fallback", () => {

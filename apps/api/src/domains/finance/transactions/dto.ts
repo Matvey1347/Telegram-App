@@ -6,7 +6,10 @@ import {
   IsIn,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
+  Matches,
+  ValidateIf,
   Min,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
@@ -20,10 +23,10 @@ export class CreateTransactionDto {
   @IsString() accountId!: string;
   @IsEnum(TransactionType) type!: TransactionType;
   @Type(() => Number) @IsNumber() @Min(0) amount!: number;
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
+  @IsPositive()
   exchangeRateToPrimary?: number;
   @IsString() categoryId!: string;
   @Transform(({ value }) => normalizeBlankMemberId(value as unknown, undefined))
@@ -42,10 +45,10 @@ export class UpdateTransactionDto {
   @IsOptional() @IsString() accountId?: string;
   @IsOptional() @IsEnum(TransactionType) type?: TransactionType;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) amount?: number;
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
+  @IsPositive()
   exchangeRateToPrimary?: number;
   @IsOptional() @IsString() categoryId?: string;
   @Transform(({ value }) => normalizeBlankMemberId(value as unknown, null))
@@ -59,6 +62,7 @@ export class UpdateTransactionDto {
 }
 
 export class TransactionQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsString() assignedMemberId?: string;
   @IsOptional() @IsDateString() dateFrom?: string;
   @IsOptional() @IsDateString() dateTo?: string;

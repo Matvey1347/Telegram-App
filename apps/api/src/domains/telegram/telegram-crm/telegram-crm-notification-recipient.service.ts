@@ -48,6 +48,7 @@ const contactSelect = {
   displayName: true,
   stage: true,
   ownerMemberId: true,
+  archivedAt: true,
   sales: {
     where: { status: { in: ACTIVE_DEAL_STATUSES } },
     orderBy: [{ createdAt: 'desc' as const }, { id: 'asc' as const }],

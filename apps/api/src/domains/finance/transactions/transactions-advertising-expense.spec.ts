@@ -46,12 +46,14 @@ describe('TransactionsService advertising expenses', () => {
           },
         }),
       },
-      $queryRaw: jest.fn().mockResolvedValue([]),
       $executeRaw: jest.fn(),
       $executeRawUnsafe: jest.fn().mockImplementation(() => {
         callOrder.push('schema-ready');
         return Promise.resolve(0);
       }),
+      $queryRaw: jest.fn(async () => [
+        { currency: (await prisma.account.findFirst()).currency },
+      ]),
       $transaction: jest
         .fn()
         .mockImplementation((callback: (client: never) => Promise<unknown>) => {

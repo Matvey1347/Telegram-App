@@ -70,6 +70,18 @@ export function FinanceTransactionDetailModal({
           {detail.data.debtSettlementDebtId ? (
             <p className="text-sm text-neutral-400">{t.protectedDebtSettlement}</p>
           ) : null}
+          {detail.data.sharedParticipants?.length ? (
+            <dl className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+              <dt>{t.economicAmount}</dt>
+              <dd>{formatMoney(detail.data.economicAmount ?? detail.data.amount, detail.data.currency, "symbol")}</dd>
+              {detail.data.refunds?.map(refund => (
+                <div key={refund.id} className="col-span-2 grid grid-cols-subgrid">
+                  <dt>{refund.name} · {refund.accountName}</dt>
+                  <dd>{formatMoney(refund.amount, refund.currency, "symbol")}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
           {!detail.data.debtSettlementDebtId || detail.data.items.length > 0 ? <section aria-label={t.items}>
             <h4 className="text-sm font-medium">{t.items}</h4>
             {detail.data.items.length ? (

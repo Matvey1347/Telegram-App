@@ -29,6 +29,9 @@ import { TelegramAdvertisersQueryDto } from './dto';
 import { decimal, decimalToString } from './domain/decimal';
 import * as crmMetrics from './telegram-ad-sales-crm-advertiser-metrics';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import type { DisplayMoney } from '@telegram-system/shared';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
 import {
   legacyAdvertiserFilter,
@@ -44,6 +47,7 @@ export class TelegramAdSalesCrmAdvertisersService {
     private readonly authorization: WorkspaceAuthorizationService = adSalesAuthorizationTestFallback(
       workspaceService,
     ),
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
   ) {}
 
   private async workspace(userId: string) {
@@ -294,6 +298,7 @@ export class TelegramAdSalesCrmAdvertisersService {
       contacts?: Array<unknown>;
     }>,
     now: Date,
+    displayCurrency?: string,
   ) {
     const advertiserIds = advertisers.map((advertiser) => advertiser.id);
     if (!advertiserIds.length) return new Map<string, Partial<any>>();
@@ -395,6 +400,8 @@ export class TelegramAdSalesCrmAdvertisersService {
         payments: {
           where: { status: { not: TelegramAdSalePaymentStatus.VOIDED } },
           select: {
+            id: true,
+            paidAt: true,
             amount: true,
             currency: true,
             amountInPrimaryCurrency: true,
@@ -403,6 +410,19 @@ export class TelegramAdSalesCrmAdvertisersService {
       },
       orderBy: { createdAt: 'asc' },
     });
+    const displayedPayments = displayCurrency
+      ? await valueDatedMoney(
+          this.currencyConversionService,
+          workspaceId,
+          displayCurrency,
+          sales.flatMap(({ payments }) => payments.map(({ id, amount, currency, paidAt }) => ({
+            id,
+            amount: decimal(amount).toString(),
+            currency: currency.trim().toUpperCase(),
+            date: paidAt,
+          }))),
+        )
+      : undefined;
     const stats = new Map<
       string,
       {
@@ -413,11 +433,8 @@ export class TelegramAdSalesCrmAdvertisersService {
         completedPlacementsCount: number;
         totalRevenueInPrimaryCurrency: Prisma.Decimal;
         averageOrderValueInPrimaryCurrency: Prisma.Decimal;
-        revenueByCurrency: Array<{ currency: string; amount: string }>;
-        averageOrderValueByCurrency: Array<{
-          currency: string;
-          amount: string;
-        }>;
+        revenueByCurrency: DisplayMoney[];
+        averageOrderValueByCurrency: DisplayMoney[];
         purchasedChannels: Array<{
           id: string;
           title: string;
@@ -524,25 +541,13 @@ export class TelegramAdSalesCrmAdvertisersService {
             decimal(0),
           ),
         );
-      const nativeRevenue = new Map(
-        current.revenueByCurrency.map((item) => [
-          item.currency,
-          decimal(item.amount),
-        ]),
-      );
-      for (const payment of sale.payments) {
-        const currency = payment.currency.trim().toUpperCase();
-        nativeRevenue.set(
-          currency,
-          (nativeRevenue.get(currency) ?? decimal(0)).add(payment.amount),
-        );
-      }
-      current.revenueByCurrency = [...nativeRevenue.entries()]
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([currency, amount]) => ({
-          currency,
-          amount: decimalToString(amount) ?? '0',
-        }));
+      current.revenueByCurrency = sumDisplayMoney([
+        ...current.revenueByCurrency,
+        ...sale.payments.map((payment) => displayedPayments?.get(payment.id) ?? {
+          currency: payment.currency.trim().toUpperCase(),
+          amount: decimal(payment.amount).toString(),
+        }),
+      ]);
       stats.set(advertiserId, current);
     }
     for (const value of stats.values()) {
@@ -550,8 +555,8 @@ export class TelegramAdSalesCrmAdvertisersService {
         ? value.totalRevenueInPrimaryCurrency.div(value.totalSalesCount)
         : decimal(0);
       value.averageOrderValueByCurrency = value.revenueByCurrency.map(
-        ({ currency, amount }) => ({
-          currency,
+        ({ amount, ...money }) => ({
+          ...money,
           amount: value.totalSalesCount
             ? (decimalToString(decimal(amount).div(value.totalSalesCount)) ??
               '0')
@@ -756,6 +761,7 @@ export class TelegramAdSalesCrmAdvertisersService {
       workspaceId,
       items,
       now,
+      query.displayCurrency,
     );
     return createPaginatedResponse(
       items.map((item) =>

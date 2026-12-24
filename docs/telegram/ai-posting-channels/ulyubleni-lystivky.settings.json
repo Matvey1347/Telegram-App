@@ -1,0 +1,724 @@
+{
+ "schemaVersion": 2,
+ "exportedAt": "2026-12-15T23:14:06.421Z",
+ "channel": {
+  "id": "cmt0ev41y9z8z0lnvt3sleqsa",
+  "title": "💌 Улюблені листівки 💌"
+ },
+ "configuration": {
+  "language": "uk",
+  "topic": "Улюблені листівки — щоденні українські листівки-привітання для пересилання рідним: доброго ранку, гарного дня, доброго вечора, на добраніч і свята. Кожен пост — листівка щоразу в іншому стилі з великим написом-привітанням і одне тепле побажання в підписі.",
+  "audience": "Українці 35–70+, переважно жінки: мами, бабусі, подруги, які щодня пересилають листівки рідним, друзям і в родинні чати. Цінують тепло, мир, віру, затишок дому, природу й милих тваринок; не люблять складних текстів.",
+  "historyMode": "all",
+  "historyFrom": "",
+  "variedLength": false,
+  "emojiPolicy": "end",
+  "ending": "",
+  "hashtags": "disabled",
+  "imageMode": "ai",
+  "hybridSearchPercent": 80,
+  "useChannelAvatarInMedia": true,
+  "channelAvatarWatermarkSize": 12,
+  "channelAvatarWatermarkOpacity": 100,
+  "imageSearchSources": [
+   "https://www.pinterest.com/",
+   "https://commons.wikimedia.org/"
+  ],
+  "mediaPreferences": [
+   {
+    "id": "style-line-minimal",
+    "name": "Мінімалізм лінією",
+    "emoji": "〰️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Мінімалістичний малюнок однією тонкою лінією на світлому тлі; тонкий гротеск з розрядкою.",
+    "searchDescription": "",
+    "generationDescription": "Minimal continuous single-line drawing in dark charcoal on warm off-white, with one flat accent shape in terracotta. Lots of negative space. Lettering: thin elegant sans-serif in spaced capitals, charcoal. Composition: small line drawing centred, very calm and modern."
+   },
+   {
+    "id": "style-art-nouveau",
+    "name": "Модерн",
+    "emoji": "🪷",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Декоративний плакат у стилі модерну: плавні лінії, орнаментальна рамка-арка; орнаментальні літери модерну.",
+    "searchDescription": "",
+    "generationDescription": "Art nouveau decorative poster: flowing organic lines, ornamental arch frame, floral motifs and flat muted colors with fine outlines. Palette: olive, dusty rose, cream and antique gold. Lettering: ornamental art nouveau display letters in antique gold. Composition: subject framed by a decorative arch."
+   },
+   {
+    "id": "style-oil-impasto",
+    "name": "Масляний живопис",
+    "emoji": "🖼️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Олія густими мазками, видно фактуру полотна; класична антиква золотом.",
+    "searchDescription": "",
+    "generationDescription": "Oil painting with thick impasto brushwork and visible canvas texture, painterly light and rich glazes. Palette: deep amber, burnt sienna and ultramarine shadows. Lettering: classical engraved-style serif in warm gold with a thin dark outline. Composition: classical still life or scene lit from one side."
+   },
+   {
+    "id": "style-crystal-gold",
+    "name": "Кришталь і золото",
+    "emoji": "✨",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Кришталеві скляні фігурки, зорі й іскри на темно-синьому; золота каліграфія. Реф.: «Бажаю Доброї Ночі!».",
+    "searchDescription": "",
+    "generationDescription": "Glossy crystal and glass objects with sparkling refractions, tiny lights and golden glitter, dark navy background with soft bokeh. Palette: navy, ice blue, silver and rich gold. Lettering: flowing gold calligraphy script with a subtle metallic sheen. Composition: glittering objects grouped in the lower part of the card."
+   },
+   {
+    "id": "style-flat-vector-night",
+    "name": "Flat-вектор",
+    "emoji": "🔷",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Плаский вектор із простими формами без градієнтів; вузький гротеск великими літерами. Реф.: овечка драбиною до місяця.",
+    "searchDescription": "",
+    "generationDescription": "Flat vector illustration: clean geometric shapes, no gradients or texture, crisp edges and simple layered silhouettes. Palette: violet, indigo and lilac with one warm yellow accent. Lettering: tall condensed sans-serif in ALL CAPS, warm yellow, tight and bold. Composition: strong central symbol, symmetrical and poster-like."
+   },
+   {
+    "id": "style-sketch-engraving",
+    "name": "Гравюра-скетч",
+    "emoji": "✒️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Чорно-біла графіка пером, штрихування як у гравюрі; моноширинний шрифт друкарської машинки. Реф.: скетч із хрестом і чашками.",
+    "searchDescription": "",
+    "generationDescription": "Black ink pen sketch in the manner of an old engraving: cross-hatching, stippling and fine line work on off-white paper, no color. Lettering: typewriter monospace in black, slightly uneven ink. Composition: a small arrangement of everyday objects drawn as a study, generous margins."
+   },
+   {
+    "id": "style-watercolor",
+    "name": "Акварель",
+    "emoji": "🎨",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Ніжна акварель із розмивами та білим папером; рукописна антиква. Реф.: жінки з кавою на зимовому ґанку.",
+    "searchDescription": "",
+    "generationDescription": "Loose transparent watercolor on textured cold-press paper: soft wet-in-wet blooms, visible pigment granulation, white paper left as highlights. Palette: dusty rose, sage, warm ochre and pale blue. Lettering: elegant hand-written serif in deep plum ink, slightly irregular like a calligraphy pen. Composition: subject off-centre with airy empty paper around it."
+   },
+   {
+    "id": "style-photo-plate",
+    "name": "Фото з плашкою",
+    "emoji": "📷",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Справжнє затишне фото зблизька; напис тонкою антиквою на напівпрозорій білій плашці. Реф.: какао на в’язаному пледі.",
+    "searchDescription": "",
+    "generationDescription": "Natural lifestyle photograph, shallow depth of field, soft window light, real textures such as knit wool, linen and ceramic. Palette: cream, oatmeal, caramel and cocoa. Lettering: refined thin serif in dark brown on a rounded translucent white plate. Composition: close-up still life seen from above at 45 degrees."
+   },
+   {
+    "id": "style-stained-glass",
+    "name": "Вітраж",
+    "emoji": "⛪",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Вітраж зі свинцевими контурами, крізь скло світить сонце; літери в тій самій техніці.",
+    "searchDescription": "",
+    "generationDescription": "Stained glass window: jewel-colored glass pieces divided by dark lead lines, light shining through with a soft glow. Palette: ruby, sapphire, emerald and amber. Lettering: bold display letters made of light amber glass with dark lead outlines. Composition: arched window shape with the subject in the centre."
+   },
+   {
+    "id": "style-botanical",
+    "name": "Ботанічна гравюра",
+    "emoji": "🌿",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Старовинна ботанічна гравюра, розфарбована вручну; англійська каліграфія з наклоном.",
+    "searchDescription": "",
+    "generationDescription": "Antique botanical engraving, hand-colored: fine etched lines, delicate washes of color and aged paper. Palette: sepia, olive, muted rose and faded blue. Lettering: slanted copperplate script in dark sepia ink. Composition: specimen-style arrangement of plants with the main subject."
+   },
+   {
+    "id": "style-gouache-book",
+    "name": "Гуаш дитячої книжки",
+    "emoji": "📚",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Матова гуаш як у сучасній дитячій книжці, наївні форми; грайливі рукописні великі літери.",
+    "searchDescription": "",
+    "generationDescription": "Matte gouache illustration like a modern picture book: flat opaque color, naive shapes, visible dry brush texture, playful characters. Palette: mustard, teal, coral and off-white. Lettering: playful hand-drawn capitals in coral with uneven baselines. Composition: character in action, simple background shapes."
+   },
+   {
+    "id": "style-isometric",
+    "name": "Ізометрична мініатюра",
+    "emoji": "🏠",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Мініатюрна ізометрична 3D-сцена, ніби іграшкова; геометричний жирний гротеск.",
+    "searchDescription": "",
+    "generationDescription": "Isometric 3D miniature: a tiny cosy scene on a floating square base, soft global illumination and pastel materials, toy-like proportions. Palette: soft teal, peach, cream and coral. Lettering: bold geometric sans-serif in deep teal. Composition: isometric diorama centred with empty soft background."
+   },
+   {
+    "id": "style-kawaii-dark",
+    "name": "Kawaii на чорному",
+    "emoji": "🐱",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Мила kawaii-тваринка кремового кольору на чорному тлі; округлий жирний шрифт жовтого кольору. Реф.: котик під місяцем.",
+    "searchDescription": "",
+    "generationDescription": "Cute kawaii character art: chubby round cream character with tiny dot eyes and blush, thick soft outlines, on a pure black background with a few simple stars. Palette: black, cream and lemon yellow only. Lettering: rounded heavy sans-serif in lemon yellow, playful bounce. Composition: small character centred low, lots of black space."
+   },
+   {
+    "id": "style-retro-card",
+    "name": "Ретро-листівка",
+    "emoji": "📮",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Вінтажна друкована листівка 1960-х, вицвілі кольори, растр; ретро-скрипт із тінню.",
+    "searchDescription": "",
+    "generationDescription": "Vintage 1960s printed greeting card: offset halftone dots, slightly misregistered colors, aged paper tone and soft edges. Palette: faded coral red, teal, mustard and cream. Lettering: retro brush script in coral with a cream offset drop shadow. Composition: cheerful central motif with decorative sprigs."
+   },
+   {
+    "id": "style-photo-sign",
+    "name": "Фото з дерев’яною табличкою",
+    "emoji": "🪵",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Реалістичне фото природи (пташки, гілки, сніг); напис рукописом на дерев’яній табличці. Реф.: синички на сніжній гілці.",
+    "searchDescription": "",
+    "generationDescription": "Realistic nature photograph with crisp detail and natural light, for example birds on a branch, frost or flowers, background softly blurred. Palette: natural snow white, wood brown and the true colors of the subject. Lettering: hand-painted white script on a small rustic wooden sign hanging in the scene. Composition: subject sharp in the middle ground, sign near the band."
+   },
+   {
+    "id": "style-paper-cut",
+    "name": "Паперовий виріз",
+    "emoji": "✂️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Багатошаровий вирізаний папір з тінями між шарами; літери теж вирізані з паперу.",
+    "searchDescription": "",
+    "generationDescription": "Layered paper-cut art: several stacked sheets of colored card with real cast shadows between layers, crisp cut edges and paper texture. Palette: emerald, mint, sage and white with a touch of gold. Lettering: chunky letters cut from white paper with a soft shadow beneath. Composition: depth from foreground layers framing the subject."
+   },
+   {
+    "id": "style-bright-still-life",
+    "name": "Світлий натюрморт",
+    "emoji": "🍒",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Світлий, майже білий натюрморт із червоними акцентами (ягоди, снігурі, чашка); класична антиква. Реф.: снігурі й червона чашка.",
+    "searchDescription": "",
+    "generationDescription": "Bright high-key painted still life: white and pale grey surroundings with a few saturated red accents such as berries, birds or a cup, soft daylight. Palette: white, pale grey, cherry red and pine green. Lettering: classic book serif in dark cherry red, upright and calm. Composition: objects on a white table, lots of light."
+   },
+   {
+    "id": "style-risograph",
+    "name": "Різографія",
+    "emoji": "🖨️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Ризографічний друк у дві фарби, зерно й зсув кольорів; жирний гротеск.",
+    "searchDescription": "",
+    "generationDescription": "Risograph print: two spot colors with grainy texture, slight misregistration and overprint where colors overlap. Palette: fluorescent pink and medium blue on white paper. Lettering: heavy grotesque sans-serif in fluorescent pink. Composition: bold graphic shapes, simplified subject, poster balance."
+   },
+   {
+    "id": "style-silhouette-outline",
+    "name": "Силует і контурний шрифт",
+    "emoji": "🟣",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Силует на однотонному тлі у дві фарби; напис контурним (outline) шрифтом. Реф.: фіолетовий кіт «На добраніч!».",
+    "searchDescription": "",
+    "generationDescription": "Duotone silhouette art: one solid dark silhouette of the subject against a smooth two-tone gradient sky, a few simple shapes such as the moon or leaves. Palette: deep purple and lavender, or the season equivalent in two tones. Lettering: outline-only display letters with hollow centres in light lavender. Composition: silhouette at the bottom, sky above."
+   },
+   {
+    "id": "style-petrykivka",
+    "name": "Петриківський розпис",
+    "emoji": "🌺",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Український петриківський розпис: квіти-«півники», калина, завитки; декоративний орнаментальний шрифт.",
+    "searchDescription": "",
+    "generationDescription": "Ukrainian Petrykivka decorative folk painting: brush-stroke flowers, viburnum berries, curling leaves and birds painted with single confident strokes. Palette: vermilion, black, golden yellow and leaf green on a warm cream ground. Lettering: ornate folk display letters in vermilion with small painted flourishes. Composition: a symmetric floral wreath or garland around the subject."
+   },
+   {
+    "id": "style-golden-photo",
+    "name": "Фото в золотій годині",
+    "emoji": "🌅",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Кінематографічне фото в теплому світлі заходу чи світанку, боке; біла курсивна антиква.",
+    "searchDescription": "",
+    "generationDescription": "Cinematic photograph at golden hour: warm low sun, long soft shadows, rich bokeh and lens glow, natural candid moment. Palette: amber, honey gold and soft peach. Lettering: elegant white italic serif with a gentle shadow. Composition: subject backlit by the sun, horizon low."
+   },
+   {
+    "id": "style-ink-wash",
+    "name": "Туш і розмив",
+    "emoji": "🖌️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Малюнок тушшю з розмивами, багато порожнього простору, одна червона печатка-акцент; чорний кистьовий шрифт.",
+    "searchDescription": "",
+    "generationDescription": "Ink wash painting: expressive black ink strokes and grey washes on rice paper, lots of empty space, one small red seal-like accent. Palette: ink black, greys and one vermilion accent. Lettering: bold black brush calligraphy in Cyrillic with dry-brush edges. Composition: asymmetric, subject at one side, emptiness elsewhere."
+   },
+   {
+    "id": "style-neon",
+    "name": "Неон",
+    "emoji": "💡",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Неонові трубки, що світяться на темній цегляній стіні; напис неоновим скриптом.",
+    "searchDescription": "",
+    "generationDescription": "Glowing neon sign art on a dark brick or night wall: bent glass tubes, colored glow and soft reflections, minimal background detail. Palette: hot pink, electric cyan and violet on near-black. Lettering: neon tube script in pink with cyan outline glow. Composition: the subject drawn as a neon line icon, centred."
+   },
+   {
+    "id": "style-embroidery",
+    "name": "Вишивка хрестиком",
+    "emoji": "🧵",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Українська вишивка хрестиком на льоні, червоно-чорні нитки; літери теж вишиті.",
+    "searchDescription": "",
+    "generationDescription": "Cross-stitch embroidery on natural linen: visible stitches and thread texture, Ukrainian geometric ornament border elements. Palette: red and black thread with touches of gold on oatmeal linen. Lettering: letters stitched in red cross-stitch, pixel-like and bold. Composition: embroidered motif in the centre with an ornamental band."
+   },
+   {
+    "id": "style-classic-glow",
+    "name": "Класична сяюча листівка",
+    "emoji": "💌",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Класична яскрава листівка, як у каналі: насичена детальна ілюстрація з сяйвом, боке й іскорками; біла каліграфія з тінню.",
+    "searchDescription": "",
+    "generationDescription": "Classic Ukrainian greeting card look: luminous, saturated, richly detailed digital painting with warm glow, soft bokeh and sparkles, cosy magical mood. Palette: warm gold, rose and deep evening blue. Lettering: flowing white calligraphy script with a soft dark shadow. Composition: one charming focal subject in the lower part, glowing background."
+   },
+   {
+    "id": "style-clay-3d",
+    "name": "3D-пластилін",
+    "emoji": "🧸",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "3D-фігурки з пластиліну чи полімерної глини, відбитки пальців; об’ємні «надуті» літери.",
+    "searchDescription": "",
+    "generationDescription": "Handmade 3D claymation scene: plasticine figures with fingerprints and soft rounded forms, miniature set, soft studio light. Palette: candy colors, cherry red, sky blue, sunny yellow and mint. Lettering: puffy inflated 3D bubble letters in white with a colored rim. Composition: diorama seen slightly from above."
+   },
+   {
+    "id": "style-collage",
+    "name": "Колаж-скрапбук",
+    "emoji": "📎",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Колаж: вирізки з паперу, крафт, марки, скотч, засушені квіти; шрифт штампа на паперовій бирці.",
+    "searchDescription": "",
+    "generationDescription": "Scrapbook collage: torn kraft paper, vintage stamps, washi tape, pressed flowers, fabric scraps and photo cut-outs layered with shadows. Palette: kraft brown, sepia, mustard and dusty blue. Lettering: rubber-stamp serif printed on a paper tag tied with twine. Composition: layered pieces overlapping around a central cut-out."
+   },
+   {
+    "id": "style-chalkboard",
+    "name": "Крейда на дошці",
+    "emoji": "🖍️",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Кольорова крейда на темно-зеленій шкільній дошці; рукописні крейдяні літери.",
+    "searchDescription": "",
+    "generationDescription": "Colored chalk drawing on a dark green school chalkboard: dusty chalk strokes, smudges and hand-drawn doodles. Palette: chalk white, pastel pink, yellow and sky blue on bottle green. Lettering: hand-lettered chalk script mixed with chalk capitals, slightly rough edges. Composition: doodled frame of small motifs around the subject."
+   },
+   {
+    "id": "style-fairy-painting",
+    "name": "Казковий цифровий живопис",
+    "emoji": "🦌",
+    "purpose": "GENERATION",
+    "references": [],
+    "description": "Казковий зимовий чи лісовий цифровий живопис; кистьовий шрифт з білим контуром. Реф.: олені в сніжному лісі.",
+    "searchDescription": "",
+    "generationDescription": "Storybook digital painting of a magical forest or village, soft painterly brushwork, gentle snowfall or floating petals, glowing windows. Palette: icy teal, silver blue, white and a warm lantern orange. Lettering: bold brush script in deep red with a thick white outline. Composition: wide scene with a path leading to the subject."
+   }
+  ],
+  "imageAvoidances": [],
+  "channelAvatarWatermarkX": 100,
+  "channelAvatarWatermarkY": 100,
+  "style": "Підпис — один жирний рядок 40–110 символів (найкраще пересилають 45–70): заголовок-привітання з «!» (2–5 слів: «Доброго ранку!», «Затишного вечора!», «На добраніч!»), далі одне конкретне побажання з «Нехай», «Хай» або «Бажаю» і рівно один емодзі в кінці (☕ 🌙 🕯️ ❄️ 🤍 🕊️ 🦊). Час доби збігається з рубрикою; пора року — з датою (взимку сніг, мороз, плед; восени листя; навесні цвіт; влітку сонце). Пиши просто, тепло, як людина людині, на «ви» або без звертання; іноді «рідні». Найкраще заходять мир, спокій, безпека дому, затишок, гарячий напій, маленькі радощі. Не описуй у підписі, що намальовано на картинці (тварин, предмети): підпис — побажання людині. Не роби: віршів, цитат, порад, кількох побажань, хештегів, реклами, політики, війни прямо, сумних тем, канцеляриту, повторів «тепла й затишку» в кожному пості, ту саму фразу двічі за тиждень, привітання не тієї пори доби.",
+  "visualStyle": "Листівка з великим написом-привітанням на спокійній ділянці й одним зрозумілим героєм або натюрмортом за сферою. Техніку, палітру, шрифт і композицію задає стиль з бібліотеки «Предпочтения к медиа»: 29 стилів по черзі, жоден стиль не повторюється 29 постів поспіль, а техніка, палітра й шрифт — 4 пости поспіль. Без дрібного тексту, логотипів і помилок у літерах.",
+  "visualVariety": true,
+  "sphereWeights": {
+   "postcard-4f1a8525ca6027663357a9b7": 0,
+   "2219ea19-8629-493b-bac8-fba214162a55": 25,
+   "5059ec72-3510-4795-9e02-b7436750da21": 25,
+   "585f728b-6391-4a1c-8c12-4a7eeaa7c55b": 25,
+   "74c9b71c-1829-4a86-a03f-9a0c44aca617": 25
+  },
+  "spheres": [
+   {
+    "id": "postcard-e-lights",
+    "parentId": "2219ea19-8629-493b-bac8-fba214162a55",
+    "name": "Вечірні вогники",
+    "emoji": "🌆",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Вечірнє село чи місто з ліхтарями й вікнами.",
+    "sources": [],
+    "mediaPreferenceId": "style-fairy-painting"
+   },
+   {
+    "id": "postcard-e-cozy",
+    "parentId": "2219ea19-8629-493b-bac8-fba214162a55",
+    "name": "Вечірній затишок",
+    "emoji": "🧶",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Вечірній інтер’єр: камін чи свічки, в’язаний плед, чайник і чашки, гірлянди, книги, кіт на кріслі, вікно з вечірнім снігом.",
+    "sources": [],
+    "mediaPreferenceId": "style-photo-plate"
+   },
+   {
+    "id": "postcard-e-animals",
+    "parentId": "2219ea19-8629-493b-bac8-fba214162a55",
+    "name": "Вечірні тваринки",
+    "emoji": "🦊",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Тваринка під пледом, біля каміна, з чашкою.",
+    "sources": [],
+    "mediaPreferenceId": "style-gouache-book"
+   },
+   {
+    "id": "postcard-d-blessing",
+    "parentId": "5059ec72-3510-4795-9e02-b7436750da21",
+    "name": "Благословенного дня",
+    "emoji": "🕊️",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Світлі мотиви віри й миру.",
+    "sources": [],
+    "mediaPreferenceId": "style-stained-glass"
+   },
+   {
+    "id": "postcard-d-flowers",
+    "parentId": "5059ec72-3510-4795-9e02-b7436750da21",
+    "name": "Квіти дня",
+    "emoji": "💐",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Букет або кошик квітів, можна з чашкою.",
+    "sources": [],
+    "mediaPreferenceId": "style-watercolor"
+   },
+   {
+    "id": "postcard-d-landscape",
+    "parentId": "5059ec72-3510-4795-9e02-b7436750da21",
+    "name": "Прогулянка пори року",
+    "emoji": "🍂",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Сезонна природа вдень: стежка в парку, засніжене село з церквою, осінні клени, весняний цвіт, лавка, ліхтар.",
+    "sources": [],
+    "mediaPreferenceId": "style-fairy-painting"
+   },
+   {
+    "id": "postcard-d-animals",
+    "parentId": "5059ec72-3510-4795-9e02-b7436750da21",
+    "name": "Тваринки на прогулянці",
+    "emoji": "🦔",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Тваринка гуляє, грається в снігу чи листі.",
+    "sources": [],
+    "mediaPreferenceId": "style-gouache-book"
+   },
+   {
+    "id": "postcard-m-coffee",
+    "parentId": "585f728b-6391-4a1c-8c12-4a7eeaa7c55b",
+    "name": "Ранкова кава й квіти",
+    "emoji": "☕",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Чашка кави, какао чи чаю з парою або латте-артом; букет (троянди, півонії, бузок, тюльпани, соняшники) чи кошик квітів; підвіконня, серветка, круасан; за вікном пора року.",
+    "sources": [],
+    "mediaPreferenceId": "style-watercolor"
+   },
+   {
+    "id": "postcard-m-animals",
+    "parentId": "585f728b-6391-4a1c-8c12-4a7eeaa7c55b",
+    "name": "Ранкові тваринки",
+    "emoji": "🐿️",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Мила тваринка (кошеня, їжачок, білочка, лисеня, ведмежа, зайчик, совеня, снігур) прокидається, п’є какао, тримає квітку, дивиться у вікно.",
+    "sources": [],
+    "mediaPreferenceId": "style-gouache-book"
+   },
+   {
+    "id": "postcard-m-landscape",
+    "parentId": "585f728b-6391-4a1c-8c12-4a7eeaa7c55b",
+    "name": "Ранок за вікном",
+    "emoji": "🌅",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Сезонний ранковий пейзаж: схід сонця над засніженим селом, річкою, полем лаванди чи соняшників, квітучий сад.",
+    "sources": [],
+    "mediaPreferenceId": "style-fairy-painting"
+   },
+   {
+    "id": "postcard-n-angel",
+    "parentId": "74c9b71c-1829-4a86-a03f-9a0c44aca617",
+    "name": "Мирної ночі",
+    "emoji": "👼",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Маленький ангел над будиночком, свічка й калина, білий голуб миру, сільський храм; без смутку й військових мотивів.",
+    "sources": [],
+    "mediaPreferenceId": "style-stained-glass"
+   },
+   {
+    "id": "postcard-n-sky",
+    "parentId": "74c9b71c-1829-4a86-a03f-9a0c44aca617",
+    "name": "Місяць і зорі",
+    "emoji": "🌙",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Великий місяць і зорі; кошеня спить на місяці, овечка йде драбинкою до місяця, коти на даху, ліхтар над засніженою вуличкою, хмарки-подушки.",
+    "sources": [],
+    "mediaPreferenceId": "style-silhouette-outline"
+   },
+   {
+    "id": "postcard-n-animals",
+    "parentId": "74c9b71c-1829-4a86-a03f-9a0c44aca617",
+    "name": "Сонні тваринки",
+    "emoji": "🐻",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Тваринка солодко спить.",
+    "sources": [],
+    "mediaPreferenceId": "style-gouache-book"
+   },
+   {
+    "id": "2219ea19-8629-493b-bac8-fba214162a55",
+    "parentId": null,
+    "name": "Вечір",
+    "emoji": "🕯️",
+    "emojiIconId": null,
+    "tier": "PRIMARY",
+    "description": "Вечірні листівки, 17:10 за Києвом. Заголовок «Доброго вечора!», «Затишного вечора!», «Спокійного вечора!», «Гарного вечора!». Побажання відпочинку, тепла вдома, тиші й безпеки для близьких. Емодзі: 🕯️ 🤍 🧶 ☕ 🌆 🐾 🦌.",
+    "sources": [],
+    "mediaPreferenceId": "style-photo-plate"
+   },
+   {
+    "id": "5059ec72-3510-4795-9e02-b7436750da21",
+    "parentId": null,
+    "name": "День",
+    "emoji": "🌼",
+    "emojiIconId": null,
+    "tier": "PRIMARY",
+    "description": "Денні листівки, 12:10 за Києвом. Заголовок «Гарного дня!», «Мирного дня!», «Благословенного дня!», «Гарного зимового дня!». Побажання маленьких радощів, добрих зустрічей, миру й здоров’я. Емодзі: 💛 🤍 🕊️ 🙏 ❄️ 🏡 🐿️.",
+    "sources": [],
+    "mediaPreferenceId": "style-fairy-painting"
+   },
+   {
+    "id": "74c9b71c-1829-4a86-a03f-9a0c44aca617",
+    "parentId": null,
+    "name": "Ніч",
+    "emoji": "🌙",
+    "emojiIconId": null,
+    "tier": "PRIMARY",
+    "description": "Нічні листівки, 20:10 за Києвом. Заголовок «На добраніч!», «Солодких снів!», «Тихої ночі!», «Мирної ночі!», «Добрих снів!». Побажання спокою, міцного сну, захисту дому, казкових снів. Емодзі: 🌙 ⭐ ✨ 💜 🕊️ 🦊 🐈‍⬛.",
+    "sources": [],
+    "mediaPreferenceId": "style-silhouette-outline"
+   },
+   {
+    "id": "585f728b-6391-4a1c-8c12-4a7eeaa7c55b",
+    "parentId": null,
+    "name": "Ранок",
+    "emoji": "☀️",
+    "emojiIconId": null,
+    "tier": "PRIMARY",
+    "description": "Ранкові листівки, публікація о 9:10 за Києвом. Заголовок «Доброго ранку!», «Доброго зимового ранку!», «Щасливого понеділка!», «Тихого недільного ранку!». Побажання легкого початку дня, гарних новин, тепла й сил. Емодзі: ☕ ☀️ 🫖 🌸 ❄️ 🧤.",
+    "sources": [],
+    "mediaPreferenceId": "style-watercolor"
+   },
+   {
+    "id": "postcard-4f1a8525ca6027663357a9b7",
+    "parentId": null,
+    "name": "Свята та важливі дати",
+    "emoji": "🎁",
+    "emojiIconId": null,
+    "tier": "SECONDARY",
+    "description": "Листівки до найближчих українських свят і пам’ятних дат. Ураховуй день, сезон, доречний тон і конкретний символ свята. Перевіряй дату та правопис заголовка.",
+    "sources": [],
+    "mediaPreferenceId": "style-classic-glow"
+   }
+  ],
+  "rubrics": [
+   {
+    "id": "postcard-r-blessed-day",
+    "sphereId": "postcard-d-blessing",
+    "name": "Благословенного дня",
+    "emoji": "🙏",
+    "emojiIconId": null,
+    "description": "Заголовок «Благословенного дня!». Мир у домі, спокій у серці, Божа опіка. Тон світлий, без проповіді.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "c7593e5b-f5d4-45b4-837b-1687800ea056",
+    "sphereId": "postcard-d-landscape",
+    "name": "Гарного дня",
+    "emoji": "💛",
+    "emojiIconId": null,
+    "description": "Заголовок «Гарного дня!» або «Гарного зимового дня!». Побажання маленьких радощів і приємної прогулянки.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "2b900afc-6fd7-4beb-b739-e67ec7625bdd",
+    "sphereId": "postcard-e-cozy",
+    "name": "Доброго вечора",
+    "emoji": "🕯️",
+    "emojiIconId": null,
+    "description": "Заголовок «Доброго вечора!» або «Доброго зимового вечора!». Плед, чай, тиша, вдома тепло.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "894b227e-6af8-4f35-86b5-c42d7a3623fc",
+    "sphereId": "postcard-m-coffee",
+    "name": "Доброго ранку",
+    "emoji": "☕",
+    "emojiIconId": null,
+    "description": "Заголовок «Доброго ранку!» або «Доброго ранку й смачної кави!». Побажання на початок дня: тепло, добра звістка, усмішка.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-cozy-evening",
+    "sphereId": "postcard-e-animals",
+    "name": "Затишного вечора",
+    "emoji": "🧸",
+    "emojiIconId": null,
+    "description": "Заголовок «Затишного вечора!». Тваринка під пледом або біля каміна, турботи позаду.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-peaceful-day",
+    "sphereId": "postcard-d-flowers",
+    "name": "Мирного дня",
+    "emoji": "🤍",
+    "emojiIconId": null,
+    "description": "Заголовок «Мирного дня!» або «Світлого дня!». Затишок, добрі новини, теплі зустрічі.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-peaceful-night",
+    "sphereId": "postcard-n-angel",
+    "name": "Мирної ночі",
+    "emoji": "🕊️",
+    "emojiIconId": null,
+    "description": "Заголовок «Мирної ночі!» або «Тихої ночі!». Захист дому, янголи бережуть спокій.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "39c9edbb-9bc7-41b7-840e-d48bb160f2ca",
+    "sphereId": "postcard-n-sky",
+    "name": "На добраніч",
+    "emoji": "🌙",
+    "emojiIconId": null,
+    "description": "Заголовок «На добраніч!» або «Добраніч!». Спокій, міцний сон, нові сили зранку.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-7426c5d11579bbc9bc3857d7",
+    "sphereId": "postcard-m-animals",
+    "name": "Ранковий привіт для своїх",
+    "emoji": "☀️",
+    "emojiIconId": null,
+    "description": "Звертання до рідних: «Доброго ранку, рідні!». Тваринка з чашкою чи квіткою.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-weekday",
+    "sphereId": "postcard-m-coffee",
+    "name": "Ранок дня тижня",
+    "emoji": "📅",
+    "emojiIconId": null,
+    "description": "Заголовок з днем тижня: «Щасливого понеділка!», «Гарної п’ятниці!», «Тихого недільного ранку!». Тільки якщо день тижня відомий з дати публікації.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-a02eed40e00b601afbeb0597",
+    "sphereId": "postcard-4f1a8525ca6027663357a9b7",
+    "name": "Святкові листівки",
+    "emoji": "🎁",
+    "emojiIconId": null,
+    "description": "Листівки до найближчих українських свят і пам’ятних дат. Заголовок — назва свята з привітанням («З Різдвом Христовим!», «З Днем святого Миколая!»). Перевіряй дату й правопис.",
+    "goal": "Подарувати щире привітання, яке хочеться переслати близьким.",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-season-morning",
+    "sphereId": "postcard-m-landscape",
+    "name": "Сезонний ранок",
+    "emoji": "❄️",
+    "emojiIconId": null,
+    "description": "Заголовок з порою року: «Доброго зимового ранку!», «Теплого осіннього ранку!». Морозні візерунки, сонце, сніг, перші квіти.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-7080c256ebdabdd3db176ba4",
+    "sphereId": "postcard-n-animals",
+    "name": "Солодких снів",
+    "emoji": "✨",
+    "emojiIconId": null,
+    "description": "Заголовок «Солодких снів!» або «Добрих снів!». Сонна тваринка, казкові сни.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-calm-evening",
+    "sphereId": "postcard-e-lights",
+    "name": "Спокійного вечора",
+    "emoji": "🌆",
+    "emojiIconId": null,
+    "description": "Заголовок «Спокійного вечора!» або «Гарного вечора!». Світло у вікнах, вогники, безпека близьких.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   },
+   {
+    "id": "postcard-r-day-animals",
+    "sphereId": "postcard-d-animals",
+    "name": "Чудового настрою",
+    "emoji": "🐿️",
+    "emojiIconId": null,
+    "description": "Заголовок «Чудового настрою!» або «Гарного дня!». Тваринка в кумедній, але милій ситуації.",
+    "goal": "Пересилання близьким і реакції",
+    "lengthIds": [
+     "postcard-caption"
+    ]
+   }
+  ],
+  "lengths": [
+   {
+    "id": "postcard-caption",
+    "name": "Листівка",
+    "emoji": "💌",
+    "minCharacters": 40,
+    "maxCharacters": 110
+   }
+  ]
+ }
+}

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmNavigation } from "./crm-navigation";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 
 const navigation = vi.hoisted(() => ({ pathname: "/ad-sales" }));
 
@@ -18,7 +19,7 @@ describe("CrmNavigation", () => {
 
   it("uses one Ad Sales tab bar without CRM contact-view tabs", () => {
     renderNavigation(
-      <CrmNavigation canViewInbox canViewSales inboxUnread={3} />,
+      <CrmNavigation canViewInbox canViewSales />,
     );
 
     const nav = screen.getByRole("navigation", { name: "CRM navigation" });
@@ -32,7 +33,9 @@ describe("CrmNavigation", () => {
     );
     expect(screen.queryByRole("link", { name: "All contacts" })).toBeNull();
     expect(screen.queryByText("Follow-up")).toBeNull();
-    expect(screen.getByRole("link", { name: "Analytics" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Deals" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Analytics" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Calendar" })).toBeNull();
   });
 
   it("does not expose tabs that the member cannot access", () => {
@@ -62,8 +65,10 @@ describe("CrmNavigation", () => {
 });
 
 function renderNavigation(node: ReactNode) {
+  const client = new QueryClient();
+  client.setQueryData(telegramCrmKeys.inboxFacets(), { unread: 3 });
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       {node}
     </QueryClientProvider>,
   );

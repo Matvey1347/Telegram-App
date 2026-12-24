@@ -139,6 +139,7 @@ describe('TelegramAdSalesSaleReadService', () => {
       telegramAdSalePayment: {
         findMany: jest.fn().mockResolvedValue([
           {
+            id: 'active-payment',
             telegramAdSaleId: 'sale-1',
             amount: decimal(40),
             amountInPrimaryCurrency: decimal(40),
@@ -147,6 +148,7 @@ describe('TelegramAdSalesSaleReadService', () => {
             status: TelegramAdSalePaymentStatus.ACTIVE,
           },
           {
+            id: 'voided-payment',
             telegramAdSaleId: 'sale-1',
             amount: decimal(20),
             amountInPrimaryCurrency: decimal(20),
@@ -164,15 +166,24 @@ describe('TelegramAdSalesSaleReadService', () => {
     const workspaceService = {
       resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
     };
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(
+      new Map([['2026-08-01T12:00:00.000Z', { getRate: jest.fn().mockResolvedValue(0.025) }]]),
+    );
     const service = new TelegramAdSalesSaleReadService(
       prisma as never,
       workspaceService as never,
+      { prepareHistoricalRateSources } as never,
     );
 
     const result = await service.listSales('user-1', {
       page: 1,
       pageSize: 25,
+      displayCurrency: 'USD',
     });
+    expect(result.items[0]?.displayReceived).toEqual([{ amount: '1', currency: 'USD' }]);
+    expect(prepareHistoricalRateSources).toHaveBeenCalledWith(
+      'ws-1', [new Date('2026-08-01T12:00:00.000Z')],
+    );
 
     expect(result.items[0]).toEqual(
       expect.objectContaining({
@@ -266,6 +277,7 @@ describe('TelegramAdSalesSaleReadService', () => {
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
       } as never,
+      {} as never,
     );
 
     await service.listSales('user-1', { advertiserId: 'advertiser-1' });
@@ -303,6 +315,7 @@ describe('TelegramAdSalesSaleReadService', () => {
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
       } as never,
+      {} as never,
     );
 
     const result = await service.listSales('user-1', {

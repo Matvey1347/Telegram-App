@@ -18,19 +18,24 @@ export type WorkspaceJobKindPresentation = {
   refresh: (job: WorkspaceJob) => QueryKey[];
 };
 
+/** What a mutual promotion's posts change, however they were made. */
+const crossPromotionPosts: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.cross_promotion.schedule",
+  // What the page refreshed itself while scheduling ran in its own request.
+  refresh: () => [
+    // Every list of plans: the calendar's event editor reads one by kind.
+    crossPromotionPlanKeys.all,
+    telegramChannelKeys.lists(),
+    telegramChannelKeys.cardLists(),
+    telegramChannelKeys.trafficAttributions(),
+    telegramPublicationScheduleKeys.calendarRoot(),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
-  "cross_promotion.schedule": {
-    title: "workspaceJobs.kind.cross_promotion.schedule",
-    // What the page refreshed itself while scheduling ran in its own request.
-    refresh: () => [
-      // Every list of plans: the calendar's event editor reads one by kind.
-      crossPromotionPlanKeys.all,
-      telegramChannelKeys.lists(),
-      telegramChannelKeys.cardLists(),
-      telegramChannelKeys.trafficAttributions(),
-      telegramPublicationScheduleKeys.calendarRoot(),
-    ],
-  },
+  "cross_promotion.schedule": crossPromotionPosts,
+  "cross_promotion.reschedule": crossPromotionPosts,
+  "cross_promotion.reschedule_publish_now": crossPromotionPosts,
 };

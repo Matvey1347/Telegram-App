@@ -468,7 +468,7 @@ describe("Groshly ledger actions", () => {
       financeData: { data: { ...base, authenticated: true } },
       obligationsKey: ["finance", "obligations"],
       obligations: {
-        data: { debts: { items: [{ id: "debt-bob", name: "Bob" }] } },
+        data: { debts: { items: [{ id: "debt-bob", name: "Bob", status: "OPEN" }] } },
       },
       queryClient: new QueryClient(),
       refreshSnapshot: async () => "refreshed",
@@ -503,8 +503,12 @@ describe("Groshly ledger actions", () => {
       const payload = create.mock.calls[0]?.[1];
       expect(payload?.participants).toEqual([
         { name: "Ana", amount: "333.33", dueDate: "2026-10-26" },
-        { name: "Bob", amount: "333.33", dueDate: "2026-10-26" },
+        { debtId: "debt-bob", name: "Bob", amount: "333.33", dueDate: "2026-10-26" },
       ]);
+      await expect(saveLedgerEntry({
+        draft: { ...draft, sharedRows: [{ amount: "25", debtId: "missing" }] },
+      })).rejects.toThrow("The selected debt is no longer available");
+      expect(create).toHaveBeenCalledTimes(1);
       // 1000 - 666.66 is 333.34000000000003 in floats: the server derives it.
       expect(payload).not.toHaveProperty("ownShare");
       expect(payload).toMatchObject({ amount: "1000", accountId: "account-1" });

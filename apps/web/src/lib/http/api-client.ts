@@ -1,12 +1,13 @@
-import axios, { type AxiosRequestConfig } from "axios";
+import axios, { AxiosHeaders, type AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from "axios";
 import type { StructuredApiError } from "@telegram-system/shared";
 import { publicWebEnvironment } from "@/config/public-env";
 import {
-  clearAccessToken,
-  getAccessToken,
+  markSession,
+  isAuthPath,
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
+import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { resolveBrowserApiBase } from "./api-base";
 import { productionActionHeaders } from "./production-confirmation";
 import { createHttpTransport, createRequestCorrelationId } from "./transport";
@@ -15,6 +16,7 @@ export const apiBaseUrl = resolveBrowserApiBase(publicWebEnvironment.apiUrl);
 export const api = createHttpTransport({ baseURL: apiBaseUrl });
 let lastCorrelationId: string | null = null;
 let freshReadRequestsInFlight = 0;
+let quietFeedbackScopes = 0;
 export function getLastCorrelationId() {
   return lastCorrelationId;
 }
@@ -24,6 +26,21 @@ export async function withFreshApiReads<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } finally {
     freshReadRequestsInFlight = Math.max(0, freshReadRequestsInFlight - 1);
+  }
+}
+/**
+ * Runs a multi-request action (a modal save, a checkout workflow) without the
+ * per-request automatic *success* alerts; the caller shows one result alert
+ * itself. Failures are still announced so a request that starts in the same
+ * window for an unrelated reason can never fail silently (the caller's own
+ * error alert replaces the matching API one within the dedupe window).
+ */
+export async function withQuietApiFeedback<T>(run: () => Promise<T>): Promise<T> {
+  quietFeedbackScopes += 1;
+  try {
+    return await run();
+  } finally {
+    quietFeedbackScopes = Math.max(0, quietFeedbackScopes - 1);
   }
 }
 export const API_MUTATION_EVENT = "telegram-system:api-mutation";
@@ -132,10 +149,16 @@ function defaultErrorMessage(error: unknown) {
   return message;
 }
 
+const AI_LIMIT_MESSAGES: Record<string, string> = {
+  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
+  AI_BUDGET_EXHAUSTED: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
+};
+
 function errorFeedback(error: unknown, fallback?: string) {
   const structured = extractStructuredApiError(error);
+  const raw = structured?.message?.trim();
   const message =
-    structured?.message?.trim() || fallback || defaultErrorMessage(error);
+    (raw && (AI_LIMIT_MESSAGES[raw] ?? raw)) || fallback || defaultErrorMessage(error);
   const details =
     typeof structured?.details === "string" ? structured.details : undefined;
   const code =
@@ -179,11 +202,12 @@ export function isApiNetworkError(error: unknown) {
 api.interceptors.request.use(async (config) => {
   const correlationId = beginApiRequest();
   config.headers["X-Correlation-Id"] = correlationId;
-  const token = getAccessToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
-    if (workspaceId) config.headers["X-Workspace-Id"] = workspaceId;
+    if (workspaceId && !config.headers.has("X-Workspace-Id")) {
+      config.headers["X-Workspace-Id"] = workspaceId;
+      (config as typeof config & { selectedWorkspace?: boolean }).selectedWorkspace = true;
+    }
   }
   if (
     String(config.method || "get").toLowerCase() === "get" &&
@@ -227,8 +251,11 @@ api.interceptors.request.use(async (config) => {
     (
       config as typeof config & {
         mutationFeedback?: ApiFeedbackConfig;
+        quietSuccessFeedback?: boolean;
       }
     ).mutationFeedback = feedback;
+    (config as typeof config & { quietSuccessFeedback?: boolean }).quietSuccessFeedback =
+      quietFeedbackScopes > 0;
     emitMutationEvent({
       id: requestId,
       phase: "start",
@@ -243,6 +270,9 @@ api.interceptors.request.use(async (config) => {
 
 api.interceptors.response.use(
   (response) => {
+    if (["/auth/login", "/auth/register", "/auth/me"].includes(response.config.url ?? "")) {
+      markSession("active");
+    }
     const requestId = (
       response.config as typeof response.config & {
         mutationRequestId?: string;
@@ -253,7 +283,12 @@ api.interceptors.response.use(
         mutationFeedback?: ApiFeedbackConfig;
       }
     ).mutationFeedback;
-    if (requestId) {
+    const quietSuccess = (
+      response.config as typeof response.config & {
+        quietSuccessFeedback?: boolean;
+      }
+    ).quietSuccessFeedback;
+    if (requestId && !quietSuccess) {
       emitMutationEvent({
         id: requestId,
         phase: "success",
@@ -292,12 +327,40 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       typeof window !== "undefined"
     ) {
-      clearAccessToken();
-      if (!["/login", "/register"].includes(window.location.pathname)) {
+      markSession("signed-out");
+      clearPersistedQueryCache();
+      if (!isAuthPath(window.location.pathname)) {
         rememberAuthReturnTo();
         window.location.href = getAuthRedirectPath();
       }
     }
+    if (isStaleWorkspaceDenied(error)) {
+      // The stored workspace is no longer accessible to this user (membership
+      // removed): forget it and retry once so the server picks a valid default.
+      localStorage.removeItem("selected-workspace-id");
+      const retryConfig = { ...error.config, __workspaceRetried: true };
+      retryConfig.headers = AxiosHeaders.from(error.config.headers);
+      retryConfig.headers.delete("X-Workspace-Id");
+      return api.request(retryConfig);
+    }
     return Promise.reject(error);
   },
 );
+
+function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
+  config: InternalAxiosRequestConfig;
+} {
+  if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
+  const config = error.config as
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean })
+    | undefined;
+  // A request made for one workspace must not be answered from another one.
+  if (!config?.selectedWorkspace || config.__workspaceRetried) return false;
+  if (error.response?.status !== 403) return false;
+  const message = (error.response.data as { message?: unknown } | undefined)?.message;
+  if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {
+    return false;
+  }
+  const sent = config.headers?.get?.("X-Workspace-Id");
+  return Boolean(sent) && sent === localStorage.getItem("selected-workspace-id");
+}

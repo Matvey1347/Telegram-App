@@ -7,6 +7,7 @@ import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
 import { TelegramAdSalesCrmAdvertisersService } from './telegram-ad-sales-crm-advertisers.service';
+import { TelegramAdSalesLeadPriceService } from './telegram-ad-sales-lead-price.service';
 import { TelegramAdSalesCrmSettingsService } from './telegram-ad-sales-crm-settings.service';
 import { TelegramAdSalesController } from './telegram-ad-sales.controller';
 import { TelegramAdSalesCatalogController } from './telegram-ad-sales-catalog.controller';
@@ -38,6 +39,7 @@ import { TelegramAdSalesDraftsService } from './telegram-ad-sales-drafts.service
 import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.controller';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
 @Module({
   imports: [
@@ -59,6 +61,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesController,
   ],
   providers: [
+    TelegramAdCampaignTrackingService,
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,
@@ -71,6 +74,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesCrmAdvertisersService,
     TelegramAdSalesCrmSettingsService,
     TelegramAdSalesLegacyCrmService,
+    TelegramAdSalesLeadPriceService,
     TelegramAdPlacementLifecycleService,
     TelegramAdSalesBotCommandService,
     TelegramAdSalesBotCommandExecutorService,

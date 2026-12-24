@@ -7,6 +7,32 @@ type EditorialUse = {
   rubric?: { id?: string } | null;
 };
 
+/** Rubric balance looks at the latest selections only, so a long-neglected format cannot repeat for days to "catch up". */
+export const TELEGRAM_AI_POSTING_RUBRIC_WINDOW = 24;
+/** A rubric used in this many latest selections (two days of four posts) is skipped while any other fits. */
+export const TELEGRAM_AI_POSTING_RUBRIC_COOLDOWN = 8;
+
+/**
+ * The selection expects oldest first. Saved-draft usage arrives newest first; test runs arrive newest run first with their
+ * publications already in ascending order. Runs are placed after the saved drafts, so the current batch lands last.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function telegramAiPostingChronologicalUses(inventoryNewestFirst: any[], runs: Array<{ runIndex: number; use: any }>): any[] {
+  const byRun = runs
+    .map((entry, order) => ({ ...entry, order }))
+    .sort((left, right) => right.runIndex - left.runIndex || left.order - right.order)
+    .map(({ use }) => use);
+  return [...inventoryNewestFirst].reverse().concat(byRun);
+}
+
+export function telegramAiPostingEditorialStep(config: Record<string, unknown>, index: number, savedLengthId?: string) {
+  const rotation: Array<{ lengthId?: string; rubricId?: string; visualDirection?: string }> =
+    config.variedLength !== false && Array.isArray(config.editorialRotation) ? config.editorialRotation : [];
+  return savedLengthId
+    ? rotation.find((step) => step?.lengthId === savedLengthId)
+    : rotation[index % rotation.length];
+}
+
 export function telegramAiPostingEditorialSelection(
   config: Record<string, any>,
   editorialIndex: number,
@@ -14,15 +40,30 @@ export function telegramAiPostingEditorialSelection(
   recent: EditorialUse[] = [],
   rubricBoost: ReadonlyMap<string, number> = new Map(),
 ) {
-  const leastUsed = <T extends { id: string }>(choices: T[], field: keyof EditorialUse, offset: number) => {
+  const leastUsed = <T extends { id: string }>(allChoices: T[], field: keyof EditorialUse, offset: number) => {
+    let choices = allChoices;
+    const history = field === 'rubric' ? recent.slice(-TELEGRAM_AI_POSTING_RUBRIC_WINDOW) : recent;
+    if (field === 'rubric') {
+      const cooling = new Set(history.slice(-TELEGRAM_AI_POSTING_RUBRIC_COOLDOWN).map((item) => item?.rubric?.id));
+      const rested = choices.filter(({ id }) => !cooling.has(id));
+      if (rested.length && rested.length < choices.length) choices = rested;
+    }
     const usage = new Map<string, number>();
-    for (const item of recent) {
+    for (const item of history) {
       const id = item?.[field]?.id;
       if (id) usage.set(id, (usage.get(id) ?? 0) + 1);
     }
     const priority = (id: string) => (usage.get(id) ?? 0) - (field === 'rubric' ? rubricBoost.get(id) ?? 0 : 0);
     const minimum = Math.min(...choices.map(({ id }) => priority(id)));
-    const available = choices.filter(({ id }) => priority(id) === minimum);
+    const tied = choices.filter(({ id }) => priority(id) === minimum);
+    // Among equally used choices prefer the one used longest ago (never used first), so a format never repeats back to back.
+    const lastUsed = new Map<string, number>();
+    history.forEach((item, index) => {
+      const id = item?.[field]?.id;
+      if (id) lastUsed.set(id, index);
+    });
+    const oldest = Math.min(...tied.map(({ id }) => lastUsed.get(id) ?? -1));
+    const available = field === 'rubric' ? tied.filter(({ id }) => (lastUsed.get(id) ?? -1) === oldest) : tied;
     return available[offset % available.length] ?? null;
   };
   const spheres = (
@@ -86,26 +127,29 @@ export function telegramAiPostingEditorialSelection(
   );
   const varietyOrder = [usableLengths[0], usableLengths.at(-1), ...usableLengths.slice(1, -1)]
     .filter((length, index, list) => length && list.indexOf(length) === index);
-  const selectedLength = config.variedLength !== false && varietyOrder.length
-    ? varietyOrder[lengthIndex % varietyOrder.length] : null;
+  const step = telegramAiPostingEditorialStep(config, lengthIndex);
+  const scheduledLength = lengths.find(({ id }) => id === step?.lengthId);
+  const selectedLength = scheduledLength ??
+    (config.variedLength !== false && varietyOrder.length ? varietyOrder[lengthIndex % varietyOrder.length] : null);
   const compatibleRubrics = selectedLength ? rubrics.filter((rubric) => acceptsLength(rubric, selectedLength)) : rubrics;
+  const scheduledRubric = scheduledLength ? compatibleRubrics.find(({ id }) => id === step?.rubricId) : undefined;
   const compactRubrics = typeof selectedLength?.maxCharacters === 'number' && selectedLength.maxCharacters <= 99
     ? compatibleRubrics.filter((rubric) => (!weighted || scopedRubrics.includes(rubric)) && rubric.lengthIds?.length &&
       rubric.lengthIds.every((id: string) => lengths.find((length) => length.id === id)?.maxCharacters < 300)) : [];
-  const compactRubric = leastUsed(compactRubrics, 'rubric', rotation);
-  if (compactRubric?.sphereId) {
-    const compactSphere = spheres.find(({ id }) => id === compactRubric.sphereId);
-    if (compactSphere) {
-      parent = compactSphere.parentId
-        ? roots.find(({ id }) => id === compactSphere.parentId) ?? null
-        : compactSphere;
-      selectedSphere = compactSphere;
+  const assignedRubric = scheduledRubric ?? leastUsed(compactRubrics, 'rubric', rotation);
+  if (assignedRubric?.sphereId) {
+    const assignedSphere = spheres.find(({ id }) => id === assignedRubric.sphereId);
+    if (assignedSphere) {
+      parent = assignedSphere.parentId
+        ? roots.find(({ id }) => id === assignedSphere.parentId) ?? null
+        : assignedSphere;
+      selectedSphere = assignedSphere;
     }
   }
   const choices = compatibleRubrics.filter((rubric) =>
     !rubric.sphereId || [selectedSphere?.id, parent?.id].includes(rubric.sphereId),
   );
-  const rubric = compactRubric ?? leastUsed(choices, 'rubric', editorialIndex);
+  const rubric = assignedRubric ?? leastUsed(choices, 'rubric', editorialIndex);
   return {
     sphere: selectedSphere,
     parentSphere: selectedSphere?.parentId ? parent : null,

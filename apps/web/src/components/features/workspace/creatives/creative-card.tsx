@@ -7,6 +7,13 @@ import type { WorkspaceCreative } from "@telegram-system/shared";
 import type { CreativeLabels } from "./creative-labels";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { CreativeMedia } from "./creative-media";
+import { CreativeVerdictBadge } from "@/components/features/growth/ad-campaigns/creative-verdict-badge";
+
+const BOTTLENECK_STEP_LABELS = {
+  views_to_requests: "views → requests",
+  requests_to_subscribers: "requests → subscribers",
+  subscribers_to_retained: "subscribers → retained 7d",
+} as const;
 
 export function CreativeCard({
   entry,
@@ -66,6 +73,21 @@ export function CreativeCard({
             {entry.title}
           </h4>
           {entry.target ? <p className="text-xs text-neutral-400">{labels.targets[entry.target]}</p> : null}
+          {entry.performanceVerdict ? <CreativeVerdictBadge verdict={entry.performanceVerdict} /> : null}
+          {entry.performanceBottleneck?.bottleneck ? (
+            <p className="text-[11px] text-neutral-400">
+              {`Bottleneck: ${BOTTLENECK_STEP_LABELS[entry.performanceBottleneck.bottleneck]}`}
+            </p>
+          ) : null}
+          {entry.performanceChannels?.length ? (
+            <ul className="mt-1 flex flex-wrap gap-1">
+              {entry.performanceChannels.map((channel) => (
+                <li key={channel.telegramChannelId} className="flex items-center gap-1 text-[11px] text-neutral-400">
+                  {channel.title}: <CreativeVerdictBadge verdict={channel.verdict} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
         <button
           type="button"

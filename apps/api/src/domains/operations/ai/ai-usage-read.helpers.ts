@@ -47,7 +47,7 @@ export function validateUsageFilters(query: AiUsageFilter, models: string[]) {
   if (
     (query.category && !AI_CATEGORIES.includes(query.category)) ||
     (query.status && !AI_OPERATION_STATUSES.includes(query.status)) ||
-    (query.provider && query.provider !== 'openai') ||
+    (query.provider && !['openai', 'chatgpt'].includes(query.provider)) ||
     (query.model && !models.includes(query.model)) ||
     (query.scope && !['ALL', 'SALES'].includes(query.scope))
   )

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
   Cable,
@@ -12,7 +12,11 @@ import {
   Palette,
   CalendarClock,
 } from "lucide-react";
-import type { CurrencySettings, TelegramChannel } from "@/lib/api";
+import type {
+  CurrencySettings,
+  TelegramChannel,
+  TelegramChannelSyncSelection,
+} from "@/lib/api";
 import {
   telegramChannelsApi,
   telegramPublicationSchedulesApi,
@@ -22,11 +26,7 @@ import {
   telegramChannelKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
-import {
-  Button,
-  FormField,
-  Modal,
-} from "@/components/ui/primitives";
+import { Button, FormField, Modal } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import { ChannelPresentationSettingsModal } from "./channel-presentation-settings-modal";
@@ -42,7 +42,7 @@ import {
   type ChannelSettingsDraft,
 } from "./channel-settings-draft";
 import { ChannelSystemBotAccessModal } from "./channel-system-bot-access-modal";
-import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { ChannelSourcesSettings } from "./channel-sources-settings";
 import {
@@ -50,12 +50,7 @@ import {
   type ChannelPublicationScheduleDraft,
 } from "./channel-publication-schedule-settings";
 
-type SettingsTab =
-  | "appearance"
-  | "economics"
-  | "bot"
-  | "sources"
-  | "schedule";
+type SettingsTab = "appearance" | "economics" | "bot" | "sources" | "schedule";
 
 const tabs = [
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -99,16 +94,36 @@ export function ChannelSettingsModal({
   onClose: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [publisherDraft, setPublisherDraft] = useState<string[] | null>(null);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+  const channelDraftBaseline = createChannelSettingsDraft(channel);
+  const [syncChanges, setSyncChanges] = useState<
+    Partial<TelegramChannelSyncSelection>
+  >({});
+  const [autoSyncChange, setAutoSyncChange] = useState<boolean>();
+  const [organicReportChange, setOrganicReportChange] = useState<boolean>();
   const [registerPending, setRegisterPending] = useState(false);
+  const [botCheckPending, setBotCheckPending] = useState(false);
+  const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
   const [publicationScheduleDraft, setPublicationScheduleDraft] =
     useState<ChannelPublicationScheduleDraft | null>(null);
   const queryClient = useQueryClient();
-  const { startOperation } = useAppToast();
+  const modalAction = useModalAction();
   const scheduleAssignment = useQuery({
     queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
     queryFn: () => telegramPublicationSchedulesApi.getAssignment(channel.id),
   });
+  const channelDetail = useQuery({
+    queryKey: telegramChannelKeys.detail(channel.id),
+    queryFn: () => telegramChannelsApi.get(channel.id),
+    enabled:
+      activeTab === "schedule" &&
+      channel.organicBotPublicationNotificationsEnabled === undefined,
+  });
+  const organicReportEnabled =
+    organicReportChange ??
+    channel.organicBotPublicationNotificationsEnabled ??
+    channelDetail.data?.organicBotPublicationNotificationsEnabled;
   const visibleTabs = tabs.filter((tab) => tab.id !== "bot" || canManageBot);
   const completion = getChannelSettingsCompletion(channel, draft);
   const completionFor = (
@@ -128,18 +143,21 @@ export function ChannelSettingsModal({
   }).percent;
   const updateDraft = (patch: Partial<ChannelSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const save = useMutation({
-    mutationFn: async () => {
-      const operation = startOperation({
-        id: `channel-settings:${channel.id}`,
-        title: "Saving channel settings",
-        message: "Applying channel settings…",
-      });
-      try {
-        const channelUpdate = telegramChannelsApi.updateQuiet(
-          channel.id,
-          buildChannelSettingsPayload(draft),
-        );
+  const save = async () => {
+    const result = await modalAction.run(
+      async () => {
+        const { autoSyncEnabled, ...settings } =
+          buildChannelSettingsPayload(draft);
+        const channelUpdate = telegramChannelsApi.updateQuiet(channel.id, {
+          ...settings,
+          ...syncChanges,
+          ...(autoSyncChange === undefined ? {} : { autoSyncEnabled }),
+          ...(organicReportChange === undefined
+            ? {}
+            : {
+                organicBotPublicationNotificationsEnabled: organicReportChange,
+              }),
+        });
         const scheduleUpdate = publicationScheduleDraft?.scheduleId
           ? telegramPublicationSchedulesApi.assignQuiet(channel.id, {
               scheduleId: publicationScheduleDraft.scheduleId,
@@ -147,51 +165,54 @@ export function ChannelSettingsModal({
               selectedSlotIds: publicationScheduleDraft.selectedSlotIds,
             })
           : Promise.resolve(null);
-        const [updatedChannel] = await Promise.all([
+        const settled = await Promise.allSettled([
           channelUpdate,
           scheduleUpdate,
+          publisherDraft === null
+            ? Promise.resolve(null)
+            : telegramChannelsApi.setPublishers(channel.id, publisherDraft),
         ]);
-        operation.succeed({
-          title: "Channel settings saved",
-          message: "Your changes were saved successfully.",
-        });
-        return updatedChannel;
-      } catch (error) {
-        operation.fail({
-          title: "Could not save channel settings",
-          message: "Check the settings and try again.",
-        });
-        throw error;
-      }
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.lists(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.cardLists(),
-        }),
-        queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.detail(channel.id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.trafficAttribution(channel.id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
-        }),
-        ...(publicationScheduleDraft
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: telegramPublicationScheduleKeys.all(),
-              }),
-            ]
-          : []),
-      ]);
-    },
-  });
+        const failed = settled.find(
+          (item): item is PromiseRejectedResult => item.status === "rejected",
+        );
+        if (failed) throw failed.reason;
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.lists(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.cardLists(),
+          }),
+          queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.detail(channel.id),
+          }),
+          ...(publisherDraft === null
+            ? []
+            : [
+                queryClient.invalidateQueries({
+                  queryKey: telegramChannelKeys.analyticsSources(channel.id),
+                }),
+              ]),
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.trafficAttribution(channel.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
+          }),
+          ...(publicationScheduleDraft
+            ? [
+                queryClient.invalidateQueries({
+                  queryKey: telegramPublicationScheduleKeys.all(),
+                }),
+              ]
+            : []),
+        ]);
+      },
+      { successMessage: "Channel settings saved" },
+    );
+    if (result.status === "success") onClose();
+  };
 
   return (
     <Modal
@@ -200,15 +221,22 @@ export function ChannelSettingsModal({
       title="Channel settings"
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
-      footer={(
+      loading={modalAction.pending || registerPending || botCheckPending}
+      footer={
         <div className="flex justify-end gap-2">
+          {activeTab === "bot" && canManageBot ? (
+            <div
+              ref={setBotFooterEl}
+              className="mr-auto flex flex-wrap gap-2"
+            />
+          ) : null}
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button
             type="button"
+            loading={modalAction.pending}
             disabled={
-              save.isPending ||
               registerPending ||
               (activeTab === "schedule" &&
                 publicationScheduleDraft !== null &&
@@ -216,12 +244,12 @@ export function ChannelSettingsModal({
                   publicationScheduleDraft.selectedSlotIds.length === 0)) ||
               channelSettingsDraftIsInvalid(draft)
             }
-            onClick={() => save.mutate()}
+            onClick={() => void save()}
           >
-            {save.isPending ? "Saving…" : "Save"}
+            Save
           </Button>
         </div>
-      )}
+      }
     >
       <div className="mb-4 flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
         <TelegramEntityAvatar
@@ -317,28 +345,73 @@ export function ChannelSettingsModal({
         <ChannelSystemBotAccessModal
           channel={channel}
           onClose={onClose}
+          onPendingChange={setBotCheckPending}
+          footerContainer={botFooterEl}
           embedded
         />
       ) : null}
       {activeTab === "sources" ? (
         <ChannelSourcesSettings
           channel={channel}
-          autoSyncEnabled={draft.autoSyncEnabled}
-          postSyncLimit={draft.postSyncLimit}
-          onAutoSyncChange={(autoSyncEnabled) =>
-            updateDraft({ autoSyncEnabled })
+          publisherDraft={publisherDraft}
+          onPublisherDraftChange={setPublisherDraft}
+          autoSyncEnabled={autoSyncChange}
+          syncChanges={syncChanges}
+          onSyncChange={(key, value, baseline) =>
+            setSyncChanges((current) => {
+              const next = { ...current };
+              if (value === baseline) delete next[key];
+              else next[key] = value;
+              return next;
+            })
           }
+          postSyncLimit={draft.postSyncLimit}
+          hasUnsavedChanges={
+            Object.keys(syncChanges).length > 0 ||
+            autoSyncChange !== undefined ||
+            draft.postSyncLimit !== channelDraftBaseline.postSyncLimit
+          }
+          onAutoSyncChange={(autoSyncEnabled, baseline) => {
+            setAutoSyncChange(
+              autoSyncEnabled === baseline ? undefined : autoSyncEnabled,
+            );
+            updateDraft({ autoSyncEnabled });
+          }}
           onPostSyncLimitChange={(postSyncLimit) =>
             updateDraft({ postSyncLimit })
           }
         />
       ) : null}
       {activeTab === "schedule" ? (
-        <ChannelPublicationScheduleSettings
-          channelId={channel.id}
-          value={publicationScheduleDraft}
-          onChange={setPublicationScheduleDraft}
-        />
+        <>
+          <ChannelPublicationScheduleSettings
+            channelId={channel.id}
+            value={publicationScheduleDraft}
+            onChange={setPublicationScheduleDraft}
+          />
+          <label className="mt-4 flex items-start gap-2 text-sm text-neutral-200">
+            <input
+              type="checkbox"
+              checked={organicReportEnabled ?? false}
+              disabled={organicReportEnabled === undefined}
+              onChange={(event) => setOrganicReportChange(event.target.checked)}
+            />
+            <span>
+              Organic publication reports
+              <br />
+              <span className="text-neutral-400">
+                Send confirmed bot publications to the workspace notification
+                group. Ads and mutual promotions use their existing
+                notifications.
+              </span>
+            </span>
+          </label>
+          {channelDetail.isError && organicReportEnabled === undefined ? (
+            <p className="text-sm text-rose-300">
+              Could not load the report setting.
+            </p>
+          ) : null}
+        </>
       ) : null}
     </Modal>
   );

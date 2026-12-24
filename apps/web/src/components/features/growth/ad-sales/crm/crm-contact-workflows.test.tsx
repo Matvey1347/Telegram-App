@@ -108,6 +108,25 @@ describe("CRM contact workflows", () => {
     );
   });
 
+  it("shows the modal loader while a reminder is created and keeps the form after a failure", async () => {
+    let fail!: (error: Error) => void;
+    mocks.createTask.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    renderWithQuery(<CrmContactTasks contact={contact} canEdit />);
+    await screen.findByText("Call client");
+    fireEvent.click(screen.getByRole("button", { name: "Add reminder" }));
+    fireEvent.change(screen.getByLabelText("Reminder text"), { target: { value: "Keep me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Select Task due date" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "5" })[0]);
+    fireEvent.change(screen.getByLabelText("Task due time"), { target: { value: "12:00" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add reminder" })
+      .find((button) => button.getAttribute("type") === "submit") as HTMLButtonElement);
+    expect(await screen.findByRole("status", { name: "Processing" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    fail(new Error("boom"));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Processing" })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Reminder text")).toHaveValue("Keep me");
+  });
+
   it("adds a note to the contact activity history", async () => {
     renderWithQuery(<CrmContactNotes contact={contact} canEdit />);
 

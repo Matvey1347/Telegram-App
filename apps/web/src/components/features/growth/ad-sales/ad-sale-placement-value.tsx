@@ -1,5 +1,6 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
+import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 import { nativeAdSalePayment } from "./ad-sale-native-payment";
 
 export function adSaleClientName(sale: TelegramAdSale) {
@@ -19,6 +20,15 @@ export function AdSalePlacementValue({
   sale: TelegramAdSale;
   placement: TelegramAdSale["placements"][number];
 }) {
+  const formatMoney = useDisplayMoneyFormat();
+  const amounts = sale.displayPlacementAmounts?.[placement.id];
+  if (amounts?.length) {
+    return (
+      <span className="shrink-0 font-semibold text-white">
+        <DisplayMoneyAmounts amounts={amounts} />
+      </span>
+    );
+  }
   const allocations = (sale.payments ?? []).flatMap((payment) =>
     payment.status === "VOIDED"
       ? []
@@ -39,7 +49,7 @@ export function AdSalePlacementValue({
       .reduce((sum, allocation) => sum + allocation.amount, 0);
     return (
       <span className="shrink-0 font-semibold text-white">
-        {formatCompactMoney(amount, currency)}
+        {formatMoney(amount, currency, "code", { compact: true })}
       </span>
     );
   }
@@ -59,13 +69,13 @@ export function AdSalePlacementValue({
       100;
     return (
       <span className="shrink-0 font-semibold text-white">
-        {formatCompactMoney(amount, paid.currency)}
+        {formatMoney(amount, paid.currency, "code", { compact: true })}
       </span>
     );
   }
   return (
     <span className="shrink-0 font-semibold text-white">
-      {formatCompactMoney(placement.agreedPrice, placement.currency)}
+      {formatMoney(placement.agreedPrice, placement.currency, "code", { compact: true })}
     </span>
   );
 }

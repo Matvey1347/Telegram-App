@@ -1,7 +1,8 @@
 "use client";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { LeadSourceInput } from "@telegram-system/shared";
 import {
   Button,
@@ -25,16 +26,35 @@ export function LeadSourceImport({
   const [text, setText] = useState("");
   const [format, setFormat] = useState<"TEXT" | "CSV">("TEXT");
   const [reference, setReference] = useState("");
-  const preview = useMutation({
-    mutationFn: () => leadDiscoveryApi.preview({ text, format }),
-    retry: false,
-  });
-  const commit = useMutation({
-    mutationFn: () =>
-      leadDiscoveryApi.importSources(
-        (preview.data?.rows ?? [])
-          .filter((v) => !v.error && !v.existingId)
-          .map(
+  const action = useModalAction();
+  const [previewData, setPreviewData] = useState<Awaited<
+    ReturnType<typeof leadDiscoveryApi.preview>
+  > | null>(null);
+  const referenceValid = /^(policy|consent):[A-Za-z0-9_.-]{1,80}$/.test(
+    reference.trim(),
+  );
+  const importable = (previewData?.rows ?? []).filter(
+    (v) => !v.error && !v.existingId,
+  );
+  const [partial, setPartial] = useState<
+    { reference: string; error: string }[]
+  >([]);
+  const runPreview = async () => {
+    const result = await action.run(
+      () => leadDiscoveryApi.preview({ text, format }),
+      {
+        errorMessage: t(
+          "Import preview failed. Check format and the 100-source limit.",
+        ),
+      },
+    );
+    if (result.status === "success") setPreviewData(result.value);
+  };
+  const commit = async () => {
+    const result = await action.run(
+      async () => {
+        const data = await leadDiscoveryApi.importSources(
+          importable.map(
             (v) =>
               ({
                 type: "TELEGRAM_CHANNEL",
@@ -42,18 +62,60 @@ export function LeadSourceImport({
                 processingReference: reference.trim(),
               }) satisfies LeadSourceInput,
           ),
-      ),
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: leadKeys.sourcesRoot(workspace) }),
-    retry: false,
-  });
+        );
+        await client.invalidateQueries({
+          queryKey: leadKeys.sourcesRoot(workspace),
+        });
+        return data;
+      },
+      {
+        successMessage: (data) =>
+          data.errors.length
+            ? ""
+            : `${t("Sources imported.")} Created ${data.created} · Existing ${data.existing} · Errors ${data.errors.length}`,
+        errorMessage: t(
+          "Import failed. Existing sources remain unchanged; retry explicitly.",
+        ),
+      },
+    );
+    if (result.status !== "success") return;
+    if (result.value.errors.length) setPartial(result.value.errors);
+    else onClose();
+  };
   const changeText = (next: string) => {
     setText(next);
-    preview.reset();
-    commit.reset();
+    setPreviewData(null);
+    setPartial([]);
   };
   return (
-    <Modal open title={t("Import source list")} onClose={onClose}>
+    <Modal
+      open
+      title={t("Import source list")}
+      onClose={onClose}
+      loading={action.pending}
+      footer={
+        <div className="flex flex-wrap gap-2">
+          <Button
+            className="max-w-full !whitespace-normal"
+            variant="secondary"
+            disabled={!text.trim()}
+            onClick={() => void runPreview()}
+          >
+            {t("Preview sources")}
+          </Button>
+          {previewData ? (
+            <Button
+              className="max-w-full !whitespace-normal"
+              disabled={!importable.length || !referenceValid}
+              loading={action.pending}
+              onClick={() => void commit()}
+            >
+              {t("Import valid new sources")}
+            </Button>
+          ) : null}
+        </div>
+      }
+    >
       <div className="space-y-3">
         <p className="text-sm text-neutral-400">
           {t(
@@ -66,7 +128,7 @@ export function LeadSourceImport({
             value={format}
             onChange={(e) => {
               setFormat(e.target.value as "TEXT" | "CSV");
-              preview.reset();
+              setPreviewData(null);
             }}
           >
             <option value="TEXT">{t("Text list")}</option>
@@ -92,24 +154,20 @@ export function LeadSourceImport({
             onChange={(e) => setReference(e.target.value)}
           />
         </FormField>
-        <Button
-          className="max-w-full !whitespace-normal"
-          variant="secondary"
-          disabled={!text.trim() || preview.isPending || commit.isPending}
-          onClick={() => preview.mutate()}
-        >
-          {t("Preview sources")}
-        </Button>
-        {preview.isError ? (
-          <p role="alert">
-            {t("Import preview failed. Check format and the 100-source limit.")}
+        {partial.length ? (
+          <p role="alert" className="text-sm text-amber-200">
+            {partial.map((v) => (
+              <span className="block break-words" key={v.reference}>
+                {v.reference}: {v.error}
+              </span>
+            ))}
           </p>
         ) : null}
-        {preview.data ? (
+        {previewData ? (
           <div className="space-y-2">
-            <p className="text-sm">Valid rows: {preview.data.validCount}</p>
+            <p className="text-sm">Valid rows: {previewData.validCount}</p>
             <ol className="max-h-64 space-y-2 overflow-y-auto text-xs">
-              {preview.data.rows.map((v, i) => (
+              {previewData.rows.map((v, i) => (
                 <li
                   key={i}
                   className="break-words border-t border-neutral-800 pt-2"
@@ -124,41 +182,7 @@ export function LeadSourceImport({
                 </li>
               ))}
             </ol>
-            <Button
-              className="max-w-full !whitespace-normal"
-              disabled={
-                commit.isPending ||
-                !preview.data.rows.some((v) => !v.error && !v.existingId) ||
-                !/^(policy|consent):[A-Za-z0-9_.-]{1,80}$/.test(
-                  reference.trim(),
-                )
-              }
-              onClick={() => commit.mutate()}
-            >
-              {t("Import valid new sources")}
-            </Button>
           </div>
-        ) : null}
-        {commit.isError ? (
-          <p role="alert">
-            {t(
-              "Import failed. Existing sources remain unchanged; retry explicitly.",
-            )}
-          </p>
-        ) : null}
-        {commit.data ? (
-          <p role="status" className="text-sm">
-            Created {commit.data.created} · Existing {commit.data.existing} ·
-            Errors {commit.data.errors.length}
-            {commit.data.errors.map((v) => (
-              <span
-                className="mt-1 block break-words text-amber-200"
-                key={v.reference}
-              >
-                {v.reference}: {v.error}
-              </span>
-            ))}
-          </p>
         ) : null}
       </div>
     </Modal>

@@ -55,6 +55,10 @@ const analyticsMetricTips: Record<string, string> = {
     "Agreed placement revenue minus active payment allocations, summed across the selected channels.",
   "Upcoming placements":
     "Placements in the selected period with scheduledAt later than now. This is a total count, not a per-channel average.",
+  Leads:
+    "Leads brought by leads deals in the selected period. Leads deals are counted here, not as advertising placements.",
+  "Ad placements":
+    "Placements of ordinary advertising deals in the selected period. Leads deals are not included.",
   "Fill rate":
     "Booked eligible slots divided by eligible slots across all selected channels. This is a combined rate, not an average of channel rates.",
   "Average CPM":
@@ -155,7 +159,7 @@ export function AdSalesAnalyticsPanel({
       {overviewQuery.error ? (
         <ErrorState text="Could not load ad-sales analytics." />
       ) : null}
-      <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-4">
         <AnalyticsKpi
           label="Paid revenue"
           tip={analyticsMetricTips["Paid revenue"]}
@@ -174,6 +178,28 @@ export function AdSalesAnalyticsPanel({
           value={
             summary ? (
               <MetricNumberValue value={summary.upcomingPlacements} />
+            ) : (
+              loadingValue
+            )
+          }
+        />
+        <AnalyticsKpi
+          label="Leads"
+          tip={analyticsMetricTips.Leads}
+          value={
+            summary ? (
+              <MetricNumberValue value={summary.leadsCount ?? "—"} />
+            ) : (
+              loadingValue
+            )
+          }
+        />
+        <AnalyticsKpi
+          label="Ad placements"
+          tip={analyticsMetricTips["Ad placements"]}
+          value={
+            summary ? (
+              <MetricNumberValue value={summary.adPlacementsCount ?? "—"} />
             ) : (
               loadingValue
             )
@@ -224,31 +250,31 @@ export function AdSalesAnalyticsPanel({
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={revenueSeries}>
-                  <CartesianGrid stroke="#262626" />
-                  <XAxis dataKey="date" stroke="#737373" />
-                  <YAxis stroke="#737373" />
+                  <CartesianGrid stroke="var(--nx-chart-grid, #262626)" />
+                  <XAxis dataKey="date" stroke="var(--nx-chart-axis, #737373)" />
+                  <YAxis stroke="var(--nx-chart-axis, #737373)" />
                   <Tooltip
-                    contentStyle={{ background: "#0b1220", borderColor: "#334155" }}
-                    labelStyle={{ color: "#e2e8f0" }}
+                    contentStyle={{ background: "var(--nx-chart-tip, #0b1220)", borderColor: "var(--nx-chart-tip-line, #334155)" }}
+                    labelStyle={{ color: "var(--nx-chart-tip-ink, #e2e8f0)" }}
                     formatter={(value) => tableMoney(typeof value === "number" ? value : null, revenueCurrency)}
                   />
                   <Area
                     type="monotone"
                     dataKey="agreed"
-                    stroke="#2563eb"
-                    fill="#2563eb33"
+                    stroke="var(--nx-chart-blue, #2563eb)"
+                    fill="var(--nx-chart-blue-fill, #2563eb33)"
                   />
                   <Area
                     type="monotone"
                     dataKey="paid"
-                    stroke="#10b981"
-                    fill="#10b98133"
+                    stroke="var(--nx-chart-green, #10b981)"
+                    fill="var(--nx-chart-green-fill, #10b98133)"
                   />
                   <Area
                     type="monotone"
                     dataKey="outstanding"
-                    stroke="#f97316"
-                    fill="#f9731633"
+                    stroke="var(--nx-chart-orange, #f97316)"
+                    fill="var(--nx-chart-orange-fill, #f9731633)"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -278,20 +304,20 @@ export function AdSalesAnalyticsPanel({
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={inventorySeries}>
-                    <CartesianGrid stroke="#262626" />
-                    <XAxis dataKey="date" stroke="#737373" />
-                    <YAxis stroke="#737373" />
+                    <CartesianGrid stroke="var(--nx-chart-grid, #262626)" />
+                    <XAxis dataKey="date" stroke="var(--nx-chart-axis, #737373)" />
+                    <YAxis stroke="var(--nx-chart-axis, #737373)" />
                     <Tooltip />
                     <Line
                       type="monotone"
                       dataKey="bookingFillRate"
-                      stroke="#2563eb"
+                      stroke="var(--nx-chart-blue, #2563eb)"
                       strokeWidth={2}
                     />
                     <Line
                       type="monotone"
                       dataKey="publishedFillRate"
-                      stroke="#10b981"
+                      stroke="var(--nx-chart-green, #10b981)"
                       strokeWidth={2}
                     />
                   </LineChart>

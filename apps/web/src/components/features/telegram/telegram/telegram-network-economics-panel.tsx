@@ -93,6 +93,10 @@ export function TelegramNetworkEconomicsPanel({
         </EntityCard>
       ) : null}
 
+      {economics.rateNote || pricing?.rateNote ? (
+        <p className="text-sm text-amber-300">{economics.rateNote || pricing?.rateNote}</p>
+      ) : null}
+
       {economics.conversionUnavailable ? (
         <p className="rounded-lg border border-amber-800/70 bg-amber-950/20 p-3 text-sm text-amber-200">
           Some channels use different or non-comparable currencies, so combined

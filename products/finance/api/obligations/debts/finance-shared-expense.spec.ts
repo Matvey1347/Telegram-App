@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { splitConsumerFinanceSharedExpense } from '@telegram-system/shared';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
+import { FinanceTransactionRateSource } from '@consumer-finance/api/ledger/finance-transaction-valuation';
 
 const account = { id: 'account-1', name: 'Card', currency: 'EUR', type: 'CARD' as const, emoji: null };
 const profile = { id: 'profile-1', defaultCurrency: 'EUR', timezone: 'UTC', workspaceId: 'workspace-1' };
@@ -31,10 +32,12 @@ function debtRow(overrides: Record<string, unknown> = {}) {
 }
 
 /** In-memory debt table: enough of Prisma to observe what the use case wrote. */
-function harness() {
+function harness(refundCurrency = account.currency, rate?: string) {
+  const cash = { ...account, id: 'cash', currency: refundCurrency };
   const existing = debtRow();
   const debts = new Map<string, ReturnType<typeof debtRow>>([[existing.id, existing]]);
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     financeProfile: {
       findUnique: jest.fn().mockResolvedValue({
         ...profile,
@@ -55,14 +58,19 @@ function harness() {
   };
   const ledger = {
     profileContext: jest.fn().mockResolvedValue(profile),
-    prepareTransactionRateSource: jest.fn().mockResolvedValue({}),
-    prepareTransactionWriteContext: jest.fn().mockResolvedValue({}),
+    prepareTransactionRateSource: jest.fn().mockResolvedValue(new FinanceTransactionRateSource(new Map(
+      rate ? [['PLN:EUR:2026-09-12T12:00:00.000Z', { rate, rateAt: 0 }]] : [],
+    ))),
+    prepareTransactionWriteContext: jest.fn().mockResolvedValue({ accounts: new Map([[account.id, account], [cash.id, cash]]) }),
     createTransactionInTransaction: jest.fn((_tx, _profile, input) =>
       Promise.resolve({ id: 'shared-transaction', ...input }),
     ),
   };
   const prisma = {
-    financeAccount: { findFirst: jest.fn().mockResolvedValue(account) },
+    financeAccount: {
+      findFirst: jest.fn().mockResolvedValue(account),
+      findMany: jest.fn(({ where }) => Promise.resolve(where.id.in.includes(cash.id) ? [cash] : [])),
+    },
     $transaction: jest.fn((callback) => callback(tx)),
   };
   const delivery = {
@@ -82,10 +90,74 @@ function harness() {
       ...input,
     } as never);
   const recorded = () => ledger.createTransactionInTransaction.mock.calls[0]?.[2];
-  return { tx, prisma, debts, share, recorded };
+  return { tx, prisma, debts, share, recorded, ledger };
 }
 
 const person = (name: string, amount: string) => ({ name, amount, dueDate: '2026-09-20' });
+
+describe('shared expense with cash reimbursement', () => {
+  it.each([
+    ['account-1', 'EUR', '30', undefined],
+    ['cash', 'EUR', '30', undefined],
+    ['cash', 'PLN', '120', '0.25'],
+  ])('records a reimbursement of %s %s', async (accountId, currency, amount, rate) => {
+    const { share, recorded, ledger } = harness(currency, rate);
+    const result = await share({ amount: '120', participants: [{
+      ...person('Ana', '30'), refund: { accountId, amount },
+    }] });
+    expect(recorded()).toMatchObject({ amount: '120', economicAmount: '90' });
+    expect(result.debts).toEqual([]);
+    expect(result.transaction.refunds).toEqual([expect.objectContaining({
+      accountId, amount, amountInExpenseCurrency: '30', name: 'Ana',
+    })]);
+    expect(ledger.createTransactionInTransaction.mock.calls[1]?.[2]).toMatchObject({
+      accountId, amount, type: 'INCOME', purpose: 'REIMBURSEMENT',
+    });
+  });
+
+  it('creates only the unpaid portion of the cash participant’s debt alongside other debts', async () => {
+    const { share, recorded } = harness();
+    const result = await share({ amount: '120', participants: [
+      { ...person('Ana', '40'), refund: { accountId: 'cash', amount: '30' } },
+      person('Bob', '20'),
+    ] });
+    expect(recorded()).toMatchObject({ economicAmount: '60' });
+    expect(result.debts).toMatchObject([{ amount: '10' }, { amount: '20' }]);
+  });
+
+  it.each([
+    ['0.24998', '120', true],
+    ['0.25002', '120', true],
+    ['0.25002', '120.03', false],
+  ])('validates a foreign refund at the expense precision (%s × %s)', async (rate, amount, fits) => {
+    const { share } = harness('PLN', rate);
+    const save = share({ amount: '120', participants: [{
+      name: 'Ana', amount: '30', refund: { accountId: 'cash', amount },
+    }] });
+    if (!fits) {
+      await expect(save).rejects.toThrow('Refund exceeds');
+      return;
+    }
+    await expect(save).resolves.toMatchObject({
+      debts: [],
+      transaction: { economicAmount: '90', refunds: [{ amountInExpenseCurrency: '30' }] },
+    });
+  });
+
+  it.each([
+    ['cash', 'EUR', '0', 'positive'],
+    ['cash', 'EUR', '-1', 'positive'],
+    ['cash', 'EUR', '30.01', 'exceeds'],
+    ['cash', 'PLN', '30', 'exchange rate'],
+    ['unavailable-account', 'EUR', '30', 'account not found'],
+  ])('rejects invalid refund %s %s %s before writing', async (accountId, currency, amount, error) => {
+    const { share, ledger } = harness(currency);
+    await expect(share({ amount: '120', participants: [{
+      ...person('Ana', '30'), refund: { accountId, amount },
+    }] })).rejects.toThrow(error);
+    expect(ledger.createTransactionInTransaction).not.toHaveBeenCalled();
+  });
+});
 
 describe('shared expense with a new and an existing debtor', () => {
   it('records the payment with the exact own share when two people split it', async () => {

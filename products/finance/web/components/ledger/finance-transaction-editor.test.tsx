@@ -1,6 +1,6 @@
 import { AxiosError } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as baseRender, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
@@ -13,6 +13,10 @@ import { FinanceTransactionEditor } from "@consumer-finance/web/components/ledge
 import { reconcileConsumerRegularPaymentPages } from "@consumer-finance/web/lib/cache/consumer-finance-obligations-cache";
 import { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
   consumerFinanceApi: {
@@ -26,6 +30,8 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-investments-api", () => 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => ({
   consumerFinanceObligationsApi: {
     createSharedExpense: vi.fn(),
+    updateSharedExpense: vi.fn(),
+    debts: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
     regularPayments: vi.fn(),
     confirmRegularPayment: vi.fn(),
     applyOccurrenceAmount: vi.fn(),
@@ -35,6 +41,37 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => 
 beforeEach(() => vi.clearAllMocks());
 
 describe("FinanceTransactionEditor", () => {
+  it("reopens a cash refund with its receiving account and updates the same expense", async () => {
+    const account: ConsumerFinanceAccount = {
+      id: "card", name: "PLN card", iconPresentation: { type: "unicode", value: "💳" },
+      type: "CARD", currency: "PLN", openingBalance: "0", balance: "0", defaultCurrency: "PLN",
+    };
+    const transaction: ConsumerFinanceTransaction = {
+      id: "expense", accountId: account.id, type: "EXPENSE", purpose: "ORDINARY", amount: "120",
+      currency: "PLN", occurredAt: "2026-12-14T12:00:00Z",
+      sharedParticipants: [{ name: "Ana", amount: "30", refund: { accountId: "cash", amount: "7.5" } }],
+    };
+    vi.mocked(consumerFinanceObligationsApi.updateSharedExpense).mockResolvedValue({ transaction, debts: [] });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FinanceTransactionEditor botId="bot" editing={transaction} locale="en" timezone="UTC"
+          accounts={[account, { ...account, id: "cash", name: "EUR cash", currency: "EUR" }]}
+          categories={[]} onSaved={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Expense" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /EUR cash/ })).toBeVisible();
+    const received = screen.getByLabelText("Received amount");
+    expect(received).toHaveValue("7.5");
+    fireEvent.change(received, { target: { value: "7,25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(consumerFinanceObligationsApi.updateSharedExpense).toHaveBeenCalledWith(
+      "bot", "expense", expect.objectContaining({
+        participants: [expect.objectContaining({ name: "Ana", amount: "30", refund: { accountId: "cash", amount: "7.25" } })],
+      }),
+    ));
+  });
+
   it("opens the transaction type requested by the global launcher", () => {
     const client = new QueryClient();
     const view = render(
@@ -239,6 +276,8 @@ describe("FinanceTransactionEditor", () => {
       ),
     );
     expect(onSaved).toHaveBeenCalledWith(created);
+    expect(await screen.findAllByText("Saved.")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("records an ordinary expense without an opaque analytics-share field", async () => {
@@ -750,7 +789,9 @@ describe("FinanceTransactionEditor", () => {
       renderEditor(onSaved);
       await pickPayment();
       fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
-      expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+      expect(await screen.findAllByText(/Could not save/)).toHaveLength(1);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save transaction" }).closest("footer")).not.toBeNull();
       expect(onSaved).not.toHaveBeenCalled();
     });
   });

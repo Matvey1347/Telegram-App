@@ -3,170 +3,72 @@ import {
   BadRequestException,
   Injectable,
 } from '@nestjs/common';
+import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
+import { TelegramBotProfileApi } from './telegram-bot-profile-api';
+import { TelegramBotWebhookApi } from './telegram-bot-webhook-api';
+import { botSendRedirect, classifyBotSendFailure, keepHttpStatus } from './telegram-bot-send-failure';
 
-export type TelegramBotApiErrorKind = 'TRANSIENT' | 'PERMANENT' | 'BLOCKED';
+import {
+  TelegramBotApiError,
+  type TelegramApiResponse,
+  type TelegramBotApiErrorKind,
+  type TelegramBotApiRejection,
+  type TelegramBotCommand,
+  type TelegramBotCommandScope,
+  type TelegramChatMenuButton,
+  type TelegramChatMenuButtonInfo,
+} from './telegram-bot-api.types';
 
-export type TelegramBotApiRejection = {
-  explicitRejected: boolean;
-  errorCode?: number;
-  retryAfterSeconds?: number;
-};
-
-export class TelegramBotApiError extends Error {
-  readonly explicitRejected: boolean;
-  get confirmedRejection() {
-    return this.explicitRejected;
-  }
-  readonly errorCode?: number;
-  readonly retryAfterSeconds?: number;
-  constructor(
-    message: string,
-    readonly kind: TelegramBotApiErrorKind,
-    rejection: TelegramBotApiRejection = { explicitRejected: false },
-  ) {
-    super(message);
-    this.explicitRejected = rejection.explicitRejected;
-    this.errorCode = rejection.errorCode;
-    this.retryAfterSeconds = rejection.retryAfterSeconds;
-  }
-}
-
-type TelegramApiResponse<TResult> = {
-  ok?: boolean;
-  description?: string;
-  error_code?: number;
-  parameters?: { retry_after?: number };
-  result?: TResult;
-};
-
-export type TelegramBotCommand = {
-  command: string;
-  description: string;
-};
-
-export type TelegramBotCommandScope =
-  | { type: 'default' }
-  | { type: 'all_private_chats' };
-
-export type TelegramChatMenuButton =
-  | { type: 'default' }
-  | { type: 'commands' }
-  | { type: 'web_app'; text: string; webAppUrl: string };
-
-export type TelegramChatMenuButtonInfo =
-  | { type: 'commands' }
-  | { type: 'web_app'; text?: string; webAppUrl?: string }
-  | { type: string; [key: string]: unknown };
-
-function getTelegramProfileImageUrl(profileHtml: string) {
-  const match =
-    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(
-      profileHtml,
-    ) ??
-    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(
-      profileHtml,
-    );
-  if (!match?.[1]) return null;
-
-  try {
-    const imageUrl = new URL(match[1].replace(/&amp;/g, '&'));
-    const isTelegramImageHost =
-      imageUrl.protocol === 'https:' &&
-      (imageUrl.hostname === 'telegram.org' ||
-        imageUrl.hostname.endsWith('.telegram.org'));
-    return isTelegramImageHost ? imageUrl.toString() : null;
-  } catch {
-    return null;
-  }
-}
+export { TelegramBotApiError } from './telegram-bot-api.types';
+export type {
+  TelegramBotApiErrorKind,
+  TelegramBotApiRejection,
+  TelegramBotCommand,
+  TelegramBotCommandScope,
+  TelegramChatMenuButton,
+  TelegramChatMenuButtonInfo,
+} from './telegram-bot-api.types';
 
 @Injectable()
 export class TelegramBotApiClient {
+  private readonly profile = new TelegramBotProfileApi({
+    call: (...args) => this.call(...args),
+    callForm: (...args) => this.callForm(...args),
+  });
+  private readonly webhook = new TelegramBotWebhookApi({
+    call: (...args) => this.call(...args),
+  });
+
   async getMe(token: string) {
-    return this.call<{
-      id: number;
-      username?: string;
-      first_name?: string;
-      last_name?: string;
-    }>(token, 'getMe', {}, 'GET');
+    return this.profile.getMe(token);
   }
 
   async getMyName(token: string) {
-    return this.call<{ name?: string }>(token, 'getMyName', {}, 'GET');
+    return this.profile.getMyName(token);
   }
 
   async getChat(token: string, chatId: string) {
-    return this.call<{ photo?: { small_file_id?: string } }>(token, 'getChat', { chat_id: chatId });
+    return this.profile.getChat(token, chatId);
   }
 
   async setMyName(token: string, name: string) {
-    return this.call<boolean>(token, 'setMyName', { name });
+    return this.profile.setMyName(token, name);
   }
 
   async setMyDescription(token: string, description: string) {
-    return this.call<boolean>(token, 'setMyDescription', { description });
+    return this.profile.setMyDescription(token, description);
   }
 
   async getUserProfilePhotos(token: string, userId: string) {
-    return this.call<{
-      total_count?: number;
-      photos?: Array<
-        Array<{ file_id: string; width?: number; height?: number }>
-      >;
-    }>(
-      token,
-      'getUserProfilePhotos',
-      { user_id: userId, offset: 0, limit: 1 },
-      'GET',
-    );
+    return this.profile.getUserProfilePhotos(token, userId);
   }
 
   async setMyProfilePhoto(token: string, jpeg: Buffer) {
-    const form = new FormData();
-    form.append(
-      'photo',
-      JSON.stringify({ type: 'static', photo: 'attach://profile_photo' }),
-    );
-    form.append(
-      'profile_photo',
-      new Blob([Uint8Array.from(jpeg)], { type: 'image/jpeg' }),
-      'profile-photo.jpg',
-    );
-    return this.callForm<boolean>(token, 'setMyProfilePhoto', form);
+    return this.profile.setMyProfilePhoto(token, jpeg);
   }
 
-  /**
-   * Bot API does not consistently return a bot's own BotFather profile photo.
-   * Read the current public Telegram profile preview as a bounded dashboard
-   * fallback; updates remain owned by BotFather/Telegram.
-   */
   async downloadUsernameProfilePhoto(username: string) {
-    const normalizedUsername = username.replace(/^@/, '').trim();
-    if (!/^[a-zA-Z0-9_]{5,32}$/.test(normalizedUsername)) return null;
-    const profileResponse = await fetch(
-      `https://t.me/${encodeURIComponent(normalizedUsername)}`,
-      { signal: AbortSignal.timeout(15_000) },
-    );
-    if (!profileResponse.ok) return null;
-
-    const imageUrl = getTelegramProfileImageUrl(await profileResponse.text());
-    if (!imageUrl) return null;
-
-    const response = await fetch(imageUrl, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (
-      !response.ok ||
-      !response.headers.get('content-type')?.startsWith('image/')
-    ) {
-      return null;
-    }
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return null;
-    return {
-      bytes,
-      contentType: response.headers.get('content-type') || 'image/jpeg',
-    };
+    return this.profile.downloadUsernameProfilePhoto(username);
   }
 
   async getChatMember(token: string, chatId: string, userId: string) {
@@ -182,18 +84,11 @@ export class TelegramBotApiClient {
     secretToken: string,
     allowedUpdates?: readonly string[],
   ) {
-    return this.call<boolean>(token, 'setWebhook', {
-      url,
-      secret_token: secretToken,
-      drop_pending_updates: false,
-      ...(allowedUpdates && { allowed_updates: allowedUpdates }),
-    });
+    return this.webhook.setWebhook(token, url, secretToken, allowedUpdates);
   }
 
   async deleteWebhook(token: string) {
-    return this.call<boolean>(token, 'deleteWebhook', {
-      drop_pending_updates: false,
-    });
+    return this.webhook.deleteWebhook(token);
   }
 
   async setMyCommands(
@@ -234,12 +129,7 @@ export class TelegramBotApiClient {
   }
 
   async getWebhookInfo(token: string) {
-    return this.call<Record<string, unknown>>(
-      token,
-      'getWebhookInfo',
-      {},
-      'GET',
-    );
+    return this.webhook.getWebhookInfo(token);
   }
 
   async getChatMenuButton(token: string, chatId?: string) {
@@ -264,13 +154,9 @@ export class TelegramBotApiClient {
 
   async getUpdates<TUpdate>(
     token: string,
-    payload: {
-      offset?: number;
-      timeout?: number;
-      allowed_updates?: string[];
-    },
+    payload: Parameters<TelegramBotWebhookApi['getUpdates']>[1],
   ) {
-    return this.call<TUpdate[]>(token, 'getUpdates', payload);
+    return this.webhook.getUpdates<TUpdate>(token, payload);
   }
 
   async sendMessage(
@@ -314,6 +200,21 @@ export class TelegramBotApiClient {
     },
   ) {
     return this.call<{ message_id: number }>(token, 'sendPhoto', payload);
+  }
+
+  /** Uploads the photo bytes themselves, for media Telegram cannot fetch by URL (the local stack's localhost storage). */
+  async sendPhotoFile(
+    token: string,
+    fields: Record<string, unknown>,
+    bytes: Buffer,
+    filename = 'photo.jpg',
+  ) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields))
+      if (value !== undefined && value !== null)
+        form.append(key, typeof value === 'string' ? value : JSON.stringify(value));
+    form.append('photo', new Blob([new Uint8Array(bytes)]), filename);
+    return this.callForm<{ message_id: number }>(token, 'sendPhoto', form);
   }
 
   async sendMediaGroup(
@@ -417,6 +318,7 @@ export class TelegramBotApiClient {
   }
 
   async downloadFile(token: string, filePath: string, maxBytes: number) {
+    assertTelegramTransportEnabled();
     const response = await fetch(
       `https://api.telegram.org/file/bot${token}/${filePath}`,
       { signal: AbortSignal.timeout(15_000) },
@@ -482,6 +384,7 @@ export class TelegramBotApiClient {
     httpMethod: 'GET' | 'POST' = 'POST',
     cancellation?: AbortSignal,
   ): Promise<TResult> {
+    assertTelegramTransportEnabled(undefined, { token, method, chatId: body.chat_id });
     const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
     const timeout = AbortSignal.timeout(15_000);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
@@ -499,8 +402,10 @@ export class TelegramBotApiClient {
         url.searchParams.set(key, String(value));
       }
     }
-    const response = await fetch(url, init);
-    const payload = (await response.json()) as TelegramApiResponse<TResult>;
+    const response = await fetch(url, { ...init, ...botSendRedirect(method) }).catch((error: unknown) => {
+      throw classifyBotSendFailure(method, error);
+    });
+    const payload = (await response.json().catch(keepHttpStatus(response.status))) as TelegramApiResponse<TResult>;
     if (!response.ok || !payload.ok) {
       throw this.toError(payload.description, response.status, payload);
     }
@@ -512,15 +417,19 @@ export class TelegramBotApiClient {
     method: string,
     body: FormData,
   ) {
+    assertTelegramTransportEnabled(undefined, { token, method, chatId: body.get('chat_id') });
     const response = await fetch(
       `https://api.telegram.org/bot${token}/${method}`,
       {
         method: 'POST',
         body,
         signal: AbortSignal.timeout(20_000),
+        ...botSendRedirect(method),
       },
-    );
-    const payload = (await response.json()) as TelegramApiResponse<TResult>;
+    ).catch((error: unknown) => {
+      throw classifyBotSendFailure(method, error);
+    });
+    const payload = (await response.json().catch(keepHttpStatus(response.status))) as TelegramApiResponse<TResult>;
     if (!response.ok || !payload.ok) {
       throw this.toError(payload.description, response.status, payload);
     }
@@ -537,13 +446,16 @@ export class TelegramBotApiClient {
       : undefined;
     const retry = payload.parameters?.retry_after;
     const rejection: TelegramBotApiRejection = {
-      explicitRejected: payload.ok === false && errorCode !== undefined,
+      explicitRejected:
+        payload.ok === false && status >= 400 && status < 500 && errorCode === status,
       errorCode,
       retryAfterSeconds:
         typeof retry === 'number' && Number.isFinite(retry) && retry >= 0
           ? retry
           : undefined,
     };
+    if (status >= 500)
+      return new TelegramBotApiError(description, 'TRANSIENT', rejection);
     const lower = description.toLowerCase();
     if (
       lower.includes('bot was blocked') ||
@@ -554,7 +466,6 @@ export class TelegramBotApiClient {
       return new TelegramBotApiError(description, 'BLOCKED', rejection);
     }
     if (
-      status >= 500 ||
       errorCode === 429 ||
       lower.includes('too many requests')
     ) {
@@ -563,7 +474,6 @@ export class TelegramBotApiClient {
     if (lower.includes('invalid') || lower.includes('unauthorized')) {
       return new TelegramBotApiError(description, 'PERMANENT', rejection);
     }
-    if (status >= 500) return new BadGatewayException(description);
     return new TelegramBotApiError(description, 'PERMANENT', rejection);
   }
 }

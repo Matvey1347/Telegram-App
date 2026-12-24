@@ -32,7 +32,9 @@ describe('native schedule recreation orchestration', () => {
       failed: jest.fn().mockResolvedValue(undefined),
     };
     const prisma = {
-      $transaction: jest.fn((evaluate: (tx: unknown) => unknown): unknown => evaluate(prisma)),
+      $transaction: jest.fn((evaluate: (tx: unknown) => unknown): unknown =>
+        evaluate(prisma),
+      ),
       telegramManagedPostScheduleAdmission: {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -128,13 +130,20 @@ describe('native schedule recreation orchestration', () => {
   it('leaves the old Telegram schedule intact when admission rejects the replacement', async () => {
     const h = setup();
     const reason = new Error('Duplicate schedule');
-    await expect(run(() => publishNativeManagedPost({
-      ...h,
-      post,
-      sourceId: 'priority',
-      params: { scheduleAt: date, beforeSend: () => Promise.reject(reason) },
-      onCancel: jest.fn(),
-    } as never))).rejects.toBe(reason);
+    await expect(
+      run(() =>
+        publishNativeManagedPost({
+          ...h,
+          post,
+          sourceId: 'priority',
+          params: {
+            scheduleAt: date,
+            beforeSend: () => Promise.reject(reason),
+          },
+          onCancel: jest.fn(),
+        } as never),
+      ),
+    ).rejects.toBe(reason);
     expect(h.store.start).not.toHaveBeenCalled();
     expect(h.store.cancelled).not.toHaveBeenCalled();
     expect(h.store.acknowledged).not.toHaveBeenCalled();

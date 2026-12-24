@@ -133,20 +133,26 @@ export class TelegramAiPostingContentModelService {
       const batch = [...pending.values()].filter((item) => !item.parentId || created.has(item.parentId));
       if (!batch.length) throw new BadRequestException('AI_POSTING_SPHERE_CYCLE');
       await tx.telegramAiPostingSphere.createMany({
-        data: batch.map((item) => ({ ...item, workspaceId, telegramChannelId: channelId, sources: item.sources as Prisma.InputJsonValue })),
+        data: batch.map((item) => ({ ...item, id: dbLengthId(item.id), parentId: item.parentId ? dbLengthId(item.parentId) : null, workspaceId, telegramChannelId: channelId, sources: item.sources as Prisma.InputJsonValue })),
       });
       batch.forEach((item) => { created.add(item.id); pending.delete(item.id); });
     }
-    for (const rubric of rubrics) {
-      await tx.telegramAiPostingRubric.create({
-        data: {
-          id: rubric.id, workspaceId, telegramChannelId: channelId,
-          sphereId: rubric.sphereId, name: rubric.name, emoji: rubric.emoji,
-          description: rubric.description, goal: rubric.goal,
-          lengths: { create: rubric.lengthIds.map((lengthId) => ({ lengthId: dbLengthId(lengthId) })) },
-        },
-      });
-    }
+    if (!rubrics.length) return;
+    await tx.telegramAiPostingRubric.createMany({
+      data: rubrics.map(({ lengthIds: _lengthIds, ...rubric }) => ({
+        ...rubric,
+        id: dbLengthId(rubric.id),
+        workspaceId,
+        telegramChannelId: channelId,
+        sphereId: rubric.sphereId ? dbLengthId(rubric.sphereId) : null,
+      })),
+    });
+    await tx.telegramAiPostingRubricLength.createMany({
+      data: rubrics.flatMap((rubric) => rubric.lengthIds.map((lengthId) => ({
+        rubricId: dbLengthId(rubric.id),
+        lengthId: dbLengthId(lengthId),
+      }))),
+    });
   }
 
   async read(workspaceId: string, channelId: string, prisma: PrismaService) {
@@ -156,9 +162,10 @@ export class TelegramAiPostingContentModelService {
       prisma.telegramAiPostingLength.findMany({ where: { workspaceId, telegramChannelId: channelId }, orderBy: [{ minCharacters: 'asc' }] }),
       prisma.telegramAiPostingRubric.findMany({ where: { workspaceId, telegramChannelId: channelId }, include: { lengths: { select: { lengthId: true } } }, orderBy: { name: 'asc' } }),
     ]);
+    const local = (value: string | null) => (value === null ? null : localPostingLengthId(channelId, value));
     return {
       idea: idea ?? { audience: '', valueProposition: '', language: '' },
-      spheres: spheres.map(({ workspaceId: _w, telegramChannelId: _c, createdAt: _created, updatedAt: _updated, ...item }) => item),
+      spheres: spheres.map(({ workspaceId: _w, telegramChannelId: _c, createdAt: _created, updatedAt: _updated, ...item }) => ({ ...item, id: local(item.id) as string, parentId: local(item.parentId) })),
       lengths: lengths.map((item) => ({
         id: localPostingLengthId(channelId, item.id),
         name: item.name,
@@ -166,7 +173,7 @@ export class TelegramAiPostingContentModelService {
         minCharacters: item.minCharacters,
         maxCharacters: item.maxCharacters,
       })),
-      rubrics: rubrics.map(({ workspaceId: _w, telegramChannelId: _c, createdAt: _created, updatedAt: _updated, lengths: assigned, ...item }) => ({ ...item, lengthIds: assigned.map((length) => localPostingLengthId(channelId, length.lengthId)) })),
+      rubrics: rubrics.map(({ workspaceId: _w, telegramChannelId: _c, createdAt: _created, updatedAt: _updated, lengths: assigned, ...item }) => ({ ...item, id: local(item.id) as string, sphereId: local(item.sphereId), lengthIds: assigned.map((length) => localPostingLengthId(channelId, length.lengthId)) })),
     };
   }
 }

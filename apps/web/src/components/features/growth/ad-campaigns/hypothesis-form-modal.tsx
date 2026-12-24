@@ -8,20 +8,20 @@ import {
   useMemo,
   useState,
 } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { AdCampaign, AdHypothesis, TelegramChannel } from "@/lib/api";
 import { adCampaignsApi } from "@/lib/api";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { MemberSelect } from "@/components/features/workspace/member-select";
-import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
+import { DraftModalScaffold } from "@/components/ui/draft-modal-scaffold";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import {
   Button,
   CustomSelect,
   FormField,
   Input,
-  Modal,
   Textarea,
 } from "@/components/ui/primitives";
 import { Pagination } from "@/components/ui/pagination";
@@ -179,6 +179,7 @@ export function HypothesisFormModal({
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulHypothesisDraft,
   });
+  const displayCurrency = useFinanceValuationCurrency();
   const campaignsQuery = useQuery({
     queryKey: [
       "ad-campaigns-hypothesis-form",
@@ -186,6 +187,7 @@ export function HypothesisFormModal({
       campaignPagination.page,
       campaignPagination.pageSize,
       deferredCampaignSearch,
+      displayCurrency,
     ],
     queryFn: () =>
       adCampaignsApi.listPage({
@@ -193,9 +195,11 @@ export function HypothesisFormModal({
         page: campaignPagination.page,
         pageSize: campaignPagination.pageSize,
         search: deferredCampaignSearch || undefined,
+        displayCurrency,
       }),
     enabled: open && !loading && Boolean(telegramChannelId),
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const visibleCampaigns = campaignsQuery.data?.items ?? [];
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -227,23 +231,21 @@ export function HypothesisFormModal({
   };
 
   return (
-    <Modal
+    <DraftModalScaffold
       open={open}
       onClose={onClose}
       title={hypothesis ? "Edit hypothesis" : "Create hypothesis"}
       titleIcon={featureModalIcon("hypothesis")}
+      loading={isSubmitting}
+      drafts={loading || hypothesis ? [] : drafts.pendingDrafts}
+      draftTitleFor={(draft) => draft.name.trim() || "Unfinished hypothesis"}
+      onContinueDraft={drafts.continueDraft}
+      onDeleteDraft={drafts.deleteDraft}
+      onCreateDraft={drafts.createNewDraft}
     >
-      {loading ? <AdFormSkeleton /> : null}
-      {!loading && !hypothesis && drafts.pendingDrafts.length ? (
-        <ModalDraftPicker
-          drafts={drafts.pendingDrafts}
-          titleFor={(draft) => draft.name.trim() || "Unfinished hypothesis"}
-          onContinue={drafts.continueDraft}
-          onDelete={drafts.deleteDraft}
-          onCreateNew={drafts.createNewDraft}
-        />
-      ) : null}
-      {!loading && (hypothesis || !drafts.pendingDrafts.length) ? (
+      {loading ? (
+        <AdFormSkeleton />
+      ) : (
         <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
             <FormField label="Emoji">
@@ -352,15 +354,15 @@ export function HypothesisFormModal({
             ) : null}
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
+            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="button" disabled={isSubmitting} onClick={submit}>
-              {isSubmitting ? "Saving..." : "Save"}
+            <Button type="button" loading={isSubmitting} onClick={submit}>
+              Save
             </Button>
           </div>
         </div>
-      ) : null}
-    </Modal>
+      )}
+    </DraftModalScaffold>
   );
 }

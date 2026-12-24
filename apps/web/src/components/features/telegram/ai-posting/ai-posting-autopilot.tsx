@@ -54,7 +54,9 @@ export function AiPostingAutopilot({ channelId }: { channelId: string }) {
           {t("telegram.posts.aiPostingAutopilot.tab")}
         </h3>
         <p className="text-sm text-neutral-400">
-          {t("telegram.posts.aiPostingAutopilot.description")}
+          {t(data?.stockOnly
+            ? "telegram.posts.aiPostingAutopilot.stockOnlyDescription"
+            : "telegram.posts.aiPostingAutopilot.description")}
         </p>
       </div>
       {state.isPending ? (

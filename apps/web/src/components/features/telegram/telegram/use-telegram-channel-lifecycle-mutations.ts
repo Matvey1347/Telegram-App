@@ -20,6 +20,7 @@ export function useTelegramChannelLifecycleMutations() {
 
   const reconcile = (channel: Parameters<typeof moveTelegramChannelBetweenLifecycleCaches>[1]) => {
     moveTelegramChannelBetweenLifecycleCaches(queryClient, channel);
+    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() });
     queryClient.invalidateQueries({ queryKey: telegramChannelKeys.selects() });
     queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() });
   };
@@ -42,29 +43,8 @@ export function useTelegramChannelLifecycleMutations() {
     onError: (error: unknown) =>
       pushToast(errorMessage(error, "Failed to restore channel."), "error"),
   });
-  const moveToTestMutation = useMutation({
-    mutationFn: (id: string) => telegramChannelsApi.moveToTest(id),
-    onSuccess: (channel) => {
-      reconcile(channel);
-      pushToast("Channel moved to For Test.", "success");
-    },
-    onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to move channel to For Test."), "error"),
-  });
-  const moveToActiveMutation = useMutation({
-    mutationFn: (id: string) => telegramChannelsApi.moveToActive(id),
-    onSuccess: (channel) => {
-      reconcile(channel);
-      pushToast("Channel moved to Active.", "success");
-    },
-    onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to move channel to Active."), "error"),
-  });
-
   return {
     archiveMutation,
     restoreMutation,
-    moveToTestMutation,
-    moveToActiveMutation,
   };
 }

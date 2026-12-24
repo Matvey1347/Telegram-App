@@ -10,6 +10,7 @@ const App = GroshlyApp as ComponentType<{
   onChangeRegularPayment?: (input: { id: string; action: string }) => Promise<ReturnType<typeof initial>>;
   onSaveInvestmentMovement?: (input: { id: string; mode: string; amount: number; accountId: string; occurredAt: string; idempotencyKey: string }) => Promise<ReturnType<typeof initial>>;
   onOpenInvestment?: (id: string) => Promise<unknown>;
+  onDeleteLedgerEntry?: (entry: { id: string; type: string; growthDebtId?: string }) => Promise<ReturnType<typeof initial>>;
 }>;
 
 beforeEach(() => {
@@ -26,6 +27,106 @@ function snapshot() {
 }
 
 describe("Groshly special transactions", () => {
+  it("uses the chosen refund currency and preserves the form when a rate is unavailable", async () => {
+    const data = snapshot();
+    data.splitExpenses = true;
+    data.accounts = [
+      { ...data.accounts[0], id: "card", name: "PLN card", currency: "PLN" },
+      { ...data.accounts[0], id: "cash", name: "EUR cash", currency: "EUR" },
+    ];
+    const save = vi.fn().mockRejectedValue({ response: { data: { message: "An exchange rate is unavailable." } } });
+    render(<App initialData={data} onSaveLedgerEntry={save} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "AMOUNT" }), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.change(screen.getByRole("textbox", { name: "REFUND AMOUNT" }), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Choose a refund account" }));
+    fireEvent.click(screen.getByRole("button", { name: /EUR cash/ }));
+    const received = screen.getByRole("textbox", { name: "RECEIVED AMOUNT" });
+    fireEvent.change(received, { target: { value: "7.05" } });
+    fireEvent.change(screen.getByPlaceholderText("e.g. Alex"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    await screen.findByText("No exchange rate is available for the transaction date");
+    expect(received).toHaveValue("7.05");
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({
+        accountId: "card", amount: 120,
+        sharedRows: [expect.objectContaining({ person: "Ana", amount: "30", refundAccountId: "cash", refundAmount: "7.05" })],
+      }),
+    }));
+  });
+
+  it.each(["closed", "deleted"])("clears a debt %s while editing a shared expense", (state) => {
+    const data = snapshot();
+    const account = data.accounts[0];
+    const debt = { id: "receivable", name: "Dinner debt", direction: "owed", accountId: account.id, remaining: 100 };
+    data.debts = [debt] as never;
+    data.splitExpenses = true;
+    const view = render(<App initialData={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
+    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.click(screen.getByRole("button", { name: "Choose existing" }));
+    const picker = screen.getByRole("button", { name: "Choose a debt" });
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("button", { name: /Dinner debt/ }));
+    expect(picker).toHaveTextContent("Dinner debt");
+
+    view.rerender(<App initialData={{ ...data, debts: (state === "closed" ? [{ ...debt, remaining: 0 }] : []) as never }} />);
+    expect(screen.getByRole("button", { name: "Create new debt" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByPlaceholderText("e.g. Alex")).toHaveValue("");
+  });
+
+  function openSharedForm(data: ReturnType<typeof snapshot>, save?: ReturnType<typeof vi.fn>) {
+    data.splitExpenses = true;
+    render(<App initialData={data} onSaveLedgerEntry={save as never} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "AMOUNT" }), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("switch"));
+  }
+
+  it("starts on Received now with a single amount, person and account and nothing about debts", () => {
+    openSharedForm(snapshot(), vi.fn());
+    expect(screen.getByText("Add refund", { selector: "b" })).toBeInTheDocument();
+    expect(screen.queryByText(/Participant/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Received now" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Debt" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("textbox", { name: /AMOUNT/ })).toHaveLength(2); // the expense and one refund amount
+    expect(screen.queryByRole("textbox", { name: "RECEIVED AMOUNT" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a refund account" })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("e.g. Alex")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create new debt" })).not.toBeInTheDocument();
+  });
+
+  it("saves one amount as both the share and the received amount for the same currency", async () => {
+    const save = vi.fn().mockResolvedValue(snapshot());
+    openSharedForm(snapshot(), save);
+    fireEvent.change(screen.getByRole("textbox", { name: "REFUND AMOUNT" }), { target: { value: "35" } });
+    fireEvent.change(screen.getByPlaceholderText("e.g. Alex"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].draft.sharedRows[0]).toMatchObject({ amount: "35", refundAmount: "35", person: "Ana" });
+  });
+
+  it("shows the debt actions instead of refund fields and keeps them apart", () => {
+    const data = snapshot();
+    data.debts = [{ id: "d1", name: "Dinner debt", direction: "owed", accountId: data.accounts[0].id, remaining: 10 }] as never;
+    openSharedForm(data, vi.fn());
+    fireEvent.click(screen.getByRole("button", { name: "Debt" }));
+    expect(screen.getByRole("button", { name: "Create new debt" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Choose existing" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a refund account" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "DEBT AMOUNT" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose existing" }));
+    expect(screen.queryByPlaceholderText("e.g. Alex")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a debt" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Received now" }));
+    expect(screen.getByRole("button", { name: "Choose a refund account" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a debt" })).not.toBeInTheDocument();
+  });
+
   it("shows a receipt for Add expense and opens the expense form", () => {
     render(<App initialData={snapshot()} />);
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -128,6 +229,9 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: /Test plan/ }));
     fireEvent.click(screen.getByRole("button", { name: "Pay now" }));
     const amount = screen.getByRole("textbox", { name: "AMOUNT" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose category" }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Food/ }));
     const button = screen.getByRole("button", { name: "Record payment" });
     for (const invalid of ["12.", "1e3"]) {
       fireEvent.change(amount, { target: { value: invalid } });
@@ -357,6 +461,32 @@ describe("Groshly special transactions", () => {
     expect(screen.getByText(/Recorded repayment history is protected/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])("shows a linked share and the correct debt action (mixed: %s)", async (mixed) => {
+    const data = snapshot();
+    data.debts = [{ ...data.debts[0], id: "created", name: "New participant" }] as never;
+    data.transactions = [{
+      id: "shared", type: "expense", purpose: "ORDINARY", amount: 100,
+      economicAmount: 50, title: "Shared dinner", accountId: "a1", date: today(), currency: "UAH",
+      growthDebtId: "linked", shares: [{ debtId: "linked", person: "Alex balance", amount: "20" }],
+      ...(mixed ? { originatedDebtId: "created" } : {}),
+    }] as never;
+    const remove = vi.fn().mockResolvedValue(data);
+    render(<App initialData={data} onDeleteLedgerEntry={remove} />);
+    fireEvent.click(screen.getByRole("button", { name: /Activity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Shared dinner/ }));
+    expect(screen.getByText("Alex balance")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    if (mixed) {
+      expect(screen.queryByRole("button", { name: "Delete shared expense" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open debt" }));
+      expect(screen.getByText("New participant")).toBeInTheDocument();
+      expect(remove).not.toHaveBeenCalled();
+      return;
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Delete shared expense" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith({ id: "shared", type: "expense", growthDebtId: "linked" }));
   });
 
   it("shows that a partial repayment is partial, its debt, spending and remaining debt", () => {

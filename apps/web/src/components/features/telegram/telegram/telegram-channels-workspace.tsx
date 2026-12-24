@@ -1,11 +1,15 @@
 "use client";
 
+import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useMemo, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { sortChannelsByScale } from "@/components/features/telegram/telegram/channel-economics-summary";
 import { TelegramChannelCatalogCard } from "@/components/features/telegram/telegram/telegram-channel-catalog-card";
+import { ChannelCardV2, ChannelsSummaryV2 } from "@/components/features/telegram/telegram/v2/channel-card-v2";
 import {
   ChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
@@ -31,6 +35,7 @@ import {
 import { useAppToast } from "@/providers/toast-provider";
 import {
   parseTelegramChannelLifecycle as parseChannelLifecycleTab,
+  TELEGRAM_CHANNEL_LIFECYCLE_TABS,
   TELEGRAM_CHANNEL_TAB_LABELS,
   TELEGRAM_CHANNEL_TAB_OPTIONS,
   type TelegramChannelLifecycleFilter as ChannelLifecycleTab,
@@ -52,6 +57,7 @@ import {
   requestErrorMessage,
   isOwnChannel,
 } from "./telegram-channels-workspace-utils";
+import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 
@@ -71,6 +77,17 @@ const TelegramChannelExportModal = dynamic(
 );
 const TELEGRAM_TAB_STORAGE_KEY = "telegram-channels:last-tab";
 export function TelegramChannelsWorkspace() {
+  return <AppShell><TelegramChannelsContent /></AppShell>;
+}
+
+function TelegramChannelsContent() {
+  const v2 = useIsV2();
+  const ChannelCard = v2 ? ChannelCardV2 : TelegramChannelCatalogCard;
+  const { workspace } = useAuth();
+  const access = workspace?.access;
+  const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
+  const can = telegramChannelsPermissions(access);
+  const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
   const [importOpen, setImportOpen] = useState(false);
@@ -140,8 +157,6 @@ export function TelegramChannelsWorkspace() {
     deleteMutation,
     archiveMutation,
     restoreMutation,
-    moveToTestMutation,
-    moveToActiveMutation,
     createNetworkMutation,
     updateNetworkMutation,
     deleteNetworkMutation,
@@ -182,7 +197,7 @@ export function TelegramChannelsWorkspace() {
     setExporting(true);
     try {
       for (const channel of selectedChannels) {
-        const blob = await telegramChannelsApi.export(channel.id, sections);
+        const blob = await telegramChannelsApi.export(channel.id, sections, displayCurrency);
         const baseName = safeTelegramChannelExportName(
           channel.username || channel.title,
         );
@@ -208,6 +223,8 @@ export function TelegramChannelsWorkspace() {
     <TelegramChannelsHeaderActions
       tab={tab}
       hasChannels={Boolean(channels?.length)}
+      canConnectAccount={canConnectAccount}
+      canCreateChannels={can.canCreate}
       onCreateNetwork={() => {
         setEditingNetwork(null);
         setNetworkFormOpen(true);
@@ -219,13 +236,20 @@ export function TelegramChannelsWorkspace() {
     />
   );
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Telegram"
         subtitle="Channels, networks and Telegram accounts"
         action={headerAction}
       />
-      <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
+      {v2 ? (
+        <SectionTabs
+          label="Telegram"
+          tabs={TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => ({
+            id: item, label: TELEGRAM_CHANNEL_TAB_LABELS[item], active: tab === item, onSelect: () => updateTabs({ tab: item }),
+          }))}
+        />
+      ) : <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
         {TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => (
           <button
             key={item}
@@ -236,15 +260,13 @@ export function TelegramChannelsWorkspace() {
             {TELEGRAM_CHANNEL_TAB_LABELS[item]}
           </button>
         ))}
-      </div>
+      </div>}
       {tab === "channels" ? (
         <>
           <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
-            {([
-              ["active", "Active", channelCounts?.active],
-              ["test", "For Test", channelCounts?.test],
-              ["archive", "Archive", channelCounts?.archived],
-            ] as const).map(([status, label, count]) => (
+            {TELEGRAM_CHANNEL_LIFECYCLE_TABS.map(({ status, label, countKey }) => {
+              const count = channelCounts?.[countKey];
+              return (
               <button
                 key={status}
                 type="button"
@@ -254,37 +276,33 @@ export function TelegramChannelsWorkspace() {
               >
                 {label} ({count ?? 0})
               </button>
-            ))}
+              );
+            })}
           </div>
           {channelsInitialLoading ? <LoadingState /> : null}
           {channelsInitialError ? (
             <ErrorState text="Failed to load channels" />
           ) : null}
+          {v2 ? <ChannelsSummaryV2 channels={filteredChannels} /> : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredChannels.map((channel: TelegramChannel) => (
-              <TelegramChannelCatalogCard
+              <ChannelCard
                 key={channel.id}
                 channel={channel}
                 currencySettings={currencySettings}
-                onRestore={(channelId) => restoreMutation.mutate(channelId)}
-                onArchive={(channelId) => archiveMutation.mutate(channelId)}
-                onMoveToTest={(channelId) =>
-                  moveToTestMutation.mutate(channelId)
-                }
-                onMoveToActive={(channelId) =>
-                  moveToActiveMutation.mutate(channelId)
-                }
-                onDelete={setDeleting}
+                onRestore={can.canEdit ? (channelId) => restoreMutation.mutate(channelId) : undefined}
+                onArchive={can.canEdit ? (channelId) => archiveMutation.mutate(channelId) : undefined}
+                onDelete={can.canDelete ? setDeleting : undefined}
                 onSync={(target) => {
                   setSyncTargetChannel(target);
                   setSyncSelection(syncSelectionFromChannel(target));
                   setSyncPostLimit(target.postSyncLimit ?? 50);
                 }}
-                onRefreshPublicData={(username) =>
+                onRefreshPublicData={can.canCreate ? (username) =>
                   importMutation.mutate({
                     input: `@${username}`,
                     mode: "refresh",
-                  })
+                  }) : undefined
                 }
                 onEditAnalysis={(target, analysis) =>
                   setAnalysisEditor({ channel: target, analysis })
@@ -343,7 +361,7 @@ export function TelegramChannelsWorkspace() {
           syncTargetChannel ? `Sync ${syncTargetChannel.title}` : "Sync channel"
         }
         description="Choose what to sync for this channel."
-        helperText="Sync selected saves this scope to the channel. Sync all runs the full sync without changing the saved scope."
+        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
         selection={syncSelection}
         postLimit={syncPostLimit}
         isSyncing={syncNowMutation.isPending}
@@ -362,15 +380,11 @@ export function TelegramChannelsWorkspace() {
               })
             : undefined
         }
-        onSubmit={() =>
+        onSubmit={(payload) =>
           syncTargetChannel
             ? syncNowMutation.mutate({
                 channel: syncTargetChannel,
-                payload: {
-                  ...syncSelection,
-                  postLimit: syncPostLimit,
-                  saveSelection: true,
-                },
+                payload,
               })
             : undefined
         }
@@ -402,12 +416,8 @@ export function TelegramChannelsWorkspace() {
         }}
         onSubmit={(payload) => {
           if (editingNetwork) {
-            const networkId = editingNetwork.id;
-            setNetworkFormOpen(false);
-            setEditingNetwork(null);
-            updateNetworkMutation.mutate({ id: networkId, payload });
+            updateNetworkMutation.mutate({ id: editingNetwork.id, payload });
           } else {
-            setNetworkFormOpen(false);
             createNetworkMutation.mutate({
               name: payload.name!,
               description: payload.description,
@@ -459,6 +469,6 @@ export function TelegramChannelsWorkspace() {
         }}
         label="Delete analysis"
       />
-    </AppShell>
+    </>
   );
 }

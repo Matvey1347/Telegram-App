@@ -99,7 +99,7 @@ export class DashboardInsightsReadService {
         ORDER BY sample."collectedAt" DESC, sample."id" DESC LIMIT 1
       ) latest ON TRUE
       WHERE channel."workspaceId" = ${workspaceId}
-        AND channel."archivedAt" IS NULL AND NOT channel."isTest"
+        AND channel."archivedAt" IS NULL
         ${channelIds ? Prisma.sql`AND channel.id IN (${Prisma.join(channelIds)})` : Prisma.empty}
         AND EXISTS (
           SELECT 1 FROM "TelegramChannelAdminLink" admin

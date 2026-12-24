@@ -1,5 +1,4 @@
 import type {
-  SyncOperationResult,
   StructuredApiError,
   TelegramChannelAccessMode,
   EntityAssignment,
@@ -12,10 +11,13 @@ import type {
 } from "./telegram-channel-analytics";
 import type {
   TelegramChannelAudienceTrend,
+  TelegramChannelAiPostingSummary,
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelSystemBotConnection,
   TelegramPublishingCapabilities,
+  TelegramPendingJoinRequestsCount,
   TelegramChannelAvatarEmojiState,
+  DisplayMoney,
 } from "@telegram-system/shared";
 
 export type TelegramChannelAdAnalysisStatus =
@@ -80,6 +82,7 @@ export type TelegramChannelTimePost = {
 export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState & {
   id: string;
   title: string;
+  organicBotPublicationNotificationsEnabled?: boolean;
   username?: string;
   telegramChatId?: string;
   telegramAccessHash?: string | null;
@@ -139,6 +142,7 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
   sourceType?: string;
   lastPublicSyncedAt?: string;
   autoSyncEnabled?: boolean;
+  sourceHealth?: import("@telegram-system/shared").TelegramChannelSourcesHealth;
   syncIncludePublicInfo?: boolean;
   syncIncludeInviteLinks?: boolean;
   syncIncludeHistoricalPosts?: boolean;
@@ -151,7 +155,6 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
   timePosts?: TelegramChannelTimePost[];
   isActive: boolean;
   archivedAt?: string | null;
-  isTest?: boolean;
   preview?: {
     audience: Pick<
       TelegramChannelAudience,
@@ -172,11 +175,14 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
     audienceTrend?: TelegramChannelAudienceTrend | null;
     hasPublicationSchedule?: boolean;
     financialSummary: TelegramChannelFinancialSummary;
+    displayAssetEconomics?: TelegramChannelFinancialSummary["assetEconomics"];
+    displayAdBaseCpm?: DisplayMoney | null;
     trafficAttribution?: TelegramChannelTrafficAttributionPreview | null;
     bookingSchedule?: {
       futureScheduledTotal: number;
       draftTotal: number;
-      pendingJoinRequests: number;
+      aiPosting?: TelegramChannelAiPostingSummary;
+      pendingJoinRequests: TelegramPendingJoinRequestsCount;
       lastScheduledAt: string | null;
       nextAvailableDate?: string | null;
       bookedThroughDate?: string | null;
@@ -228,57 +234,19 @@ export type TelegramChannelListResponse = {
     hasNextPage: boolean;
     hasPreviousPage: boolean;
   };
-  counts: { active: number; test: number; archived: number };
+  counts: { active: number; archived: number };
 };
 
-export type TelegramSyncResult = SyncOperationResult & {
-  publicInfo?: Record<string, unknown>;
-  historical?: Record<string, unknown>;
-  postsMetricsSync?: Record<string, unknown>;
-  olderPostsBackfill?: Record<string, unknown>;
-  channelStatsSync?: Record<string, unknown>;
-  managedPostsSync?: Record<string, unknown> | null;
-  audienceSnapshot?: Record<string, unknown> | null;
-};
+export type {
+  TelegramChannelSyncNowPayload,
+  TelegramChannelSyncSelection,
+  TelegramSyncResult,
+} from "./telegram-channel-sync-types";
 
-export type TelegramChannelSyncSelection = {
-  syncIncludePublicInfo: boolean;
-  syncIncludeInviteLinks: boolean;
-  syncIncludeHistoricalPosts: boolean;
-  syncIncludePostMetrics: boolean;
-  syncIncludeOlderPosts: boolean;
-  syncIncludeChannelStats: boolean;
-  syncIncludeManagedPosts: boolean;
-  syncIncludeAudienceSnapshot: boolean;
-};
-
-export type TelegramChannelSyncNowPayload =
-  Partial<TelegramChannelSyncSelection> & {
-    telegramUserAccountId?: string;
-    saveSelection?: boolean;
-    postLimit?: number;
-  };
-
-export type TelegramChannelImportPayload = {
-  input?: string;
-  username?: string;
-  telegramAccountId?: string;
-  acquisitionType?: "CREATED" | "PURCHASED";
-  postsSyncFrom?: string | null;
-  inviteLinksSyncFrom?: string | null;
-  purchaseTransactionId?: string | null;
-};
-
-export type TelegramChannelBatchImportResult = {
-  channels: TelegramChannel[];
-  failures: Array<{ input: string; error: string }>;
-};
-
-export type TelegramAccountChannelImportItem = {
-  telegramChannelId: string;
-  acquisitionType?: "CREATED" | "PURCHASED";
-  postsSyncFrom?: string | null;
-  inviteLinksSyncFrom?: string | null;
-};
+export type {
+  TelegramAccountChannelImportItem,
+  TelegramChannelBatchImportResult,
+  TelegramChannelImportPayload,
+} from "./telegram-channel-import-types";
 
 export type ApiErrorPayload = StructuredApiError;

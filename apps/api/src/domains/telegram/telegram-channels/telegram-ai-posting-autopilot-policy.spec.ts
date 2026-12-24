@@ -39,3 +39,20 @@ describe('Autopilot optional content slots', () => {
     ).toHaveLength(1);
   });
 });
+
+import {
+  DEFAULT_AUTOPILOT_STOCK_TARGET,
+  autopilotRestartThreshold,
+} from './telegram-ai-posting-autopilot-policy';
+
+describe('Autopilot restart threshold', () => {
+  it('tops up once to the 150 cap and stays idle until stock drops below 100', () => {
+    const threshold = autopilotRestartThreshold(DEFAULT_AUTOPILOT_STOCK_TARGET);
+    expect(threshold).toBe(100);
+    const needsRefill = (ready: number) => ready < threshold;
+    expect(needsRefill(39)).toBe(true);
+    expect(needsRefill(150)).toBe(false);
+    expect(needsRefill(139)).toBe(false);
+    expect(needsRefill(99)).toBe(true);
+  });
+});

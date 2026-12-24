@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { IntegerInput } from "@/components/ui/integer-input";
+import { useModalAction } from "@/hooks/use-modal-action";
 import {
   Button,
   CustomSelect,
@@ -100,12 +102,15 @@ export function TelegramInviteLinkCreateInline({
   open: controlledOpen,
   onOpenChange,
   initialTitle = "",
+  onPendingChange,
 }: {
   channelId: string;
   onCreated: (link: TelegramInviteLink) => void;
   open?: boolean;
   initialTitle?: string;
   onOpenChange?: (open: boolean) => void;
+  /** Lets a hosting modal show its own loader while the link is created. */
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -136,6 +141,7 @@ export function TelegramInviteLinkCreateInline({
   const selectedAccount = accounts.find((account) => account.sourceId === accountId)
     ?? accounts.find((account) => account.isPreferredInviteLinkAccount)
     ?? accounts[0];
+  const createAction = useModalAction();
   const create = useMutation({
     mutationFn: (submission: {
       channelId: string;
@@ -169,9 +175,13 @@ export function TelegramInviteLinkCreateInline({
       });
     },
   });
+  const pending = createAction.pending || create.isPending;
+  useEffect(() => {
+    onPendingChange?.(pending);
+  }, [pending, onPendingChange]);
   function submit() {
     if (!selectedAccount) return;
-    create.mutate({
+    const submission = {
       channelId,
       creatorUsername: selectedAccount.displayName.replace(/^@/, ""),
       creatorPhotoUrl: selectedAccount.avatarUrl,
@@ -189,7 +199,8 @@ export function TelegramInviteLinkCreateInline({
           ? { monthlyFeeStars: Number(monthlyFeeStars) }
           : {}),
       },
-    });
+    };
+    void createAction.run(() => create.mutateAsync(submission), { rethrow: true }).catch(() => undefined);
   }
 
   if (!open && controlledOpen === undefined) {
@@ -235,14 +246,14 @@ export function TelegramInviteLinkCreateInline({
           maxLength={32}
           placeholder="e.g. Mutual promotion October"
           onChange={(event) => setTitle(event.target.value)}
-          disabled={create.isPending}
+          disabled={pending}
         />
       </FormField>
       <FormField label="MTProto account" required>
         <CustomSelect
           value={selectedAccount?.sourceId ?? ""}
           onChange={setAccountId}
-          disabled={sources.isLoading || create.isPending || !accounts.length}
+          disabled={sources.isLoading || pending || !accounts.length}
           placeholder={
             sources.isLoading ? "Loading accounts…" : "Select MTProto account"
           }
@@ -271,14 +282,11 @@ export function TelegramInviteLinkCreateInline({
       />
       {monthlyFeeEnabled ? (
         <FormField label="Monthly fee (Telegram Stars)" required>
-          <Input
-            type="number"
-            min="1"
-            step="1"
-            inputMode="numeric"
+          <IntegerInput
+            min={1}
             value={monthlyFeeStars}
             onChange={(event) => setMonthlyFeeStars(event.target.value)}
-            disabled={create.isPending}
+            disabled={pending}
             placeholder="Telegram validates its current maximum"
           />
         </FormField>
@@ -304,14 +312,14 @@ export function TelegramInviteLinkCreateInline({
                 value={expiryDate}
                 min={localDateParts(new Date()).date}
                 onChange={(event) => setExpiryDate(event.target.value)}
-                disabled={create.isPending}
+                disabled={pending}
               />
             </FormField>
             <FormField label="Expiry time" required>
               <TimeInput
                 value={expiryTime}
                 onChange={(event) => setExpiryTime(event.target.value)}
-                disabled={create.isPending}
+                disabled={pending}
               />
             </FormField>
           </div>
@@ -336,14 +344,11 @@ export function TelegramInviteLinkCreateInline({
         />
         {userLimitPreset < 4 ? (
           <FormField label="Number of users" required>
-            <Input
-              type="number"
-              min="1"
-              step="1"
-              inputMode="numeric"
+            <IntegerInput
+              min={1}
               value={usageLimit}
               onChange={(event) => setUsageLimit(event.target.value)}
-              disabled={create.isPending}
+              disabled={pending}
               placeholder="Telegram validates its current maximum"
             />
           </FormField>
@@ -363,22 +368,22 @@ export function TelegramInviteLinkCreateInline({
           type="button"
           variant="secondary"
           onClick={() => setOpen(false)}
-          disabled={create.isPending}
+          disabled={pending}
         >
           Cancel
         </Button>
         <Button
           type="button"
+          loading={pending}
           disabled={
             !title.trim() ||
             !selectedAccount ||
-            create.isPending ||
             hasInvalidEnabledNumber ||
             (timeLimitPreset < 3 && (!expiryDate || !expiryTime))
           }
           onClick={submit}
         >
-          {create.isPending ? "Creating in Telegram…" : "Create and select"}
+          Create and select
         </Button>
       </div>
     </div>

@@ -1,13 +1,16 @@
 export * from "./constants/currencies";
 export * from "./constants/transaction-types";
 export * from "./constants/campaign-statuses";
+export * from "./ad-campaign-result-money";
 export * from "./types/post-groups";
 export * from "./types/operations";
+export * from "./types/telegram-channel-source-health";
 export * from "./types/workspace-jobs";
 export * from "./types/operations-notifications";
 export * from "./types/application-logs";
 export * from "./types/scheduled-tasks";
 export * from "./types/telegram-publication-schedules";
+export * from "./types/display-money";
 export * from "./types/telegram-content-hypotheses";
 export * from "./types/telegram-unified-import";
 export * from "./types/telegram-bot-platform";
@@ -19,6 +22,7 @@ export * from "./types/telegram-system-bot";
 export * from "./types/telegram-managed-posts";
 export * from "./types/telegram-post-batches";
 export * from "./types/telegram-post-buttons";
+export * from "./telegram-link-replacement";
 export * from "./types/telegram-post-media";
 export * from "./types/telegram-video";
 export * from "./types/telegram-capabilities";
@@ -44,10 +48,13 @@ export * from "./telegram-ad-sales-price-allocation";
 export * from "./types/resolved-emoji";
 export * from "./channel-ending-signature";
 export * from "./types/account-shell";
+export * from "./types/appearance";
 export * from "./types/telegram-custom-emoji";
 export * from "./types/editor-shortcuts";
 export * from "./types/mutual-promotion-folders";
 export * from "./types/cross-promotion-plans";
+export * from "./cross-promotion-save-plan";
+export * from "./cross-promotion-save-refusals";
 export * from "./types/telegram-channel-message-templates";
 export * from "./title-template";
 export * from "./telegram-spoilers";
@@ -62,6 +69,8 @@ export * from "./i18n/contracts";
 export * from "./types/telegram-crm-sales-workflow";
 
 export * from "./types/ai-configuration";
+export * from "./types/ad-funnel";
+export * from "./types/ai-provider-connection";
 export * from "./types/ai-usage";
 export * from './types/telegram-crm-copilot';
 export * from './types/telegram-lead-discovery';
@@ -94,5 +103,10 @@ export type {
 } from './types/publication-notifications';
 
 export type * from "./types/dashboard-theory";
+export type * from "./types/dashboard-intake-test";
 
 export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";
+export * from "./nexeloq-icons";
+export type * from "./types/ad-placement-observations";
+export * from "./types/agents";
+export * from "./telegram-formatted-html";

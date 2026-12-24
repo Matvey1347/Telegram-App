@@ -1,10 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import type { OperationsNotificationType, Prisma } from '@prisma/client';
+import type {
+  OperationsNotificationPriority,
+  OperationsNotificationType,
+  Prisma,
+} from '@prisma/client';
 
 export type OperationsNotificationDueFact = {
   id: string;
   workspaceId: string;
   type: OperationsNotificationType;
+  priority?: OperationsNotificationPriority;
   recipientMemberId: string;
   visibilityMemberId: string | null;
   visibilityResourceKey: string | null;

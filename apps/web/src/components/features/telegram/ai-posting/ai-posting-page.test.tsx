@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { TelegramPostsViewNavigation } from "../telegram/telegram-posts-workspace-navigation";
@@ -51,9 +51,6 @@ vi.mock("../telegram/managed-posts-import-source", () => ({
     <div data-testid="managed-posts-import-source" />
   ),
 }));
-vi.mock("./ai-posting-chat", () => ({
-  AiPostingChat: () => <div data-testid="ai-posting-chat" />,
-}));
 
 const settings = {
   configuration: {
@@ -80,7 +77,31 @@ const settings = {
   detectedLanguage: "uk",
 };
 
-function renderPage(withNavigation = false) {
+const completedRun = {
+  id: "run-1",
+  version: 1,
+  status: "COMPLETED",
+  settingsVersion: 1,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  publications: ["First publication", "Second publication"].map((text) => ({
+    topic: text,
+    title: text,
+    text,
+    imageUrl: null,
+    imageSourceId: null,
+    savedPostId: null,
+    status: "SAVED_DRAFT",
+    rejectionReason: null,
+    format: "standard",
+    category: "general",
+    costs: {},
+    operations: [],
+  })),
+  failures: [],
+  feedback: [],
+};
+
+function renderPage(withNavigation = false, channelTitle = "Channel") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -89,7 +110,7 @@ function renderPage(withNavigation = false) {
       <QueryClientProvider client={client}>
         <AiPostingPage
           channelId="channel-1"
-          channelTitle="Channel"
+          channelTitle={channelTitle}
           viewNavigation={withNavigation ? <TelegramPostsViewNavigation
             view="ai-posting"
             onViewChange={vi.fn()}
@@ -105,7 +126,7 @@ describe("AiPostingPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.get.mockImplementation(async (url?: string) => {
-      if (url?.endsWith("/chat") || url?.includes("/test-runs"))
+      if (url?.includes("/test-runs"))
         return { data: [] };
       return { data: settings };
     });
@@ -137,6 +158,17 @@ describe("AiPostingPage", () => {
     expect(tab.parentElement?.firstElementChild).toBe(tab);
   });
 
+  it("falls back to Autopilot for the removed chat tab URL", async () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("aiPostingTab", "chat");
+    window.history.replaceState(window.history.state, "", url);
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "Autopilot" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Чат" })).not.toBeInTheDocument();
+    expect(mocks.get).not.toHaveBeenCalledWith(expect.stringMatching(/ai-posting\/chat/), expect.anything());
+  });
+
   it("keeps expanded subspheres and card edit actions accessible across settings tabs", async () => {
     const sphere = {
       id: "wellbeing", name: "Психологія та внутрішня опора", emoji: "🌿", tier: "PRIMARY",
@@ -147,7 +179,7 @@ describe("AiPostingPage", () => {
     const length = { id: "long", name: "Розгорнутий матеріал", emoji: "📖", minCharacters: 700, maxCharacters: 1200 };
     const media = { id: "real-photo", name: "Природні фотографії повсякденного життя", emoji: "🎨", purpose: "BOTH", description: "", references: [] };
     mocks.get.mockImplementation(async (url?: string) => ({
-      data: url?.endsWith("/chat") || url?.includes("/test-runs") ? [] : {
+      data: url?.includes("/test-runs") ? [] : {
         ...settings,
         configuration: { ...settings.configuration, spheres: [sphere, child], rubrics: [rubric], lengths: [length], mediaPreferences: [media] },
       },
@@ -209,6 +241,40 @@ describe("AiPostingPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("uses the current channel title across publications even when the selector title is stale", async () => {
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.endsWith("/test-runs") ? [completedRun] : {
+        ...settings,
+        channel: { id: "channel-1", title: "Бізнес-патерни" },
+      },
+    }));
+
+    renderPage(false, "Alex SS");
+    const carousel = within(await screen.findByRole("region", { name: "Предпросмотр публикаций" }));
+    expect(carousel.getByText("Бізнес-патерни")).toBeVisible();
+    expect(carousel.getByText("First publication")).toBeVisible();
+
+    fireEvent.click(carousel.getByRole("button", { name: "Следующая публикация" }));
+    expect(carousel.getByText("Бізнес-патерни")).toBeVisible();
+    expect(carousel.getByText("Second publication")).toBeVisible();
+    expect(carousel.queryByText("Alex SS")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["another channel", { id: "channel-2", title: "Other channel" }],
+    ["a missing channel ID", { title: "Unverified title" }],
+    ["a blank title", { id: "channel-1", title: "  " }],
+    ["no channel in settings", undefined],
+  ])("uses the selected title when settings have %s", async (_reason, channel) => {
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.endsWith("/test-runs") ? [completedRun] : { ...settings, channel },
+    }));
+
+    renderPage(false, "Selected channel");
+    const carousel = within(await screen.findByRole("region", { name: "Предпросмотр публикаций" }));
+    expect(carousel.getByText("Selected channel")).toBeVisible();
+  });
+
   it("treats settings reverted to the saved value as clean", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("link", { name: "Медиа" }));
@@ -217,9 +283,9 @@ describe("AiPostingPage", () => {
       name: "Добавлять аватар канала на медиа",
     });
     fireEvent.click(avatarToggle);
-    const x = screen.getByRole("spinbutton", { name: "X" });
+    const x = screen.getByRole("textbox", { name: "X" });
     fireEvent.change(x, { target: { value: "92.5" } });
-    expect(x).toHaveValue(92.5);
+    expect(x).toHaveValue("92.5");
     fireEvent.change(x, { target: { value: "100" } });
     const opacity = await screen.findByRole("slider", {
       name: "Непрозрачность водяного знака",
@@ -233,6 +299,45 @@ describe("AiPostingPage", () => {
     expect(
       screen.queryByText("Сначала сохраните текущие настройки AI Posting."),
     ).not.toBeInTheDocument();
+  });
+
+  it("saves the Bot API scheduling choice from the Autopilot tab", async () => {
+    window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    let stored = settings;
+    mocks.get.mockImplementation(async (url?: string) => ({
+      data: url?.includes("/test-runs") ? [] : stored,
+    }));
+    mocks.put.mockImplementation(async (_url, body) => {
+      stored = { ...settings, configuration: body.configuration };
+      return { data: stored };
+    });
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /Schedule new Autopilot posts via Bot API/,
+    });
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(save).toBeDisabled();
+    fireEvent.click(toggle);
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(stored.configuration).toHaveProperty("autopilotScheduleViaBot", true);
+  });
+
+  it("keeps the unsaved Bot API choice when saving fails", async () => {
+    window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    mocks.put.mockRejectedValue(new Error("offline"));
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /Schedule new Autopilot posts via Bot API/,
+    });
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    fireEvent.click(toggle);
+    fireEvent.click(save);
+    expect(await screen.findByText("Не удалось сохранить настройки.")).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(save).toBeEnabled();
   });
 
   it("saves an edit from the writing section", async () => {
@@ -265,7 +370,7 @@ describe("AiPostingPage", () => {
 
   it("restores the generated base ending without replacing custom ending text", async () => {
     mocks.get.mockImplementation(async (url?: string) => {
-      if (url?.endsWith("/chat") || url?.includes("/test-runs"))
+      if (url?.includes("/test-runs"))
         return { data: [] };
       return {
         data: {
@@ -275,6 +380,7 @@ describe("AiPostingPage", () => {
             ending: "Авторская подпись",
           },
           channel: {
+            id: "channel-1",
             title: "Science",
             username: "science_channel",
             presentationIconPresentation: {
@@ -311,12 +417,13 @@ describe("AiPostingPage", () => {
 
   it("renders the default ending as a Telegram preview with resolved premium emoji", async () => {
     mocks.get.mockImplementation(async (url?: string) => {
-      if (url?.endsWith("/chat") || url?.includes("/test-runs"))
+      if (url?.includes("/test-runs"))
         return { data: [] };
       return {
         data: {
           ...settings,
           channel: {
+            id: "channel-1",
             title: "Science",
             username: "science_channel",
             presentationIconPresentation: {
@@ -360,5 +467,6 @@ describe("AiPostingPage", () => {
       "href",
       "https://t.me/science_channel",
     );
+    expect(screen.getByText("Science", { selector: "span" })).toBeVisible();
   });
 });

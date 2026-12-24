@@ -4,6 +4,7 @@ import type {
   TelegramChannelPublicationScheduleAssignmentInput,
   TelegramPublicationSchedule,
   TelegramPublicationPlanCalendar,
+  TelegramDashboardCalendar,
   TelegramPublicationScheduleInput,
   TelegramPublicationSlotOccurrence,
   TelegramPublicationSlotOccurrencesByChannel,
@@ -87,9 +88,16 @@ export function createTelegramPublicationSchedulesApi(
           { params: { ...params, channelIds: channelIds.join(",") } },
         )
       ).data,
+    dashboardCalendar: async (channelIds: string[], range: { from: string; to: string }) =>
+      (
+        await api.get<TelegramDashboardCalendar>(
+          "/telegram-publication-schedules/dashboard-calendar",
+          { params: { ...range, channelIds: channelIds.join(",") } },
+        )
+      ).data,
     calendar: async (
       scheduleId: string | undefined,
-      params: { from: string; to: string },
+      params: { from: string; to: string; displayCurrency?: string },
     ) =>
       (
         await api.get<TelegramPublicationPlanCalendar>(

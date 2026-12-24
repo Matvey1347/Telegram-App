@@ -1,14 +1,15 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { Line, LineChart, ResponsiveContainer } from "recharts";
+import dynamic from "next/dynamic";
 import { KpiStatusBadge } from "./campaign-kpi-status-badge";
+import { CreativeVerdictBadge } from "./creative-verdict-badge";
 import { useCampaignText } from "./use-campaign-text";
 import {
   MetricPreviewLabel,
   resolveMetricPreviewIcon,
 } from "@/lib/metric-preview-icons";
-import { formatMoney } from "@/lib/features/finance/money";
+import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 import type {
   AdCampaign,
   AdCampaignKpiStatus,
@@ -22,6 +23,11 @@ import {
   kpiMetricTextClass,
   performanceCardClass,
 } from "./campaign-performance-metrics";
+
+const CampaignPerformanceSparkline = dynamic(
+  () => import("./campaign-performance-sparkline"),
+  { ssr: false, loading: () => null },
+);
 
 function KpiRangeChip({
   tone,
@@ -161,7 +167,16 @@ export function PerformanceCell({
   const shownJoined = incomplete ? campaign.analytics?.joinedCount : resolvedCurrentJoined;
   const shownPending = incomplete ? campaign.analytics?.requestedCount : pending;
   const t = useCampaignText();
+  const formatMoney = useDisplayMoneyFormat();
   const displayMode = moneySettings?.currencyDisplayMode ?? "code";
+  const money = campaign.resultMoney;
+  const shownCurrency = money?.currency ?? currency;
+  const shownCpa = money ? money.cpa : costPerJoined;
+  const shownPeak = money ? money.peakCpa : showPeakCost ? peakCostPerJoined : null;
+  const channel = campaign.telegramChannel;
+  const tooltipChannel = money?.kpi && channel
+    ? { ...channel, ...money.kpi, stopCpa: null, kpiCurrency: shownCurrency }
+    : channel;
 
   return (
     <div
@@ -183,8 +198,11 @@ export function PerformanceCell({
             {t("Spend")}
           </p>
           <p className="text-sm font-semibold leading-snug text-white">
-            {formatMoney(cost, currency, displayMode)}
+            {formatMoney(money?.spend ?? cost, shownCurrency, displayMode)}
           </p>
+          {money?.rateUnavailable ? (
+            <p className="text-[11px] text-slate-400">{t("Exchange rate unavailable")}</p>
+          ) : null}
         </div>
         <div>
           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
@@ -208,18 +226,18 @@ export function PerformanceCell({
           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
             CPA
           </p>
-          {!incomplete && costPerJoined != null ? (
+          {!incomplete && shownCpa != null ? (
             <p className={`text-sm font-semibold leading-snug ${kpiTextClass}`}>
-              {formatMoney(costPerJoined, currency, displayMode)}
+              {formatMoney(shownCpa, shownCurrency, displayMode)}
             </p>
           ) : (
             <p className="text-sm text-slate-500">-</p>
           )}
-          {!incomplete && showPeakCost ? (
+          {!incomplete && shownPeak != null ? (
             <div className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-slate-500">
               <p>
                 {t("Peak")}{" "}
-                {formatMoney(peakCostPerJoined, currency, displayMode)}
+                {formatMoney(shownPeak, shownCurrency, displayMode)}
               </p>
             </div>
           ) : null}
@@ -242,13 +260,14 @@ export function PerformanceCell({
           status={incomplete ? "unknown" : kpiStatus}
           onMouseEnter={(event) => {
             if (!shouldShowKpiTooltip) return;
-            onShowKpiTooltip(campaign.telegramChannel, event.currentTarget);
+            onShowKpiTooltip(tooltipChannel, event.currentTarget);
           }}
           onMouseLeave={() => {
             if (!shouldShowKpiTooltip) return;
             onHideKpiTooltip();
           }}
         />
+        <CreativeVerdictBadge verdict={incomplete ? null : campaign.analytics?.creativeVerdict} />
         {campaign.inviteLinks?.length ? (
           <>
             {!incomplete && showTrendDelta ? (
@@ -395,18 +414,7 @@ function AdmissionViewUpliftBlock({
         </div>
         {sparklinePoints.length > 1 ? (
           <div className="h-14 w-24">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={sparklinePoints}>
-                <Line
-                  type="monotone"
-                  dataKey="value"
-                  stroke="#34d399"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <CampaignPerformanceSparkline points={sparklinePoints} />
           </div>
         ) : null}
       </div>

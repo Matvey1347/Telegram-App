@@ -2,6 +2,7 @@ import type { AxiosInstance } from "axios";
 import type {
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
+  TelegramAdvertiserLeadPrice,
   TelegramAdvertiserActivity,
   TelegramAdvertiserContact,
   TelegramAdvertiserTask,
@@ -22,6 +23,7 @@ export function createTelegramAdCrmApi(
   return {
     listCrmAdvertisers: async (
       params?: PaginationParams & {
+        displayCurrency?: string;
         search?: string;
         status?: string;
         lifecycleStage?: string;
@@ -48,11 +50,18 @@ export function createTelegramAdCrmApi(
         "/telegram-ad-sales/advertisers",
         params,
       ),
-    searchAdvertisers: async (params: { q: string; limit?: number }) =>
+    searchAdvertisers: async (params: { q: string; limit?: number }, workspaceId?: string) =>
       (
         await api.get<TelegramAdvertiser[]>(
           "/telegram-ad-sales/advertisers/search",
-          { params },
+          { params, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
+        )
+      ).data,
+    getAdvertiserLastLeadPrice: async (id: string, currency?: string) =>
+      (
+        await api.get<TelegramAdvertiserLeadPrice>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/last-lead-price`,
+          { params: currency ? { currency } : undefined },
         )
       ).data,
     getAdvertiser: async (id: string) =>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { AttachmentPreview } from "./attachment-preview";
 import { MessageActions } from "./message-actions";
+import { ReplyQuote } from "./reply-quote";
 import type { ChatCapabilities, ChatMessage, ChatMessageActions } from "./types";
 
 const statusIcons = { sending: Clock3, sent: Check, delivered: CheckCheck, read: CheckCheck, failed: TriangleAlert, unknown: null };
@@ -105,7 +106,7 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
           {source.href && /^https?:\/\//i.test(source.href) ? <a href={source.href} target="_blank" rel="noreferrer" className="flex min-w-0 hover:underline">{sourceLabel}</a> : sourceLabel}
         </div> : null}
         {message.forwarded ? <p className="mb-1 text-xs text-blue-200">Forwarded {message.forwarded}</p> : null}
-        {message.replyTo ? <blockquote className="mb-2 min-w-0 border-l-2 border-blue-400 pl-2 text-xs text-blue-200"><span className="block font-medium">{message.replyTo.author}</span><button type="button" disabled={!actions?.onJumpToReply} onClick={() => actions?.onJumpToReply?.(message.replyTo!.id)} className="line-clamp-3 break-words text-left [overflow-wrap:anywhere]">{message.replyTo.text}</button></blockquote> : null}
+        {message.replyTo ? <ReplyQuote reply={message.replyTo} telegram={telegram} onJump={actions?.onJumpToReply} /> : null}
         {message.mediaBeforeText && <div className="mb-2">{media}</div>}
         {message.caption}
         {hasText && <div className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${telegram ? `${colors.messageText} text-[13px] leading-[16px]` : "text-sm leading-relaxed text-neutral-100"} ${visualMedia ? "px-3" : ""}`}>{message.deleted ? "Message deleted" : message.content ?? (message.text || (!message.attachments?.length ? "Unsupported message" : ""))}{!reactionFooter && <>{" "}{metadata}</>}</div>}

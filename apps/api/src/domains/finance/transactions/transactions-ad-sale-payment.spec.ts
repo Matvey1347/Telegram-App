@@ -110,6 +110,34 @@ function serviceFixture() {
 }
 
 describe('linked ad sale transactions', () => {
+  it('values linked allocations by payment date and unrecognized cash by ledger date', async () => {
+    const { transaction, payment } = fixture();
+    transaction.date = new Date('2026-10-24T12:00:00Z');
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(new Map([
+      [transaction.date.toISOString(), { getRate: () => 11 }],
+      [payment.paidAt.toISOString(), { getRate: () => 10 }],
+    ]));
+    const service = new TransactionsService(
+      {
+        transaction: { findMany: async () => [transaction], count: async () => 1 },
+        $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+        $queryRaw: async () => [],
+      } as never,
+      {} as never,
+      { prepareHistoricalRateSources } as never,
+      { ensureSystemCategories: jest.fn() } as never,
+      { require: async () => ({ workspaceId: 'workspace' }), can: async () => false } as never,
+    );
+
+    const page = await service.findAll('user', { displayCurrency: 'UAH' });
+    expect(page.items[0].displayAmount).toEqual({ amount: '6600', currency: 'UAH' });
+    expect(page.items[0].adSalePayment?.allocations[0]).toMatchObject({
+      amount: 200, currency: 'PLN', displayAmount: { amount: '2000', currency: 'UAH' },
+    });
+    expect(page.items[0].adSalePayment?.displayUnallocatedAmount).toEqual({ amount: '6600', currency: 'UAH' });
+    expect(prepareHistoricalRateSources).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects stale linked receipt notes before writing', async () => {
     const { service, prisma, transaction, payment } = serviceFixture();
     await expect(

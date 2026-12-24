@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
   CurrentUser,
   type JwtUser,
@@ -16,6 +17,10 @@ class PostingAnalyticsDto {
 
 class SetAutopilotDto {
   @IsBoolean() enabled!: boolean;
+}
+
+class RequestAutopilotBatchDto {
+  @IsInt() @Min(1) @Max(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) count!: number;
 }
 
 @UseGuards(JwtAuthGuard)
@@ -47,5 +52,15 @@ export class TelegramAiPostingAutopilotController {
     @Body() dto: SetAutopilotDto,
   ) {
     return this.settings.update(user.sub, channelId, dto);
+  }
+
+  @Post('batch')
+  @HttpCode(202)
+  requestBatch(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Body() dto: RequestAutopilotBatchDto,
+  ) {
+    return this.settings.requestBatch(user.sub, channelId, dto);
   }
 }

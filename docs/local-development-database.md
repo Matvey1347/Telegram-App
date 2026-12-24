@@ -28,6 +28,9 @@ and does not write to production. It will replace local-only data. Production
 credentials must be stored only in the ignored `.env` file. Never commit that
 file or the resulting database contents.
 
+Reviewing AI-generated posts locally (no Telegram traffic, separate ports and
+database): see [local-ai-posting.md](local-ai-posting.md).
+
 Schema changes are developed against the Docker database and committed as
 Prisma migrations. Production migrations run only in Railway's deployment
 pre-deploy step (`pnpm db:deploy:safe`); local commands must not target

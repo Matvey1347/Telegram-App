@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/date-format";
 import { FinanceActionMenu } from "./finance-action-menu";
 import { AccountPreview } from "./finance-format";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { transactionAvatar } from "./transaction-avatar";
 import { LinkedAdSaleDateSummary, linkedAdSaleEditable } from "./linked-ad-sale-transaction";
 
@@ -25,6 +26,11 @@ export function FinanceTransactionRow({
 }) {
   const linkedPayment = transaction.adSalePayment;
   const canEditLinked = linkedPayment && linkedAdSaleEditable(linkedPayment);
+  const signed = (amount: number | string) => String(transaction.type === "expense" ? -Number(amount) : amount);
+  const original = { amount: signed(transaction.amount), currency: transaction.currency };
+  const display = transaction.displayAmount
+    ? { ...transaction.displayAmount, amount: signed(transaction.displayAmount.amount) }
+    : original;
   return (
     <div
       data-finance-row="transaction"
@@ -74,16 +80,18 @@ export function FinanceTransactionRow({
           <LinkedAdSaleDateSummary transaction={transaction} timezone={timezone} />
         </div>
       </div>
-      <CurrencyAmount
-        displayOnly={readOnly}
-        amount={
-          transaction.type === "expense"
-            ? -Number(transaction.amount)
-            : transaction.amount
-        }
-        currency={transaction.currency}
-        className={`font-semibold ${transaction.type === "income" ? "text-emerald-300" : "text-rose-300"}`}
-      />
+      <div className={`font-semibold ${transaction.type === "income" ? "text-emerald-300" : "text-rose-300"}`}>
+        {readOnly && !transaction.displayAmount ? (
+          <CurrencyAmount displayOnly amount={original.amount} currency={original.currency} />
+        ) : (
+          <DisplayMoneyAmount money={display} compact={false} />
+        )}
+        {!readOnly && display.currency !== original.currency && (
+          <div className="text-xs font-normal text-neutral-400">
+            <DisplayMoneyAmount money={original} compact={false} />
+          </div>
+        )}
+      </div>
       {!readOnly ? (
         <div
           data-finance-row-actions="true"
@@ -119,8 +127,7 @@ export function FinanceTransferRow({
         <TransferAccount
           account={transfer.fromAccount}
           label="Withdrawn"
-          amount={-Number(transfer.fromAmount)}
-          currency={transfer.fromCurrency}
+          money={transfer.displayWithdrawal ?? { amount: String(-Number(transfer.fromAmount)), currency: transfer.fromCurrency }}
           amountClassName="text-rose-300"
         />
       </div>
@@ -129,8 +136,7 @@ export function FinanceTransferRow({
         <TransferAccount
           account={transfer.toAccount}
           label="Received"
-          amount={transfer.toAmount}
-          currency={transfer.toCurrency}
+          money={transfer.displayReceipt ?? { amount: String(transfer.toAmount), currency: transfer.toCurrency }}
           amountClassName="text-emerald-300"
         />
       </div>
@@ -151,14 +157,12 @@ export function FinanceTransferRow({
 function TransferAccount({
   account,
   label,
-  amount,
-  currency,
+  money,
   amountClassName,
 }: {
   account: Transfer["fromAccount"];
   label: string;
-  amount: Transfer["fromAmount"];
-  currency: string;
+  money: NonNullable<Transfer["displayWithdrawal"]>;
   amountClassName: string;
 }) {
   return (
@@ -166,11 +170,9 @@ function TransferAccount({
       <AccountPreview account={account} />
       <div className="mt-2 pl-9 text-xs text-neutral-500">
         {label}{" "}
-        <CurrencyAmount
-          amount={amount}
-          currency={currency}
-          className={`ml-1 font-semibold ${amountClassName}`}
-        />
+        <span className={`ml-1 font-semibold ${amountClassName}`}>
+          <DisplayMoneyAmount money={money} compact={false} />
+        </span>
       </div>
     </div>
   );

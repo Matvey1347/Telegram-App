@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   DashboardComparison,
   DashboardComparisonMetrics,
@@ -7,7 +8,13 @@ import type {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { readChannelRequestPrices } from './dashboard-comparison-campaign-price';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
+import {
+  buildChannelSourceHealth,
+  channelSourceEvidenceSelect,
+} from '../../telegram/telegram-channels/channel-source-health';
+import { readBotRequestConversion } from './dashboard-bot-request-conversion';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 import {
   dashboardReadAccess,
@@ -22,6 +29,7 @@ import {
   requestedComparisonRange,
   type ComparisonRange,
 } from './dashboard-comparison-period';
+import { readChannelEstimates } from './dashboard-comparison-estimate';
 import {
   readAudienceMovement,
   readReachObservations,
@@ -29,6 +37,7 @@ import {
 } from './dashboard-comparison-observations';
 import { readComparisonSales } from './dashboard-comparison-sales';
 import { readPostcardEvidence } from './dashboard-postcard-evidence';
+import { theoryPeriodReport } from './dashboard-theory-period';
 import { isDashboardAdvertisingRevenueTransaction } from './dashboard-financial-metrics';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import { buildChannelBreakEven } from './dashboard-channel-break-even';
@@ -39,7 +48,20 @@ import {
   dashboardWallClock,
 } from './dashboard-ad-sale-recognition';
 
-type Channel = { id: string; title: string; photoUrl: string | null };
+type Channel = {
+  id: string;
+  title: string;
+  photoUrl: string | null;
+  channelStatsSyncEnabled?: boolean;
+  channelStatsHealth?: ReturnType<
+    typeof buildChannelSourceHealth
+  >['syncIncludeChannelStats'];
+  ratingInputs?: {
+    cpm: number | null;
+    targetCpa: number | null;
+    subscribers: number | null;
+  };
+};
 const measuredSum = (values: (number | null)[]) => {
   const measured = values.filter((value) => value != null);
   return {
@@ -67,7 +89,12 @@ export class DashboardComparisonService {
 
   async comparison(
     userId: string,
-    input: { dateFrom?: string; dateTo?: string },
+    input: {
+      dateFrom?: string;
+      dateTo?: string;
+      displayCurrency?: string;
+      includeSales?: string;
+    },
   ): Promise<DashboardComparison> {
     const context = await this.authorization.require(userId, 'dashboard.view');
     const workspaceId = context.workspaceId;
@@ -77,7 +104,7 @@ export class DashboardComparisonService {
       context.isOwner,
     );
     const now = new Date();
-    const [workspace, channels] = await Promise.all([
+    const [workspace, channelRows] = await Promise.all([
       this.prisma.workspace.findUniqueOrThrow({
         where: { id: workspaceId },
         select: {
@@ -95,11 +122,26 @@ export class DashboardComparisonService {
         ? this.prisma.telegramChannel.findMany({
             where: {
               workspaceId,
-              isTest: false,
               archivedAt: null,
               adminLinks: { some: { workspaceId } },
             },
-            select: { id: true, title: true, photoUrl: true },
+            select: {
+              id: true,
+              title: true,
+              photoUrl: true,
+              currentSubscribersCount: true,
+              syncIncludeChannelStats: true,
+              autoSyncEnabled: true,
+              ...channelSourceEvidenceSelect(workspaceId),
+              ...(canReadChannelBreakEven(access)
+                ? {
+                    adBaseCpm: true,
+                    adBaseCurrency: true,
+                    targetCpa: true,
+                    kpiCurrency: true,
+                  }
+                : {}),
+            },
             orderBy: { title: 'asc' },
           })
         : Promise.resolve([]),
@@ -108,6 +150,49 @@ export class DashboardComparisonService {
     const calendarNow = dashboardWallClock(now, timezone);
     const ranges = comparisonRanges(input, calendarNow);
     const currency = workspace.primaryCurrency;
+    let preparedRates:
+      | ReturnType<CurrencyConversionService['prepareRateSource']>
+      | undefined;
+    const rates = () =>
+      (preparedRates ??= this.conversion.prepareRateSource(
+        workspaceId,
+        undefined,
+        {
+          refreshMissing: false,
+        },
+      ));
+    const channels: Channel[] = await Promise.all(
+      channelRows.map(async (row) => {
+        const financial = row as typeof row & {
+          adBaseCpm?: Prisma.Decimal | null;
+          adBaseCurrency?: string;
+          targetCpa?: Prisma.Decimal | null;
+          kpiCurrency?: string;
+        };
+        const value = async (
+          amount: Prisma.Decimal | null | undefined,
+          source: string | undefined,
+        ) => {
+          if (amount == null || !source) return null;
+          return source === currency
+            ? Number(amount)
+            : (await rates()).convertCurrency(Number(amount), source, currency);
+        };
+        return {
+          id: row.id,
+          title: row.title,
+          photoUrl: row.photoUrl,
+          channelStatsSyncEnabled: row.syncIncludeChannelStats,
+          channelStatsHealth:
+            buildChannelSourceHealth(row).syncIncludeChannelStats,
+          ratingInputs: {
+            cpm: await value(financial.adBaseCpm, financial.adBaseCurrency),
+            targetCpa: await value(financial.targetCpa, financial.kpiCurrency),
+            subscribers: row.currentSubscribersCount ?? null,
+          },
+        };
+      }),
+    );
     let price: number | null = null;
     if (
       canReadChannelBreakEven(access) &&
@@ -119,7 +204,7 @@ export class DashboardComparisonService {
         workspace.dashboardRequestPriceCurrency === currency
           ? amount
           : await (
-              await this.conversion.prepareRateSource(workspaceId)
+              await rates()
             ).convertCurrency(
               amount,
               workspace.dashboardRequestPriceCurrency,
@@ -138,6 +223,7 @@ export class DashboardComparisonService {
           price,
           access,
           now,
+          input.includeSales !== 'false',
         ),
       );
     }
@@ -150,8 +236,15 @@ export class DashboardComparisonService {
           channels,
           requestedComparisonRange(input, calendarNow),
           now,
-          true,
           timezone,
+          new Map(
+            periods[0].channels.map(({ id, metrics }) => [
+              id,
+              metrics.unsubscribed == null
+                ? null
+                : Math.abs(metrics.unsubscribed),
+            ]),
+          ),
         )
       : {
           selected: {
@@ -159,9 +252,43 @@ export class DashboardComparisonService {
             to: comparisonDate(ranges[0].to),
             channels: [],
           },
-          months: [],
         };
-    return { currency, periods, postcardTheory };
+    const result = { currency, periods, postcardTheory };
+    const target = input.displayCurrency;
+    if (!target || target === currency || !access.finance) return result;
+    const rate = await (await rates()).getRate(currency, target);
+    if (rate === null) return { ...result, rateUnavailable: true };
+    const convert = (amount: number | null) =>
+      amount === null ? null : new Prisma.Decimal(amount).mul(rate).toNumber();
+    const valueMetrics = (metrics: DashboardComparisonMetrics) => ({
+      ...metrics,
+      earned: convert(metrics.earned),
+      requestPrice: convert(metrics.requestPrice),
+      breakEvenInvestment: convert(metrics.breakEvenInvestment),
+    });
+    return {
+      ...result,
+      currency: target,
+      accountingCurrency: currency,
+      periods: periods.map((period) => ({
+        ...period,
+        overall: valueMetrics(period.overall),
+        channels: period.channels.map((channel) => ({
+          ...channel,
+          metrics: valueMetrics(channel.metrics),
+          actualRequestPrice: convert(channel.actualRequestPrice ?? null),
+          ratingInputs: channel.ratingInputs && {
+            ...channel.ratingInputs,
+            cpm: convert(channel.ratingInputs.cpm),
+            targetCpa: convert(channel.ratingInputs.targetCpa),
+          },
+        })),
+        sales: period.sales && {
+          ...period.sales,
+          averageCheck: convert(period.sales.averageCheck),
+        },
+      })),
+    };
   }
 
   async theoryEvidence(
@@ -177,7 +304,7 @@ export class DashboardComparisonService {
     const now = new Date();
     const workspace = await this.prisma.workspace.findUniqueOrThrow({
       where: { id: context.workspaceId },
-      select: { timezone: true },
+      select: { timezone: true, primaryCurrency: true },
     });
     const timezone = workspace.timezone ?? 'UTC';
     const range = requestedComparisonRange(
@@ -193,14 +320,20 @@ export class DashboardComparisonService {
     const channels = await this.prisma.telegramChannel.findMany({
       where: {
         workspaceId: context.workspaceId,
-        isTest: false,
         archivedAt: null,
         adminLinks: { some: { workspaceId: context.workspaceId } },
       },
       select: { id: true, title: true },
       orderBy: { title: 'asc' },
     });
-    return (
+    const movement = await readAudienceMovement(
+      this.prisma,
+      context.workspaceId,
+      channels.map(({ id }) => id),
+      range,
+      dashboardWallClock(now, timezone),
+    );
+    const evidence = (
       await readPostcardEvidence(
         this.prisma,
         this.traffic,
@@ -209,10 +342,25 @@ export class DashboardComparisonService {
         channels,
         range,
         now,
-        false,
         timezone,
+        new Map(movement.map(({ channelId, left }) => [channelId, left])),
+        true,
       )
     ).selected;
+    return {
+      ...evidence,
+      periodReport: await theoryPeriodReport(
+        this.prisma,
+        this.conversion,
+        context.workspaceId,
+        workspace.primaryCurrency,
+        timezone,
+        range,
+        now,
+        evidence,
+        access.finance,
+      ),
+    };
   }
 
   private async period(
@@ -224,6 +372,7 @@ export class DashboardComparisonService {
     price: number | null,
     access: DashboardReadAccess,
     now: Date,
+    includeSales: boolean,
   ): Promise<DashboardComparisonPeriod> {
     const channelIds = channels.map(({ id }) => id);
     const calendarNow = dashboardWallClock(now, timezone);
@@ -250,10 +399,19 @@ export class DashboardComparisonService {
         },
         channels: channels.map((channel) => ({ ...channel, metrics: unknown })),
         sales: null,
+        botRequestConversion: null,
       };
     }
     const instantRange = comparisonInstantRange(range, timezone, now);
-    const [financial, movement, reachRows, sales] = await Promise.all([
+    const [
+      financial,
+      movement,
+      reachRows,
+      sales,
+      botRequestConversion,
+      estimates,
+      requestPrices,
+    ] = await Promise.all([
       access.finance
         ? this.financial(
             workspaceId,
@@ -279,7 +437,7 @@ export class DashboardComparisonService {
         // when their age point occurs after that cohort's period end.
         now,
       ),
-      access.sales
+      access.sales && includeSales
         ? readComparisonSales(
             this.prisma,
             workspaceId,
@@ -289,8 +447,40 @@ export class DashboardComparisonService {
             access.finance,
           )
         : null,
+      access.traffic
+        ? readBotRequestConversion(this.prisma, {
+            workspaceId,
+            range,
+            timezone,
+            now,
+          })
+        : null,
+      completedEnd >= range.from
+        ? readChannelEstimates(
+            this.prisma,
+            workspaceId,
+            channelIds,
+            { from: range.from, to: completedEnd },
+            instantRange,
+            now,
+          )
+        : new Map(),
+      access.advertising && canReadChannelBreakEven(access)
+        ? readChannelRequestPrices(this.prisma, workspaceId, channelIds, {
+            from: instantRange.from,
+            to: instantRange.to,
+          })
+        : new Map<string, number | null>(),
     ]);
-    const rows = channels.map(({ id, title, photoUrl }) => {
+    const rows = channels.map((channel) => {
+      const {
+        id,
+        title,
+        photoUrl,
+        ratingInputs,
+        channelStatsSyncEnabled,
+        channelStatsHealth,
+      } = channel;
       const followers = movement.find((row) => row.channelId === id);
       const samples = reachRows.filter((row) => row.channelId === id);
       const loss =
@@ -312,10 +502,15 @@ export class DashboardComparisonService {
         id,
         title,
         photoUrl,
+        channelStatsSyncEnabled,
+        channelStatsHealth,
+        ratingInputs,
         avatarPresentation: photoUrl
           ? { type: 'image' as const, id, url: photoUrl, name: title }
           : null,
         metrics,
+        estimate: estimates.get(id),
+        actualRequestPrice: requestPrices.get(id) ?? null,
       };
     });
     const losses = measuredSum(rows.map(({ metrics }) => metrics.unsubscribed));
@@ -343,6 +538,7 @@ export class DashboardComparisonService {
         breakEvenInvestment: replenishment.value,
       },
       sales,
+      botRequestConversion,
     };
   }
 

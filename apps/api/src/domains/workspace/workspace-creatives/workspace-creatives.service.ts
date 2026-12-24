@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { creativeAttachment } from './creative-attachment';
+import { creativeVerdicts } from './creative-verdicts';
 import type {
   CreateCreativeDto,
   CreativeListDto,
@@ -126,8 +127,18 @@ export class WorkspaceCreativesService {
       select: creativeSelect,
     });
     const items = results.slice(0, pageSize);
+    const verdicts = await creativeVerdicts(
+      this.prisma,
+      workspaceId,
+      items.map((item) => item.id),
+    );
     return {
-      items: items.map(creativeView),
+      items: items.map((item) => ({
+        ...creativeView(item),
+        performanceVerdict: verdicts.get(item.id)?.verdict ?? 'insufficient_data',
+        performanceBottleneck: verdicts.get(item.id)?.bottleneck ?? null,
+        performanceChannels: verdicts.get(item.id)?.channels ?? [],
+      })),
       nextCursor: results.length > pageSize ? items[pageSize - 1].id : null,
     };
   }

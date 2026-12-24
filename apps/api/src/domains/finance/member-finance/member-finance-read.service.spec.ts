@@ -13,7 +13,7 @@ describe('MemberFinanceReadService', () => {
   const workspaceService = {
     resolveWorkspaceMembershipForUser: jest.fn(),
   };
-  const conversion = {};
+  const conversion = { prepareRateSource: jest.fn() };
   let service: MemberFinanceReadService;
 
   beforeEach(() => {
@@ -101,6 +101,29 @@ describe('MemberFinanceReadService', () => {
       service.details('seller-user', 'another-member'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.workspaceMember.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('values accounting snapshots for display while preserving the commission used for settlement', async () => {
+    conversion.prepareRateSource.mockResolvedValue({ getRate: (_from: string, to: string) => to === 'USD' ? 0.04 : null });
+
+    await expect(service.summaries('seller-user', 'USD')).resolves.toEqual([
+      expect.objectContaining({
+        commissionPayable: 75,
+        displayMoney: {
+          commissionEarned: { amount: '4', currency: 'USD' },
+          commissionPayable: { amount: '3', currency: 'USD' },
+          principal: { amount: '1', currency: 'USD' },
+          investorEarnings: { amount: '3', currency: 'USD' },
+          investedTotal: { amount: '4', currency: 'USD' },
+        },
+      }),
+    ]);
+    expect(conversion.prepareRateSource).toHaveBeenCalledTimes(1);
+    await expect(service.summaries('seller-user', 'EUR')).resolves.toEqual([
+      expect.objectContaining({
+        displayMoney: expect.objectContaining({ commissionPayable: { amount: '75', currency: 'UAH', rateUnavailable: true } }),
+      }),
+    ]);
   });
 
   it('keeps another member’s payments, settlements and investments out of a member timeline', async () => {

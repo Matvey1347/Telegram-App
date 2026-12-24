@@ -33,6 +33,9 @@ describe('AI usage retention', () => {
     expect(queries[2].sql).toContain('AND "reserved" = 0');
     expect(queries[3].sql).toContain('DELETE FROM "AiOperationResult"');
     expect(queries[3].sql).not.toContain("'UNKNOWN'");
+    // Answers kept for a repeated posting request, pictures included, live one day.
+    expect(queries[3].sql).toContain('r."version" = ? AND r."createdAt" < ?');
+    expect(queries[3].values).toEqual(expect.arrayContaining(['subscription-route-v1', new Date('2026-10-30T12:00:00Z')]));
     // Reconciliation retracts the original UNKNOWN cube row before writing the
     // settled one, so its dimensions must survive even after 90 days.
     expect(queries[1].sql).toContain('AND NOT EXISTS');

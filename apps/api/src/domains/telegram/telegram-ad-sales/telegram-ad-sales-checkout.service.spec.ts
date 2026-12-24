@@ -78,6 +78,9 @@ function setup(overrides?: { account?: unknown }) {
     },
     telegramAdvertiserActivity: { create: jest.fn() },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn(async () => [
+      { currency: (await prisma.account.findFirst())?.currency },
+    ]),
   };
   const prisma = {
     workspace: {
@@ -493,6 +496,91 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
   });
 
+  it('reserves leads at zero without an account or payment', async () => {
+    const { service, prisma, tx } = setup();
+    const dto = checkoutDto();
+    const request = plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto,
+      dealKind: 'LEADS',
+      payment: undefined,
+      idempotencyKey: 'leads-1',
+      placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    });
+    expect(validateSync(request, { whitelist: true })).toEqual([]);
+    await service.create('user-1', request);
+    expect(tx.telegramAdSale.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          dealKind: 'LEADS',
+          financeSkipped: true,
+        }),
+      }),
+    );
+    expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('stores the planned lead price and count of a new leads deal without creating money', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    const request = plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto,
+      dealKind: 'LEADS',
+      payment: undefined,
+      idempotencyKey: 'leads-2',
+      leadUnitPrice: 2.5,
+      leadCount: 40,
+      placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    });
+    expect(validateSync(request, { whitelist: true })).toEqual([]);
+    await service.create('user-1', request);
+    expect(tx.telegramAdSale.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          dealKind: 'LEADS',
+          leadUnitPrice: 2.5,
+          leadCount: 40,
+        }),
+      }),
+    );
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    for (const bad of [
+      { leadCount: 0 },
+      { leadUnitPrice: -1 },
+      { leadCount: 1.5 },
+    ]) {
+      expect(
+        validateSync(
+          plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+            ...request,
+            ...bad,
+          }),
+          {
+            whitelist: true,
+          },
+        ).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('ignores a planned lead price on an ordinary placement deal', async () => {
+    const { service, tx } = setup();
+    await service.create('user-1', {
+      ...checkoutDto(),
+      leadUnitPrice: 2,
+      leadCount: 3,
+    } as CreateTelegramAdSaleCheckoutDto);
+    const data = (
+      tx.telegramAdSale.create.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      }
+    ).data;
+    expect(data).not.toHaveProperty('leadUnitPrice');
+    expect(data).not.toHaveProperty('leadCount');
+  });
+
   it('creates a finance-skipped checkout without a payment', async () => {
     const { service, prisma, tx, expectedSale } = setup();
     const { payment: _payment, ...reservation } = checkoutDto();
@@ -788,6 +876,55 @@ describe('TelegramAdSalesCheckoutService', () => {
       data: expect.objectContaining({ amount: new Prisma.Decimal(735) }),
     });
   });
+
+  it('accepts a split total whose share sum the browser adds with float noise', async () => {
+    // Shares 0.57 + 1.34 sum to 1.9100000000000001 in JavaScript.
+    const { service, prisma, tx } = setup();
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      { id: 'channel-1', currentSubscribersCount: 30_000 },
+      { id: 'channel-2', currentSubscribersCount: 70_000 },
+    ]);
+    tx.telegramAdSalePlacement.create
+      .mockResolvedValueOnce({ id: 'placement-1', telegramChannelId: 'channel-1', agreedPrice: new Prisma.Decimal(0.57) })
+      .mockResolvedValueOnce({ id: 'placement-2', telegramChannelId: 'channel-2', agreedPrice: new Prisma.Decimal(1.34) });
+    const dto = checkoutDto();
+
+    await service.create('user-1', {
+      ...dto,
+      placements: [
+        { ...dto.placements[0], recommendedPrice: 30 },
+        { ...dto.placements[0], telegramChannelId: 'channel-2', recommendedPrice: 70 },
+      ],
+      priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount: 1.91 },
+      payment: { ...dto.payment, amount: 0.57 + 1.34 },
+    });
+
+    expect(tx.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ amount: new Prisma.Decimal('1.91') }),
+    });
+  });
+
+  it.each([
+    [1.9, 1.91],
+    [1.90995, 1.91],
+    [1.9100001, 1.91],
+    [9_999_999_999.99, 10_000_000_000],
+  ])(
+    'rejects a payment of %s for a requested total price of %s',
+    async (amount, totalAmount) => {
+      const { service, prisma } = setup();
+      const dto = checkoutDto();
+
+      await expect(
+        service.create('user-1', {
+          ...dto,
+          priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount },
+          payment: { ...dto.payment, amount },
+        }),
+      ).rejects.toThrow('Payment amount must equal the total placement price');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects a payment that does not match the requested total price', async () => {
     const { service, prisma } = setup();

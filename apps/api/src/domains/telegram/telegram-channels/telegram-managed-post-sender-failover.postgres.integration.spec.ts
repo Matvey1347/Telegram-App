@@ -1,0 +1,388 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  AmbiguousManagedPostSendError,
+  TelegramManagedPostSendJournalService,
+  DeferredManagedPostSendError,
+  managedPostSendPayloadHash,
+  type ManagedPostSendInput,
+} from './telegram-managed-post-send-journal.service';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
+
+// Explicit opt-in only: a throwaway localhost database, never deployment config.
+const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
+const integration = connectionString ? describe : describe.skip;
+
+integration('Sender failover in the send journal (real PostgreSQL)', () => {
+  let db: PrismaClient;
+  let journal: TelegramManagedPostSendJournalService;
+  let workspaceId: string;
+  let userId: string;
+  let channelId: string;
+  let postId: string;
+
+  beforeAll(async () => {
+    const target = new URL(connectionString!);
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
+      throw new Error(
+        'Publication PostgreSQL tests require a localhost database',
+      );
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: connectionString! }),
+    });
+    await db.$connect();
+    journal = new TelegramManagedPostSendJournalService(db as never);
+  });
+
+  beforeEach(async () => {
+    const id = randomUUID();
+    userId = (
+      await db.user.create({
+        data: {
+          email: `failover-${id}@example.invalid`,
+          name: 'Failover fixture',
+          passwordHash: 'unusable-test-fixture',
+        },
+      })
+    ).id;
+    workspaceId = (
+      await db.workspace.create({ data: { name: `Failover fixture ${id}` } })
+    ).id;
+    const member = await db.workspaceMember.create({
+      data: { workspaceId, userId, role: 'admin' },
+    });
+    channelId = (
+      await db.telegramChannel.create({
+        data: {
+          workspaceId,
+          title: 'Isolated test channel',
+          autoSyncEnabled: false,
+          assignedMemberId: member.id,
+        },
+      })
+    ).id;
+    postId = (
+      await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          assignedMemberId: member.id,
+          title: 'Failover fixture',
+          text: 'Integration fixture only',
+          status: 'PUBLISHING',
+          scheduleMode: 'LOCAL',
+          scheduledAt: new Date(Date.now() - 1000),
+          deliveryClaimOwner: 'owner',
+          deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+        },
+      })
+    ).id;
+  });
+
+  afterEach(async () => {
+    if (postId)
+      await db.telegramManagedPost.deleteMany({
+        where: { id: postId, workspaceId },
+      });
+    if (workspaceId)
+      await db.workspace.deleteMany({ where: { id: workspaceId } });
+    if (userId) await db.user.deleteMany({ where: { id: userId } });
+  });
+
+  afterAll(async () => {
+    await db?.$disconnect();
+  });
+
+  const input = (ordinal: number, sourceId: string): ManagedPostSendInput => ({
+    postId,
+    workspaceId,
+    channelId,
+    sourceType: 'BOT',
+    sourceId,
+    ordinal,
+    payloadHash: managedPostSendPayloadHash({ ordinal, text: 'fixture' }),
+  });
+  const claimed = <T>(call: () => Promise<T>) =>
+    managedPostDeliveryContext.run(
+      { postId, owner: 'owner', signal: new AbortController().signal },
+      call,
+    );
+  const operations = () =>
+    db.telegramManagedPostSendOperation.findMany({
+      where: { postId },
+      orderBy: { ordinal: 'asc' },
+    });
+  async function refuseWith(ordinal: number, sourceId: string) {
+    const attempt = await journal.begin(input(ordinal, sourceId));
+    await journal.rejected(attempt.key, {
+      errorCode: 401,
+      message: 'Unauthorized',
+    });
+  }
+
+  it('hands a refused operation to the next sender and starts it under the claim', async () => {
+    await refuseWith(0, 'primary-bot');
+
+    const attempt = await claimed(() => journal.begin(input(0, 'reserve-bot')));
+
+    expect(attempt.acknowledged).toBe(false);
+    expect(await operations()).toMatchObject([
+      { sourceId: 'reserve-bot', status: 'STARTED', attemptCount: 2 },
+    ]);
+  });
+
+  it('dispatches through the reserve after the primary refusal was recorded as FAILED', async () => {
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'SCHEDULED',
+        deliveryClaimOwner: null,
+        deliveryClaimExpiresAt: null,
+      },
+    });
+    const publication = {
+      publishManagedPost: jest.fn(async () => {
+        const refused = managedPostDeliveryContext.getStore()?.refusedSenders;
+        const primary = !refused?.has('BOT:primary-bot');
+        const attempt = await journal.begin(
+          input(0, primary ? 'primary-bot' : 'reserve-bot'),
+        );
+        if (primary) {
+          const error = {
+            errorCode: 400,
+            message:
+              'Bad Request: need administrator rights in the channel chat',
+          };
+          await journal.rejected(attempt.key, error);
+          await db.telegramManagedPost.update({
+            where: { id: postId },
+            data: { status: 'FAILED', lastError: error.message },
+          });
+          throw new Error(error.message);
+        }
+        await db.telegramManagedPost.update({
+          where: { id: postId },
+          data: { status: 'PUBLISHED', lastError: null },
+        });
+      }),
+    };
+    const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
+      db as never,
+      publication as never,
+      journal,
+      {} as never,
+    );
+
+    await dispatcher.dispatch({
+      id: postId,
+      workspaceId,
+      telegramChannelId: channelId,
+    });
+    const row = () =>
+      db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    // The claim is released last, whatever the outcome was.
+    for (let i = 0; i < 100 && (await row()).deliveryClaimOwner; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(await row()).toMatchObject({
+      status: 'PUBLISHED',
+      deliveryAttemptCount: 1,
+    });
+    expect(publication.publishManagedPost).toHaveBeenCalledTimes(2);
+    expect(await operations()).toMatchObject([
+      { sourceId: 'reserve-bot', status: 'STARTED', attemptCount: 2 },
+    ]);
+  });
+
+  it('keeps a refused operation on its sender when no claim is held', async () => {
+    await refuseWith(0, 'primary-bot');
+
+    await expect(journal.begin(input(0, 'reserve-bot'))).rejects.toThrow();
+
+    expect(await operations()).toMatchObject([
+      { sourceId: 'primary-bot', status: 'SENDER_REFUSED' },
+    ]);
+  });
+
+  it.each(['STARTED', 'UNKNOWN', 'BLOCKED'])(
+    'never hands a %s operation to another sender',
+    async (status) => {
+      await journal.begin(input(0, 'primary-bot'));
+      await db.telegramManagedPostSendOperation.updateMany({
+        where: { postId },
+        data: { status },
+      });
+
+      await expect(
+        claimed(() => journal.begin(input(0, 'reserve-bot'))),
+      ).rejects.toBeInstanceOf(AmbiguousManagedPostSendError);
+
+      expect(await operations()).toMatchObject([
+        { sourceId: 'primary-bot', status },
+      ]);
+    },
+  );
+
+  it('does not repeat an acknowledged part and sends the rest through the reserve', async () => {
+    const first = await journal.begin(input(0, 'primary-bot'));
+    await journal.confirmed(first.key, ['101']);
+    await refuseWith(1, 'primary-bot');
+
+    const replay = await claimed(() => journal.begin(input(0, 'reserve-bot')));
+    const rest = await claimed(() => journal.begin(input(1, 'reserve-bot')));
+
+    expect(replay).toMatchObject({ acknowledged: true, messageIds: ['101'] });
+    expect(rest.acknowledged).toBe(false);
+    expect(await operations()).toMatchObject([
+      { ordinal: 0, sourceId: 'primary-bot', status: 'ACKED' },
+      { ordinal: 1, sourceId: 'reserve-bot', status: 'STARTED' },
+    ]);
+  });
+
+  it('lets an interrupted failover continue with the sender the next claim picks', async () => {
+    await refuseWith(0, 'primary-bot');
+    await claimed(() => journal.begin(input(0, 'reserve-bot')));
+    await db.telegramManagedPostSendOperation.updateMany({
+      where: { postId },
+      data: { status: 'READY' },
+    });
+
+    await expect(journal.begin(input(0, 'primary-bot'))).rejects.toThrow();
+    const attempt = await claimed(() => journal.begin(input(0, 'third-bot')));
+
+    expect(attempt.acknowledged).toBe(false);
+    expect(await operations()).toMatchObject([
+      { sourceId: 'third-bot', status: 'STARTED' },
+    ]);
+  });
+
+  it('lists the senders that refused this post and nothing else', async () => {
+    await refuseWith(0, 'primary-bot');
+    await journal.begin(input(1, 'other-bot'));
+
+    expect(
+      await journal.refusedSenders(postId, workspaceId, channelId),
+    ).toEqual(['BOT:primary-bot']);
+  });
+
+  describe('confirmed 429 (plan 5.5)', () => {
+    async function floodWith(ordinal: number, sourceId: string, seconds = 60) {
+      const attempt = await journal.begin(input(ordinal, sourceId));
+      await journal.rejected(attempt.key, {
+        errorCode: 429,
+        retryAfterSeconds: seconds,
+      });
+    }
+    const claimedLimited = <T>(call: () => Promise<T>, senders: string[]) =>
+      managedPostDeliveryContext.run(
+        {
+          postId,
+          owner: 'owner',
+          signal: new AbortController().signal,
+          rateLimited: new Set(senders),
+        },
+        call,
+      );
+
+    it('hands only the rejected operation to the reserve while the token is paused', async () => {
+      const first = await journal.begin(input(0, 'primary-bot'));
+      await journal.confirmed(first.key, ['101']);
+      await floodWith(1, 'primary-bot');
+
+      const replay = await claimedLimited(
+        () => journal.begin(input(0, 'reserve-bot')),
+        ['BOT:primary-bot'],
+      );
+      const rest = await claimedLimited(
+        () => journal.begin(input(1, 'reserve-bot')),
+        ['BOT:primary-bot'],
+      );
+
+      expect(replay).toMatchObject({ acknowledged: true, messageIds: ['101'] });
+      expect(rest.acknowledged).toBe(false);
+      expect(await operations()).toMatchObject([
+        { ordinal: 0, sourceId: 'primary-bot', status: 'ACKED' },
+        {
+          ordinal: 1,
+          sourceId: 'reserve-bot',
+          status: 'STARTED',
+          errorCode: null,
+        },
+      ]);
+    });
+
+    it('keeps the paused operation on its bot without the claim authorisation', async () => {
+      await floodWith(0, 'primary-bot');
+
+      await expect(
+        claimed(() => journal.begin(input(0, 'reserve-bot'))),
+      ).rejects.toBeInstanceOf(DeferredManagedPostSendError);
+
+      expect(await operations()).toMatchObject([
+        { sourceId: 'primary-bot', status: 'REJECTED', errorCode: 429 },
+      ]);
+    });
+
+    it('lets any sender take the operation once the pause is over', async () => {
+      await floodWith(0, 'primary-bot');
+      await db.telegramManagedPostSendOperation.updateMany({
+        where: { postId },
+        data: { retryAt: new Date(Date.now() - 1000) },
+      });
+
+      await claimed(() => journal.begin(input(0, 'reserve-bot')));
+
+      expect(await operations()).toMatchObject([
+        { sourceId: 'reserve-bot', status: 'STARTED' },
+      ]);
+    });
+
+    it.each(['STARTED', 'UNKNOWN'])(
+      'never hands a %s operation over even with the authorisation',
+      async (status) => {
+        await journal.begin(input(0, 'primary-bot'));
+        await db.telegramManagedPostSendOperation.updateMany({
+          where: { postId },
+          data: { status, errorCode: 429 },
+        });
+
+        await expect(
+          claimedLimited(
+            () => journal.begin(input(0, 'reserve-bot')),
+            ['BOT:primary-bot'],
+          ),
+        ).rejects.toBeInstanceOf(AmbiguousManagedPostSendError);
+      },
+    );
+
+    it('reports the limited senders, token evidence from another channel and the channel slot', async () => {
+      await floodWith(0, 'primary-bot');
+      const limited = await journal.rateLimitedSenders(
+        postId,
+        workspaceId,
+        channelId,
+      );
+      expect(limited.senders).toEqual(['BOT:primary-bot']);
+      expect(limited.pauseMs).toBe(60_000);
+      // A rejected request is not a delivered message: the slot is still free.
+      expect(await journal.channelSlotFree(channelId)).toBe(true);
+      expect(
+        await journal.tokenRateLimitedElsewhere('primary-bot', channelId),
+      ).toBe(false);
+      expect(
+        await journal.tokenRateLimitedElsewhere(
+          'primary-bot',
+          'another-channel',
+        ),
+      ).toBe(true);
+      const first = await journal.begin(input(1, 'primary-bot'));
+      expect(await journal.channelSlotFree(channelId)).toBe(false);
+      await journal.confirmed(first.key, ['5']);
+      expect(
+        await journal.channelSlotFree(channelId, new Date(Date.now() + 2000)),
+      ).toBe(true);
+    });
+  });
+});

@@ -6,7 +6,7 @@ import { RotateCcw } from "lucide-react";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
-import { Button, ConfirmDeleteModal } from "@/components/ui/primitives";
+import { Button, ConfirmActionModal } from "@/components/ui/primitives";
 import { useAppToast } from "@/providers/toast-provider";
 import { TelegramCardMenuAction } from "./telegram-card-actions-menu";
 import { useI18n } from "@/providers/i18n-provider";
@@ -103,7 +103,7 @@ export function ResetChannelScheduledPostsButton({
           </span>
         </Button>
       )}
-      <ConfirmDeleteModal
+      <ConfirmActionModal
         open={confirmationOpen}
         onClose={() => setConfirmationOpen(false)}
         entityName={channelTitle}

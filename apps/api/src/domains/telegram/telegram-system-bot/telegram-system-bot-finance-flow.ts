@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 type Choice = { text: string; callback_data: string };
 type AccountChoice = {
   id: string;
@@ -31,7 +32,7 @@ export function financeAccountChoice(
     kind: 'ACCOUNT',
     text: 'Choose account:',
     buttons: accounts.map((account, index) => ({
-      text: `${account.emoji ?? '💳'} ${account.name} · ${account.currency}`,
+      text: `${account.emoji ?? nxIcon('costs')} ${account.name} · ${account.currency}`,
       callback_data: `finance:account:${draftId}:${index}`,
     })),
   };
@@ -49,7 +50,7 @@ export function financeTransferAccountChoice(
     text:
       direction === 'from' ? 'Transfer from account:' : 'Transfer to account:',
     buttons: available.map((account, index) => ({
-      text: `${account.emoji ?? '💳'} ${account.name} · ${account.currency}`,
+      text: `${account.emoji ?? nxIcon('costs')} ${account.name} · ${account.currency}`,
       callback_data: `finance:${direction}:${draftId}:${index}`,
     })),
   };

@@ -9,8 +9,11 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
+import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LOCAL_SITE_DIR, SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
+import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, saveSnapshot } from "./snapshot.mjs";
+import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -20,6 +23,8 @@ export const STATUSES = {
   accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
+  backlog: { label: "в бэклоге", color: "#c9ced6" },
+  blocked: { label: "заблокировано: 2 раунда ревью без мержа или блокер", color: "#e05a4f" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
 export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
@@ -111,6 +116,31 @@ export function mergedPullRequests(ref = TASKS_REF(), root = ROOT) {
   }
 }
 
+// Last commit date per task file on main (status changes land there).
+export function taskFileCommits(tasks, ref = TASKS_REF(), root = ROOT) {
+  const out = {};
+  try {
+    const log = gitRun(["log", "--name-only", "--format=%x00%cI", ref, "--", "tasks"], root).split("\0").slice(1);
+    for (const chunk of log) {
+      const [date, ...files] = chunk.trim().split("\n");
+      for (const f of files) {
+        const id = /^tasks\/(\d+)-/.exec(f)?.[1];
+        if (id && !out[id]) out[id] = date;
+      }
+    }
+  } catch {}
+  // Executor branches (any ref): commits titled "R<id> ..." are movement too.
+  try {
+    const log = gitRun(["log", "--all", "--since=14 days ago", "--format=%cI%x00%s"], root).split("\n");
+    for (const line of log) {
+      const [date, subject = ""] = line.split("\0");
+      const id = /^R(\d+)\b/.exec(subject)?.[1];
+      if (id && (!out[id] || date > out[id])) out[id] = date;
+    }
+  } catch {}
+  return out;
+}
+
 export function loadUsage(dir = join(ROOT, "tasks", "usage")) {
   let files = [];
   try {
@@ -174,24 +204,17 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit }) {
+export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
-  const notes = [optimizerNotes, ...cost, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit });
+  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
+  const notes = [...cost, ...health, ...flags].filter(Boolean).join("\n");
+  return renderOwnerDigest({ tasks, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
-const MARK_START = "<!-- tasks:table:start -->";
-const MARK_END = "<!-- tasks:table:end -->";
 export function roadmapTable(tasks) {
   const rows = tasks.map((t) => `| ${t.id} | ${PROJECTS[t.project]} | ${t.stage} | ${t.title} | ${STATUSES[t.status].label} | ${t.links || "—"} | ${t.depends.length ? t.depends.join(", ") : "—"} |`);
-  return [MARK_START, "| # | Проект | Этап | Задача | Статус | Issue / PR | Зависит от |", "|---|---|---|---|---|---|---|", ...rows, MARK_END].join("\n");
-}
-export function syncRoadmap(text, tasks) {
-  const a = text.indexOf(MARK_START);
-  const b = text.indexOf(MARK_END);
-  if (a < 0 || b < 0) throw new Error("docs/ROADMAP.md: table markers not found");
-  return text.slice(0, a) + roadmapTable(tasks) + text.slice(b + MARK_END.length);
+  return ["| # | Проект | Этап | Задача | Статус | Issue / PR | Зависит от |", "|---|---|---|---|---|---|---|", ...rows].join("\n");
 }
 
 function args(argv) {
@@ -215,6 +238,13 @@ export function readPublication(dir) {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
 
+// The snapshot the site shows: the email reads the same JSON, so counts and spend
+// cannot differ from the site. Null when nothing was ever published.
+export function readPublishedSnapshot(publication, snapDir = SNAP_DIR) {
+  if (!publication?.publishedAt) return null;
+  try { return JSON.parse(readFileSync(join(snapDir, `${publication.publishedAt.replaceAll(":", "-")}.json`), "utf8")); } catch { return null; }
+}
+
 function recordPublication(dir, state) {
   const file = join(dir, "site-publication.json");
   const temp = `${file}.${process.pid}.tmp`;
@@ -223,18 +253,18 @@ function recordPublication(dir, state) {
 }
 
 function publish({ dir, deploy = true, signature, mainCommit } = {}) {
-  const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR });
+  // Only the designated checkout deploys; a local build never touches the published snapshots.
+  if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
+  const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR, snapDir: LOCAL_SNAP_DIR });
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
   const previous = readPublication(dir);
   const pending = { at: latest?.at, reason: "pending", signature, mainCommit };
   recordPublication(dir, { ...previous, pending });
-  try {
-    deploySite(out);
-  } catch (e) {
-    pending.reason = /api-deployments-free-per-day/.test(`${e.stderr ?? ""}
-${e.message}`)
-      ? "vercel-limit" : "deploy-failed";
+  const hostResult = progressHostPublisher()(out);
+  console.error(`progress host: ${hostResult}`);
+  if (hostResult !== "host-published") {
+    pending.reason = "deploy-failed";
     recordPublication(dir, { ...previous, pending });
     console.error(`site: ${pending.reason}; local snapshot ${pending.at ?? "unknown"}; last published snapshot ${previous.publishedAt ?? "unknown"}`);
     return pending.reason;
@@ -242,6 +272,15 @@ ${e.message}`)
   recordPublication(dir, { publishedAt: latest?.at, publishedMainCommit: mainCommit });
   console.error(`site deployed: ${SITE_URL}`);
   return "published";
+}
+
+// A short or unusable T3 report must not erase the last valid 30-day
+// reconciliation: keep the published one with its own dates and read time.
+export function keepPublishedT3(snap, readPublished) {
+  if (snap.spend?.t3?.byProvider) return snap;
+  const kept = readPublished()?.spend?.t3;
+  if (kept?.byProvider) snap.spend = { ...snap.spend, t3: kept };
+  return snap;
 }
 
 export function siteSignature({ tasks, spend, merges = [] }) {
@@ -257,7 +296,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
     totals(spend.otherProjects),
-    t3 && [t3.sinceDay, t3.untilDay, Object.entries(t3.byProvider).sort()
+    t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);
 }
@@ -266,29 +305,33 @@ export function siteSignature({ tasks, spend, merges = [] }) {
 // Called by delegate.mjs after each launch and by the coordinator after each
 // executor report, so the site follows the work instead of a 4-hour timer.
 // Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
-export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
+export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true, snapshot = null, sha = null } = {}) {
+  if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
   const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
-  // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
   // A merge into main is an event: refresh within 5 minutes, otherwise keep the 15-minute gap.
   const shaStamp = join(dir, "site-last-main-sha");
-  const sha = mainSha();
+  sha ??= mainSha();
   const mainMoved = !!sha && (!existsSync(shaStamp) || readFileSync(shaStamp, "utf8") !== sha);
   const previous = readPublication(dir);
-  const gap = force || (deploy && mainMoved && previous.pending?.reason !== "vercel-limit")
+  const gap = force || (deploy && mainMoved)
     ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
   const attempt = join(dir, "site-last-attempt");
-  const stamps = deploy ? [stamp, attempt] : [stamp, join(dir, "site-last-publish")];
+  const stamps = deploy ? [stamp, attempt] : [stamp];
   if (gap > 0 && stamps.some((file) => existsSync(file) && Date.now() - statSync(file).mtimeMs < gap)) return "throttled";
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
-    tasks ??= loadMainTasks(sha || TASKS_REF()); // only after the throttle: ~100 git calls are not paid on every request
-    const state = collect({ tasks, config: readConfig() });
-    saveUsageState(state);
-    const snap = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
+    if (!snapshot) {
+      tasks ??= loadMainTasks(sha || TASKS_REF());
+      const state = collect({ tasks, config: readConfig() });
+      if (deploy) saveUsageState(state);
+      snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha });
+    }
+    const snap = snapshot;
+    keepPublishedT3(snap, () => readPublishedSnapshot(previous));
     const localSigFile = join(dir, "site-last-local-signature");
     const { at: _at, ...localData } = snap;
     const localSig = JSON.stringify(localData);
@@ -296,29 +339,18 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
       writeFileSync(stamp, snap.at);
       return "unchanged";
     }
-    // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
+    // Skip the deploy when nothing a viewer can see changed, .
     const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
-    const dayFile = join(dir, "site-deploys-today");
-    const today = new Date().toISOString().slice(0, 10);
-    const [day, n] = existsSync(dayFile) ? readFileSync(dayFile, "utf8").split(" ") : ["", "0"];
-    const used = day === today ? Number(n) : 0;
     const keepPending = deploy && previous.pending?.signature === sig && previous.pending.mainCommit === sha;
     if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) return "unchanged";
-    if (deploy && used >= (mainMoved ? 60 : 48)) {
-      if (!keepPending) saveSnapshot(snap);
-      recordPublication(dir, { ...previous, pending: { at: keepPending ? previous.pending.at : snap.at, reason: "daily-cap", signature: sig, mainCommit: sha } });
-      writeFileSync(attempt, snap.at);
-      return "daily-cap";
-    }
-    if (!keepPending) saveSnapshot(snap);
+    if (!keepPending) saveSnapshot(snap, deploy ? SNAP_DIR : LOCAL_SNAP_DIR);
     if (deploy) writeFileSync(attempt, snap.at);
     const result = publish({ dir, deploy, signature: sig, mainCommit: sha });
     if (result === "published" || result === "built") writeFileSync(stamp, snap.at);
     if (!deploy && result === "built") writeFileSync(localSigFile, localSig);
     if (result !== "published") return result;
     writeFileSync(sigFile, sig);
-    writeFileSync(dayFile, `${today} ${used + 1}`);
     if (sha) writeFileSync(shaStamp, sha);
     return "published";
   } finally {
@@ -356,19 +388,31 @@ async function main([cmd, ...rest]) {
   const dir = dirname(USAGE_FILE);
   const at = new Date().toISOString();
   if (cmd === "digest") {
-    let notes = "";
-    try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
     const tasks = loadMainTasks(sha || TASKS_REF());
     const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
-    const input = { tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes, logos, now: new Date(at), mainCommit: sha };
-    const report = renderDigest({ ...input, publication: readPublication(dir) });
-    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan: report.plan, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha, now: input.now }));
-    if (o.publish) publish({ dir });
-    const { subject, html } = o.publish ? renderDigest({ ...input, publication: readPublication(dir) }) : report;
+    const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), merges: mergedPullRequests(sha || TASKS_REF()) });
+    const { plan } = renderDigest({ tasks, state, activity, now: new Date(at) });
+    const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    if (!o["no-snapshot"]) saveSnapshot(snap, LOCAL_SNAP_DIR);
+    if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
+    // Counts and spend come from the snapshot the site shows, also after a failed or capped
+    // publication; without any publication the local data is used and labelled as such.
+    const publication = readPublication(dir);
+    const published = readPublishedSnapshot(publication);
+    const accounts = published?.accounts?.map((row) => ({
+      ...row,
+      id: state?.accounts?.find((a) => a.provider === row.provider && a.label === row.label)?.id,
+    }));
+    const shown = published ? {
+      tasks: published.tasks,
+      state: { accounts, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects },
+    } : { tasks, state };
+    const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
+    const { subject, html } = renderDigest(input);
     if (o.out) {
       writeFileSync(o.out, html);
       // Inline logo attachments for Gmail send_message, in cid order (att0, att1).
@@ -378,21 +422,21 @@ async function main([cmd, ...rest]) {
     }
     console.log(o.out ? subject : html);
   } else if (cmd === "site") {
-    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(sha || TASKS_REF()), state: readUsageState(), merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha }));
-    publish({ dir, deploy: !o["no-deploy"] });
+    const deploy = !o["no-deploy"];
+    if (deploy && !isPublisherCheckout(ROOT)) { console.error("site: not-publisher"); return; }
+    const snapshot = o.snapshot ? buildSnapshot({ tasks: loadMainTasks(sha || TASKS_REF()), state: readUsageState(), merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha }) : null;
+    const result = deploy || snapshot ? publishNow({ deploy, snapshot, sha }) : publish({ dir, deploy });
+    console.error(`site: ${result}`);
   } else if (cmd === "collect") {
     const state = await collectWithQuotaReads({ tasks: loadMainTasks(), config: readConfig() });
     saveUsageState(state);
     console.log(JSON.stringify(state, null, 2));
   } else if (cmd === "roadmap") {
-    const file = join(ROOT, "docs", "ROADMAP.md");
-    const text = readFileSync(file, "utf8");
-    const next = syncRoadmap(text, loadTasks());
-    if (o.check && next !== text) {
-      console.error("docs/ROADMAP.md is out of date: node tools/agents/progress.mjs roadmap");
-      process.exit(1);
-    }
-    if (!o.check) writeFileSync(file, next);
+    // The table is not committed (every status PR conflicted on it). Loading the tasks
+    // validates them for CI; the table is printed only on request.
+    const tasks = loadTasks();
+    if (o.print) console.log(roadmapTable(tasks));
+    else console.log(`${tasks.length} tasks are valid; the table is not stored in docs/ROADMAP.md, use --print`);
   } else if (cmd === "log") {
     if (!PROVIDERS.includes(o.provider) || o.task === undefined) throw new Error("log needs --task and --provider claude|codex");
     writeRecord({ kind: "spend", at, task: Number(o.task), provider: o.provider, role: o.role ?? "impl", model: o.model, weeklyPct: num(o.weekly), fiveHourPct: num(o["five-hour"]), minutes: num(o.minutes), source: o.source ?? "manual", note: o.note });
@@ -402,15 +446,47 @@ async function main([cmd, ...rest]) {
   } else if (cmd === "publish") {
     console.error(`site: ${publishNow({ force: !!o.force, deploy: !o["no-deploy"] })}`);
   } else if (cmd === "watch") {
-    // Event-driven refresh without a manual run: a main merge moves the SHA, publishNow throttles to 5 minutes.
-    const tick = () => { try { console.error(`site: ${publishNow({ deploy: !o["no-deploy"] })}`); } catch (e) { console.error(`watch: ${e.message}`); } };
+    // Polls the origin/main ref every 5 minutes (a git fetch is the only idle work); collection
+    // and deploy happen only when the SHA moved or a failed publication is pending.
+    const deploy = !o["no-deploy"];
+    if (deploy && !isPublisherCheckout(ROOT)) { console.error("site: not-publisher"); return; }
+    const shaFile = join(dir, "site-last-main-sha");
+    const tick = () => {
+      try {
+        if (!deploy) { console.error(`site: ${publishNow({ deploy })}`); return; }
+        const sha = mainSha();
+        const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
+        console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ sha }) })}`);
+      } catch (e) { console.error(`watch: ${e.message}`); }
+    };
     tick();
-    setInterval(tick, 5 * 60_000);
+    if (!o.once) setInterval(tick, 5 * 60_000);
+  } else if (cmd === "watch-install" || cmd === "watch-uninstall") {
+    // One-time dev-only launchd agent on the publisher checkout; no logs, no daemon, no new service.
+    if (process.platform !== "darwin") throw new Error("the progress watcher installs through launchd on macOS");
+    if (!isPublisherCheckout(ROOT)) throw new Error("manage the watcher from the publisher checkout");
+    const plist = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+    const domain = `gui/${process.getuid()}`;
+    try { execFileSync("launchctl", ["bootout", `${domain}/${LAUNCHD_LABEL}`], { stdio: "ignore" }); } catch {}
+    if (cmd === "watch-uninstall") { if (existsSync(plist)) unlinkSync(plist); return; }
+    mkdirSync(dirname(plist), { recursive: true });
+    writeFileSync(plist, launchdPlist({ node: process.execPath, script: join(ROOT, "tools", "agents", "progress.mjs"), root: ROOT }));
+    execFileSync("launchctl", ["bootstrap", domain, plist], { stdio: "ignore" });
+    console.error(`watcher installed: ${plist}`);
   } else if (cmd === "models") {
     // Spend per model on queue tasks, in API-price equivalent dollars.
     const tasks = loadMainTasks();
     const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
     console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
+  } else if (cmd === "plan-evidence") {
+    // R103 acceptance: plan author/model, executor models, spend vs median per task.
+    const ids = String(o.task ?? "").split(",").map(Number).filter(Number.isFinite);
+    if (!ids.length) { console.error("usage: progress.mjs plan-evidence --task N[,M] [--no-collect]"); process.exit(2); }
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
+    const results = planEvidence(tasks, state, ids, { planExists: (p) => existsSync(join(ROOT, p)) });
+    console.log(renderPlanEvidence(results));
+    if (!results.every((r) => r.ok)) process.exitCode = 1;
   } else if (cmd === "cost") {
     // Coordination/development ratio; --create writes a "saving" task when a limit is breached.
     const tasks = loadTasks();
@@ -420,10 +496,21 @@ async function main([cmd, ...rest]) {
     const task = o.create ? proposeSavingTask(tasks, state) : null;
     if (task) {
       writeFileSync(join(ROOT, "tasks", task.file), task.text);
-      const road = join(ROOT, "docs", "ROADMAP.md");
-      writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
+  } else if (cmd === "context") {
+    // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
+    const { coordinatorContext } = await import("./coordinator-context.mjs");
+    const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), limit: o.limit ? Number(o.limit) : undefined });
+    console.log(r.line);
+    if (r.over.length) process.exitCode = 1;
+  } else if (cmd === "health") {
+    const tasks = loadMainTasks();
+    const { perTask } = o["no-collect"] ? (readUsageState() ?? {}) : collect({ tasks, config: readConfig() });
+    const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks), merges: mergedPullRequests() });
+    const h = summarizeHealth({ tasks, perTask, activity });
+    console.log(h.lines.length ? h.lines.join("\n") : "Бюджет и застревание: все задачи в норме.");
+    for (const st of h.stages) console.log(`Этап ${st.stage}: ${st.spent} п.п. из ${st.estimate} (${st.ratio ?? "—"}×)`);
   } else if (cmd === "budget") {
     const tasks = loadMainTasks();
     const { perTask } = collect({ tasks, config: readConfig() });
@@ -432,7 +519,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--no-deploy]");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] [--print] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | health [--no-collect] | cost [--create] [--no-collect] | plan-evidence --task N[,M] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 

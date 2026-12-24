@@ -1,0 +1,86 @@
+"use client";
+
+import { useCallback, useRef, useState } from "react";
+import { apiErrorMessage, withQuietApiFeedback } from "@/lib/api";
+import { useAppToast } from "@/providers/toast-provider";
+
+export type ModalActionState = "idle" | "pending" | "success" | "error";
+
+export type ModalActionResult<T> =
+  | { status: "success"; value: T }
+  | { status: "error"; error: unknown }
+  | { status: "busy" };
+
+export class ModalActionBusyError extends Error {
+  constructor() {
+    super("Another action is already in progress.");
+    this.name = "ModalActionBusyError";
+  }
+}
+
+type ModalActionOptions<T> = {
+  successMessage?: string | ((value: T) => string);
+  /** Overrides the server message in the error alert. */
+  errorMessage?: string | ((error: unknown) => string);
+  /** Rethrow the failure after the alert, for callers that keep their own inline error state. */
+  rethrow?: boolean;
+};
+
+function errorText(error: unknown) {
+  if (error instanceof Error && error.message && !("isAxiosError" in error)) {
+    return error.message;
+  }
+  return apiErrorMessage(error);
+}
+
+/**
+ * One create/save/delete action inside a modal or form: `pending` drives the
+ * modal body loader and the footer, success shows one compact alert, failure
+ * shows one error alert and leaves the modal and its data untouched.
+ * Never starts a loading toast. Closing the modal is the caller's job on success.
+ */
+export function useModalAction() {
+  const { pushToast } = useAppToast();
+  const [state, setState] = useState<ModalActionState>("idle");
+  const inFlight = useRef(false);
+
+  const run = useCallback(
+    async <T>(
+      action: () => Promise<T>,
+      options: ModalActionOptions<T> = {},
+    ): Promise<ModalActionResult<T>> => {
+      if (inFlight.current) {
+        if (options.rethrow) throw new ModalActionBusyError();
+        return { status: "busy" };
+      }
+      inFlight.current = true;
+      setState("pending");
+      try {
+        const value = await withQuietApiFeedback(action);
+        setState("success");
+        const message =
+          typeof options.successMessage === "function"
+            ? options.successMessage(value)
+            : options.successMessage;
+        if (message) pushToast(message, "success");
+        return { status: "success", value };
+      } catch (error) {
+        setState("error");
+        const message =
+          typeof options.errorMessage === "function"
+            ? options.errorMessage(error)
+            : (options.errorMessage ?? errorText(error));
+        pushToast(message, "error");
+        if (options.rethrow) throw error;
+        return { status: "error", error };
+      } finally {
+        inFlight.current = false;
+        setState((current) => current === "pending" ? "idle" : current);
+      }
+    },
+    [pushToast],
+  );
+
+  const reset = useCallback(() => setState("idle"), []);
+  return { state, pending: state === "pending", run, reset };
+}

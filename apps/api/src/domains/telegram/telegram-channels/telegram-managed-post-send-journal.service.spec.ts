@@ -49,11 +49,12 @@ function setup() {
 describe('Managed post durable send journal', () => {
   it('acknowledges accepted sends and skips a duplicate request after retry', async () => {
     const { service, input, current } = setup();
-    const call = jest.fn().mockResolvedValue({ id: '123' });
+    const call = jest.fn().mockResolvedValue({ id: '123', date: 1797843600 });
     await expect(
       service.runOperation(input, call, (value: { id: string }) => [value.id]),
     ).resolves.toEqual(['123']);
     expect(current().status).toBe('ACKED');
+    expect(current().telegramPublishedAt).toEqual(new Date('2026-12-21T09:00:00Z'));
     await expect(
       service.runOperation(input, call, (value: { id: string }) => [value.id]),
     ).resolves.toEqual(['123']);
@@ -165,6 +166,67 @@ describe('Managed post durable send journal', () => {
     }
   });
 
+  it('separates a sender refusal from a content refusal', async () => {
+    const cases: [string, string][] = [
+      ['Forbidden: bot was kicked from the channel chat', 'SENDER_REFUSED'],
+      ['Bad Request: message is too long', 'BLOCKED'],
+    ];
+    for (const [message, status] of cases) {
+      const { service, input, current } = setup();
+      await expect(
+        service.runOperation(
+          input,
+          async () => {
+            throw {
+              confirmedRejection: true,
+              errorCode: message.startsWith('Forbidden') ? 403 : 400,
+              message,
+            };
+          },
+          () => [],
+        ),
+      ).rejects.toMatchObject({ message });
+      expect(current().status).toBe(status);
+    }
+  });
+
+  it('keeps a sender refusal on the same sender and reports it as a sender refusal', async () => {
+    const { service, input, current } = setup();
+    await service.begin(input);
+    await service.rejected('operation', {
+      errorCode: 401,
+      message: 'Unauthorized',
+    });
+    expect(current().status).toBe('SENDER_REFUSED');
+    expect(current().retryAt).toBeNull();
+    await expect(service.begin(input)).rejects.toMatchObject({
+      retryAt: null,
+    });
+    await expect(
+      service.summarise('post', 'workspace', 'channel'),
+    ).resolves.toEqual({
+      state: 'BLOCKED',
+      retryAt: null,
+      senderRefused: true,
+    });
+  });
+
+  it('does not report a content refusal as a sender refusal', async () => {
+    const { service, input } = setup();
+    await service.begin(input);
+    await service.rejected('operation', {
+      errorCode: 400,
+      message: 'message is too long',
+    });
+    await expect(
+      service.summarise('post', 'workspace', 'channel'),
+    ).resolves.toEqual({
+      state: 'BLOCKED',
+      retryAt: null,
+      senderRefused: false,
+    });
+  });
+
   it('refuses payload changes or cross-workspace use after an operation exists', async () => {
     const { service, input } = setup();
     await service.begin(input);
@@ -186,5 +248,57 @@ describe('Managed post durable send journal', () => {
     const hash = managedPostSendPayloadHash({ text: 'private content' });
     expect(hash).toMatch(/^[a-f0-9]{64}$/);
     expect(hash).not.toContain('private');
+  });
+});
+
+describe('Managed post failures before the first send', () => {
+  const notSent = () =>
+    Object.assign(new Error('media download failed'), {
+      explicitRejected: true,
+      notSent: true,
+      errorCode: 408,
+    });
+
+  function retrySetup(attemptCount: number) {
+    const context = setup();
+    const update =
+      context.prisma.telegramManagedPostSendOperation.updateMany.getMockImplementation()!;
+    context.prisma.telegramManagedPostSendOperation.updateMany.mockImplementation(
+      async (args) => {
+        const min = args.where.attemptCount?.gte;
+        if (min && attemptCount < min) return { count: 0 };
+        return update(args);
+      },
+    );
+    return context;
+  }
+
+  it('retries without a delay and sends once, without duplicating an accepted retry', async () => {
+    const { service, input, current } = retrySetup(1);
+    const call = jest
+      .fn()
+      .mockRejectedValueOnce(notSent())
+      .mockResolvedValue(['123']);
+    const run = () =>
+      service.runOperation(input, call, (ids: string[]) => ids);
+
+    await expect(run()).rejects.toThrow('media download failed');
+    expect(current()).toMatchObject({ status: 'REJECTED', errorCode: 408 });
+    expect(current().retryAt.getTime()).toBeLessThanOrEqual(Date.now());
+    await expect(run()).resolves.toEqual(['123']);
+    await expect(run()).resolves.toEqual(['123']);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks a failure that keeps repeating', async () => {
+    const { service, input, current } = retrySetup(5);
+    await expect(
+      service.runOperation(
+        input,
+        () => Promise.reject(notSent()),
+        () => [],
+      ),
+    ).rejects.toThrow('media download failed');
+    expect(current()).toMatchObject({ status: 'BLOCKED', retryAt: null });
   });
 });

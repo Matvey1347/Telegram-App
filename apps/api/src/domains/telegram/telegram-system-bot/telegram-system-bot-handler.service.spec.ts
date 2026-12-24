@@ -566,14 +566,14 @@ describe('TelegramSystemBotHandlerService', () => {
       'token',
       expect.objectContaining({
         text: expect.stringContaining(
-          '📢 Channels: 3 (own 2, external 1)\n👥 Subscribers: 1,250',
+          'Channels: 3 (own 2, external 1)',
         ),
       }),
     );
     expect(api.sendMessage).toHaveBeenCalledWith(
       'token',
       expect.objectContaining({
-        text: expect.stringContaining('✅ Profit: <b>180 UAH</b>'),
+        text: expect.stringContaining('Profit: <b>180 UAH</b>'),
       }),
     );
   });

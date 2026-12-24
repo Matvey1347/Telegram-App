@@ -138,6 +138,7 @@ describe('TelegramChannelsService importChannel', () => {
           telegramChatId: '123456',
           inviteLink: 'https://t.me/+dtmYmT-l2Mo1Yzgy',
           pendingJoinRequestsCount: 302,
+          pendingJoinRequestsVerified: true,
         }),
       }),
     );

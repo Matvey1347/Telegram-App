@@ -1,4 +1,6 @@
 import sharp from 'sharp';
+import { addTelegramAiPostingGlassWatermark } from './telegram-ai-posting-glass-watermark';
+import type { TelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import {
   TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES,
   TELEGRAM_AI_POSTING_MAX_REFERENCE_IMAGE_BYTES,
@@ -143,7 +145,8 @@ export function telegramAiPostingWatermarkBounds(
   return { size, ringSize, left, top };
 }
 
-export async function addTelegramAiPostingAvatarWatermark(
+/** The previous flat look: the round avatar inside a white ring. Kept for channels that switch Liquid Glass off. */
+async function addTelegramAiPostingRingWatermark(
   imageBytes: Buffer,
   avatarBytes: Buffer,
   sizePercent = 12,
@@ -185,4 +188,22 @@ export async function addTelegramAiPostingAvatarWatermark(
     ])
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
+}
+
+export function addTelegramAiPostingAvatarWatermark(
+  imageBytes: Buffer,
+  avatarBytes: Buffer,
+  sizePercent = 12,
+  opacityPercent = 100,
+  xPercent = 100,
+  yPercent = 100,
+  glass = true,
+  look: TelegramAiPostingWatermarkLook = 'auto',
+) {
+  return glass
+    ? sharp(imageBytes).metadata().then(({ width = 1024, height = 1024 }) =>
+        addTelegramAiPostingGlassWatermark(
+          imageBytes, avatarBytes, telegramAiPostingWatermarkBounds(width, height, sizePercent, xPercent, yPercent), opacityPercent, look,
+        ))
+    : addTelegramAiPostingRingWatermark(imageBytes, avatarBytes, sizePercent, opacityPercent, xPercent, yPercent);
 }

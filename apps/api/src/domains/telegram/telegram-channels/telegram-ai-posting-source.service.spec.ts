@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TelegramAiPostingSourceService } from './telegram-ai-posting-source.service';
 
 describe('TelegramAiPostingSourceService', () => {
-  const make = () => {
+  const make = (env: Record<string, string> = {}) => {
     const prisma: any = {
       telegramChannel: {
         findFirstOrThrow: jest.fn().mockResolvedValue({
@@ -14,10 +17,27 @@ describe('TelegramAiPostingSourceService', () => {
       telegramPost: { findMany: jest.fn() },
     };
     return {
-      service: new TelegramAiPostingSourceService(prisma),
+      service: new TelegramAiPostingSourceService(prisma, { get: (name: string) => env[name] } as never),
       prisma,
     };
   };
+
+  it('reads images of the local AI-posting stack from disk instead of refusing a localhost URL', async () => {
+    // Regression: «Отправить в бота» failed with AI_POSTING_SOURCE_URL_INVALID on the local copy (task 192).
+    const dir = mkdtempSync(join(tmpdir(), 'local-media-'));
+    try {
+      mkdirSync(join(dir, 'telegram/post-images/ab/cd'), { recursive: true });
+      const bytes = Buffer.alloc(512, 7);
+      writeFileSync(join(dir, 'telegram/post-images/ab/cd/card.jpg'), bytes);
+      const { service } = make({ DATABASE_ENV: 'local', LOCAL_OBJECT_STORAGE_DIR: dir, B2_KEY_ID: '' });
+      const fetch = jest.spyOn(service as any, 'fetchPublic');
+      await expect(service.downloadImage('http://localhost:4310/local-object-storage/telegram/post-images/ab/cd/card.jpg'))
+        .resolves.toEqual(bytes);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it('searches the open image index and accepts only public-domain HTTPS results', async () => {
     const { service } = make();
@@ -132,6 +152,32 @@ describe('TelegramAiPostingSourceService', () => {
     expect(result.sourceContexts.join(' ')).toContain('https://company.example/news/first');
     expect(result.sourceContexts.join(' ')).not.toContain('token=secret');
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps new evidence in the source context alongside an extensive published archive', async () => {
+    const { service, prisma } = make();
+    prisma.telegramPost.findMany.mockResolvedValue(Array.from({ length: 150 }, (_, index) => ({
+      text: `Published article ${index}`, postDate: new Date('2026-10-10'), imageUrls: [],
+    })));
+    jest.spyOn(service as any, 'fetchPublic').mockResolvedValue(Buffer.from('<article>Fresh verified case.</article>'));
+    const result = await service.collect({
+      workspaceId: 'w', channelId: 'c',
+      config: { historyMode: 'all', sources: [{ id: 'news', type: 'website', value: 'https://company.example/news/case', enabled: true, useImages: false }] },
+    });
+    expect(result.sourceContexts[0]).toContain('Fresh verified case.');
+    expect(result.history[0].text).toBe('Published article 0');
+  });
+
+  it.each(['PUBLIC', 'PRIVATE'])('exposes an archive permalink only for a public channel (%s)', async (accessMode) => {
+    const { service, prisma } = make();
+    prisma.telegramChannel.findFirstOrThrow.mockResolvedValue({
+      title: 'Target channel', username: 'test_channel', accessMode,
+    });
+    prisma.telegramPost.findMany.mockResolvedValue([
+      { text: 'Previous article', telegramMessageId: '42', postDate: new Date('2026-10-10'), imageUrls: [] },
+    ]);
+    const result = await service.collect({ workspaceId: 'w', channelId: 'c', config: { historyMode: 'all' } });
+    expect(result.history[0].publicPostUrl).toBe(accessMode === 'PUBLIC' ? 'https://t.me/test_channel/42' : undefined);
   });
 
   it('distinguishes a reachable empty feed from an unavailable one', async () => {

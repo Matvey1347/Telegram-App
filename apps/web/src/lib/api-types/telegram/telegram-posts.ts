@@ -58,6 +58,8 @@ export type TelegramManagedPostGroupSummary = {
   sidebarPosition?: number | null;
 };
 export type TelegramManagedPost = TelegramManagedPostAiOrigin & {
+  /** Set by the post's check when it released a held schedule admission. */
+  scheduleAdmissionReleased?: boolean;
   id: string;
   workspaceId: string;
   telegramChannelId: string;

@@ -374,6 +374,7 @@ export class TelegramChannelLifecycleService {
     // with another archive operation or repeats after the channel is archived.
     if (!result.count)
       return this.telegramChannelCatalogService.findOne(userId, id);
+    notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     notifyScheduledTaskDueWorkChanged('telegram.channel_reminders.due');
     return this.telegramChannelCatalogService.findOne(userId, id);
   }
@@ -389,29 +390,8 @@ export class TelegramChannelLifecycleService {
     // Same conditional mutation makes restore idempotent without a no-op write.
     if (!result.count)
       return this.telegramChannelCatalogService.findOne(userId, id);
+    notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     notifyScheduledTaskDueWorkChanged('telegram.channel_reminders.due');
-    return this.telegramChannelCatalogService.findOne(userId, id);
-  }
-
-  async moveToTest(userId: string, id: string) {
-    const workspaceId =
-      await this.telegramChannelsSupportService.workspace(userId);
-    await this.telegramChannelCatalogService.findOne(userId, id);
-    await this.prisma.telegramChannel.updateMany({
-      where: { id, workspaceId, archivedAt: null, isTest: false },
-      data: { isTest: true },
-    });
-    return this.telegramChannelCatalogService.findOne(userId, id);
-  }
-
-  async moveToActive(userId: string, id: string) {
-    const workspaceId =
-      await this.telegramChannelsSupportService.workspace(userId);
-    await this.telegramChannelCatalogService.findOne(userId, id);
-    await this.prisma.telegramChannel.updateMany({
-      where: { id, workspaceId, archivedAt: null, isTest: true },
-      data: { isTest: false },
-    });
     return this.telegramChannelCatalogService.findOne(userId, id);
   }
 }

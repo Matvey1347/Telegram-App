@@ -63,24 +63,24 @@ export function createTelegramSourcesApi({
     options?: { signal?: AbortSignal },
   ) => Promise<TResult>;
 }) {
+  const listNetworks = (displayCurrency?: string) =>
+    getAllPaginatedItems<TelegramChannelNetwork>("/telegram-channel-networks", { displayCurrency });
   const telegramChannelNetworksApi = {
     listPage: async (params?: PaginationParams) =>
       getPaginated<TelegramChannelNetwork>(
         "/telegram-channel-networks",
         params,
       ),
-    list: async () =>
-      getAllPaginatedItems<TelegramChannelNetwork>(
-        "/telegram-channel-networks",
-      ),
+    list: () => listNetworks(),
+    listForDisplay: listNetworks,
     listOptions: async () =>
       (await api.get<TelegramChannelNetworkOption[]>(
         "/telegram-channel-networks/options",
       )).data,
-    get: async (id: string) =>
+    get: async (id: string, displayCurrency?: string) =>
       (
         await api.get<TelegramChannelNetworkDetail>(
-          `/telegram-channel-networks/${id}`,
+          `/telegram-channel-networks/${id}`, { params: { displayCurrency } },
         )
       ).data,
     create: async (payload: CreateTelegramChannelNetworkPayload) =>

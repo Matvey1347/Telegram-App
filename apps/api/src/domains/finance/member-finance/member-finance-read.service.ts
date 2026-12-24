@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueCurrentMoney } from '../../../common/value-dated-money';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { valueDashboardTransactions } from '../../operations/dashboard/dashboard-transaction-valuation';
@@ -386,7 +387,7 @@ export class MemberFinanceReadService {
     }
   }
 
-  async summaries(userId: string) {
+  async summaries(userId: string, displayCurrency?: string) {
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
     const workspace = await this.prisma.workspace.findUniqueOrThrow({
@@ -404,12 +405,25 @@ export class MemberFinanceReadService {
         : [membership.id];
     if (memberIds.length === 0) return [];
     const rows = await this.summaryRows(membership.workspaceId, memberIds);
-    return memberIds.map((id) =>
+    const summaries = memberIds.map((id) =>
       this.presentSummary(id, workspace.primaryCurrency, rows.byMember.get(id)),
     );
+    if (!displayCurrency) return summaries;
+    const valuesByMember = summaries.map((summary) => [
+      summary.commissionEarned, summary.commissionPayable,
+      Math.max(0, summary.investments.principal), summary.investments.investorEarnings, summary.investments.total,
+    ]);
+    const values = await valueCurrentMoney(this.conversion, membership.workspaceId, displayCurrency,
+      valuesByMember.flat().map((amount) => ({ amount: String(amount), currency: workspace.primaryCurrency })),
+    );
+    return summaries.map((summary, index) => {
+      const start = index * valuesByMember[index].length;
+      const [commissionEarned, commissionPayable, principal, investorEarnings, investedTotal] = values.slice(start, start + valuesByMember[index].length);
+      return { ...summary, displayMoney: { commissionEarned, commissionPayable, principal, investorEarnings, investedTotal } };
+    });
   }
 
-  async details(userId: string, memberId: string) {
+  async details(userId: string, memberId: string, displayCurrency?: string) {
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
     if (membership.role !== WorkspaceRole.owner && membership.id !== memberId) {
@@ -488,6 +502,10 @@ export class MemberFinanceReadService {
         }),
       ),
     ].sort((a, b) => b.date.localeCompare(a.date));
+    const display = displayCurrency ? await valueCurrentMoney(
+      this.conversion, membership.workspaceId, displayCurrency,
+      timeline.map(({ amount }) => ({ amount: String(amount), currency: workspace.primaryCurrency })),
+    ) : undefined;
     return {
       member: {
         id: member.id,
@@ -500,7 +518,7 @@ export class MemberFinanceReadService {
         workspace.primaryCurrency,
         rows.byMember.get(memberId),
       ),
-      timeline,
+      timeline: display ? timeline.map((entry, index) => ({ ...entry, displayAmount: display[index] })) : timeline,
     };
   }
 }

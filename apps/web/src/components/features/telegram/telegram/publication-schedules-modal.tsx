@@ -166,6 +166,7 @@ export function PublicationSchedulesModal({
       void queryClient.invalidateQueries({
         queryKey: telegramPublicationScheduleKeys.calendarRoot(),
       });
+      setDeleteTarget(null);
       closeEditor();
       pushToast("Schedule deleted", "success");
     },
@@ -186,6 +187,39 @@ export function PublicationSchedulesModal({
         title="Publication schedules"
         titleIcon={<CalendarClock size={19} aria-hidden="true" />}
         size="xl"
+        loading={save.isPending || remove.isPending}
+        footer={
+          editorOpen ? (
+            <div className="flex flex-wrap justify-between gap-2">
+              <div>
+                {editingId ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => {
+                      const schedule = schedules.data?.find(
+                        (item) => item.id === editingId,
+                      );
+                      if (schedule) setDeleteTarget(schedule);
+                    }}
+                  >
+                    <Trash2 size={16} /> Delete
+                  </Button>
+                ) : null}
+              </div>
+              {!modalDrafts.pendingDrafts.length || editingId ? (
+                <Button
+                  type="button"
+                  disabled={!valid}
+                  loading={save.isPending}
+                  onClick={() => save.mutate()}
+                >
+                  Save schedule
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
         leadingHeaderAction={editorOpen ? (
           <ModalBackButton label="Back to schedules" onClick={closeEditor} />
         ) : undefined}
@@ -227,45 +261,14 @@ export function PublicationSchedulesModal({
             deletingId={remove.isPending ? (remove.variables ?? null) : null}
           />
         )}
-        {editorOpen ? (
-          <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-neutral-800 pt-4">
-            <div>
-              {editorOpen && editingId ? (
-                <Button
-                  type="button"
-                  variant="danger"
-                  disabled={remove.isPending}
-                  onClick={() => {
-                    const schedule = schedules.data?.find(
-                      (item) => item.id === editingId,
-                    );
-                    if (schedule) setDeleteTarget(schedule);
-                  }}
-                >
-                  <Trash2 size={16} /> Delete
-                </Button>
-              ) : null}
-            </div>
-            <div className="flex gap-2">
-              {editorOpen &&
-              (!modalDrafts.pendingDrafts.length || editingId) ? (
-                <Button
-                  type="button"
-                  disabled={save.isPending || !valid}
-                  onClick={() => save.mutate()}
-                >
-                  {save.isPending ? "Saving…" : "Save schedule"}
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
       </Modal>
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         entityName={deleteTarget?.name ?? "schedule"}
         description="The schedule and its channel assignments will be permanently removed."
+        autoCloseOnConfirm={false}
+        pending={remove.isPending}
         onConfirm={() =>
           deleteTarget ? remove.mutateAsync(deleteTarget.id) : undefined
         }

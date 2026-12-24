@@ -227,11 +227,12 @@ export async function writeFinanceImport(input: {
   stopIfAborted(signal);
 
   const transactionIds = idMap(transactions);
+  const debtIds = idMap(document.data.debts ?? []);
   const preservedValuations = financeSettlementValuations(document);
   const accountByRef = new Map(accounts.map((row) => [row.ref, row]));
   const categoryByRef = new Map(categories.map((row) => [row.ref, row]));
   await tx.financeTransaction.createMany({
-    data: transactions.map((row) => {
+    data: [...transactions.filter((row) => !row.refund), ...transactions.filter((row) => row.refund)].map((row) => {
       const account = accountByRef.get(row.accountRef)!;
       const category = row.categoryRef
         ? categoryByRef.get(row.categoryRef)
@@ -252,6 +253,13 @@ export async function writeFinanceImport(input: {
         purpose,
         amount,
         economicAmount,
+        ...(row.refund ? {
+          refundOfId: transactionIds.get(row.refund.expenseRef)!,
+          refundParticipant: row.refund.participant.trim(),
+          refundDebtId: row.refund.debtRef ? debtIds.get(row.refund.debtRef) : undefined,
+          refundAmountInExpenseCurrency: decimal(row.refund.amountInExpenseCurrency),
+          refundShare: row.refund.share ? decimal(row.refund.share) : undefined,
+        } : {}),
         currency: account.currency,
         ...(preserved
           ? {
@@ -342,6 +350,7 @@ export async function writeFinanceImport(input: {
     accountIds,
     categoryIds,
     transactionIds,
+    debtIds,
     delivery,
     presentation,
     onProgress,
@@ -369,8 +378,10 @@ export async function writeFinanceImport(input: {
       data: document.data.debtGrowths.map((row) => ({
         profileId,
         debtId: obligations.debtIds.get(row.debtRef)!,
-        transactionId: transactionIds.get(row.transactionRef)!,
+        transactionId: row.transactionRef === null ? null : transactionIds.get(row.transactionRef)!,
         amount: new Prisma.Decimal(row.amount),
+        debtVersion: row.debtVersion,
+        reversedDebtVersion: row.reversedDebtVersion,
         createdAt: new Date(row.createdAt),
       })),
     });

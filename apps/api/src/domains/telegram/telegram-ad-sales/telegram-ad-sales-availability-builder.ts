@@ -47,6 +47,7 @@ export type AvailabilityPlacement = {
     advertiserName: string | null;
     advertiserNameSnapshot: string | null;
     status: unknown;
+    dealKind?: 'PLACEMENT' | 'LEADS';
     financeSkipped?: boolean;
     paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID' | null;
     saleAgreedAmount?: Prisma.Decimal;
@@ -149,7 +150,18 @@ export function buildAdSalesAvailability(input: AvailabilityBuildInput) {
   const managedByChannel = groupByChannel(input.managedOrganicPosts);
   const placementsByChannel = groupByChannel(input.placements);
   const slots: Array<
-    { channelId: string; date: string } & Record<string, unknown>
+    {
+      channelId: string;
+      date: string;
+      existingPlacement:
+        | ({
+            id: string;
+            saleId: string;
+            dealKind?: 'PLACEMENT' | 'LEADS';
+            financeSkipped: boolean;
+          } & Record<string, unknown>)
+        | null;
+    } & Record<string, unknown>
   > = [];
   const summaries: Array<{
     channelId: string;
@@ -327,6 +339,7 @@ export function buildAdSalesAvailability(input: AvailabilityBuildInput) {
                   existing.sale?.advertiserName ??
                   null,
                 saleStatus: existing.sale?.status ?? null,
+                dealKind: existing.sale?.dealKind,
                 financeSkipped: existing.sale?.financeSkipped ?? false,
                 paymentStatus: existing.sale?.paymentStatus ?? null,
                 agreedPrice: decimalToString(existing.agreedPrice),

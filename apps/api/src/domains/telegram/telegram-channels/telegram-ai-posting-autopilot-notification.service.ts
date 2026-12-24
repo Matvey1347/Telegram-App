@@ -5,29 +5,39 @@ import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiPostingAutopilotNotificationsService } from '../../operations/notifications/ai-posting-autopilot-notifications.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { publicWebOrigin } from '../../../config/deployment-config';
 
 import {
+  type AiSubscriptionShare,
+  autopilotCombinedReportLines,
   autopilotReportLines,
   publicationNotificationChannel,
   publicationNotificationChannelSelect,
   publicationNotificationHtml,
 } from '../../operations/notifications/publication-notification-message';
 
-type RunNotificationSummary = {
-  coverageDays: number;
+export type RunNotificationSummary = {
+  /** Null for a killed run, which never measured its stock. */
+  coverageDays: number | null;
   targetCoverageDays: number;
   criticalDraftThreshold: number;
   readyDrafts: number;
   generated: number;
+  errorCount?: number;
+  schedulingErrorCount?: number;
   scheduledInWindow: number;
   errors: string[];
   scheduleMode: string;
   scheduled?: number;
+  /** The reserve is still being filled: a later run reports the whole top-up. */
+  topUpPending?: boolean;
+  nextCheckHours?: number;
   scheduledThrough?: string | null;
   channelTitle?: string;
   timezone?: string;
   costs?: Record<string, string>;
   unknownCosts?: number;
+  subscription?: AiSubscriptionShare;
   costBreakdown?: Awaited<ReturnType<typeof readAutopilotRunCosts>>['costBreakdown'];
   spheres?: string[];
   rubrics?: string[];
@@ -62,16 +72,27 @@ export class TelegramAiPostingAutopilotNotificationService {
         channelId,
         result.channelTitle,
       );
-      const lines = autopilotReportLines(channel, {
-        generated: result.generated,
-        scheduled: result.scheduled ?? 0,
-        coverageDays: result.coverageDays,
-        readyDrafts: result.readyDrafts,
-        errorCount: result.errors.length,
-        totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
-        unknownCosts: result.unknownCosts,
-        costBreakdown: result.costBreakdown,
-      });
+      const lines = autopilotReportLines(
+        channel,
+        {
+          generated: result.generated,
+          scheduled: result.scheduled ?? 0,
+          scheduleMode: result.scheduleMode,
+          coverageDays: result.coverageDays,
+          readyDrafts: result.readyDrafts,
+          errorCount: result.errorCount ?? result.errors.length,
+          schedulingErrorCount: result.schedulingErrorCount,
+          errorCodes: result.errors,
+          totalCost:
+            costs.length || (result.costBreakdown && !result.unknownCosts)
+              ? total.toString()
+              : null,
+          unknownCosts: result.unknownCosts,
+          subscription: result.subscription,
+          costBreakdown: result.costBreakdown,
+        },
+        this.postsHref(channelId, runId),
+      );
       await service.notify({
         workspaceId,
         channelId,
@@ -95,11 +116,74 @@ export class TelegramAiPostingAutopilotNotificationService {
           telegramHtml: publicationNotificationHtml(lines),
         },
       });
+      return true;
     } catch (error) {
       await this.recordNotificationFailure(
         runId,
         classifyAutopilotError(error),
       );
+      return false;
+    }
+  }
+
+  /** One Telegram report per workspace tick instead of one per channel. */
+  async emitCombinedRunSummary(
+    workspaceId: string,
+    items: { channelId: string; runId: string; result: RunNotificationSummary }[],
+  ) {
+    if (items.length < 2) {
+      let sent = true;
+      for (const { channelId, runId, result } of items)
+        sent = await this.emitRunSummary(workspaceId, channelId, runId, result);
+      return sent;
+    }
+    const service = await this.moduleRef.resolve(
+      AiPostingAutopilotNotificationsService,
+      undefined,
+      { strict: false },
+    );
+    const failed = items.some(({ result }) => result.errors.length > 0);
+    try {
+      const rows = await Promise.all(
+        items.map(async ({ channelId, runId, result }) => {
+          const costs = Object.values(result.costs ?? {});
+          const total = costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0));
+          return {
+            channel: await this.reportChannel(workspaceId, channelId, result.channelTitle),
+            postsHref: this.postsHref(channelId, runId),
+            metrics: {
+              generated: result.generated,
+              scheduled: result.scheduled ?? 0,
+              scheduleMode: result.scheduleMode,
+              coverageDays: result.coverageDays,
+              readyDrafts: result.readyDrafts,
+              errorCount: result.errorCount ?? result.errors.length,
+              schedulingErrorCount: result.schedulingErrorCount,
+              errorCodes: result.errors,
+              totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
+              unknownCosts: result.unknownCosts,
+              subscription: result.subscription,
+              costBreakdown: result.costBreakdown,
+            },
+          };
+        }),
+      );
+      const lines = autopilotCombinedReportLines(rows);
+      await service.notify({
+        workspaceId,
+        channelId: items[0].channelId,
+        runId: items[0].runId,
+        event: 'WEEKLY_REPORT',
+        destination: await this.destination(workspaceId, failed),
+        ...(failed ? { priority: 'HIGH' as const } : {}),
+        title: lines[0].text,
+        body: lines.slice(1).map(({ text }) => text).join('\n'),
+        metadata: { channels: rows.length, telegramHtml: publicationNotificationHtml(lines) },
+      });
+      return true;
+    } catch (error) {
+      await this.recordNotificationFailure(items[0].runId, classifyAutopilotError(error));
+      return false;
     }
   }
 
@@ -117,6 +201,7 @@ export class TelegramAiPostingAutopilotNotificationService {
     const event =
       errorType.includes('BUDGET') ||
       errorType.includes('AI_API') ||
+      errorType.includes('AI_SUBSCRIPTION') ||
       errorType.includes('QUOTA')
         ? 'AI_API_OR_BUDGET_FAILURE'
         : errorType.includes('IMAGE')
@@ -124,11 +209,15 @@ export class TelegramAiPostingAutopilotNotificationService {
           : 'PLANNING_OR_PUBLICATION_FAILURE';
     const channel = await this.reportChannel(workspaceId, channelId);
     const receipt = await readAutopilotRunCosts(this.prisma, workspaceId, channelId, runId).catch(() => null);
-    const totalCost = receipt ? Object.values(receipt.costs).reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0)).toString() : null;
+    const costs = Object.values(receipt?.costs ?? {});
+    const totalCost =
+      costs.length || (receipt && !receipt.unknownCosts)
+        ? costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0)).toString()
+        : null;
     const lines = autopilotReportLines(channel, {
-      generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1,
-      totalCost, unknownCosts: receipt?.unknownCosts, costBreakdown: receipt?.costBreakdown,
-    });
+      generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1, errorCodes: [errorType],
+      totalCost, unknownCosts: receipt?.unknownCosts, subscription: receipt?.subscription, costBreakdown: receipt?.costBreakdown,
+    }, this.postsHref(channelId, runId));
     await service.notify({
       workspaceId,
       channelId,
@@ -156,6 +245,14 @@ export class TelegramAiPostingAutopilotNotificationService {
     return failure
       ? settings.autopilotErrorNotificationDestination
       : settings.autopilotNotificationDestination;
+  }
+
+  /** Browser link scoped to the report's run; none when the public web origin is unknown. */
+  private postsHref(channelId: string, runId: string) {
+    const origin = publicWebOrigin();
+    // Telegram readers follow this link: plain HTTP only for a local address, HTTPS everywhere else.
+    const safe = origin && (origin.startsWith('https://') || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(origin));
+    return safe && origin ? `${origin}/telegram-posts/${encodeURIComponent(channelId)}/ai-posting?autopilotRunId=${encodeURIComponent(runId)}` : undefined;
   }
 
   private async reportChannel(

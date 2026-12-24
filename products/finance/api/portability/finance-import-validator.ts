@@ -23,6 +23,7 @@ import {
   validateReferenceGraph,
 } from '@consumer-finance/api/portability/finance-import-validation';
 import { validateFinanceImportLedger } from '@consumer-finance/api/portability/finance-import-ledger-validator';
+import { validateFinanceImportRefunds } from './finance-import-refund-validator';
 
 const FORMAT = 'telegram-system.consumer-finance';
 const MAX_TOTAL_ROWS = 5_000;
@@ -114,6 +115,8 @@ export function validateFinanceImportDocument(
           'debtRef',
           'transactionRef',
           'amount',
+          'debtVersion',
+          'reversedDebtVersion',
           'createdAt',
         ])
       : [];
@@ -143,7 +146,12 @@ export function validateFinanceImportDocument(
   for (const [index, row] of growths.entries()) {
     const path = `data.debtGrowths[${index}]`;
     requireRef(row.debtRef, `${path}.debtRef`, debtRefs);
-    requireRef(row.transactionRef, `${path}.transactionRef`, transactionRefs);
+    requireRef(
+      row.transactionRef,
+      `${path}.transactionRef`,
+      transactionRefs,
+      row.reversedDebtVersion !== undefined,
+    );
     text(row.amount, `${path}.amount`, { max: 80 });
     try {
       const amount = new Prisma.Decimal(row.amount as string);
@@ -158,12 +166,14 @@ export function validateFinanceImportDocument(
       fail(`${path}.amount`, 'Expected a positive amount');
     }
     instant(row.createdAt, `${path}.createdAt`);
+    if (row.transactionRef == null) continue;
     const pair = JSON.stringify([row.debtRef, row.transactionRef]);
     if (growthPairs.has(pair))
       fail(path, 'Duplicate debt and transaction pair');
     growthPairs.add(pair);
   }
   const transferRefs = refs(data, 'transfers');
+  validateFinanceImportRefunds(data.transactions, data.debts, growths, accountByRef, transactionByRef);
   const goalRefs = refs(data, 'savingsGoals');
   const investmentRefs = refs(data, 'investments');
   const regularPaymentRefs = refs(data, 'regularPayments');
@@ -230,6 +240,7 @@ export function validateFinanceImportDocument(
     version,
     debts: data.debts,
     settlements,
+    growths,
     accountRefs,
     accountByRef,
     transactionRefs,

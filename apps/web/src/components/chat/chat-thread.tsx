@@ -133,7 +133,7 @@ export function ChatThread({
   return (
     <div className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${presentation === "telegram" ? colors.thread : ""}`}>
       {header ? <header className={`shrink-0 border-b px-3 py-2 md:px-4 ${presentation === "telegram" ? colors.chrome : "border-neutral-800 bg-neutral-900/95"}`}>{header}</header> : null}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={`relative flex min-h-0 flex-1 flex-col ${presentation === "telegram" ? colors.wallpaper : ""}`}>
       {historyOverlay ? <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">{historyOverlay}</div> : null}
       <div
         ref={scrollRef}
@@ -165,8 +165,10 @@ export function ChatThread({
                 capabilities={capabilities}
                 actions={{ ...actions, onJumpToReply: (id) => {
                   const original = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find((item) => item.dataset.messageId === id);
-                  if (original) { original.scrollIntoView({ block: "center", behavior: "smooth" }); original.tabIndex = -1; original.focus({ preventScroll: true }); }
-                  else actions?.onJumpToReply?.(id);
+                  if (original) { original.scrollIntoView({ block: "center", behavior: "smooth" }); original.tabIndex = -1; original.focus({ preventScroll: true }); return true; }
+                  if (!actions?.onJumpToReply) return false;
+                  actions.onJumpToReply(id);
+                  return true;
                 } }}
                 actionsOpen={activeActionsId === actionId}
                 onActionsOpenChange={actions || !contextMenuOnly ? (open) => setActiveActionsId((current) => open ? actionId : current === actionId ? null : current) : undefined}

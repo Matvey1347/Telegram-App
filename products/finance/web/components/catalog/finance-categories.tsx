@@ -19,6 +19,7 @@ import {
   Modal,
   Select,
 } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { IconAvatar } from "@consumer-finance/web/components/ui/finance-icon-avatar";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -210,6 +211,7 @@ function CategoryEditor({
   onSaved: (item: ConsumerFinanceCategory) => void;
 }) {
   const t = financeCategoriesCopy(locale);
+  const { pushToast } = useFinanceFeedback();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(editing?.name ?? "");
   const [type, setType] = useState<ConsumerFinanceTransactionType>(
@@ -249,7 +251,9 @@ function CategoryEditor({
       setName("");
       setParentId("");
       setIconSource(undefined); // next create suggests an icon again
+      pushToast(t.savedToast, "success");
     },
+    onError: () => pushToast(t.categorySaveError, "error"),
   });
   const descendants = editing
     ? categoryDescendantIds(categories, editing.id)
@@ -270,7 +274,18 @@ function CategoryEditor({
           setOpen(false);
           onClose();
         }}
+        loading={mutation.isPending}
         title={editing ? t.editCategory : t.addCategory}
+        footer={
+          <Button
+            className="w-full"
+            loading={mutation.isPending}
+            disabled={!name.trim() || mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
+            {mutation.isPending ? t.saving : t.save}
+          </Button>
+        }
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -342,18 +357,6 @@ function CategoryEditor({
                 ))}
             </Select>
           </FormField>
-          <Button
-            className="w-full sm:col-span-2"
-            disabled={!name.trim() || mutation.isPending}
-            onClick={() => mutation.mutate()}
-          >
-            {mutation.isPending ? t.saving : t.save}
-          </Button>
-          {mutation.isError ? (
-            <p className="text-sm text-rose-300 sm:col-span-2">
-              {t.categorySaveError}
-            </p>
-          ) : null}
         </div>
       </Modal>
     </>
