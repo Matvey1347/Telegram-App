@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { Amount } from "@/components/ui/v2/amount";
 import { workspaceMembersApi } from "@/lib/api";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { workspacePathIsAllowed } from "@/lib/features/workspace/workspace-route-access";
 import { workspaceKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
@@ -20,11 +21,15 @@ export function AnalyticsInvestors({ currency }: { currency: string }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const context = useAppShellWorkspace();
   const access = context?.availableWorkspaces.find((item) => item.id === context.workspaceId)?.access;
+  // The capital splits above also open with other finance rights; amounts by person need this one.
+  const canView = workspaceCan(access, "finance.view");
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: workspaceKeys.investors(),
     queryFn: workspaceMembersApi.investmentsSummary,
     staleTime: 300_000,
+    enabled: canView,
   });
+  if (!canView) return null;
   if (isLoading) return <Skeleton className="h-20 w-full" />;
   if (isError)
     return <ErrorState text={ru ? "Не удалось загрузить, кто сколько вложил" : "Could not load who invested how much"} onRetry={() => void refetch()} />;

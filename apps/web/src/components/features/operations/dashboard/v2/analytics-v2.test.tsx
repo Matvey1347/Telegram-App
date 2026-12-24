@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardComparison } from "@telegram-system/shared";
-import { getDashboardComparison, getDashboardSummary, workspaceMembersApi, type DashboardSummary } from "@/lib/api";
+import { getDashboardComparison, getDashboardSummary, workspaceMembersApi, type DashboardSummary, type WorkspaceInfo } from "@/lib/api";
+import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AnalyticsV2 } from "./analytics-v2";
 import { requestsText } from "./analytics-money";
 
@@ -44,10 +45,17 @@ const comparison = (now: number | null, before: number | null, channels = [chann
 const investor = (name: string, totalInvestedPrimary: number) =>
   ({ member: { id: name, user: { id: name, name, email: `${name}@example.test` } }, totalInvestedPrimary });
 
-function show(node: ReactNode = <AnalyticsV2>{() => <p>Classic blocks</p>}</AnalyticsV2>) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+const page = <AnalyticsV2>{() => <p>Classic blocks</p>}</AnalyticsV2>;
+function show(node: ReactNode = page, permissionKeys = ["dashboard.view", "finance.view"], client = newClient()) {
+  const access = { isOwner: false, featureIds: ["dashboard", "finance", "members"], permissionKeys };
+  const workspace = { id: "w1", name: "W", role: "member", access } as unknown as WorkspaceInfo;
+  return render(<QueryClientProvider client={client}>
+    <AppShellWorkspaceContext.Provider value={{ workspaceId: "w1", availableWorkspaces: [workspace], onSwitchWorkspace: vi.fn() }}>
+      {node}
+    </AppShellWorkspaceContext.Provider>
+  </QueryClientProvider>);
 }
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const block = async (name: string) => (await screen.findByRole("heading", { name })).closest("section")!;
 
 beforeEach(() => {
@@ -78,6 +86,25 @@ describe("v2 Analytics", () => {
     expect(row).toHaveAttribute("href", "/workspace-members");
     expect(row).toHaveTextContent(/all time3,000\.5 \$/);
     expect(within(row).getByRole("img", { name: "Bob, Ann" })).toBeVisible();
+  });
+
+  it("does not ask for the investors for a role that may only add finance records", async () => {
+    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000)]);
+    show(page, ["dashboard.view", "finance.create"]);
+    await block("Capital contributions");
+    expect(workspaceMembersApi.investmentsSummary).not.toHaveBeenCalled();
+    expect(screen.queryByText("Who invested how much")).toBeNull();
+  });
+
+  it("hides investors that were loaded before finance.view was taken away", async () => {
+    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000)]);
+    const client = newClient();
+    const before = show(page, ["dashboard.view", "finance.view"], client);
+    await screen.findByText("Who invested how much");
+    before.unmount();
+    show(page, ["dashboard.view", "finance.create"], client);
+    await block("Capital contributions");
+    expect(screen.queryByText("Who invested how much")).toBeNull();
   });
 
   it("keeps cents and says when the investors fail to load", async () => {
