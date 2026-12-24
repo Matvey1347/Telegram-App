@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -18,7 +18,7 @@ test('requires independent configured credentials', () => {
   assert.throws(() => createProgressHost({ dataDir: '/tmp', viewSecret: view, publishSecret: view }));
   assert.throws(() => createProgressHost({ dataDir: 'relative', viewSecret: view, publishSecret: publish }));
 });
-test('protects all content and persists immutable validated history', async () => {
+test('protects all content and keeps only the newest validated snapshot', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'progress-host-')); let host = await start(dir);
   const request = (path, opts) => fetch(host.url + path, opts);
   const post = data => request('/publish', { method: 'POST', headers: { authorization: `Bearer ${publish}` }, body: data });
@@ -37,12 +37,17 @@ test('protects all content and persists immutable validated history', async () =
     assert.equal((await post(first)).status, 204);
     assert.equal((await post(first)).status, 204);
     assert.equal((await post(JSON.stringify({ ...JSON.parse(first), tasks: [] }))).status, 409);
+    // An older snapshot left by a previous version of the host, and a crash leftover.
+    await writeFile(join(dir, '2026-12-01T00-00-00.000Z.json'), '{}');
+    await writeFile(join(dir, 'snapshot.1.tmp'), 'x');
     assert.equal((await post(second)).status, 204);
+    assert.equal((await post(first)).status, 204);
+    assert.deepEqual((await readdir(dir)).sort(), ['2026-12-11T10-00-00.000Z.json', 'index.json']);
     await new Promise(resolve => host.server.close(resolve)); host = await start(dir);
     const index = await (await request('/data/index.json', { headers: { authorization: auth } })).json();
-    assert.equal(index.length, 2); assert.equal(index[0].usd, 5);
-    assert.equal(await (await request(`/data/${index[0].file}`, { headers: { authorization: auth } })).text(), first);
-    assert.equal(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).length, 2);
+    assert.equal(index.length, 1); assert.equal(index[0].usd, 5);
+    assert.equal(await (await request(`/data/${index[0].file}`, { headers: { authorization: auth } })).text(), second);
+    assert.equal(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).length, 1);
   } finally { await new Promise(resolve => host.server.close(resolve)); await rm(dir, { recursive: true, force: true }); }
 });
 test('email sign-in verifies against the Nexeloq API and only for allowed emails', async () => {
