@@ -123,7 +123,10 @@ describe('TelegramSystemBotConnectionsService', () => {
   });
 
   it('consumes the group code once and stores workspace chat metadata', async () => {
-    prisma.workspace.findFirst.mockResolvedValue({ id: 'workspace-a' });
+    prisma.workspace.findFirst.mockResolvedValue({
+      id: 'workspace-a',
+      publicationCheckDestination: 'TELEGRAM_GROUP',
+    });
     prisma.workspace.updateMany.mockResolvedValue({ count: 1 });
     await expect(
       notificationConnections.consumeNotificationGroupLink(
@@ -147,6 +150,27 @@ describe('TelegramSystemBotConnectionsService', () => {
       }),
     );
   });
+
+  it.each(['TELEGRAM_PRIVATE', 'DISABLED'])(
+    'keeps the daily check schedule of the %s route when a group is linked',
+    async (publicationCheckDestination) => {
+      prisma.workspace.findFirst.mockResolvedValue({
+        id: 'workspace-a',
+        publicationCheckDestination,
+      });
+      prisma.workspace.updateMany.mockResolvedValue({ count: 1 });
+      await expect(
+        notificationConnections.consumeNotificationGroupLink(
+          'one-time-token-value',
+          '-100123',
+          'Ops group',
+        ),
+      ).resolves.toBe(true);
+      expect(
+        prisma.workspace.updateMany.mock.calls[0][0].data,
+      ).not.toHaveProperty('publicationCheckDueAt');
+    },
+  );
 
   it('creates an expiring workspace notification account link independent of its creator', async () => {
     prisma.workspaceMember.findFirst.mockResolvedValue({ role: 'admin' });

@@ -76,7 +76,7 @@ export class TelegramSystemBotNotificationConnectionsService {
         telegramNotificationLinkTokenHash: tokenHash,
         telegramNotificationLinkExpiresAt: { gt: new Date() },
       },
-      select: { id: true },
+      select: { id: true, publicationCheckDestination: true },
     });
     if (!workspace) return false;
     const linked = await this.prisma.workspace.updateMany({
@@ -90,8 +90,11 @@ export class TelegramSystemBotNotificationConnectionsService {
         telegramNotificationChatTitle: chatTitle?.slice(0, 255) ?? null,
         telegramNotificationLinkTokenHash: null,
         telegramNotificationLinkExpiresAt: null,
-        // Arms the daily publication check for the newly linked group.
-        publicationCheckDueAt: new Date(),
+        // Arms the daily publication check for the newly linked group. A personal
+        // or disabled route keeps its own schedule.
+        ...(workspace.publicationCheckDestination === 'TELEGRAM_GROUP' && {
+          publicationCheckDueAt: new Date(),
+        }),
       },
     });
     if (linked.count === 1)

@@ -196,10 +196,10 @@ describe('publication notification settings', () => {
       expect.stringMatching(/^Сверка публикаций · \d{2}\.\d{2}\.\d{4}$/),
       '',
       'Вышло не всё · 1',
-      'One · 🔴 вышло 3 из 5 запланированных',
+      'One · вышло 3 из 5',
       '',
-      'Всё вышло · 1',
-      'Второй канал · вышло 4 из 4 запланированных',
+      'Всё вышло · 1 из 2 каналов',
+      'Второй канал · вышло 4 из 4',
     ]);
     for (const confirmation of [preview.scheduledConfirmation, preview.publishedConfirmation]) {
       expect(confirmation).toContainEqual(expect.objectContaining({
