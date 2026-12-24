@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { WorkspaceJobAdmission } from '@telegram-system/shared';
 import { badRequest } from '../../../common/http/structured-http-error';
@@ -159,13 +163,13 @@ export class CrossPromotionScheduleAdmissionService {
   }
 
   /**
-   * Starts the job that edits a partner post in place in every channel. The
-   * new content lives in the job until every channel has it.
+   * Starts the job that edits partner posts in place in every channel. The
+   * new content lives in the job until the channels have it.
    */
   async updatePublication(
     userId: string,
     id: string,
-    publicationId: string,
+    publicationIds: string[],
     requested: CreateCrossPromotionPlanDto,
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
@@ -178,40 +182,42 @@ export class CrossPromotionScheduleAdmissionService {
       actorUserId: userId,
       kind: 'cross_promotion.update_publication',
       idempotencyKey,
-      fingerprint: { planId: id, publicationId, dto },
+      fingerprint: { planId: id, publicationIds, dto },
     } as const;
     const replay = await this.jobs.findReplay(request);
     if (replay) return replay;
-    const { placements } = await preparePublicationUpdate(
-      {
-        placements: () => this.plans.placementsForReschedule(userId, id),
-        schedule: () =>
-          this.plans.publicationScheduleForUpdate(userId, id, publicationId),
-        posts: () =>
-          this.plans.managedPostsForPublicationUpdate(
-            userId,
-            id,
-            publicationId,
-          ),
-      },
-      dto,
-      publicationId,
-    );
-    const channelIds = new Set(
-      placements.map((placement) => placement.telegramChannelId),
-    );
+    if (!publicationIds.length) {
+      throw new BadRequestException('Partner post not found');
+    }
+    const keys = new Set<string>();
+    for (const publicationId of publicationIds) {
+      const { placements } = await preparePublicationUpdate(
+        {
+          placements: () => this.plans.placementsForReschedule(userId, id),
+          schedule: () =>
+            this.plans.publicationScheduleForUpdate(userId, id, publicationId),
+          posts: () =>
+            this.plans.managedPostsForPublicationUpdate(
+              userId,
+              id,
+              publicationId,
+            ),
+        },
+        dto,
+        publicationId,
+      );
+      for (const placement of placements) {
+        keys.add(`${publicationId}:${placement.telegramChannelId}`);
+      }
+    }
     return this.jobs.admit({
       ...request,
       subject: { type: SUBJECT, id, title: dto.title },
-      payload: { publicationId, dto } as unknown as Prisma.InputJsonValue,
-      total: placements.length,
+      payload: { publicationIds, dto } as unknown as Prisma.InputJsonValue,
+      total: keys.size,
       phase: 'VALIDATING',
       deadlineAt: this.nearest(
-        crossPromotionScheduleSteps(dto).filter(
-          (step) =>
-            step.publicationId === publicationId &&
-            channelIds.has(step.channelId),
-        ),
+        crossPromotionScheduleSteps(dto).filter((step) => keys.has(step.key)),
       ),
     });
   }

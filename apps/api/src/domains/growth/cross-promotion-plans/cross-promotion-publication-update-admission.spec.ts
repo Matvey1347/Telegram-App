@@ -65,7 +65,7 @@ describe('CrossPromotionScheduleAdmissionService.updatePublication', () => {
       service.updatePublication(
         'u1',
         'plan-1',
-        'publication-1',
+        ['publication-1'],
         dto(),
         'key-00000001',
       ),
@@ -79,11 +79,21 @@ describe('CrossPromotionScheduleAdmissionService.updatePublication', () => {
           id: 'plan-1',
           title: 'Promotion',
         },
-        payload: { publicationId: 'publication-1', dto: dto() },
+        payload: { publicationIds: ['publication-1'], dto: dto() },
         total: 1,
         deadlineAt: new Date(AT),
       }),
     );
+  });
+
+  it('refuses a request that names no partner post', async () => {
+    const { service, jobs } = setup();
+
+    await expect(
+      service.updatePublication('u1', 'plan-1', [], dto(), 'key-00000001'),
+    ).rejects.toThrow('Partner post not found');
+
+    expect(jobs.admit).not.toHaveBeenCalled();
   });
 
   it('refuses a changed time before any job exists', async () => {
@@ -93,7 +103,7 @@ describe('CrossPromotionScheduleAdmissionService.updatePublication', () => {
       service.updatePublication(
         'u1',
         'plan-1',
-        'publication-1',
+        ['publication-1'],
         dto('2100-01-03T10:00:00.000Z'),
         'key-00000001',
       ),

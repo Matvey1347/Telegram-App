@@ -61,7 +61,7 @@ function setup() {
       workspaceId: 'w1',
       actorUserId: 'u1',
       subjectId: 'plan-1',
-      payload: { publicationId: 'publication-1', dto },
+      payload: { publicationIds: ['publication-1'], dto },
     },
     checkpoint: jest.fn().mockResolvedValue(undefined),
     progress: jest.fn().mockResolvedValue(undefined),
@@ -124,6 +124,62 @@ describe('CrossPromotionPublicationUpdateJob', () => {
     ]);
     expect(ports.posts.updateManagedPost).toHaveBeenCalledTimes(2);
     expect(ports.store.replacePublicationPlacements).not.toHaveBeenCalled();
+  });
+
+  it('saves each partner post as soon as all its channels have it', async () => {
+    const { run, ports, context } = setup();
+    const second = {
+      ...dto.publicationPost.publisherPublications![0],
+      id: 'publication-2',
+      placements: [{ telegramChannelId: 'channel-1', scheduledAt: AT }],
+    };
+    context.job.payload = {
+      publicationIds: ['publication-1', 'publication-2'],
+      dto: {
+        ...dto,
+        publicationPost: {
+          ...dto.publicationPost,
+          publisherPublications: [
+            ...dto.publicationPost.publisherPublications!,
+            second,
+          ],
+        },
+      },
+    };
+    ports.store.placementsForReschedule.mockResolvedValue(
+      ['publication-1', 'publication-2'].map((publicationId) => ({
+        telegramChannelId: 'channel-1',
+        managedPostId: `${publicationId}-post`,
+        publicationId,
+      })),
+    );
+    ports.store.publicationScheduleForUpdate.mockImplementation(
+      (_workspace: string, _plan: string, id: string) =>
+        Promise.resolve(
+          (id === 'publication-1' ? CHANNELS : ['channel-1']).map(
+            (telegramChannelId) => ({ telegramChannelId, scheduledAt: AT }),
+          ),
+        ),
+    );
+    ports.store.managedPostsForPublicationUpdate.mockImplementation(
+      (_workspace: string, _plan: string, id: string) =>
+        Promise.resolve([{ id: `${id}-post`, telegramChannelId: 'channel-1' }]),
+    );
+    ports.posts.updateManagedPost
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new BadRequestException('No rights to edit'));
+
+    const result = await run();
+
+    expect(result.status).toBe('PARTIAL');
+    expect(result.failures).toEqual([
+      expect.objectContaining({ stepKey: 'publication-2:channel-1' }),
+    ]);
+    expect(
+      ports.store.replacePublicationPlacements.mock.calls.map(
+        (call: unknown[]) => call[2],
+      ),
+    ).toEqual(['publication-1']);
   });
 
   it('stops before the next edit when the job is cancelled', async () => {

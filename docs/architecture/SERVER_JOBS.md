@@ -992,12 +992,12 @@ guard: после проверки входа, до проверки тела з
       удалены.
 13. **ВП: обновление поста партнёра.** Идёт срезами:
     - 13а (сделано): `POST
-      /cross-promotion-plans/:id/publications/:publicationId/telegram-jobs`
-      (202, право `posts.publish` и `advertising.editAny`), вид
-      `cross_promotion.update_publication`. Проверки времени и наличия постов
+      /cross-promotion-plans/:id/publication-update-jobs?publicationId=…`
+      (один или несколько постов партнёра; 202, право `posts.publish` и `advertising.editAny`), вид
+      `cross_promotion.update_publication`. Проверки времени и наличия всех постов
       выполняются при приёме и повторно перед первым edit. Новое содержимое
-      живёт в `payload` задания; план сохраняется, только когда обновлены все
-      каналы, иначе итог `PARTIAL`/`FAILED` с именами каналов. Повтор edit
+      живёт в `payload` задания; каждый пост партнёра сохраняется в плане, когда
+      обновлены все его каналы, иначе итог `PARTIAL`/`FAILED` с именами каналов. Повтор edit
       безопасен (ответ Telegram «message is not modified» считается успехом),
       поэтому журнал отдельных edit не ведётся: после перезапуска задание
       редактирует все каналы заново. Сроки и claims публикаций не меняются.
