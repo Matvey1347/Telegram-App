@@ -37,10 +37,18 @@ it("reads more than 100 channels in parts and joins them without gaps or repeats
   expect(result.current.data!.carriedTops.map(({ channelId }) => channelId)).toEqual(ids(120));
 });
 
-it("keeps one request for a usual workspace", async () => {
-  const result = calendar(50);
+it("reads the whole board in one request up to the API limit", async () => {
+  const result = calendar(100);
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(read).toHaveBeenCalledOnce();
+});
+
+it("splits only when one read would not fit the API row limit", async () => {
+  read.mockRejectedValueOnce({ response: { status: 400 } });
+  const result = calendar(80);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(read.mock.calls.map(([batch]) => batch.length)).toEqual([80, 50, 30]);
+  expect(result.current.data!.placements).toHaveLength(80);
 });
 
 it("fails as a whole when one part fails, instead of showing those channels as free", async () => {

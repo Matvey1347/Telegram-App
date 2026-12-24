@@ -129,7 +129,7 @@ export async function readDashboardCalendar(
         "rawMessage"->>'groupedId' AS album FROM "TelegramPost"
       WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
-    readCarriedTops(db, scope, from, limit),
+    readCarriedTops(db, workspaceId, ids, from),
   ]);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(

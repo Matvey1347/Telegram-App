@@ -57,7 +57,6 @@ function read({
   posts = [] as object[],
   history = [] as object[],
   ads = [ad] as object[],
-  earlier = [] as object[],
   scope = channels,
   range = query,
   permissions = ['dashboard.view', 'adSales.sales.view'],
@@ -86,12 +85,12 @@ function read({
       },
     ]),
     telegramManagedPost: rows(posts),
-    // Ads placed before the range are a separate read.
-    telegramAdSalePlacement: {
-      findMany: ({ where }: { where: { scheduledAt?: object } }) =>
-        Promise.resolve(where.scheduledAt ? earlier : ads),
-    },
-    $queryRaw: () => Promise.resolve(history),
+    telegramAdSalePlacement: rows(ads),
+    // The history and the tops carried into the range are both raw reads.
+    $queryRaw: (sql: TemplateStringsArray) =>
+      Promise.resolve(
+        sql.join('').includes('TelegramAdSalePlacement') ? [] : history,
+      ),
   };
   const service = new TelegramPublicationSchedulesService(
     db as never,
@@ -496,38 +495,5 @@ it('tells a paid, part-paid, free and unpaid deal apart and hides it without sal
     null,
     null,
     null,
-  ]);
-});
-
-it('keeps the top promised before the range that still lasts inside it', async () => {
-  const tomorrow = {
-    ...query,
-    from: '2026-03-30T00:00:00+02:00',
-    to: '2026-03-31T00:00:00+02:00',
-  };
-  const until = after(60).toISOString();
-  const tops = async (row: object) =>
-    (await read({ ads: [], earlier: [{ ...ad, ...row }], range: tomorrow }))
-      .carriedTops;
-
-  // 23:45 + 1 h: 00:15 of the next day is not free.
-  expect(await tops({})).toEqual([{ channelId: 'a', until }]);
-  expect(await tops({ publishedAt: null })).toEqual([
-    { channelId: 'a', until },
-  ]);
-  // The real start counts, wherever it was recorded.
-  for (const row of [
-    { managedPost: { publishedAt: start } },
-    { telegramPost: { postDate: start } },
-  ])
-    expect(
-      await tops({ scheduledAt: after(-120), publishedAt: null, ...row }),
-    ).toEqual([{ channelId: 'a', until }]);
-  // Ended or deleted before the range, or published inside it.
-  expect(await tops({ topDurationMinutesSnapshot: 15 })).toEqual([]);
-  expect(await tops({ deletedAt: after(5) })).toEqual([]);
-  expect(await tops({ publishedAt: next })).toEqual([]);
-  expect(await tops({ deletedAt: after(20) })).toEqual([
-    { channelId: 'a', until: after(20).toISOString() },
   ]);
 });

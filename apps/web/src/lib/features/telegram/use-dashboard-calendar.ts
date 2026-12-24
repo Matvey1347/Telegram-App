@@ -5,13 +5,24 @@ import type { TelegramDashboardCalendar } from "@telegram-system/shared";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 
-/** The API takes at most 100 channels and 5000 rows per read; 50 busy channels fit both over a week. */
-const CHANNELS_PER_READ = 50;
+/** The API's limit of channels in one read. */
+const CHANNELS_PER_READ = 100;
+/** Each read also returns at most 5000 rows; 50 busy channels fit that over a week. */
+const CHANNELS_PER_PART = 50;
 
 /** One failed part fails the whole read: a calendar with silently missing channels would look free. */
 async function readCalendar(ids: string[], range: { from: string; to: string }): Promise<TelegramDashboardCalendar> {
-  const batches = Array.from({ length: Math.ceil(ids.length / CHANNELS_PER_READ) }, (_, index) =>
-    ids.slice(index * CHANNELS_PER_READ, (index + 1) * CHANNELS_PER_READ));
+  if (ids.length <= CHANNELS_PER_READ) {
+    try {
+      return await telegramPublicationSchedulesApi.dashboardCalendar(ids, range);
+    } catch (error) {
+      // 400 is how the API says the channels hold too many rows for one read.
+      const tooLarge = (error as { response?: { status?: number } }).response?.status === 400;
+      if (!tooLarge || ids.length <= CHANNELS_PER_PART) throw error;
+    }
+  }
+  const batches = Array.from({ length: Math.ceil(ids.length / CHANNELS_PER_PART) }, (_, index) =>
+    ids.slice(index * CHANNELS_PER_PART, (index + 1) * CHANNELS_PER_PART));
   const parts = await Promise.all(batches.map((batch) => telegramPublicationSchedulesApi.dashboardCalendar(batch, range)));
   return {
     adSlotsByChannel: Object.assign({}, ...parts.map((part) => part.adSlotsByChannel)),

@@ -1,63 +1,35 @@
-import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { TelegramDashboardCalendar } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
-const LOOKBACK_MINUTES = 2 * 24 * 60;
-
-/** Time on top promised by ads placed before `from` that still lasts inside the range. */
+/**
+ * Time on top promised by ads that started before `from` and still lasts after
+ * it: one row per channel. The start and the end are checked in the database,
+ * because the real start may be recorded only on the linked post and a promise
+ * has no upper limit, so no age cut-off is safe.
+ */
 export async function readCarriedTops(
   db: PrismaService,
-  scope: { workspaceId: string; telegramChannelId: { in: string[] } },
+  workspaceId: string,
+  channelIds: string[],
   from: Date,
-  limit: number,
 ): Promise<TelegramDashboardCalendar['carriedTops']> {
-  const recent = { gte: new Date(+from - LOOKBACK_MINUTES * 60000) };
-  const ads = await db.telegramAdSalePlacement.findMany({
-    where: {
-      ...scope,
-      status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
-      scheduledAt: { lt: from },
-      topDurationMinutesSnapshot: { not: null },
-      // The promise has no upper limit, so a longer one is looked up however old it is.
-      OR: [
-        { scheduledAt: recent },
-        { publishedAt: recent },
-        { topDurationMinutesSnapshot: { gt: LOOKBACK_MINUTES } },
-      ],
-    },
-    take: limit + 1,
-    select: {
-      telegramChannelId: true,
-      scheduledAt: true,
-      publishedAt: true,
-      deletedAt: true,
-      topDurationMinutesSnapshot: true,
-      managedPost: { select: { publishedAt: true } },
-      telegramPost: { select: { postDate: true } },
-    },
-  });
-  if (ads.length > limit)
-    throw new BadRequestException(
-      'Select fewer channels or a shorter calendar range',
-    );
-  return ads.flatMap((ad) => {
-    const at =
-      ad.publishedAt ??
-      ad.managedPost?.publishedAt ??
-      ad.telegramPost?.postDate ??
-      ad.scheduledAt;
-    const until = Math.min(
-      +at + (ad.topDurationMinutesSnapshot ?? 0) * 60000,
-      ad.deletedAt?.getTime() ?? Infinity,
-    );
-    // An ad published inside the range is one of its own placements.
-    return at < from && until > +from
-      ? [
-          {
-            channelId: ad.telegramChannelId,
-            until: new Date(until).toISOString(),
-          },
-        ]
-      : [];
-  });
+  if (!channelIds.length) return [];
+  const rows = await db.$queryRaw<{ channelId: string; until: Date }[]>`
+    SELECT p."telegramChannelId" AS "channelId",
+      max(LEAST(s.at + p."topDurationMinutesSnapshot" * interval '1 minute', p."deletedAt")) AS until
+    FROM "TelegramAdSalePlacement" p
+    LEFT JOIN "TelegramManagedPost" m ON m.id = p."managedPostId"
+    LEFT JOIN "TelegramPost" t ON t.id = p."telegramPostId"
+    CROSS JOIN LATERAL (SELECT COALESCE(p."publishedAt", m."publishedAt", t."postDate", p."scheduledAt") AS at) s
+    WHERE p."workspaceId" = ${workspaceId} AND p."telegramChannelId" IN (${Prisma.join(channelIds)})
+      AND p.status NOT IN ('CANCELLED', 'DRAFT', 'MISSED')
+      AND p."topDurationMinutesSnapshot" IS NOT NULL
+      AND p."scheduledAt" < ${from} AND s.at < ${from}
+    GROUP BY p."telegramChannelId"
+    HAVING max(LEAST(s.at + p."topDurationMinutesSnapshot" * interval '1 minute', p."deletedAt")) > ${from}`;
+  return rows.map((row) => ({
+    channelId: row.channelId,
+    until: row.until.toISOString(),
+  }));
 }
