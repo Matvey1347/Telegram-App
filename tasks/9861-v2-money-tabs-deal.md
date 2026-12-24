@@ -3,7 +3,7 @@ id: 9861
 title: "Новый дизайн: «Деньги», вкладки, значки и сделка из операции"
 project: nexeloq
 stage: 2
-status: review
+status: in_progress
 order: 11
 depends: [9816]
 origin: owner
