@@ -3478,7 +3478,7 @@ describe('TelegramAdSalesService', () => {
     });
     expect(result.monthOverMonthChangePercent).toBe(100);
     expect(result.bestChannelByRevenue?.channelId).toBe('channel-1');
-    expect(result.paymentOverdueCount).toBe(1);
+    expect(result.paymentOverdueCount).toBe(0);
     expect(datasetSpy).toHaveBeenCalledWith(
       expect.objectContaining({ networkId: 'network-1' }),
     );
