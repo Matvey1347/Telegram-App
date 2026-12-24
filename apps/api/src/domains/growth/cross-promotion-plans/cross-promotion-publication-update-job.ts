@@ -150,8 +150,7 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
     const channels = await store.channelSummaries(workspaceId, refusedChannels);
     const failures = refused.map((failure, index) => ({
       ...failure,
-      channel:
-        channels.find(({ id }) => id === refusedChannels[index]) ?? null,
+      channel: channels.find(({ id }) => id === refusedChannels[index]) ?? null,
     }));
     return refused.length < placements.length
       ? { status: 'PARTIAL', failures }

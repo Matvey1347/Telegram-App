@@ -9,9 +9,7 @@ import type { CreateCrossPromotionPlanDto } from './dto';
 /** The plan's records an in-place edit of a partner post is checked against. */
 export type PublicationUpdateReads = {
   placements: () => Promise<ScheduledPost[]>;
-  schedule: () => Promise<
-    { telegramChannelId: string; scheduledAt: string }[]
-  >;
+  schedule: () => Promise<{ telegramChannelId: string; scheduledAt: string }[]>;
   posts: () => Promise<
     { id: string; linkedManagedPostId?: string; telegramChannelId: string }[]
   >;
@@ -34,9 +32,7 @@ export async function preparePublicationUpdate(
     (item) => item.publicationId === publicationId,
   );
   if (!placements.length)
-    throw new BadRequestException(
-      'Partner post has no Telegram publications',
-    );
+    throw new BadRequestException('Partner post has no Telegram publications');
   // This action edits an already-created Telegram message in place. It
   // cannot move its local/native delivery clock. Do not persist a changed
   // timestamp unless the replacement flow has recreated the delivery.

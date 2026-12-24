@@ -1,9 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
-import {
-  CrossPromotionPublicationUpdateJob,
-  type CrossPromotionPublicationUpdatePorts,
-} from './cross-promotion-publication-update-job';
+import { CrossPromotionPublicationUpdateJob } from './cross-promotion-publication-update-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const AT = '2100-01-02T10:00:00.000Z';
@@ -75,26 +72,22 @@ function setup() {
     {} as never,
     {} as never,
   );
-  const run = () =>
-    job.run(
-      context as never,
-      ports as unknown as CrossPromotionPublicationUpdatePorts,
-    );
-  return { run, ports, context };
+  const run = () => job.run(context as never, ports);
+  return { run, ports, posts: ports.posts, context };
 }
 
 describe('CrossPromotionPublicationUpdateJob', () => {
   it('edits the partner post in every channel, then saves the plan', async () => {
-    const { run, ports, context } = setup();
+    const { run, ports, posts, context } = setup();
 
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
 
-    expect(ports.posts.updateManagedPost.mock.calls).toEqual(
+    expect(posts.updateManagedPost.mock.calls).toEqual(
       CHANNELS.map((channel, index) => [
         'u1',
         channel,
         `post-${index + 1}`,
-        expect.objectContaining({ text: 'New copy' }),
+        expect.objectContaining({ text: 'New copy' }) as unknown,
       ]),
     );
     expect(ports.store.replacePublicationPlacements).toHaveBeenCalledWith(
@@ -102,9 +95,10 @@ describe('CrossPromotionPublicationUpdateJob', () => {
       'plan-1',
       'publication-1',
       dto,
-      expect.arrayContaining([
+      [
         expect.objectContaining({ managedPostId: 'post-1' }),
-      ]),
+        expect.objectContaining({ managedPostId: 'post-2' }),
+      ],
     );
     expect(context.progress).toHaveBeenLastCalledWith({
       phase: 'SCHEDULING',
