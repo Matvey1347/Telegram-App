@@ -26,3 +26,12 @@ it("does not present a page or mixed currencies as a complete portfolio", () => 
   view.rerender(<AccountList items={[items[0], { ...items[1], currency: "EUR" }]} complete onOpen={vi.fn()} />);
   expect(screen.queryByText(/%/)).toBeNull();
 });
+
+it("distinguishes accounts with the same name by owner", () => {
+  const items = ["Mary", "Alex"].map(name => ({
+    ...account("Card", 10), id: name, assignedMember: { user: { name } },
+  } as Account));
+  render(<AccountList items={items} complete onOpen={vi.fn()} />);
+  expect(screen.getByText("Card (Mary)")).toBeVisible();
+  expect(screen.getByText("Card (Alex)")).toBeVisible();
+});
