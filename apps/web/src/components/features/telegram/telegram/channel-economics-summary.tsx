@@ -35,7 +35,7 @@ function money(value: unknown, currency: string, digits = 0) {
   return `${formatted} ${currency}`;
 }
 
-function compactMoney(value: unknown, currency: string) {
+export function compactMoney(value: unknown, currency: string) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || Math.abs(parsed) < 10_000) {
     return money(value, currency);
@@ -411,7 +411,7 @@ function ExpenseLabel({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function FormatPrice({
+export function FormatPrice({
   label,
   pricing,
   currency,
