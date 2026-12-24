@@ -22,6 +22,8 @@ export function draftIsEmojiVote(modelUsage: unknown) {
   return isEmojiVoteRubric(rubric?.name);
 }
 
+type Queued = { id: string; vote: boolean; lengthId?: string };
+
 /**
  * Assigns drafts to slots in queue order. At most one vote draft lands on each
  * local day; a skipped vote stays in stock for a later slot, and a slot with no
@@ -29,11 +31,31 @@ export function draftIsEmojiVote(modelUsage: unknown) {
  * every fill of one run and seeded with days that already hold a scheduled vote.
  */
 export function assignDraftsToSlots<Slot>(
-  drafts: { id: string; vote: boolean; lengthId?: string }[],
+  drafts: Queued[],
   slots: Slot[],
   dayOf: (slot: Slot) => string,
   votedDays = new Set<string>(),
-  /** The lengths a slot asks for. A preference: with none in stock the slot still gets a post. */
+  /** The lengths a slot asks for. A preference: it never costs a slot its post. */
+  wantedLengths?: (slot: Slot) => string[] | undefined,
+): { draft: string; slot: Slot }[] {
+  const plainDays = new Set(votedDays);
+  const plain = fillSlots(drafts, slots, dayOf, plainDays);
+  let chosen = { assignments: plain, days: plainDays };
+  if (wantedLengths) {
+    const days = new Set(votedDays);
+    const assignments = fillSlots(drafts, slots, dayOf, days, wantedLengths);
+    // Taking a later draft early can leave only votes for a day that already has one.
+    if (assignments.length >= plain.length) chosen = { assignments, days };
+  }
+  for (const day of chosen.days) votedDays.add(day);
+  return chosen.assignments;
+}
+
+function fillSlots<Slot>(
+  drafts: Queued[],
+  slots: Slot[],
+  dayOf: (slot: Slot) => string,
+  votedDays: Set<string>,
   wantedLengths: (slot: Slot) => string[] | undefined = () => undefined,
 ): { draft: string; slot: Slot }[] {
   const pending = [...drafts];

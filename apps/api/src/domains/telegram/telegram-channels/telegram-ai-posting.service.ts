@@ -335,7 +335,7 @@ export class TelegramAiPostingService {
       expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
-      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly'] },
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly', 'slotLengthOrder'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
       { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'editorialRotation', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },

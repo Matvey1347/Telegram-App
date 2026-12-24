@@ -24,6 +24,17 @@ describe('slot length order', () => {
     expect(result.map(({ draft }) => draft)).toEqual(['long', 'short']);
   });
 
+  it('drops the preference when it would cost a slot its post', () => {
+    const slots = [slot('2026-01-05T18:10:00Z'), slot('2026-01-06T07:10:00Z'), slot('2026-01-06T18:10:00Z')];
+    const drafts = [
+      { id: 'vote-1', lengthId: 'short', vote: true },
+      { id: 'vote-2', lengthId: 'short', vote: true },
+      { id: 'long', lengthId: 'long', vote: false },
+    ];
+    const result = assignDraftsToSlots(drafts, slots, dayOf, new Set(), () => ['long']);
+    expect(result).toHaveLength(3);
+  });
+
   it('aligns a day already under way with the end of the order', () => {
     const wanted = wantedSlotLengths(order, day('2026-01-05', ['15', '18']), dayOf);
     expect([...wanted.values()]).toEqual([['short'], ['long']]);

@@ -14,7 +14,8 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { assignDraftsToSlots, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
-import { draftLengthId, readSlotLengthOrder, wantedSlotLengths } from './telegram-ai-posting-slot-lengths';
+import { draftLengthId } from './telegram-ai-posting-slot-lengths';
+import { readWantedSlotLengths } from './telegram-ai-posting-slot-length-plan';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
@@ -265,7 +266,9 @@ export class TelegramAiPostingAutopilotChannelService {
           };
         });
         const dayOf = (slot: (typeof content)[number]) => localDay(slot.scheduledAt, slot.timezone);
-        const wanted = wantedSlotLengths(readSlotLengthOrder(settings.configuration), content, dayOf);
+        const wanted = await readWantedSlotLengths(
+          this.schedule, userId, telegramChannelId, settings.configuration, now, through, dayOf,
+        );
         return assignDraftsToSlots(queue, availableSlots, dayOf, voteDays, (slot) => wanted.get(slot.scheduledAt));
       };
       const assignments = postcardAutopilot
