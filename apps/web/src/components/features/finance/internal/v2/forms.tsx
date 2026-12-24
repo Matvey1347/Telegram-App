@@ -1,4 +1,4 @@
-import { useId, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { ChevronDown } from "lucide-react";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -11,7 +11,7 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
 import { useTransactionForm, type TransactionModalProps } from "../transaction-modal";
-import { Amount } from "./accounts";
+import { Amount, nativeBalance } from "./accounts";
 import styles from "./forms.module.css";
 
 function Sheet({ title, question, form, action, saving, onClose, children }: {
@@ -43,8 +43,11 @@ function Accounts({ label, accounts, value, choose }: {
 }) {
   return <fieldset><legend>{label}</legend>
     <SegmentedControl ariaLabel={label} value={value} onChange={choose}
-      options={accounts.map(a => ({ value: a.id, label: accountDisplayName(a), icon:
-        <small className="block"><Amount money={{ currency: a.currency, amount: String(a.balance ?? a.calculatedBalance ?? 0) }} /></small> }))} />
+      options={accounts.map(account => {
+        const money = nativeBalance(account);
+        return { value: account.id, label: accountDisplayName(account),
+          icon: money && <small className="block"><Amount money={money} /></small> };
+      })} />
   </fieldset>;
 }
 
@@ -121,14 +124,25 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
       date: localDate(initial?.date), description: initial?.description ?? "",
     },
   });
-  const [from, to, date, description] = useWatch({ control, name: ["fromAccountId", "toAccountId", "date", "description"] });
+  const [from, to, amount, date, description] = useWatch({
+    control, name: ["fromAccountId", "toAccountId", "fromAmount", "date", "description"],
+  });
   const currency = (key: string) => choices.find(a => a.id === key)?.currency;
-  const different = currency(from) !== currency(to);
+  const fromCurrency = currency(from) ?? (from === initial?.fromAccountId ? initial?.fromCurrency : undefined);
+  const toCurrency = currency(to) ?? (to === initial?.toAccountId ? initial?.toCurrency : undefined);
+  const different = fromCurrency !== toCurrency;
+  // A saved fee or FX conversion is already an explicit receipt.
+  const [manualReceipt, setManualReceipt] = useState(Boolean(initial && (initial.fromCurrency !== initial.toCurrency ||
+    Number(initial.fromAmount) !== Number(initial.toAmount))));
+  useEffect(() => {
+    if (manualReceipt || !fromCurrency || !toCurrency) return;
+    setValue("toAmount", different ? Number.NaN : amount);
+  }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
   return <Sheet title={ru ? "Перевод" : "Transfer"} question={ru ? "Сколько перевести?" : "How much to transfer?"}
     onClose={onClose} saving={saving} form={id}
     action={initial ? (ru ? "Сохранить изменения" : "Save changes") : (ru ? "Перевести" : "Transfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
-      <MoneyInput label={ru ? "Сумма" : "Amount"} currency={currency(from)}
+      <MoneyInput label={ru ? "Сумма" : "Amount"} currency={fromCurrency}
         {...register("fromAmount", { required: true, valueAsNumber: true, min: 0.01 })} />
       <input type="hidden" {...register("fromAccountId", { required: true })} />
       <Accounts label={ru ? "С какого счёта" : "From account"} accounts={choices} value={from}
@@ -136,9 +150,11 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
       <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
       <Accounts label={ru ? "На какой счёт" : "To account"} accounts={choices} value={to}
         choose={key => setValue("toAccountId", key, { shouldValidate: true })} />
-      <MoneyInput label={ru ? "Сколько пришло" : "Received"} currency={currency(to)}
+      <MoneyInput label={ru ? "Сколько пришло" : "Received"} currency={toCurrency}
         placeholder={different ? "0" : ru ? "Столько же" : "Same amount"}
-        {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01 })} />
+        {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
+          onChange: () => setManualReceipt(true),
+        })} />
       <small>{ru ? "Впиши, если банк взял комиссию или поменял валюту." : "Enter for a fee or currency conversion."}</small>
       <Details date={date} description={description}>
         <DateInput {...register("date", { required: true })} value={date} />

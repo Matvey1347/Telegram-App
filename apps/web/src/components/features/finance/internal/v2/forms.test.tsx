@@ -41,3 +41,37 @@ it("rejects a self-transfer, then defaults the received amount to the withdrawal
     fromAccountId: "Bank", toAccountId: "Wallet", fromAmount: 55, toAmount: 55,
   }));
 });
+
+it.each([
+  { source: "manual override", toCurrency: "USD", toAmount: 100, entered: "149", expected: 149 },
+  { source: "saved fee", toCurrency: "USD", toAmount: 98, entered: "", expected: 98 },
+  { source: "currency conversion", toCurrency: "EUR", toAmount: 100, entered: "", expected: 100 },
+])("preserves a $source when the withdrawal changes", async ({ toCurrency, toAmount, entered, expected }) => {
+  const submit = vi.fn();
+  const initial = { id: "move", fromAccountId: "Bank", toAccountId: "Wallet", fromAmount: 100,
+    fromCurrency: "USD", toCurrency, toAmount, date: "2026-01-03" };
+  render(<RecordTransfer open initial={initial} accounts={[accounts[0], { ...accounts[1], currency: toCurrency }]}
+    onSubmit={submit} onClose={vi.fn()} />);
+  const received = screen.getByRole("spinbutton", { name: "Received" });
+  if (entered) fireEvent.change(received, { target: { value: entered } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "150" } });
+  expect(received).toHaveValue(expected);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({ fromAmount: 150, toAmount: expected }));
+});
+
+it("requires a new receipt when switching an automatic transfer to another currency", async () => {
+  const submit = vi.fn();
+  const euro = { ...accounts[1], name: "Travel", id: "euro", currency: "EUR" };
+  render(<RecordTransfer open accounts={[...accounts, euro]} onSubmit={submit} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "75" } });
+  fireEvent.click(screen.getAllByRole("button", { name: /Bank/ })[0]);
+  fireEvent.click(screen.getAllByRole("button", { name: /Wallet/ })[1]);
+  const received = screen.getByRole("spinbutton", { name: "Received" });
+  expect(received).toHaveValue(75);
+  fireEvent.click(screen.getAllByRole("button", { name: /Travel/ })[1]);
+  expect(received).toHaveValue(null);
+  fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+});

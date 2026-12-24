@@ -11,6 +11,11 @@ import { useAccountTotal } from "../finance-account-total";
 import type { AccountScope } from "../account-groups";
 import styles from "./money.module.css";
 
+export function nativeBalance(account: Account): DisplayMoney | undefined {
+  const balance = account.balance ?? account.calculatedBalance;
+  return balance == null ? undefined : { currency: account.currency, amount: String(balance) };
+}
+
 export function Amount({ money }: { money: DisplayMoney }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const shown = toDisplayMoney(money.amount, money.currency, useFinanceDisplay().rates);
@@ -42,27 +47,25 @@ export function AccountList({ items, complete, onOpen }: {
   const [expanded, expand] = useState(false);
   const [empty, showEmpty] = useState(false);
   const rows = items.map(account => {
-    const money = account.displayBalance ?? {
-      currency: account.currency, amount: String(account.balance ?? account.calculatedBalance ?? 0),
-    };
-    return { account, money, value: Number(money.amount) };
-  }).sort((a, b) => b.value - a.value);
+    const money = account.displayBalance ?? nativeBalance(account);
+    return { account, money, value: money ? Number(money.amount) : null };
+  }).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   const comparable = complete && rows.every(({ money }) =>
-    !money.rateUnavailable && money.currency === rows[0].money.currency);
-  const positive = comparable ? rows.reduce((sum, row) => sum + Math.max(row.value, 0), 0) : 0;
+    money && !money.rateUnavailable && money.currency === rows[0].money?.currency);
+  const positive = comparable ? rows.reduce((sum, row) => sum + Math.max(row.value ?? 0, 0), 0) : 0;
   const zeros = rows.filter(row => row.value === 0);
   const foldZeros = zeros.length > 1 && zeros.length < rows.length;
   const visible = foldZeros && !empty ? rows.filter(row => row.value !== 0) : rows;
   return <>
     {visible.slice(0, expanded ? undefined : 8).map(({ account, money, value }) => {
-      const percent = positive && value > 0 ? 100 * value / positive : 0;
+      const percent = positive && value != null && value > 0 ? 100 * value / positive : 0;
       return <button type="button" className={styles.row} key={account.id} onClick={() => onOpen(account)}>
         {account.iconPresentation ? <IconAvatar icon={account.iconPresentation} label={account.name} /> :
           <span className={styles.icon}><Landmark size={19} strokeWidth={1.6} /></span>}
         <span className="min-w-0 flex-1">
           <span className="flex justify-between gap-3 wrap-anywhere">
             <span>{accountDisplayName(account)}</span>
-            <span className={value < 0 ? "text-rose-300" : ""}><Amount money={money} /></span>
+            {money && <span className={value != null && value < 0 ? "text-rose-300" : ""}><Amount money={money} /></span>}
           </span>
           <span className={styles.caption}>
             {percent ? <>
