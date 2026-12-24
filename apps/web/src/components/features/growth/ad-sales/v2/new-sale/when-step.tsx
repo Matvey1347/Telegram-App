@@ -10,20 +10,19 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { zoneLabel } from "@/lib/zone-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
+import { isTimeUnanswered } from "../../ad-sale-placement-time";
 import { PlacementSettings } from "./placement-settings";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
-import { DAYS_AHEAD, type FreeTimes } from "./use-free-times";
+import { DAYS_AHEAD, saleDays, type FreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
-export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouchedRef, dayTouchedRef, onEdit }: {
+export function WhenStep({ sale, channels, timezone, times: freeTimes, dayTouchedRef, onEdit }: {
   sale: NewSale;
   channels: TelegramChannel[];
   timezone: string;
   times: FreeTimes;
-  /** Set once a time was chosen, restored or came with the slot: it is never replaced by a suggestion. */
-  timeTouchedRef: RefObject<boolean>;
-  /** The same for the days. */
+  /** Set once a day was chosen: it is never replaced by a nearer one. */
   dayTouchedRef: RefObject<boolean>;
   /** The user changed an answer here; a suggested time does not count. */
   onEdit: () => void;
@@ -33,17 +32,22 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouch
   const [otherDay, setOtherDay] = useState(false);
   const [ownTime, setOwnTime] = useState(false);
   const dates = [...new Set(sale.placementDates.filter(Boolean))].sort();
+  const timeDates = saleDays(sale);
   const on = (date?: string) => date ? placements.filter(item => item.date === date) : placements;
   const timeOf = (date?: string) => shared(on(date).map(item => item.time));
   const formatOf = (date?: string) => shared(on(date).map(item => productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? ""));
-  const [timesByDay, setTimesByDay] = useState(() => dates.length > 1 && !timeOf());
+  // Days with different times are shown one by one, unless the user has just asked for one time.
+  const [timesChoice, setTimesByDay] = useState<boolean | null>(null);
+  const timesByDay = timesChoice ?? (timeDates.length > 1 && !timeOf());
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
   const { today, free, status, pending } = freeTimes;
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
 
-  const setTime = (time: string, date?: string) => sale.setPlacements(current =>
-    current.map(item => !date || item.date === date ? { ...item, time } : item));
-  const chooseTime = (time: string, date?: string) => { timeTouchedRef.current = true; onEdit(); setTime(time, date); };
+  const chooseTime = (time: string, date?: string) => {
+    onEdit();
+    if (date) setTimesByDay(true);
+    sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, time, autoTime: undefined } : item));
+  };
   const setFormat = (name: string, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => {
     const product = !date || item.date === date ? productsByChannelId[item.channelId]?.find(candidate => candidate.name === name) : undefined;
     return product ? applyProductToPlacement(item, product) : item;
@@ -51,12 +55,14 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouch
   const setDates = (next: string[]) => {
     dayTouchedRef.current = true;
     onEdit();
+    setTimesByDay(value => value || null);
     sale.setPlacementDates(next);
     if (next[0]) sale.setPlacementDateRange({ from: next[0], to: next[0] });
   };
-
   const times = (date?: string) => {
-    const days = date ? [date] : dates, list = free(days), key = status(days), value = timeOf(date), own = ownTime || !pending && !list.includes(value);
+    const days = date ? [date] : timeDates, list = free(days), key = status(days);
+    // An unanswered time is nobody's: it is neither shown nor accepted.
+    const value = on(date).some(isTimeUnanswered) ? "" : timeOf(date), own = ownTime || !pending && !list.includes(value);
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
       hint={key && t(key, { days: DAYS_AHEAD })}>
       <div className="nx-chips">
@@ -91,13 +97,13 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouch
       {otherDay && <div className="mt-2 [&_button]:min-h-11"><DateInput aria-label={t("newSale.otherDay")} value=""
         onChange={event => { if (event.target.value) { setDates(addAdSalePlacementDate(dates, event.target.value)); setOtherDay(false); } }} /></div>}
     </StepGroup>
-    {many && timesByDay ? dates.map(date => times(date)) : times()}
+    {timeDates.length > 1 && timesByDay ? timeDates.map(date => times(date)) : times()}
     {many && formatsByDay ? dates.map(date => formats(date)) : formats()}
     {many && <StepFold title={t("newSale.differentByDay")}>
       <StepSwitch label={t("newSale.timeByDay")} checked={timesByDay} onChange={setTimesByDay} />
       <StepSwitch label={t("newSale.formatByDay")} checked={formatsByDay} onChange={setFormatsByDay} />
     </StepFold>}
-    {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />}
+    {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} onEdit={onEdit} />}
     {placements.filter(item => item.conflict).map(item => <StepHint key={item.key}>
       <span role="alert" className="text-rose-300">{channels.find(channel => channel.id === item.channelId)?.title}: {item.conflict}</span></StepHint>)}
   </>;

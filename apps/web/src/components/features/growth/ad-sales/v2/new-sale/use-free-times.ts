@@ -5,12 +5,17 @@ import type { TranslationKey } from "@/i18n/catalog";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
+import { isTimeOpen, settleOpenTimes } from "../../ad-sale-placement-time";
 import { shiftDay, type NewSale } from "./shared";
 
 /** Limits of the schedule reads; a bigger selection simply has no hints. */
 const MAX_CHANNELS = 100, MAX_DAYS = 31;
 /** How many days ahead the nearest free slot is looked for; read in one request. */
 export const DAYS_AHEAD = 14;
+
+/** Days of the sale; a single placement may have been moved to a day of its own. */
+export const saleDays = ({ placementDates, placements }: Pick<NewSale, "placementDates" | "placements">) =>
+  [...new Set([...placementDates, ...placements.map(item => item.date)].filter(Boolean))].sort();
 
 type Slot = { at: number; free: Map<string, boolean> };
 
@@ -68,31 +73,26 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
     if (!nearest) return ids.length > 1 ? "newSale.noNearCommonSlots" : "newSale.noNearSlots";
     return ids.length > 1 || days.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots";
   };
-  return { today, free, nearest, status, pending };
+  /** The same, only when these days have no free slot. */
+  const missing = (days: string[]) => free(days).length ? undefined : status(days);
+  return { today, free, nearest, status, missing, pending };
 }
 
 /**
  * Chooses the nearest free slot, and chooses again when the channels or the days change. A time given by hand, by the
  * pressed slot or by a draft is left alone; so is a day, and then only its own times are suggested.
  */
-export function useSuggestedTime({ sale, times, timeTouchedRef, dayTouchedRef, enabled }: {
-  sale: NewSale; times: FreeTimes; timeTouchedRef: RefObject<boolean>; dayTouchedRef: RefObject<boolean>; enabled: boolean;
-}) {
-  const dates = [...new Set(sale.placementDates.filter(Boolean))].sort();
-  const { nearest, today, pending } = times, onDays = times.free(dates)[0];
-  const channels = sale.effectiveChannelIds.join();
+export function useSuggestedTime({ sale, times, dayTouchedRef, enabled }:
+  { sale: NewSale; times: FreeTimes; dayTouchedRef: RefObject<boolean>; enabled: boolean }) {
+  const { placements } = sale, { nearest, today, pending, free } = times;
+  const day = pending ? undefined : nearest?.date ?? today, days = saleDays(sale).join();
+  const open = placements.length > 0 && placements.every(isTimeOpen);
   useEffect(() => {
-    if (!enabled || !channels || timeTouchedRef.current) return;
-    if (!pending && !dayTouchedRef.current) {
-      const date = nearest?.date ?? today;
-      if (dates.join() !== date) {
-        sale.setPlacementDates([date]);
-        sale.setPlacementDateRange({ from: date, to: date });
-      }
-    }
-    // Not known yet or nothing is free: the time stays empty and is asked for, never recorded as some default.
-    const time = (pending ? undefined : dayTouchedRef.current ? onDays : nearest?.time) ?? "";
-    sale.setPlacements(current => current.every(item => item.time === time) ? current : current.map(item => ({ ...item, time })));
+    if (!enabled || !open || !day || dayTouchedRef.current || days === day) return;
+    sale.setPlacementDates([day]);
+    sale.setPlacementDateRange({ from: day, to: day });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the answer or what it was asked for changes
-  }, [enabled, channels, pending, dates.join(), onDays, nearest?.date, nearest?.time, today]);
+  }, [enabled, open, day, days]);
+  const unsettled = enabled && settleOpenTimes(placements, free) !== placements;
+  useEffect(() => { if (unsettled) sale.setPlacements(current => settleOpenTimes(current, free)); });
 }

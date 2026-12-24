@@ -14,32 +14,31 @@ vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib
 
 const slot = (time: string, state = "AVAILABLE", date = day, kind = "AD") => ({ slotId: time, kind, state, time, timezone: "UTC", scheduledAt: `${date}T${time}:00.000Z` });
 const day = "2099-06-15", products = [{ id: "p1", name: "1/24" }];
-const placement = (channelId: string) => ({ key: `placement:${channelId}:${day}`, channelId, date: day, time: "12:00", timezone: "UTC", productId: "p1" }) as SalePlacementDraft;
+const placement = (channelId: string) => ({ key: `placement:${channelId}:${day}`, channelId, date: day, time: "12:00", autoTime: { time: "12:00", free: false }, timezone: "UTC", productId: "p1" }) as SalePlacementDraft;
 const channels = [{ id: "c1", title: "City" }, { id: "c2", title: "News" }] as never;
 const onEdit = vi.fn();
 const times = () => screen.getByTestId("times").textContent;
 const turn = () => fireEvent.click(screen.getByText("turn"));
 
-function Steps({ timeTouchedRef, date = day }: { timeTouchedRef: { current: boolean }; date?: string }) {
+function Steps({ date = day }: { date?: string }) {
   const [step, setStep] = useState<"when" | "settings">("when");
   const dayTouchedRef = useRef(true);
   const [items, setItems] = useState([placement("c1"), placement("c2")].map(item => ({ ...item, date })));
   const sale = { placements: items, setPlacements: setItems, placementDates: [date], effectiveChannelIds: ["c1", "c2"], commonFormats: products,
     productsByChannelId: { c1: products, c2: products }, networkPricing: { mode: "total" } } as unknown as NewSale;
   const free = useFreeTimes({ channelIds: ["c1", "c2"], dates: [date], timezone: "UTC", enabled: true });
-  useSuggestedTime({ sale, times: free, timeTouchedRef, dayTouchedRef, enabled: true });
+  useSuggestedTime({ sale, times: free, dayTouchedRef, enabled: true });
   return <>
     <output data-testid="times">{items.map(item => item.time).join()}</output>
     <button onClick={() => setStep(step === "when" ? "settings" : "when")}>turn</button>
-    {step === "when" ? <WhenStep sale={sale} channels={channels} timezone="UTC" times={free} timeTouchedRef={timeTouchedRef}
-      dayTouchedRef={dayTouchedRef} onEdit={onEdit} />
-      : <PlacementSettings sale={sale} channels={channels} prices={false} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />}
+    {step === "when" ? <WhenStep sale={sale} channels={channels} timezone="UTC" times={free} dayTouchedRef={dayTouchedRef} onEdit={onEdit} />
+      : <PlacementSettings sale={sale} channels={channels} prices={false} onEdit={onEdit} />}
   </>;
 }
 
 it("suggests a free time, but never over a time set for a single placement", async () => {
   api.occurrencesByChannels.mockResolvedValue({ c1: [slot("18:00")], c2: [slot("18:00")] });
-  renderWithI18n(<QueryClientProvider client={new QueryClient()}><Steps timeTouchedRef={{ current: false }} /></QueryClientProvider>);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}><Steps /></QueryClientProvider>);
   await vi.waitFor(() => expect(times()).toBe("18:00,18:00"));
   expect(onEdit).not.toHaveBeenCalled();
   turn();
@@ -53,7 +52,7 @@ it("suggests a free time, but never over a time set for a single placement", asy
 
 const chips = () => within(screen.getByRole("region", { name: "Time, UTC" })).getAllByRole("button").map(item => item.textContent);
 const show = (props: Partial<ComponentProps<typeof Steps>> = {}) =>
-  renderWithI18n(<QueryClientProvider client={new QueryClient()}><Steps timeTouchedRef={{ current: false }} {...props} /></QueryClientProvider>);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}><Steps {...props} /></QueryClientProvider>);
 
 it("offers the ad slots of the publication schedule, without busy ones, posts and times free in one channel only", async () => {
   const slots = [slot("10:00"), slot("12:00", "AVAILABLE", day, "CONTENT"), slot("14:00"), slot("18:30", "OCCUPIED"), slot("21:00")];
@@ -96,8 +95,22 @@ it("offers and chooses no time until it is known which ones are taken", async ()
 
 it("says that the free times could not be checked and takes one typed by hand", async () => {
   api.occurrencesByChannels.mockRejectedValue(new Error("offline"));
-  renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Steps timeTouchedRef={{ current: false }} /></QueryClientProvider>);
+  renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Steps /></QueryClientProvider>);
   await screen.findByText("Could not check the free times. Set your own time.");
   fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "09:15" } });
   expect(times()).toBe("09:15,09:15");
+});
+
+it("asks for the time again when a placement with a suggested one moves to another day, and keeps a chosen one", async () => {
+  api.occurrencesByChannels.mockResolvedValue({ c1: [slot("18:00")], c2: [slot("18:00")] });
+  show();
+  await vi.waitFor(() => expect(times()).toBe("18:00,18:00"));
+  turn();
+  fireEvent.change(screen.getByLabelText(`Time: News, ${day}`), { target: { value: "09:30" } });
+  for (const name of ["City", "News"]) {
+    fireEvent.click(screen.getByLabelText(`Select Date: ${name}, ${day}`));
+    fireEvent.click(await screen.findByRole("button", { name: "16" }));
+  }
+  expect(screen.getByLabelText("Time: City, 2099-06-16")).toHaveValue("");
+  expect(screen.getByLabelText("Time: News, 2099-06-16")).toHaveValue("09:30");
 });
