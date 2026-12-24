@@ -1,0 +1,84 @@
+import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
+import { getChannelContentHorizonIndicator } from "../channel-booking-indicator";
+import { channelSpend } from "../channel-economics-summary";
+
+type Economics = Pick<
+  NonNullable<TelegramChannelNetwork["summary"]["assetEconomics"]>,
+  "revenue" | "purchasePrice" | "adSpend" | "paybackPercent" | "estimatedAdsRemaining" | "conversionUnavailable"
+>;
+
+export type Payback = {
+  /** `none`: nothing was invested; `unknown`: the figures cannot be compared yet. */
+  state: "percent" | "none" | "unknown";
+  percent: number;
+  earned: number | null;
+  spent: number;
+  adsLeft: number | null;
+};
+
+export function paybackOf(economics?: Economics | null): Payback {
+  const spent = channelSpend(economics?.purchasePrice, economics?.adSpend);
+  const percent = economics?.paybackPercent;
+  const unknown = !economics || economics.conversionUnavailable;
+  return {
+    state: unknown ? "unknown" : percent != null ? "percent" : spent > 0 ? "unknown" : "none",
+    percent: unknown || percent == null ? 0 : Math.round(percent),
+    earned: unknown ? null : economics.revenue,
+    spent: unknown ? 0 : spent,
+    adsLeft: unknown ? null : economics.estimatedAdsRemaining,
+  };
+}
+
+const FORMATS = [["h24", "1/24"], ["h48", "2/48"], ["h72", "3/72"], ["permanent", null]] as const;
+/** The API prices a format from this many mature posts; the classic card shows the same counter. */
+export const PRICE_SAMPLE = 3;
+
+/** Everything a channel card, row and window show, from the list response alone. */
+export function channelFigures(channel: TelegramChannel) {
+  const preview = channel.preview;
+  const economics = preview?.displayAssetEconomics ?? preview?.financialSummary?.assetEconomics;
+  const pricing = economics?.formatPricing;
+  const currency = economics?.currency || channel.adBaseCurrency || "USD";
+  const schedule = preview?.bookingSchedule;
+  const owned = Boolean(channel.adminLinks?.length);
+  const connection = preview?.systemBotConnection;
+  return {
+    owned,
+    currency,
+    // The same field the classic card shows.
+    subscribers: Number(channel.currentSubscribersCount) || 0,
+    month: preview?.audienceTrend?.metrics.subscribers ?? null,
+    payback: paybackOf(economics),
+    conversionUnavailable: Boolean(economics?.conversionUnavailable),
+    rateMissing: Boolean(economics?.rateNote || pricing?.rateNote),
+    priceCurrency: pricing?.currency || currency,
+    prices: FORMATS.flatMap(([key, label]) => {
+      const format = pricing?.[key];
+      return format
+        ? [{ key, label, price: format.estimatedPrice || null, views: format.expectedViews, posts: Math.min(PRICE_SAMPLE, format.postsSampleCount) }]
+        : [];
+    }),
+    contentUntil: schedule?.lastScheduledAt ?? null,
+    contentLow: getChannelContentHorizonIndicator(schedule).daysAhead <= 7,
+    botMissing: owned && Boolean(connection && !connection.connected),
+    autopilot: schedule?.aiPosting?.autopilot ?? null,
+    drafts: schedule?.draftTotal ?? 0,
+    pending: schedule?.pendingJoinRequests ?? null,
+  };
+}
+
+export type ChannelFigures = ReturnType<typeof channelFigures>;
+export type ChannelSort = "subscribers" | "payback" | "decline" | "content";
+
+export function sortChannels(channels: readonly TelegramChannel[], sort: ChannelSort) {
+  const rank = ({ subscribers, payback, month, contentUntil }: ChannelFigures) => ({
+    subscribers: -subscribers,
+    payback: payback.state === "percent" ? -payback.percent : 1,
+    decline: month?.percentChange ?? Number.MAX_SAFE_INTEGER,
+    content: contentUntil ? Date.parse(contentUntil) : 0,
+  })[sort];
+  return channels
+    .map((channel) => ({ channel, rank: rank(channelFigures(channel)) }))
+    .sort((a, b) => a.rank - b.rank || a.channel.title.localeCompare(b.channel.title))
+    .map(({ channel }) => channel);
+}
