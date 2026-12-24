@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { ChevronLeft, ChevronRight, Ellipsis, RefreshCw, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { PageTabHead } from "@/components/layout/page-tab-head";
