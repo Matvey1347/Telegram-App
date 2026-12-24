@@ -164,6 +164,7 @@ const common = {
   "aiSection.title": "AI",
   "aiSection.sections": "AI sections",
   "aiSection.spending": "Spending",
+  "aiSection.limits": "Limits",
   "aiUsage.ai_usage_permission_is_required_for_this_workspace": "AI usage permission is required for this workspace.",
   "aiUsage.workspace_access_could_not_be_loaded": "Workspace access could not be loaded.",
   "aiUsage.copy.83": "Usage could not be loaded. Check the date range and retry.",
