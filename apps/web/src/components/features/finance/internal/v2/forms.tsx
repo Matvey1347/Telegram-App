@@ -1,16 +1,19 @@
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { ChevronDown } from "lucide-react";
-import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { channelOptionIcon, memberOptionIcon } from "@/components/ui/option-icon";
+import { currencyPresentation } from "@telegram-system/shared";
+import { NameAvatar } from "@/components/features/operations/dashboard/v2/name-avatar";
+import { memberOptionIcon } from "@/components/ui/option-icon";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { DateInput, Modal } from "@/components/ui/primitives";
+import { DateInput, Input as TextInput, Modal } from "@/components/ui/primitives";
 import { Button, Input, SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { useOptionalI18n } from "@/providers/i18n-provider";
+import { convertMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { useI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
-import { useTransactionForm, type InternalTransactionValues, type TransactionModalProps } from "../transaction-modal";
+import { transactionCategoryPurpose, useTransactionForm, type InternalTransactionValues, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
 import { Direction } from "./direction";
 import { categoryNames } from "./names";
@@ -22,10 +25,10 @@ export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; tr
 export type MoneyTab = { values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
 function MoneyTabs({ kind, choose }: { kind: MoneyKind; choose: (kind: MoneyKind) => void }) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  return <div className="mb-4"><SegmentedControl tabs ariaLabel={ru ? "Что записать" : "What to record"} value={kind} onChange={choose} options={[
-    { value: "expense", label: ru ? "Расход" : "Expense" }, { value: "income", label: ru ? "Доход" : "Income" },
-    { value: "transfer", label: ru ? "Перевод" : "Transfer" },
+  const { t } = useI18n();
+  return <div className="mb-4"><SegmentedControl tabs ariaLabel={t("moneyForm.whatToRecord")} value={kind} onChange={choose} options={[
+    { value: "expense", label: t("moneyForm.expense") }, { value: "income", label: t("moneyForm.income") },
+    { value: "transfer", label: t("moneyForm.transfer") },
   ]} /></div>;
 }
 
@@ -33,10 +36,10 @@ function Sheet({ kind, title, question, form, action, saving, onClose, tabs, chi
   kind: MoneyKind; title: string; question: string; form: string; action: string; tabs?: ReactNode;
   saving?: boolean; onClose: () => void; children: ReactNode;
 }) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const { t } = useI18n();
   // DateInput and IconPicker use document-level popovers, so keep the shared portal host.
-  return <Modal open onClose={onClose} size="sm" loading={saving} title={tabs ? (ru ? "Финансы" : "Finance") : title}
-    leadingHeaderAction={<button className="text-blue-300" onClick={onClose}>{ru ? "Отмена" : "Cancel"}</button>}
+  return <Modal open onClose={onClose} size="sm" loading={saving} title={tabs ? t("moneyForm.finance") : title}
+    leadingHeaderAction={<button className="text-blue-300" onClick={onClose}>{t("moneyForm.cancel")}</button>}
     footer={<Button type="submit" form={form} loading={saving} className="w-full">{action}</Button>}>
     <div className={styles.sheet}>
       {tabs}
@@ -46,12 +49,42 @@ function Sheet({ kind, title, question, form, action, saving, onClose, tabs, chi
   </Modal>;
 }
 
-function MoneyInput({ currency, label, ...input }: ComponentProps<"input"> & { currency?: string; label: string }) {
-  return <label className="block rounded-xl border border-neutral-700 px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500">
-    <span className="block text-xs text-neutral-500">{label}</span>
-    <CurrencyAmountInput currency={currency} type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0" aria-label={label}
-      className="!border-0 !bg-transparent !py-0 !pl-0 font-bold" onFocus={e => e.currentTarget.select()} {...input} />
+function MoneyInput({ currency, label, hidden, big = true, placeholder, ...input }:
+  ComponentProps<"input"> & { currency?: string; label: string; big?: boolean }) {
+  const id = useId();
+  const symbol = currency ? currencyPresentation(currency).symbol : "";
+  return <label className={styles.money} data-big={big}>
+    {!hidden && <span>{label}</span>}
+    <span className={styles.amount}>
+      <TextInput type="number" inputMode="decimal" min="0.01" step="0.01" aria-label={label} aria-describedby={symbol ? id : undefined}
+        placeholder={placeholder ?? `0 ${symbol}`.trim()} onFocus={e => e.currentTarget.select()} {...input} />
+      {symbol && <span id={id}>{symbol}</span>}
+    </span>
   </label>;
+}
+
+/**
+ * The richest account first: it is also the one a new record starts with. Balances are compared in one currency;
+ * when some of them cannot be converted the order stays as it is, and only a single account is chosen by itself.
+ */
+function useRichestFirst(accounts: Account[]) {
+  const { primaryCurrency, rates } = useFinanceDisplay();
+  const target = primaryCurrency ?? accounts[0]?.currency;
+  const balances = new Map(accounts.map(account => {
+    const shown = account.displayBalance;
+    const money = shown && !shown.rateUnavailable ? shown : nativeBalance(account);
+    return [account.id, money ? { money, value: convertMoney(money.amount, money.currency, target, rates) } : undefined];
+  }));
+  const known = [...balances.values()].flatMap(balance => balance ?? []);
+  // Without a common rate one currency can still be compared with itself.
+  const single = known.every(({ money }) => money.currency === known[0].money.currency);
+  if (!single && known.some(({ value }) => value === null)) return { choices: accounts, start: accounts.length === 1 ? accounts : [] };
+  const worth = ({ id }: Account) => {
+    const balance = balances.get(id);
+    return balance ? single ? Number(balance.money.amount) : balance.value! : Number.NEGATIVE_INFINITY;
+  };
+  const choices = [...accounts].sort((a, b) => worth(b) - worth(a) || 0);
+  return { choices, start: choices };
 }
 
 function Accounts({ label, accounts, value, choose }: {
@@ -67,11 +100,20 @@ function Accounts({ label, accounts, value, choose }: {
   </fieldset>;
 }
 
+/** Spending more than the account holds is allowed, but said aloud. */
+function LowBalance({ account, amount }: { account?: Account; amount?: number }) {
+  const { t } = useI18n();
+  const money = account && nativeBalance(account);
+  if (!money || !amount || amount <= Number(money.amount)) return null;
+  return <p role="status" className={styles.low}><b>{t("moneyForm.lowBalance")}</b>
+    {accountDisplayName(account)}: <Amount money={money} />. {t("moneyForm.lowBalanceNote")}</p>;
+}
+
 function Details({ date, description, children }: { date: string; description?: string; children: ReactNode }) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const { t } = useI18n();
   return <details className="rounded-2xl border border-neutral-800 px-3">
     <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 font-medium wrap-anywhere">
-      {date === localDate() ? (ru ? "Сегодня" : "Today") : date}, {description || (ru ? "без описания" : "no description")}
+      {date === localDate() ? t("moneyForm.today") : date}, {description || t("moneyForm.noDescription")}
       <ChevronDown size={18} className="shrink-0" />
     </summary>
     <div className="space-y-3 pb-3">{children}</div>
@@ -79,66 +121,83 @@ function Details({ date, description, children }: { date: string; description?: 
 }
 
 export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps, "title"> & { title?: string; tab?: MoneyTab }) {
-  const i18n = useOptionalI18n();
-  const t = i18n?.t;
-  const ru = i18n?.locale === "ru";
+  const { t } = useI18n();
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
   const f = useTransactionForm({ ...props, draft: tab?.values.transaction });
   const { register, watch, setValue, type, formId, errors } = f;
-  const nameOf = t ? categoryNames(f.availableCategories, t) : (c: { name: string }) => c.name;
+  const nameOf = categoryNames(f.availableCategories, t);
   const income = type === "income";
-  const title = income ? (ru ? "Доход" : "Income") : (ru ? "Расход" : "Expense");
-  const question = income ? (ru ? "Сколько пришло?" : "How much came in?") : (ru ? "Сколько потратил?" : "How much did you spend?");
-  const action = income ? (ru ? "Записать доход" : "Record income") : (ru ? "Записать расход" : "Record expense");
+  const title = income ? t("moneyForm.income") : t("moneyForm.expense");
+  const question = income ? t("moneyForm.howMuchIn") : t("moneyForm.howMuchOut");
+  const action = income ? t("moneyForm.recordIncome") : t("moneyForm.recordExpense");
   const change = (key: "accountId" | "categoryId" | "memberId" | "telegramChannelId", value: string) =>
     setValue(key, value, { shouldValidate: true, shouldDirty: true });
-  const choices = initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts;
+  const { choices, start } = useRichestFirst(initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts);
+  const account = choices.find(a => a.id === f.accountId);
+  const firstAccount = initial || f.accountId ? undefined : start[0]?.id;
+  // Income starts as ad revenue, an expense as the first own category; never silently as an investment or a salary.
+  const purposeOf = (match: (purpose: string) => boolean) => f.availableCategories.find(c => match(transactionCategoryPurpose(c)));
+  const starter = (income ? purposeOf(purpose => purpose === "channel-advertising-revenue") : f.availableCategories.find(c => !c.isSystem))
+    ?? purposeOf(purpose => purpose !== "investment" && purpose !== "salary") ?? f.availableCategories[0];
+  const firstCategory = initial || f.categoryId ? undefined : starter?.id;
+  // The lists arrive after the window opens; a new record starts with their first items and an empty amount.
+  useEffect(() => { if (firstAccount) setValue("accountId", firstAccount); }, [firstAccount, setValue]);
+  useEffect(() => { if (firstCategory) setValue("categoryId", firstCategory); }, [firstCategory, setValue]);
+  const amount = watch("amount");
+  // The shared form starts every new record at 0, on opening and when its lists arrive. A zero typed later ("0.50") is the user's.
+  const { open, initialType, categories } = props;
+  // A tab of "Finance" keeps the amount brought from another tab, and its form is not reset when the categories arrive.
+  const brought = Boolean(tab?.values.transaction?.amount);
+  const resetBy = tab ? undefined : categories;
+  useEffect(() => { if (open && !initial && !brought) setValue("amount", Number.NaN); }, [open, initial, brought, initialType, resetBy, setValue]);
   return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
     tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
       ? tab.leave(kind, { ...tab.values, transaction: f.getValues() }) : setValue("type", kind)} />}
-    action={initial ? (ru ? "Сохранить изменения" : "Save changes") : action}>
+    action={initial ? t("moneyForm.save") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
-      <MoneyInput label={ru ? "Сумма" : "Amount"} currency={choices.find(a => a.id === f.accountId)?.currency}
+      <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
         {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
+      {!income && !initial && <LowBalance account={account} amount={amount} />}
       <input type="hidden" {...register("accountId", { required: true })} />
       <Accounts accounts={choices} value={f.accountId} choose={id => change("accountId", id)}
-        label={income ? (ru ? "На какой счёт" : "To account") : (ru ? "С какого счёта" : "From account")} />
-      <fieldset><legend>{income ? (ru ? "За что" : "For what") : (ru ? "На что" : "Spent on")}</legend>
+        label={income ? t("moneyForm.toAccount") : t("moneyForm.fromAccount")} />
+      <fieldset><legend>{income ? t("moneyForm.forWhat") : t("moneyForm.spentOn")}</legend>
         <input type="hidden" {...register("categoryId", { required: true })} />
         <SegmentedControl value={f.categoryId} onChange={id => change("categoryId", id)}
           options={f.availableCategories.map(c => ({ value: c.id, label: nameOf(c) }))} />
       </fieldset>
-      {f.requiresMember && <fieldset><legend>{f.isInvestment ? (ru ? "Инвестор" : "Investor") : (ru ? "Участник" : "Member")}</legend>
+      {f.requiresMember && <fieldset><legend>{f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")}</legend>
         <input type="hidden" {...register("memberId", { required: true })} />
         <Select value={f.memberId} onChange={e => change("memberId", e.target.value)}>
-          <option value="" disabled>{ru ? "Выбрать" : "Select"}</option>
+          <option value="" disabled>{t("moneyForm.select")}</option>
           {members.map(m => <option key={m.id} value={m.id} {...memberOptionIcon(m)}>{m.user.name}</option>)}
         </Select>
       </fieldset>}
-      {f.showsTelegramChannel && <fieldset><legend>{ru ? "Канал" : "Channel"}</legend>
+      {f.showsTelegramChannel && <fieldset><legend>{t("moneyForm.channel")}</legend>
         <input type="hidden" {...register("telegramChannelId", { required: f.requiresTelegramChannel })} />
-        <Select value={f.telegramChannelId} onChange={e => change("telegramChannelId", e.target.value)}>
-          <option value="">{ru ? "Без канала" : "No channel"}</option>
-          {f.ownChannels.map(c => <option key={c.id} value={c.id} {...channelOptionIcon(c)}>{c.title}{c.username && " @" + c.username}</option>)}
-        </Select>
+        <SegmentedControl ariaLabel={t("moneyForm.channel")} value={f.telegramChannelId}
+          onChange={id => change("telegramChannelId", id === f.telegramChannelId ? "" : id)}
+          options={f.ownChannels.map(c => ({ value: c.id, label: c.title,
+            icon: <span className={styles.channel}><NameAvatar name={c.title} photoUrl={c.photoUrl} channel /></span> }))} />
+        {!f.requiresTelegramChannel && <small className={styles.hint}>{t("moneyForm.optional")}</small>}
       </fieldset>}
       <Details date={watch("date")} description={watch("description")}>
         <DateInput {...register("date", { required: true })} value={watch("date")} />
-        <Input aria-label={ru ? "Описание" : "Description"} placeholder={ru ? "Описание" : "Description"} {...register("description")} />
+        <Input aria-label={t("moneyForm.description")} placeholder={t("moneyForm.description")} {...register("description")} />
         <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onChange={id => setValue("iconId", id)} />
         {!tab && <SegmentedControl value={type} onChange={next => setValue("type", next)}
-          options={[{ value: "income", label: ru ? "Доход" : "Income" }, { value: "expense", label: ru ? "Расход" : "Expense" }]} />}
+          options={[{ value: "income", label: t("moneyForm.income") }, { value: "expense", label: t("moneyForm.expense") }]} />}
       </Details>
-      {!!Object.keys(errors).length && <p role="alert">{ru ? "Проверь сумму, дату и обязательные поля" : "Check amount, date and required fields"}</p>}
+      {!!Object.keys(errors).length && <p role="alert">{t("moneyForm.check")}</p>}
     </form>
   </Sheet>;
 }
 
 export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, tab }: ComponentProps<typeof TransferModal> & { tab?: MoneyTab }) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const { t } = useI18n();
   const id = useId();
-  const choices = mergeTransferAccounts(accounts, initial);
+  const { choices, start } = useRichestFirst(mergeTransferAccounts(accounts, initial));
   const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<TransferFormValues>({
     defaultValues: {
       fromAccountId: initial?.fromAccountId ?? "", toAccountId: initial?.toAccountId ?? "",
@@ -152,6 +211,10 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   const currency = (key: string) => choices.find(a => a.id === key)?.currency;
   const fromCurrency = currency(from) ?? (from === initial?.fromAccountId ? initial?.fromCurrency : undefined);
   const toCurrency = currency(to) ?? (to === initial?.toAccountId ? initial?.toCurrency : undefined);
+  const firstFrom = initial || from ? undefined : start[0]?.id;
+  const firstTo = initial || to ? undefined : start.find(a => a.id !== (from || start[0]?.id))?.id;
+  useEffect(() => { if (firstFrom) setValue("fromAccountId", firstFrom); }, [firstFrom, setValue]);
+  useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
   const different = fromCurrency !== toCurrency;
   // A saved fee or FX conversion is already an explicit receipt.
   const [manualReceipt, setManualReceipt] = useState(Boolean(tab?.values.transfer?.toAmount || initial && (initial.fromCurrency !== initial.toCurrency ||
@@ -160,33 +223,36 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
     if (manualReceipt || !fromCurrency || !toCurrency) return;
     setValue("toAmount", different ? Number.NaN : amount);
   }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
-  return <Sheet kind="transfer" title={ru ? "Перевод" : "Transfer"} question={ru ? "Сколько перевести?" : "How much to transfer?"}
+  return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
     tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
       transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
-    action={initial ? (ru ? "Сохранить изменения" : "Save changes") : (ru ? "Перевести" : "Transfer")}>
+    action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
-      <MoneyInput label={ru ? "Сумма" : "Amount"} currency={fromCurrency}
+      <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
         {...register("fromAmount", { required: true, valueAsNumber: true, min: 0.01 })} />
+      {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
       <input type="hidden" {...register("fromAccountId", { required: true })} />
-      <Accounts label={ru ? "С какого счёта" : "From account"} accounts={choices} value={from}
+      <Accounts label={t("moneyForm.fromAccount")} accounts={choices} value={from}
         choose={key => setValue("fromAccountId", key, { shouldValidate: true })} />
       <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
-      <Accounts label={ru ? "На какой счёт" : "To account"} accounts={choices} value={to}
+      <Accounts label={t("moneyForm.toAccount")} accounts={choices} value={to}
         choose={key => setValue("toAccountId", key, { shouldValidate: true })} />
-      <MoneyInput label={ru ? "Сколько пришло" : "Received"} currency={toCurrency}
-        placeholder={different ? "0" : ru ? "Столько же" : "Same amount"}
-        {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
-          onChange: () => setManualReceipt(true),
-        })} />
-      <small>{ru ? "Впиши, если банк взял комиссию или поменял валюту." : "Enter for a fee or currency conversion."}</small>
+      <fieldset><legend>{t("moneyForm.received")}</legend>
+        <MoneyInput hidden big={false} label={t("moneyForm.received")} currency={toCurrency}
+          placeholder={different ? undefined : t("moneyForm.sameAmount")}
+          {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
+            onChange: () => setManualReceipt(true),
+          })} />
+        <small className={styles.hint}>{t("moneyForm.receivedNote")}</small>
+      </fieldset>
       <Details date={date} description={description}>
         <DateInput {...register("date", { required: true })} value={date} />
-        <Input aria-label={ru ? "Описание" : "Description"} placeholder={ru ? "Описание" : "Description"} {...register("description")} />
+        <Input aria-label={t("moneyForm.description")} placeholder={t("moneyForm.description")} {...register("description")} />
       </Details>
       {!!Object.keys(errors).length && <p role="alert">{errors.toAccountId?.type === "validate"
-        ? (ru ? "Выбери другой счёт" : "Choose a different account")
-        : (ru ? "Проверь счета, суммы и дату" : "Check accounts, amounts and date")}</p>}
+        ? t("moneyForm.otherAccount")
+        : t("moneyForm.checkTransfer")}</p>}
     </form>
   </Sheet>;
 }
