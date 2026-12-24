@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/v2/primitives";
+import type { TranslationKey } from "@/i18n/catalog";
 import { StepField, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
 import { workspaceMembersApi, workspacesApi } from "@/lib/api";
@@ -45,7 +46,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [startAt, setStartAt] = useState<SaleStepId>();
   // Answers given over a preselected slot; what the window fills in itself does not count.
   const [edited, setEdited] = useState(false);
-  const [timePending, setTimePending] = useState(false);
+  const [timePending, setTimePending] = useState<TranslationKey | null>(null);
   const onEdit = () => setEdited(true);
   const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
@@ -63,7 +64,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     timeTouchedRef.current = Boolean(props.initialTime);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
+    setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false); setTimePending(null);
   }, [open, props.initialScheduledAt, props.initialTime]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
@@ -77,11 +78,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     originTouchedRef.current = timeTouchedRef.current = true;
     setChoice(null);
     setEdited(true);
+    setTimePending(null);
     setViewingSaved(false);
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft(); };
+  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); setTimePending(null); sale.createNewDraft(); };
   // The form's own preview is English and shared with the classic window.
   const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
     title: draft.form.advertiserContact || t("newSale.draftUntitled"),
@@ -147,7 +149,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
       step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef}
-        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => timePending ? t("newSale.slotsLoading") : problem("when") }),
+        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => timePending ? t(timePending) : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
