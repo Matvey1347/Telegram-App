@@ -3,6 +3,7 @@ import {
   currentAdSalesProductKeys,
   currentAdSalesProductName,
   soldAdSalesFormatName,
+  soldAdSalesProduct,
 } from './telegram-ad-sales-format-aliases';
 
 describe('ad sales format aliases', () => {
@@ -67,6 +68,33 @@ describe('ad sales format aliases', () => {
           name,
         ),
       ).toBe(expected);
+    },
+  );
+
+  it('sells 1/48 with a second hour on top only when it is chosen', () => {
+    const product = {
+      name: '1/48',
+      topDurationMinutes: 60,
+      deleteAfterHours: 48,
+      defaultFixedPrice: '500',
+    };
+    expect(soldAdSalesProduct(product)).toBe(product);
+    expect(soldAdSalesProduct(product, 60)).toBe(product);
+    expect(soldAdSalesProduct(product, 120)).toEqual({
+      ...product,
+      topDurationMinutes: 120,
+    });
+  });
+
+  it.each(['1/24', '1/72', 'Weekend', null])(
+    'refuses a second hour for %s',
+    (name) => {
+      expect(() =>
+        soldAdSalesProduct(
+          name === null ? null : { name, topDurationMinutes: 60 },
+          120,
+        ),
+      ).toThrow('not sold with that time on top');
     },
   );
 

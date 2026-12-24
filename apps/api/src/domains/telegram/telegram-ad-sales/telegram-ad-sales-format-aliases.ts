@@ -1,7 +1,14 @@
+import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { LONG_TOP_AD_FORMAT } from '@telegram-system/shared';
 
 /** An ad always stays on top for one hour (owner's rule, 2026-12-24). */
 export const AD_SALES_TOP_DURATION_MINUTES = 60;
+
+export const AD_PLACEMENT_TOP_MINUTES: number[] = [
+  AD_SALES_TOP_DURATION_MINUTES,
+  LONG_TOP_AD_FORMAT.topDurationMinutes,
+];
 
 export const PERMANENT_AD_SALES_FORMAT = 'No auto-delete';
 
@@ -35,6 +42,28 @@ export function currentAdSalesProduct<
   return ONE_HOUR_FORMATS.has(name.trim())
     ? { ...product, name, topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES }
     : product;
+}
+
+/**
+ * The format one placement is sold in. A channel offers one hour on top; a
+ * second hour is an explicit choice for that sale and changes nothing else.
+ */
+export function soldAdSalesProduct<
+  T extends { name: string; topDurationMinutes: number | null },
+>(product: T | null | undefined, topDurationMinutes?: number | null) {
+  if (
+    topDurationMinutes == null ||
+    product?.topDurationMinutes === topDurationMinutes
+  )
+    return product;
+  if (
+    product?.name.trim() !== LONG_TOP_AD_FORMAT.baseName ||
+    topDurationMinutes !== LONG_TOP_AD_FORMAT.topDurationMinutes
+  )
+    throw new BadRequestException(
+      'This format is not sold with that time on top',
+    );
+  return { ...product, topDurationMinutes };
 }
 
 /**

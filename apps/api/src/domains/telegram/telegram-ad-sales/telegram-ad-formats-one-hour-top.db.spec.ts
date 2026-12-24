@@ -258,10 +258,8 @@ run('one hour on top migration (real Postgres)', () => {
     );
 
     // "scheduledAt" is UTC; the session's own time zone must not matter.
-    for (const zone of ['America/New_York', 'Asia/Tokyo']) {
-      await client.query(`SET TIME ZONE '${zone}'`);
-      await client.query(migration);
-    }
+    await client.query("SET TIME ZONE 'America/New_York'");
+    await client.query(migration);
 
     for (const [index, before] of placed.entries()) {
       await expect(
@@ -274,6 +272,48 @@ run('one hour on top migration (real Postgres)', () => {
     await expect(
       prisma.telegramAdProduct.findUnique({ where: { id: weekend.id } }),
     ).resolves.toEqual(weekend);
+  });
+
+  it('leaves 2/48 that people choose after the migration alone when it runs again', async () => {
+    const { id: channelId } = await channel('chosen later');
+    const { id: productId } = await product(channelId, '2/48');
+    // This channel has both names, so its old product keeps the name 2/48.
+    const { id: bothId } = await channel('chosen later, both names');
+    const { id: separateId } = await product(bothId, '2/48');
+    await product(bothId, '1/48');
+    const sale = await prisma.telegramAdSale.create({
+      data: { workspaceId, advertiserName: 'C', settlementCurrency: 'USD' },
+    });
+    const old = await Promise.all([
+      placement(sale.id, channelId, productId),
+      placement(sale.id, bothId, separateId),
+    ]);
+    const tops = async (ids: string[]) =>
+      (
+        await prisma.telegramAdSalePlacement.findMany({
+          where: { id: { in: ids } },
+        })
+      ).map((row) => row.topDurationMinutesSnapshot);
+    await client.query("SET TIME ZONE 'Asia/Tokyo'");
+    await client.query(migration);
+    expect(await tops(old.map(({ id }) => id))).toEqual([60, 60]);
+    // A new sale of 2/48: the channel's 1/48 with 120 minutes on the placement.
+    const chosen = await placement(sale.id, channelId, productId);
+    // Old sales the owner moved back to 2/48.
+    await prisma.telegramAdSalePlacement.updateMany({
+      where: { id: { in: old.map(({ id }) => id) } },
+      data: { topDurationMinutesSnapshot: 120 },
+    });
+    const products = await productsOf(channelId);
+
+    await client.query(migration);
+    await client.query(migration);
+
+    expect(await tops([...old, chosen].map(({ id }) => id))).toEqual([
+      120, 120, 120,
+    ]);
+    expect(await productsOf(channelId)).toEqual(products);
+    expect(products.map((item) => item.name)).toEqual(['1/48']);
   });
 
   it('does not wait for a publication that is being written and leaves its ad alone', async () => {
@@ -367,7 +407,7 @@ run('one hour on top migration (real Postgres)', () => {
 
     expect(await productsOf(channelId)).toEqual([
       renamed,
-      { ...former, isActive: false },
+      { ...former, isActive: false, topDurationMinutes: 60 },
     ]);
     await expect(
       prisma.telegramAdSalePlacement.findUnique({ where: { id: deal.id } }),

@@ -2831,6 +2831,43 @@ describe('TelegramAdSalesService', () => {
     expect(result.telegramChannelNetworkId).toBe('network-1');
   });
 
+  it.each([
+    [undefined, 60],
+    [120, 120],
+  ])('adds a 1/48 placement asked for with %s minutes on top as %s', async (topDurationMinutes, stored) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSale.findFirst.mockResolvedValue(makeSale({ placements: [] }));
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', workspaceId: 'ws-1', timePosts: [] });
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({
+      id: 'product-1',
+      name: '1/48',
+      topDurationMinutes: 60,
+      feedDurationHours: 48,
+      deleteAfterHours: 48,
+      isPermanent: false,
+      defaultFixedPrice: decimal(500),
+    });
+    prisma.telegramAdSalePlacement.create.mockResolvedValue(makePlacement());
+
+    await service.addPlacement('user-1', 'sale-1', {
+      telegramChannelId: 'channel-1',
+      telegramAdProductId: 'product-1',
+      topDurationMinutes,
+      scheduledAt: '2026-08-02T10:00:00.000Z',
+      timezone: 'UTC',
+    });
+
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        telegramAdProductId: 'product-1',
+        topDurationMinutesSnapshot: stored,
+        feedDurationHoursSnapshot: 48,
+        deleteAfterHoursSnapshot: 48,
+        agreedPrice: decimal(500),
+      }),
+    });
+  });
+
   it('gives a new placement the currency the deal has once a currency change in flight has committed', async () => {
     const { service, prisma } = createService();
     // Read before the change committed, then again under the deal's currency lock.

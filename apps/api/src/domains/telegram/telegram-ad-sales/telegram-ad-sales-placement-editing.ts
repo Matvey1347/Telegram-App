@@ -27,7 +27,7 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
-import { currentAdSalesProduct } from './telegram-ad-sales-format-aliases';
+import { currentAdSalesProduct, soldAdSalesProduct } from './telegram-ad-sales-format-aliases';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -63,10 +63,13 @@ export async function addPlacement(
         },
       })
     : null;
-  const product = storedProduct && currentAdSalesProduct(storedProduct);
-  if (dto.telegramAdProductId && !product) {
+  if (dto.telegramAdProductId && !storedProduct) {
     throw new NotFoundException('Telegram ad product not found');
   }
+  const product = soldAdSalesProduct(
+    storedProduct && currentAdSalesProduct(storedProduct),
+    dto.topDurationMinutes,
+  );
   const snapshot = dto.pricingSnapshotId
     ? await operations.prisma.telegramAdPriceSnapshot.findFirst({
         where: {

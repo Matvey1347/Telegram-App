@@ -1,16 +1,25 @@
 -- Owner's rule (2026-12-24): an ad always gets exactly one hour on top, so the
 -- formats 2/48 and 3/72 become 1/48 and 1/72. Data only; prices and
--- "updatedAt" stay as they are. All or nothing, and safe to run again.
+-- "updatedAt" stay as they are. All or nothing.
+-- One time only: after this, 2/48 is an explicit choice in a sale (the format
+-- 1/48 with 120 minutes on the placement). The ads to change are found by the
+-- products that still have an old name and its hours now. This leaves no such
+-- product behind, so running it again does not touch a sale made in between.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+CREATE TEMP TABLE "r9849_former" ON COMMIT DROP AS
+SELECT "id", "name"
+FROM "TelegramAdProduct"
+WHERE ("name", "topDurationMinutes") IN (('2/48', 120), ('3/72', 180));
+
 -- (workspace, channel, name) is unique. Where the channel already has the new
 -- name, both products stay with their own price, placements and snapshots; the
--- old one only goes off sale.
+-- old one goes off sale and gets the one hour.
 UPDATE "TelegramAdProduct" AS former
-SET "isActive" = false
+SET "isActive" = false, "topDurationMinutes" = 60
 FROM "TelegramAdProduct" AS renamed
-WHERE former."isActive"
+WHERE (former."isActive" OR former."topDurationMinutes" IS DISTINCT FROM 60)
   AND renamed."workspaceId" = former."workspaceId"
   AND renamed."telegramChannelId" = former."telegramChannelId"
   AND (former."name", renamed."name") IN (('2/48', '1/48'), ('3/72', '1/72'));
@@ -94,8 +103,8 @@ SET
 FROM template_names
 WHERE template."id" = template_names."id";
 
--- Only ads that are still ahead get the new hour, and only those sold in the
--- renamed format itself: a custom format, or a placement without a format,
+-- Only ads that are still ahead get the new hour, and only those sold in one of
+-- the old formats itself: a custom format, or a placement without a format,
 -- keeps its hours. Everything that is out, or may be on its way out, keeps the
 -- hours it was sold with; the status alone does not tell, a published or past
 -- placement can stay RESERVED.
@@ -105,17 +114,17 @@ WHERE template."id" = template_names."id";
 WITH ahead AS (
   SELECT placement."id"
   FROM "TelegramAdSalePlacement" AS placement
-  JOIN "TelegramAdProduct" AS product ON product."id" = placement."telegramAdProductId"
+  JOIN "r9849_former" AS former ON former."id" = placement."telegramAdProductId"
   JOIN "TelegramAdSale" AS sale ON sale."id" = placement."telegramAdSaleId"
   LEFT JOIN "TelegramManagedPost" AS post ON post."id" = placement."managedPostId"
   WHERE (
       (
-        product."name" IN ('1/48', '2/48')
+        former."name" = '2/48'
         AND placement."topDurationMinutesSnapshot" = 120
         AND placement."feedDurationHoursSnapshot" = 48
       )
       OR (
-        product."name" IN ('1/72', '3/72')
+        former."name" = '3/72'
         AND placement."topDurationMinutesSnapshot" = 180
         AND placement."feedDurationHoursSnapshot" = 72
       )
