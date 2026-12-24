@@ -86,12 +86,11 @@ export class AdPlacementCollectionService {
       ),
     ].flatMap((value) => channelReference(value) ?? []);
     const seen = new Set<string>();
-    const channels = references
-      .filter((ref) => {
-        const key = JSON.stringify(ref).toLowerCase();
-        return !seen.has(key) && Boolean(seen.add(key));
-      })
-      .slice(0, MAX_CHANNELS);
+    const unique = references.filter((ref) => {
+      const key = JSON.stringify(ref).toLowerCase();
+      return !seen.has(key) && Boolean(seen.add(key));
+    });
+    const channels = unique.slice(0, MAX_CHANNELS);
     if (!channels.length)
       throw new BadRequestException('AD_PLACEMENT_CHANNEL_MISSING');
 
@@ -131,14 +130,11 @@ export class AdPlacementCollectionService {
     }
     return {
       coverage: 'UNKNOWN',
-      channels: results.map((result, index) => {
-        const ref = channels[index];
-        return {
-          channel: ('username' in ref ? ref.username : ref.telegramChatId)!,
-          status: result.status,
-          found: result.matches.length,
-        };
-      }),
+      channels: unique.map((ref, index) => ({
+        channel: ('username' in ref ? ref.username : ref.telegramChatId)!,
+        status: results[index]?.status ?? 'SKIPPED',
+        found: results[index]?.matches.length ?? 0,
+      })),
     };
   }
 }

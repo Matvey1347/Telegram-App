@@ -1,13 +1,20 @@
 import { parseTelegramInviteReference } from '../imports/telegram-import.helpers';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import type { StoredTelegramChannelReference } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 3;
+/*
+ * The read deadline aborts the session that publications share, so this read
+ * stops by itself long before it: no new call after the budget, each call bounded.
+ */
+const BUDGET_MS = 15_000;
+const CALL_MS = 7_000;
 
 export type TelegramPlacementChannelPosts = {
-  status: 'CHECKED' | 'PARTIAL' | 'UNAVAILABLE';
+  status: 'CHECKED' | 'PARTIAL' | 'UNAVAILABLE' | 'SKIPPED';
   channelTgId: string | null;
   matches: Array<{ messageId: number; messageDate: Date }>;
 };
@@ -23,7 +30,7 @@ export type TelegramPlacementReadParams = {
 
 type Context = Pick<
   TelegramMtprotoClient,
-  'createClient' | 'closeClient' | 'resolveStoredChannel'
+  'createClient' | 'closeClient' | 'resolveStoredChannel' | 'withTimeout'
 >;
 
 /** Comparable form of a link: all invite spellings collapse to the hash. */
@@ -38,10 +45,11 @@ export function placementLinkKey(value: string): string | null {
   if (invite) return `invite:${invite.inviteHash}`;
   try {
     const url = new URL(withScheme);
-    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const host = url.host.replace(/^www\./, '');
+    const rest = `${url.search}${url.hash}`;
     const path = url.pathname.replace(/\/+$/, '');
-    if (!host.includes('.') || (!path && !url.search)) return null;
-    return `${host === 'telegram.me' ? 't.me' : host}${path}${url.search}`;
+    if (!host.includes('.') || (!path && !rest)) return null;
+    return `${host === 'telegram.me' ? 't.me' : host}${path}${rest}`;
   } catch {
     return null;
   }
@@ -95,26 +103,34 @@ export function readTelegramPlacementPosts(
     close: (client) => context.closeClient(client),
     run: async (client) => {
       const results: TelegramPlacementChannelPosts[] = [];
+      const startedAt = Date.now();
+      const spent = () => Date.now() - startedAt >= BUDGET_MS;
+      let flooded = false;
       for (const channel of params.channels) {
         const result: TelegramPlacementChannelPosts = {
-          status: 'PARTIAL',
+          status: 'SKIPPED',
           channelTgId: null,
           matches: [],
         };
         results.push(result);
+        if (flooded || spent()) continue;
+        let pages = 0;
         try {
-          const { entity } = await context.resolveStoredChannel(
-            client,
-            channel,
-            true,
+          const { entity } = await context.withTimeout(
+            context.resolveStoredChannel(client, channel, true),
+            CALL_MS,
+            'Telegram placement channel lookup',
           );
           result.channelTgId = `-100${String(entity.id)}`;
+          result.status = 'PARTIAL';
           let offsetId = 0;
-          for (let page = 0; page < MAX_PAGES; page += 1) {
-            const posts = await client.getMessages(entity, {
-              limit: PAGE_SIZE,
-              offsetId,
-            });
+          while (pages < MAX_PAGES && !(pages && spent())) {
+            const posts = await context.withTimeout(
+              client.getMessages(entity, { limit: PAGE_SIZE, offsetId }),
+              CALL_MS,
+              'Telegram placement history read',
+            );
+            pages += 1;
             let reachedStart = posts.length < PAGE_SIZE;
             for (const post of posts) {
               const messageDate = new Date(Number(post.date) * 1000);
@@ -128,8 +144,9 @@ export function readTelegramPlacementPosts(
             }
             offsetId = posts[posts.length - 1].id;
           }
-        } catch {
-          result.status = 'UNAVAILABLE';
+        } catch (error) {
+          result.status = pages ? 'PARTIAL' : 'UNAVAILABLE';
+          flooded = getTelegramFloodWaitSeconds(error) !== null;
         }
       }
       return results;

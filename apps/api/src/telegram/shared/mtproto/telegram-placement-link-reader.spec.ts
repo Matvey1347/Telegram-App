@@ -24,6 +24,7 @@ function setup(pages: Record<string, unknown[][]>) {
   const context = {
     createClient: jest.fn(() => Promise.resolve(client)),
     closeClient: jest.fn(() => Promise.resolve()),
+    withTimeout: jest.fn((promise: Promise<unknown>) => promise),
     resolveStoredChannel: jest.fn(
       (_client: unknown, ref: { username: string }) =>
         Promise.resolve({ entity: { key: ref.username, id: 42 } }),
@@ -55,6 +56,12 @@ describe('placementLinkKey', () => {
   it('keeps the query of a tracking link and rejects addresses that are too broad', () => {
     expect(placementLinkKey('https://t.me/some_bot?start=a1')).toBe(
       't.me/some_bot?start=a1',
+    );
+    expect(placementLinkKey('https://shop.example/#/a')).not.toBe(
+      placementLinkKey('https://shop.example/#/b'),
+    );
+    expect(placementLinkKey('https://shop.example:8443/a')).not.toBe(
+      placementLinkKey('https://shop.example/a'),
     );
     expect(placementLinkKey('https://t.me/')).toBeNull();
     expect(placementLinkKey('not a link')).toBeNull();
@@ -117,5 +124,51 @@ describe('readTelegramPlacementPosts', () => {
       'CHECKED',
     ]);
     expect(context.createClient).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops by itself before the deadline that would drop the shared session', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const { read, client, context } = setup({
+      slow: [[post(2, { message: 't.me/+AbC-1' })]],
+      next: [[]],
+    });
+    client.getMessages.mockImplementationOnce(() => {
+      now = 16_000;
+      return Promise.resolve([post(2, { message: 't.me/+AbC-1' })]);
+    });
+    const results = await read(['slow', 'next']);
+    expect(results.map((result) => result.status)).toEqual([
+      'CHECKED',
+      'SKIPPED',
+    ]);
+    expect(results[0].matches).toHaveLength(1);
+    expect(context.withTimeout).toHaveBeenCalledWith(
+      expect.anything(),
+      7_000,
+      expect.any(String),
+    );
+    clock.mockRestore();
+  });
+
+  it('keeps what was found when a later page fails', async () => {
+    const page = Array.from({ length: 100 }, (_, index) =>
+      post(200 - index, { message: index ? '' : 't.me/+AbC-1' }),
+    );
+    const { read } = setup({ partner: [page] });
+    const [result] = await read(['partner']);
+    expect(result).toMatchObject({ status: 'PARTIAL' });
+    expect(result.matches).toHaveLength(1);
+  });
+
+  it('stops asking Telegram after a flood wait', async () => {
+    const { read, client } = setup({ first: [[]], second: [[]] });
+    client.getMessages.mockRejectedValueOnce(new Error('FLOOD_WAIT_30'));
+    const results = await read(['first', 'second']);
+    expect(results.map((result) => result.status)).toEqual([
+      'UNAVAILABLE',
+      'SKIPPED',
+    ]);
+    expect(client.getMessages).toHaveBeenCalledTimes(1);
   });
 });

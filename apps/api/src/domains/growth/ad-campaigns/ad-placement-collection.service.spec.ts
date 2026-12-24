@@ -99,6 +99,18 @@ describe('AdPlacementCollectionService', () => {
     });
   });
 
+  it('says which channels did not fit into one check', async () => {
+    const { service } = setup();
+    const requested = Array.from({ length: 20 }, (_, i) => `channel_${i}`);
+    const { channels } = await service.check('w', 'c', requested);
+    expect(channels).toHaveLength(21);
+    expect(channels[20]).toEqual({
+      channel: 'Partner',
+      status: 'SKIPPED',
+      found: 0,
+    });
+  });
+
   it.each([
     [
       { inviteLink: null, telegramInviteLinkId: null, inviteLinks: [] },

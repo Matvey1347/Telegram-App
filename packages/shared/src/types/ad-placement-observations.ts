@@ -26,7 +26,8 @@ export type AdPlacementCheckResult = {
   coverage: "UNKNOWN";
   channels: Array<{
     channel: string;
-    status: "CHECKED" | "PARTIAL" | "UNAVAILABLE";
+    /** SKIPPED: not read in this check (channel limit, time budget, flood wait). */
+    status: "CHECKED" | "PARTIAL" | "UNAVAILABLE" | "SKIPPED";
     found: number;
   }>;
 };
