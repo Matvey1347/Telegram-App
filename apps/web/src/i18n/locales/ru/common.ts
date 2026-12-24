@@ -1,9 +1,11 @@
 import en from "@/i18n/locales/en/common";
-import moneyForms from "./money-forms";
 import agents from "./agents";
+import newSale from "./new-sale";
+import moneyForms from "./money-forms";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
@@ -179,6 +181,7 @@ const common = {
   "aiSection.limit_reached": "Лимит достигнут: новая генерация остановлена, готовые посты публикуются.",
   "aiSection.limit_scope": "Финансовый бот и подписка ChatGPT в лимит не входят.",
   "aiSection.agents": "Агенты",
+  ...moneyForms,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
@@ -638,7 +641,12 @@ const common = {
     "Не удалось убрать старые посты из Telegram. Повторите попытку.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "Страница устарела. Обновите её и повторите.",
-  ...moneyForms,
+  "telegramPosts.errors.crossPromotionPublicationUpdateFailed":
+    "Telegram не принял изменение поста партнёра ни в одном канале.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateRefused":
+    "Пост партнёра нельзя обновить: изменилось его время или посты. Откройте ВП и повторите.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
+    "ВП изменилась после запуска этого обновления, поэтому старый текст не применён. Откройте её и обновите пост заново.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;
