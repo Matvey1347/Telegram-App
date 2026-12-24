@@ -36,6 +36,10 @@ import { HypothesisFormModal } from "@/components/features/growth/ad-campaigns/h
 import { CampaignModal } from "@/components/features/growth/ad-campaigns/campaign-form-modal";
 import { useAdsWorkspaceReads } from "./use-ads-workspace-reads";
 import { AdsHeaderActions } from "./ads-header-actions";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { PurchaseRows } from "./v2/purchase-rows";
+import { PurchasesHeader, PURCHASES_VIEWS } from "./v2/purchases-header";
+import { useAdsFilterVisibility } from "./use-ads-filter-visibility";
 import { PromosSection } from "./ads-workspace-promos";
 import { CampaignSelectRow, HypothesesSection, HypothesisCampaignsModal, HypothesisInviteLinkHistoryModal } from "./ads-workspace-hypotheses";
 
@@ -85,6 +89,15 @@ export function AdCampaignsPage({
         ? "hypotheses"
         : "campaigns";
   const [search, setSearch] = useState("");
+  const v2Purchases = useIsV2() && viewMode === "campaigns";
+  const [, toggleFilters] = useAdsFilterVisibility();
+  const [purchasesView, setPurchasesView] = useRememberedTab({
+    scope: "ads-purchases-view",
+    workspaceId: authWorkspace?.id,
+    allowedValues: PURCHASES_VIEWS,
+    defaultValue: "rows",
+  });
+  const CampaignList = v2Purchases && purchasesView === "rows" ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -260,9 +273,35 @@ const requestedPromoId = searchParams.get("promoId") || "";
     setCreateOpen(true);
   };
 
+  const filterSummary = [
+    search,
+    [dateFrom, dateTo].filter(Boolean).join(" – "),
+    channelScopeFilter && `${t("ads.channels")}: ${channelScopeFilter.split(",").length}`,
+  ].filter(Boolean).join(" · ");
+  const clearFilters = () => {
+    setSearch("");
+    setDateFrom("");
+    setDateTo("");
+    setChannelScopeFilter("");
+    channelScopeState.setSelectedNetworkId("");
+    channelScopeState.setSelectedChannelIds([]);
+    campaignsPagination.resetPage();
+  };
+
   return (
     <>
-      <PageHeader
+      {v2Purchases ? (
+        <PurchasesHeader
+          title={sectionHeader.title}
+          createLabel={sectionHeader.actionLabel}
+          onCreate={canCreateCampaign ? openCreateForCurrentView : undefined}
+          view={purchasesView}
+          onToggleView={() => setPurchasesView(purchasesView === "rows" ? "table" : "rows")}
+          onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
+          activeFilter={filterSummary ? { label: filterSummary, clear: clearFilters } : undefined}
+          extra={<AdsHeaderActions>{null}</AdsHeaderActions>}
+        />
+      ) : <PageHeader
         title={sectionHeader.title}
         subtitle={sectionHeader.subtitle}
         action={
@@ -274,7 +313,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             ) : null}
           </AdsHeaderActions>
         }
-      />
+      />}
       {sectionTabs}
       <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
           <AdsFiltersPanel
@@ -306,7 +345,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       {viewMode === "campaigns" &&
       !showCampaignsInitialLoading &&
       visibleCampaigns.length ? (
-        <AdCampaignsTable
+        <CampaignList
           campaigns={visibleCampaigns}
           showHypotheses={false}
           moneySettings={moneySettings}

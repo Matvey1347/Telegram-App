@@ -19,6 +19,7 @@ const keys: Record<string, TranslationKey> = {
   "KPI ok": "ads.kpi_ok",
   "KPI missed": "ads.kpi_missed",
   "KPI unknown": "ads.kpi_unknown",
+  "Excluded": "ads.excluded",
   "Open trend": "ads.open_trend",
   "Edit campaign": "ads.edit_campaign",
   "Refresh invite-link data": "ads.refresh_invite_link_data",

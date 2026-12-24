@@ -338,7 +338,7 @@ describe('TelegramPublicationSchedulesService', () => {
       ],
     };
     prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
-      { id: 'p1', telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-1', scheduledAt: new Date('2026-10-24T07:10:00.000Z'), agreedPrice: new Prisma.Decimal('16.89'), currency: 'UAH', sale },
+      { id: 'p1', updatedAt: createdAt, telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-1', scheduledAt: new Date('2026-10-24T07:10:00.000Z'), agreedPrice: new Prisma.Decimal('16.89'), currency: 'UAH', sale },
       { id: 'p2', telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-2', scheduledAt: new Date('2026-10-24T07:10:00.000Z'), agreedPrice: new Prisma.Decimal('109.11'), currency: 'UAH', sale },
     ]);
 
@@ -348,6 +348,7 @@ describe('TelegramPublicationSchedulesService', () => {
       to: '2026-10-25T00:00:00.000Z',
     });
     const ads = calendar.events.filter((event) => event.kind === 'AD');
+    expect(ads.find(e => e.id === 'p1')?.placementUpdatedAt).toBe(createdAt.toISOString());
     expect(ads.map((event) => event.placementAmount?.amount).sort()).toEqual(['109.11', '16.89']);
     expect(ads.every((event) => event.dealAmount?.amount === '126')).toBe(true);
   });
@@ -674,6 +675,7 @@ describe('TelegramPublicationSchedulesService', () => {
         advertiser: { avatarIcon: null, crmPeers: [] },
         scheduledAt: new Date('2026-10-29T18:10:00.000Z'),
         publisherChannelIds: ['channel-1', 'channel-2'],
+        placementPostIds: [{ publicationId: 'publisher-post-1', telegramChannelId: 'channel-2', managedPostId: 'linked' }],
         publicationPost: {
           publisherPublications: [
             {
@@ -710,6 +712,11 @@ describe('TelegramPublicationSchedulesService', () => {
           kind: 'VP',
           title: 'Admin Hub',
           crossPromotionPlanId: `vp-${index + 1}`,
+          publicationId: 'publisher-post-1',
+          deliveries: [
+            { channelId: 'channel-1', scheduledAt: '2026-10-29T18:10:00.000Z' },
+            { channelId: 'channel-2', scheduledAt: '2026-10-29T20:00:00.000Z', managedPostId: 'linked' },
+          ],
           scheduledAt: '2026-10-29T18:10:00.000Z',
         }),
       ),

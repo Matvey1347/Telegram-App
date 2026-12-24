@@ -3,7 +3,7 @@ id: 9724
 title: Подписка ChatGPT подключается на локальном стенде и переживает перезапуск
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9724
 depends: []
 links: владелец 24.12.2026, localhost:3310/ai/settings
