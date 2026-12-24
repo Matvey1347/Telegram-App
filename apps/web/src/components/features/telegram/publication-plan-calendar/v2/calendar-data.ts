@@ -71,13 +71,31 @@ export function combineCalendar(
   const time = (at: string) => calendarDisplayTime(at, timezone);
   const minute = (channel: string, at: string) => channel + ":" + at.slice(0,16);
   const events = new Map<string, Event>();
-  const promotions = new Map<string, Event>();
+  const byPost = new Map<string, Event>();
+  const bySlot = new Map<string, Event | null>();
   const busy = new Map<string, Event>();
   const top = new Map<string, [number, number][]>();
   for (const plan of plans) {
-    const event = { ...plan, time: time(plan.scheduledAt) };
-    events.set(plan.id, event);
-    if (plan.kind === "VP") promotions.set(minute(plan.channelId, plan.scheduledAt), event);
+    if (plan.kind !== "VP") {
+      events.set(plan.id, { ...plan, time: time(plan.scheduledAt) });
+      continue;
+    }
+    // A plan assigned to several schedules can return the same publication
+    // more than once. Its individual channel deliveries still occupy slots.
+    const deliveries = plan.deliveries?.length ? plan.deliveries : [plan];
+    for (const delivery of deliveries) {
+      const { channelId, scheduledAt } = delivery;
+      const id = plan.publicationId ? [plan.crossPromotionPlanId,plan.publicationId,channelId,scheduledAt].join(":") : plan.id;
+      if (events.has(id)) continue;
+      const event = { ...plan, id, channelId, scheduledAt, time:time(scheduledAt) };
+      events.set(id,event);
+      if ("managedPostId" in delivery && delivery.managedPostId) {
+        byPost.set(channelId+":"+delivery.managedPostId,event);
+      } else {
+        const key = minute(channelId,scheduledAt);
+        bySlot.set(key,bySlot.has(key) ? null : event);
+      }
+    }
   }
   for (const batch of batches) {
     for (const placement of batch.placements) {
@@ -98,7 +116,7 @@ export function combineCalendar(
   for (const batch of batches) {
     for (const post of batch.publications) {
       const { id, channelId, at, title, kind, status } = post;
-      const match = kind === "VP" ? promotions.get(minute(channelId, at)) : events.get(id);
+      const match = kind === "VP" ? byPost.get(channelId+":"+id) ?? bySlot.get(minute(channelId,at)) : events.get(id);
       if (match) match.status = status;
       else events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null });
     }

@@ -91,6 +91,8 @@ export type TelegramPublicationPlanCalendarEvent = {
   kind: "CONTENT" | "AD" | "VP";
   slotId: string | null;
   adSaleId?: string | null;
+  /** Version of the placement shown when an edit starts. */
+  placementUpdatedAt?: string;
   /** Agreed deal total when available in the workspace primary currency. */
   dealAmount?: DisplayMoney;
   /** This placement's own agreed price in the workspace primary currency; a multi-channel deal has one per tile. */
@@ -106,6 +108,9 @@ export type TelegramPublicationPlanCalendarEvent = {
   /** Subscribers who joined after requests were admitted; absent until observed. */
   observedSubscribers?: number;
   crossPromotionPlanId?: string | null;
+  /** Publisher deliveries represented by this publication's daily calendar entry. */
+  publicationId?: string;
+  deliveries?: Array<{ channelId: string; scheduledAt: string; managedPostId?: string }>;
   /** Which day of a multi-day VP this tile is; the views on every tile are the whole VP's. */
   crossPromotionDay?: { index: number; count: number };
   avatarPresentation?: ResolvedEmoji | null;

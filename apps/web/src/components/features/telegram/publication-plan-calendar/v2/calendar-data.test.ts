@@ -26,3 +26,16 @@ it("keeps plan prices, counts an ad only once and blocks a free slot even under 
   expect(day.events.every(e => e.conflict)).toBe(true);
   expect(day.slots.map(s => s.channelId)).toEqual(["b"]);
 });
+
+it("attaches sibling deliveries to their publication by managed ID, even after delivery lag", () => {
+  const at="2030-01-02T18:00:00.000Z";
+  const deliveries = ["a","b"].map(channelId=>({channelId,scheduledAt:at,managedPostId:"m"+channelId}));
+  const plan = {id:"plan:pub:a:"+at,channelId:"a",title:"Exchange",scheduledAt:at,kind:"VP" as const,
+    crossPromotionPlanId:"plan",publicationId:"pub",slotId:null,deliveries};
+  const data = combineCalendar([plan], [{placements:[],adSlotsByChannel:{},publications:deliveries.map(d=>({
+    channelId:d.channelId,id:d.managedPostId,title:"Other title",kind:"VP",status:"PUBLISHED",at:"2030-01-02T18:01:01.000Z",
+  }))}],"UTC");
+  expect(data.get("2030-01-02")?.events.map(e=>[e.channelId,e.crossPromotionPlanId,e.status])).toEqual([
+    ["a","plan","PUBLISHED"], ["b","plan","PUBLISHED"],
+  ]);
+});

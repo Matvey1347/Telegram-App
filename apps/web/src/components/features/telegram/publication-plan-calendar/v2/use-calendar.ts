@@ -38,7 +38,7 @@ export function useCalendar(days: string[], scheduleId: string) {
   const dashboard = workspaceCan(workspace?.access, "dashboard.view");
   const groups = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i*100, (i+1)*100));
   const batches = useQueries({
-    queries: groups.flatMap(group => requestRanges(days, zone, group.length > 30 ? 7 : 31).map(range => ({
+    queries: groups.flatMap(group => requestRanges(days, zone, Math.min(31, Math.floor(300 / group.length))).map(range => ({
       queryKey: dashboard ? keys.dashboard(id, group, range) : keys.occurrencesByChannels(group, range),
       queryFn: async () => dashboard ? api.dashboardCalendar(group, range) : {
         adSlotsByChannel: await api.occurrencesByChannels(group, range), placements: [], publications: [],
@@ -46,14 +46,17 @@ export function useCalendar(days: string[], scheduleId: string) {
       staleTime,
     }))),
   });
-  const all = [channels, schedules, ...calendar, ...batches];
+  const reads = [...calendar, ...batches];
+  const all = [channels, schedules, ...reads];
+  const failed = (!channels.data && channels.isError) || (!schedules.data && schedules.isError) ||
+    (reads.length > 0 && reads.every(q => q.isError && !q.data));
   const result = combineCalendar(
     calendar.flatMap(q => q.data?.events ?? []),
     batches.flatMap(q => q.data ? [q.data] : []), zone,
   );
   return {
-    result, channels: visible, schedules: schedules.data ?? [], displayCurrency, zone,
-    loading: all.some(q => q.isLoading), failed: all.some(q => q.isError),
+    result, channels: visible, allChannels: channels.data ?? [], schedules: schedules.data ?? [], displayCurrency, zone,
+    loading: all.some(q => q.isLoading), failed, partial: !failed && all.some(q => q.isError),
     refresh: () => all.forEach(q => void q.refetch()),
   };
 }
