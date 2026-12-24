@@ -274,7 +274,7 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
   it('logs a confirmed caption with the post id and leaves it unedited', async () => {
     const { service, mtprotoClient } = setup();
     skipConfirmationDelay(service);
-    const log = jest.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    const log = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     const [text, entities] = parseTelegramHtml(params.captionHtml);
     mtprotoClient.getPublishedPhotoCaption.mockResolvedValue({
       text,
