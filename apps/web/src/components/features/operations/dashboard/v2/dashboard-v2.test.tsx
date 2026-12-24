@@ -15,6 +15,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => ({}),
   useFinanceValuationCurrency: () => undefined,
 }));
+vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
   useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [] }),

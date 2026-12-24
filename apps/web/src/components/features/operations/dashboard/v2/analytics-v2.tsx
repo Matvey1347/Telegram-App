@@ -9,6 +9,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { type DashboardPeriodState, useDashboardComparison, useDashboardPeriod, useDashboardSummary } from "../use-dashboard-summary";
 import { AnalyticsResult, AnalyticsSplits } from "./analytics-money";
 import { AnalyticsBotRequests, AnalyticsChannelRanking } from "./analytics-requests";
+import { AnalyticsTests } from "./analytics-tests";
 import styles from "./analytics-v2.module.css";
 
 /** The period and the detailed view (every classic block, passed as children) sit under "⋯". */
@@ -63,12 +64,12 @@ export function AnalyticsV2({ children }: { children: (range: DashboardPeriodSta
         </Button>
         {/* Four cards in a row are narrow next to the v2 menu: the headline must not break inside a number. */}
         <div className="xl:[&_.text-4xl]:text-[30px]">{children(range)}</div>
-      </> : <Overview range={range} />}
+      </> : <Overview range={range} onDetails={() => setDetails(true)} />}
     </div>
   );
 }
 
-function Overview({ range }: { range: DashboardPeriodState }) {
+function Overview({ range, onDetails }: { range: DashboardPeriodState; onDetails: () => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const summary = useDashboardSummary(range);
   const comparison = useDashboardComparison(range);
@@ -94,6 +95,7 @@ function Overview({ range }: { range: DashboardPeriodState }) {
           <AnalyticsBotRequests data={comparison.data} />
           <AnalyticsChannelRanking data={comparison.data} />
         </>}
+        <AnalyticsTests evidence={comparison.data?.postcardTheory} period={range.period} onDetails={onDetails} />
       </div>
     </div>
   );
