@@ -1,3 +1,7 @@
+> **Historical (R1b3b).** The allowlist variables were removed from the code, so
+> setting or clearing them no longer changes anything. Moves are open to every
+> workspace; to disable them, redeploy the previous release.
+
 # W4 protocol: moving a scheduled VP publication on "Test 2"
 
 This protocol decides whether moves of scheduled VP
@@ -115,7 +119,7 @@ both variables at once; record the evidence in the R1 issue, and do not start R1
 4. Post 1 stays up until about T1' + 2 hours and is deleted then, not
    earlier.
 
-## Cleanup (AGENTS.md: production publication test cleanup)
+## Cleanup (docs/agents/ENGINEERING_RULES.md: production publication test cleanup)
 
 1. Remove the published test posts and the VP plan through the normal
    application flows (end or delete the plan; delete the posts it published).

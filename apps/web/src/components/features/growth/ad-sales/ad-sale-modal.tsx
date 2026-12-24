@@ -1,5 +1,8 @@
 "use client";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
@@ -21,12 +24,15 @@ import { AdSalePlacementScope } from "./ad-sale-placement-scope";
 import { AdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { AdSaleSharedPost } from "./ad-sale-shared-post";
 import { AdSaleClientField } from "./ad-sale-client-field";
+import { AdSaleLeadFields } from "./ad-sale-lead-fields";
 import { applyProductToPlacement } from "./ad-sale-placement-draft";
 import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
-import { Handshake, Plus, Radio, Save } from "lucide-react";
+import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { useI18n } from "@/providers/i18n-provider";
+import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
 import {
   useAdSaleModalController,
   type AdSaleModalProps,
@@ -37,6 +43,7 @@ export type { SalePlacementDraft } from "./ad-sale-types";
 export { defaultAdSaleAccountId } from "./ad-sale-modal-controller";
 
 export function AdSaleModal(props: AdSaleModalProps) {
+  const { t } = useI18n();
   const {
     open,
     onClose,
@@ -45,7 +52,8 @@ export function AdSaleModal(props: AdSaleModalProps) {
     networks,
     productsByChannelId: providedProductsByChannelId,
     onSearchAdvertisers,
-    busy = false,
+    onLoadLeadPrice,
+    busy: externalBusy = false,
     headerAction,
     systemBotConnected,
     systemBotUsername,
@@ -54,6 +62,8 @@ export function AdSaleModal(props: AdSaleModalProps) {
     onSaveDraft,
     onDeleteSavedDraft,
   } = props;
+  const background = useOptionalBackgroundModal();
+  const busy = background ? background.pending : externalBusy;
   const [savedDraftId, setSavedDraftId] = useState<string | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
   const [expandPlacementSettings, setExpandPlacementSettings] = useState(false);
@@ -70,7 +80,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     }
   }, [open]);
   const {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     setAdvertiserTelegram,
     advertiserContact,
     setAdvertiserContact,
@@ -151,12 +161,18 @@ export function AdSaleModal(props: AdSaleModalProps) {
     }] : [];
   });
   const pickerDrafts = viewingSavedDrafts ? [...pendingDrafts, ...storedDrafts] : pendingDrafts;
+  const uncertain = isAdSaleCheckoutUncertain();
+  const creatingSale = useRef(false);
   const createSale = async () => {
-    const published = await submit();
-    if (published && savedDraftId && onDeleteSavedDraft) {
-      await onDeleteSavedDraft(savedDraftId);
-      setSavedDraftId(undefined);
-    }
+    if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
+    creatingSale.current = true;
+    try {
+      const published = await submit();
+      if (published && savedDraftId && onDeleteSavedDraft) {
+        await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
+        setSavedDraftId(undefined);
+      }
+    } finally { creatingSale.current = false; }
   };
   const selectedDates = [
     ...new Set(placements.map((item) => item.date)),
@@ -186,12 +202,15 @@ export function AdSaleModal(props: AdSaleModalProps) {
   return (
     <>
       <Modal
-        open={open}
+        open={open && (background?.visible ?? true)}
+        loading={busy}
+        allowCloseWhileLoading={Boolean(background?.pending)}
+        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? "Switch back to the original workspace to edit this sale." : undefined}
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
-          setSavedDraftId(undefined);
-          onClose();
+          if (!background?.pending) setSavedDraftId(undefined);
+          if (background) background.close(); else onClose();
         }}
         title="New ad sale"
         headerAction={headerAction}
@@ -223,15 +242,29 @@ export function AdSaleModal(props: AdSaleModalProps) {
             <Button
               type="button"
               onClick={() => void createSale()}
-              disabled={busy || !canSubmit}
-              aria-label={submissionError ? "Retry sale creation" : "Create sale"}
+              loading={busy}
+              disabled={!canSubmit || uncertain}
+              aria-label={submissionError && !uncertain ? "Retry sale creation" : "Create sale"}
             >
-              <Plus size={16} aria-hidden="true" />
-              {submissionError ? "Retry" : "Create sale"}
+              {busy ? null : <Plus size={16} aria-hidden="true" />}
+              {submissionError && !uncertain ? "Retry" : "Create sale"}
             </Button>
           </div>
         ) : undefined}
       >
+        {uncertain && !busy ? (
+          <div role="alert" className="mt-4 rounded-lg border border-amber-700 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
+            <p>{t("adSale.uncertain")}</p>
+            {submissionError ? <p className="mt-2">{submissionError}</p> : null}
+            <Link className="mt-2 inline-flex rounded-lg bg-neutral-700 px-4 py-2 font-medium text-white hover:bg-neutral-600" href="/ad-sales/sales" onClick={onClose}>{t("adSale.viewSales")}</Link>
+            <p className="mt-3">{t("adSale.differentSaleNotice")}</p>
+            <Button className="mt-2" variant="secondary" onClick={() => {
+              startDifferentAdSaleAttempt();
+              setSavedDraftId(undefined);
+              createNewDraft();
+            }}>{t("adSale.differentSale")}</Button>
+          </div>
+        ) : null}
         {pickerDrafts.length ? (
           <ModalDraftPicker
             drafts={pickerDrafts}
@@ -271,18 +304,19 @@ export function AdSaleModal(props: AdSaleModalProps) {
                 <div
                   role="group"
                   aria-label="Channels used for the sale"
-                  className="grid grid-cols-2 gap-2 sm:flex"
+                  className="grid grid-cols-3 gap-2"
                 >
                   {[
-                    { label: "My channels", external: false, icon: Radio },
-                    { label: "External channels", external: true, icon: Handshake },
-                  ].map(({ label, external, icon: Icon }) => (
+                    { label: "My channels", external: false, lead: false, icon: Radio },
+                    { label: "External channels", external: true, lead: false, icon: Handshake },
+                    { label: t("adSale.leads"), external: false, lead: true, icon: Users },
+                  ].map(({ label, external, lead, icon: Icon }) => (
                     <button
                       key={label}
                       type="button"
-                      aria-pressed={externalSale === external}
-                      onClick={() => setExternalSale(external)}
-                      className="flex min-h-14 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 aria-pressed:border-blue-600 aria-pressed:bg-blue-950/55 aria-pressed:text-blue-100 sm:min-w-44 sm:justify-start sm:px-4"
+                      aria-pressed={externalSale === external && leads === lead}
+                      onClick={() => { setExternalSale(external); setLeads(lead); }}
+                      className="flex min-h-14 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-neutral-700 bg-neutral-900 px-1 py-2 text-xs font-semibold text-neutral-200 hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 aria-pressed:border-blue-600 aria-pressed:bg-blue-950/55 aria-pressed:text-blue-100 sm:flex-row sm:gap-2 sm:px-2 sm:text-sm"
                     >
                       <Icon size={20} aria-hidden="true" className="shrink-0" />
                       <span>{label}</span>
@@ -292,7 +326,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                 <section className="order-1 min-w-0 space-y-3 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <SectionHeading
                     number="1"
-                    title="Client and sale origin"
+                    title={leads ? "Client" : "Client and sale origin"}
                   />
                   <div className="grid min-w-0 gap-3 md:grid-cols-3 [&>div>span:first-child]:flex [&>div>span:first-child]:h-7 [&>div>span:first-child]:items-center">
                     <AdSaleClientField
@@ -318,7 +352,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                       }}
                     />
 
-                    <FormField label="Sale origin">
+                    {!leads && <FormField label="Sale origin">
                       <div className="[&>div>button]:h-[42px] [&>div>button]:min-h-0">
                         <CustomSelect
                           value={saleOrigin}
@@ -329,7 +363,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                           options={adSaleOriginOptions}
                         />
                       </div>
-                    </FormField>
+                    </FormField>}
                     <FormField label="Member">
                       <div className="[&>div>button]:h-[42px] [&>div>button]:min-h-0">
                         <MemberSelect
@@ -339,6 +373,15 @@ export function AdSaleModal(props: AdSaleModalProps) {
                         />
                       </div>
                     </FormField>
+                    <AdSaleLeadFields
+                      leads={leads}
+                      pricing={leadPricing}
+                      setPricing={setLeadPricing}
+                      advertiserId={selectedAdvertiserId}
+                      currency={paymentCurrency}
+                      load={onLoadLeadPrice}
+                      disabled={busy}
+                    />
                   </div>
                 </section>
 
@@ -512,7 +555,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                 </div>
 
                 )}
-                <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
+                {!leads && <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                     <SectionHeading number="3" title="Payment and financial tracking" />
                     {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
@@ -547,7 +590,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                         </FormField>
                         {externalSale ? (
                           <FormField label={`Amount received (${paymentCurrency})`} required>
-                            <Input aria-label="Amount received" value={externalAmount} inputMode="decimal"
+                            <CurrencyAmountInput currency={paymentCurrency} aria-label="Amount received" value={externalAmount} inputMode="decimal"
                               onChange={(event) => setExternalAmount(event.target.value)} />
                           </FormField>
                         ) : <AdSaleNetworkPricing
@@ -566,12 +609,12 @@ export function AdSaleModal(props: AdSaleModalProps) {
                       </div>
                     ) : null}
                   </div>
-                </section>
+                </section>}
 
                 {externalSale ? null : postMode !== "none" ? (
                 <section className="order-5 min-w-0 space-y-3 border-0 bg-transparent p-0 sm:rounded-xl sm:border sm:border-neutral-800 sm:bg-neutral-900/50 sm:p-4">
                   <div className="flex flex-col gap-2 min-[520px]:flex-row min-[520px]:items-start min-[520px]:justify-between">
-                  <div className="hidden sm:block"><SectionHeading number="4" title="Advertising post" /></div>
+                  <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title="Advertising post" /></div>
                     <div className="flex min-w-0 flex-wrap items-center justify-start gap-x-4 gap-y-2 min-[520px]:justify-end">
                       <InlineSwitch label="Separate posts" ariaLabel="Separate post per placement" checked={postMode === "individual"} onChange={(checked) => {
                         setPostMode(checked ? "individual" : "shared");
@@ -599,7 +642,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                 ) : (
                   <section className="order-5 min-w-0 rounded-none border-0 bg-transparent p-0 sm:rounded-xl sm:border sm:border-neutral-800 sm:bg-neutral-900/50 sm:p-4">
                     <div className="flex items-center justify-between gap-3">
-                      <div className="hidden sm:block"><SectionHeading number="4" title="Advertising post" /></div>
+                      <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title="Advertising post" /></div>
                       <InlineSwitch label="Post" ariaLabel="Advertising post" checked={false} onChange={() => setPostMode(previousPostModeRef.current)} />
                     </div>
                   </section>
@@ -624,18 +667,19 @@ export function AdSaleModal(props: AdSaleModalProps) {
                 scheduleGroups={externalSale ? [] : scheduleGroups}
                 externalChannelOwner={externalSale ? externalChannelOwner : undefined}
                 financeSkipped={financeSkipped}
+                leadsLabel={leads ? t("adSale.leads") : undefined}
                 amount={paymentAmount}
                 currency={paymentCurrency}
                 submissionError={submissionError}
               />
             </div>
 
-            {submissionError ? (
+            {!uncertain && submissionError ? (
               <p className="mt-4 rounded-lg border border-rose-700 bg-rose-950/30 px-3 py-2 text-sm text-rose-200">
                 {submissionError}
               </p>
             ) : null}
-            {!externalSale && quotePreview.limitExceeded ? (
+            {!externalSale && !leads && quotePreview.limitExceeded ? (
               <p className="mt-4 rounded-lg border border-amber-700 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
                 This selection requires{" "}
                 {quotePreview.requestCount.toLocaleString()} price quotes.

@@ -1,8 +1,40 @@
 import type { TelegramInviteLinkAccountPreference } from "./telegram-capabilities";
 import type { PaginatedResponse } from "../pagination";
+import type { CrmConversationState } from "./telegram-crm-conversation-state";
 import type { CrmManualSalesStatus } from "./telegram-crm-sales-workflow";
 import type { TelegramAdSaleReturnType } from "./telegram-ad-sales";
+import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
+
+export type {
+  CrmAnalyticsPoint,
+  CrmAnalyticsSummary,
+} from "./telegram-crm-analytics";
+
+import type {
+  CrmAccountSummary,
+  CrmMemberSummary,
+  CrmMessageDirection,
+  CrmMessageOrigin,
+  CrmReadState,
+} from "./telegram-crm-messages";
+
+export {
+  CRM_MESSAGE_DIRECTIONS,
+  CRM_MESSAGE_ORIGINS,
+} from "./telegram-crm-messages";
+export type {
+  CrmAccountSummary,
+  CrmDeliveryState,
+  CrmMemberSummary,
+  CrmMessage,
+  CrmMessageDirection,
+  CrmMessageListItem,
+  CrmMessageOrigin,
+  CrmMessagesCursorPage,
+  CrmMessageWithAttribution,
+  CrmReadState,
+} from "./telegram-crm-messages";
 
 export const CRM_FORWARD_PRESENTATION_VERSION = 3;
 
@@ -26,29 +58,8 @@ export const CRM_CONTACT_STAGES = [
 
 export type CrmContactStage = (typeof CRM_CONTACT_STAGES)[number];
 
-export const CRM_MESSAGE_DIRECTIONS = ["INBOUND", "OUTBOUND"] as const;
-export type CrmMessageDirection = (typeof CRM_MESSAGE_DIRECTIONS)[number];
-
-export const CRM_MESSAGE_ORIGINS = [
-  "MANUAL",
-  "SYSTEM",
-  "TELEGRAM_SYNC",
-] as const;
-export type CrmMessageOrigin = (typeof CRM_MESSAGE_ORIGINS)[number];
-
-export type CrmReadState = "UNKNOWN" | "UNREAD" | "READ";
-export type CrmDeliveryState =
-  | "UNKNOWN"
-  | "PENDING"
-  | "SENT"
-  | "DELIVERED"
-  | "FAILED";
-export const CRM_CONVERSATION_STATES = [
-  "ACTIVE",
-  "IGNORED",
-  "ARCHIVED",
-] as const;
-export type CrmConversationState = (typeof CRM_CONVERSATION_STATES)[number];
+export { CRM_CONVERSATION_STATES } from "./telegram-crm-conversation-state";
+export type { CrmConversationState } from "./telegram-crm-conversation-state";
 export type CrmInitialImportStatus =
   | "NOT_STARTED"
   | "IN_PROGRESS"
@@ -93,20 +104,6 @@ export const CRM_FOLLOW_UP_VIEWS = [
   "READ_NO_REPLY",
 ] as const;
 export type CrmFollowUpView = (typeof CRM_FOLLOW_UP_VIEWS)[number];
-
-export type CrmMemberSummary = {
-  id: string;
-  name: string;
-  email: string | null;
-  avatarPresentation: ResolvedEmoji | null;
-};
-
-export type CrmAccountSummary = {
-  id: string;
-  label: string;
-  username: string | null;
-  photoUrl: string | null;
-};
 
 export type CrmWorkspaceSettings = {
   workspaceId: string;
@@ -247,7 +244,7 @@ export type CrmContactListItem = CrmContact & {
     paidSalesCount: number;
     completedSalesCount: number;
     totalPlacementsCount: number;
-    revenueByCurrency: Array<{ currency: string; amount: string }>;
+    revenueByCurrency: DisplayMoney[];
     purchasedChannels?: Array<{
       id: string;
       title: string;
@@ -330,26 +327,6 @@ export type CrmContactExport = {
   }>;
 };
 
-export type CrmAnalyticsPoint = {
-  date: string;
-  allClients: number;
-  taggedClients: number;
-  untaggedClients: number;
-  buyers: number;
-  conversionRate: number;
-};
-
-export type CrmAnalyticsSummary = {
-  allClients: number;
-  taggedClients: number;
-  untaggedClients: number;
-  buyers: number;
-  conversionRate: number;
-  averagePaidOrderValue: string;
-  currency: string;
-  points: CrmAnalyticsPoint[];
-};
-
 export type CrmPeer = {
   id: string;
   workspaceId: string;
@@ -397,43 +374,6 @@ export type CrmConversationListItem = CrmConversation & {
 
 export type CrmConversationsListResult =
   PaginatedResponse<CrmConversationListItem>;
-
-export type CrmMessage = {
-  id: string;
-  workspaceId: string;
-  conversationId: string;
-  telegramMessageId: string;
-  telegramMessageIdNumeric: number | null;
-  clientIdempotencyKey: string | null;
-  mtprotoAccountId: string;
-  direction: CrmMessageDirection;
-  origin: CrmMessageOrigin;
-  sentByMemberId: string | null;
-  text: string | null;
-  contentMetadata: Record<string, unknown> | null;
-  sentAt: string;
-  editedAt: string | null;
-  deletedAt?: string | null;
-  readState: CrmReadState;
-  deliveryState: CrmDeliveryState;
-  createdAt: string;
-};
-
-export type CrmMessageWithAttribution = CrmMessage & {
-  sentByMember: CrmMemberSummary | null;
-};
-
-export type CrmMessageListItem = CrmMessageWithAttribution & {
-  /** Optional legacy attribution; compact chat pages intentionally omit joins. */
-  account?: CrmAccountSummary;
-  sentByMember: CrmMemberSummary | null;
-};
-
-export type CrmMessagesCursorPage = {
-  items: CrmMessageListItem[];
-  nextCursor: string | null;
-  hasMore: boolean;
-};
 
 export type CrmUnreadSummary = {
   total: number;

@@ -108,6 +108,112 @@ function harness(messages: Api.TypeMessage[] = [rawMessage()]) {
 }
 
 describe('prepared native schedule replacement', () => {
+  it('cancels the first scheduled part when the next part fails', async () => {
+    const h = harness();
+    h.params.replacement = undefined;
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['first', 'second'];
+    h.deps.sendText
+      .mockResolvedValueOnce({ id: 203 })
+      .mockRejectedValueOnce(new Error('send failed'));
+    h.invoke.mockImplementation((request) => {
+      if (request instanceof Api.messages.DeleteScheduledMessages)
+        return Promise.resolve(
+          new Api.UpdateShort({
+            date: 1,
+            update: new Api.UpdateDeleteScheduledMessages({
+              peer: new Api.PeerChannel({ channelId: returnBigInt(42) }),
+              messages: [203],
+            }),
+          }),
+        );
+      return Promise.reject(new Error('unexpected RPC'));
+    });
+
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toThrow(
+      'send failed',
+    );
+    expect(h.invoke).toHaveBeenCalledWith(
+      expect.objectContaining({
+        className: 'messages.DeleteScheduledMessages',
+        peer,
+        id: [203],
+      }),
+    );
+  });
+
+  it.each([
+    ['every accepted part was removed', { id: 201 }, [201, 203], true],
+    ['an accepted part has no message ID', undefined, [203], undefined],
+  ])(
+    'trusts a later scheduled refusal only when %s',
+    async (_name, first, removed, definite) => {
+      const h = harness();
+      h.params.replacement = undefined;
+      h.params.imageUrls = [];
+      h.params.textHtmlParts = ['first', 'second', 'third'];
+      const refusal = Object.assign(new Error('403: CHAT_WRITE_FORBIDDEN'), {
+        code: 403,
+        errorMessage: 'CHAT_WRITE_FORBIDDEN',
+      });
+      h.deps.sendText
+        .mockResolvedValueOnce(first as never)
+        .mockResolvedValueOnce({ id: 203 })
+        .mockRejectedValueOnce(refusal);
+      h.invoke.mockResolvedValue(
+        new Api.UpdateShort({
+          date: 1,
+          update: new Api.UpdateDeleteScheduledMessages({
+            peer: new Api.PeerChannel({ channelId: returnBigInt(42) }),
+            messages: removed,
+          }),
+        }),
+      );
+
+      const error = (await publishTelegramPost(h.deps, h.params).catch(
+        (caught: unknown) => caught,
+      )) as { explicitRejected?: boolean };
+
+      expect(error).toBe(refusal);
+      expect(error.explicitRejected).toBe(definite);
+    },
+  );
+
+  it('reports the scheduled media ID when cleanup cannot be confirmed', async () => {
+    const h = harness();
+    h.params.replacement = undefined;
+    h.params.followupHtmlParts = ['followup'];
+    h.deps.sendText.mockRejectedValueOnce(new Error('send failed'));
+
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toMatchObject({
+      scheduledMessageIds: ['202'],
+      originalError: expect.objectContaining({ message: 'send failed' }),
+      cleanupError: expect.any(Error),
+    });
+    expect(h.invoke).toHaveBeenCalledWith(
+      expect.objectContaining({ id: [202] }),
+    );
+  });
+
+  it('passes accepted scheduled IDs to the caller when cancellation interrupts the next part', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    h.params.signal = controller.signal;
+    h.params.replacement = undefined;
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['first', 'second'];
+    h.deps.sendText
+      .mockResolvedValueOnce({ id: 203 })
+      .mockImplementationOnce(() => {
+        controller.abort();
+        return new Promise(() => undefined);
+      });
+
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toMatchObject({
+      scheduledMessageIds: ['203'],
+    });
+  });
+
   it('does not publish when the resolved broadcast channel no longer grants posting rights', async () => {
     const h = harness();
     h.params.replacement = undefined;
@@ -372,6 +478,18 @@ describe('prepared native schedule replacement', () => {
     await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual([
       '203',
     ]);
+    expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
+  });
+
+  it('replaces a text-only schedule with a link preview', async () => {
+    const previous = rawMessage();
+    previous.media = new Api.MessageMediaWebPage({
+      webpage: new Api.WebPageEmpty({ id: returnBigInt(1) }),
+    });
+    const h = harness([previous]);
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['Caption'];
+    await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual(['203']);
     expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
   });
 });

@@ -192,6 +192,7 @@ const url = process.env.LEAD_METADATA_TEST_DATABASE_URL;
           new AiLocalConcurrency(),
           provider as never,
           settlement,
+          { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never,
         );
         let imageByte = 1;
         const runtime = {

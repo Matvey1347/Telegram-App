@@ -1,6 +1,7 @@
 import type { PublicationConfirmationDelivery } from "@telegram-system/shared";
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
+  AdCampaignTracking,
   TelegramAdAvailabilityResponse,
   TelegramAdPriceQuote,
   TelegramAdPriceSnapshot,
@@ -37,8 +38,16 @@ import type {
   TelegramAdSalesListResult,
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
+import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
+import { ApiStreamError } from "../../http/api-progress";
+import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
+
+export type DealPricing = { expectedAmount: number } & (
+  | { dealKind: "PLACEMENT" }
+  | { dealKind: "LEADS"; unitPrice: number; count: number }
+);
 
 type TelegramAdSalesApiDeps = {
   api: AxiosInstance;
@@ -51,6 +60,7 @@ type TelegramAdSalesApiDeps = {
     path: string,
     payload: unknown,
     onProgress: (item: TItem, current: number, total: number) => void,
+    options?: { signal?: AbortSignal; headers?: Record<string, string> },
   ) => Promise<TResult>;
 };
 
@@ -81,12 +91,12 @@ export function createTelegramAdSalesApi({
           "/telegram-ad-sales/preferences",
         )
       ).data,
-    updatePreferences: async (payload: Record<string, unknown>) =>
+    updatePreferences: async (payload: Record<string, unknown>, workspaceId?: string) =>
       (
         await api.put<TelegramAdSalesMemberPreferences>(
           "/telegram-ad-sales/preferences",
           payload,
-          silentFeedbackConfig,
+          workspaceId ? { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } } : silentFeedbackConfig,
         )
       ).data,
     listSalesPage: async (
@@ -94,6 +104,10 @@ export function createTelegramAdSalesApi({
         status?: string;
         advertiserId?: string;
         search?: string;
+        displayCurrency?: string;
+        unpaidLeads?: "true";
+        /** Every live leads deal, paid or not (a paid one can take a further batch of leads). */
+        payableLeads?: "true";
       },
       signal?: AbortSignal,
     ) =>
@@ -103,8 +117,13 @@ export function createTelegramAdSalesApi({
           signal,
         })
       ).data,
-    getSale: async (id: string) =>
-      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`)).data,
+    getSale: async (id: string, displayCurrency?: string) =>
+      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`, { params: { displayCurrency } })).data,
+    getCampaignTracking: async (saleId: string, signal?: AbortSignal) =>
+      (await api.get<AdCampaignTracking>(
+        `/telegram-ad-sales/sales/${encodeURIComponent(saleId)}/campaign-tracking`,
+        { signal },
+      )).data,
     listDrafts: async () =>
       (await api.get<TelegramAdSaleDraft[]>("/telegram-ad-sales/drafts")).data,
     createDraft: async (payload: {
@@ -127,8 +146,8 @@ export function createTelegramAdSalesApi({
           payload,
         )
       ).data,
-    deleteDraft: async (id: string) => {
-      await api.delete(`/telegram-ad-sales/drafts/${id}`);
+    deleteDraft: async (id: string, workspaceId?: string) => {
+      await api.delete(`/telegram-ad-sales/drafts/${id}`, workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : undefined);
     },
     sendToBot: async (id: string) =>
       (await api.post<PublicationConfirmationDelivery>(
@@ -160,11 +179,36 @@ export function createTelegramAdSalesApi({
         current: number,
         total: number,
       ) => void,
-    ) =>
-      streamProgressAction<
-        TelegramAdSaleCheckoutWorkflowResponse,
-        { operation: string; message: string; placementId?: string }
-      >("/telegram-ad-sales/checkout-workflow", payload, onProgress),
+      workspaceId?: string,
+    ) => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const attempt = markAdSaleCheckoutUncertain(workspaceId);
+      try {
+        return await Promise.race([
+          streamProgressAction<
+            TelegramAdSaleCheckoutWorkflowResponse,
+            { operation: string; message: string; placementId?: string }
+          >("/telegram-ad-sales/checkout-workflow", payload, onProgress, {
+            signal: controller.signal,
+            ...(attempt.workspaceId !== "default" ? { headers: { "X-Workspace-Id": attempt.workspaceId } } : {}),
+          }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error("Request timed out. The sale may have been created. Check the sales list."));
+              controller.abort();
+            }, 60_000);
+          }),
+        ]);
+      } catch (error) {
+        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500) {
+          clearAdSaleCheckoutUncertainty(attempt);
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,
@@ -302,12 +346,13 @@ export function createTelegramAdSalesApi({
     previewQuotes: async (
       payload: TelegramAdQuotePreviewBatchRequest,
       signal?: AbortSignal,
+      workspaceId?: string,
     ) =>
       (
         await api.post<TelegramAdQuotePreviewBatchResponse>(
           "/telegram-ad-sales/quotes/preview",
           payload,
-          { ...silentFeedbackConfig, signal },
+          { ...silentFeedbackConfig, signal, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     priceHistory: async (
@@ -433,6 +478,29 @@ export function createTelegramAdSalesApi({
     cancelSale: async (saleId: string) =>
       (await api.post<TelegramAdSale>(`/telegram-ad-sales/${saleId}/cancel`))
         .data,
+    /** One atomic change of the deal, its placements and its payment; amounts are kept. */
+    changeSaleCurrency: async (
+      saleId: string,
+      payload: { currency: string; accountId: string },
+    ) =>
+      (
+        await api.post<TelegramAdSale>(
+          `/telegram-ad-sales/${saleId}/change-currency`,
+          payload,
+        )
+      ).data,
+    /** One receipt per lead deal in a single DB transaction; all or nothing. */
+    convertDeal: async (id: string, payload: DealPricing) =>
+      (await api.patch(`/telegram-ad-sales/${id}/pricing`, payload)).data,
+    payLeads: async (payload: {
+      idempotencyKey?: string;
+      accountId: string;
+      currency: string;
+      paidAt: string;
+      unitPrice: number;
+      sales: { saleId: string; count: number }[];
+    }) =>
+      (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (
       saleId: string,
       payload: Record<string, unknown>,
@@ -494,7 +562,7 @@ export function createTelegramAdSalesApi({
       silent = false,
     ) =>
       (
-        await api.post(
+        await api.post<TelegramManagedPost>(
           `/telegram-ad-sales/${saleId}/placements/${placementId}/managed-post`,
           payload,
           silent ? silentFeedbackConfig : undefined,

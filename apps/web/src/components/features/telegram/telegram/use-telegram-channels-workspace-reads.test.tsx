@@ -6,6 +6,7 @@ import { telegramChannelKeys } from "@/lib/query-keys";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 
 const { listWithCounts } = vi.hoisted(() => ({ listWithCounts: vi.fn() }));
+vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => "UAH" }));
 vi.mock("@/lib/api", () => ({
   telegramChannelsApi: { listWithCounts },
   telegramChannelNetworksApi: { list: vi.fn() },
@@ -15,7 +16,7 @@ vi.mock("@/lib/api", () => ({
 it("renders cached channel requests immediately and saves the fresh count in the same cache", async () => {
   const client = new QueryClient();
   const key = [
-    ...telegramChannelKeys.lifecycleList("active", true),
+    ...telegramChannelKeys.lifecycleList("active", true, "UAH"),
     "content-horizon-v2",
   ];
   const cached = { items: [{ id: "channel", pendingJoinRequestsCount: 5 }] };
@@ -46,7 +47,7 @@ it("renders cached channel requests immediately and saves the fresh count in the
   );
 
   expect(result.current.channels).toEqual(cached.items);
-  expect(listWithCounts).toHaveBeenCalledWith("active", true, true);
+  expect(listWithCounts).toHaveBeenCalledWith("active", true, true, "UAH");
   complete(fresh);
   await waitFor(() => expect(result.current.channels).toEqual(fresh.items));
   expect(client.getQueryData(key)).toEqual(fresh);

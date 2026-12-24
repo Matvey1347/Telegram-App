@@ -75,7 +75,10 @@ export class TelegramChannelAudienceTrendReadService {
         requested."telegramChannelId",
         latest."collectedAt" AS "currentAt",
         latest."subscribersCount" AS "currentSubscribers",
-        channel."pendingJoinRequestsCount" AS "currentPendingJoinRequests",
+        CASE WHEN channel."pendingJoinRequestsVerified"
+          THEN channel."pendingJoinRequestsCount"
+          ELSE NULLIF(channel."pendingJoinRequestsCount", 0)
+        END AS "currentPendingJoinRequests",
         latest."activeSubscribersEstimate" AS "currentActiveSubscribers",
         latest."viewRate" AS "currentViewRate",
         latest."avgViewsAdjusted" AS "latestViews",

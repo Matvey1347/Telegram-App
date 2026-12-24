@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { MoreVertical } from "lucide-react";
+import { MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 
 const itemClassName =
@@ -60,11 +60,19 @@ export function CardActionsMenu({
   children,
   keepMounted = false,
   triggerClassName = "",
+  onEdit,
+  editLabel = "Edit",
+  onDelete,
 }: {
   label: string;
   children: ReactNode;
   keepMounted?: boolean;
   triggerClassName?: string;
+  /** Shown first, above the card's own actions. */
+  onEdit?: () => void;
+  editLabel?: string;
+  /** Shown last, styled as destructive. */
+  onDelete?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -137,7 +145,13 @@ export function CardActionsMenu({
                 }
               }}
             >
+              {onEdit ? (
+                <CardMenuAction label={editLabel} icon={<Pencil size={16} />} onClick={onEdit} />
+              ) : null}
               {children}
+              {onDelete ? (
+                <CardMenuAction danger label="Delete" icon={<Trash2 size={16} />} onClick={onDelete} />
+              ) : null}
             </div>,
             document.body,
           )

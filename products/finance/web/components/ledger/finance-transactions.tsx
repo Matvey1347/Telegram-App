@@ -17,6 +17,7 @@ import { Button, Card, EmptyState, ErrorState, LoadingState } from "@consumer-fi
 import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
+import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import {
   prependConsumerTransactionToCaches,
   reconcileConsumerTransactionCaches,
@@ -131,11 +132,20 @@ export function FinanceTransactions({
     });
   };
   const remove = useMutation({
-    mutationFn: (id: string) => consumerFinanceApi.deleteTransaction(botId, id),
+    mutationFn: async (id: string) => {
+      if (!deleting?.sharedParticipants?.length)
+        return consumerFinanceApi.deleteTransaction(botId, id);
+      await consumerFinanceObligationsApi.deleteSharedExpenseTransaction(botId, id);
+      return { undoable: false };
+    },
     onSuccess: (result, id) => {
       removeConsumerTransactionFromCaches(client, botId, id);
       setUndoable(result.undoable === false ? null : id);
       setDeleting(null);
+      if (deleting?.sharedParticipants?.length) {
+        void client.invalidateQueries({ queryKey: consumerFinanceKeys.transactionLists(botId) });
+        void client.invalidateQueries({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
+      }
       if (deleting?.purpose.startsWith("INVESTMENT_")) invalidateInvestment();
       if (items.length === 1 && page > 0) setPage(page - 1);
       invalidateDerived();

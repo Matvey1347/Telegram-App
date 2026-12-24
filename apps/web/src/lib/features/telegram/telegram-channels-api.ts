@@ -158,7 +158,6 @@ export function createTelegramChannelsApi({
     select: async (params?: {
       canPostMessagesOnly?: boolean;
       owned?: boolean;
-      includeTest?: boolean;
     }) =>
       (
         await api.get<TelegramChannelSelectOption[]>(
@@ -169,17 +168,18 @@ export function createTelegramChannelsApi({
     listPage: async (params?: PaginationParams) =>
       getPaginated<TelegramChannel>("/telegram-channels", params),
     listWithCounts: async (
-      lifecycle: "active" | "test" | "archive" = "active",
+      lifecycle: "active" | "archive" = "active",
       owned?: boolean,
       fresh = false,
+      displayCurrency?: string,
     ) =>
       (
         await api.get<TelegramChannelListResponse>("/telegram-channels", {
           ...(fresh ? { headers: { "X-Bypass-Response-Cache": "1" } } : {}),
           params: {
             archived: lifecycle === "archive",
-            test: lifecycle === "test",
             owned,
+            displayCurrency,
             page: 1, pageSize: 100,
           },
         })
@@ -234,12 +234,6 @@ export function createTelegramChannelsApi({
           "/telegram-custom-emoji-packs",
         )
       ).data,
-    moveToTest: async (id: string) =>
-      (await api.post<TelegramChannel>(`/telegram-channels/${id}/for-test`))
-        .data,
-    moveToActive: async (id: string) =>
-      (await api.post<TelegramChannel>(`/telegram-channels/${id}/activate`))
-        .data,
     resolveCustomEmojiDocuments: (
       documentIds: string[],
       onProgress: StreamProgressHandler<{
@@ -328,10 +322,10 @@ export function createTelegramChannelsApi({
           error?: string;
         }
       >("/telegram-channels/import-batch-stream", { inputs }, onProgress),
-    export: async (id: string, sections: string[]) =>
+    export: async (id: string, sections: string[], displayCurrency?: string) =>
       (
         await api.get<Blob>(`/telegram-channels/${id}/export`, {
-          params: { sections: sections.join(",") },
+          params: { sections: sections.join(","), displayCurrency },
           responseType: "blob",
         })
       ).data,
@@ -359,6 +353,13 @@ export function createTelegramChannelsApi({
       (
         await api.get<TelegramChannelSourceAccess[]>(
           `/telegram-channels/${id}/sources`,
+        )
+      ).data,
+    setPublishers: async (id: string, botSourceIds: string[]) =>
+      (
+        await api.put<TelegramChannelSourceAccess[]>(
+          `/telegram-channels/${id}/publishers`,
+          { botSourceIds },
         )
       ).data,
     analyticsSources: async (id: string) =>
@@ -396,10 +397,20 @@ export function createTelegramChannelsApi({
           { params: { range } },
         )
       ).data,
-    financialSummary: async (id: string) =>
+    periodComparison: async (
+      id: string,
+      period?: { dateFrom?: string; dateTo?: string },
+    ) =>
+      (
+        await api.get<import("@telegram-system/shared").TelegramChannelPeriodComparison>(
+          `/telegram-channels/${id}/period-comparison`,
+          { params: period },
+        )
+      ).data,
+    financialSummary: async (id: string, displayCurrency?: string) =>
       (
         await api.get<TelegramChannelFinancialSummary>(
-          `/telegram-channels/${id}/financial-summary`,
+          `/telegram-channels/${id}/financial-summary`, { params: { displayCurrency } },
         )
       ).data,
     ...createTelegramManagedPostsApi({

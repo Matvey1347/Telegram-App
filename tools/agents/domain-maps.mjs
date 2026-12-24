@@ -24,7 +24,8 @@ export function domainOf(file) {
   return r ? r[1] : null;
 }
 
-// Invariants come from AGENTS.md sections so they never drift from the source.
+// Invariants come from the full rules (docs/agents/ENGINEERING_RULES.md, the
+// former long AGENTS.md) so they never drift from the source.
 const INVARIANT_SECTIONS = [
   { heading: "Critical publication business rule", domains: /^(telegram-channels|telegram-bots|telegram-sync|growth|mutual-promotion-folders|cross-promotion-plans|ad-campaigns|telegram-bot-ads|telegram-ad-sales)$/ },
   { heading: "API read models", domains: /.*/ },
@@ -181,7 +182,7 @@ export function buildMaps(graph, { repo = ".", agents = "", sha = "unknown" } = 
     L.push("", "## Prisma models used", models.length ? `  ${models.slice(0, 15).join(", ")}${models.length > 15 ? ", ..." : ""}` : "  none found");
     const top = (m) => [...(m?.get(domain) ?? [])].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k}(${n})`);
     L.push("", "## Neighbors", `  uses: ${top(outbound).join(", ") || "none"}`, `  used by: ${top(inbound).join(", ") || "none"}`);
-    L.push("", "## Invariants (AGENTS.md)", ...invariants(agents, domain));
+    L.push("", "## Invariants (docs/agents/ENGINEERING_RULES.md)", ...invariants(agents, domain));
     maps[domain] = `${L.slice(0, MAX_LINES).join("\n")}\n`;
   }
   return maps;
@@ -192,7 +193,9 @@ export function writeMaps(target, { sha } = {}) {
   if (!existsSync(graphPath)) return { status: "error", error: "graph.json missing" };
   const graph = JSON.parse(readFileSync(graphPath, "utf8"));
   let agents = "";
-  try { agents = readFileSync(join(target, "AGENTS.md"), "utf8"); } catch { /* optional */ }
+  for (const f of ["docs/agents/ENGINEERING_RULES.md", "AGENTS.md"]) {
+    try { agents = readFileSync(join(target, f), "utf8"); break; } catch { /* optional */ }
+  }
   const maps = buildMaps(graph, { repo: target, agents, sha });
   const dir = join(target, "graphify-out", "maps");
   rmSync(dir, { recursive: true, force: true });

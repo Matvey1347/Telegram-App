@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- focused Prisma read double and Jest matcher assertions */
+import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 
-describe('TelegramChannelCatalogService.selectOptions', () => {
+describe('TelegramChannelCatalogListService.selectOptions', () => {
   it('returns every active channel in one compact owned-channel query', async () => {
     const prisma = {
       telegramChannel: {
@@ -36,7 +37,7 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     const schemaCompatibility = {
       timePostsByChannelIds: jest.fn().mockResolvedValue(new Map()),
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       sourceAccess as never,
       { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
@@ -55,7 +56,6 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
         where: expect.objectContaining({
           workspaceId: 'workspace-1',
           archivedAt: null,
-          isTest: false,
           adminLinks: { some: {} },
         }),
         select: expect.objectContaining({
@@ -80,11 +80,11 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     expect(result[0]).not.toHaveProperty('presentationIcon');
   });
 
-  it('includes active test channels only when a post composer explicitly requests them', async () => {
+  it('never filters on the retired test flag, even for a stale includeTest request', async () => {
     const prisma = {
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       {
         publishingCapabilitiesForChannels: jest
@@ -103,21 +103,23 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     );
 
     await service.selectOptions('user-1', { includeTest: true });
+    await service.selectOptions('user-1', {});
 
-    expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'workspace-1',
-          isTest: undefined,
-          archivedAt: null,
-        }),
-      }),
-    );
+    for (const [{ where }] of prisma.telegramChannel.findMany.mock.calls) {
+      expect(where).toMatchObject({
+        workspaceId: 'workspace-1',
+        archivedAt: null,
+      });
+      expect(where).not.toHaveProperty('isTest');
+    }
   });
 });
 
-describe('TelegramChannelCatalogService.findAll', () => {
-  it('returns schedule completion in the existing channel-card read model', async () => {
+describe('TelegramChannelCatalogListService.findAll', () => {
+  it.each([
+    [false, null],
+    [true, 0],
+  ])('reads request count (verified=%s)', async (verified, requests) => {
     const prisma = {
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
@@ -127,8 +129,21 @@ describe('TelegramChannelCatalogService.findAll', () => {
             currentSubscribersCount: 100,
             activeSubscribersWindow: 10,
             pendingJoinRequestsCount: 0,
+            pendingJoinRequestsVerified: verified,
             adminLinks: [],
             sourceAccesses: [],
+            syncIncludeChannelStats: true,
+            autoSyncEnabled: true,
+            syncSourceStates: [
+              {
+                source: 'syncIncludeChannelStats',
+                status: 'success',
+                lastAttemptAt: new Date('2020-01-01T00:00:00Z'),
+                lastSuccessAt: new Date('2020-01-01T00:00:00Z'),
+                lastErrorCode: null,
+              },
+            ],
+            statsSnapshots: [],
             audienceSnapshots: [],
             adAnalyses: [],
             _count: { adAnalyses: 0 },
@@ -139,7 +154,7 @@ describe('TelegramChannelCatalogService.findAll', () => {
         count: jest.fn().mockResolvedValue(1),
       },
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       {} as never,
       { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
@@ -173,6 +188,121 @@ describe('TelegramChannelCatalogService.findAll', () => {
       (result.items[0] as { preview: { hasPublicationSchedule: boolean } })
         ?.preview.hasPublicationSchedule,
     ).toBe(true);
+    expect(result.items[0]).toHaveProperty(
+      'preview.bookingSchedule.pendingJoinRequests',
+      requests,
+    );
     expect(result.items[0]).not.toHaveProperty('publicationScheduleAssignment');
+    expect(result.items[0]).toMatchObject({
+      sourceHealth: {
+        syncIncludeChannelStats: { status: 'stale', isStale: true },
+      },
+    });
   });
+
+  it('lists channels with a leftover test flag in Active and has no For Test counter', async () => {
+    const prisma = {
+      telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'old-flagged',
+            title: 'Old flagged',
+            isTest: true,
+            currentSubscribersCount: 10,
+            activeSubscribersWindow: 1,
+            pendingJoinRequestsCount: 0,
+            pendingJoinRequestsVerified: false,
+            adminLinks: [],
+            sourceAccesses: [],
+            audienceSnapshots: [],
+            adAnalyses: [],
+            _count: { adAnalyses: 0 },
+            presentationIcon: null,
+            publicationScheduleAssignment: null,
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(2),
+      },
+    };
+    const service = new TelegramChannelCatalogListService(
+      prisma as never,
+      {} as never,
+      { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+      {
+        timePostsByChannelIds: jest.fn().mockResolvedValue(new Map()),
+        isMissingTelegramChannelSyncScopeColumn: jest
+          .fn()
+          .mockReturnValue(false),
+      } as never,
+      {
+        buildChannelFinancialSummaryPreview: jest
+          .fn()
+          .mockResolvedValue(new Map()),
+      } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { productionUsername: null } as never,
+    );
+
+    // The retired `test` query flag must not switch the list to a test view.
+    const result = await service.findAll('user-1', { test: true } as never);
+
+    expect(result.items.map((item) => item.id)).toEqual(['old-flagged']);
+    expect(result.counts).toEqual({ active: 2, archived: 2 });
+    const wheres = [
+      ...prisma.telegramChannel.findMany.mock.calls,
+      ...prisma.telegramChannel.count.mock.calls,
+    ].map(([{ where }]) => where);
+    expect(wheres).toHaveLength(4);
+    for (const where of wheres) expect(where).not.toHaveProperty('isTest');
+  });
+});
+
+it('returns source health on the existing settings source response', async () => {
+  const prisma = {
+    telegramChannel: {
+      findFirst: jest.fn().mockResolvedValue({
+        syncSourceStates: [
+          {
+            source: 'syncIncludeChannelStats',
+            status: 'error',
+            lastAttemptAt: new Date('2026-12-20'),
+            lastSuccessAt: null,
+            lastErrorCode: 'CHANNEL_STATS_FAILED',
+          },
+        ],
+        statsSnapshots: [],
+        audienceSnapshots: [],
+      }),
+    },
+  };
+  const service = new TelegramChannelCatalogService(
+    prisma as never,
+    { analyticsSources: jest.fn().mockResolvedValue({ sources: [] }) } as never,
+    { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+    {} as never,
+    {} as never,
+  );
+  service.findOne = jest.fn().mockResolvedValue({
+    id: 'channel-1',
+    autoSyncEnabled: true,
+    syncIncludeChannelStats: true,
+  });
+  const result = await service.analyticsSources('user-1', 'channel-1');
+  expect(result).toMatchObject({
+    sources: [],
+    sourceHealth: {
+      syncIncludeChannelStats: {
+        status: 'error',
+        errorCode: 'CHANNEL_STATS_FAILED',
+        lastSuccessAt: null,
+      },
+    },
+  });
+  expect(prisma.telegramChannel.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: 'channel-1', workspaceId: 'workspace-1' },
+    }),
+  );
 });

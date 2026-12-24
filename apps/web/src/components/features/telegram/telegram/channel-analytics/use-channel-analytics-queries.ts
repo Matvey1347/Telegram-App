@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import {
   DEFAULT_CHANNEL_SYNC_SELECTION,
   syncSelectionFromChannel,
@@ -82,6 +83,7 @@ function readStoredChannelSections(channelId: string): ChannelSectionState {
 }
 
 export function useChannelAnalyticsQueries(id: string) {
+  const displayCurrency = useFinanceValuationCurrency();
   const [todayIso] = useState(() => formatLocalDate(new Date()));
   const [thirtyDaysAgoIso] = useState(() =>
     formatLocalDate(new Date(Date.now() - 30 * 24 * 3600 * 1000)),
@@ -147,8 +149,9 @@ export function useChannelAnalyticsQueries(id: string) {
   });
   const { data: financialSummary, isLoading: isFinancialSummaryLoading } =
     useQuery({
-      queryKey: telegramChannelKeys.financialSummary(id),
-      queryFn: () => telegramChannelsApi.financialSummary(id),
+      queryKey: telegramChannelKeys.financialSummary(id, displayCurrency),
+      queryFn: () => telegramChannelsApi.financialSummary(id, displayCurrency),
+      enabled: Boolean(displayCurrency),
       staleTime: 15 * 60_000,
     });
   const {
@@ -329,7 +332,7 @@ export function useChannelAnalyticsQueries(id: string) {
     isLoading,
     isChannelLoading,
     isAudienceLoading,
-    isFinancialSummaryLoading,
+    isFinancialSummaryLoading: !displayCurrency || isFinancialSummaryLoading,
     isAudienceSnapshotsLoading,
     data,
     channel,

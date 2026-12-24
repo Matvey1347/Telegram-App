@@ -1,6 +1,11 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "telegram.posts.autopilotReport.previous": "Previous post",
+  "telegram.posts.autopilotReport.next": "Next post",
+  "telegram.posts.autopilotReport.position": "Post {index} of {count}",
+  "telegram.posts.autopilotReport.title": "Posts from the Autopilot run",
+  "telegram.posts.autopilotReport.unavailable": "Posts from this run are unavailable.",
   "telegram.posts.title": "Telegram posts",
   "telegram.posts.subtitle":
     "Create drafts, publish now, or schedule directly in Telegram",
@@ -12,6 +17,8 @@ const messages = {
   "telegram.posts.newPost": "New post",
   "telegram.posts.newGroup": "New group",
   "telegram.posts.noChannels": "No Telegram channels with publishing access",
+  "telegram.posts.slotChannelUnavailable":
+    "Posts can't be created in the channel this time was chosen for. Pick another channel.",
   "telegram.posts.hypotheses": "Content hypotheses",
   "telegram.posts.hypotheses.subtitle":
     "Track theories and compare their post performance.",
@@ -88,6 +95,7 @@ const messages = {
   "telegramPosts.status.failed": "Failed",
   "telegram.posts.status.synced": "Synced",
   "telegram.posts.remoteStatus.unknown": "Telegram status unknown",
+  "telegram.posts.remoteStatus.uncertainPublication": "The send result is unknown. Check with Telegram before deleting this post.",
   "telegram.posts.remoteStatus.missing": "Missing in Telegram",
   "telegram.posts.remoteStatus.broken": "Telegram link broken",
   "telegram.posts.remoteStatus.autoDeleted":
@@ -106,67 +114,6 @@ const messages = {
   "telegram.posts.bulk.skipped": "Post skipped.",
   "telegram.posts.bulk.failed": "The operation failed for this post.",
   "telegram.posts.count.posts": "Posts: {count}",
-  "telegram.posts.error.generic":
-    "Could not complete this Telegram posts action.",
-  "telegramPosts.errors.channelNotFound":
-    "This Telegram channel no longer exists.",
-  "telegramPosts.errors.postNotFound": "This post no longer exists.",
-  "telegramPosts.errors.groupNotFound": "This post group no longer exists.",
-  "telegramPosts.errors.titleRequired": "Internal title is required.",
-  "telegramPosts.errors.assignedMemberRequired": "Assign a workspace member.",
-  "telegramPosts.errors.contentRequired":
-    "Add Telegram text or at least one image.",
-  "telegramPosts.errors.invalidSchedule":
-    "Enter a valid publication date and time.",
-  "telegramPosts.errors.scheduleInPast":
-    "Publication time must be in the future.",
-  "telegramPosts.errors.publicationSlotInvalid":
-    "The publication slot is unavailable or does not match the selected time.",
-  "telegramPosts.errors.publicationSlotOccupied":
-    "This publication slot is already used by another post.",
-  "telegramPosts.errors.invalidTimezone": "The selected timezone is invalid.",
-  "telegramPosts.errors.alreadyInTargetChannel":
-    "This post is already in the selected channel.",
-  "telegramPosts.errors.groupAlreadyInTargetChannel":
-    "This group is already in the selected channel.",
-  "telegramPosts.errors.publishFailed": "Telegram could not publish this post.",
-  "telegramPosts.errors.imageUnavailable":
-    "The image could not be downloaded. Check the image link or upload it again, then retry.",
-  "telegramPosts.errors.importRowInvalid":
-    "An import row contains invalid data.",
-  "telegramPosts.errors.notEditable": "This post cannot be edited.",
-  "telegramPosts.errors.notScheduled": "This post is not scheduled.",
-  "telegramPosts.errors.batchLimitExceeded":
-    "Too many posts were selected for one operation.",
-  "telegramPosts.errors.imagesNotEditable":
-    "Images cannot be changed after sending or scheduling.",
-  "telegramPosts.errors.mediaNotReplaceable":
-    "Telegram media cannot be replaced for this post.",
-  "telegramPosts.errors.publishSourceUnavailable":
-    "Connect an account or bot with posting access to this channel.",
-  "telegramPosts.errors.telegramReferenceMissing":
-    "The Telegram message reference is missing.",
-  "telegramPosts.errors.plannerRangeInvalid":
-    "The planner date range is invalid.",
-  "telegramPosts.errors.plannerNoAssignments":
-    "The planner did not create any assignments.",
-  "telegramPosts.errors.plannerFormatNotFound":
-    "The planner format no longer exists.",
-  "telegramPosts.errors.plannerSlotNotFound":
-    "The planner slot no longer exists.",
-  "telegramPosts.errors.calendarRangeInvalid":
-    "Select a valid calendar date range.",
-  "telegramPosts.errors.calendarRangeTooLarge":
-    "The selected calendar range is too large.",
-  "telegramPosts.errors.manualLinkBlocked":
-    "A Telegram link cannot be attached to this post.",
-  "telegramPosts.errors.linkInvalid": "Enter a valid Telegram post link.",
-  "telegramPosts.errors.linkChannelMismatch":
-    "This Telegram link belongs to another channel.",
-  "telegramPosts.errors.mediaUrlInvalid": "An image URL is invalid.",
-  "telegramPosts.errors.mediaEmpty": "An image is empty.",
-  "telegramPosts.errors.mediaTooLarge": "An image is too large.",
-  "telegramPosts.errors.mediaInvalid": "Telegram could not process an image.",
   "telegram.posts.support.addPosts": "Add posts",
   "telegram.posts.support.planPreview": "Plan preview",
   "telegram.posts.support.selectedPosts": "Selected posts",
@@ -234,6 +181,7 @@ const messages = {
     "Clears local schedules and cancels confirmed Telegram schedules for the selected ordinary posts.",
   "telegram.posts.support.noPostsAvailable": "No posts available to add.",
   "telegram.posts.support.addSelected": "Add selected",
+  "telegram.posts.support.postsAdded": "Posts added to the group",
   "telegram.posts.support.planNotScheduled":
     "Nothing is scheduled until you confirm the complete plan.",
   "telegram.posts.support.scheduleChanges":
@@ -392,104 +340,11 @@ const messages = {
     "Save this link before checking its Telegram ID.",
   "telegram.posts.telegramLink.checking": "Checking…",
   "telegram.posts.telegramLink.check": "Check Telegram ID",
+  "telegram.posts.telegramLink.checkQueue": "Check Telegram queue",
+  "telegram.posts.telegramLink.queueChecked":
+    "Telegram checked: nothing is waiting for this post. It can be scheduled again.",
   "telegram.posts.telegramLink.save": "Save link",
   "telegram.posts.telegramLink.remove": "Remove link",
-  "telegram.posts.batch.addViaBot": "Mass Publications",
-  "telegram.posts.batch.modalTitle": "Mass Publications",
-  "telegram.posts.batch.startBotImport": "Send posts via bot",
-  "telegram.posts.batch.sendPostViaBot": "Send post via bot",
-  "telegram.posts.batch.sendPostsViaBot": "Send posts via bot",
-  "telegram.posts.batch.writeManually": "Write manually",
-  "telegram.posts.batch.createNew": "Create new",
-  "telegram.posts.batch.audience": "Publish to",
-  "telegram.posts.batch.createError": "Could not create a publication batch.",
-  "telegram.posts.batch.preparingBot": "Preparing bot…",
-  "telegram.posts.batch.waitingForBot": "Waiting for posts…",
-  "telegram.posts.batch.checkAgain": "Check again",
-  "telegram.posts.batch.connectBot": "Connect System Bot",
-  "telegram.posts.batch.connectBotHint":
-    "Connect the workspace System Bot before importing posts.",
-  "telegram.posts.batch.imported":
-    "The imported posts are saved as a draft batch.",
-  "telegram.posts.batch.importReadError":
-    "Could not read the imported posts from System Bot.",
-  "telegram.posts.batch.importStartError":
-    "Could not start the System Bot import.",
-  "telegram.posts.batch.recentBatches": "Recent batches",
-  "telegram.posts.batch.createdBatches": "Created mass publications",
-  "telegram.posts.batch.savedDrafts": "Saved drafts",
-  "telegram.posts.batch.savedDraftsHint":
-    "Continue, delete, or start with a clean form.",
-  "telegram.posts.batch.noSavedDrafts": "No saved drafts yet.",
-  "telegram.posts.batch.noCreatedBatches":
-    "No dispatched mass publications yet.",
-  "telegram.posts.batch.editDraft": "Edit draft",
-  "telegram.posts.batch.editDraftNamed": "Edit draft {title}",
-  "telegram.posts.batch.deleteDraft": "Delete draft",
-  "telegram.posts.batch.deleteDraftNamed": "Delete draft {title}",
-  "telegram.posts.batch.deleteDraftDescription":
-    "This saved mass-publication draft will be permanently deleted.",
-  "telegram.posts.batch.deleteDraftError":
-    "Could not delete the mass-publication draft.",
-  "telegram.posts.batch.backToList": "Back to mass publications",
-  "telegram.posts.batch.autosavedDrafts": "Autosaved drafts",
-  "telegram.posts.batch.untitledDraft": "Unfinished mass publication",
-  "telegram.posts.batch.refreshBatches": "Refresh batches",
-  "telegram.posts.batch.noBatches": "No publication batches yet.",
-  "telegram.posts.batch.listError": "Could not load recent batches.",
-  "telegram.posts.batch.detailError": "Could not load this batch.",
-  "telegram.posts.batch.listMeta": "{posts} posts · {channels} channels",
-  "telegram.posts.batch.batchTitle": "Batch title",
-  "telegram.posts.batch.channels": "Publishing channels",
-  "telegram.posts.batch.noChannelsSelected": "No channels selected",
-  "telegram.posts.batch.formatForAll": "Format for all",
-  "telegram.posts.batch.mixedFormat": "Mixed / default",
-  "telegram.posts.batch.format": "Format",
-  "telegram.posts.batch.permanent": "Keep permanently",
-  "telegram.posts.batch.postNumber": "Post {number}",
-  "telegram.posts.batch.addPost": "Add another post",
-  "telegram.posts.batch.deletePost": "Delete {title}",
-  "telegram.posts.batch.publications": "Publications",
-  "telegram.posts.batch.preview": "Preview",
-  "telegram.posts.batch.previewChannel": "Telegram channel",
-  "telegram.posts.batch.icon": "Icon",
-  "telegram.posts.batch.postTitle": "Post title",
-  "telegram.posts.batch.telegramText": "Telegram text",
-  "telegram.posts.batch.action": "Publishing action",
-  "telegram.posts.batch.publishNow": "Publish now",
-  "telegram.posts.batch.schedule": "Schedule",
-  "telegram.posts.batch.date": "Publication date",
-  "telegram.posts.batch.time": "Publication time",
-  "telegram.posts.batch.channelOverrides": "Channel overrides ({count})",
-  "telegram.posts.batch.inheritAction": "Use post action",
-  "telegram.posts.batch.clearOverride": "Clear channel override",
-  "telegram.posts.batch.toggleChannelSchedule": "Toggle schedule for {channel}",
-  "telegram.posts.batch.overrideDate": "Override date for {channel}",
-  "telegram.posts.batch.overrideTime": "Override time for {channel}",
-  "telegram.posts.batch.saving": "Saving…",
-  "telegram.posts.batch.saveAndDispatch": "Save and dispatch",
-  "telegram.posts.batch.dispatching": "Dispatching…",
-  "telegram.posts.batch.saveError": "Could not save this batch.",
-  "telegram.posts.batch.dispatchError": "Could not dispatch this batch.",
-  "telegram.posts.batch.readOnlyAfterDispatch":
-    "This batch has been dispatched. Its delivery state is read-only.",
-  "telegram.posts.batch.validation.title": "Enter a batch title.",
-  "telegram.posts.batch.validation.channels": "Select at least one channel.",
-  "telegram.posts.batch.validation.postTitle": "Every post needs a title.",
-  "telegram.posts.batch.validation.schedule":
-    "Add a valid date and time to every scheduled post and override.",
-  "telegram.posts.batch.deliveries": "Delivery status",
-  "telegram.posts.batch.manualRefreshHint":
-    "Statuses update only when you refresh; no background polling is used.",
-  "telegram.posts.batch.refreshDeliveries": "Refresh deliveries",
-  "telegram.posts.batch.deliveriesError": "Could not load deliveries.",
-  "telegram.posts.batch.noDeliveries": "No deliveries have been created yet.",
-  "telegram.posts.batch.deliveryStatus":
-    "Delivery: {status} · Telegram: {remote}",
-  "telegram.posts.batch.deletesIn": "Deletes {time}",
-  "telegram.posts.batch.deletionDue": "Deletion is due",
-  "telegram.posts.batch.deleted": "Deleted",
-  "telegram.posts.batch.openTelegram": "Open in Telegram",
 } as const satisfies TranslationCatalog;
 
 export default messages;

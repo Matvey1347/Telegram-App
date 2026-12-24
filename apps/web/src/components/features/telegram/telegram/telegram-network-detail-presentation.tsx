@@ -103,6 +103,7 @@ export function TelegramNetworkChannelsTable({
                   amount={channel.totalAdSpend}
                   currency={channel.currency}
                 />
+                {channel.rateNote ? <span className="block text-xs text-amber-300">{channel.rateNote}</span> : null}
               </td>
               <td className="px-3 py-2 text-right">
                 <NativeMoney

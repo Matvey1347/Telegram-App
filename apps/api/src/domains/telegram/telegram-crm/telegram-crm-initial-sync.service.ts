@@ -1,4 +1,9 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type { CrmInitialSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
@@ -150,18 +155,31 @@ export class TelegramCrmInitialSyncService {
     userId: string,
     memberId: string,
   ): Promise<CrmInitialSyncResult> {
-    const existing = await this.prisma.telegramCrmAccountSyncState.findFirst({
-      where: { mtprotoAccountId: accountId, workspaceId },
+    const account = await this.prisma.telegramUserAccountIntegration.findFirst({
+      where: { id: accountId, workspaceId },
       select: {
-        initialImportStatus: true,
-        initialImportCursor: true,
-        emojiBackfillCreatedAt: true,
-        emojiBackfillMessageId: true,
+        crmSyncState: {
+          select: {
+            initialImportStatus: true,
+            initialImportCursor: true,
+            emojiBackfillCreatedAt: true,
+            emojiBackfillMessageId: true,
+          },
+        },
       },
     });
+    if (!account)
+      throw new NotFoundException('Telegram user account not found');
+    const existing = account.crmSyncState;
+    const stateKey = {
+      mtprotoAccountId_workspaceId: {
+        mtprotoAccountId: accountId,
+        workspaceId,
+      },
+    };
     const refresh = existing?.initialImportStatus === 'COMPLETED';
     await this.prisma.telegramCrmAccountSyncState.upsert({
-      where: { mtprotoAccountId: accountId },
+      where: stateKey,
       create: {
         mtprotoAccountId: accountId,
         workspaceId,
@@ -293,7 +311,7 @@ export class TelegramCrmInitialSyncService {
         },
       );
       await this.prisma.telegramCrmAccountSyncState.update({
-        where: { mtprotoAccountId: accountId },
+        where: stateKey,
         data: {
           initialImportStatus: exhausted ? 'COMPLETED' : 'IN_PROGRESS',
           initialImportCursor: cursor,

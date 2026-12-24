@@ -17,7 +17,7 @@ const snapshot = {
     { number: 144, date: "2026-12-12", title: "R2: Исправление редактора" },
   ],
   spend: {
-    t3: { sinceDay: "2026-11-12", untilDay: "2026-12-12", readAt: "2026-12-12T00:00:00Z", byProvider: { codex: { usd: 99, unpricedRecords: 2 } } },
+    t3: { sinceDay: "2026-11-13", untilDay: "2026-12-12", readAt: "2026-12-12T00:00:00Z", byProvider: { codex: { usd: 99.57, unpricedRecords: 2 } } },
     perTask: {
       1: { usd: 10, usdClaude: 10, usdCodex: 0, usdReview: 2, claude: 1, codex: 0, models: { "claude-opus-5-5": 6, "claude-sonnet-5-5": 4 }, sessions: 2, firstAt: null, lastAt: null },
       2: { usd: 5, usdClaude: 5, usdCodex: 0, usdReview: 0, claude: 1, codex: 0, models: { "claude-sonnet-5-5": 4, "gpt-6.2-sol": 1 }, sessions: 1, firstAt: null, lastAt: null },
@@ -54,7 +54,8 @@ test("overview shows done-of-total and no stage goal line", async () => {
   assert.doesNotMatch(view, /Цель этапа/);
   assert.doesNotMatch(html, /Nexeloq · Groshly/);
   assert.match(view, /Codex · gpt 6\.2-sol/);
-  assert.doesNotMatch(view, /Недавно в main|Расход в T3 Code за 30 дней/);
+  assert.doesNotMatch(view, /Расход в T3 Code за 30 дней/);
+  assert.doesNotMatch(view, /Влито в main/);
   assert.doesNotMatch(view, /pull\/144/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
   assert.match(view, /href="#status-overview-in_progress"/);
@@ -161,4 +162,50 @@ test("limits show the two windows, source, expired reset and unknown quota", asy
   assert.match(view, /Резерв недели 30%[^]*5 ч 20%/);
   const digest = renderOwnerDigest({ tasks: snapshot.tasks, state });
   assert.match(digest.html, /Богдан[^]*резерв недели 30% · 5 ч 20%/);
+});
+
+test("spend tab shows T3 window, providers and unpriced records apart from project logs", async () => {
+  const view = await render("#spend");
+  assert.match(view, /Расход в T3 Code за 30 дней[^]*13 нояб\. 2026 г\. — 12 дек\. 2026 г\./);
+  assert.match(view, /<td>Codex<\/td><td class="n">\$99,57<\/td><td class="n">2<\/td>/);
+  assert.match(view, /Записей без тарифа[^]*>2</);
+  assert.match(view, /нижнюю оценку/);
+  assert.match(view, /Журналы проекта ниже охватывают задачи и координацию Nexeloq и Groshly/);
+  assert.doesNotMatch(view, /Период \(/);
+  const zoned = JSON.parse(JSON.stringify(snapshot));
+  zoned.spend.t3.timeZone = "Europe/Warsaw";
+  assert.match(await render("#spend", "#view", "innerHTML", zoned), /Период \(Europe\/Warsaw\)/);
+  const bare = JSON.parse(JSON.stringify(snapshot));
+  bare.spend.t3 = null;
+  assert.match(await render("#spend", "#view", "innerHTML", bare), /нет данных T3 Code/);
+});
+
+test("overview merged list tolerates snapshots without merges", async () => {
+  const bare = JSON.parse(JSON.stringify(snapshot));
+  delete bare.merges;
+  assert.doesNotMatch(await render("#overview", "#view", "innerHTML", bare), /Влито в main/);
+});
+
+test("task card shows review share next to each model sum and no false zero", async () => {
+  const data = JSON.parse(JSON.stringify(snapshot));
+  data.spend.perTask[1].modelDetails = {
+    "claude-opus-5-5": { tokens: 1000, reviewUsd: 3 },
+    "claude-sonnet-5-5": { tokens: 500, reviewUsd: 0 },
+  };
+  const view = await render("#task-1", "#view", "innerHTML", data);
+  assert.match(view, /\$6 <span[^>]*>· ревью 50%<\/span>/);
+  assert.match(view, /\$4 <span[^>]*>· ревью 0%<\/span>/);
+  const missing = await render("#task-2");
+  assert.match(missing, /· ревью —/);
+  assert.doesNotMatch(missing, /ревью 0%/);
+  const none = JSON.parse(JSON.stringify(snapshot));
+  delete none.spend.perTask[1].usdReview;
+  assert.doesNotMatch(await render("#task-1", "#view", "innerHTML", none), /<div class="muted">Ревью<\/div><div class="big">0%/);
+});
+
+test("owner digest renders a blocked task instead of crashing", async () => {
+  const { renderOwnerDigest } = await import("./digest-html.mjs");
+  const task = { id: 1, title: "T1", project: "nexeloq", stage: 1, status: "blocked", origin: "owner", links: "", estimate: 0, depends: [], body: "" };
+  const { html } = renderOwnerDigest({ tasks: [task], state: { perTask: {}, accounts: [] } });
+  assert.ok(html.includes("Заблокированы"));
 });

@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
-  AdCampaignAdmissionBaselineMethod,
   AdCampaignAdmissionBatchStatus,
   AdCampaignAdmissionDataQuality,
   AdCampaignAdmissionDetectionMode,
@@ -14,6 +13,10 @@ import {
   detectAdmissionEventsForCampaign,
   loadAdmissionInviteSnapshotsByCampaign,
 } from './ad-campaign-admission-events';
+import {
+  BaselinePostSnapshot,
+  computeAdmissionBaseline,
+} from './ad-campaign-admission-baseline';
 
 export type AdmissionAnalyticsStageResult = {
   status: 'processed' | 'skipped' | 'failed';
@@ -434,29 +437,9 @@ export class AdCampaignAdmissionAnalyticsService {
         postDate: true,
       },
     });
-    if (!posts.length) {
-      return {
-        baselineSnapshotAt: null,
-        baselineMethod: AdCampaignAdmissionBaselineMethod.UNAVAILABLE,
-        trackedPosts: [],
-        originalTrackedPostsCount: 0,
-        baselineAvgViews: null,
-        baselineAvgReactions: null,
-        dataQuality: AdCampaignAdmissionDataQuality.INSUFFICIENT,
-        dataQualityReason: 'no_eligible_posts',
-      };
-    }
-
-    const trackedPosts: Array<{
-      telegramPostId: string;
-      telegramMessageId: string;
-      postDate: Date;
-      baselineSnapshotAt: Date;
-      baselineViews: number | null;
-      baselineReactions: number | null;
-    }> = [];
-    let usedEarliestObserved = false;
+    const loaded: BaselinePostSnapshot[] = [];
     for (const post of posts) {
+      let usedEarliestObserved = false;
       let snapshot = await this.prisma.telegramPostMetricSnapshot.findFirst({
         where: {
           telegramPostId: post.id,
@@ -476,68 +459,9 @@ export class AdCampaignAdmissionAnalyticsService {
         });
         if (snapshot) usedEarliestObserved = true;
       }
-      if (!snapshot) continue;
-      trackedPosts.push({
-        telegramPostId: post.id,
-        telegramMessageId: post.telegramMessageId,
-        postDate: post.postDate,
-        baselineSnapshotAt: snapshot.collectedAt,
-        baselineViews: snapshot.viewsCount,
-        baselineReactions: snapshot.reactionsCount,
-      });
+      loaded.push({ post, snapshot, usedEarliestObserved });
     }
-    if (!trackedPosts.length) {
-      return {
-        baselineSnapshotAt: null,
-        baselineMethod: AdCampaignAdmissionBaselineMethod.UNAVAILABLE,
-        trackedPosts: posts.map((post) => ({
-          telegramPostId: post.id,
-          telegramMessageId: post.telegramMessageId,
-          postDate: post.postDate,
-          baselineSnapshotAt: null,
-          baselineViews: null,
-          baselineReactions: null,
-        })),
-        originalTrackedPostsCount: posts.length,
-        baselineAvgViews: null,
-        baselineAvgReactions: null,
-        dataQuality: AdCampaignAdmissionDataQuality.INSUFFICIENT,
-        dataQualityReason: 'missing_pre_admission_post_metrics',
-      };
-    }
-    const baselineViews = trackedPosts
-      .map((post) => this.numberOrNull(post.baselineViews))
-      .filter((value): value is number => value != null);
-    const baselineReactions = trackedPosts
-      .map((post) => this.numberOrNull(post.baselineReactions))
-      .filter((value): value is number => value != null);
-    const dataQuality =
-      usedEarliestObserved || trackedPosts.length < posts.length
-        ? AdCampaignAdmissionDataQuality.PARTIAL
-        : AdCampaignAdmissionDataQuality.GOOD;
-    const dataQualityReason = usedEarliestObserved
-      ? 'using_earliest_observed_metrics'
-      : trackedPosts.length < posts.length
-        ? 'partial_tracked_post_set'
-        : null;
-    return {
-      baselineSnapshotAt: trackedPosts
-        .map((post) => post.baselineSnapshotAt)
-        .sort((a, b) => b.getTime() - a.getTime())[0],
-      baselineMethod: usedEarliestObserved
-        ? AdCampaignAdmissionBaselineMethod.EARLIEST_OBSERVED
-        : AdCampaignAdmissionBaselineMethod.PRE_ADMISSION,
-      trackedPosts,
-      originalTrackedPostsCount: posts.length,
-      baselineAvgViews: baselineViews.length
-        ? this.average(baselineViews)
-        : null,
-      baselineAvgReactions: baselineReactions.length
-        ? this.average(baselineReactions)
-        : null,
-      dataQuality,
-      dataQualityReason,
-    };
+    return computeAdmissionBaseline(posts, loaded);
   }
 
   async createViewPointsForBatch(batchId: string) {

@@ -15,6 +15,7 @@ export type WorkspaceAuthorizationContext = EffectiveWorkspaceAccess & {
   userId: string;
   workspaceId: string;
   memberId: string;
+  isAdmin?: boolean;
 };
 
 export type WorkspaceOwnershipScope =
@@ -144,6 +145,7 @@ export class WorkspaceAuthorizationService {
       userId,
       workspaceId: membership.workspaceId,
       memberId: membership.id,
+      isAdmin: membership.role === WorkspaceRole.admin,
       roleId: membership.roleDefinition?.id ?? null,
       roleVersion: membership.roleDefinition?.version ?? 0,
       isOwner,

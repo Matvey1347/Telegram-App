@@ -19,7 +19,6 @@ function matches(row: Row, where: Row, alerts: Map<string, Row>): boolean {
       return cond === null ? alert === null : alert !== null && matches(alert, cond, alerts);
     }
     if (key === 'sendOperations') return !(row.sendOperations ?? []).some((op: Row) => op.messageIds.length);
-    if (key === 'telegramChannel') return row.channel.isTest === cond.isTest;
     if (key === 'workspace') return row.linked === true;
     const value = row[key];
     if (cond === null) return value === null || value === undefined;
@@ -28,6 +27,7 @@ function matches(row: Row, where: Row, alerts: Map<string, Row>): boolean {
     if ('isEmpty' in cond) return (value.length === 0) === cond.isEmpty;
     if ('not' in cond) return cond.not === null ? value != null : value !== cond.not;
     return (
+      (!('gt' in cond) || (value != null && value > cond.gt)) &&
       (!('gte' in cond) || (value != null && value >= cond.gte)) &&
       (!('lte' in cond) || (value != null && value <= cond.lte))
     );
@@ -46,7 +46,7 @@ const post = (over: Row = {}): Row => ({
   telegramIdVerificationStatus: 'UNVERIFIED',
   telegramRemoteStatus: 'NONE',
   telegramMessageIds: [],
-  channel: { isTest: false, title: 'Channel' },
+  channel: { title: 'Channel' },
   linked: true,
   ...over,
 });
@@ -56,9 +56,10 @@ function setup(posts: Row[], sendResult: any = { status: 'SENT' }) {
   const sends: string[] = [];
   const prisma = {
     telegramManagedPost: {
-      findMany: jest.fn(async ({ where }: Row) =>
+      findMany: jest.fn(async ({ where, take }: Row) =>
         posts
           .filter((p) => matches(p, where, alerts))
+          .slice(0, take)
           .map((p) => ({
             ...p,
             telegramChannel: { title: p.channel.title },
@@ -136,12 +137,11 @@ describe('TelegramOverduePostAlertService', () => {
     expect(sends[0]).not.toMatch(/не вышел|Исправь публикацию/);
   });
 
-  it('does not report published, sent, reconciled, test, unlinked, future or live-claimed posts', async () => {
+  it('does not report published, sent, reconciled, unlinked, future or live-claimed posts', async () => {
     const { service, bot } = setup([
       post({ id: 'a', status: 'PUBLISHED' }),
       post({ id: 'b', telegramMessageIds: ['1'] }),
       post({ id: 'c', telegramRemoteStatus: 'PUBLISHED' }),
-      post({ id: 'd', channel: { isTest: true, title: 'T' } }),
       post({ id: 'e', linked: false }),
       post({ id: 'f', scheduledAt: new Date(now.getTime() - 60_000) }),
       post({ id: 'g', sendOperations: [{ messageIds: ['9'] }] }),
@@ -247,4 +247,51 @@ describe('TelegramOverduePostAlertService', () => {
     posts[0].telegramMessageIds = ['7'];
     expect(await service.nextDueAt(now)).toBeNull();
   });
+
+  // A parked (withdrawn) post keeps a claim forever and is never reported, so
+  // it must not leave the lane permanently overdue.
+  it('nextDueAt ignores a parked post and waits for a short live claim to end', async () => {
+    const parked = setup([
+      post({ deliveryClaimExpiresAt: new Date('9999-12-31T00:00:00Z') }),
+    ]);
+    expect(await parked.service.nextDueAt(now)).toBeNull();
+    const claimEnds = new Date(now.getTime() + 60_000);
+    const busy = setup([post({ deliveryClaimExpiresAt: claimEnds })]);
+    expect(await busy.service.nextDueAt(now)).toEqual(claimEnds);
+  });
+
+  it('nextDueAt keeps a failed report scheduled while its post is claimed', async () => {
+    const posts = [post()];
+    const { service } = setup(posts, { status: 'NOT_CONNECTED' });
+    await service.processOverdue(now);
+    const claimEnds = new Date(now.getTime() + 20 * 60_000);
+    posts[0].deliveryClaimExpiresAt = claimEnds;
+    expect(await service.nextDueAt(now)).toEqual(claimEnds);
+  });
+
+  it('nextDueAt picks the claimed post reportable first, not the claim ending first', async () => {
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const { service } = setup([
+      post({ scheduledAt: at(60), deliveryClaimExpiresAt: at(1) }),
+      post({ id: 'p2', deliveryClaimExpiresAt: at(2) }),
+    ]);
+    expect(await service.nextDueAt(now)).toEqual(at(2));
+  });
+
+  it('nextDueAt looks at every claimed post, however many there are', async () => {
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const early = Array.from({ length: 50 }, (_, index) =>
+      post({
+        id: `f${index}`,
+        scheduledAt: at(60),
+        deliveryClaimExpiresAt: at(1),
+      }),
+    );
+    const { service } = setup([
+      ...early,
+      post({ deliveryClaimExpiresAt: at(2) }),
+    ]);
+    expect(await service.nextDueAt(now)).toEqual(at(2));
+  });
 });
+

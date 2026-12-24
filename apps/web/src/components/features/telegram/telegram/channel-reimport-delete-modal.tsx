@@ -7,11 +7,11 @@ import {
   ClipboardList,
   ExternalLink,
   Folder,
-  LoaderCircle,
   Trash2,
 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Button, Modal } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
@@ -107,10 +107,11 @@ export function ChannelReimportDeleteModal({
 }) {
   const { locale, t } = useI18n();
   const queryClient = useQueryClient();
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const deleteAction = useModalAction();
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = deleteAction.pending;
   const parsed = useMemo(() => {
     if (!content.trim()) return { value: null, error: "" };
     try {
@@ -175,64 +176,67 @@ export function ChannelReimportDeleteModal({
 
   const execute = async () => {
     if (!parsed.value || !canDelete) return;
-    setBusy(true);
-    const total = parsed.value.postIds.length + parsed.value.groupIds.length;
-    const operation = startOperation({
-      id: `channel-file-delete:${channelId}`,
-      title: t("telegram.posts.import.deleteOperation"),
-      message: t("telegram.posts.import.deleting"),
-      current: 0,
-      total,
-    });
-    try {
-      let completed = 0;
-      if (parsed.value.postIds.length) {
-        const result = await telegramChannelsApi.deleteManagedPosts(
-          channelId,
-          parsed.value.postIds,
-        );
-        if (result.failedCount)
-          throw new Error(`${result.failedCount} posts could not be deleted.`);
-        completed += parsed.value.postIds.length;
-        operation.update({
-          current: completed,
-          total,
-          message: t("telegram.posts.import.postsDeleted"),
-        });
-      }
-      for (const groupId of parsed.value.groupIds) {
-        await telegramChannelsApi.deletePostGroup(groupId);
-        completed += 1;
-        operation.update({
-          current: completed,
-          total,
-          message: t("telegram.posts.import.deletingGroups"),
-        });
-      }
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedLists(channelId),
-        }),
-        invalidateManagedPostScheduleReads(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.postGroups(channelId),
-        }),
-      ]);
-      operation.succeed({ message: t("telegram.posts.import.deletedItems", { count: total }) });
+    const value = parsed.value;
+    const total = value.postIds.length + value.groupIds.length;
+    const result = await deleteAction.run(
+      async () => {
+        if (value.postIds.length) {
+          const response = await telegramChannelsApi.deleteManagedPosts(
+            channelId,
+            value.postIds,
+          );
+          if (response.failedCount)
+            throw new Error(`${response.failedCount} posts could not be deleted.`);
+        }
+        for (const groupId of value.groupIds) {
+          await telegramChannelsApi.deletePostGroup(groupId);
+        }
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: telegramPostKeys.managedLists(channelId),
+          }),
+          invalidateManagedPostScheduleReads(queryClient, channelId),
+          queryClient.invalidateQueries({
+            queryKey: telegramPostKeys.postGroups(channelId),
+          }),
+        ]);
+      },
+      {
+        successMessage: t("telegram.posts.import.deletedItems", { count: total }),
+        errorMessage: (error) =>
+          safeApiErrorMessage(error, locale, t, t("telegram.posts.import.deleteError")),
+      },
+    );
+    if (result.status === "success") {
       setContent("");
       setFileName(null);
       onClose();
-    } catch (error) {
-      const message = safeApiErrorMessage(error, locale, t, t("telegram.posts.import.deleteError"));
-      operation.fail({ message });
-      pushToast(message, "error");
-    } finally {
-      setBusy(false);
     }
   };
 
+  const footer = (
+    <div className="flex justify-end">
+      <Button
+        variant="danger"
+        loading={busy}
+        disabled={!canDelete}
+        onClick={() => void execute()}
+      >
+        <Trash2 size={15} />
+        {t("telegram.posts.import.deleteSelected")}
+      </Button>
+    </div>
+  );
+
   return (
-    <Modal open={open} onClose={onClose} title={t("telegram.posts.support.channelImport")} size="xl">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t("telegram.posts.support.channelImport")}
+      size="xl"
+      loading={busy}
+      footer={footer}
+    >
       <div className="space-y-4">
         <ChannelImportNavigation
           value={mode}
@@ -401,20 +405,6 @@ export function ChannelReimportDeleteModal({
             </section>
           </div>
         ) : null}
-        <div className="flex justify-end">
-          <Button
-            variant="danger"
-            disabled={!canDelete}
-            onClick={() => void execute()}
-          >
-            {busy ? (
-              <LoaderCircle size={15} className="animate-spin" />
-            ) : (
-              <Trash2 size={15} />
-            )}
-            {t("telegram.posts.import.deleteSelected")}
-          </Button>
-        </div>
       </div>
     </Modal>
   );

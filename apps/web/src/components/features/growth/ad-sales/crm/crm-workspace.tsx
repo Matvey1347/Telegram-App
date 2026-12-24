@@ -8,7 +8,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { Button, LoadingState, PageHeader } from "@/components/ui/primitives";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { CrmContactList } from "./crm-contact-list";
+import { CrmClientViews } from "./crm-client-views";
+import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
 import { CrmTagCreationProvider } from "./crm-tag-creation";
 import { CrmInbox } from "./crm-inbox";
@@ -18,7 +19,6 @@ import { accountApi, authApi } from "@/lib/api";
 import { accountKeys, authKeys } from "@/lib/query-keys";
 import { crmPermissions } from "./crm-permissions";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { CrmCreateClientDialog } from "./crm-create-client-dialog";
 import { CrmAnalytics } from "./crm-analytics";
 import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
 import { useCrmInboxRealtime } from "@/lib/features/growth/use-crm-inbox-realtime";
@@ -31,7 +31,6 @@ export function CrmWorkspace({
 }) {
   const router = useRouter();
   const i18n = useOptionalI18n();
-  const [addingClient, setAddingClient] = useState(false);
   const [addingSale, setAddingSale] = useState(false);
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -40,6 +39,7 @@ export function CrmWorkspace({
   });
   const permissions = crmPermissions(me.data?.workspace.access);
   const hasCrmView = permissions.canViewOwn || permissions.canViewAll;
+  const hasLeadView = leadAccess(me.data?.workspace.access).view;
   const canViewSales = permissions.canViewSales;
   const account = useQuery({
     queryKey: accountKeys.shell(),
@@ -54,9 +54,9 @@ export function CrmWorkspace({
     enabled: hasCrmView,
   });
   useEffect(() => {
-    if (me.isSuccess && !hasCrmView && canViewSales)
+    if (me.isSuccess && !hasCrmView && !hasLeadView && canViewSales)
       router.replace("/ad-sales/sales");
-  }, [canViewSales, hasCrmView, me.isSuccess, router]);
+  }, [canViewSales, hasCrmView, hasLeadView, me.isSuccess, router]);
   const title =
     surface.kind === "inbox"
       ? "CRM inbox"
@@ -64,7 +64,9 @@ export function CrmWorkspace({
         ? "CRM analytics"
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.nav") ?? "Settings")
-          : "CRM contacts";
+          : i18n?.locale === "ru"
+            ? "Клиенты"
+            : "Clients";
   const subtitle =
     surface.kind === "inbox"
       ? "Telegram conversations, clients and follow-up."
@@ -73,14 +75,14 @@ export function CrmWorkspace({
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.description") ??
             "Manage Telegram accounts and CRM import settings.")
-          : "Customer relationships and account-specific Telegram conversations.";
+          : undefined;
   if (!me.data)
     return (
       <AppShell>
         <LoadingState text="Loading CRM access…" />
       </AppShell>
     );
-  if (!hasCrmView)
+  if (!hasCrmView && !(hasLeadView && surface.kind === "contacts"))
     return (
       <AppShell>
         <p className="rounded-xl border border-amber-800 bg-amber-950/25 p-4 text-sm text-amber-200">
@@ -94,15 +96,9 @@ export function CrmWorkspace({
         {surface.kind !== "inbox" && <div>
           <PageHeader
             title={title}
-            subtitle={`${subtitle}${unread.data?.total ? ` ${unread.data.total} unread.` : ""}`}
+            subtitle={subtitle}
             action={
               <div className="flex flex-wrap gap-2">
-                {surface.kind === "contacts" &&
-                (permissions.canEditOwn || permissions.canEditAll) ? (
-                  <Button className="h-11" onClick={() => setAddingClient(true)}>
-                    <Plus size={18} /> Add client
-                  </Button>
-                ) : null}
                 <Button className="h-11" onClick={() => setAddingSale(true)}>
                   <Plus size={18} /> Sell ad
                 </Button>
@@ -113,14 +109,15 @@ export function CrmWorkspace({
             canViewInbox={hasCrmView}
             canViewSales={canViewSales}
             canViewSettings={hasCrmView}
-            inboxUnread={unread.data?.inbox}
           />
         </div>}
         {surface.kind === "settings" ? (
           <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
         ) : null}
         {surface.kind === "contacts" ? (
-          <CrmContactList
+          <CrmClientViews
+            canViewContacts={hasCrmView}
+            canViewLeads={hasLeadView}
             initialContactId={surface.contactId}
             initialConversationId={surface.conversationId}
           />
@@ -132,7 +129,6 @@ export function CrmWorkspace({
                 canViewInbox={hasCrmView}
                 canViewSales={canViewSales}
                 canViewSettings={hasCrmView}
-                inboxUnread={unread.data?.inbox}
                 inboxLayout
                 threadOpen={Boolean(surface.conversationId)}
               />
@@ -158,11 +154,6 @@ export function CrmWorkspace({
         <CrmAdSaleLauncher
           open={addingSale}
           onClose={() => setAddingSale(false)}
-        />
-        <CrmCreateClientDialog
-          open={addingClient}
-          onClose={() => setAddingClient(false)}
-          canEditAll={permissions.canEditAll}
         />
       </CrmTagCreationProvider>
   );

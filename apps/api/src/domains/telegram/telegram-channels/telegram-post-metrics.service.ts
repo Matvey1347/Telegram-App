@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { recalculateChannelDailyReach } from './telegram-channel-daily-reach';
 import { recomputeTelegramPostPerformanceForChannel } from './telegram-post-performance-recompute';
 import { missingReachMessageIds } from './telegram-post-reach-due';
 import { isSnapshotAtPerformanceAgePoint } from './telegram-post-performance-math';
@@ -28,6 +29,7 @@ import {
   MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT,
 } from './telegram-channel-sync-limits';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { trackChannelSource } from './channel-source-state';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import {
@@ -81,6 +83,38 @@ export class TelegramPostMetricsService {
   }
 
   async syncPostsMetricsForWorkspace(
+    workspaceId: string,
+    channelId: string,
+    dto: {
+      telegramUserAccountId?: string;
+      postLimit?: number;
+      messageIds?: string[];
+      captureAgeSnapshots?: boolean;
+    },
+    onProgress?: BulkProgressCallback,
+    progressStep = { current: 3, total: 8 },
+  ) {
+    const collect = () =>
+      this.collectPostsMetricsForWorkspace(
+        workspaceId,
+        channelId,
+        dto,
+        onProgress,
+        progressStep,
+      );
+    return dto.messageIds?.length
+      ? collect()
+      : trackChannelSource(
+          this.prisma,
+          workspaceId,
+          channelId,
+          'syncIncludePostMetrics',
+          'POST_METRICS',
+          collect,
+        );
+  }
+
+  private async collectPostsMetricsForWorkspace(
     workspaceId: string,
     channelId: string,
     dto: {
@@ -500,6 +534,15 @@ export class TelegramPostMetricsService {
       `);
     }
     onSnapshotsCreated?.([...snapshotPostIds]);
+    if (captureAgeSnapshots) {
+      try {
+        await recalculateChannelDailyReach(this.prisma, channelId);
+      } catch (error) {
+        this.logger.warn(
+          `Daily reach 24/48/72h recalculation failed for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
+    }
     return {
       affectedDays: affectedDays.size,
       changedPosts,

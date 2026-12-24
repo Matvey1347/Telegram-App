@@ -1,5 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import {
   createPaginatedResponse,
   normalizePagination,
@@ -12,6 +19,11 @@ import {
   withWorkspaceMemberAvatar,
   type WorkspaceMemberAvatarSource,
 } from '../../../common/workspace-member-presentation';
+import {
+  isCalendarDate,
+  transactionDateFilter,
+} from '../transactions/transaction-date-filter';
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 const dec = (value: unknown) => Number(value ?? 0);
@@ -22,7 +34,40 @@ export class TransfersService {
     private prisma: PrismaService,
     private workspaceService: WorkspaceService,
     private authorization: WorkspaceAuthorizationService,
+    private conversion: CurrencyConversionService,
   ) {}
+
+  private readonly transferInclude = {
+    fromAccount: {
+      include: { assignedMember: WorkspaceService.assignedMemberInclude },
+    },
+    toAccount: {
+      include: { assignedMember: WorkspaceService.assignedMemberInclude },
+    },
+    assignedMember: WorkspaceService.assignedMemberInclude,
+    createdByUser: WorkspaceService.createdByUserInclude,
+  } as const;
+
+  /** Fingerprint of the original request, immune to later edits of the row. */
+  private requestHash(
+    dto: CreateTransferDto,
+    date: Date,
+    assignedMemberId: string | null,
+  ) {
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          dto.fromAccountId,
+          dto.toAccountId,
+          Number(dto.fromAmount),
+          Number(dto.toAmount),
+          date.toISOString(),
+          dto.description ?? null,
+          assignedMemberId,
+        ]),
+      )
+      .digest('hex');
+  }
 
   private rateKey(fromCurrency: string, toCurrency: string) {
     return `${fromCurrency.toUpperCase()}->${toCurrency.toUpperCase()}`;
@@ -116,14 +161,17 @@ export class TransfersService {
     const workspaceId = access.workspaceId;
     const where: Prisma.TransferWhereInput = { workspaceId, deletedAt: null };
     if (query.assignedMemberId) where.assignedMemberId = query.assignedMemberId;
-    if (query.dateFrom || query.dateTo) {
-      where.date = {};
-      if (query.dateFrom) where.date.gte = new Date(query.dateFrom);
-      if (query.dateTo) {
-        const end = new Date(query.dateTo);
-        end.setHours(23, 59, 59, 999);
-        where.date.lte = end;
+    const { dateFrom, dateTo } = query;
+    if (dateFrom || dateTo) {
+      let zone = 'UTC';
+      if (isCalendarDate(dateFrom) || isCalendarDate(dateTo)) {
+        const workspace = await this.prisma.workspace.findUnique({
+          where: { id: workspaceId },
+          select: { timezone: true },
+        });
+        zone = workspace?.timezone ?? 'UTC';
       }
+      where.date = transactionDateFilter<'Transfer'>(dateFrom, dateTo, zone);
     }
     if (query.accountId) {
       where.OR = [
@@ -163,8 +211,41 @@ export class TransfersService {
       }),
       this.prisma.transfer.count({ where }),
     ]);
-    const items = await this.withLosses(workspaceId, transfers);
-    return createPaginatedResponse(items, totalItems, pagination);
+    const [items, values] = await Promise.all([
+      this.withLosses(workspaceId, transfers),
+      query.displayCurrency
+        ? valueDatedMoney(
+            this.conversion,
+            workspaceId,
+            query.displayCurrency,
+            transfers.flatMap((row) => [
+              {
+                id: `${row.id}:from`,
+                date: row.date,
+                amount: row.fromAmount.negated().toString(),
+                currency: row.fromCurrency,
+              },
+              {
+                id: `${row.id}:to`,
+                date: row.date,
+                amount: row.toAmount.toString(),
+                currency: row.toCurrency,
+              },
+            ]),
+          )
+        : undefined,
+    ]);
+    return createPaginatedResponse(
+      values
+        ? items.map((item) => ({
+            ...item,
+            displayWithdrawal: values.get(`${item.id}:from`),
+            displayReceipt: values.get(`${item.id}:to`),
+          }))
+        : items,
+      totalItems,
+      pagination,
+    );
   }
   async findOne(userId: string, id: string) {
     const access = await this.authorization.require(userId, 'finance.view');
@@ -200,6 +281,27 @@ export class TransfersService {
         userId,
         dto.assignedMemberId,
       );
+    const transferDate = new Date(dto.date);
+    const key = dto.idempotencyKey;
+    const hash = this.requestHash(dto, transferDate, assignedMemberId);
+    const replay = async () => {
+      const existing = await this.prisma.transfer.findUnique({
+        where: {
+          workspaceId_idempotencyKey: { workspaceId, idempotencyKey: key! },
+        },
+        include: this.transferInclude,
+      });
+      if (!existing) return null;
+      if (existing.idempotencyHash !== hash)
+        throw new ConflictException(
+          'Idempotency key was already used for a different transfer',
+        );
+      return existing;
+    };
+    if (key) {
+      const existing = await replay();
+      if (existing) return existing;
+    }
     const [from, to] = await Promise.all([
       this.prisma.account.findFirst({
         where: { id: dto.fromAccountId, workspaceId },
@@ -209,7 +311,6 @@ export class TransfersService {
       }),
     ]);
     if (!from || !to) throw new NotFoundException('Account not found');
-    const transferDate = new Date(dto.date);
     const bestRates = await this.bestTransferRates(workspaceId);
     const calc = this.calc(
       dto.fromAmount,
@@ -218,29 +319,33 @@ export class TransfersService {
       to.currency,
       bestRates,
     );
-    return this.prisma.transfer.create({
-      data: {
-        ...dto,
-        workspaceId,
-        date: transferDate,
-        fromCurrency: from.currency,
-        toCurrency: to.currency,
-        transferLossCurrency: to.currency,
-        ...calc,
-        assignedMemberId,
-        createdByUserId: userId,
-      },
-      include: {
-        fromAccount: {
-          include: { assignedMember: WorkspaceService.assignedMemberInclude },
-        },
-        toAccount: {
-          include: { assignedMember: WorkspaceService.assignedMemberInclude },
-        },
-        assignedMember: WorkspaceService.assignedMemberInclude,
-        createdByUser: WorkspaceService.createdByUserInclude,
-      },
-    });
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await lockAccountCurrency(tx, [from, to]);
+        return tx.transfer.create({
+          data: {
+            ...dto,
+            workspaceId,
+            date: transferDate,
+            fromCurrency: from.currency,
+            toCurrency: to.currency,
+            transferLossCurrency: to.currency,
+            ...calc,
+            assignedMemberId,
+            idempotencyHash: key ? hash : null,
+            createdByUserId: userId,
+          },
+          include: this.transferInclude,
+        });
+      });
+    } catch (error) {
+      // A concurrent retry committed first: return its result.
+      if (key && (error as { code?: string }).code === 'P2002') {
+        const existing = await replay();
+        if (existing) return existing;
+      }
+      throw error;
+    }
   }
   async update(userId: string, id: string, dto: UpdateTransferDto) {
     const workspaceId =
@@ -264,49 +369,82 @@ export class TransfersService {
               dto.assignedMemberId,
             )
           ).assignedMemberId;
-    const fromAccountId = dto.fromAccountId ?? existing.fromAccountId;
-    const toAccountId = dto.toAccountId ?? existing.toAccountId;
-    const [from, to] = await Promise.all([
-      this.prisma.account.findFirst({
-        where: { id: fromAccountId, workspaceId },
-      }),
-      this.prisma.account.findFirst({
-        where: { id: toAccountId, workspaceId },
-      }),
-    ]);
-    if (!from || !to) throw new NotFoundException('Account not found');
-    const fromAmount = dto.fromAmount ?? Number(existing.fromAmount);
-    const toAmount = dto.toAmount ?? Number(existing.toAmount);
-    const transferDate = dto.date ? new Date(dto.date) : existing.date;
-    const bestRates = await this.bestTransferRates(workspaceId);
-    const calc = this.calc(
-      fromAmount,
-      toAmount,
-      from.currency,
-      to.currency,
-      bestRates,
-    );
-    return this.prisma.transfer.update({
-      where: { id },
-      data: {
-        ...dto,
-        date: dto.date ? transferDate : undefined,
+    const moneyChanged =
+      dto.fromAccountId !== undefined ||
+      dto.toAccountId !== undefined ||
+      dto.fromAmount !== undefined ||
+      dto.toAmount !== undefined;
+    let moneyData: Prisma.TransferUncheckedUpdateManyInput = {};
+    let lockedAccounts: { id: string; currency: string }[] = [];
+    if (moneyChanged) {
+      const [from, to] = await Promise.all([
+        this.prisma.account.findFirst({
+          where: {
+            id: dto.fromAccountId ?? existing.fromAccountId,
+            workspaceId,
+          },
+        }),
+        this.prisma.account.findFirst({
+          where: { id: dto.toAccountId ?? existing.toAccountId, workspaceId },
+        }),
+      ]);
+      if (!from || !to) throw new NotFoundException('Account not found');
+      lockedAccounts = [from, to];
+      const calc = this.calc(
+        dto.fromAmount ?? Number(existing.fromAmount),
+        dto.toAmount ?? Number(existing.toAmount),
+        from.currency,
+        to.currency,
+        await this.bestTransferRates(workspaceId),
+      );
+      moneyData = {
         fromCurrency: from.currency,
         toCurrency: to.currency,
         transferLossCurrency: to.currency,
         ...calc,
-        assignedMemberId,
-      },
-      include: {
-        fromAccount: {
-          include: { assignedMember: WorkspaceService.assignedMemberInclude },
+      };
+    }
+    return this.prisma.$transaction(async (tx) => {
+      if (lockedAccounts.length) await lockAccountCurrency(tx, lockedAccounts);
+      const { count } = await tx.transfer.updateMany({
+        where: {
+          id,
+          workspaceId,
+          deletedAt: null,
+          updatedAt: existing.updatedAt,
+          fromAccountId: existing.fromAccountId,
+          toAccountId: existing.toAccountId,
+          fromAmount: existing.fromAmount,
+          toAmount: existing.toAmount,
         },
-        toAccount: {
-          include: { assignedMember: WorkspaceService.assignedMemberInclude },
+        data: {
+          ...dto,
+          date: dto.date ? new Date(dto.date) : undefined,
+          ...moneyData,
+          // A second PATCH can land in the same millisecond, even on one host.
+          updatedAt: new Date(
+            Math.max(Date.now(), existing.updatedAt.getTime() + 1),
+          ),
+          assignedMemberId,
         },
-        assignedMember: WorkspaceService.assignedMemberInclude,
-        createdByUser: WorkspaceService.createdByUserInclude,
-      },
+      });
+      if (count === 0)
+        throw new ConflictException(
+          'Transfer was changed or deleted; reload and retry',
+        );
+      return tx.transfer.findUniqueOrThrow({
+        where: { id },
+        include: {
+          fromAccount: {
+            include: { assignedMember: WorkspaceService.assignedMemberInclude },
+          },
+          toAccount: {
+            include: { assignedMember: WorkspaceService.assignedMemberInclude },
+          },
+          assignedMember: WorkspaceService.assignedMemberInclude,
+          createdByUser: WorkspaceService.createdByUserInclude,
+        },
+      });
     });
   }
   async remove(userId: string, id: string) {

@@ -54,4 +54,21 @@ describe("TelegramChannelExportModal", () => {
       sections: ["channel_profile", "ads", "crm", "finance", "channel_dynamics", "traffic_attribution"],
     }));
   });
+
+  it("disables the footer and cannot be dismissed while exporting", () => {
+    const onClose = vi.fn();
+    const onSubmit = vi.fn();
+    render(
+      <TelegramChannelExportModal
+        open channels={[{ id: "channel-1", title: "First" }] as never}
+        networks={[]} defaultChannelIds={["channel-1"]} isSubmitting
+        onClose={onClose} onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Export/ })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

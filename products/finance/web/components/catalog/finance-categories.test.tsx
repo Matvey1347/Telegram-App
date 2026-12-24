@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import {
   fireEvent,
   render,
@@ -33,13 +34,13 @@ const category: ConsumerFinanceCategory = {
 
 function renderCategories(locale: "en" | "uk" = "en") {
   return render(
-    <QueryClientProvider
+    <FinanceFeedbackProvider><QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
       <FinanceCategories botId="bot" locale={locale} />
-    </QueryClientProvider>,
+    </QueryClientProvider></FinanceFeedbackProvider>,
   );
 }
 
@@ -109,7 +110,7 @@ describe("FinanceCategories CRUD", () => {
     expect(screen.queryByText("People")).not.toBeInTheDocument();
   });
 
-  it("archives after explicit confirmation", async () => {
+  it("archives in one click without a dialog", async () => {
     apiMocks.archiveCategory.mockResolvedValue({
       ...category,
       archivedAt: "2026-08-21T00:00:00.000Z",
@@ -119,7 +120,7 @@ describe("FinanceCategories CRUD", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Archive category: Coffee" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await waitFor(() =>
       expect(apiMocks.archiveCategory).toHaveBeenCalledOnce(),
@@ -237,5 +238,37 @@ describe("FinanceCategories CRUD", () => {
       within(dialog).getByRole("option", { name: /Groceries/ }),
     ).toBeInTheDocument();
     expect(apiMocks.categories).toHaveBeenCalledOnce();
+  });
+
+  it("shows a body loader while saving, closes with one saved alert on success", async () => {
+    let resolve!: (value: ConsumerFinanceCategory) => void;
+    apiMocks.createCategory.mockReturnValue(new Promise((r) => (resolve = r)));
+    renderCategories();
+    fireEvent.click(await screen.findByRole("button", { name: "Add category" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Dining" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Add category" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    expect(screen.queryByText(/processing/i)).not.toBeInTheDocument();
+    resolve({ ...category, id: "new", name: "Dining" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("keeps the window and entered data open on error with a single alert", async () => {
+    apiMocks.createCategory.mockRejectedValue(new Error("boom"));
+    renderCategories();
+    fireEvent.click(await screen.findByRole("button", { name: "Add category" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Dining" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findAllByText(/could not save the category|category could not/i);
+    expect(alert).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Dining");
+    expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });

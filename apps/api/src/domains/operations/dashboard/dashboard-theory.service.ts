@@ -10,6 +10,11 @@ import type {
   DashboardTheoryTests,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  DEFAULT_INTAKE_CHANNELS,
+  readIntakeTest,
+} from './dashboard-intake-test';
+import { dashboardReadAccess } from './dashboard-surface';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 const select = {
@@ -45,6 +50,16 @@ function day(value: string) {
   return result;
 }
 
+// First documented in task 106. Reading a dashboard must never seed the DB.
+function defaultVp(workspaceId: string) {
+  return {
+    id: 'listivky-' + workspaceId,
+    workspaceId,
+    title: 'ВП только в Листівках',
+    startedOn: day('2026-12-12'),
+  };
+}
+
 @Injectable()
 export class DashboardTheoryService {
   constructor(
@@ -55,8 +70,7 @@ export class DashboardTheoryService {
   private async context(userId: string, manage = false) {
     const access = await this.authorization.require(userId, 'dashboard.view');
     // Experiments are workspace-wide decisions, not personal dashboard preferences.
-    const canManage =
-      access.isOwner || access.permissionKeys.includes('advertising.manage');
+    const canManage = access.isOwner || access.isAdmin === true;
     if (manage && !canManage) throw new ForbiddenException();
     return { workspaceId: access.workspaceId, canManage };
   }
@@ -71,7 +85,76 @@ export class DashboardTheoryService {
       ],
       select,
     });
-    return { canManage, tests: tests.map(present) };
+    const vp = defaultVp(workspaceId);
+    const existing =
+      tests.find((t) => t.id === vp.id) ??
+      tests.find((t) => /лист[іо]в|postcard|listivky/i.test(t.title));
+    if (!existing) tests.unshift({ ...vp, endedOn: null, outcome: null });
+    return {
+      canManage,
+      vpTestId: existing?.id ?? vp.id,
+      tests: tests.map(present),
+    };
+  }
+
+  private async ensureVp(workspaceId: string, id: string) {
+    const vp = defaultVp(workspaceId);
+    if (id === vp.id) {
+      await this.prisma.dashboardTheoryTest.createMany({
+        data: [vp],
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  async setStart(userId: string, id: string, value: string) {
+    const { workspaceId } = await this.context(userId, true);
+    const startedOn = day(value);
+    if (startedOn > new Date()) throw new BadRequestException('Future start');
+    await this.ensureVp(workspaceId, id);
+    const [saved] = await this.prisma.dashboardTheoryTest.updateManyAndReturn({
+      where: { workspaceId, id, endedOn: null },
+      data: { startedOn },
+      select,
+    });
+    if (!saved) throw new NotFoundException('Active experiment not found');
+    return present(saved);
+  }
+
+  /** Test 2: channels by name (default three, `names` overrides), see INTAKE_TEST.md. */
+  async intakeTest(userId: string, names?: string, since?: string) {
+    const access = await this.authorization.require(userId, 'dashboard.view');
+    const read = dashboardReadAccess(
+      access.featureIds,
+      access.permissionKeys,
+      access.isOwner,
+    );
+    const groups = names?.trim()
+      ? names
+          .split('|')
+          .map((n) => n.trim())
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((n) => [n])
+      : DEFAULT_INTAKE_CHANNELS;
+    const channels = read.traffic
+      ? await this.prisma.telegramChannel.findMany({
+          where: {
+            workspaceId: access.workspaceId,
+            archivedAt: null,
+            adminLinks: { some: { workspaceId: access.workspaceId } },
+          },
+          select: { id: true, title: true, photoUrl: true },
+        })
+      : [];
+    return readIntakeTest(
+      this.prisma,
+      access.workspaceId,
+      channels,
+      groups,
+      new Date(),
+      since && !Number.isNaN(Date.parse(since)) ? new Date(since) : undefined,
+    );
   }
 
   async create(userId: string, input: { title: string; startedOn: string }) {
@@ -92,6 +175,7 @@ export class DashboardTheoryService {
   ) {
     const { workspaceId } = await this.context(userId, true);
     const endedOn = day(input.endedOn);
+    await this.ensureVp(workspaceId, id);
     const row = await this.prisma.dashboardTheoryTest.findFirst({
       where: { workspaceId, id },
       select,
@@ -102,7 +186,7 @@ export class DashboardTheoryService {
     if (row.outcome)
       throw new BadRequestException('Experiment already completed');
     const saved = await this.prisma.dashboardTheoryTest.updateMany({
-      where: { id, workspaceId, endedOn: null },
+      where: { id, workspaceId, endedOn: null, startedOn: { lte: endedOn } },
       data: { endedOn, outcome: input.outcome },
     });
     if (saved.count !== 1)

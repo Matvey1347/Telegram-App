@@ -16,6 +16,7 @@ Finance через `scripts/quality/check-architecture.mjs`. Для локаль
 | `scripts/architecture-policy.mjs` | `scripts/quality/architecture-policy.mjs` | `scripts/quality/architecture-policy.test.mjs`; `scripts/quality/check-architecture.mjs` |
 | `scripts/architecture-policy.test.mjs` | `scripts/quality/architecture-policy.test.mjs` | `package.json` |
 | `scripts/build-finance-emoji-search.py` | `scripts/build/assets/build-finance-emoji-search.py` | Standalone CLI / Node test |
+| — | `scripts/build/assets/build-finance-emoji-suggestions.mjs` | Regenerates `products/finance/web/lib/emoji-suggestions.generated.json` from the picker’s CLDR indexes |
 | `scripts/check-architecture.mjs` | `scripts/quality/check-architecture.mjs` | `AGENTS.md`; `package.json` |
 | `scripts/check-changed.mjs` | `scripts/quality/check-changed.mjs` | `package.json` |
 | `scripts/check-env-profile.mjs` | `scripts/quality/check-env-profile.mjs` | `package.json` |

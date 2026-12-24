@@ -4,6 +4,7 @@ import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import { normalizeTelegramUsername } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { type ImportableTelegramEntity } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 
 type Dependencies = {
   entityAccessHashValue: TelegramMtprotoClient['entityAccessHashValue'];
@@ -338,8 +339,11 @@ export class TelegramMtprotoInviteAdminReader {
         offsetLink,
       }).catch((error: unknown) => {
         if (!pagesLoaded) throw error;
+        const floodSeconds = getTelegramFloodWaitSeconds(error);
         params.warnings.push(
-          'An invite-link page could not be read; earlier pages were preserved.',
+          floodSeconds
+            ? `FLOOD_WAIT_${floodSeconds}: an invite-link page could not be read; earlier pages were preserved.`
+            : 'An invite-link page could not be read; earlier pages were preserved.',
         );
         return null;
       });
@@ -392,13 +396,6 @@ export class TelegramMtprotoInviteAdminReader {
         }
         observedUrls.add(url);
         if (seenUrls.has(url)) continue;
-        const creator = params.knownUsers.get(creatorId);
-        if (creator && !photoUrlCache.has(creatorId)) {
-          photoUrlCache.set(
-            creatorId,
-            await this.getInviteAdminPhotoUrl(params.client, creator),
-          );
-        }
         const createdAt = this.context.toTelegramDate(resolvedInvite?.date);
         if (params.createdFrom) {
           if (!createdAt) {
@@ -417,6 +414,14 @@ export class TelegramMtprotoInviteAdminReader {
           }
         }
         seenUrls.add(url);
+        // Download the creator photo only for links kept after the cutoff.
+        const creator = params.knownUsers.get(creatorId);
+        if (creator && !photoUrlCache.has(creatorId)) {
+          photoUrlCache.set(
+            creatorId,
+            await this.getInviteAdminPhotoUrl(params.client, creator),
+          );
+        }
         links.push({
           url,
           title:

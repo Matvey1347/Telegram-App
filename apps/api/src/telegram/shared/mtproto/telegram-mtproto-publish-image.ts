@@ -5,6 +5,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { CustomFile } from 'telegram/client/uploads';
+import { readLocalStackMedia } from '../../../config/local-object-storage-reader';
+import {
+  fetchPublicMediaResponse as fetchPublicResponse,
+  PublicFetchError,
+} from '../core/public-http-fetch';
 
 const execFile = promisify(execFileCallback);
 const maxBytes = 10 * 1024 * 1024;
@@ -16,11 +21,52 @@ const imageRequestHeaders = {
     'Mozilla/5.0 (compatible; TelegramSystemImageFetcher/1.0; +https://telegram.org)',
 } as const;
 
-const fetchImage = (url: URL) =>
-  fetch(url, {
-    headers: imageRequestHeaders,
-    signal: AbortSignal.timeout(20_000),
+const localContentTypes: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  avif: 'image/avif',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+};
+
+/**
+ * Media the local AI-posting stack stored on its own disk (local database
+ * only, never production) is read from there; everything else is downloaded.
+ */
+const fetchPublicMediaResponse = async (
+  url: URL,
+  options: Parameters<typeof fetchPublicResponse>[1],
+) => {
+  const bytes = readLocalStackMedia(url.toString());
+  if (!bytes) return fetchPublicResponse(url, options);
+  const extension = url.pathname.split('.').pop()?.toLowerCase() ?? '';
+  return new Response(new Uint8Array(bytes), {
+    status: 200,
+    headers: { 'content-type': localContentTypes[extension] ?? 'image/jpeg' },
   });
+};
+
+// Every hop is address-checked and pinned (SSRF guard, security-02); plain
+// HTTP stays accepted for legacy post media but never for private addresses.
+const fetchImage = (url: URL) =>
+  fetchPublicMediaResponse(url, {
+    headers: imageRequestHeaders,
+    timeoutMs: 20_000,
+    limitBytes: maxBytes,
+    allowHttp: true,
+  });
+
+const blockedError = (error: unknown, label: string, limit: string) => {
+  if (!(error instanceof PublicFetchError)) return null;
+  if (error.code === 'TOO_LARGE')
+    return new Error(`${label} is larger than ${limit}`);
+  return error.code === 'HOST_BLOCKED' || error.code === 'URL_INVALID'
+    ? new Error(`${label} URL points to a private or non-public address`)
+    : null;
+};
 
 const protectedImageProxyUrl = (source: URL) => {
   const proxy = new URL(protectedImageProxy);
@@ -139,8 +185,11 @@ export const downloadTelegramPublishImage = async (
     if (response.status === 401 || response.status === 403) {
       response = await fetchImage(protectedImageProxyUrl(parsedUrl));
     }
-  } catch {
-    throw new Error(`Could not download image ${index + 1} before publishing`);
+  } catch (error) {
+    throw (
+      blockedError(error, `Image ${index + 1}`, '10 MB') ??
+      new Error(`Could not download image ${index + 1} before publishing`)
+    );
   }
   if (!response.ok)
     throw new Error(
@@ -189,13 +238,20 @@ export const downloadTelegramPublishMotion = async (
   if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
     throw new Error(`Media ${index + 1} must use an HTTP or HTTPS URL`);
   }
-  const response = await fetch(parsedUrl, {
-    signal: AbortSignal.timeout(30_000),
-  }).catch(() => null);
+  const maxMediaBytes = 20 * 1024 * 1024;
+  let blocked: Error | null = null;
+  const response = await fetchPublicMediaResponse(parsedUrl, {
+    timeoutMs: 30_000,
+    limitBytes: maxMediaBytes,
+    allowHttp: true,
+  }).catch((error: unknown) => {
+    blocked = blockedError(error, `Media ${index + 1}`, '20 MB');
+    return null;
+  });
+  if (blocked) throw blocked;
   if (!response?.ok) {
     throw new Error(`Could not download media ${index + 1} before publishing`);
   }
-  const maxMediaBytes = 20 * 1024 * 1024;
   const declaredSize = Number(response.headers.get('content-length') || 0);
   if (declaredSize > maxMediaBytes)
     throw new Error(`Media ${index + 1} is larger than 20 MB`);

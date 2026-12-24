@@ -24,6 +24,46 @@ const toAccount = {
 } as Account;
 
 describe("internal finance overview list rows", () => {
+  it("shows the selected currency above the original and marks unavailable rates", () => {
+    const transaction = {
+      id: "foreign-expense",
+      accountId: fromAccount.id,
+      type: "expense",
+      amount: 18,
+      currency: "USD",
+      category: "Advertising",
+      date: "2026-09-10T10:00:00.000Z",
+    } as Transaction;
+    const row = render(
+      <FinanceTransactionRow
+        transaction={{ ...transaction, displayAmount: { amount: "738", currency: "UAH" } }}
+      />,
+    );
+    const converted = screen.getByText("-738.00 ₴");
+    const original = screen.getByText("-18.00 $");
+    expect(converted).toContainElement(original);
+    expect(original).toHaveClass("text-xs");
+
+    row.rerender(
+      <FinanceTransactionRow
+        transaction={{ ...transaction, displayAmount: { amount: "18", currency: "USD" } }}
+      />,
+    );
+    expect(screen.getAllByText("-18.00 $")).toHaveLength(1);
+    expect(screen.queryByText("-738.00 ₴")).not.toBeInTheDocument();
+
+    row.rerender(
+      <FinanceTransactionRow
+        transaction={{
+          ...transaction,
+          displayAmount: { amount: "18", currency: "USD", rateUnavailable: true },
+        }}
+      />,
+    );
+    expect(screen.getAllByText("-18.00 $")).toHaveLength(1);
+    expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
+  });
+
   it("pins transaction actions to the top-right on mobile", () => {
     const transaction = {
       id: "transaction-1",
@@ -67,6 +107,8 @@ describe("internal finance overview list rows", () => {
       date: "2026-09-10T10:00:00.000Z",
       fromAccount,
       toAccount,
+      displayWithdrawal: { amount: "-300", currency: "UAH" },
+      displayReceipt: { amount: "280", currency: "UAH" },
     } as Transfer;
 
     render(
@@ -99,5 +141,8 @@ describe("internal finance overview list rows", () => {
     );
     expect(arrow.querySelectorAll("svg")).toHaveLength(4);
     expect(arrow.querySelector(".md\\:flex svg")).toHaveClass("flex-1");
+    expect(screen.getByText("-300.00 ₴")).toBeInTheDocument();
+    expect(screen.getByText("280.00 ₴")).toBeInTheDocument();
+    expect(screen.queryByText(/\bzł\b/i)).not.toBeInTheDocument();
   });
 });

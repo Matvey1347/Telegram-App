@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, ChevronDown, Pencil, Send, Trash2, UsersRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { Button } from "@/components/ui/primitives";
@@ -25,6 +25,8 @@ export function CrossPromotionPublicationPostEditor({
   onChange,
   onClear,
   publishedMediaCount,
+  revealToken = 0,
+  error,
 }: {
   title?: string;
   hideHeading?: boolean;
@@ -41,6 +43,9 @@ export function CrossPromotionPublicationPostEditor({
   onChange: (post: TelegramSystemBotPostDraft) => void;
   onClear?: () => void;
   publishedMediaCount?: number;
+  /** Changes on every failed submit: opens the editor and scrolls it into view. */
+  revealToken?: number;
+  error?: string;
 }) {
   const hasPost = Boolean(
     post.text.trim() || post.imageUrls.length || post.mediaItems?.length,
@@ -49,8 +54,21 @@ export function CrossPromotionPublicationPostEditor({
   const [manuallyCollapsed, setManuallyCollapsed] = useState(false);
   const expanded = !directMutual || (!manuallyCollapsed && (opened || hasPost));
 
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!revealToken || !error) return;
+    setManuallyCollapsed(false);
+    setOpened(true);
+    sectionRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    // Only a new failed submit should reopen the editor, not later error changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealToken]);
+
   return (
-    <section className="border-y border-neutral-800 py-3 sm:rounded-xl sm:border sm:p-3">
+    <section
+      ref={sectionRef}
+      className={`border-y py-3 sm:rounded-xl sm:border sm:p-3 ${error ? "border-red-500/70" : "border-neutral-800"}`}
+    >
       <div
         className={`${expanded ? "mb-3" : ""} relative flex flex-wrap items-center justify-between gap-2 pr-10`}
       >
@@ -178,6 +196,11 @@ export function CrossPromotionPublicationPostEditor({
           }
           onChange={onChange}
         />
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-red-400">
+          {error}
+        </p>
       ) : null}
     </section>
   );

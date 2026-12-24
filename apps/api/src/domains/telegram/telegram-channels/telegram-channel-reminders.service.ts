@@ -25,12 +25,9 @@ type SettingsInput = Omit<PublicationNotificationSettings, ConfirmationFields> &
   Partial<Pick<PublicationNotificationSettings, ConfirmationFields>>;
 
 export const CHANNEL_REMINDERS_TASK_KEY = 'telegram.channel_reminders.due';
-// Test channels never take part in publication notifications, previews or
-// the daily publication check.
 export const activePublicationChannels = {
   isActive: true,
   archivedAt: null,
-  isTest: false,
 } as const;
 const settingsSelect = {
   publicationNotificationsEnabled: true,
@@ -171,6 +168,12 @@ export class TelegramChannelRemindersService {
       readyDrafts: 75,
       totalCost: '0.22',
       errorCount: 0,
+      costBreakdown: {
+        successful: '0.21',
+        failed: '0',
+        shared: '0.01',
+        unknownByBucket: { successful: 0, failed: 0, shared: 0 },
+      },
     };
     const confirmation = {
       channels: [row ?? { id: '', title: 'Канал для прикладу' }],

@@ -10,15 +10,21 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Matches,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
 
 export class MutualPromotionFolderQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional()
   @IsIn(['ACTIVE', 'SCHEDULED', 'COMPLETED'])
   status?: 'ACTIVE' | 'SCHEDULED' | 'COMPLETED';
+}
+
+export class MutualPromotionDisplayQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
 }
 
 export class MutualPromotionExpenseDto {

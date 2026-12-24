@@ -41,7 +41,12 @@ export class TelegramManagedPostRemoteDeleteExecutor {
     const noFailures = new Map<number, string>();
     if (!messageIds.length) return noFailures;
     if (input.source.sourceType === TelegramSourceType.BOT) {
-      await this.deleteViaBot(input.workspaceId, input.channel, input.source.sourceId, messageIds);
+      await this.deleteViaBot(
+        input.workspaceId,
+        input.channel,
+        input.source.sourceId,
+        messageIds,
+      );
       return noFailures;
     }
     return this.deleteViaMtprotoWithIsolation(input, input.source, messageIds);

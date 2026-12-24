@@ -1,5 +1,5 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
-import type { AccountShell, EditorShortcutPreferences } from "@telegram-system/shared";
+import type { AccountShell, AppAppearanceKey, EditorShortcutPreferences } from "@telegram-system/shared";
 import type {
   AccountMe,
   AuthResponse,
@@ -78,6 +78,14 @@ export function createWorkspaceApi({
         await api.patch<{ locale: "en" | "ru" }>(
           "/account/locale",
           { locale },
+          silentFeedbackConfig,
+        )
+      ).data,
+    updateAppearance: async (appearance: AppAppearanceKey) =>
+      (
+        await api.patch<{ appearance: AppAppearanceKey }>(
+          "/account/appearance",
+          { appearance },
           silentFeedbackConfig,
         )
       ).data,
@@ -177,10 +185,11 @@ export function createWorkspaceApi({
           "/workspace-members/select",
         )
       ).data,
-    investments: async (memberId: string) =>
+    investments: async (memberId: string, displayCurrency?: string) =>
       (
         await api.get<Transaction[]>(
           `/workspace-members/${memberId}/investments`,
+          { params: { displayCurrency } },
         )
       ).data,
     investmentsSummary: async () =>
@@ -188,10 +197,10 @@ export function createWorkspaceApi({
   };
 
   const memberFinanceApi = {
-    summaries: async () =>
-      (await api.get<MemberFinanceSummary[]>("/member-finance/summaries")).data,
-    details: async (memberId: string) =>
-      (await api.get<MemberFinanceDetails>(`/member-finance/${memberId}`)).data,
+    summaries: async (displayCurrency?: string) =>
+      (await api.get<MemberFinanceSummary[]>("/member-finance/summaries", { params: { displayCurrency } })).data,
+    details: async (memberId: string, displayCurrency?: string) =>
+      (await api.get<MemberFinanceDetails>(`/member-finance/${memberId}`, { params: { displayCurrency } })).data,
     pay: async (
       memberId: string,
       payload: {

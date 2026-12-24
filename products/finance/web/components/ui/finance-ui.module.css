@@ -122,6 +122,15 @@
   bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
 
+/* Phones: result alerts sit at the top so they never cover modal buttons. */
+@media (max-width: 639px) {
+  .toastHost,
+  :global(body:has([data-finance-surface="telegram"])) .toastHost {
+    top: max(0.75rem, env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
+
 @media (max-width: 639px) {
   .themeRoot input,
   .themeRoot select,

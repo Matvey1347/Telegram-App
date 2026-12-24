@@ -34,9 +34,11 @@ describe('TransactionsService channel advertising revenue', () => {
           },
         }),
       },
-      $queryRaw: jest.fn().mockResolvedValue([]),
       $executeRaw: jest.fn(),
       $executeRawUnsafe: jest.fn(),
+      $queryRaw: jest.fn(async () => [
+        { currency: (await prisma.account.findFirst()).currency },
+      ]),
       $transaction: jest
         .fn()
         .mockImplementation(async (callback) => callback(prisma)),

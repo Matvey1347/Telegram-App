@@ -25,12 +25,14 @@ describe('TransactionsService buy channels', () => {
         findFirst: jest.fn(),
         update: jest.fn(),
       },
-      $queryRaw: jest.fn(),
       $executeRaw: jest.fn(),
       $executeRawUnsafe: jest.fn(),
+      $queryRaw: jest.fn(),
       $transaction: jest
         .fn()
-        .mockImplementation(async (callback) => callback(prisma)),
+        .mockImplementation(async (callback) =>
+          callback({ ...prisma, $queryRaw: async () => [{ currency: 'USD' }] }),
+        ),
     };
     const workspaceService = {
       resolveAssignedMemberId: jest.fn().mockResolvedValue({

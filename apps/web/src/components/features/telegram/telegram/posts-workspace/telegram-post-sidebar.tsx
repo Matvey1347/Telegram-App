@@ -24,7 +24,7 @@ import { getManagedPostDisplayNumber } from "@/lib/features/telegram/telegram-po
 import { PostStatusIcon } from "@/components/features/telegram/telegram/managed-post-presentation";
 import { ManagedPostTelegramIdentityIndicator } from "@/components/features/telegram/telegram/managed-post-telegram-link";
 import { formatDateTime } from "@/lib/date-format";
-import { ManagedPostSelectionActions } from "@/components/features/telegram/telegram/managed-post-selection-actions";
+import { hasUncertainPublication, ManagedPostSelectionActions } from "@/components/features/telegram/telegram/managed-post-selection-actions";
 import {
   isBrokenPublishedPost,
   remoteStatusKey,
@@ -138,7 +138,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
           })}
         </span>
       </div>
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
+      <div data-post-status-tabs className="mb-3 grid grid-cols-3 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
         {(
           [
             {
@@ -175,6 +175,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
             type="button"
             title={label}
             aria-label={label}
+            aria-pressed={statusTab === value}
             onClick={() => changeStatusTab(value)}
             className={`relative flex h-9 items-center justify-center rounded-md transition ${
               statusTab === value
@@ -371,6 +372,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                         return (
                           <div
                             key={post.id}
+                            data-post-row
                             role="button"
                             tabIndex={0}
                             onClick={(event) => {
@@ -492,6 +494,11 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                                         : t(managedPostStatusKey(post.status))}
                                   </span>
                                 ) : null}
+                                {hasUncertainPublication(post) ? (
+                                  <span className="block whitespace-normal text-[11px] text-amber-300">
+                                    {t("telegram.posts.remoteStatus.uncertainPublication")}
+                                  </span>
+                                ) : null}
                               </span>
                             </div>
                             {!post.readOnlyTelegramPost ? (
@@ -514,7 +521,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                                 <MoveRight size={14} />
                               </button>
                             ) : null}
-                            {!post.readOnlyTelegramPost ? (
+                            {!post.readOnlyTelegramPost && !hasUncertainPublication(post) ? (
                               <button
                                 type="button"
                                 aria-label={t(

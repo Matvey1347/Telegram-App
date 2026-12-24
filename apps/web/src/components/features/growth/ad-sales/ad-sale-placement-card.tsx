@@ -1,4 +1,5 @@
 "use client";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { FilePenLine, MoreHorizontal, Settings2 } from "lucide-react";
@@ -7,7 +8,6 @@ import type { TelegramChannel } from "@/lib/api";
 import {
   DateInput,
   FormField,
-  Input,
   Select,
   TimeInput,
 } from "@/components/ui/primitives";
@@ -252,11 +252,10 @@ export function AdSalePlacementCard({
           {showPricing ? (
             <FormField label="Price">
               <div className="space-y-1">
-                <div className="relative min-w-0">
-                <Input
+                <CurrencyAmountInput
+                  currency={currency}
                   value={placement.agreedPrice}
                   inputMode="decimal"
-                  className="pr-16"
                   aria-describedby={
                     priceLocked ? `${placement.key}-price-mode` : undefined
                   }
@@ -269,10 +268,6 @@ export function AdSalePlacementCard({
                     }));
                   }}
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-neutral-400">
-                  {currency}
-                </span>
-                </div>
                 {priceLocked ? (
                   <p
                     id={`${placement.key}-price-mode`}

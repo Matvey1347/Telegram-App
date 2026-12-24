@@ -70,6 +70,7 @@ function createService(authorization?: any) {
     telegramAdvertiser: { findMany: jest.fn(), count: jest.fn() },
     telegramAdSale: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   };
   const workspaceService = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
@@ -292,7 +293,7 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
     );
   });
 
-  it('hydrates CRM revenue from current sale payments when stored advertiser stats are stale', async () => {
+  it.each([undefined, 'USD'])('hydrates CRM revenue in %s from current sale payments', async (displayCurrency) => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-08T12:00:00.000Z'));
     const { service, prisma } = createService();
     prisma.telegramAdCrmWorkspaceSettings.findUnique.mockResolvedValue({
@@ -313,6 +314,10 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
       ],
       1,
     ]);
+    const paidAt = new Date('2026-08-06T00:00:00.000Z');
+    prisma.$queryRaw.mockResolvedValue([
+      { asOf: paidAt, date: paidAt, baseCurrency: 'UAH', targetCurrency: 'USD', rate: decimal('0.02') },
+    ]);
     prisma.telegramAdSale.findMany.mockResolvedValue([
       {
         advertiserId: 'advertiser-1',
@@ -332,6 +337,8 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
         ],
         payments: [
           {
+            id: 'payment-1',
+            paidAt,
             amount: decimal(780),
             currency: 'UAH',
             amountInPrimaryCurrency: decimal(19.5),
@@ -343,6 +350,7 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
     const result = await service.listCrmAdvertisers('user-1', {
       page: 1,
       pageSize: 10,
+      displayCurrency,
     });
 
     expect(result.items[0]).toEqual(
@@ -355,8 +363,8 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
         totalPlacementsCount: 2,
         totalRevenueInPrimaryCurrency: '19.5',
         averageOrderValueInPrimaryCurrency: '19.5',
-        revenueByCurrency: [{ currency: 'UAH', amount: '780' }],
-        averageOrderValueByCurrency: [{ currency: 'UAH', amount: '780' }],
+        revenueByCurrency: [displayCurrency ? { currency: 'USD', amount: '15.6' } : { currency: 'UAH', amount: '780' }],
+        averageOrderValueByCurrency: [displayCurrency ? { currency: 'USD', amount: '15.6' } : { currency: 'UAH', amount: '780' }],
         lastPurchaseAt: '2026-08-05T00:00:00.000Z',
       }),
     );

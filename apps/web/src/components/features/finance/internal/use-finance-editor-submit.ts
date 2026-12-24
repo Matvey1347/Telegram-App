@@ -1,0 +1,70 @@
+"use client";
+
+import type { QueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
+import type { Dispatch, SetStateAction } from "react";
+import { useModalAction } from "@/hooks/use-modal-action";
+import type { Transaction } from "@/lib/api";
+import { accountKeys } from "@/lib/query-keys";
+import type { FinanceEditor } from "./finance-overview-editors";
+import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
+
+type Target = Exclude<FinanceEditor, null>;
+
+function isStaleLinkedPayment(target: Target, error: unknown) {
+  return target.kind === "transaction" && !!target.item?.adSalePayment &&
+    isAxiosError(error) && error.response?.status === 409;
+}
+
+/** The refreshed copy of a linked transaction, read from the reloaded lists. */
+function refreshedTransaction(client: QueryClient, id: string) {
+  return client
+    .getQueriesData<{ items?: Transaction[] }>({ queryKey: accountKeys.transactions() })
+    .flatMap(([, data]) => data?.items ?? [])
+    .find((item) => item.id === id && item.adSalePayment);
+}
+
+/**
+ * Saves a Finance editor window: one compact alert, no loading toast. Success
+ * closes the window; any failure leaves it open with the entered data. A
+ * stale linked payment (409) also reloads the transaction behind the open
+ * window so the retry uses the current version.
+ */
+export function useFinanceEditorSubmit({
+  client,
+  save,
+  setEditor,
+}: {
+  client: QueryClient;
+  save: (target: Target, value: unknown) => Promise<unknown>;
+  setEditor: Dispatch<SetStateAction<FinanceEditor>>;
+}) {
+  const action = useModalAction();
+  const submit = async (target: Target, value: unknown) => {
+    const result = await action.run(() => save(target, value), {
+      successMessage: `${target.kind[0].toUpperCase()}${target.kind.slice(1)} saved`,
+      errorMessage: (error) =>
+        isStaleLinkedPayment(target, error)
+          ? "The advertising payment changed elsewhere. The transaction was reloaded; check it and save again."
+          : error instanceof Error
+            ? error.message
+            : `Failed to save ${target.kind}`,
+    });
+    if (result.status === "success") {
+      setEditor(null);
+      return;
+    }
+    if (
+      result.status === "error" &&
+      isStaleLinkedPayment(target, result.error) &&
+      target.kind === "transaction" &&
+      target.item?.adSalePayment
+    ) {
+      const { id, adSalePayment } = target.item;
+      await refreshLinkedAdSaleTransaction(client, adSalePayment.saleId);
+      const fresh = refreshedTransaction(client, id);
+      if (fresh) setEditor({ kind: "transaction", item: fresh });
+    }
+  };
+  return { submit, pending: action.pending };
+}

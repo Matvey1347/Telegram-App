@@ -1,5 +1,6 @@
 "use client";
 
+import { IntegerInput } from "@/components/ui/integer-input";
 import { formatDateTime } from "@/lib/date-format";
 
 import { useMemo, useState } from "react";
@@ -45,12 +46,24 @@ export function EditTaskModal({
       open={Boolean(task)}
       onClose={onClose}
       title={task?.name ?? "Edit task"}
+      loading={saving}
+      footer={
+        task ? (
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" form="edit-task-form" loading={saving}>
+              Save
+            </Button>
+          </div>
+        ) : undefined
+      }
     >
       {task ? (
         <EditTaskForm
           key={task.key}
           task={task}
-          saving={saving}
           onClose={onClose}
           onSave={onSave}
         />
@@ -61,12 +74,10 @@ export function EditTaskModal({
 
 function EditTaskForm({
   task,
-  saving,
   onClose,
   onSave,
 }: {
   task: ScheduledTaskView;
-  saving: boolean;
   onClose: () => void;
   onSave: (payload: UpdateScheduledTaskPayload) => void;
 }) {
@@ -83,6 +94,7 @@ function EditTaskForm({
 
   return (
     <form
+      id="edit-task-form"
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -140,8 +152,7 @@ function EditTaskForm({
         </FormField>
       ) : (
         <FormField label="Interval minutes">
-          <Input
-            type="number"
+          <IntegerInput
             min={1}
             max={1440}
             value={schedule.intervalMinutes}
@@ -195,14 +206,6 @@ function EditTaskForm({
           </label>
         </div>
       </fieldset>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={saving}>
-          Save
-        </Button>
-      </div>
     </form>
   );
 }

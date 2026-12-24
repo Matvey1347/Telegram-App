@@ -53,6 +53,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it("shows an outgoing payment icon for the expense action and opens its form", () => {
+  render(<TestApp initialData={setup()} previewScreen="home" />);
+
+  const expense = screen.getByRole("button", { name: "Expense" });
+  expect(expense.querySelector(".lucide-arrow-up-right")).toBeInTheDocument();
+  fireEvent.click(expense);
+  expect(screen.getByText("New expense")).toBeInTheDocument();
+});
+
 describe("Groshly category creation", () => {
   it("sends the category to the server and shows the server snapshot", async () => {
     const data = setup();

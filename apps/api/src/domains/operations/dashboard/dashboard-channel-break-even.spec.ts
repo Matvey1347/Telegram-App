@@ -137,12 +137,11 @@ describe('dashboard channel break-even inputs', () => {
     ]);
   });
 
-  it('uses saved VP results once per link and excludes flagged test channels', () => {
+  it('uses saved VP results once per link and does not special-case channels', () => {
     const rows = buildChannelBreakEven({
       workspaceId: 'workspace',
       channels: [
         { id: 'one', title: 'News', photoUrl: '/news.webp' },
-        { id: 'sandbox', title: 'Sandbox', isTest: true },
       ],
       revenue: [receipt],
       trafficLinks: [

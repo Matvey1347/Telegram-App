@@ -111,9 +111,12 @@ export async function sendFinanceAssistantReply(input: {
     }
     const limitReached =
       error instanceof HttpException && error.getStatus() === 429;
+    // A safety limit is temporary and no plan lifts it, so no upsell buttons.
+    const spendLimited = error instanceof HttpException &&
+      (error.getResponse() as { code?: string }).code === 'FINANCE_AI_SPEND_LIMIT';
     await interactive.send(context.token, chatId, {
-      text: t(locale, limitReached ? 'assistantLimit' : 'assistantError'),
-      inlineButtons: limitReached
+      text: t(locale, spendLimited ? 'assistantSpendLimit' : limitReached ? 'assistantLimit' : 'assistantError'),
+      inlineButtons: limitReached && !spendLimited
         ? financeBotProButtons(context.bot.id, locale)
         : undefined,
     });

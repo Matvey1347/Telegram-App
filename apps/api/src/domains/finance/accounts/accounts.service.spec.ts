@@ -1,3 +1,8 @@
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { CreateAccountDto } from './dto';
 import { AccountsService } from './accounts.service';
 
 describe('AccountsService', () => {
@@ -14,8 +19,11 @@ describe('AccountsService', () => {
     transactionCategory: { findUniqueOrThrow: jest.fn() },
     $transaction: jest.fn(),
   };
-  const workspaceService = { resolveWorkspaceIdForUser: jest.fn() };
-  const conversion = { convertCurrency: jest.fn(), getRate: jest.fn() };
+  const workspaceService = {
+    resolveWorkspaceIdForUser: jest.fn(),
+    resolveAssignedMemberId: jest.fn(),
+  };
+  const conversion = { convertCurrency: jest.fn(), getRate: jest.fn(), prepareRateSource: jest.fn() };
   const categories = { ensureSystemCategories: jest.fn() };
   const authorization = {
     require: jest.fn(),
@@ -40,8 +48,11 @@ describe('AccountsService', () => {
     authorization.can.mockResolvedValue(false);
     prisma.account.findMany.mockResolvedValue([]);
     prisma.account.count.mockResolvedValue(0);
-    prisma.$transaction.mockImplementation((operations: Promise<unknown>[]) =>
-      Promise.all(operations),
+    prisma.$transaction.mockImplementation(
+      (operations: Promise<unknown>[] | ((tx: unknown) => unknown)) =>
+        typeof operations === 'function'
+          ? operations(prisma)
+          : Promise.all(operations),
     );
     prisma.workspace.findUniqueOrThrow.mockResolvedValue({
       primaryCurrency: 'UAH',
@@ -52,6 +63,79 @@ describe('AccountsService', () => {
     conversion.getRate.mockResolvedValue(40);
     categories.ensureSystemCategories.mockResolvedValue(undefined);
   });
+
+  it('rejects a negative opening balance in the create request', () => {
+    const dto = plainToInstance(CreateAccountDto, {
+      name: 'Cash',
+      currency: 'USD',
+      initialBalance: -1,
+    });
+    expect(validateSync(dto).map((error) => error.property)).toEqual([
+      'initialBalance',
+    ]);
+  });
+
+  it.each([
+    { initialBalance: 100, assignedMemberId: null },
+    { initialBalance: -1, assignedMemberId: 'member-1' },
+  ])('rejects invalid opening funding before writes: %j', async (funding) => {
+    workspaceService.resolveAssignedMemberId.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      assignedMemberId: funding.assignedMemberId,
+    });
+    await expect(
+      service.create('user-1', { name: 'Cash', currency: 'USD', ...funding }),
+    ).rejects.toThrow(BadRequestException);
+    expect(categories.ensureSystemCategories).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { initialBalance: 0, assignedMemberId: null, count: 0 },
+    { initialBalance: 100, assignedMemberId: 'member-1', count: 1 },
+  ])(
+    'records the opening contribution exactly once when funded: %j',
+    async ({ initialBalance, assignedMemberId, count }) => {
+      workspaceService.resolveAssignedMemberId.mockResolvedValue({
+        workspaceId: 'workspace-1',
+        assignedMemberId,
+      });
+      prisma.transactionCategory.findUniqueOrThrow.mockResolvedValue({
+        id: 'investment-category',
+        name: 'Investment',
+      });
+      const tx = {
+        account: { create: jest.fn().mockResolvedValue({ id: 'cash' }) },
+        transaction: {
+          create: jest
+            .fn()
+            .mockResolvedValue({ id: 'income', date: new Date() }),
+        },
+        investment: { create: jest.fn<void, [unknown]>() },
+      };
+      prisma.$transaction.mockImplementationOnce(
+        (run: (db: typeof tx) => unknown) => run(tx),
+      );
+      await service.create('user-1', {
+        name: 'Cash',
+        currency: 'USD',
+        initialBalance,
+        assignedMemberId,
+      });
+      expect(tx.account.create).toHaveBeenCalledTimes(1);
+      expect(tx.transaction.create).toHaveBeenCalledTimes(count);
+      expect(tx.investment.create).toHaveBeenCalledTimes(count);
+      if (count) {
+        expect(tx.investment.create.mock.calls[0][0]).toMatchObject({
+          data: {
+            amount: 100,
+            workspaceMemberId: 'member-1',
+            transactionId: 'income',
+          },
+        });
+      }
+    },
+  );
 
   it('loads only the current member’s active accounts for the My accounts tab', async () => {
     await service.findAll('user-1', { scope: 'mine' });
@@ -93,10 +177,52 @@ describe('AccountsService', () => {
     expect(conversion.convertCurrency).not.toHaveBeenCalled();
   });
 
+  it('shows a zero balance for income 0.3, expense 0.2 and transfer 0.1 out', async () => {
+    const account = { id: 'a1', name: 'Cash', currency: 'USD', initialBalance: new Prisma.Decimal(0), isActive: true, createdAt: new Date(), updatedAt: new Date() };
+    prisma.account.findMany.mockResolvedValue([account]);
+    prisma.account.count.mockResolvedValue(1);
+    const mockLedger = () => {
+      prisma.transaction.groupBy.mockResolvedValue([
+        { accountId: 'a1', type: 'income', _sum: { amount: new Prisma.Decimal('0.3') }, _count: { _all: 1 } },
+        { accountId: 'a1', type: 'expense', _sum: { amount: new Prisma.Decimal('0.2') }, _count: { _all: 1 } },
+      ]);
+      prisma.transfer.groupBy
+        .mockResolvedValueOnce([{ fromAccountId: 'a1', _sum: { fromAmount: new Prisma.Decimal('0.1') } }])
+        .mockResolvedValueOnce([]);
+    };
+    mockLedger();
+    const card = (await service.findAll('user-1', {})).items[0];
+    expect(card.balance).toBe(0);
+    expect(card.calculatedBalance).toBe(0);
+    expect(card.transactionStats.delta).toBe(0);
+    mockLedger();
+    await expect(service.balances('user-1', {})).resolves.toEqual([{ currency: 'USD', balance: 0 }]);
+  });
+
   it("skips ledger aggregation when the visible scope has no accounts", async () => {
     await expect(service.balances('user-1', { scope: 'mine' })).resolves.toEqual([]);
     expect(prisma.transaction.groupBy).not.toHaveBeenCalled();
     expect(prisma.transfer.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('uses the stored rates for cards and totals and preserves a marked original subtotal', async () => {
+    prisma.account.findMany.mockResolvedValue([
+      { id: 'foreign-card', currency: 'USD', initialBalance: -10 },
+      { id: 'local-card', currency: 'UAH', initialBalance: 700 },
+      { id: 'unknown-cash', currency: 'EUR', initialBalance: 5 },
+    ]);
+    conversion.prepareRateSource.mockResolvedValue({ getRate: (from: string) => from === 'USD' ? 41 : null });
+
+    await expect(service.balances('user-1', { displayCurrency: 'UAH' })).resolves.toEqual([
+      { currency: 'EUR', balance: 5, rateUnavailable: true },
+      { currency: 'UAH', balance: 290 },
+    ]);
+    const cards = await service.findAll('user-1', { displayCurrency: 'UAH' });
+    expect(cards.items[0].displayBalance).toEqual({ currency: 'UAH', amount: '-410' });
+    expect(cards.items[2].displayBalance).toEqual({ currency: 'EUR', amount: '5', rateUnavailable: true });
+    expect(conversion.prepareRateSource).toHaveBeenCalledTimes(2);
+    expect(conversion.prepareRateSource).toHaveBeenCalledWith('workspace-1', undefined, { refreshMissing: false });
+    expect(conversion.convertCurrency).not.toHaveBeenCalled();
   });
 
   it('loads archived accounts without treating them as deleted', async () => {
@@ -203,6 +329,11 @@ describe('AccountsService', () => {
       currency: 'USD',
     });
     const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currency: 'USD', initialBalance: 0 }]),
+      transaction: { findFirst: jest.fn().mockResolvedValue(null) },
+      transfer: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdSalePayment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'payment-1' }),
       },
@@ -216,7 +347,7 @@ describe('AccountsService', () => {
     );
     await expect(
       service.update('user-1', 'account-1', { currency: 'PLN' }),
-    ).rejects.toThrow('advertising payment history');
+    ).rejects.toThrow('movement history');
     expect(tx.telegramAdSalePayment.findFirst).toHaveBeenCalledWith({
       where: { workspaceId: 'workspace-1', accountId: 'account-1' },
       select: { id: true },
@@ -231,6 +362,12 @@ describe('AccountsService', () => {
       currency: 'USD',
     });
     const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currency: 'PLN', initialBalance: 0 }]),
+      transaction: { findFirst: jest.fn().mockResolvedValue(null) },
+      transfer: { findFirst: jest.fn().mockResolvedValue(null) },
+      telegramAdSalePayment: { findFirst: jest.fn().mockResolvedValue(null) },
       account: {
         findFirst: jest.fn().mockResolvedValue({ currency: 'PLN' }),
         update: jest.fn(),

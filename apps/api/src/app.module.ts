@@ -1,3 +1,6 @@
+import { LeadAgentModule } from './domains/operations/lead-agent/lead-agent.module';
+import { TelegramContentAgentModule } from './domains/telegram/telegram-content-agent/telegram-content-agent.module';
+import { AgentsModule } from './domains/operations/agents/agents.module';
 import { AiModule } from './domains/operations/ai/ai.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
@@ -39,6 +42,7 @@ import { ApplicationLogsModule } from './domains/operations/application-logs/app
 import { StreamModule } from './common/stream/stream.module';
 import { TelegramAdSalesModule } from './domains/telegram/telegram-ad-sales/telegram-ad-sales.module';
 import { ScheduledTasksModule } from './domains/operations/scheduled-tasks/scheduled-tasks.module';
+import { OperationsShutdownService } from './domains/operations/operations-shutdown.service';
 import { TelegramSystemBotModule } from './domains/telegram/telegram-system-bot/telegram-system-bot.module';
 import { BotBillingModule } from './domains/telegram/bot-billing/bot-billing.module';
 import { TelegramCustomEmojiModule } from './domains/telegram/telegram-custom-emoji/telegram-custom-emoji.module';
@@ -92,6 +96,9 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     TelegramCrmModule,
     OperationsNotificationsModule,
     AiModule,
+    AgentsModule,
+    TelegramContentAgentModule,
+    LeadAgentModule,
     MemberFinanceModule,
     ScheduledTasksModule,
     TelegramSystemBotModule,
@@ -101,7 +108,10 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     WorkspaceJobsModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor }],
+  providers: [
+    OperationsShutdownService,
+    { provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

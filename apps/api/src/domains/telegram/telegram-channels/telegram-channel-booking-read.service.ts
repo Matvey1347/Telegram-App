@@ -1,19 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import {
+  Prisma,
   TelegramManagedPostOrigin,
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
+import {
+  normalizeTelegramPostMediaItems,
+  type TelegramChannelAiPostingSummary,
+  type TelegramPendingJoinRequestsCount,
+} from '@telegram-system/shared';
 
 export type TelegramChannelBookingSummary = {
   futureScheduledTotal: number;
   draftTotal: number;
-  pendingJoinRequests: number;
+  pendingJoinRequests: TelegramPendingJoinRequestsCount;
   lastScheduledAt: string | null;
   nextAvailableDate: string;
   bookedThroughDate: string | null;
   hasPostsToday?: boolean;
+  aiPosting?: TelegramChannelAiPostingSummary;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -97,10 +103,16 @@ export class TelegramChannelBookingReadService {
     workspaceId: string,
     channelIds: string[],
     now = new Date(),
-    pendingJoinRequestsByChannel: ReadonlyMap<string, number> = new Map(),
-    lookaheadDays = BOOKING_LOOKAHEAD_DAYS,
-    includeToday = false,
-    includeDraftCounts = true,
+    pendingJoinRequestsByChannel: ReadonlyMap<
+      string,
+      TelegramPendingJoinRequestsCount
+    > = new Map(),
+    {
+      lookaheadDays = BOOKING_LOOKAHEAD_DAYS,
+      includeToday = false,
+      includeDraftCounts = true,
+      includeAiPosting = false,
+    } = {},
   ) {
     if (!channelIds.length) {
       return new Map<string, TelegramChannelBookingSummary>();
@@ -110,7 +122,7 @@ export class TelegramChannelBookingReadService {
     // Two days safely covers the current local calendar day across DST shifts;
     // rows are narrowed to the workspace's actual "today" key below.
     const recentWindowStart = new Date(now.getTime() - 2 * DAY_MS);
-    const [workspace, posts, draftCounts] = await Promise.all([
+    const [workspace, posts, draftCounts, aiPostingSettings] = await Promise.all([
       this.prisma.workspace.findUnique({
         where: { id: workspaceId },
         select: { timezone: true },
@@ -123,6 +135,7 @@ export class TelegramChannelBookingReadService {
           // for?”. Ads and mutual-promotion placements use managed posts too,
           // but must not make the content plan look longer than it is.
           adSalePlacements: { none: {} },
+          mutualPromotionDelivery: { is: null },
           // `systemKey` is null for normal content groups. Do not use a
           // negated SQL predicate here: `NOT (NULL IN (...))` is NULL and
           // accidentally removes every regular content post.
@@ -144,7 +157,12 @@ export class TelegramChannelBookingReadService {
           OR: [
             {
               status: TelegramManagedPostStatus.SCHEDULED,
-              scheduledAt: { gt: recentWindowStart, lte: horizon },
+              // The transport indicator covers the whole queue; the horizon
+              // metrics are narrowed to their look-ahead window below.
+              scheduledAt: {
+                gt: recentWindowStart,
+                ...(includeAiPosting ? {} : { lte: horizon }),
+              },
             },
             {
               status: TelegramManagedPostStatus.PUBLISHED,
@@ -165,6 +183,12 @@ export class TelegramChannelBookingReadService {
           mediaItems: true,
           buttonRows: true,
           group: { select: { systemKey: true } },
+          ...(includeAiPosting ? {
+            sourceType: true,
+            scheduleMode: true,
+            botOnlySchedule: true,
+            telegramScheduledMessageIds: true,
+          } : {}),
         },
         orderBy: [{ scheduledAt: 'asc' }, { publishedAt: 'asc' }],
       }),
@@ -177,7 +201,22 @@ export class TelegramChannelBookingReadService {
         },
         _count: { _all: true },
       }) : Promise.resolve([]),
+      includeAiPosting ? this.prisma.$queryRaw<Array<{
+        telegramChannelId: string;
+        autopilotEnabled: boolean;
+        mode: string;
+        scheduleViaBot: boolean | null;
+      }>>`
+        SELECT "telegramChannelId", "autopilotEnabled", "mode",
+               ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) AS "scheduleViaBot"
+        FROM "TelegramAiPostingSettings"
+        WHERE "workspaceId" = ${workspaceId}
+          AND "telegramChannelId" IN (${Prisma.join(channelIds)})
+      ` : Promise.resolve([]),
     ]);
+    const aiPostingSettingsByChannel = new Map(
+      aiPostingSettings.map((settings) => [settings.telegramChannelId, settings] as const),
+    );
     const timezone = workspace?.timezone || 'UTC';
     const toDateKey = createDateKeyFormatter(timezone);
     const firstPlanningDate = addCalendarDays(toDateKey(now), 1);
@@ -203,7 +242,7 @@ export class TelegramChannelBookingReadService {
     return new Map(
       channelIds.map((channelId) => {
         const relevantPosts = postsByChannel.get(channelId) ?? [];
-        const channelPosts = relevantPosts
+        const futurePosts = relevantPosts
           .filter(
             (post) =>
               post.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -215,6 +254,9 @@ export class TelegramChannelBookingReadService {
               (left.scheduledAt?.getTime() ?? 0) -
               (right.scheduledAt?.getTime() ?? 0),
           );
+        const channelPosts = futurePosts.filter(
+          (post) => post.scheduledAt && post.scheduledAt <= horizon,
+        );
         const today = toDateKey(now);
         const postsToday = relevantPosts
           .filter((post) => {
@@ -248,16 +290,41 @@ export class TelegramChannelBookingReadService {
           postsToday.at(-1)?.publishedAt ??
           postsToday.at(-1)?.scheduledAt ??
           null;
+        let aiPosting: TelegramChannelAiPostingSummary | undefined;
+        if (includeAiPosting) {
+          const settings = aiPostingSettingsByChannel.get(channelId);
+          const autopilot = settings?.autopilotEnabled && settings.mode === 'AUTOPILOT'
+            ? 'ON'
+            : settings?.autopilotEnabled && settings.mode === 'REVIEW'
+              ? 'REVIEW'
+              : 'OFF';
+          const scheduledTransports = { BOT: 0, MTPROTO: 0, UNKNOWN: 0 };
+          for (const post of futurePosts) {
+            if (post.scheduleMode === 'TELEGRAM_NATIVE' || post.telegramScheduledMessageIds?.length) {
+              scheduledTransports.MTPROTO++;
+            } else if (post.scheduleMode === 'LOCAL' && post.botOnlySchedule) {
+              scheduledTransports.BOT++;
+            } else {
+              scheduledTransports[post.sourceType ?? 'UNKNOWN']++;
+            }
+          }
+          aiPosting = {
+            autopilot,
+            newAutopilotPostsRequireBot: autopilot === 'ON' && settings?.scheduleViaBot === true,
+            scheduledTransports,
+          };
+        }
         return [
           channelId,
           {
             futureScheduledTotal: channelPosts.length,
             draftTotal: draftTotalByChannel.get(channelId) ?? 0,
             pendingJoinRequests:
-              pendingJoinRequestsByChannel.get(channelId) ?? 0,
+              pendingJoinRequestsByChannel.get(channelId) ?? null,
             lastScheduledAt: lastScheduledAt?.toISOString() ?? null,
             nextAvailableDate,
             bookedThroughDate,
+            ...(aiPosting ? { aiPosting } : {}),
             ...(includeToday ? { hasPostsToday: postsToday.length > 0 } : {}),
           },
         ];

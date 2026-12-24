@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyCrossPromotionPost } from "./cross-promotion-plan-draft";
-import { canSubmitCrossPromotion } from "./cross-promotion-submit-validation";
+import { canSubmitCrossPromotion, formatInvalidCrossPromotionFields, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const post = { ...emptyCrossPromotionPost(), text: "A partner publication" };
 const noFormat = { formatIds: {}, times: {} };
@@ -11,13 +11,11 @@ const argumentsFor = (
   form: {
     title: "Mutual promotion",
     publisherIds: ["publisher"],
-    partnerIds: [],
     targets: [],
     post,
     date: "2026-12-01",
     time: "12:00",
     publisherSettings: noFormat,
-    partnerSettings: noFormat,
     outboundMode: "PROMO",
     outboundPost: emptyCrossPromotionPost(),
     ...form,
@@ -34,10 +32,14 @@ describe("cross-promotion submit validation", () => {
     expect(canSubmitCrossPromotion({ ...argumentsFor(), desiredPlacements: [{ placements: [{ scheduledAt: "" }] }] })).toBe(false);
   });
 
+  it("does not block an older draft because of hidden partner channels", () => {
+    const oldDraft = { ...argumentsFor().form, partnerIds: ["old-partner"] };
+    expect(canSubmitCrossPromotion({ ...argumentsFor(), form: oldDraft })).toBe(true);
+  });
+
   it("requires a tracking link and content for custom partner placements", () => {
     const target = { telegramChannelId: "partner", inviteLinkId: "tracking-link", promoId: "" };
     const customForm = {
-      partnerIds: ["partner"],
       targets: [target],
       outboundMode: "CUSTOM" as const,
     };
@@ -56,5 +58,21 @@ describe("cross-promotion submit validation", () => {
     expect(canSubmitCrossPromotion({ ...argumentsFor(), productsByChannelId })).toBe(false);
     const form = argumentsFor({ publisherSettings: { ...noFormat, formatIds: { publisher: "format" } } });
     expect(canSubmitCrossPromotion({ ...form, productsByChannelId })).toBe(true);
+  });
+
+  it("does not require a format for own-channel promotions, which have no format selector", () => {
+    const productsByChannelId = { publisher: [{ id: "format" }] };
+    expect(canSubmitCrossPromotion({ ...argumentsFor(), kind: "OWN_CHANNELS", productsByChannelId, ownPosts: [post] })).toBe(true);
+  });
+
+  it("names the section that holds each invalid field", () => {
+    expect(formatInvalidCrossPromotionFields(["Post text", "Outbound post"])).toBe(
+      "My side → Post text, Partner side → Outbound post",
+    );
+  });
+
+  it("names the fields that block submitting", () => {
+    expect(invalidCrossPromotionFields(argumentsFor({ title: " ", date: "" }))).toEqual(["Date"]);
+    expect(invalidCrossPromotionFields(argumentsFor())).toEqual([]);
   });
 });

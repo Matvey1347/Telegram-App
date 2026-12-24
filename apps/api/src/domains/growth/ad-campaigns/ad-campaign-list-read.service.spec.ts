@@ -1,6 +1,115 @@
+import { Prisma } from '@prisma/client';
 import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 
 describe('AdCampaignListReadService', () => {
+  it.each([
+    ['cost_desc', 1, 'usd', 738],
+    ['cost_asc', 1, 'uah', 700],
+    ['cost_desc', 3, 'cad', 15],
+  ] as const)('sorts %s by dated spend before reading page %s', async (sort, page, id, spend) => {
+    const placed = new Date('2026-08-15T00:00:00Z');
+    const started = new Date('2026-08-14T00:00:00Z');
+    const created = new Date('2026-08-01T00:00:00Z');
+    const rows = [
+      { id: 'usd', price: new Prisma.Decimal(18), priceInPrimaryCurrency: 540, currency: 'USD' },
+      { id: 'uah', price: new Prisma.Decimal(700), priceInPrimaryCurrency: 700, currency: 'UAH' },
+      { id: 'cad', price: new Prisma.Decimal(15), priceInPrimaryCurrency: 1200, currency: 'CAD' },
+    ].map((row) => ({
+      ...row,
+      placementDate: placed,
+      startedAt: started,
+      createdAt: created,
+      telegramChannel: {},
+      inviteLinks: [],
+      inviteLinkWindows: [],
+      promos: [],
+      advertisingTelegramChannels: [],
+      advertisingChannels: [],
+    }));
+    const findMany = jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
+      Promise.resolve(rows.filter((row) => where.id.in.includes(row.id))),
+    );
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(
+      new Map([[placed.toISOString(), { getRate: (currency: string) => currency === 'USD' ? 41 : null }]]),
+    );
+    const service = new AdCampaignListReadService(
+      { adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany }, $queryRaw: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]) } as never,
+      { resolveWorkspaceIdForUser: () => 'workspace' } as never,
+      { prepareHistoricalRateSources } as never,
+    );
+
+    const result = await service.findAll('user', { sort, page, pageSize: 1, displayCurrency: 'UAH' });
+
+    expect(result.pagination.totalItems).toBe(3);
+    expect(result.items).toMatchObject([
+      { id, resultMoney: { spend, rateUnavailable: id === 'cad' } },
+    ]);
+    expect(prepareHistoricalRateSources).toHaveBeenNthCalledWith(1, 'workspace', [placed, placed]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workspaceId: 'workspace', id: { in: [id] } } }),
+    );
+  });
+
+  it.each([
+    ['UAH', 41, 738, 8.2, 4.1, false],
+    ['USD', 1, 18, 0.2, 0.1, false],
+    ['UAH', null, 18, 0.2, 0.1, true],
+  ] as const)(
+    'values USD results for a %s display with rate %s',
+    async (displayCurrency, rate, spend, cpa, peakCpa, rateUnavailable) => {
+      const date = new Date('2026-07-14T12:00:00Z');
+      const row = {
+        id: 'campaign',
+        price: 18,
+        currency: 'USD',
+        createdAt: date,
+        telegramChannel: { kpiCurrency: 'USD', targetCpa: 0.3 },
+        inviteLinks: [{ id: 'link', joinedCount: 90, requestedCount: 0 }],
+        inviteLinkWindows: [],
+        promos: [],
+        advertisingTelegramChannels: [],
+        advertisingChannels: [],
+      };
+      const source = { getRate: () => Promise.resolve(rate) };
+      const loadRates = jest
+        .fn()
+        .mockResolvedValue(new Map([[date.toISOString(), source]]));
+      const service = new AdCampaignListReadService(
+        {
+          workspace: { findUniqueOrThrow: () => ({ primaryCurrency: 'UAH' }) },
+          adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany: () => [row], count: () => 1 },
+          $queryRaw: () => [{ adCampaignId: row.id, peakTotalAttributed: 180 }],
+        } as never,
+        {
+          resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+        } as never,
+        { prepareHistoricalRateSources: loadRates } as never,
+      );
+      const query =
+        displayCurrency === 'USD' ? { displayCurrency, page: 1 } : {};
+      const result = await service.findAll('user-1', query);
+      // All requests approved: the funnel still counts them (pending is 0).
+      expect(result.items[0].analytics.funnel).toMatchObject({ requests: 90, requestsToSubscribers: 1 });
+      expect(result.items[0]).toMatchObject({
+        price: 18,
+        currency: 'USD',
+        resultMoney: {
+          currency: rateUnavailable ? 'USD' : displayCurrency,
+          rateUnavailable,
+          spend,
+          cpa,
+          peakCpa,
+          kpi: rateUnavailable
+            ? null
+            : { status: 'good', targetCpa: 0.3 * (rate ?? 1) },
+        },
+      });
+      expect(loadRates).toHaveBeenCalledTimes(
+        displayCurrency === 'UAH' ? 1 : 0,
+      );
+    },
+  );
+
   it('uses a compact, workspace-scoped list read with bounded operations', async () => {
     type ListQuery = {
       where: { workspaceId: string };
@@ -14,7 +123,7 @@ describe('AdCampaignListReadService', () => {
       return Promise.resolve([]);
     });
     const prisma = {
-      adCampaign: {
+      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: {
         findMany,
         count: jest.fn().mockResolvedValue(0),
       },
@@ -54,7 +163,7 @@ describe('AdCampaignListReadService', () => {
       | { where: unknown; select: Record<string, unknown> }
       | undefined;
     const prisma = {
-      adCampaign: {
+      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: {
         findMany: jest.fn(
           (query: { where: unknown; select: Record<string, unknown> }) => {
             listOperation = query;

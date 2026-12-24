@@ -100,10 +100,34 @@ export function isLocalTelegramBotRuntime(
   return telegramBotRuntimeEnvironmentName(environment) === 'LOCAL';
 }
 
+/**
+ * Hard stop for every outbound Telegram call (Bot API and MTProto) of this
+ * process. Set only by the isolated local AI-posting launcher so that reviewing
+ * generated posts can never publish to a real channel or touch a real session.
+ */
+export function telegramTransportDisabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    nonBlank(environment.TELEGRAM_TRANSPORT_DISABLED)?.toLowerCase() === 'true'
+  );
+}
+
+/**
+ * With the transport closed, the one Bot API token named here (the local dev system bot of the AI-posting
+ * launcher) may still be used; every other token, MTProto and file download stay refused.
+ */
+export function telegramTransportAllowedBotToken(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return nonBlank(environment.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN) ?? null;
+}
+
 export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'
     | 'APP_LOG_HTTP_SUCCESS_ENABLED'
+    | 'INVITE_LINKS_DISCOVERY_ENABLED'
     | 'MEMORY_MONITOR_DETAILED_TELEMETRY'
     | 'MEMORY_MONITOR_ENABLED',
   environment: DeploymentEnvironment = process.env,
@@ -236,28 +260,4 @@ export function crmRuntimeEnabled(
   if (!Number.isInteger(ownerPort) || ownerPort < 1 || ownerPort > 65535)
     throw new Error('CRM_RUNTIME_OWNER_API_PORT must be a valid TCP port');
   return apiPort(environment) === ownerPort;
-}
-
-const ALLOWLIST_ID = /^[A-Za-z0-9_-]{1,64}$/;
-
-/** Exact IDs separated by commas, no spaces; anything else: nobody. */
-function strictIds(value: string | undefined): ReadonlySet<string> {
-  if (!value) return new Set();
-  const ids = value.split(',');
-  return ids.every((id) => ALLOWLIST_ID.test(id)) ? new Set(ids) : new Set();
-}
-
-/**
- * Who may move a scheduled VP publication (R1b3a, until the W4 check on the
- * authorized test channel): a workspace in MANAGED_POST_MOVES_WORKSPACE_IDS
- * and only channels in MANAGED_POST_MOVES_CHANNEL_IDS. Unset, empty or any
- * malformed element: nobody (never everybody).
- */
-export function managedPostMoveAllowlist(
-  environment: DeploymentEnvironment = process.env,
-) {
-  return {
-    workspaceIds: strictIds(environment.MANAGED_POST_MOVES_WORKSPACE_IDS),
-    channelIds: strictIds(environment.MANAGED_POST_MOVES_CHANNEL_IDS),
-  };
 }

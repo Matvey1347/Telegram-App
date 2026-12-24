@@ -17,7 +17,7 @@ Configure these values in the normal local or deployment environment (never comm
 | `WEB_PUSH_VAPID_SUBJECT`, `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY` | PWA Push | Optional unless push delivery is selected. |
 | `TELEGRAM_SYSTEM_BOT_ENVIRONMENT`, `TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME`, `TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN`, `TELEGRAM_SYSTEM_BOT_LOCAL_WEBHOOK_SECRET` | Local System Bot notifications | Select the environment and configure its matching credentials. Production variants use the corresponding `_PRODUCTION_` names. |
 
-The OpenAI key is consumed only by the existing AI Gateway. It is used for both text and image requests; there is no separate image-provider key in this integration. Workspace and category enablement, provider/model selection, and workspace/category budget limits are configured in Operations > AI. AI Posting additionally accepts per-channel daily and monthly USD budgets; blank values leave the channel-specific cap unset while existing workspace/category caps continue to apply. An administrator can explicitly enable “AI Posting без денежных лимитов” in Operations > AI for a workspace. This removes workspace and category monetary admission caps for AI Posting only. Manual test runs can also bypass the channel cap. Autopilot also enforces the channel budget when one was configured. Usage and reservations remain recorded, and provider, concurrency, authorization, and automatic enablement checks still apply. Disabling the option restores the saved limits. AI Posting consumption continues to count in workspace spending totals.
+The OpenAI key is consumed only by the existing AI Gateway. It is used for both text and image requests; there is no separate image-provider key in this integration. The only money limit is the workspace monthly limit set in AI > «Расходы»; it applies to AI Posting too, including autopilot and images. Previously saved daily, per-request, category and channel budgets are ignored. A workspace without a monthly limit runs only AI Posting that was earlier allowed to run without money limits. At the limit new generation is refused with `AI_BUDGET_EXHAUSTED`; scheduling and publication of ready posts never ask the AI gateway and continue. Provider, concurrency, authorization, and automatic enablement checks still apply. AI Posting consumption continues to count in workspace spending totals.
 
 Image behavior is selected per channel in AI Posting settings. Hybrid starts 80% of slots with search by default. Search tests multiple English descriptions and checks relevance, resolution and visible watermarks, as well as duplicates against nearby runs and the current batch. When a configured source has no match, search can use the open catalog. If no candidate passes, image generation provides a topic-specific illustration. Images that repeat or fail local quality checks get one alternative generation attempt, subject to shared provider admission. Failed slots stay incomplete in the test history and cannot be approved, saved or sent.
 
@@ -59,7 +59,7 @@ pnpm dev:nexeloq
 
 Open AI Posting → Autopilot and review the assigned publication plan. Activation requires saved audience and editorial settings and active CONTENT slots. Autopilot schedules ready drafts even if automatic AI generation is disabled in Operations → AI. The AI gateway applies existing workspace, category and configured channel limits when automatic generation is available.
 
-The reserve is approximately 50 days at the midpoint of the assigned plan minimum and maximum, capped at 150 ready drafts. Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each channel refill attempts its calculated stock deficit in sequential batches of up to 10 within one lease and emits one report. A batch with no ready posts or a budget rejection stops further generation. The stock target is capped at 150 and a run attempts at most 40 slot assignments. While replenishing, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place.
+The reserve is approximately 50 days at the midpoint of the assigned plan minimum and maximum, capped at the channel target (150 by default, up to 250). Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each channel refill attempts its calculated stock deficit in sequential batches of up to 10 within one lease and emits one report. A batch with no ready posts or a budget rejection stops further generation. The stock target defaults to 150 and a run attempts at most 40 slot assignments. While replenishing, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place. A redeploy stops working runs: on shutdown the API shortens their one-hour channel lease to one minute, marks the run stopped and sends no report for it; the next occurrence resumes the refill (the scheduler claim may still hold it for up to 10 minutes). A process killed without shutdown still waits out the full lease.
 
 The worker weights underrepresented editorial categories using up to 300 recent reviewed drafts and published/scheduled posts. It uses normalized engagement from comparable organic posts when a rubric has enough observations. Performance can move a rubric up or down one place in the usage counts. Unsubscribes are not attributed to individual posts. The group report identifies the channel, created and scheduled counts, latest filled slot, covered days, rubrics, spheres and the confirmed cost by stage. Search cost covers paid search calls, model tokens and the visual review based on the existing AI ledger. The report marks operations with unknown pricing separately. A workspace can enable multiple channels, each with its own report.
 
@@ -297,3 +297,42 @@ guessed dates. In a manual batch of three or more, the planner can add one
 upcoming occasion with its local date. Confirm the date when scheduling the
 draft. A holiday suggestion does not create a calendar slot or change a
 publication already scheduled.
+
+## Stock top-up rule and run report (task 152)
+
+- Channels with content slots default to 150 ready drafts. To change one
+  channel's target, send `POST /api/telegram-channels/{channelId}/ai-posting/settings/import`
+  with `{"schemaVersion":2,"configuration":{"autopilotStockTarget":225}}`.
+  The accepted range is 100–250 whole drafts. Set the value to 150 to restore
+  the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
+- A channel whose old drafts were written to previous settings can keep them
+  without the Autopilot using them: save `configuration.autopilotDraftsSince`
+  (an ISO date-time, not in the future) with
+  `PUT /api/telegram-channels/{channelId}/ai-posting`.
+  Only drafts created since then count as ready stock and get scheduled; older
+  drafts and already scheduled posts stay as they are. Saving `null` removes
+  the cut-off; omitting the key keeps it.
+- The coverage horizon is 20 days. When moving a channel to Bot API scheduling,
+  import `"autopilotScheduleViaBot":true,"autopilotCoverageDays":30` to widen it
+  (20–30 whole days). Without the Bot API opt-in the horizon stays 20 days.
+- A run attempts the whole refill (39 → 150 with the default target), using the
+  existing batches of at most 10 drafts. At a target of 225, automatic generation
+  resumes below 150 ready drafts after accounting for slots to fill.
+- A full refill to 225 budgets up to 75 additional draft attempts for the
+  configured channel with the same starting stock and vacant slots. Each run
+  reads the target once with the existing lease lookup. A 100-channel workspace
+  incurs the extra generation only for channels whose targets are raised and
+  are due for a refill.
+- Restart threshold (hysteresis): generation starts again only when ready stock
+  drops below `floor(target × 2/3)` (100 for a 150 target;
+  `autopilotRestartThreshold`). Between 100 and 150 runs only place existing
+  drafts into vacant slots; they do not spend on AI and do not create posts, so
+  a repeated run is idempotent.
+- A report is sent only when a run generated drafts or had errors; schedule-only
+  runs stay silent.
+- Report: heading, drafts, schedule, `Запас · N <draft icon> · D дн.`, then one
+  collapsible `<blockquote expandable>` with bold total cost, errors and common
+  planning. Money is rounded to cents; non-zero amounts below a cent show `<$0.01`.
+- A tick that processes several channels of one workspace sends one combined report (totals + one expandable quote with per-channel details).
+
+Прерванное пополнение (ошибка или остановка до цели канала) помечается `topUpPending` в последней сводке и продолжается следующим запуском даже выше порога перезапуска; завершённое пополнение снова запускается только ниже порога.

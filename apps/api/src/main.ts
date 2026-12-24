@@ -1,12 +1,13 @@
 import { ValidationPipe } from '@nestjs/common';
+import { AiDeploymentConfig } from './domains/operations/ai/ai-deployment-config.service';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { ApplicationLoggerService } from './domains/operations/application-logs/application-logger.service';
 import {
   apiCorsAllowedHeaders,
-  corsOrigins,
-  webCorsOrigins,
+  apiCorsOrigins,
 } from './common/http/cors-origins';
 import {
   apiPort,
@@ -14,11 +15,14 @@ import {
   crmRuntimeProxyOrigin,
   crmLocalReactionAssetsEnabled,
   crmLocalWorkspaceExportEnabled,
-  publicWebOrigin,
   trustedProxyHops,
 } from './config/deployment-config';
 import { installDevelopmentConnectionDrain } from './common/http/development-connection-drain';
 import { createCrmRuntimeProxy } from './common/http/crm-runtime-proxy';
+import {
+  LOCAL_OBJECT_STORAGE_ROUTE,
+  localObjectStorageDirectory,
+} from './common/object-storage/local-object-storage';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -50,17 +54,8 @@ async function bootstrap() {
   }
 
   const port = apiPort();
-  const frontendUrl = publicWebOrigin();
-
-  const allowedOrigins = corsOrigins(
-    'http://localhost:3000',
-    'http://localhost:3001',
-    'http://localhost:4000',
-    ...webCorsOrigins(frontendUrl),
-  );
-
   app.enableCors({
-    origin: allowedOrigins,
+    origin: apiCorsOrigins(),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: apiCorsAllowedHeaders,
@@ -68,6 +63,14 @@ async function bootstrap() {
   });
 
   app.setGlobalPrefix('api');
+  const localMedia = localObjectStorageDirectory(app.get(ConfigService));
+  if (localMedia) {
+    (app as NestExpressApplication).useStaticAssets(localMedia, {
+      prefix: LOCAL_OBJECT_STORAGE_ROUTE,
+      immutable: true,
+      maxAge: '365d',
+    });
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -77,7 +80,8 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(port, '0.0.0.0');
+  // A stand that runs ChatGPT without per-run isolation answers this machine only.
+  await app.listen(port, app.get(AiDeploymentConfig).codexShared ? '127.0.0.1' : '0.0.0.0');
   process.stdout.write(
     `[api] Ready on http://localhost:${port}/api (health: /api/health)\n`,
   );

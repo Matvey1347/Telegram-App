@@ -1,4 +1,5 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
+import type { DisplayMoney } from "./display-money";
 import type { TelegramAdPlacementStatus } from "./telegram-ad-sales-status";
 
 export type TelegramAdAnalyticsDateField =
@@ -80,6 +81,11 @@ export type TelegramAdAnalyticsSummaryResponse = {
   paidRevenue: string;
   accountsReceivable: string;
   upcomingPlacements: number;
+  /** Optional: older API versions and consumers of the previous contract omit the three leads fields. Placements of ordinary advertising deals in the period (leads deals excluded). */
+  adPlacementsCount?: number;
+  /** Leads deals in the period and the leads they bring; counted apart from advertising. */
+  leadDealsCount?: number;
+  leadsCount?: number;
   availableSlotsNext7Days: number;
   slotFillRate: number;
   averageCpm: string;
@@ -119,6 +125,13 @@ export type TelegramAdChannelAnalyticsResponse = {
   dateTo: string;
   timezone: string;
   dateRules: TelegramAdAnalyticsDateRule[];
+  displayMoney?: {
+    recommendedPrice: DisplayMoney;
+    paidRevenue: DisplayMoney[];
+    actualCpm: DisplayMoney[];
+    underpricing: DisplayMoney[];
+    outstanding: DisplayMoney[];
+  };
   revenue: {
     currency?: string | null;
     totalAgreedRevenue: string;
@@ -178,6 +191,7 @@ export type TelegramAdChannelAnalyticsResponse = {
     advertiserName: string;
     scheduledAt: string;
     agreedPrice: string;
+    displayAgreedPrice?: DisplayMoney;
     paidAllocatedAmount: string;
     status: TelegramAdPlacementStatus;
     currency: string;

@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { snapshotManagedPlacementCreative } from './domain/placement-creative';
 import { createManagedPostFromPlacement } from './telegram-ad-sales-placement-editing';
 
 type Placement = {
@@ -11,7 +12,11 @@ type Placement = {
 };
 type LinkArgs = {
   where: { id: string; workspaceId: string; managedPostId: null };
-  data: { managedPostId: string };
+  data: {
+    managedPostId: string;
+    creativeKey?: string | null;
+    creativeSnapshot?: unknown;
+  };
 };
 type CreateOptions = {
   onCreated?: (tx: unknown, postId: string) => Promise<void>;
@@ -77,12 +82,35 @@ function world() {
       'user-1',
       'sale-1',
       placement.id,
-      { title: 'Advertising post' },
+      { title: 'Advertising post', text: 'Campaign copy' },
     );
   return { placement, posts, link, sale, createManagedPost, create };
 }
 
 describe('advertising post and its placement link', () => {
+  it('groups the same creative and distinguishes different media under the same copy', () => {
+    const text = '🎉'.repeat(181);
+    const first = snapshotManagedPlacementCreative({
+      text,
+      imageUrls: ['https://example.test/a.jpg'],
+    });
+    const repeated = snapshotManagedPlacementCreative({
+      text,
+      mediaItems: [{ kind: 'PHOTO', url: 'https://example.test/a.jpg' }],
+    });
+    const different = snapshotManagedPlacementCreative({
+      text,
+      imageUrls: ['https://example.test/b.jpg'],
+    });
+
+    expect(first).toEqual(repeated);
+    expect(different.creativeKey).not.toBe(first.creativeKey);
+    expect(first.creativeSnapshot).toEqual({
+      preview: '🎉'.repeat(180),
+      mediaKind: 'PHOTO',
+    });
+  });
+
   it('leaves no post when linking fails, and the repeat makes exactly one', async () => {
     const { placement, posts, link, create } = world();
     link.mockRejectedValueOnce(new Error('connection lost'));
@@ -94,6 +122,12 @@ describe('advertising post and its placement link', () => {
     const post = await create();
     expect(posts).toEqual([post.id]);
     expect(placement.managedPostId).toBe(post.id);
+    const data = link.mock.calls.at(-1)?.[0].data;
+    expect(data?.creativeKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(data?.creativeSnapshot).toEqual({
+      preview: 'Campaign copy',
+      mediaKind: null,
+    });
   });
 
   it('refuses a second post for a placement that already has one', async () => {

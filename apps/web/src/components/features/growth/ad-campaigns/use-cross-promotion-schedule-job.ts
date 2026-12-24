@@ -34,6 +34,7 @@ function useJobAdmission() {
     async (
       request: string,
       admit: (idempotencyKey: string) => Promise<WorkspaceJobAdmission>,
+      workspaceId?: string,
     ) => {
       const key =
         unanswered.current.get(request) ?? createRequestCorrelationId();
@@ -41,7 +42,7 @@ function useJobAdmission() {
       try {
         const { job } = await admit(key);
         unanswered.current.delete(request);
-        track(job);
+        if (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) track(job);
         return job;
       } catch (error) {
         if (refused(error)) unanswered.current.delete(request);
@@ -57,10 +58,34 @@ function useJobAdmission() {
 export function useCrossPromotionScheduleJob() {
   const admit = useJobAdmission();
   return useCallback(
-    (payload: CreateCrossPromotionPlanPayload) =>
-      admit(JSON.stringify(payload), (key) =>
-        crossPromotionPlansApi.scheduleJob(payload, key),
-      ),
+    (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) =>
+      admit(`${workspaceId ?? ""}:${JSON.stringify(payload)}`, (key) =>
+        workspaceId ? crossPromotionPlansApi.scheduleJob(payload, key, workspaceId) : crossPromotionPlansApi.scheduleJob(payload, key),
+      workspaceId),
+    [admit],
+  );
+}
+
+/** Replaces the posts of a saved plan with the edited ones, as a job. */
+export function useCrossPromotionRescheduleJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string, payload: CreateCrossPromotionPlanPayload, workspaceId?: string) =>
+      admit(`${workspaceId ?? ""}:${planId}:${JSON.stringify(payload)}`, (key) =>
+        workspaceId ? crossPromotionPlansApi.rescheduleJob(planId, payload, key, workspaceId) : crossPromotionPlansApi.rescheduleJob(planId, payload, key),
+      workspaceId),
+    [admit],
+  );
+}
+
+/** Replaces the posts of a saved plan with ones published at once, as a job. */
+export function useCrossPromotionPublishNowJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string, payload: CreateCrossPromotionPlanPayload, workspaceId?: string) =>
+      admit(`${workspaceId ?? ""}:${planId}:${JSON.stringify(payload)}`, (key) =>
+        workspaceId ? crossPromotionPlansApi.publishNowJob(planId, payload, key, workspaceId) : crossPromotionPlansApi.publishNowJob(planId, payload, key),
+      workspaceId),
     [admit],
   );
 }

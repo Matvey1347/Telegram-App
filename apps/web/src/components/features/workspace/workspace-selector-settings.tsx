@@ -52,14 +52,14 @@ export function WorkspaceSelectorSettings() {
           <Plus size={16} aria-hidden="true" /> {title}
         </Button>
       </div>
-      <Modal open={open} size="sm" title={title} titleIcon={<Plus size={18} />}
+      <Modal open={open} size="sm" loading={mutation.isPending} title={title} titleIcon={<Plus size={18} />}
         onClose={() => {
           if (mutation.isPending) return;
           setOpen(false);
           setName("");
           mutation.reset();
         }}
-        footer={<Button type="submit" form={formId} disabled={!name.trim() || mutation.isPending}>
+        footer={<Button type="submit" form={formId} loading={mutation.isPending} disabled={!name.trim()}>
           <Plus size={16} aria-hidden="true" /> {title}
         </Button>}>
         <form id={formId} className="space-y-2" onSubmit={(event) => {
@@ -68,7 +68,6 @@ export function WorkspaceSelectorSettings() {
         }}>
           <label htmlFor={nameId} className="block text-sm text-neutral-300">{t("navigation.workspaceName")}</label>
           <Input id={nameId} value={name} onChange={(event) => setName(event.target.value)} required />
-          {mutation.isError && <p role="alert" className="text-sm text-rose-400">{t("navigation.createWorkspaceError")}</p>}
         </form>
       </Modal>
     </>

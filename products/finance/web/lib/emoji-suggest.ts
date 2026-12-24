@@ -1,9 +1,11 @@
 import { emojiIcons } from "@consumer-finance/web/lib/emoji-icons";
+import cldrSuggestions from "./emoji-suggestions.generated.json";
+import { normalizeEmojiSuggestion } from "./normalize-emoji-suggestion.mjs";
 
 /**
  * Local, offline emoji suggestion for a free-text name. No network call and no
- * AI: a curated en/ru/uk stem dictionary first, then exact English emoji-mart
- * names. Unknown text returns null so callers keep their neutral default.
+ * AI: a curated stem dictionary, exact emoji-mart names and Unicode CLDR
+ * annotations. Unknown text returns null so callers keep their neutral default.
  */
 const DICTIONARY: Array<[string, string[]]> = [
   ["🍎", ["фрукт", "яблок", "яблу", "груш", "банан", "fruit", "apple", "banana"]],
@@ -41,7 +43,7 @@ const DICTIONARY: Array<[string, string[]]> = [
   ["📈", ["инвест", "інвест", "invest", "акци", "stock", "crypto", "крипт"]],
 ];
 
-const NEUTRAL_TOKEN = /[^\p{L}\p{N}']+/u;
+const NEUTRAL_TOKEN = /[^\p{L}\p{M}\p{N}']+/u;
 const APOSTROPHES = /[\u2019\u02BC\u2018`]/g;
 const PREFIX_MIN_STEM = 4; // shorter stems must match a whole word (card ≠ car)
 
@@ -56,7 +58,43 @@ function exactNameMap() {
 }
 
 function tokens(text: string) {
-  return text.toLocaleLowerCase().replace(APOSTROPHES, "'").split(NEUTRAL_TOKEN).filter(Boolean);
+  return text.normalize("NFC").toLowerCase().replace(APOSTROPHES, "'").split(NEUTRAL_TOKEN).filter(Boolean);
+}
+
+const localized: Readonly<Record<string, string>> = cldrSuggestions;
+let segmenter: Intl.Segmenter | undefined;
+
+function localizedTerm(key: string) {
+  if (Object.hasOwn(localized, key)) return localized[key];
+  if (/^[a-z]{4,}s$/u.test(key)) {
+    const singular = key.slice(0, -1);
+    if (Object.hasOwn(localized, singular)) return localized[singular];
+  }
+  return null;
+}
+
+function localizedEmoji(text: string) {
+  const phrase = normalizeEmojiSuggestion(text);
+  const exact = localizedTerm(phrase);
+  if (exact) return exact;
+  if (!segmenter && typeof Intl.Segmenter === "function") {
+    segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+  }
+  const words = segmenter
+    ? Array.from(segmenter.segment(phrase)).filter((part) => part.isWordLike)
+    : Array.from(phrase.matchAll(/[\p{L}\p{M}\p{N}']+/gu), (match) => ({
+        index: match.index,
+        segment: match[0],
+      }));
+  for (let start = 0; start < words.length; start++) {
+    for (let end = Math.min(start + 3, words.length - 1); end >= start; end--) {
+      const last = words[end];
+      const term = phrase.slice(words[start].index, last.index + last.segment.length);
+      const emoji = localizedTerm(term);
+      if (emoji) return emoji;
+    }
+  }
+  return null;
 }
 
 /** A stem ending in "$" matches only the whole word (or its plural "s"). */
@@ -93,5 +131,5 @@ export function suggestEmoji(text: string): string | null {
     const hit = names.get(word);
     if (hit) return hit;
   }
-  return null;
+  return localizedEmoji(text);
 }

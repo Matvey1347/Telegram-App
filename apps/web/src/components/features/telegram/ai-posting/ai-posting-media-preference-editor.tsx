@@ -184,7 +184,7 @@ export function AiPostingMediaPreferenceEditor({
                   />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className={settingsCardTitle}>{preference.name}</p>
+                  <p className={settingsCardTitle} title={preference.name}>{preference.name}</p>
                   <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="inline-flex rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-300">
                       {preference.purpose === "SEARCH"

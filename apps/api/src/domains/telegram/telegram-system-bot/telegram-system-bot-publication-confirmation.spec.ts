@@ -1,4 +1,10 @@
+import { autopilotReportIcon } from '../../operations/notifications/autopilot-report-icons';
 import { renderPublicationConfirmation } from './telegram-system-bot-publication-confirmation';
+
+const emoji = (key: Parameters<typeof autopilotReportIcon>[0], alt: string) => {
+  const id = (autopilotReportIcon(key) as { telegramCustomEmojiId?: string }).telegramCustomEmojiId;
+  return id ? `<tg-emoji emoji-id="${id}">${alt}</tg-emoji>` : alt;
+};
 
 const channel = {
   id: 'channel-1',
@@ -59,7 +65,7 @@ describe('renderPublicationConfirmation', () => {
     expect(text).not.toContain('💝');
     expect(text).toContain('https://t.me/public');
     expect(text).toContain(
-      '📅 Дата — <b>29.09</b>; 🕒 Час — <b>19:10</b>\n🗑️ Формат — <b>Автовидалення через 48 годин</b>',
+      `${emoji('schedule', '📅')} Дата — <b>29.09</b>; ${emoji('clock', '🕒')} Час — <b>19:10</b>\n${emoji('trash', '🗑️')} Формат — <b>Автовидалення через 48 годин</b>`,
     );
     expect(text.indexOf('Пост «Тестовий пост»')).toBeLessThan(
       text.indexOf('Дата —'),
@@ -67,9 +73,8 @@ describe('renderPublicationConfirmation', () => {
     expect(text.indexOf('Формат —')).toBeLessThan(
       text.indexOf('Опубліковано в каналах:'),
     );
-    expect(text).toContain('<b>✅ Опубліковано в каналах:</b>');
-    expect(text).toContain('📅 Дата — <b>29.09</b>; 🕒 Час — <b>19:10</b>');
-    expect(text).toContain('🗑️ Формат — <b>Автовидалення через 48 годин</b>');
+    expect(text).toContain(`${emoji('successful', '✅')} <b>Опубліковано в каналах:</b>`);
+    expect(text).not.toContain('<blockquote');
     expect(text).toContain('</a> — <a href="https://t.me/c/1/2">Пост</a>');
     expect(text).not.toContain('18:10');
     expect(text).toContain('через 48 год');
@@ -94,7 +99,8 @@ describe('renderPublicationConfirmation', () => {
       ],
     });
 
-    expect(text).toContain('📅 Дата — <b>15.01</b>; 🕒 Час — <b>10:10</b>');
+    expect(text).toContain('Дата — <b>15.01</b>; ');
+    expect(text).toContain('Час — <b>10:10</b>');
     expect(text).toContain('Часовий пояс: <b>America/New_York</b>');
   });
 
@@ -132,9 +138,8 @@ describe('renderPublicationConfirmation', () => {
 
     expect(text.match(/Дата —/g)).toHaveLength(2);
     expect(text.match(/Формат —/g)).toHaveLength(2);
-    expect(text).toContain(
-      '📅 Дата — <b>22.10</b>; 🕒 Час — <b>18:10</b>\n🗑️ Формат — <b>2/48</b>',
-    );
+    expect(text).toContain('Дата — <b>22.10</b>;');
+    expect(text).toContain('Формат — <b>2/48</b>');
     expect(text.indexOf('Пост «Перший пост»')).toBeLessThan(
       text.indexOf('Дата —'),
     );
@@ -142,5 +147,58 @@ describe('renderPublicationConfirmation', () => {
       text.lastIndexOf('Дата —'),
     );
     expect(text).toContain('Другий пост');
+  });
+
+  it('collapses several channels into one expandable quote with one date and format', () => {
+    const channels = Array.from({ length: 6 }, (_, index) => ({
+      ...channel,
+      id: `channel-${index}`,
+      title: `Канал ${index}`,
+      publicInviteLink: { url: `https://t.me/ch${index}` },
+    }));
+    const text = renderPublicationConfirmation({
+      state: 'published',
+      channels,
+      timezone: 'Europe/Kyiv',
+      groups: [
+        {
+          title: 'Тестовий пост',
+          placements: channels.map((item, index) => ({
+            telegramChannelId: item.id,
+            publishedAt: '2026-09-29T16:10:00.000Z',
+            formatLabel: '2/48',
+            telegramMessageUrls: [`https://t.me/c/${index}/2`],
+          })),
+        },
+      ],
+    });
+    expect(text).toContain('<b>Опубліковано в каналах: 6</b>');
+    expect(text.match(/<blockquote expandable>/g)).toHaveLength(1);
+    expect(text.match(/Дата —/g)).toHaveLength(1);
+    expect(text.match(/Формат —/g)).toHaveLength(1);
+    const quote = text.slice(text.indexOf('<blockquote expandable>'));
+    expect(quote.match(/>Пост<\/a>/g)).toHaveLength(6);
+    expect(quote).toContain('Канал 5');
+    expect(text.indexOf('Формат —')).toBeLessThan(text.indexOf('<blockquote'));
+  });
+
+  it('puts per-channel timing inside the quote when channels differ', () => {
+    const second = { ...channel, id: 'channel-2', title: 'Другий' };
+    const text = renderPublicationConfirmation({
+      state: 'scheduled',
+      channels: [channel, second],
+      timezone: 'Europe/Kyiv',
+      groups: [
+        {
+          title: 'Пост',
+          placements: [
+            { telegramChannelId: channel.id, scheduledAt: '2026-10-22T15:10:00.000Z' },
+            { telegramChannelId: second.id, scheduledAt: '2026-10-23T15:10:00.000Z' },
+          ],
+        },
+      ],
+    });
+    expect(text.match(/<blockquote expandable>/g)).toHaveLength(1);
+    expect(text.slice(text.indexOf('<blockquote'))).toContain('Дата — <b>23.10</b>');
   });
 });

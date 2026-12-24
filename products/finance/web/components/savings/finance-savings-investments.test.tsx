@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import {
   fireEvent,
   render,
@@ -8,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceSavings } from "@consumer-finance/web/components/savings/finance-savings";
+import { FinanceInvestmentCreateModal } from "@consumer-finance/web/components/investments/finance-investment-create-modal";
 import { FinanceInvestments } from "@consumer-finance/web/components/investments/finance-investments";
 
 const api = vi.hoisted(() => ({
@@ -50,7 +52,7 @@ function host(node: React.ReactNode) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      {node}
+      <FinanceFeedbackProvider>{node}</FinanceFeedbackProvider>
     </QueryClientProvider>,
   );
 }
@@ -199,7 +201,12 @@ describe("Consumer Finance savings and investments screens", () => {
     }
     fireEvent.change(amount!, { target: { value: "12,5" } });
     fireEvent.click(submit);
-    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    // The failure is a compact alert outside the dialog; the dialog stays open
+    // with the typed data and no loader.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be completed/i);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+    expect(amount).toHaveValue("12,5");
     fireEvent.click(within(dialog).getByRole("button", { name: "Allocate" }));
     await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(2));
 
@@ -354,10 +361,7 @@ describe("Consumer Finance savings and investments screens", () => {
     await screen.findByText("Photo studio");
     fireEvent.click(screen.getByRole("button", { name: "Investment actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm action",
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(api.archiveInvestment).toHaveBeenCalledWith("bot", "studio"),
     );
@@ -482,5 +486,87 @@ describe("Consumer Finance savings and investments screens", () => {
         }),
       ),
     );
+  });
+});
+
+describe("investment modal save UX", () => {
+  const studio = {
+    id: "studio", name: "Photo studio", type: "BUSINESS", currency: "USD",
+    status: "ACTIVE" as const, startedAt: "2026-01-01", totalInvested: "0",
+    totalReturned: "0", currentValue: "0", profitLoss: "0",
+    returnPercentage: null, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+  };
+  const openContribution = async () => {
+    api.investments.mockResolvedValue({ items: [studio], nextCursor: null });
+    host(
+      <FinanceInvestments botId="bot" locale="en" defaultCurrency="USD" onOpen={vi.fn()} />,
+    );
+    await screen.findByText("Photo studio");
+    fireEvent.click(screen.getByRole("button", { name: "Investment actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Contribution" }));
+    return screen.findByRole("dialog", { name: "Contribution: Photo studio" });
+  };
+
+  it("tells the user once when accounts fail to load for a contribution", async () => {
+    api.accounts.mockRejectedValue(new Error("down"));
+    const dialog = await openContribution();
+    expect(await screen.findByText("Accounts could not be loaded.")).toBeInTheDocument();
+    expect(screen.getAllByText("Accounts could not be loaded.")).toHaveLength(1);
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Contribution" })).toBeDisabled();
+  });
+
+  it("keeps the contribution window and amount after a failed submit, with one alert", async () => {
+    api.accounts.mockResolvedValue([
+      { id: "account-1", name: "Cash", type: "CASH", currency: "USD",
+        iconPresentation: { type: "unicode", value: "💵" } },
+    ]);
+    api.addCashFlow.mockRejectedValue(new Error("boom"));
+    const dialog = await openContribution();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /Cash.*USD/i })).toBeInTheDocument());
+    const amount = dialog.querySelector('input[inputmode="decimal"]')!;
+    fireEvent.change(amount, { target: { value: "20" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Contribution" }));
+    expect(await screen.findByText("The investment action could not be completed.")).toBeInTheDocument();
+    expect(screen.getAllByText("The investment action could not be completed.")).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(amount).toHaveValue("20");
+    expect(dialog.querySelector("[data-modal-loader]")).toBeNull();
+  });
+
+  describe("editor", () => {
+    const fill = async (onClose = vi.fn()) => {
+      host(
+        <FinanceInvestmentCreateModal botId="bot" locale="en" defaultCurrency="USD" onClose={onClose} />,
+      );
+      const dialog = await screen.findByRole("dialog");
+      const name = dialog.querySelector("input")!;
+      fireEvent.change(name, { target: { value: "Flat" } });
+      return { dialog, name, onClose };
+    };
+
+    it("keeps the window and data after an error, with one alert and no loader", async () => {
+      api.createInvestment.mockRejectedValue(new Error("boom"));
+      const { dialog, name, onClose } = await fill();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create investment" }));
+      expect(await screen.findByText("The investment could not be saved.")).toBeInTheDocument();
+      expect(screen.getAllByText("The investment could not be saved.")).toHaveLength(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(name).toHaveValue("Flat");
+      expect(dialog.querySelector("[data-modal-loader]")).toBeNull();
+    });
+
+    it("shows the loader with a disabled footer while saving, then closes with a success alert", async () => {
+      let resolve!: (value: unknown) => void;
+      api.createInvestment.mockReturnValue(new Promise((r) => { resolve = r; }));
+      const { dialog, onClose } = await fill();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create investment" }));
+      await waitFor(() => expect(dialog.querySelector("[data-modal-loader]")).not.toBeNull());
+      expect(dialog.querySelector("footer fieldset")).toBeDisabled();
+      expect(screen.queryByText(/Processing/)).toBeNull();
+      resolve({});
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    });
   });
 });

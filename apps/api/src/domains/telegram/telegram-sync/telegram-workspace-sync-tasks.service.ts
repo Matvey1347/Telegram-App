@@ -92,6 +92,8 @@ export class TelegramWorkspaceSyncTasksService {
   }
 
   private async postMetricsChannelSelection(workspaceId: string) {
+    const now = new Date();
+    const observationStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const rows = await this.prisma.telegramChannel.findMany({
       where: {
         workspaceId,
@@ -124,8 +126,15 @@ export class TelegramWorkspaceSyncTasksService {
           select: {
             adSalePlacements: {
               where: {
-                status: TelegramAdPlacementStatus.PUBLISHED,
+                workspaceId,
                 deletedAt: null,
+                OR: [
+                  { status: TelegramAdPlacementStatus.PUBLISHED },
+                  {
+                    status: TelegramAdPlacementStatus.COMPLETED,
+                    publishedAt: { gte: observationStart, lte: now },
+                  },
+                ],
               },
             },
           },

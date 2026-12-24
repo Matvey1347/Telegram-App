@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Download, LoaderCircle, ScanSearch } from "lucide-react";
+import { Download, ScanSearch } from "lucide-react";
 import type { TelegramAiPostingChannelAnalysis } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
@@ -49,6 +49,7 @@ export function AiPostingChannelAnalysis({
       onClose={() => setOpen(false)}
       title="Детальный анализ канала"
       size="xl"
+      loading={analysis.isPending}
       footer={<div className="flex flex-wrap justify-end gap-2">
         {proposal && <>
           <Button type="button" variant="secondary" onClick={download}>
@@ -62,9 +63,8 @@ export function AiPostingChannelAnalysis({
             Подставить в настройки
           </Button>
         </>}
-        <Button type="button" variant={proposal && !stale ? "secondary" : "primary"} disabled={dirty || analysis.isPending} onClick={() => analysis.mutate()}>
-          {analysis.isPending && <LoaderCircle size={16} className="animate-spin" />}
-          {analysis.isPending ? "Анализируем…" : proposal ? "Обновить анализ" : "Запустить анализ"}
+        <Button type="button" variant={proposal && !stale ? "secondary" : "primary"} disabled={dirty} loading={analysis.isPending} onClick={() => analysis.mutate()}>
+          {proposal ? "Обновить анализ" : "Запустить анализ"}
         </Button>
       </div>}
     >
@@ -74,7 +74,6 @@ export function AiPostingChannelAnalysis({
         </p>}
         {dirty && <p className="text-amber-200">Сохраните текущие правки перед анализом или подстановкой настроек.</p>}
         {stale && <p className="text-amber-200">Настройки изменились после запуска. Повторите анализ для актуальной версии.</p>}
-        {analysis.isPending && <p role="status">Собираем статистику, изучаем тексты и примеры изображений.</p>}
         {analysis.isError && <p role="alert" className="text-rose-300">
           {code === "AI_POSTING_CHANNEL_HISTORY_EMPTY"
             ? "В истории канала пока нет редакционных постов с текстом."

@@ -10,6 +10,7 @@ describe("workspace route access", () => {
     const access = { featureIds: ["adSales.leads"] };
     expect(workspaceLandingPath(access)).toBe("/ad-sales/leads");
     expect(workspacePathIsAllowed("/ad-sales/leads", access)).toBe(true);
+    expect(workspacePathIsAllowed("/ad-sales", access)).toBe(true);
     expect(workspacePathIsAllowed("/ad-sales/clients", access)).toBe(false);
     expect(
       workspacePathIsAllowed("/ad-sales/leads", {

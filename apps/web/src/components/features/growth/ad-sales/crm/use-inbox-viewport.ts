@@ -1,8 +1,12 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { nextChatViewport, type ChatViewportState } from "@telegram-system/shared/chat-viewport";
 
-/** Responds to the mobile visual viewport, including the on-screen keyboard. */
+const isField = (element: Element | null) =>
+  element instanceof HTMLElement && element.matches("input, textarea, [contenteditable=true]");
+
+/** Responds to the mobile visual viewport, including the on-screen keyboard (shared chat layer, same as Groshly AI chat). */
 export function useInboxViewport(selected: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -10,25 +14,40 @@ export function useInboxViewport(selected: boolean) {
     if (!element) return;
     const viewport = window.visualViewport;
     const previousOverflow = document.body.style.overflow;
+    let state: ChatViewportState = { baseline: viewport?.height ?? window.innerHeight, width: window.innerWidth };
     const update = () => {
       const fullscreen = selected && window.innerWidth <= 1023;
       const top = fullscreen ? viewport?.offsetTop ?? 0 : element.getBoundingClientRect().top;
       const footer = element.parentElement?.querySelector<HTMLElement>("[data-crm-inbox-navigation]");
       const footerHeight = footer?.getBoundingClientRect().height ?? 0;
-      const bottom = fullscreen ? 0 : footerHeight || 16;
+      // The v2 shell lifts the strip above its bottom bar; that gap is taken too.
+      const footerOffset = footer && footerHeight ? parseFloat(getComputedStyle(footer).bottom) || 0 : 0;
+      const bottom = fullscreen ? 0 : footerHeight ? footerHeight + footerOffset : 16;
       const available = fullscreen ? viewport?.height ?? window.innerHeight : (viewport ? viewport.height + viewport.offsetTop : window.innerHeight) - top - bottom;
       element.style.setProperty("--inbox-height", `${Math.max(1, available)}px`);
       element.style.setProperty("--inbox-top", `${top}px`);
       document.body.style.overflow = fullscreen ? "hidden" : previousOverflow;
+      // The home-indicator inset belongs under the composer only when nothing (keyboard, accessory row) lifts it.
+      let safeArea = true;
+      if (fullscreen && viewport) {
+        const next = nextChatViewport(state, {
+          shellBottom: window.innerHeight, height: viewport.height, top: viewport.offsetTop, scale: viewport.scale ?? 1,
+          innerHeight: window.innerHeight, innerWidth: window.innerWidth, focused: isField(document.activeElement),
+        });
+        state = next.state;
+        safeArea = next.safeArea;
+      }
+      element.style.setProperty("--chat-safe-bottom", safeArea ? "env(safe-area-inset-bottom, 0px)" : "0px");
     };
     update();
-    window.addEventListener("resize", update);
-    viewport?.addEventListener("resize", update);
-    viewport?.addEventListener("scroll", update);
+    const events: [EventTarget | undefined | null, string][] = [
+      [window, "resize"], [window, "orientationchange"], [window, "pageshow"], [viewport, "resize"], [viewport, "scroll"],
+      [document, "visibilitychange"], [document, "focusin"], [document, "focusout"],
+    ];
+    for (const [target, name] of events) target?.addEventListener(name, update);
     return () => {
-      window.removeEventListener("resize", update);
-      viewport?.removeEventListener("resize", update);
-      viewport?.removeEventListener("scroll", update);
+      for (const [target, name] of events) target?.removeEventListener(name, update);
+      element.style.removeProperty("--chat-safe-bottom");
       document.body.style.overflow = previousOverflow;
     };
   }, [selected]);

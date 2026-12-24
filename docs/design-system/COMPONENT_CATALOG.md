@@ -63,8 +63,9 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 ### `Modal`, `ConfirmDeleteModal`
 
 - Import: `@/components/ui/primitives`
-- Use for task modals and destructive confirmation.
+- Use `Modal` for task modals. `ConfirmDeleteModal` is a renderless one-click delete (no confirmation dialog); `ConfirmActionModal` is the confirmation dialog for non-delete actions.
 - Do not hand-roll overlay/focus behavior in feature pages.
+- `loading` shows the body loader (centered over the visible body, header and footer stay uncovered), disables footer buttons and blocks dismissal; see `FORM_PATTERNS.md` "Create, save and delete feedback". `Button` takes `loading` for the in-button spinner.
 - The dialog is capped at 80% of the viewport height (`max-h-[80dvh]`); the body scrolls inside. Put save/cancel actions in the `footer` prop so they stay visible. Never add per-feature height limits or a custom full-screen overlay (`modal-height.test.tsx` enforces the 80dvh cap and the no-custom-overlay rule).
 
 ### `PageHeader`
@@ -196,7 +197,7 @@ The desktop VP form summarizes placement counts and available format estimates f
 
 ### Internal AI Usage
 
-`CrmAiUsage` shows the current workspace's month-to-date cost, tokens and request count in one compact always-visible row. It uses the canonical workspace ALL usage query (including Sales and Discovery), shared 60-second cache and operation-settlement invalidation; no polling or per-chat request. Detailed statistics remain at `/settings/ai-usage`. Unknown charges remain explicit.
+`CrmAiUsage` shows the current workspace's month-to-date cost, tokens and request count in one compact always-visible row. It uses the canonical workspace ALL usage query (including Sales and Discovery), shared 60-second cache and operation-settlement invalidation; no polling or per-chat request. Detailed statistics remain at `/ai/usage`. Unknown charges remain explicit.
 
 ### CRM AI Sales Copilot
 
@@ -219,3 +220,17 @@ Clients manual mode composes a compact list and contact detail workflow under `f
 ### Shared Chat UI actions and lazy media
 
 `components/chat/*` exposes neutral per-message capabilities/callbacks, typed attachments, reply context and accessible action menus. CRM owns Telegram operations, entity mapping, permissions, DNC, provenance and cache reconciliation. CRM edits sent messages inline and keeps the normal composer draft available after editing. Both composer modes reuse the rich editor in the expanded dialog so formatting and Premium emoji stay visible. Media loading is explicit and adapter-authorized; UNKNOWN operations require result checks rather than blind Retry. A test-only Support adapter verifies differing capabilities. See [chat action plan](../plans/telegram-chat-actions.md).
+
+### CRM chat look (Telegram iOS)
+
+Tokens live in `components/chat/telegram-chat-colors.module.css` (`--chat-wallpaper-*`, `--chat-quote-*`, `--chat-glass-*`); dark is default; light applies via `prefers-color-scheme: light` or `data-theme="light"` (`data-theme="dark"` forces dark) and covers bubbles, quotes, editor, glass and wallpaper. Wallpaper is our own thin-line SVG `public/chat/doodle-wallpaper.svg` masked at low opacity (never copy Telegram's protected files). `ReplyQuote` renders the accent-bar quote (3-line clamp, jumps to the original or expands). The composer is a floating `glass` group: `backdrop-filter` blur+saturate, solid fallback via `@supports`, solid under `prefers-reduced-transparency`, bottom margin respects safe-area.
+
+### AI section (`/ai`)
+
+`features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Agents `/ai/agents`, Settings `/ai/settings` with the OpenAI key and the ChatGPT subscription; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/ai/limits` and `/settings/ai-usage` redirect to `/ai/usage`. Spending shows the current month by default, three totals, the single monthly limit and spend by product and channel; a manage-only user sees just the limit. Add new AI screens as a tab here, not as a new sidebar item.
+
+### `FilterButton`, `FilterSurface`
+
+- Import: `@/components/ui/filter-presentation` with `useFilterPresentation`
+- A "Filters" button beside the tabs; the panel opens below them on desktop and as a modal on mobile. Used by ad campaigns and AI Spending. The page owns the filter values and the desktop open state.
+

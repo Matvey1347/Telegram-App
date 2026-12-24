@@ -1,5 +1,6 @@
 import { postingImageSearchPayload, readPostingImageSearch } from './ai-posting-image-search';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type {
   AiCategoryConfiguration,
   AiTokenUsage,
@@ -8,6 +9,8 @@ import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
 import { aiRecord, parseUsage } from './ai-pricing';
 
+export type AiProviderDispatch = <T>(send: () => Promise<T>) => Promise<T | null>;
+
 export type AiProviderOutcome = {
   result?: unknown;
   usage: AiTokenUsage | null;
@@ -15,7 +18,6 @@ export type AiProviderOutcome = {
   generationStarted: boolean;
   providerModel: string | null;
   providerRequestId: string | null;
-  audioDurationSeconds?: number | null;
   webSearchCalls?: number;
 };
 const safeIdentifier = (value: unknown, max: number) =>
@@ -25,24 +27,36 @@ const safeIdentifier = (value: unknown, max: number) =>
     ? value
     : null;
 
+export const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu;
+
+/** Prompts are cut with String#slice, which can split an emoji; OpenAI rejects the lone half as invalid JSON. */
+export function openAiJsonBody(body: unknown) {
+  return JSON.stringify(body, (_key, value: unknown) =>
+    typeof value === 'string' ? value.replace(loneSurrogate, '') : value);
+}
+
 /** Bounded Responses transport. No retries, startup discovery or product imports. */
 @Injectable()
 export class AiProvider {
   constructor(
-    private readonly deployment: AiDeploymentConfig,
+    @Inject(AiDeploymentConfig)
+    private readonly deployment: Pick<AiDeploymentConfig, 'key'>,
     private readonly registry: AiModelRegistry,
   ) {}
+  /** The same transport on another key: the workspace's own one instead of the server key. */
+  withKey(key: string) {
+    return new AiProvider({ key: () => key }, this.registry);
+  }
   async execute(
     input: string,
     config: AiCategoryConfiguration,
     callerSignal?: AbortSignal,
     instructions?: string,
     image?: { mime: 'image/jpeg'; data: Buffer },
-    audio?: { mime: 'audio/wav'; data: Buffer },
-    chatPlan = false,
     revisionDraft = false,
     postingImageSearch?: { domain?: string },
     postingImageSize: '1024x1024' | '1024x1536' | '1536x1024' = '1024x1024',
+    dispatchRequest?: AiProviderDispatch,
   ): Promise<AiProviderOutcome> {
     let generationStarted = false;
     const controller = new AbortController();
@@ -57,11 +71,20 @@ export class AiProvider {
       providerModel: null,
       providerRequestId: null,
     });
+    const guardedPost = (suffix: string, body: unknown, maxBytes?: number) => {
+      const send = () => {
+        if (controller.signal.aborted) throw new Error('ABORTED');
+        // The token-count request uses the dispatch fence without starting paid generation.
+        if (suffix !== '/input_tokens') generationStarted = true;
+        return this.post(suffix, body, controller.signal, maxBytes);
+      };
+      return dispatchRequest ? dispatchRequest(send) : send();
+    };
     try {
       if (controller.signal.aborted) return empty('ABORTED');
       if (postingImageSearch) {
-        generationStarted = true;
-        const response = await this.post('', postingImageSearchPayload(config.modelId, input, postingImageSearch.domain), controller.signal);
+        const response = await guardedPost('', postingImageSearchPayload(config.modelId, input, postingImageSearch.domain));
+        if (!response) return empty('PROVIDER_NOT_DISPATCHED');
         const results = readPostingImageSearch(response.body.output, postingImageSearch.domain);
         return {
           generationStarted,
@@ -72,62 +95,6 @@ export class AiProvider {
           errorCategory: !response.ok ? `PROVIDER_${this.failure(response.status)}`
             : results.completed ? null : 'IMAGE_SEARCH_OUTPUT_INVALID',
           ...(results.completed ? { result: { images: results.images } } : {}),
-        };
-      }
-      if (audio) {
-        if (
-          config.category !== 'TELEGRAM_POSTING_PLAN' ||
-          config.modelId !== 'gpt-transcribe'
-        )
-          return empty('AUDIO_MODEL_UNSUPPORTED');
-        const body = new FormData();
-        body.set('model', config.modelId);
-        body.set('response_format', 'json');
-        body.set(
-          'file',
-          new Blob([new Uint8Array(audio.data)], { type: audio.mime }),
-          'voice.wav',
-        );
-        generationStarted = true;
-        const response = await this.post(
-          '/audio/transcriptions',
-          body,
-          controller.signal,
-        );
-        const metadata = {
-          usage: null,
-          generationStarted,
-          providerModel: config.modelId,
-          providerRequestId: response.requestId,
-        };
-        if (!response.ok)
-          return {
-            ...metadata,
-            errorCategory: `PROVIDER_${this.failure(response.status)}`,
-          };
-        const usage = aiRecord(response.body.usage);
-        const seconds =
-          usage.type === 'duration' &&
-          typeof usage.seconds === 'number' &&
-          Number.isFinite(usage.seconds) &&
-          usage.seconds >= 0 &&
-          usage.seconds <= 60
-            ? usage.seconds
-            : null;
-        if (
-          typeof response.body.text !== 'string' ||
-          !response.body.text.trim()
-        )
-          return {
-            ...metadata,
-            audioDurationSeconds: seconds,
-            errorCategory: 'AUDIO_OUTPUT_INVALID',
-          };
-        return {
-          ...metadata,
-          audioDurationSeconds: seconds,
-          result: { reply: response.body.text.trim() },
-          errorCategory: null,
         };
       }
       const postingCategory =
@@ -153,7 +120,6 @@ export class AiProvider {
       )
         return empty('VISION_MODEL_UNSUPPORTED');
       if (config.category === 'TELEGRAM_POSTING_IMAGE') {
-        generationStarted = true;
         const suffix = image ? '/images/edits' : '/images/generations';
         const body = image
           ? this.imageEditBody(input, config.modelId, image, postingImageSize)
@@ -165,12 +131,8 @@ export class AiProvider {
               quality: 'medium',
               output_format: 'jpeg',
             };
-        const response = await this.post(
-          suffix,
-          body,
-          controller.signal,
-          20 * 1024 * 1024,
-        );
+        const response = await guardedPost(suffix, body, 20 * 1024 * 1024);
+        if (!response) return empty('PROVIDER_NOT_DISPATCHED');
         const usage = parseUsage(response.body.usage);
         const items = Array.isArray(response.body.data)
           ? response.body.data
@@ -204,7 +166,7 @@ export class AiProvider {
       const postingDraft = config.schemaId === TELEGRAM_POSTING_DRAFT_SCHEMA_ID;
       const postingReview = config.schemaId === TELEGRAM_POSTING_REVIEW_SCHEMA_ID;
       const postcardReview = config.schemaId === TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID;
-      const schema = this.registry.schema(config.category, Boolean(image), chatPlan, revisionDraft, postingDraft, postingReview, postcardReview);
+      const schema = this.registry.schema(config.category, Boolean(image), revisionDraft, postingDraft, postingReview, postcardReview);
       const payload = {
         model: config.modelId,
         input: image
@@ -238,8 +200,13 @@ export class AiProvider {
           },
         },
         max_output_tokens: config.maxOutputTokens,
+        // Requests with the same constant prefix land on the same prompt cache.
+        prompt_cache_key: createHash('sha256')
+          .update(JSON.stringify([config.category, schema.id, instructions ?? null]))
+          .digest('hex')
+          .slice(0, 32),
       };
-      const counted = await this.post(
+      const counted = await guardedPost(
         '/input_tokens',
         {
           model: payload.model,
@@ -250,8 +217,8 @@ export class AiProvider {
           reasoning: payload.reasoning,
           truncation: payload.truncation,
         },
-        controller.signal,
       );
+      if (!counted) return empty('PROVIDER_NOT_DISPATCHED');
       if (!counted.ok)
         return empty(`TOKEN_COUNT_${this.failure(counted.status)}`);
       if (
@@ -263,8 +230,8 @@ export class AiProvider {
       if (!postingCategory && counted.body.input_tokens > config.maxInputTokens)
         return empty('INPUT_TOKEN_LIMIT');
       if (controller.signal.aborted) return empty('ABORTED');
-      generationStarted = true;
-      const response = await this.post('', payload, controller.signal);
+      const response = await guardedPost('', payload);
+      if (!response) return empty('PROVIDER_NOT_DISPATCHED');
       const usage = parseUsage(response.body.usage);
       const metadata = {
         usage,
@@ -299,7 +266,7 @@ export class AiProvider {
       } catch {
         return { ...metadata, errorCategory: 'OUTPUT_INVALID_JSON' };
       }
-      if (!this.registry.validate(config.category, result, Boolean(image), chatPlan, revisionDraft, postingDraft, postingReview, postcardReview))
+      if (!this.registry.validate(config.category, result, Boolean(image), revisionDraft, postingDraft, postingReview, postcardReview))
         return { ...metadata, errorCategory: 'OUTPUT_SCHEMA_INVALID' };
       return { ...metadata, result, errorCategory: null };
     } catch {
@@ -358,7 +325,7 @@ export class AiProvider {
             ? {}
             : { 'Content-Type': 'application/json' }),
         },
-        body: body instanceof FormData ? body : JSON.stringify(body),
+        body: body instanceof FormData ? body : openAiJsonBody(body),
         signal,
       },
     );

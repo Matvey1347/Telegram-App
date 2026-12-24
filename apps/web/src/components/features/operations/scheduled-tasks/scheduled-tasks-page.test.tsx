@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduledTasksApi, type ScheduledTaskView } from "@/lib/api";
 import { scheduledTaskKeys } from "@/lib/query-keys";
@@ -47,6 +47,18 @@ beforeEach(() => {
 });
 
 describe("ScheduledTasksPage dialogs", () => {
+  it("shows the most recent synchronization result in the task list", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const resultSummary = "Checked invite links of 1/1 channels; 1 new links, 1 updated links, 0 skipped links.";
+    client.setQueryData(scheduledTaskKeys.list(), { items: [{ ...task, lastRun: {
+      id: "run", taskKey: task.key, workspaceId: task.workspaceId, scheduledFor: null,
+      trigger: "SCHEDULED", startedAt: "2026-12-20T01:00:00Z", finishedAt: null,
+      status: "SUCCESS", durationMs: 100, resultSummary, error: null, createdAt: "2026-12-20T01:00:00Z",
+    } }] });
+    render(<QueryClientProvider client={client}><ScheduledTasksPage /></QueryClientProvider>);
+    expect(screen.getByText(resultSummary)).toBeInTheDocument();
+  });
+
   it("does not mount modal workflows until the user opens one", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -67,5 +79,62 @@ describe("ScheduledTasksPage dialogs", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(await screen.findByRole("dialog", { name: "Telegram sync" })).toBeInTheDocument();
+  });
+});
+
+describe("ScheduledTasksPage edit save feedback", () => {
+  const renderPage = () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    client.setQueryData(scheduledTaskKeys.list(), { items: [task] });
+    render(
+      <QueryClientProvider client={client}>
+        <ScheduledTasksPage />
+      </QueryClientProvider>,
+    );
+  };
+
+  it("shows the body loader while saving and closes the modal on success", async () => {
+    let resolve!: (value: ScheduledTaskView) => void;
+    vi.mocked(scheduledTasksApi.update).mockReset().mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "Telegram sync" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const loader = await screen.findByRole("status", { name: "Processing" });
+    expect(loader).toHaveAttribute("data-modal-loader", "true");
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    resolve(task);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the modal open with entered data and no loader after an error", async () => {
+    vi.mocked(scheduledTasksApi.update)
+      .mockReset()
+      .mockRejectedValue(new Error("boom"));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "Telegram sync" });
+    const enabled = screen.getByLabelText("Enabled");
+    fireEvent.click(enabled);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(scheduledTasksApi.update).toHaveBeenCalledTimes(1),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Processing" })).toBeNull(),
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Enabled")).not.toBeChecked();
   });
 });

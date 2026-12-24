@@ -5,6 +5,7 @@ import {
   addDays,
 } from "@/components/features/telegram/telegram/telegram-posts-calendar-view";
 import { telegramChannelsApi } from "@/lib/api";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { type TelegramPostPlannerPreviewResult } from "@telegram-system/shared";
 import { serializeCalendarPlanImport } from "@/components/features/telegram/telegram/calendar-plan-import-model";
 import type { useTelegramCalendarState } from "./use-telegram-calendar-state";
@@ -53,6 +54,7 @@ type Input = Pick<
   Pick<ReturnType<typeof useTelegramPostEditorContext>, "effectivePostGroupId">;
 
 export function useTelegramAutomaticPlanner(input: Input) {
+  const scheduleAction = useModalAction();
   const {
     autoPlannerFrom,
     autoPlannerDays,
@@ -71,13 +73,9 @@ export function useTelegramAutomaticPlanner(input: Input) {
     calendarPlanImportPosts,
     calendarSchedulablePosts,
     channelId,
-    channelPhotoUrl,
     pushToast,
     t,
     localizedApiError,
-    setProgress,
-    locale,
-    clearProgress,
     invalidatePlannerCalendar,
     effectivePostGroupId,
   } = input;
@@ -218,109 +216,70 @@ export function useTelegramAutomaticPlanner(input: Input) {
       pushToast(t("telegram.posts.calendar.duplicatePreview"), "error");
       return;
     }
-    const progressId = `auto-planner:${channelId}:${autoPlannerPreview.from}:${autoPlannerPreview.to}`;
-    setAutoPlannerBusy(true);
-    setProgress({
-      id: progressId,
-      title: t("telegram.posts.calendar.schedulePlan"),
-      current: 0,
-      total: assignments.length,
-      message: t("telegram.posts.calendar.schedulingPreview", {
-        count: assignments.length,
-      }),
-      iconUrl: channelPhotoUrl || undefined,
-      successCount: 0,
-      failedCount: 0,
-    });
-    try {
-      let successful = 0;
-      let failed = 0;
-      const result = await telegramChannelsApi.scheduleManagedPostsBatch(
-        channelId,
-        {
-          items: assignments.map((assignment) => ({
-            postId: assignment.postId,
-            scheduledAt: assignment.scheduledAt,
-          })),
-        },
-        (item, current, total) => {
-          if (item.success) successful += 1;
-          else failed += 1;
-          setProgress({
-            id: progressId,
-            title: t("telegram.posts.calendar.schedulePlan"),
-            current,
-            total,
-            message:
-              (locale === "en" ? item.message : null) ||
-              t("telegram.posts.calendar.schedulingPreviewPosts"),
-            iconUrl: channelPhotoUrl || undefined,
-            successCount: successful,
-            failedCount: failed,
-          });
-        },
-      );
-      setProgress({
-        id: progressId,
-        title: t("telegram.posts.calendar.schedulePlan"),
-        current: result.total,
-        total: result.total,
-        message: t("telegram.posts.calendar.finished"),
-        completed: true,
-        successCount: result.successCount,
-        failedCount: result.failedCount,
-        skippedCount: result.skippedCount,
-        iconUrl: channelPhotoUrl || undefined,
-      });
-      window.setTimeout(() => clearProgress(progressId), 2800);
-      const failedPostIds = new Set(
-        result.results
-          .filter((item) => !item.success)
-          .map((item) => item.postId),
-      );
-      if (failedPostIds.size) {
-        const remaining = assignments.filter((assignment) =>
-          failedPostIds.has(assignment.postId),
-        );
-        updateEditedPlannerPreview({
-          ...autoPlannerPreview,
-          assignments: remaining,
-          summary: {
-            ...autoPlannerPreview.summary,
-            plannedPosts: remaining.length,
-            unfilledSlots: Math.max(
-              0,
-              autoPlannerPreview.summary.availableSlots - remaining.length,
-            ),
+    const outcome = await scheduleAction.run(
+      async () => {
+        const result = await telegramChannelsApi.scheduleManagedPostsBatch(
+          channelId,
+          {
+            items: assignments.map(({ postId, scheduledAt }) => ({
+              postId,
+              scheduledAt,
+            })),
           },
-        });
-      } else {
-        updateEditedPlannerPreview(null);
-      }
-      await invalidatePlannerCalendar();
+        );
+        const failedPostIds = new Set(
+          result.results
+            .filter((item) => !item.success)
+            .map((item) => item.postId),
+        );
+        if (failedPostIds.size) {
+          const remaining = assignments.filter((assignment) =>
+            failedPostIds.has(assignment.postId),
+          );
+          updateEditedPlannerPreview({
+            ...autoPlannerPreview,
+            assignments: remaining,
+            summary: {
+              ...autoPlannerPreview.summary,
+              plannedPosts: remaining.length,
+              unfilledSlots: Math.max(
+                0,
+                autoPlannerPreview.summary.availableSlots - remaining.length,
+              ),
+            },
+          });
+        } else {
+          updateEditedPlannerPreview(null);
+        }
+        await invalidatePlannerCalendar();
+        return result;
+      },
+      {
+        successMessage: (result) =>
+          result.failedCount
+            ? ""
+            : t("telegram.posts.calendar.scheduledCount", {
+                count: result.successCount,
+              }),
+        errorMessage: (error) =>
+          localizedApiError(
+            error,
+            t("telegram.posts.calendar.error.schedulePlan"),
+          ),
+      },
+    );
+    if (outcome.status !== "success") return false;
+    if (outcome.value.failedCount) {
       pushToast(
-        result.failedCount
-          ? t("telegram.posts.calendar.scheduleResult", {
-              successful: result.successCount,
-              failed: result.failedCount,
-            })
-          : t("telegram.posts.calendar.scheduledCount", {
-              count: result.successCount,
-            }),
-        result.failedCount ? "info" : "success",
-      );
-    } catch (error) {
-      clearProgress(progressId);
-      pushToast(
-        localizedApiError(
-          error,
-          t("telegram.posts.calendar.error.schedulePlan"),
-        ),
+        t("telegram.posts.calendar.scheduleResult", {
+          successful: outcome.value.successCount,
+          failed: outcome.value.failedCount,
+        }),
         "error",
       );
-    } finally {
-      setAutoPlannerBusy(false);
+      return false;
     }
+    return true;
   };
 
   const removeAutoPlannerAssignment = (postId: string, scheduledAt: string) => {
@@ -390,6 +349,7 @@ export function useTelegramAutomaticPlanner(input: Input) {
     fillPlannerRange,
     rerollAutoPlannerDay,
     scheduleAutoPlannerPreview,
+    scheduleAutoPlannerPending: scheduleAction.pending,
     removeAutoPlannerAssignment,
     replaceAutoPlannerAssignmentPost,
   };

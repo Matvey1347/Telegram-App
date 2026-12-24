@@ -1,4 +1,5 @@
 "use client";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import {
   useEffect,
@@ -8,7 +9,7 @@ import {
   type SetStateAction,
 } from "react";
 import { allocateTelegramAdSalesTotalPrice } from "@telegram-system/shared";
-import { FormField, Input } from "@/components/ui/primitives";
+import { FormField } from "@/components/ui/primitives";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import type { SalePlacementDraft } from "./ad-sale-types";
 
@@ -188,19 +189,14 @@ export function AdSaleNetworkPricing({
   return (
     <section className="min-w-0">
       <FormField label="Sale total" required>
-        <div className="relative">
-          <Input
+          <CurrencyAmountInput
+            currency={currency}
             aria-label="Sale total"
             value={mode === "per-placement" ? allocatedTotal.toFixed(2) : totalPrice}
             inputMode="decimal"
             disabled={!placementCount || !quotesReady}
             onChange={(event) => onTotalPriceChange(event.target.value)}
-            className="pr-16"
           />
-          <span className="pointer-events-none absolute inset-y-0 right-3 inline-flex items-center text-sm text-neutral-400">
-            {currency}
-          </span>
-        </div>
         <p className="mt-1 text-xs text-neutral-500" aria-live="polite">
           {!placementCount
             ? "Select placements to set the sale total."

@@ -4,13 +4,16 @@
 // usage. It never runs in production and adds no runtime work to the app.
 // Rules and examples: docs/agents/MULTI_AGENT.md.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
+import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
+import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
@@ -45,31 +48,38 @@ const CODEX_FIRST_KINDS = new Set([
   "tests",
   "refactor",
   "migration",
+  // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
+  // production verification; Sonnet stays the fallback when Codex is out.
+  "verify",
 ]);
-export function routeCandidates({ tier, kind, author, prefer, critical }) {
+const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
+const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
+
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date() }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
   // for planning/architecture, publication and finance risk (tier "critical"
   // or review with critical=true). docs/agents/MULTI_AGENT.md.
   let list;
-  const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
+  const sonnet = (effort) => CLAUDE("claude-sonnet-5-6", effort);
   if (tier === "quick")
     list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
   else if (tier === "critical")
+    // Owner 2026-12-15: Sol is ~44% of spend; it is a last resort here. Terra
+    // and Sonnet at high effort first, Fable/Opus for the rare hard case.
     list = [
-      CODEX("high", "gpt-6.2-sol"),
-      CLAUDE("claude-fable-5-2", "high"),
-      CLAUDE("claude-opus-5-5", "high"),
+      CODEX("high"),
       sonnet("high"),
+      CLAUDE("claude-fable-5-2", "high"),
+      CLAUDE("claude-opus-5-6", "high"),
+      CODEX("high", "gpt-6.2-sol"),
     ];
   else if (tier === "complex")
     list = [CODEX("high"), sonnet("high")];
   else if (tier === "review") {
     // Cross-review: other provider than the author when possible; the Claude
     // reviewer is Sonnet unless the change is critical.
-    const claudeReviewer = critical
-      ? CLAUDE("claude-opus-5-5", "high")
-      : sonnet("medium");
-    const codexReviewer = CODEX(critical ? "high" : "medium", critical ? "gpt-6.2-sol" : "gpt-6.1-terra");
+    const claudeReviewer = sonnet(critical ? "high" : "medium");
+    const codexReviewer = CODEX(critical ? "high" : "medium");
     list =
       author === "claude"
         ? [codexReviewer, claudeReviewer]
@@ -84,7 +94,25 @@ export function routeCandidates({ tier, kind, author, prefer, critical }) {
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),
     ];
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  const today = now.toISOString().slice(0, 10);
+  if (trial?.enabled === true && trial.model === "gpt-6.3-astra" &&
+      ["low", "medium", "high", "xhigh", "ultra"].includes(trial.effort) &&
+      trial.tiers?.includes(tier) && instance === ASTRA_INSTANCE &&
+      Number.isInteger(trial.maxStartsPerDay) && trial.maxStartsPerDay > 0 &&
+      Number.isFinite(trial.minFreeWeeklyPct) && trial.minFreeWeeklyPct >= 15 &&
+      starts.filter((start) => typeof start === "string" && start.startsWith(today)).length < trial.maxStartsPerDay &&
+      reading?.quotaSource === CODEX_READ_SOURCE && isProPlan(reading.plan) && !reading.error && !reading.denied &&
+      age >= 0 && age <= 60_000 && Number.isFinite(reading.weeklyPct) &&
+      reading.weeklyPct <= 100 - trial.minFreeWeeklyPct &&
+      (!reading.weeklyResetsAt || Date.parse(reading.weeklyResetsAt) > now.getTime()))
+    list.unshift({ ...CODEX(trial.effort, trial.model), trialInstance: instance });
   return list;
+}
+
+export function plannedCandidates(opts) {
+  if (!opts.plan) return routeCandidates(opts);
+  return [CLAUDE("claude-haiku-5-5", "low"), CLAUDE("claude-sonnet-5-6", "medium")];
 }
 
 function readJson(path, fallback) {
@@ -197,19 +225,32 @@ export const WORKFLOW = `Порядок работы (обязателен):
    graphify affected "<символ>" (какие тесты и модули затронуты); читай только найденные строки, не файлы целиком.
    После правок: graphify update . . Если увидел, что структура кода мешает (файл-гигант, дубль, неясная граница),
    не обходи её: напиши в отчёте координатору, какую перестройку предлагаешь и сколько токенов она сэкономит.
+   Чтение: файл больше ~250 строк читай окном (offset/limit) вокруг найденной графом строки; поиск и сводки по
+   многим файлам отдавай \`delegate.mjs run --tier quick\` (Haiku). После полезного или тупикового запроса:
+   graphify save-result --question "..." --answer "..." --outcome useful|dead_end (docs/agents/TOKEN_TOOLS.md).
 1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
    и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
-2. Реализуй маленькими шагами. После каждого шага получи команды затронутых тестов через
+2. Реализуй по скиллу tdd (.claude/skills/tdd, Codex: .codex/skills/tdd): на согласованном в плане шве
+   сначала падающий тест, затем код, затем рефактор; маленькими шагами. После каждого шага получи команды затронутых тестов через
    node ${GRAPH_SCRIPT} tests --diff origin/main и выполни их через node tools/agents/quiet.mjs <команда>.
 3. Перед PR: один полный прогон применимых lint/typecheck/тестов через quiet.mjs, регрессионный тест на баг,
    ручная проверка сценария приёмки
    на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
-4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
-const REVIEW_GRAPH = `Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
-const withWorkflow = (message) => `${message}
+3а. Видимая владельцу правка (UI, отчёты, поведение AI-постинга): сразу после пуша ветки выполни
+   pnpm dev:ai-posting:preview -- <ветка или номер PR>   (вливает в локальное превью, стек перезагружается сам),
+   и напиши в отчёте «видно на http://localhost:3310». Не жди ответа владельца: CI, ревью и мердж идут параллельно.
+   Конфликт: влей свежий origin/main в ветку и повтори. Если команда пишет, что стек идёт не из превью, это не блокер.
+4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.
+5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR.
+   После второго раунда: CI зелёный и нет жёстких нарушений -> мерж; иначе status: blocked в файле задачи с причиной.`;
+const REVIEW_GRAPH = `Ревью по скиллу code-review (.claude/skills/code-review, Codex: .codex/skills/code-review), две оси отдельно:
+Standards = docs/agents/CODING_STANDARDS.md (жёсткие нарушения отдельно от суждений), Spec = файл задачи tasks/<номер>-*.md.
+Это раунд 1 или 2 из максимум 2: в отчёте только жёсткие нарушения как блокеры, суждения не блокируют мерж.
+Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
+const withWorkflow = (message, planned = false) => `${message}
 
 ---
-${WORKFLOW}`;
+${planned ? WORKFLOW.replace("1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md", "1. Используй приложенный план и указанный в нём узкий список файлов. Сверь его с AGENTS.md") : WORKFLOW}`;
 
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
@@ -239,7 +280,7 @@ function refreshGraph() {
 }
 
 function refreshSite() {
-  if (process.env.NEXELOQ_NO_SITE_REFRESH) return;
+  if (process.env.NEXELOQ_NO_SITE_REFRESH || !isPublisherCheckout(join(dirname(fileURLToPath(import.meta.url)), "..", ".."))) return;
   try {
     const here = dirname(fileURLToPath(import.meta.url));
     spawn(process.execPath, [join(here, "progress.mjs"), "publish"], { detached: true, stdio: "ignore", cwd: join(here, "..", "..") }).unref();
@@ -266,14 +307,15 @@ export function attempt(candidate, instance, opts, config, run = t3) {
   ];
   for (const option of candidateOptions(candidate, instance, config)) args.push("--option", option);
   args.push("--json");
-  if (opts.title) args.push("--title", opts.title);
+  if (opts.title || candidate.trialInstance) args.push("--title", candidate.trialInstance ? `${opts.title ?? "Agent"} [${candidate.model}]` : opts.title);
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const base = opts.kind === "review" || opts.tier === "review" ? `${opts.message}
+  const task = opts.plan ? `${opts.message}\n\n---\nЕдиный план (используй его как источник; не составляй новый план и не перечитывай исследованное без причины):\n${opts.plan}` : opts.message;
+  const base = opts.kind === "review" || opts.tier === "review" ? `${task}
 
 ---
-${REVIEW_GRAPH}` : withWorkflow(opts.message);
+${REVIEW_GRAPH}` : withWorkflow(task, Boolean(opts.plan));
   const res = run(args, withReportBack(withVerifyBrief(base, opts.kind), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
@@ -281,7 +323,7 @@ ${REVIEW_GRAPH}` : withWorkflow(opts.message);
   return { ...out, error, exitCode: res.status };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {
     tier: "standard",
     kind: "",
@@ -303,6 +345,12 @@ function parseArgs(argv) {
     else if (a === "--here") opts.worktree = null;
     else if (a === "--project") opts.project = next();
     else if (a === "--task-file") opts.message = readFileSync(next(), "utf8");
+    else if (a === "--plan") {
+      const path = next();
+      if (!path || path.startsWith("--")) throw new Error("--plan requires a file");
+      opts.plan = readFileSync(path, "utf8").trim();
+      if (!opts.plan) throw new Error("--plan file is empty");
+    }
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
@@ -370,7 +418,7 @@ async function main() {
   }
   if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
     console.log(
-      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--plan <file>] [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
     );
     return;
   }
@@ -381,6 +429,10 @@ async function main() {
     process.exit(64);
   }
   const opts = parseArgs(argv);
+  if (opts.plan && (opts.tier === "review" || opts.kind === "review" || opts.kind === "verify" || opts.critical || opts.tier === "critical" || opts.prefer === "codex")) {
+    console.error("--plan is for non-critical implementation on Haiku or Sonnet only.");
+    process.exit(64);
+  }
   if (opts.kind === "verify" && opts.tier !== "standard") {
     console.error("--kind verify always runs on the standard tier.");
     process.exit(64);
@@ -388,6 +440,12 @@ async function main() {
   if (!opts.message) {
     console.error("Task text is required (argument or --task-file).");
     process.exit(64);
+  }
+  // An oversized coordinator thread hands off instead of starting executors (#119).
+  const handoff = opts.dryRun ? null : handoffBlock({ tier: opts.tier });
+  if (handoff) {
+    console.error(handoff);
+    process.exit(77);
   }
   if (!existsSync(join(T3_HOME, "userdata"))) {
     console.error(`T3 Code data not found in ${T3_HOME}. Open T3 Code once.`);
@@ -397,9 +455,13 @@ async function main() {
   const config = readConfig(dirname(STATE_FILE));
   const instances = providerInstances(config);
   const usage = await currentUsage(config);
+  const trial = config.astraTrial;
+  const trialState = readJson(TRIAL_STATE, {});
+  const routing = { ...opts, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
-  for (const candidate of routeCandidates(opts)) {
+  for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
+      if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
       if (isExhausted(state, instance)) continue;
       const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
       if (blocked) {
@@ -420,6 +482,22 @@ async function main() {
       if (!providerInstances(config)[candidate.family].includes(instance) ||
           checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
             usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config) : usage })) continue;
+      if (candidate.trialInstance) {
+        const live = await currentUsage(config);
+        const lock = `${TRIAL_STATE}.lock`;
+        try {
+          mkdirSync(dirname(TRIAL_STATE), { recursive: true });
+          mkdirSync(lock);
+        } catch { continue; }
+        try {
+          const latest = readJson(TRIAL_STATE, {});
+          const now = new Date();
+          const starts = Array.isArray(latest.starts) ? latest.starts : [];
+          const allowed = routeCandidates({ ...routing, now, starts, reading: live.codexQuotaReads?.[instance] })[0]?.trialInstance;
+          if (!allowed) continue;
+          writeFileSync(TRIAL_STATE, `${JSON.stringify({ ...latest, starts: [...starts.filter((s) => typeof s === "string" && s.startsWith(now.toISOString().slice(0, 10))), now.toISOString()] }, null, 2)}\n`, { mode: 0o600 });
+        } finally { rmSync(lock, { recursive: true, force: true }); }
+      }
       attempts += 1;
       const branch =
         opts.branch && attempts > 1

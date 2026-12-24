@@ -1,5 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { TelegramUserAccountStatus } from '@prisma/client';
+import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import { decryptTelegramMtprotoCredentials } from '../../../telegram/shared/mtproto/telegram-mtproto-credentials';
 import { TelegramUserAccountLoginFinalizer } from './telegram-user-account-login-finalizer';
 
 describe('TelegramUserAccountLoginFinalizer', () => {
@@ -47,9 +52,16 @@ describe('TelegramUserAccountLoginFinalizer', () => {
       } as never,
     );
 
+    const wakeKeys: string[] = [];
+    const onWake = (key: string) => wakeKeys.push(key);
+    scheduledTaskWakeNotifier.on('changed', onWake);
     await expect(
-      finalizer.finalize(account, { session: 'plain-session', profile }),
+      finalizer
+        .finalize(account, { session: 'plain-session', profile })
+        .finally(() => scheduledTaskWakeNotifier.off('changed', onWake)),
     ).resolves.toBe(connected);
+    // A newly connected account can arm automatic tasks such as discovery.
+    expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(updateMany).toHaveBeenCalledWith({
       where: {
         id: account.id,
@@ -74,6 +86,46 @@ describe('TelegramUserAccountLoginFinalizer', () => {
     expect(JSON.stringify(updateMany.mock.calls)).not.toContain(
       'plain-session',
     );
+  });
+
+  it('stores a session that the real encryption service reads back', async () => {
+    const encryption = new TokenEncryptionService(
+      new ConfigService({
+        BOT_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      }),
+    );
+    const apiHash = encryption.encrypt('synthetic-api-hash');
+    const row: Record<string, unknown> = {
+      ...account,
+      apiId: '12345',
+      apiHashEncrypted: apiHash.encrypted,
+      apiHashIv: apiHash.iv,
+      apiHashAuthTag: apiHash.authTag,
+    };
+    const finalizer = new TelegramUserAccountLoginFinalizer(
+      {
+        telegramUserAccountIntegration: {
+          updateMany: ({ data }: { data: Record<string, unknown> }) => {
+            Object.assign(row, data);
+            return Promise.resolve({ count: 1 });
+          },
+          findFirstOrThrow: () => Promise.resolve(row),
+        },
+      } as never,
+      encryption,
+    );
+    const session = `synthetic-session-${randomBytes(96).toString('base64')}`;
+
+    const stored = await finalizer.finalize(account, { session, profile });
+    const credentials = decryptTelegramMtprotoCredentials(
+      encryption,
+      stored as never,
+    );
+
+    // Boolean assertions keep the values out of a failure report.
+    expect(credentials.session === session).toBe(true);
+    expect(credentials.apiHash === 'synthetic-api-hash').toBe(true);
+    expect(JSON.stringify(stored).includes(session)).toBe(false);
   });
 
   it('rejects a stale completion before reading back an account', async () => {

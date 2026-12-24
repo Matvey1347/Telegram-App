@@ -6,11 +6,17 @@ export const managedPostDeliveryContext = new AsyncLocalStorage<{
   postId: string;
   owner: string;
   signal: AbortSignal;
+  // Senders (BOT:<id>) that refused this post during the current claim; the
+  // publisher adds to it so a failover never returns to a refused sender.
+  refusedSenders?: Set<string>;
+  // Senders (BOT:<id>) whose confirmed 429 operation this claim may hand to a
+  // reserve bot (plan 5.5); never the accepted or uncertain operations.
+  rateLimited?: ReadonlySet<string>;
 }>();
 
 /** Fences a preflight that resumes after its dispatcher deadline or process lease. */
 export async function assertManagedPostDeliveryActive(
-  prisma: PrismaService,
+  prisma: Pick<PrismaService, 'telegramManagedPost'>,
   postId: string,
 ) {
   const context = managedPostDeliveryContext.getStore();

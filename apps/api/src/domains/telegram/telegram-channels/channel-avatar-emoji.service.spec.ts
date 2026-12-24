@@ -236,7 +236,7 @@ describe('ChannelAvatarEmojiService', () => {
     expect(f.icon.upsert.mock.calls[0][0]).toMatchObject({
       create: {
         workspaceId: f.row.workspaceId,
-        emoji: '![📢](tg://emoji?id=123456789)',
+        emoji: '![📣](tg://emoji?id=123456789)',
       },
     });
   });

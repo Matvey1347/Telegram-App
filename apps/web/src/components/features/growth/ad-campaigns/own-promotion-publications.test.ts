@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ownPromotionPost, ownPromotionTargets } from "./own-promotion-publications";
-import { promotionLinkTitle } from "./own-promotion-invite-links";
+import { placementLinkName } from "./placement-link-name";
 
 describe("own-channel tracking links", () => {
   const shared = "https://t.me/+shared";
@@ -32,8 +32,9 @@ describe("own-channel tracking links", () => {
 
   it("requires ready content and a real link, and preserves placement details in the Telegram title", () => {
     expect(ownPromotionPost("CUSTOM", post, targets, () => undefined, "second")).toBeNull();
-    const title = promotionLinkTitle("Very long publishing channel name", "2026-11-25", 1250);
+    const title = placementLinkName({ partner: "Very long publishing channel name", date: "2026-11-25" });
     expect(Array.from(title).length).toBeLessThanOrEqual(32);
-    expect(title).toContain("2026-11-25 · 1250");
+    expect(title).toBeTruthy();
+    expect(title.endsWith("//25/11")).toBe(true);
   });
 });

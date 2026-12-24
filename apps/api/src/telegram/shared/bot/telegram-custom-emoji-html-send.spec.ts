@@ -33,10 +33,43 @@ describe('Telegram custom emoji HTML send', () => {
     ]);
   });
 
+  it('retries a rejected expandable quote with only its custom emoji replaced', async () => {
+    const html =
+      '<tg-emoji emoji-id="1">✔️</tg-emoji> <blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> News</blockquote>';
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(rejection("Bad Request: can't parse entities"))
+      .mockResolvedValue({ message_id: 3 });
+    await expect(sendTelegramCustomEmojiHtml(html, send)).resolves.toEqual({
+      message_id: 3,
+    });
+    expect(send.mock.calls).toEqual([
+      [html],
+      [
+        '<tg-emoji emoji-id="1">✔️</tg-emoji> <blockquote expandable>📢 News</blockquote>',
+      ],
+    ]);
+  });
+
+  it('removes all custom emoji on a confirmed custom-emoji rejection with a quote', async () => {
+    const html =
+      '<tg-emoji emoji-id="1">✔️</tg-emoji> <blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> News</blockquote>';
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(rejection('CUSTOM_EMOJI_NOT_ALLOWED'))
+      .mockResolvedValue({ message_id: 4 });
+    await sendTelegramCustomEmojiHtml(html, send);
+    expect(send.mock.calls).toEqual([
+      [html],
+      ['✔️ <blockquote expandable>📢 News</blockquote>'],
+    ]);
+  });
+
   it.each([
     new Error('network timeout'),
     rejection('CUSTOM_EMOJI_NOT_ALLOWED', 400, false),
     rejection('CUSTOM_EMOJI_NOT_ALLOWED', 429),
+    rejection('CUSTOM_EMOJI_NOT_ALLOWED', 403),
     rejection('chat not found'),
   ])('never retries an ambiguous or unrelated error: %s', async (error) => {
     const send = jest.fn().mockRejectedValue(error);

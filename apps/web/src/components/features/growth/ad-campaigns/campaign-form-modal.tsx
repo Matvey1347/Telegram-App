@@ -40,6 +40,7 @@ import {
 } from "./campaign-form-draft";
 import { PromoPicker, usePromoChoices } from "./promo-picker";
 import { CampaignInviteLinksSelect } from "./campaign-invite-links-select";
+import { CampaignCreativeSelect } from "./campaign-creative-select";
 import { accountAdCampaignSelectOption } from "./ad-campaign-view-options";
 import { AdFormSkeleton } from "./ad-form-skeleton";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -77,6 +78,7 @@ type CampaignSource = {
 };
 type CampaignInitial = Partial<AdCampaign> & {
   assignedMember?: { id?: string } | null;
+  workspaceCreativeId?: string | null;
   promoIds?: string[];
   inviteLinkIds?: string[];
   advertisingChannels?: CampaignSource[];
@@ -130,6 +132,7 @@ function initialValues(row?: CampaignInitial): CampaignValues {
         telegramChannelId: row.telegramChannelId ?? "",
         assignedMemberId:
           row.assignedMemberId ?? row.assignedMember?.id ?? null,
+        workspaceCreativeId: row.workspaceCreativeId ?? null,
         promoIds: Array.isArray(row.promoIds)
           ? row.promoIds
           : row.promoId
@@ -154,6 +157,7 @@ function initialValues(row?: CampaignInitial): CampaignValues {
     : {
         telegramChannelId: "",
         assignedMemberId: null,
+        workspaceCreativeId: null,
         promoIds: [],
         inviteLinkIds: [],
         inviteLinkWindows: {},
@@ -177,6 +181,7 @@ export function CampaignModal({
   initial,
   channels,
   loading = false,
+  submitting = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -185,6 +190,7 @@ export function CampaignModal({
   initial?: CampaignInitial;
   channels: CampaignChannel[];
   loading?: boolean;
+  submitting?: boolean;
 }) {
   const {
     register,
@@ -297,6 +303,17 @@ export function CampaignModal({
       onClose={onClose}
       title={title}
       titleIcon={featureModalIcon("campaign")}
+      loading={submitting}
+      footer={
+        !loading && (initial || !campaignDrafts.pendingDrafts.length) ? (
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" type="button" disabled={submitting} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" form="campaign-form" loading={submitting} disabled={Boolean(initial?.id && (windowsQuery.isLoading || windowsQuery.isError))}>Save</Button>
+          </div>
+        ) : undefined
+      }
     >
       {loading ? <AdFormSkeleton /> : null}
       {!loading && !initial && campaignDrafts.pendingDrafts.length ? (
@@ -312,6 +329,7 @@ export function CampaignModal({
       ) : null}
       {!loading && (initial || !campaignDrafts.pendingDrafts.length) ? (
         <form
+          id="campaign-form"
           className="space-y-3"
           onSubmit={handleSubmit(async (value) => {
             if (initial?.id && (windowsQuery.isLoading || windowsQuery.isError)) return;
@@ -323,6 +341,7 @@ export function CampaignModal({
                 date: value.date,
                 notes: value.notes,
                 assignedMemberId: value.assignedMemberId || null,
+                workspaceCreativeId: value.workspaceCreativeId || null,
                 promoIds: value.promoIds || [],
                 inviteLinkIds: value.inviteLinkIds || [],
                 ...(Number.isFinite(Number(price)) && Number(price) > 0
@@ -457,6 +476,12 @@ export function CampaignModal({
             <FormField label="Notes">
               <Textarea rows={1} {...register("notes")} />
             </FormField>
+            <FormField label="Creative">
+              <CampaignCreativeSelect
+                value={watch("workspaceCreativeId") ?? null}
+                onChange={(id) => setValue("workspaceCreativeId", id, { shouldDirty: true })}
+              />
+            </FormField>
           </div>
           <input
             type="hidden"
@@ -464,12 +489,6 @@ export function CampaignModal({
           />
           <input type="hidden" {...register("accountId")} />
           {windowsQuery.isError && <p role="alert" className="text-sm text-red-400">Не удалось загрузить даты ссылок. Закройте окно и попробуйте снова.</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" type="button" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={Boolean(initial?.id && (windowsQuery.isLoading || windowsQuery.isError))}>Save</Button>
-          </div>
         </form>
       ) : null}
     </Modal>

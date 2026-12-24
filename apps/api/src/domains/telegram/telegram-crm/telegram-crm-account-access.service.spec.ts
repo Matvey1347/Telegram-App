@@ -27,7 +27,7 @@ describe('TelegramCrmAccountAccessService', () => {
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'account-1', workspaceId: 'workspace-1' },
-        select: expect.not.objectContaining({ assignedMemberId: true }),
+        select: expect.objectContaining({ assignedMemberId: true }),
       }),
     );
   });

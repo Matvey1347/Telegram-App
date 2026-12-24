@@ -1,6 +1,9 @@
+import { ConflictException } from '@nestjs/common';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import { commitManualSchedule } from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 
 describe('TelegramManagedPostPublicationService failure persistence', () => {
@@ -74,7 +77,10 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
         workspaceId: 'workspace-1',
         telegramChannelId: 'channel-1',
         OR: expect.arrayContaining([
-          { status: TelegramManagedPostStatus.PUBLISHING, deliveryClaimOwner: null },
+          {
+            status: TelegramManagedPostStatus.PUBLISHING,
+            deliveryClaimOwner: null,
+          },
         ]),
       }),
       data: {
@@ -129,6 +135,7 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
         {
           telegramManagedPostSendOperation: { deleteMany },
           telegramManagedPost: {
+            findFirst: jest.fn().mockResolvedValue(null),
             updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           },
         } as never,
@@ -146,9 +153,16 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
       if (action === 'publish')
         await service.publishManagedPostNow('user', 'channel', 'post', {});
       else
-        await service.scheduleManagedPost('user', 'channel', 'post', {
-          scheduledAt: new Date(Date.now() + 60_000).toISOString(),
-        });
+        // Scheduling resets them inside its own success transaction.
+        await commitManualSchedule(
+          { telegramManagedPostSendOperation: { deleteMany } } as never,
+          {
+            id: 'post',
+            workspaceId: 'workspace',
+            telegramChannelId: 'channel',
+          },
+          { publicationSlotId: null },
+        );
       expect(
         rows
           .filter(
@@ -169,9 +183,98 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
           }),
         ]),
       );
-      expect(publisher.publishManagedPost).toHaveBeenCalledTimes(1);
+      expect(publisher.publishManagedPost).toHaveBeenCalledTimes(
+        action === 'publish' ? 1 : 0,
+      );
     },
   );
+
+  it.each([
+    ['a live foreign claim', 'dispatcher:other', 60_000, true],
+    ['an expired claim', 'dispatcher:other', -60_000, false],
+    ['no claim', null, 0, false],
+  ])(
+    'manual publish with %s: 409 only for a live claim, before any write',
+    async (_name, owner, ttlMs, rejected) => {
+      const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+      const publisher = {
+        publishManagedPost: jest.fn().mockResolvedValue({ id: 'post' }),
+      };
+      const service = new TelegramManagedPostPublicationService(
+        {
+          telegramManagedPostSendOperation: { deleteMany },
+          telegramManagedPost: {
+            findFirst: jest.fn().mockResolvedValue({
+              deliveryClaimOwner: owner,
+              deliveryClaimExpiresAt: owner
+                ? new Date(Date.now() + ttlMs)
+                : null,
+            }),
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          },
+        } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { workspace: jest.fn().mockResolvedValue('workspace') } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        publisher as never,
+      );
+      const call = service.publishManagedPostNow('user', 'channel', 'post', {});
+      if (rejected) {
+        await expect(call).rejects.toBeInstanceOf(ConflictException);
+        expect(deleteMany).not.toHaveBeenCalled();
+        expect(publisher.publishManagedPost).not.toHaveBeenCalled();
+      } else {
+        await expect(call).resolves.toEqual({ id: 'post' });
+        expect(publisher.publishManagedPost).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it('lets the claim owner itself publish without a 409', async () => {
+    const publisher = {
+      publishManagedPost: jest.fn().mockResolvedValue({ id: 'post' }),
+    };
+    const service = new TelegramManagedPostPublicationService(
+      {
+        telegramManagedPostSendOperation: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+        telegramManagedPost: {
+          findFirst: jest.fn().mockResolvedValue({
+            deliveryClaimOwner: 'dispatcher:self',
+            deliveryClaimExpiresAt: new Date(Date.now() + 60_000),
+          }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { workspace: jest.fn().mockResolvedValue('workspace') } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      publisher as never,
+    );
+    await expect(
+      managedPostDeliveryContext.run(
+        {
+          postId: 'post',
+          owner: 'dispatcher:self',
+          signal: new AbortController().signal,
+        },
+        () => service.publishManagedPostNow('user', 'channel', 'post', {}),
+      ),
+    ).resolves.toEqual({ id: 'post' });
+  });
 
   it('wakes ad-sale reconciliation after a linked post is published', () => {
     const wake = jest.fn();
@@ -282,11 +385,7 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
           publicationSlotId: 'slot-1',
         }),
       ).resolves.toEqual({ id: 'post-1' });
-      expect(updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { publicationSlotId: 'slot-1' },
-        }),
-      );
+      expect(updateMany).not.toHaveBeenCalled();
       expect(publisher.publishManagedPost).toHaveBeenCalledWith(
         'workspace-1',
         'channel-1',
@@ -296,6 +395,8 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
         'user-1',
         false,
         expect.any(Function),
+        undefined,
+        { publicationSlotId: 'slot-1' },
       );
     } finally {
       jest.useRealTimers();

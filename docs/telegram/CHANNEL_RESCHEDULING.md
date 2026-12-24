@@ -102,6 +102,13 @@ connection must await confirmed shutdown. Unconfirmed shutdown retains ownership
 Read cleanup has a five-second waiting bound without releasing the live lease.
 This reuses the existing CRM socket and adds no idle socket, timer or DB work.
 
+For the explicit legacy operator withdrawal, an idle CRM borrower in the
+same API process can yield the exact original sender session. The operator
+reserves its turn before closing the CRM transport. Active requests and other
+borrowers keep their connection. The isolated client requires confirmed
+shutdown, uses one DELETE attempt, and releases the session before CRM
+reconnects through its existing recovery path.
+
 The authenticated `GET :id/recovery-managed-posts-snapshot` returns bounded
 read-only evidence: each connected linked sender's full queue, one published
 history, explicit per-account errors and its completeness flag. It never runs
@@ -329,3 +336,14 @@ API build, web typecheck and 72 targeted regressions passed. The aggregate
 release check retains 27 existing architectural violations; no protected-branch
 push or guard bypass was performed. Deployment used explicit source uploads.
 Recovery ports 3003/3004/4003 have no task-owned listeners.
+
+## Returning a confirmed missing schedule to drafts
+
+The existing return-to-draft command accepts `{ "onlyIfMissing": true }` for a
+native post already marked missing. The original sender's current queue and
+bounded channel history must both be readable. Matching messages, possible
+replacements, existing drafts, claims and unfinished operations block the change.
+The command preserves the post and records its previous slot and scheduled IDs
+in its revision. The revision note also retains the publication slot ID when
+one was assigned. The command uses two Telegram reads per selected post and no Telegram
+mutations. The lookup is explicit and bounded, with no background work.

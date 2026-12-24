@@ -9,7 +9,40 @@ type CheckoutIntent = Omit<CreateTelegramAdSaleCheckoutDto, 'payment'> & {
   payment?: CreateTelegramAdSaleCheckoutDto['payment'];
 };
 
-export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
+// Browsers add two-decimal shares as floats (0.57 + 1.34 = 1.9100000000000001).
+// Such noise is a few float ulps of the total; 1e-12 of it leaves room for
+// thousands of shares; the half-cent cap keeps every whole-cent difference
+// a mismatch, however large the total.
+const FLOAT_NOISE_RATIO = decimal('1e-12');
+const HALF_CENT = decimal('0.005');
+
+/** A split total's payment that differs from the total only by float noise is
+ * the total: store the exact amount the user agreed to. Real mismatches stay. */
+export function normalizeCheckoutPayment(
+  dto: CheckoutIntent,
+): CheckoutIntent['payment'] {
+  const { payment, priceAllocation } = dto;
+  if (!payment || priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
+    return payment;
+  }
+  const total = decimal(priceAllocation.totalAmount);
+  const noise = decimal(payment.amount).minus(total).abs();
+  return noise.lt(HALF_CENT) && noise.lte(total.abs().times(FLOAT_NOISE_RATIO))
+    ? { ...payment, amount: priceAllocation.totalAmount }
+    : payment;
+}
+
+export function checkoutAgreedPrices(
+  dto: CheckoutIntent,
+  options: { enforceMinimumShare?: boolean } = {},
+): number[] {
+  if (dto.dealKind === 'LEADS') {
+    const priced = dto.placements.some((item) => (item.agreedPrice ?? 0) !== 0);
+    if (dto.priceAllocation || priced) {
+      throw new BadRequestException('Lead deals require unpriced placements');
+    }
+    return dto.placements.map(() => 0);
+  }
   if (dto.priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
     return dto.placements.map((placement) => placement.agreedPrice);
   }
@@ -28,6 +61,7 @@ export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
         key: `${placement.telegramChannelId}:${index}`,
         weight: placement.recommendedPrice,
       })),
+      options,
     ).map((share) => share.amount);
   } catch (error) {
     throw new BadRequestException(
@@ -63,26 +97,36 @@ export function assertCheckoutReplayMatches(
   generatedPaymentTimestamp = false,
 ): void {
   const prices = checkoutAgreedPrices(dto);
-  const remaining = [...sale.placements];
+  // Deals saved before the 0.01 minimum share rule keep their old prices.
+  const legacyPrices = checkoutAgreedPrices(dto, {
+    enforceMinimumShare: false,
+  });
+  const placementsMatchPrices = (expected: number[]): boolean => {
+    const remaining = [...sale.placements];
+    return (
+      dto.placements.length === remaining.length &&
+      dto.placements.every((requested, index) => {
+        const match = remaining.findIndex(
+          (saved) =>
+            saved.telegramChannelId === requested.telegramChannelId &&
+            new Date(saved.scheduledAt).getTime() ===
+              new Date(requested.scheduledAt).getTime() &&
+            saved.currency === requested.currency &&
+            decimal(saved.agreedPrice).equals(expected[index]) &&
+            (saved.telegramAdProductId ?? null) ===
+              (requested.telegramAdProductId ?? null) &&
+            (saved.telegramChannelNetworkId ?? null) ===
+              (requested.telegramChannelNetworkId ?? null),
+        );
+        if (match < 0) return false;
+        remaining.splice(match, 1);
+        return true;
+      })
+    );
+  };
+  // One whole allocation variant must match, never a per-placement mix.
   const placementsMatch =
-    dto.placements.length === remaining.length &&
-    dto.placements.every((requested, index) => {
-      const match = remaining.findIndex(
-        (saved) =>
-          saved.telegramChannelId === requested.telegramChannelId &&
-          new Date(saved.scheduledAt).getTime() ===
-            new Date(requested.scheduledAt).getTime() &&
-          saved.currency === requested.currency &&
-          decimal(saved.agreedPrice).equals(prices[index]) &&
-          (saved.telegramAdProductId ?? null) ===
-            (requested.telegramAdProductId ?? null) &&
-          (saved.telegramChannelNetworkId ?? null) ===
-            (requested.telegramChannelNetworkId ?? null),
-      );
-      if (match < 0) return false;
-      remaining.splice(match, 1);
-      return true;
-    });
+    placementsMatchPrices(prices) || placementsMatchPrices(legacyPrices);
   const payments = sale.payments ?? [];
   const existing = payments.find((payment) => payment.idempotencyKey === key);
   const paymentMatches = dto.payment
@@ -96,6 +140,7 @@ export function assertCheckoutReplayMatches(
       existing.notes === (dto.payment.notes?.trim() || null)
     : sale.financeSkipped === true && !payments.length;
   if (
+    (sale.dealKind ?? 'PLACEMENT') !== (dto.dealKind ?? 'PLACEMENT') ||
     sale.settlementCurrency !== dto.settlementCurrency ||
     (sale.externalChannelOwner ?? null) !==
       (dto.externalChannelOwner?.trim() || null) ||

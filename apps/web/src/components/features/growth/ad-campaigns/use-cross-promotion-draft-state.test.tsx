@@ -134,4 +134,13 @@ describe("useCrossPromotionDraftState", () => {
     expect(localStorage.getItem("ads:cross-promotion:OWN_CHANNELS:draft:default")).toContain("OWN_CHANNELS restored");
   });
 
+  it("starts a new promotion with the channel and local time of the chosen place", async () => {
+    const slot = { channelId: "city", at: "2026-12-22T17:30:00.000Z" };
+    const { result } = renderHook(
+      () => useCrossPromotionDraftState({ open: true, initial: null, kind: "DIRECT_MUTUAL", initialDraftId: null, slot }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.publisherIds).toEqual(["city"]));
+    expect(result.current).toMatchObject({ date: "2026-12-22", time: "18:30" });
+  });
 });

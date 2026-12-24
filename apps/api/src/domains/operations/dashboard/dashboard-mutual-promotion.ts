@@ -62,7 +62,7 @@ export function readDashboardMutualPromotion(
         AND link."telegramChannelId" = measurement."channelId"
         AND link."workspaceId" = ${workspaceId}
       JOIN "TelegramChannel" channel ON channel."id" = measurement."channelId"
-        AND channel."workspaceId" = ${workspaceId} AND NOT channel."isTest"
+        AND channel."workspaceId" = ${workspaceId}
         AND channel."archivedAt" IS NULL
       LEFT JOIN LATERAL (
         SELECT snapshot."joinedCount", snapshot."requestedCount"

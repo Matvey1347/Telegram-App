@@ -26,6 +26,27 @@ remote operation was not identified. Restart restored service, not the defect.
   observed Telegram confirmation instead of being blindly sent a second time.
 - Scheduled and stale-recovery deadlines are queried separately; an old
   PUBLISHING record must not hide a newer SCHEDULED deadline.
+- At startup the first wake is armed from the persisted deadlines before any
+  other work. Every due-deadline lane then starts on its own, so a stalled lane
+  never delays another. Publication lanes (`*.publish_due`) run outside any
+  queue and resolve from the due posts themselves; a missing publication config
+  is recreated on its own (also on a due-work signal), independent of the other
+  system defaults. A failure is retried by the recovery wake.
+- Maintenance database work (other due deadlines, system defaults, automatic
+  task recovery) shares one slot, so it cannot take the pool from publication.
+  A maintenance deadline is read in one short transaction on one connection
+  with `lock_timeout` 5 s and `statement_timeout` 15 s. A holder that keeps
+  others waiting longer than 60 seconds hands the slot on. Recovery refreshes
+  workspaces and re-enables configs one row at a time, each re-enable
+  conditional on the auto-disarmed snapshot, so a manual disable is kept.
+- Whenever a startup step settles, even late, its outcome is logged once and
+  the wake is re-armed. A step is never restarted.
+- Only task keys known to the running build are wake deadlines. A config with
+  an unknown key (rolled-back build, manual SQL) is skipped and logged once per
+  key instead of re-arming the timer at 0 ms.
+- A run attempt is identified by its `startedAt`, moved in the same transaction
+  as the occurrence claim. Only the current attempt records the outcome, advances the schedule
+  and notifies; a superseded executor writes nothing.
 
 ## Required regression gates
 
@@ -41,6 +62,13 @@ same future instant; verify Telegram message IDs, accepted timestamps, placement
 statuses and notification status. Repeat with maintenance stalled and a channel
 permission failure. Do not create real public posts as an unsolicited test.
 
+## Parallel calls on one post
+
+A failure record never overwrites `PUBLISHED` (`status: { not: PUBLISHED }` on
+the write), so `deleteAt` and VP delivery confirmation survive a losing parallel
+call. A manual publish against another owner's live claim gets 409 before any
+write. The per-post claim stays atomic; nothing waits or queues.
+
 ## Durable recovery and remote uncertainty
 
 Each immediate send now has an immutable post/ordinal/payload/source identity.
@@ -51,6 +79,38 @@ other definite 4xx responses become actionable BLOCKED failures. Network failure
 5xx, lost responses and failed acknowledgement persistence are UNKNOWN and enter
 remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
+Manual scheduling resets them, and stores the publication slot, only in the
+transaction of a successful schedule: a refused request changes neither. The
+slot is claimed in the same admission. An advertising or VP post is refused only
+for a post at that exact instant (in a content slot: another protected post) or
+for another slot request still in flight, never for a busy lock, an admission
+without a slot or a post elsewhere within the second. All claims of one
+instant share one lock. Advertising priority stays: a content post already
+stored in a content slot does not refuse a later advertising or VP post.
+
+Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
+from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
+to 4 hours, then every 4 hours, with a last one at 24 hours (16 in total). The
+post then stays `FAILED` with no next attempt and a message asking for a manual
+check; the due task and VP re-admission do not restart it. VP ends the logical
+publish work as `FAILED` once no other channel of it still waits. The post's check button
+still recovers it. Regressions: dispatcher spec and
+`telegram-managed-post-unknown-check.postgres.integration.spec.ts`.
+
+MTProto `publishPost` tells these apart itself. Before the first change on
+Telegram every failure is a rejection (RPC 400/401/403 keep their code, FLOOD_WAIT
+becomes 429; connection, media and cancellation failures may retry on the next dispatcher
+pass without an added delay, at most 5 attempts, then BLOCKED). After it, only an RPC 400/401/403/420 with no accepted
+part is definite. `RANDOM_ID_DUPLICATE`, any refusal that follows a hidden
+library retry after a server error, and any refusal after the sender was replaced
+(DC switch) stay UNKNOWN.
+
+A native schedule's admission follows the same classification: a definite
+non-send releases it, so the post can be scheduled again; an unclear outcome
+keeps it. The owner releases it with the post's check button, which refuses while
+the sending account's queue (history too once due) has an unowned message at that
+time, or while the post is claimed. An admission without a recorded sender stays
+held. The publisher never waits for a late admission.
 
 For ordinary posts, replace a native schedule only under its scoped claim and
 through the original sender. Check the stored channel, IDs, content and prior
@@ -59,6 +119,120 @@ exact IDs before sending the replacement. A timeout or an empty queue seen by
 another reader cannot clear an unresolved claim. Channel reset takes explicit
 post IDs and reports each item separately. An empty selection performs zero
 remote mutations. This flow does not own advertising or VP posts.
+
+A pending explicit Bot API conversion can be recovered with a standalone
+`PATCH /api/telegram-channels/:id/managed-posts/:postId` containing
+`{"recoverNativeScheduleToBotApi":true}`. An earlier request must have received
+an explicit channel-wide `CHAT_ADMIN_REQUIRED` rejection from
+`DeleteScheduledMessages`. Conversion uses an isolated MTProto connection
+with one request attempt, so the rejection cannot follow a hidden client
+retry. If the sender's session cannot be obtained before the deadline, the
+request stops. The rejection stores a fingerprint of the original messages
+with the blocking claim. An in-flight request, a lost reply, an incomplete
+ACK and a legacy claim without this evidence retain their fence.
+
+The original MTProto sender must still see every scheduled ID at the same
+future time and with the same fingerprint. For plain messages and ordinary
+photos this includes photo identity, exact caption and Telegram entities,
+including link destinations. Recovery uses the saved bot and payload. After
+rotating the claim by compare-and-set and completing local checks, it reads
+and verifies the identity on the same connection immediately before deletion.
+Only an acknowledgement covering every original ID for the same channel without
+a publication mapping opens the Bot API deadline.
+
+Telegram accepts IDs but does not support a conditional delete by message version.
+A concurrent external edit can land between the last read and deletion. When the
+operation requires protection against external edits in that interval, leave the
+claim fenced unless exclusive editing of the original can be established.
+
+For an unconfirmed legacy claim with a visible native schedule, record the
+original sender, channel, IDs and deadline and let Telegram publish it in its
+existing slot. Verify the live message IDs from the original account after
+the deadline and attach that evidence to the incident for reconciliation.
+When an ID is missing, reopening Bot API delivery requires a durable Telegram
+cancellation receipt covering the exact original channel and IDs, or
+equivalent authoritative evidence that they were removed and never published.
+A different reader's queue, partial ID matches and absence from bounded history
+do not establish this. Keep the claim fenced until an audited reconciliation
+resolves the recorded outcome.
+
+For owner-approved withdrawal of an exact visible legacy original, use
+`GET /api/telegram-channels/:channelId/managed-posts/:postId/operator-legacy-withdrawal`
+to obtain the sender, Telegram payload, schedule, slot, revision and approval
+digest. Verify the original account's Telegram user ID independently of a
+current login if the integration was reauthorized. Add only the reviewed
+digest to the deployment's `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS` list.
+With the setting unset or blank, the operator endpoint admits zero withdrawals.
+A malformed entry, including an empty field in a comma-separated list,
+disables the whole list and logs a warning without exposing any entries. The
+publication workers start normally.
+
+The owner then sends a POST to the same route with `expectedClaim`,
+`expectedRevision`, `expectedTelegramUserId` and `approvedFingerprint`.
+A changed tuple requires a new review. The owner authorization and the
+approval digest cover only one ordinary first-party post. The transaction
+fences that exact claim and stores the approved Telegram snapshot, the Bot
+payload and a local revision. The isolated MTProto connection verifies the
+original administrator and rereads the full scheduled payload immediately
+before its one deletion request. Telegram's version limitation still applies.
+
+One deletion update for the exact channel and complete original ID set,
+without `sent_messages`, is required. Split updates, repeated updates and
+duplicate IDs provide no acknowledgement. The application records that ACK
+before reading the original queue for absence. A competing old DELETE can
+remove the same native IDs first. It cannot change the local claim or delete a
+later Bot API delivery. Both the exact ACK and absence are required before
+the application atomically opens Bot API at the original future deadline and
+slot. The audit survives projection.
+
+After a failed readback or interrupted projection, an owner can repeat the
+same approved POST for an `ACKED` journal. It verifies the original account
+and reads the queue. It never issues another DELETE. A `PREPARED` journal
+stays resumable under the operator claim, including during the final queue
+read. Repeating the approved POST revalidates the original sender, snapshot
+and future slot. An atomic transition to `DISPATCHING` fences every competing
+attempt immediately before DELETE. The original legacy claim stays retired.
+Only the live invocation that won the transition can return the journal to
+`PREPARED` if its final checkpoint stops it before calling Telegram. A crash
+or uncertain dispatch keeps `DISPATCHING` fenced. A definitive channel-wide
+rejection is recorded separately.
+
+Scheduled import checks the durable withdrawal journal after reading existing
+posts. Evidence blocks import only in the same workspace and channel for the
+same Telegram account, scheduled message ID and date, including when a stale
+queue snapshot arrives after Bot API projection cleared the local native IDs.
+The journal belongs to the channel and survives deletion of the converted post.
+
+To release a future slot held by a `MISSING` native duplicate whose identical
+content is already published, use `GET .../operator-legacy-withdrawal/missing-duplicate?publishedPostId=`.
+It requires the original sender's complete queue, a complete exact-ID lookup and
+complete history showing only the one published copy. The queue is read on the
+history read's connection with its resolved channel: resolving a private channel
+again can outlast the 20-second dialog scan. A failed read is logged with the
+read and, for our own deadlines, the deadline that expired. Partial reads, claims,
+uncertain sends, ads, VP, batches, albums and inline buttons are refused. The live
+caption must carry the same link destinations, custom emoji, mentions and styles,
+and the live photo is downloaded and compared with the stored one; anything
+unreadable is refused. The comparison tolerates Telegram's re-encoding, so check
+the live photo by eye for faint edits before approving. No other published post
+or synced channel message, of any age, may have the same text, and a Telegram
+search of the whole channel for the caption's words must be complete and return
+only the known copy. A caption without words to search for is refused. Append the
+reviewed digest to `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`, keeping existing entries
+(one malformed or empty entry disables the whole list), then POST
+`publishedPostId`, `expectedRevision` and `approvedFingerprint` to the same route.
+The operation makes no Telegram send or delete. One transaction rechecks both
+rows, retires the duplicate as `FAILED`, clears its time and slot, and records the
+proof in the withdrawal journal, which also blocks a later import of that
+scheduled ID and date. Import and retirement take the same lock for that channel
+and scheduled ID, and the import rereads the journal under it before writing, so
+an import that was already downloading media cannot recreate the row. Any change to the duplicate's row, including a sync that
+rewrites `MISSING`, invalidates the approval and needs a new preview.
+
+Missing-schedule sync compares the native schedule, sender, revision, IDs and
+unclaimed state it observed before writing. Run the compatible sync and Bot
+API workers before enabling approvals. A stale worker using an unconditional
+missing write can still invalidate a claimed withdrawal until upgraded.
 
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
@@ -181,6 +355,14 @@ Telegram-native schedules. The deadline and destination of the accepted post
 stay intact. For native replacement, admission completes before removing the
 previous schedule.
 
+IDs accepted for a first native schedule are written in one statement before
+the projection transaction, in one batch with the admission release (and,
+for a manual request, its publication slot and journal reset). If the
+projection then fails or expires, the post stays `SCHEDULED` with those IDs;
+nothing is sent again. If that batch fails too, the post is not marked `FAILED`,
+the admission stays held and the write is repeated in the background after 2 s,
+15 s, 1 and 5 minutes. A restart or a longer outage in that window loses the IDs. Replacements keep their own acknowledgement in the recovery journal.
+
 A native request whose result could not be persisted retains its admission.
 Verify the corresponding account, channel, content, instant and Telegram IDs
 before reconciling. For replacement, the verified native acknowledgement
@@ -211,7 +393,12 @@ after another; each channel moves on its own, and a refusal of one never undoes
 another. The plan then shows `to` for the accepted channels (a conditional
 write on the plan's `updatedAt`, read again up to three times), and their
 planned deletion moves by the same amount, so a post stays up as long as
-planned. The plan is written whatever ends the loop: an unexpected error
+planned. The same write keeps the plan's own time (`scheduledAt`, the
+earliest publisher placement) and the legacy `publisherPlacements` mirror in
+step, and pulls `nextDueAt` forward to `to` when that is earlier: the
+lifecycle only looks at a plan once `nextDueAt` has come, so a post moved
+earlier is confirmed and deleted on its new schedule, not at the old time.
+The plan is written whatever ends the loop: an unexpected error
 (not an HTTP refusal) reads the post back; a stored intent for `to` counts
 as accepted (`PENDING` with the error), anything else as `REFUSED`. If even
 that read fails, the channels accepted so far are recorded before the error
@@ -220,15 +407,6 @@ Responses:
 - 200 `{ plan, channels }`: every channel accepted (`MOVED` or `PENDING`);
 - 400: the time is not more than ten minutes ahead (nothing was requested
   beyond the first channel) or the body is not ISO;
-- 403 "Moves are not enabled yet": the workspace is not in
-  `MANAGED_POST_MOVES_WORKSPACE_IDS`, or a channel of the publication at
-  `from` is not in `MANAGED_POST_MOVES_CHANNEL_IDS` (both: exact IDs
-  separated by commas, no spaces; unset, empty or malformed enables nobody;
-  read through `managedPostMoveAllowlist` in `config/deployment-config.ts`).
-  The channel list matters because the test channel shares its workspace
-  with production channels. Nothing is requested before this check. R1b3b
-  removes this check after the W4 protocol
-  ([VP_MOVE_W4_PROTOCOL.md](VP_MOVE_W4_PROTOCOL.md)) and the owner's decision;
 - 404: plan or publication not found;
 - 409: the plan is being rescheduled or cancelled, no channel is at `from`
   any more (reload), or Telegram refused at least one channel. A refusal's
@@ -388,10 +566,15 @@ message is one `sender.send` (no library retry after FLOOD_WAIT or 5xx). Right
 before every send the 20-second budget (monotonic clock) and the cutoff of
 every observed time are checked; past either nothing more is sent. At most one
 move per account is in flight; a request that never settles gives its borrow
-back after 5 minutes. A 4xx answer is a definite refusal
-(`TelegramScheduledMoveRefused`); anything else is an unknown outcome, resolved
-by the next read. Residual: a physical disconnect that hangs on the last
-borrower keeps the account's session reserved (pool property, issue #41).
+back after 5 minutes. A 4xx answer refuses that edit
+(`TelegramScheduledMoveRefused`); earlier album edits may have succeeded. The
+next read checks every stored message ID, respecting any flood wait. The
+Teleproto dependency is pinned because single-attempt edits use `_sender.send`.
+
+The pool waits up to 5 seconds for the last borrower's transport to close.
+Publication returns its send outcome immediately while cleanup continues. If
+shutdown stalls, the pool refuses further borrows of that session until
+physical shutdown is confirmed. Other sessions can continue independently.
 
 **Invariant.** The post goes out exactly once, at a time the user chose.
 Which of those times is not guaranteed when Telegram cannot be reached before
@@ -409,9 +592,21 @@ The remaining cases where it goes out at an unintended time:
   at one of the chosen times.
 - **W4.** Telegram changed the message IDs on edit. Nothing is observed for
   the stored IDs, no time is recorded, and the post goes out at the time
-  Telegram holds. Checked on the authorized test channel before moves are
-  switched on: the allowlists stay limited to the authorized test channel
-  and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  Telegram holds. Checked on the authorized test channel by the
+  [W4 protocol](VP_MOVE_W4_PROTOCOL.md); the workspace and channel allowlists
+  were removed in R1b3b, so moves are open to every workspace.
+  Run on 2026-12-12 (test plan on "Test 2", since cleaned up): the message ID
+  was kept (scheduled 9), the read-back showed the new time, and a time
+  inside the margin was refused with 400. Delivery was confirmed only by the
+  app's identity match, not in Telegram itself.
+- **Late release after a date edit (open risk).** In the same run, Telegram
+  released the moved post at 13:05:09 for a new time of 13:00:00 (+5 min).
+  An unmoved control post in the same channel went out at 13:55:22 for
+  13:55:00 (+22 s), and the app's own identity check at 13:03:31 had not yet
+  found the moved post, so the delay was Telegram's, not a read of ours. It
+  stayed well ahead of the old time, and nothing went out twice. Until it is
+  understood, a moved post may go out up to about five minutes after its new
+  time (a Telegram property; the app cannot shorten it).
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.
@@ -433,10 +628,10 @@ a build without the columns.
   service variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`; same value). On
   SIGTERM the supervisor gives children `CHILD_SHUTDOWN_TIMEOUT_MS` = 25 s
   (`scripts/deployment/shutdown-timing.mjs`) before SIGKILL, ahead of Railway's 30 s.
-- Scope: this only lets shutdown hooks finish (e.g. workspace jobs wait up to
-  20 s). It does not protect sends that no hook waits for, and is not a delivery
-  guarantee; remaining budget after the job wait is about 5 s for CRM lease
-  release, Prisma and HTTP close.
+- The API starts the scheduled task and workspace job drains together. Each
+  can wait up to 20 s before Prisma closes. Finished runs clear their claims;
+  runs still active at the deadline retain their leases for recovery. About
+  5 s remain for CRM lease release, Prisma and HTTP close.
 - Keep the supervisor timeout below the draining window; the regression test
   `shutdown-timing.test.mjs` enforces it against `railway.json`.
 
@@ -452,23 +647,25 @@ text, media count and time window. Two cases kept really published posts
   it (`telegramHtmlToManagedMarkup`), and the comparison folds `&#x27;`, `&#39;`
   and `&apos;` on both sides, so rows imported earlier match as they are. Their
   stored text still holds the entity: a still-scheduled import is rewritten by
-  the next scheduled-post import, a published one keeps it until a data fix.
+  the next scheduled-post import. Saving a published import with the legacy
+  `&#x27;` in its stored text decodes that entity before the Telegram edit and
+  saves the decoded text.
 - **Recurring caption.** When several posts share one visible text, each of
   them matches the others' messages. Automatic reconciliation and the
   verification buttons (both pass `ownSlot = true` to
-  `findPublishedIdentity`) then take the single publication released from one
+  `selectPublishedIdentityMatch`) then consider the single publication released from one
   second before to 90 seconds after the post's own slot (production p99 is
   48 s). Messages that already identify another post of the channel are
-  dropped before that choice (`claimedMessageIds`), so a neighbour holding its
-  message cannot keep the post ambiguous. The choice is refused
-  (`unclaimedMatch`) when another post of the channel with the same visible
-  text, still `SCHEDULED`/`PUBLISHING` and holding no message yet, is scheduled
-  within 90 s before to 1 s after the chosen message: that post may own it and
-  has not been reconciled, and a wrong link would make `deleteAt` remove its
-  message. Other texts, drafts, failed posts and posts that already hold a
-  message never block. A rival with no `scheduledAt` cannot be placed in time
-  and is not detected. Both checks use one query per channel per pass
-  (`loadChannelPeers`), updated in memory as posts are linked. Deletion,
+  dropped before that choice (`claimedMessageIds`), including a sole match.
+  The placeholder ID `0` identifies no message. A slot choice is refused
+  when any other non-draft post has a stored `scheduledAt` within 90 s before
+  to 1 s after the candidate message. For a sole content match the same
+  window checks for non-draft peers with the same visible text and no real
+  Telegram ID. A peer may own the message, and a wrong link would allow
+  the post's `deleteAt` to remove it. Explicit verification retains a missing
+  import when the history still contains a possible match. Both checks use
+  one query per channel per pass (`loadChannelPeers`), updated in memory as
+  posts are linked. Deletion,
   rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.
 
@@ -497,3 +694,65 @@ task once per pass that settles any missed slots. At 100 channels, each proven
 miss adds one conditional post update and ends that post's recurring identity
 checks. Idle scheduling, Telegram requests, retention and process count are
 unchanged.
+
+## Reserve bot after a confirmed 429 (task 9163)
+
+Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
+
+The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
+
+## Organic Bot API publication notifications
+
+Set `organicBotPublicationNotificationsEnabled` with
+`PATCH /telegram-channels/:id`. It defaults to false. The System Bot uses
+the workspace's existing notification group. Reports show the accepted slot
+(if scheduled), the first message's Telegram timestamp, and the Bot API
+senders whose acknowledged message IDs match the finished publication.
+
+The publication projection saves the report deadline and accepted slot in its
+existing write. A maintenance task picks up the deadline after commit and
+after a restart. Its indexed lookup checks one next deadline and disarms when
+empty. Each batch reads at most 20 checkpoints. The worker claims a report by
+consuming its deadline before contacting Telegram. An explicit 429 or a
+connection failure known to precede the request can retry up to twice. An
+uncertain send keeps the claim to avoid a duplicate. At 100 eligible
+publications, the task claims 100 checkpoints and makes at most 100 group
+sends on the initial attempt, in batches of up to 20. The checkpoint and evidence
+live with the post.
+
+On a local test instance with a linked group, enable the option and deliver a
+scheduled Bot API post and an immediate Bot API post. Verify one group
+message per post and check the recorded slot, Telegram timestamp and sender.
+Disable the setting and verify that the next publication is silent. Confirm
+that advertising and both kinds of VP only produce their existing messages.
+
+
+## Rollback after Rich photo scheduling
+
+Rich photo scheduling is forward-fix once any of these schedules exist. Keep
+the additive `richSchedulePhotoIdentity` column. Production source
+`0b4d84022beb97d1bb940f3564777c1ea91e0346` can still read and deliver the
+prepared Rich payload, but its schedule admission compares the prepared URL
+and can accept another post with the original URL at the same deadline. Use
+a forward fix that retains admission compatibility. During a mixed-version
+rollout, route organic schedule creation for affected channels only to
+instances with the new admission code after the first Rich schedule is
+created. If reverting the app is unavoidable, pause new organic schedule
+creation for the affected channels until the Rich schedules finish or are
+removed through the application. Continue publication workers and keep ad
+and VP scheduling and delivery live.
+
+Older conversions may have only the prepared photo. A revision taken before
+conversion cannot establish the original URL when the conversion also
+replaced the photo. For an organic one-photo request, admission refuses a
+same-channel, same-second legacy Rich schedule with matching caption and
+buttons when the original photo cannot be verified. The existing schedule
+and its deadline are unaffected.
+
+Organic Rich photo admission checks both the original and prepared URLs
+for duplicate content in the same channel and second. Ads and VP retain
+their ordinary stored-URL comparison. An organic queued one-photo edit
+uses the same reservation through the save transaction. Rich edits
+validate the caption and prepare a replacement photo before saving.
+Queued and failed retryable Rich posts refuse payload edits once a send
+operation has been recorded.

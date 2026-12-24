@@ -127,19 +127,19 @@ function FinanceToastCard({
   return (
     <div
       role={toast.tone === "error" ? "alert" : "status"}
-      className={`${financeStyles.toast} pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 shadow-2xl backdrop-blur-md ${styles}`}
+      className={`${financeStyles.toast} pointer-events-auto flex items-center gap-2 rounded-lg border px-2.5 py-2 shadow-lg backdrop-blur-md ${styles}`}
     >
-      <Icon size={19} className="mt-0.5 shrink-0" />
-      <p className="min-w-0 flex-1 whitespace-pre-line text-sm leading-5 text-neutral-200">
+      <Icon size={16} className="shrink-0" />
+      <p className="line-clamp-2 min-w-0 flex-1 whitespace-pre-line text-[13px] leading-[18px] text-neutral-200">
         {toast.message}
       </p>
       <button
         type="button"
         aria-label={closeNotificationLabel()}
         onClick={onClose}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white"
       >
-        <X size={15} />
+        <X size={14} />
       </button>
     </div>
   );
@@ -159,4 +159,9 @@ export function useFinanceFeedback() {
       "useFinanceFeedback must be used within FinanceFeedbackProvider",
     );
   return context;
+}
+
+/** For shared dialogs rendered in places without the provider: toasts are skipped there. */
+export function useOptionalFinanceFeedback() {
+  return useContext(FinanceFeedbackContext);
 }

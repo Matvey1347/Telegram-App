@@ -14,15 +14,16 @@ import type {
   TelegramPostMediaItem,
 } from '@telegram-system/shared';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
+import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class CreatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
-  @IsString() telegramChannelId!: string;
+  @IsOptional() @IsString() telegramChannelId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsString() @MaxLength(160) title!: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
   @IsOptional() @IsString() plainText?: string | null;
-  @IsOptional() @IsString() formattedHtml?: string | null;
+  @IsOptional() @IsTelegramFormattedHtml() formattedHtml?: string | null;
   @IsOptional() @IsString() imageData?: string;
   @IsOptional()
   @IsArray()
@@ -42,12 +43,12 @@ export class CreatePromoDto {
 }
 export class UpdatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
-  @IsOptional() @IsString() telegramChannelId?: string;
+  @IsOptional() @IsString() telegramChannelId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
   @IsOptional() @IsString() plainText?: string | null;
-  @IsOptional() @IsString() formattedHtml?: string | null;
+  @IsOptional() @IsTelegramFormattedHtml() formattedHtml?: string | null;
   @IsOptional() @IsString() imageData?: string;
   @IsOptional()
   @IsArray()

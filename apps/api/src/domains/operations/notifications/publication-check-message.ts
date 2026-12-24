@@ -1,10 +1,8 @@
 import type {
   PublicationNotificationChannel,
   PublicationNotificationLine,
-  ResolvedEmoji,
 } from '@telegram-system/shared';
-
-const unicode = (value: string): ResolvedEmoji => ({ type: 'unicode', value });
+import { autopilotReportIcon } from './autopilot-report-icons';
 
 export type PublicationCheckRow = PublicationNotificationChannel & {
   href?: string;
@@ -14,9 +12,18 @@ export type PublicationCheckRow = PublicationNotificationChannel & {
 
 // Telegram accepts 4096 visible characters and 100 custom emoji per message.
 const CHECK_MESSAGE_TEXT_LIMIT = 3500;
-const CHECK_MESSAGE_CHANNEL_LIMIT = 90;
+const CHECK_MESSAGE_CHANNEL_LIMIT = 25;
 
-/** Daily "published X of Y" report; channels that missed posts come first, in their own group. */
+type CheckMessage = {
+  channelIds: string[];
+  lines: PublicationNotificationLine[];
+};
+
+/**
+ * Daily "published X of Y" report. Channels that missed posts come first, each
+ * on its own line with the counts. Complete channels are listed in an
+ * expandable quote with their avatars and counts.
+ */
 export function publicationCheckMessages(
   date: string,
   rows: PublicationCheckRow[],
@@ -27,55 +34,82 @@ export function publicationCheckMessages(
     ...rows.filter(missed),
     ...rows.filter((row) => !missed(row)),
   ];
-  const total = (red: boolean) =>
-    ordered.filter((row) => missed(row) === red).length;
-  const messages: {
+  const groups: {
     channelIds: string[];
-    lines: PublicationNotificationLine[];
+    red: PublicationCheckRow[];
+    ok: PublicationCheckRow[];
   }[] = [];
   let size = 0;
-  ordered.forEach((row, index) => {
+  for (const row of ordered) {
     const red = missed(row);
-    const length = row.title.length + 48;
-    let message = messages.at(-1);
+    const length = Math.min(row.title.length, 1000) + 80;
+    let group = groups.at(-1);
     if (
-      !message ||
+      !group ||
       size + length > CHECK_MESSAGE_TEXT_LIMIT ||
-      message.channelIds.length >= CHECK_MESSAGE_CHANNEL_LIMIT
+      group.channelIds.length >= CHECK_MESSAGE_CHANNEL_LIMIT
     ) {
-      message = {
-        channelIds: [],
-        lines: [
-          {
-            icon: unicode('🗓'),
-            text: `Сверка публикаций · ${day}.${month}.${year}`,
-            strong: true,
-          },
-        ],
-      };
-      messages.push(message);
+      group = { channelIds: [], red: [], ok: [] };
+      groups.push(group);
       size = 0;
     }
-    if (!message.channelIds.length || red !== missed(ordered[index - 1]))
-      message.lines.push(
-        { text: '' },
+    (red ? group.red : group.ok).push(row);
+    group.channelIds.push(row.id);
+    size += length;
+  }
+  const missedCount = rows.filter(missed).length;
+  const collapseMissed = missedCount >= 3;
+  return groups.map(({ channelIds, red, ok }): CheckMessage => {
+    const section = (
+      icon: 'alert' | 'ok',
+      title: string,
+      count: number,
+    ): PublicationNotificationLine[] => [
+      { text: '' },
+      {
+        icon: autopilotReportIcon(icon),
+        text:
+          icon === 'ok'
+            ? `${title} · ${count} из ${rows.length} каналов`
+            : `${title} · ${count}`,
+        strong: true,
+      },
+    ];
+    return {
+      channelIds,
+      lines: [
         {
-          icon: unicode(red ? '🔴' : '🟢'),
-          text: `${red ? 'Вышло не всё' : 'Всё вышло'} · ${total(red)}`,
+          icon: autopilotReportIcon('days'),
+          text: `Сверка публикаций · ${day}.${month}.${year}`,
           strong: true,
         },
-      );
-    const status = ` · ${red ? '🔴 ' : ''}вышло ${row.published} из ${row.planned} запланированных`;
-    message.lines.push({
-      icon: row.iconPresentation,
-      text: row.title + status,
-      parts: [
-        { text: row.title, href: row.href, strong: red },
-        { text: status },
+        ...(red.length ? section('alert', 'Вышло не всё', red.length) : []),
+        ...red.map((row) => {
+          const status = ` · вышло ${row.published} из ${row.planned}`;
+          const title = row.title.slice(0, 1000);
+          return {
+            icon: row.iconPresentation,
+            text: title + status,
+            quote: collapseMissed,
+            parts: [
+              { text: title, href: row.href, strong: true },
+              { text: status },
+            ],
+          };
+        }),
+        ...(ok.length
+          ? section('ok', 'Всё вышло', rows.length - missedCount)
+          : []),
+        ...ok.map((row) => ({
+          icon: row.iconPresentation,
+          text: `${row.title.slice(0, 1000)} · вышло ${row.published} из ${row.planned}`,
+          parts: [
+            { text: row.title.slice(0, 1000), href: row.href },
+            { text: ` · вышло ${row.published} из ${row.planned}` },
+          ],
+          quote: true,
+        })),
       ],
-    });
-    message.channelIds.push(row.id);
-    size += length;
+    };
   });
-  return messages;
 }
