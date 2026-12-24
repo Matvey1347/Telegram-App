@@ -21,6 +21,7 @@ import { calendarDateKey } from "../publication-calendar-index";
 import { calendarDays, shift, type Event, type Period, type Slot } from "./calendar-data";
 import { Avatar, CalendarViews, ChannelDay, dateLabel, heading, type ViewProps } from "./calendar-views";
 import { useCalendar } from "./use-calendar";
+import { useNow } from "./use-now";
 import { canMove } from "./calendar-move";
 import { MoveDialog } from "./move-dialog";
 import { EventDetails } from "./event-details";
@@ -43,7 +44,7 @@ export function CalendarScreen() {
   const zone = useWorkspaceTimezone();
   const { workspace } = useAuth();
   const ru = useOptionalI18n()?.locale==="ru";
-  const [now] = useState(()=>Date.now());
+  const now = useNow();
   const today = calendarDateKey(new Date(now).toISOString(),zone);
   const [period,setPeriod] = useState<Period>("week");
   const [cursor,setCursor] = useState("");
@@ -64,7 +65,8 @@ export function CalendarScreen() {
     const row = result.get(d);
     return [d,{ events:row?.events.filter(e=>shown.has(e.channelId))??[],slots:row?.slots.filter(e=>shown.has(e.channelId))??[] }];
   }));
-  const go = (d: string) => { setCursor(d); setSelected(""); setMessage(""); };
+  // Today is not pinned: after midnight an open calendar moves on to the new day.
+  const go = (d: string) => { setCursor(d===today?"":d); setSelected(""); setMessage(""); };
   const close = () => setPanel(undefined);
   // Paging keeps the date inside the period, so forward and back returns to it.
   const anchor = period==="day" ? day : cursor||today;
