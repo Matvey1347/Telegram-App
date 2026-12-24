@@ -36,6 +36,9 @@ html[data-design="v2"] .nx-box { display: flex; flex-direction: column; justify-
 html[data-design="v2"] .nx-box:focus-within { border-color: var(--action); }
 html[data-design="v2"] .nx-box > span { font-size: 12.5px; line-height: 1.3; color: var(--text-muted); }
 html[data-design="v2"] .nx-box :is(input, .nx-select) { width: 100%; min-height: 32px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
+/* The whole box opens its select, not only the 32 px line of the value. */
+html[data-design="v2"] .nx-box:has(> .nx-select) { position: relative; }
+html[data-design="v2"] .nx-box > .nx-select::after { content: ""; position: absolute; inset: 0; }
 html[data-design="v2"] .nx-box[data-big] input { font-size: 24px; font-weight: 700; }
 html[data-design="v2"] .nx-line:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 html[data-design="v2"] .nx-mark { flex: none; width: 22px; height: 22px; border: 2px solid var(--color-neutral-700); border-radius: 50%; }
