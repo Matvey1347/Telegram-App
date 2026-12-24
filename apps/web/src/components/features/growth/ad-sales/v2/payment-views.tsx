@@ -66,7 +66,7 @@ export function PaymentView({ overview, payment, dirty }: { overview: DealOvervi
   const channel = (id: string) => channels.get(id)?.title ?? t("dealCard.channelFallback");
   const currency = sale.settlementCurrency;
   // What another currency brought is told next to it: added up, the two would be neither.
-  const covered = (placement: DealOverviewProps["sale"]["placements"][number]) => {
+  const covered = (placement: { id: string; currency: string; paidAllocatedAmount?: string | null }) => {
     const money = placementMoney(sale, placement);
     if (!money.foreign.length) return format(placement.paidAllocatedAmount || 0, placement.currency);
     return [...(money.received > 0 ? [{ amount: money.received, currency: placement.currency }] : []), ...money.foreign]
