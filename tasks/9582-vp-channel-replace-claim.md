@@ -3,7 +3,7 @@ id: 9582
 title: Замена поста ВП в одном канале не удаляет старый пост при прошедшем времени и не пишет поверх чужой работы
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 1
 depends: []
 links: PR #231; задача 80 (отдельный срез «замена»); аудит публикации 24.12.2026
@@ -29,3 +29,8 @@ estimate: 1
 
 `cross-promotion-plan-scheduling.service.spec.ts` (обе операции) и
 `cross-promotion-channel-claim.postgres.integration.spec.ts`.
+
+проверено: 2026-12-24 UTC, PR #231, версия 9f5ae8923, workspace `Test`, канал «Test 2», ВП `cpsa8db9e8ece044633d41574`
+(`ZZ-9582-2412`, слот 27.12): замена и перенос на прошедшее время дали 400 `TELEGRAM_POST_SCHEDULE_IN_PAST`, пост и ВП не
+изменились; замена на будущее время с одновременным переименованием поставила один новый пост, название сохранилось. ВП и
+оба поста (`cmy1t17sm00060cnwvlequfwo`, `cmy1t1kvd000h0cnwmoagroqa`) удалены, в базе их нет, отправок не было.

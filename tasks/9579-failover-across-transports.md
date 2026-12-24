@@ -3,7 +3,7 @@ id: 9579
 title: Пост выходит через бота, если MTProto-аккаунт потерял право публиковать, и наоборот
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1
 depends: []
 links: аудит публикации 24.12.2026; docs/telegram/BOT_PUBLISHING_PLAN.md 5.2; задача 7
@@ -30,3 +30,8 @@ estimate: 2
 ## Регрессионный тест
 
 `telegram-managed-post-sender-failover.postgres.integration.spec.ts`, блок «change of transport»; `telegram-managed-post-publisher-source.spec.ts`.
+
+## Для проверяющего (PR #2099, на проде с 24.12.2026)
+
+Сценарий из PR требует снять у MTProto-аккаунта право публиковать в тестовом канале. На проде не проверялось; логика
+покрыта тестами на PostgreSQL. После деплоя новых операций `UNKNOWN` нет.

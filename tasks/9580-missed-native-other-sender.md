@@ -3,7 +3,7 @@ id: 9580
 title: Пропавший отложенный пост получает статус «не вышел», даже если его ставил не владелец канала
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 1
 depends: []
 links: аудит публикации 24.12.2026; R94; задача 9577
@@ -31,3 +31,8 @@ estimate: 2
 
 `telegram-managed-post-identity-overdue.spec.ts`: «settles a post of another account only when that queue …»,
 «reads the channel since the creation …»; `telegram-user-account-login-finalizer.spec.ts`: вход под другим пользователем.
+
+проверено: 2026-12-24 UTC, PR #2098, версия 59937eb5e (на проде с 16:37), только SELECT: в 16:38–16:42 все 11 постов
+канала `cmwb7qda000020cpezyc5sxym` (слоты 10–24.12 07:10) стали `FAILED / NATIVE_SCHEDULE_MISSING`; других новых `FAILED`
+нет; операций отправки как было 224; будущих постов как было 608. Ещё 40 прошедших постов других каналов остались
+`SCHEDULED`: по ним доказательств пока не хватает, ничего не отправляется.
