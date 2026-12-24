@@ -51,7 +51,6 @@ import { EditableTelegramPreviewText } from "../telegram/telegram-post-preview";
 import { workspaceKeys } from "@/lib/query-keys";
 import { DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT, telegramAiPostingImageSourceUrls, type ResolvedEmoji } from "@telegram-system/shared";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
-import type { TelegramPublishingCapabilities } from "@telegram-system/shared";
 
 const BOT_PREVIEW_MESSAGE_LIMIT = 4_096;
 
@@ -177,7 +176,11 @@ export function AiPostingPage({
   viewNavigation?: ReactNode;
   channelId: string;
   channelTitle: string;
-  publishingCapabilities?: TelegramPublishingCapabilities;
+  publishingCapabilities?: {
+    source: { sourceType?: "BOT" | "MTPROTO" } | null;
+    captionLengthMax: number;
+    messageLengthMax: number;
+  } | null;
 }) {
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
