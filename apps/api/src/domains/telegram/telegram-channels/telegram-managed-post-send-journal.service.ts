@@ -107,7 +107,9 @@ export function managedPostSendPayloadHash(payload: unknown): string {
 
 @Injectable()
 export class TelegramManagedPostSendJournalService {
-  private readonly logger = new Logger(TelegramManagedPostSendJournalService.name);
+  private readonly logger = new Logger(
+    TelegramManagedPostSendJournalService.name,
+  );
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -527,7 +529,12 @@ export class TelegramManagedPostSendJournalService {
     } catch (error) {
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: attempt.key, status: 'STARTED' },
-        data: { status: 'REJECTED', retryAt: new Date(Date.now() + 30_000) },
+        // 408 marks a definite non-send, so the next claim may use any sender.
+        data: {
+          status: 'REJECTED',
+          errorCode: 408,
+          retryAt: new Date(Date.now() + 30_000),
+        },
       });
       throw error;
     }
