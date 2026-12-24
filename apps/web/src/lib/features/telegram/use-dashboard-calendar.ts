@@ -9,7 +9,7 @@ import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 const CHANNELS_PER_READ = 50;
 
 /** One failed part fails the whole read: a calendar with silently missing channels would look free. */
-async function readCalendar(ids: string[], range: { from: string; to: string }): Promise<TelegramDashboardCalendar> {
+export async function readDashboardCalendar(ids: string[], range: { from: string; to: string }): Promise<TelegramDashboardCalendar> {
   const batches = Array.from({ length: Math.ceil(ids.length / CHANNELS_PER_READ) }, (_, index) =>
     ids.slice(index * CHANNELS_PER_READ, (index + 1) * CHANNELS_PER_READ));
   const parts = await Promise.all(batches.map((batch) => telegramPublicationSchedulesApi.dashboardCalendar(batch, range)));
@@ -29,7 +29,7 @@ export function useDashboardCalendar(
   const ids = [...new Set(channelIds)];
   return useQuery({
     queryKey: telegramPublicationScheduleKeys.dashboard(workspaceId, ids, range),
-    queryFn: () => readCalendar(ids, range),
+    queryFn: () => readDashboardCalendar(ids, range),
     enabled: Boolean(workspaceId && ids.length),
     placeholderData: () => undefined,
   });

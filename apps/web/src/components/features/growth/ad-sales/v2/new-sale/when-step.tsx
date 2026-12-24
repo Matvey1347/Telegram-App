@@ -13,14 +13,15 @@ import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { PlacementSettings } from "./placement-settings";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
-import { useFreeTimes } from "./use-free-times";
+import { useFreeTimes, type SlotReader } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
-export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
+export function WhenStep({ sale, channels, timezone, reader, timeTouchedRef, onEdit }: {
   sale: NewSale;
   channels: TelegramChannel[];
   timezone: string;
+  reader: SlotReader;
   /** Set once a time was chosen, restored or came with the slot: it is never replaced by a suggestion. */
   timeTouchedRef: RefObject<boolean>;
   /** The user changed an answer here; a suggested time does not count. */
@@ -38,7 +39,7 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
   const today = channelLocalDateKey(new Date(), timezone);
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
-  const { free, ready } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates, timezone, enabled: true });
+  const { free, ready } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates, timezone, reader });
 
   const setTime = (time: string, date?: string) => sale.setPlacements(current =>
     current.map(item => !date || item.date === date ? { ...item, time } : item));

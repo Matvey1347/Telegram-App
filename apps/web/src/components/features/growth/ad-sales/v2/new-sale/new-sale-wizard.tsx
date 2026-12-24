@@ -38,7 +38,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const i18n = useI18n(), { t } = i18n;
   const router = useRouter();
   const background = useOptionalBackgroundModal();
-  const sale = useAdSaleModalController(props);
+  const sale = useAdSaleModalController(props, { clientByName: true });
   const [choice, setChoice] = useState<PostChoice | null>(null);
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);
@@ -144,7 +144,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         skip: Boolean(props.initialChannelId) && sale.effectiveChannelIds.length > 0,
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
-      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />),
+      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef} onEdit={onEdit}
+        reader={{ workspaceId: selectedWorkspace(), dashboard: workspaceCan(access, "dashboard.view") }} />),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}

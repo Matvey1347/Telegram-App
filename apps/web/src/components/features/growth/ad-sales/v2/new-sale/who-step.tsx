@@ -76,7 +76,9 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPa
 
   const known = selectedAdvertiser?.id === selectedAdvertiserId ? selectedAdvertiser : null;
   const hint = known ? known.totalSalesCount > 0 ? t("newSale.boughtBefore", { deals: counted(i18n, "deals", known.totalSalesCount) }) : t("newSale.noDealsYet")
-    : settled && !clients.length ? t("newSale.newClient") : undefined;
+    // A single Latin word is saved as a username, so it is shown as one.
+    : settled && !clients.length ? canonicalTelegramUsername(contact) && !contact.trim().startsWith("@")
+      ? t("newSale.newClientUsername", { username: canonicalTelegramUsername(contact) }) : t("newSale.newClient") : undefined;
   const origin = t(`newSale.origin.${sale.saleOrigin}`);
   return <>
     <div className="mb-3">

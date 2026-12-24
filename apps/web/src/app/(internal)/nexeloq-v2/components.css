@@ -24,6 +24,8 @@ html[data-design="v2"] .nx-sheet { position: relative; display: flex; flex-direc
 html[data-design="v2"] .nx-sheet[data-tall="true"] { height: 92%; }
 html[data-design="v2"] .nx-head { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
 html[data-design="v2"] .nx-head button { color: var(--color-blue-300); font-size: 15px; }
+/* Room for the focus outline: the word itself stays on the edge of the sheet. */
+html[data-design="v2"] .nx-head > button { flex: none; padding-inline: 8px; margin-inline-start: -8px; }
 html[data-design="v2"] .nx-head h2 { font-size: 18px; font-weight: 640; overflow-wrap: anywhere; }
 html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
 html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; min-width: 0; }

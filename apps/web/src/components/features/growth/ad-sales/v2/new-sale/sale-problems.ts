@@ -2,6 +2,7 @@ import { isExternalAdSaleClientContact } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { isValidZonedDateTimeInput } from "@/lib/features/growth/telegram-ad-sales";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
+import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
 import type { NewSale } from "./shared";
 
@@ -15,7 +16,7 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
     case "who":
       if (sale.selectedAdvertiserId) return null;
       if (sale.externalSale) return isExternalAdSaleClientContact(contact) ? null : "newSale.problem.contact";
-      return !contact || isValidTelegramUsernameInput(contact) ? null : "newSale.problem.username";
+      return !contact || isValidTelegramUsernameInput(contact) || isAdSaleClientName(contact) || isExternalAdSaleClientContact(contact) ? null : "newSale.problem.username";
     case "lead":
       // The number is never read in a currency it was not given in; an older draft does not say which one that was.
       if (sale.leadPricing.price.trim() && !sale.leadPricing.currency) return "newSale.problem.leadCurrencyUnknown";

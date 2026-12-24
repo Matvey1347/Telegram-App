@@ -151,7 +151,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       onClose();
     } catch (failure) {
       const reason = isAxiosError(failure) ? apiErrorMessage(failure) : failure instanceof Error ? failure.message : "";
-      setError(reason || (ru ? "Не удалось сохранить. Повторите попытку." : "Could not save. Try again."));
+      setError(reason || (ru ? "Не удалось сохранить. Попробуй ещё раз." : "Could not save. Try again."));
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -179,7 +179,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       drafts?.clearCurrentDraft();
       onClose();
     } catch {
-      setDraftError(ru ? "Не удалось сохранить черновик. Повторите попытку." : "Could not save the draft. Try again.");
+      setDraftError(ru ? "Не удалось сохранить черновик. Попробуй ещё раз." : "Could not save the draft. Try again.");
     } finally {
       setStoring(false);
     }

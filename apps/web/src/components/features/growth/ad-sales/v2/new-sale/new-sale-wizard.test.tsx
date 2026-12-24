@@ -10,11 +10,12 @@ import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
+const schedule = vi.hoisted(() => ({ dashboardCalendar: vi.fn(), occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
-  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api,
+  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule,
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
   workspacesApi: { list: async () => [{ id: "workspace-1", access: { isOwner: true, permissionKeys: [] } }] },
 }));
@@ -65,8 +66,10 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
   api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
   api.listProductsByChannels.mockResolvedValue(products);
-  api.availability.mockResolvedValue({ slots: ["channel-1", "channel-2"].flatMap(channelId => [
-    { channelId, state: "AVAILABLE", scheduledAt: "2026-06-15T14:00:00.000Z" }, { channelId, state: channelId === "channel-1" ? "AVAILABLE" : "SOLD", scheduledAt: "2026-06-15T18:00:00.000Z" }]) });
+  const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
+  // 18:00 is sold in one of the channels, so it is not a common free time.
+  schedule.dashboardCalendar.mockResolvedValue({ placements: [], publications: [],
+    adSlotsByChannel: { "channel-1": [slot("14:00"), slot("18:00")], "channel-2": [slot("14:00"), slot("18:00", "OCCUPIED")] } });
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -97,7 +100,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   expect(screen.getAllByRole("radio").map(item => item.textContent)[0]).toContain("From the bot");
   await next();
   await question("Review");
-  expect(screen.getByText("Local (2)")).toBeVisible();
+  expect(screen.getByText("Local: 2 channels")).toBeVisible();
   expect(screen.getByText("Today 14:00 · 1/24")).toBeVisible();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -112,6 +115,8 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
 
 it("sends exactly what the classic window sends for the same answers", async () => {
   api.availability.mockResolvedValue({ slots: [] });
+  schedule.dashboardCalendar.mockResolvedValue({ adSlotsByChannel: {}, placements: [], publications: [] });
+  schedule.occurrencesByChannels.mockResolvedValue({});
   const seed = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" };
   const classic = renderSale(seed, "classic");
   fireEvent.change(screen.getByLabelText("Telegram username"), { target: { value: "@newclient" } });
@@ -361,4 +366,29 @@ it("leads the paid join requests from the leads tab to their own window", async 
   fireEvent.click(button(/^Leads paid/));
   expect(props.onClose).toHaveBeenCalled();
   expect(push).toHaveBeenCalledWith("/ad-sales/sales?create-new=pay-leads");
+});
+
+it("records a new client typed by name alone, and says what a single Latin word is saved as", async () => {
+  // The server refuses a name sent as a contact, so only the name goes.
+  const { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z",
+    networks: [{ id: "all", name: "All", systemKey: "ALL", channels: [{ id: "channel-1" }] }] as never });
+  const field = screen.getByRole("textbox", { name: /Client/ });
+  fireEvent.change(field, { target: { value: "newclient" } });
+  expect(await screen.findByText(/added as @newclient/)).toBeVisible();
+  fireEvent.change(field, { target: { value: "@ab" } });
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("check the @username");
+  fireEvent.change(field, { target: { value: "Иван Петров 2" } });
+  await next(); await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next(); await next();
+  await question("Review");
+  // One channel is called by its own name, never by the system "All" network.
+  expect(screen.getByText("City")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(props.onSubmit).mock.calls[0][0];
+  expect(sent).toMatchObject({ createAdvertiser: true, advertiserName: "Иван Петров 2" });
+  expect(sent.advertiserContact).toBeUndefined();
+  expect(sent.advertiserTelegram).toBeUndefined();
 });
