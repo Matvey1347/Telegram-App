@@ -85,17 +85,32 @@ describe("v2 Money", () => {
     expect(await screen.findByRole("button", { name: /Cash.*700/ })).toBeInTheDocument();
   });
 
-  it("offers only the filters transfers support and says when a filter leaves them out", async () => {
+  it("drops the category filter for transfers and says when it leaves them out", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Operations" }));
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Search and filters" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "rent" } });
-    expect(screen.getByText(/Transfers are not searched/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Category" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Transfers" }));
-    expect(screen.queryByRole("textbox", { name: "Search" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
-    expect(screen.getByRole("textbox", { name: "Search" })).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Category" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Search" })).toBeInTheDocument();
+  });
+
+  it("searches transfers too, on every page, by description and account names", async () => {
+    const move = (id: string, description: string, to: string) => ({
+      id, description, date: "2026-01-03T00:00:00.000Z", toAmount: 5, toCurrency: "USD", fromAccount: card, toAccount: { ...card, name: to },
+    });
+    api.transfers.mockImplementation(async ({ page: number }) =>
+      number === 1 ? { items: [move("x1", "weekly", "Cash")], pagination: { hasNextPage: true } } : page([move("x2", "old", "Savings")]));
+    api.transactions.mockResolvedValue(page([]));
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Operations" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Search and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Transfers" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "SAVINGS" } });
+    expect(await screen.findByRole("button", { name: /Card → Savings/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Card → Cash/ })).not.toBeInTheDocument());
   });
 
   it("records income, expense and transfer in the existing forms", async () => {
