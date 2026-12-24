@@ -5,6 +5,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_AI_POSTING_DATABASE,
+  OWNER_DATABASE,
+  OWNER_DATABASE_REFUSAL,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
   localDatabaseTarget,
@@ -22,7 +24,7 @@ import {
   buildSanitizeSql,
   parseColumns,
 } from "./dev-ai-posting-sanitize.mjs";
-import { findRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
+import { findRegisteredDevLauncherRecords } from "./dev-launcher-ownership.mjs";
 
 // Read-only copy of production into the isolated local database, sanitized
 // before it goes live. Production is only ever read (pg_dump in a READ ONLY
@@ -165,6 +167,23 @@ ON CONFLICT ("workspaceId", "kind") DO UPDATE SET ${columns.map((column) => `${c
 
 const databaseExists = (user, name) => psqlValue(user, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${name}'`) === "1";
 
+function assertReplaceable(user, live) {
+  if (live === OWNER_DATABASE && databaseExists(user, live)) throw new Error(OWNER_DATABASE_REFUSAL);
+}
+
+/** Why the running stand must not replace its database now, or null when it may. */
+export function syncSkipReason({ user, database, force, hasProduction }) {
+  if (!hasProduction) return "DATABASE_URL_PRODUCTION is not set in the env file";
+  // The stand runs on it, so it exists.
+  if (database === OWNER_DATABASE) return OWNER_DATABASE_REFUSAL;
+  if (force) return null;
+  const state = readSyncState();
+  const replace = "(pnpm dev:ai-posting:sync -- --force replaces the copy; a backup copy is kept)";
+  // Without a snapshot record nobody can tell whether local settings were edited: never replace them unasked.
+  if (!state) return `no snapshot record ${replace}`;
+  return hasLocalChanges(user, database, state) ? `local automation settings changed since the last snapshot ${replace}` : null;
+}
+
 /**
  * Puts the finished staging copy in place of the live one, which stays as
  * `prev`. Local AI connections are carried first (after the residue check: they
@@ -173,15 +192,19 @@ const databaseExists = (user, name) => psqlValue(user, "postgres", `SELECT 1 FRO
  */
 export function activateSnapshot({ user, live, next, prev, log = console.log }) {
   const exists = (name) => databaseExists(user, name);
-  if (exists(live) && carryOverLocalConnections({ user, live, next })) log("carried the AI connections made on this machine into the new copy");
+  // Checked again here: the database may have appeared while production was being copied.
+  assertReplaceable(user, live);
+  const replacing = exists(live);
+  if (replacing && carryOverLocalConnections({ user, live, next })) log("carried the AI connections made on this machine into the new copy");
   psql(user, "postgres", {
     sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${live}', '${next}') AND pid <> pg_backend_pid()`,
   });
-  if (exists(prev)) psql(user, "postgres", { sql: `DROP DATABASE "${prev}"` });
-  if (exists(live) && psql(user, "postgres", { sql: `ALTER DATABASE "${live}" RENAME TO "${prev}"` }).status !== 0) throw new Error("could not set the previous copy aside");
+  // With no live database, `prev` may be the only copy of the local settings: it stays.
+  if (replacing && exists(prev)) psql(user, "postgres", { sql: `DROP DATABASE "${prev}"` });
+  if (replacing && psql(user, "postgres", { sql: `ALTER DATABASE "${live}" RENAME TO "${prev}"` }).status !== 0) throw new Error("could not set the previous copy aside");
   if (psql(user, "postgres", { sql: `ALTER DATABASE "${next}" RENAME TO "${live}"` }).status !== 0) {
-    psql(user, "postgres", { sql: `ALTER DATABASE "${prev}" RENAME TO "${live}"` });
-    throw new Error("could not activate the sanitized copy; the previous copy was restored");
+    if (replacing) psql(user, "postgres", { sql: `ALTER DATABASE "${prev}" RENAME TO "${live}"` });
+    throw new Error(`could not activate the sanitized copy${replacing ? "; the previous copy was restored" : ""}`);
   }
 }
 
@@ -199,6 +222,7 @@ export async function runSync({ envFileContents, force = false, log = console.lo
   const live = new URL(liveUrl).pathname.slice(1);
   const next = `${live}_next`;
   const prev = `${live}_prev`;
+  assertReplaceable(user, live);
   await assertDockerDatabase(source, user);
   const exists = (name) => databaseExists(user, name);
   // Only databases this tool created (marked by a database comment) may be renamed or dropped.
@@ -247,12 +271,17 @@ async function main() {
   process.chdir(fileURLToPath(new URL("../../", import.meta.url)));
   const force = process.argv.includes("--force");
   const ports = resolveAiPostingPorts();
-  const running = findRegisteredDevLaunchers([ports.api, ports.web]);
-  if (running.length) {
+  const [running] = findRegisteredDevLauncherRecords([ports.api, ports.web]);
+  if (running) {
+    // The launcher syncs the database it serves, whatever this command was asked for.
+    const requested = process.env.NEXELOQ_LOCAL_DATABASE_NAME || DEFAULT_AI_POSTING_DATABASE;
+    if (requested === OWNER_DATABASE) throw new Error(OWNER_DATABASE_REFUSAL);
+    if (!running.database) throw new Error(`the running launcher (PID ${running.pid}) does not say which database it serves; restart it first`);
+    if (running.database !== requested) throw new Error(`the running launcher (PID ${running.pid}) serves ${running.database}, not ${requested}; nothing was requested from it`);
     // The launcher stops the API around the swap and restarts it.
     writeFileSync(SYNC_REQUEST_FILE, JSON.stringify({ force }), { mode: 0o600 });
-    process.kill(running[0], "SIGUSR2");
-    console.log(`Sync requested from the running launcher (PID ${running[0]}); progress is in its log.`);
+    process.kill(running.pid, "SIGUSR2");
+    console.log(`Sync requested from the running launcher (PID ${running.pid}); progress is in its log.`);
     return;
   }
   const envFileContents = readEnvFile(process.env.NEXELOQ_LOCAL_ENV_FILE || ".env");

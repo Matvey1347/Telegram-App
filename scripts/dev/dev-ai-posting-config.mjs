@@ -41,6 +41,10 @@ export function scheduledSyncHours(environment = process.env) {
 export const DEFAULT_AI_POSTING_API_PORT = 4310;
 export const DEFAULT_AI_POSTING_WEB_PORT = 3310;
 export const DEFAULT_AI_POSTING_DATABASE = "telegram_system_ai_posting";
+/** Holds the owner's hand-made channel settings: created once when missing, never replaced or renamed by any command. */
+export const OWNER_DATABASE = "telegram_system_ai_posting";
+export const OWNER_DATABASE_REFUSAL =
+  `${OWNER_DATABASE} holds the owner's settings and is never replaced, not even with --force. For a fresh copy of production use another database: NEXELOQ_LOCAL_DATABASE_NAME=<name with ai_posting>`;
 /** Ports used by other local dev servers and the Docker database. Never reused here. */
 export const RESERVED_LOCAL_PORTS = [3000, 3001, 4000, 4001, 5433];
 
