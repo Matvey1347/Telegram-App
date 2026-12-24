@@ -1,17 +1,27 @@
 import type { TelegramAdSale, TelegramDashboardCalendar } from "@telegram-system/shared";
 
-/** `own` is another placement of the same deal: it has no title of its own. */
-export type BusyTime = { channelId: string; at: number; until: number; title: string; own?: boolean };
+/**
+ * `own` is another placement of the same deal: it has no title of its own. `carried` is an ad that went out before
+ * the days read: only the end of its time on top is known.
+ */
+export type BusyTime = { channelId: string; at: number; until: number; title: string; own?: boolean; carried?: boolean };
+export type CalendarWindow = { from: string; to: string };
 /** A placement of the deal at the time and with the format typed in the card. */
 export type DealTime = { id: string; channelId: string; at: number; topMinutes: number | null; ahead: boolean };
 const MINUTE = 60_000, DAY = 86_400_000;
 /** The calendar answers for at most 62 days at once. */
 const MAX_WINDOW = 60 * DAY;
 
-/** What else goes out in these channels: other deals' ads with their time on top, and single posts. */
-export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements" | "publications">, sale: TelegramAdSale): BusyTime[] {
+/** What else goes out in these channels: other deals' ads with their time on top, and single posts. `from` is where the days read begin. */
+export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements" | "publications" | "carriedTops">, sale: TelegramAdSale, from: string): BusyTime[] {
   const ownPosts = new Set(sale.placements.map((placement) => placement.managedPostId).filter(Boolean));
+  // The deal's own long top is compared by its typed time, not by the stored one.
+  const ownEnds = new Set(sale.placements.filter((placement) => placement.topDurationMinutesSnapshot != null).map((placement) =>
+    `${placement.telegramChannelId}:${Date.parse(placement.publishedAt ?? placement.scheduledAt) + placement.topDurationMinutesSnapshot! * MINUTE}`));
   return [
+    // An API deployed a moment later than the web app does not send them yet.
+    ...(calendar.carriedTops ?? []).filter((top) => !ownEnds.has(`${top.channelId}:${Date.parse(top.until)}`)).map((top) =>
+      ({ channelId: top.channelId, at: Date.parse(from), until: Date.parse(top.until), title: "", carried: true })),
     ...calendar.placements.filter((item) => item.adSaleId !== sale.id && !item.deletedAt).map((item) => {
       const at = Date.parse(item.publishedAt ?? item.scheduledAt);
       return { channelId: item.channelId, at, until: at + (item.topMinutes ?? 0) * MINUTE, title: item.title };
@@ -29,7 +39,7 @@ export const ownTimes = (times: DealTime[], exceptId: string): BusyTime[] => tim
   .map((item) => ({ channelId: item.channelId, at: item.at, until: item.at + (item.topMinutes ?? 0) * MINUTE, title: "", own: true }));
 
 /** The days around these moments, in as many reads as they need. Whole days, so typing a time does not ask the server again. */
-export function calendarWindows(moments: number[]) {
+export function calendarWindows(moments: number[]): CalendarWindow[] {
   const windows: Array<{ from: number; to: number }> = [];
   for (const day of [...new Set(moments.map((at) => Math.floor(at / DAY) * DAY))].sort((a, b) => a - b)) {
     const last = windows.at(-1), to = day + 3 * DAY;
