@@ -31,6 +31,27 @@ html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; 
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-self: start; font-weight: 560; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
+/* Parts of a question: a labelled box, a line of a list, a fold. */
+html[data-design="v2"] .nx-box { display: flex; flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 13px; border: 1px solid var(--color-neutral-700); border-radius: 12px; }
+html[data-design="v2"] .nx-box:focus-within { border-color: var(--action); }
+html[data-design="v2"] .nx-box > span { font-size: 12.5px; line-height: 1.3; color: var(--text-muted); }
+html[data-design="v2"] .nx-box :is(input, .nx-select) { width: 100%; min-height: 32px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
+html[data-design="v2"] .nx-box[data-big] input { font-size: 24px; font-weight: 700; }
+html[data-design="v2"] .nx-line:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+html[data-design="v2"] .nx-mark { flex: none; width: 22px; height: 22px; border: 2px solid var(--color-neutral-700); border-radius: 50%; }
+html[data-design="v2"] .nx-mark[data-mark="radio"][data-on] { border: 7px solid var(--action); }
+html[data-design="v2"] .nx-mark[data-mark="checkbox"] { border-radius: 6px; }
+html[data-design="v2"] .nx-mark[data-mark="checkbox"][data-on] { border-color: var(--action); background: var(--action); }
+html[data-design="v2"] .nx-mark[data-mark="checkbox"][data-on]::after { content: ""; display: block; width: 6px; height: 11px; margin: 0 auto; border: solid #fff; border-width: 0 2px 2px 0; rotate: 45deg; }
+html[data-design="v2"] .nx-mark[data-mark="switch"] { width: 40px; height: 24px; border: 0; border-radius: 12px; padding: 2px; background: var(--color-neutral-700); }
+html[data-design="v2"] .nx-mark[data-mark="switch"]::after { content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+html[data-design="v2"] .nx-mark[data-mark="switch"][data-on] { background: var(--action); }
+html[data-design="v2"] .nx-mark[data-mark="switch"][data-on]::after { margin-left: 16px; }
+html[data-design="v2"] .nx-fold { margin-top: 12px; padding: 0 14px; border: 1px solid var(--nx-line); border-radius: 14px; }
+html[data-design="v2"] .nx-fold summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 8px 0; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+html[data-design="v2"] .nx-fold summary::-webkit-details-marker { display: none; }
+html[data-design="v2"] .nx-fold[open] summary svg { rotate: 180deg; }
+html[data-design="v2"] .nx-chips [data-partial] { border: 1px dashed var(--action); }
 html[data-design="v2"] .nx-exit .nx-btn { padding-inline: 8px; font-size: 14px; }
 html[data-design="v2"] .nx-count { font-size: 13px; text-align: right; color: var(--text-muted); }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-body { margin-inline: -16px; padding: 0 16px 16px; }

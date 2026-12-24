@@ -3,9 +3,11 @@ import actions from "./common-actions";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import newSale from "./new-sale";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
