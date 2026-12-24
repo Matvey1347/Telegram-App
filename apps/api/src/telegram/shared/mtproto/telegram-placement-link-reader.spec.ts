@@ -176,6 +176,7 @@ describe('readTelegramPlacementPosts', () => {
       'UNAVAILABLE',
       'SKIPPED',
     ]);
+    expect(results.map((result) => result.flooded)).toEqual([true, undefined]);
     expect(client.getMessages).toHaveBeenCalledTimes(1);
   });
 

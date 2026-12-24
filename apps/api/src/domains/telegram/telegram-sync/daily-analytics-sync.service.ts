@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AdCampaignAnalyticsService } from '../../growth/ad-campaigns/ad-campaign-analytics.service';
+import { AdPlacementAutoCheckService } from '../../growth/ad-campaigns/ad-placement-auto-check.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-channel-analytics.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
@@ -25,6 +26,7 @@ export class DailyAnalyticsSyncService {
       info: () => undefined,
       writeStructured: () => undefined,
     } as unknown as ApplicationLoggerService,
+    private readonly placements?: AdPlacementAutoCheckService,
   ) {}
 
   async runDailyAnalyticsSync(
@@ -238,6 +240,13 @@ export class DailyAnalyticsSyncService {
               `Daily analytics campaign recalc failed: ${message}`,
             );
           }
+        }
+
+        // Best effort: a failed search must not mark the analytics run failed.
+        if (source === 'cron') {
+          await this.placements
+            ?.checkRecent(workspace.id)
+            .catch(() => this.logger.warn('Placement search failed'));
         }
       }
 

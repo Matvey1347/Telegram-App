@@ -13,6 +13,7 @@ import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.ser
 
 import { AdPlacementObservationService } from './ad-placement-observation.service';
 import { AdPlacementCollectionService } from './ad-placement-collection.service';
+import { AdPlacementAutoCheckService } from './ad-placement-auto-check.service';
 import { AdPlacementPlanController } from './ad-placement-plan.controller';
 import { AiModule } from '../../operations/ai/ai.module';
 import { AdCampaignFunnelExplanationService } from './ad-campaign-funnel-explanation.service';
@@ -32,8 +33,10 @@ import { AdCampaignFunnelExplanationService } from './ad-campaign-funnel-explana
     GrowthInviteLinkReservationService,
     AdPlacementObservationService,
     AdPlacementCollectionService,
+    AdPlacementAutoCheckService,
   ],
   exports: [
+    AdPlacementAutoCheckService,
     AdPlacementObservationService,
     AdCampaignsService,
     AdCampaignAnalyticsService,

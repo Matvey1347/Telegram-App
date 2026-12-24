@@ -38,6 +38,7 @@ function setup(channelCount: number) {
     info: jest.fn(),
     writeStructured: jest.fn(),
   };
+  const placements = { checkRecent: jest.fn().mockResolvedValue(0) };
   const service = new DailyAnalyticsSyncService(
     prisma as any,
     postMetrics as any,
@@ -45,8 +46,16 @@ function setup(channelCount: number) {
     channelAnalytics as any,
     campaignAnalytics as any,
     applicationLogger as any,
+    placements as any,
   );
-  return { service, prisma, postMetrics, broadcastStats, completedRun };
+  return {
+    service,
+    prisma,
+    postMetrics,
+    broadcastStats,
+    completedRun,
+    placements,
+  };
 }
 
 describe('DailyAnalyticsSyncService performance', () => {
@@ -149,6 +158,36 @@ describe('DailyAnalyticsSyncService performance', () => {
         postLimit: 100,
         telegramUserAccountId: 'current-owner-account',
       },
+    );
+  });
+});
+
+describe('DailyAnalyticsSyncService placement search', () => {
+  it('looks for recent placements on the scheduled run only', async () => {
+    const { service, placements } = setup(0);
+    await service.runDailyAnalyticsSync({
+      workspaceId: 'workspace-1',
+      source: 'manual',
+    });
+    expect(placements.checkRecent).not.toHaveBeenCalled();
+    await service.runDailyAnalyticsSync({
+      workspaceId: 'workspace-1',
+      source: 'cron',
+    });
+    expect(placements.checkRecent).toHaveBeenCalledWith('workspace-1');
+  });
+
+  it('does not fail the analytics run when the search fails', async () => {
+    const { service, prisma, placements } = setup(0);
+    placements.checkRecent.mockRejectedValueOnce(new Error('boom'));
+    await service.runDailyAnalyticsSync({
+      workspaceId: 'workspace-1',
+      source: 'cron',
+    });
+    expect(prisma.dailyAnalyticsSyncRun.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'success', errorsCount: 0 }),
+      }),
     );
   });
 });

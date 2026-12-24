@@ -19,6 +19,8 @@ export type TelegramPlacementChannelPosts = {
   channelTitle?: string;
   channelUsername?: string;
   matches: Array<{ messageId: number; messageDate: Date }>;
+  /** Telegram asked to wait while reading this channel. */
+  flooded?: boolean;
 };
 
 export type TelegramPlacementReadParams = {
@@ -153,6 +155,7 @@ export function readTelegramPlacementPosts(
         } catch (error) {
           result.status = pages ? 'PARTIAL' : 'UNAVAILABLE';
           flooded = getTelegramFloodWaitSeconds(error) !== null;
+          if (flooded) result.flooded = true;
         }
       }
       return results;
