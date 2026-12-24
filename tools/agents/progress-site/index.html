@@ -141,7 +141,8 @@ function projectModelStats(){
   return [...stats].sort((a,b)=>b[1].usd-a[1].usd);
 }
 function rail(stats,total){if(!stats.length)return `<p class="muted small">Расходов по моделям пока нет.</p>`;return `<div class="rail">${stats.map(([m,r])=>`<div class="mcard"><div class="nm">${modelHeading(m)}</div><div class="big">${usd(r.usd,true)}</div><div class="bar"><i style="width:${total?r.usd/total*100:0}%;background:var(--blue)"></i></div><div class="muted small">${total?Math.round(r.usd/total*100):0}% расходов · задач ${r.tasks}${r.done?`, из них принято ${r.done}`:""}</div>${r.coordination?`<div class="muted small">Координация ${usd(r.coordination,true)}</div>`:""}${r.tasks?`<div class="muted small">≈ ${usd((r.usd-(r.coordination??0))/r.tasks)} на задачу</div>`:""}</div>`).join("")}</div>`}
-async function load(file){if(!CACHE[file])CACHE[file]=await (await fetch("data/"+file)).json();return CACHE[file]}
+async function load(file){if(!CACHE[file]){const r=await fetch("data/"+file);if(r.ok===false)throw new Error("snapshot replaced");CACHE[file]=await r.json()}return CACHE[file]}
+async function readIndex(){INDEX=await (await fetch("data/index.json")).json();$("#snap").innerHTML=[...INDEX].reverse().map(p=>`<option value="${p.file}">${fmt(p.at)}</option>`).join("")}
 function tabs(active){$("#tabs").innerHTML=TABS.map(([k,v])=>`<a href="#${k}" class="${k===active?"on":""}">${v}</a>`).join("")}
 function taskRow(t){const s=sp(t.id);return `<div class="task" onclick="location.hash='task-${t.id}'"><span class="dot" style="background:${ST[t.status][1]}"></span><div style="flex:1"><div><img class="pb" src="${PROJ[t.project][1]}" alt="${PROJ[t.project][0]}" title="${PROJ[t.project][0]}"> #${t.id} ${esc(t.title)}</div><div class="muted small">${PROJ[t.project][0]} · ${STAGE[t.stage][0]} · ${ST[t.status][0].toLowerCase()}${ORG[t.origin]?" · "+ORG[t.origin]:""}${t.links?" · "+esc(t.links):""} · в деньгах (API): <b>${usd(s?.usd||0)}</b></div>${s?`<div>${pills(s)}</div>`:""}</div></div>`}
 function mergeLinks(merges){
@@ -228,7 +229,7 @@ async function history(){const pts=INDEX;const max=Math.max(1,...pts.map(p=>p.us
 async function task(id){const t=SNAP.tasks.find(x=>x.id===id);if(!t)return `<div class="card">Задача #${id} не найдена в этом снимке.</div>`;const s=sp(id);
   const linked=new Set([...String(t.links??"").matchAll(/PR #([0-9]+)/gi)].map(match=>Number(match[1])));
   const merges=(SNAP.merges??[]).filter(merge=>linked.has(merge.number)||new RegExp(`(?:^|\\s)R${id}(?![0-9])`,"i").test(merge.title));
-  const hist=[];for(const p of INDEX.slice(-60)){const d=await load(p.file);const x=d.tasks.find(y=>y.id===id);hist.push({at:p.at,st:x?.status,usd:d.spend.perTask[id]?.usd||0})}
+  const hist=[];for(const p of INDEX.slice(-60)){const d=await load(p.file).catch(()=>null);if(!d)continue;const x=d.tasks.find(y=>y.id===id);hist.push({at:p.at,st:x?.status,usd:d.spend.perTask[id]?.usd||0})}
   return `<div class="card"><h2><img src="${PROJ[t.project][1]}" alt="">#${t.id} ${esc(t.title)}</h2><div><span class="pill" style="border-color:${ST[t.status][1]};color:${ST[t.status][1]}">${ST[t.status][0]}</span><span class="pill">${STAGE[t.stage][0]} · ${STAGE[t.stage][1]}</span>${ORG[t.origin]?`<span class="pill">${ORG[t.origin]}</span>`:""}${t.links?`<span class="pill">${esc(t.links)}</span>`:""}${t.estimate?`<span class="pill">оценка ${t.estimate} п.п.</span>`:""}${t.depends?.length?`<span class="pill">зависит от ${t.depends.map(d=>"#"+d).join(", ")}</span>`:""}</div><p class="muted">${esc(t.body)}</p></div>
   ${merges.length?`<div class="card"><h2>Влито в main</h2>${mergeLinks(merges)}</div>`:""}
   <div class="card"><h2>Расход</h2>${s?`<div class="kpis"><div class="kpi"><div class="muted">Всего, эквивалент API</div><div class="big">${usd(s.usd)}</div></div><div class="kpi"><div class="muted">Claude</div><div class="big">${usd(s.usdClaude)}</div></div><div class="kpi"><div class="muted">Codex</div><div class="big">${usd(s.usdCodex)}</div></div><div class="kpi"><div class="muted">Ревью</div><div class="big">${share(s.usdReview,s.usd)}</div></div></div>
@@ -237,16 +238,18 @@ async function task(id){const t=SNAP.tasks.find(x=>x.id===id);if(!t)return `<div
 async function render(){const h=(location.hash||"#overview").slice(1);const m=/^task-(\d+)$/.exec(h),sv=/^status-(\w+)-(\w+)$/.exec(h);
   tabs(sv?(overviewStatus(sv[1])?"overview":"tasks"):m||PROJ[h]?"tasks":h);
   $("#view").innerHTML=sv&&ST[sv[2]]?statusView(sv[1],sv[2]):m?await task(+m[1]):h==="models"?models():h==="tasks"||PROJ[h]?tasksView(h):h==="spend"?spend():h==="budget"?budget():h==="limits"?limits():h==="history"?await history():overview();window.scrollTo(0,0)}
-async function pick(file,hash){
-  SNAP=await load(file);$("#snap").value=file;
+async function pick(file,hash,retry=true){
+  // The host keeps one snapshot: a newer publication removes the one this index named.
+  try{SNAP=await load(file)}catch(e){if(!retry)throw e;await readIndex();return pick(INDEX.at(-1).file,hash,false)}
+  $("#snap").value=file;
   const latest=INDEX.at(-1), age=Math.max(0,Math.floor((Date.now()-Date.parse(latest.at))/3600000));
   const current=file===latest.file?"":`Архивный снимок от ${fmt(SNAP.at)} · `;
   const source=SNAP.mainCommit?` · main ${SNAP.mainCommit.slice(0,7)}`:"";
   $("#stamp").textContent=`${current}Последний опубликованный снимок от ${fmt(latest.at)} · возраст ${age} ч${source}. Данные обновляются после публикации сайта.`;
   if(hash)location.hash=hash;render()
 }
-(async()=>{INDEX=await (await fetch("data/index.json")).json();if(!INDEX.length){$("#view").innerHTML='<div class="card">Снимков пока нет.</div>';return}
-  $("#snap").innerHTML=[...INDEX].reverse().map(p=>`<option value="${p.file}">${fmt(p.at)}</option>`).join("");$("#snap").onchange=e=>pick(e.target.value);
+(async()=>{await readIndex();if(!INDEX.length){$("#view").innerHTML='<div class="card">Снимков пока нет.</div>';return}
+  $("#snap").onchange=e=>pick(e.target.value);
   window.onhashchange=render;const saved=typeof sessionStorage!=="undefined"?sessionStorage.getItem("progress-snapshot"):null;
   if(typeof sessionStorage!=="undefined")sessionStorage.removeItem("progress-snapshot");
   await pick(saved&&INDEX.some(p=>p.file===saved)?saved:INDEX.at(-1).file)})();

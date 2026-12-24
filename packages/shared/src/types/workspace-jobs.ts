@@ -6,6 +6,7 @@ export type WorkspaceJobKind =
   | "cross_promotion.schedule"
   | "cross_promotion.reschedule"
   | "cross_promotion.reschedule_publish_now"
+  | "cross_promotion.update_publication"
   | "ad_sale.checkout"
   | "ad_sale.edit"
   | "ad_sale.cancel_publications"

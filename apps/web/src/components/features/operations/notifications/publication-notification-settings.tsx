@@ -173,13 +173,17 @@ export function PublicationNotificationSettings({
   workspaceId,
   botUsername,
   accountName,
+  draftState,
 }: {
   workspaceId: string;
   botUsername?: string | null;
   accountName?: string | null;
+  /** Lets the caller keep unsaved changes while this form is unmounted. */
+  draftState?: [Settings | null, (draft: Settings | null) => void];
 }) {
   const client = useQueryClient();
-  const [draft, setDraft] = useState<Settings | null>(null);
+  const ownDraft = useState<Settings | null>(null);
+  const [draft, setDraft] = draftState ?? ownDraft;
   const [previewOpen, setPreviewOpen] = useState<
     false | "all" | keyof PublicationNotificationPreview
   >(false);
