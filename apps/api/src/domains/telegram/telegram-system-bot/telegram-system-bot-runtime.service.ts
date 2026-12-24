@@ -49,53 +49,79 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     private readonly handler: TelegramSystemBotHandlerService,
   ) {}
 
-  /** Set by the local long polling while it really reads the bot's messages. */
+  /** Set by the local long polling after each successful read, cleared when it stops. */
   polling = false;
-
-  /** Whether a message sent to the bot reaches this process at all. */
-  get receivesUpdates() {
-    return this.polling || !telegramTransportDisabled();
-  }
+  private webhookReady = false;
 
   async onModuleInit() {
     if (telegramTransportDisabled()) {
       this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
       return;
     }
+    const target = this.webhookTarget();
+    if (!target) return;
+    await this.configureMenu(target.token);
+    await this.connectWebhook(target);
+  }
+
+  /** Whether a message sent to the bot reaches this process. A setup that failed at the start is tried again. */
+  async receivesUpdates() {
+    if (telegramTransportDisabled()) return this.polling;
+    if (this.webhookReady) return true;
+    const target = this.webhookTarget();
+    return target ? this.connectWebhook(target) : false;
+  }
+
+  private webhookTarget() {
     const environment = this.config.environment;
-    const token = this.config.token;
     if (!environment) {
       this.logger.log(
         'Telegram System Bot is disabled: TELEGRAM_SYSTEM_BOT_ENVIRONMENT must explicitly select LOCAL or PRODUCTION.',
       );
-      return;
+      return null;
     }
+    const token = this.config.token;
     const url = this.config.webhookUrl;
     const secret = this.config.expectedWebhookSecret();
     if (!token || !url || !secret) {
       this.logger.log(
         `Telegram System Bot ${environment} runtime is disabled: token, webhook URL, or webhook secret is not configured.`,
       );
-      return;
+      return null;
     }
-    if (environment === 'LOCAL' && new URL(url).host === PRODUCTION_API_HOST) {
+    if (
+      environment === 'LOCAL' &&
+      new URL(url).hostname.replace(/\.+$/, '') === PRODUCTION_API_HOST
+    ) {
       // Production answers for its own bot only, so every message to the dev bot would be lost there.
       this.logger.warn(
         `Telegram System Bot LOCAL webhook is not registered: API_PUBLIC_URL points at ${PRODUCTION_API_HOST}.`,
       );
-      return;
+      return null;
     }
+    return { token, url, secret };
+  }
+
+  private async connectWebhook({
+    token,
+    url,
+    secret,
+  }: {
+    token: string;
+    url: string;
+    secret: string;
+  }) {
     try {
-      await this.configureMenu(token);
       const webhookInfo = await this.api.getWebhookInfo(token);
-      if (this.webhookUrl(webhookInfo) !== url) {
-        await this.api.setWebhook(token, url, secret);
-      }
+      this.webhookReady =
+        this.webhookUrl(webhookInfo) === url ||
+        (await this.api.setWebhook(token, url, secret));
     } catch (error) {
       this.logger.error(
         `Telegram System Bot webhook setup failed: ${sanitizeOperationalError(error)}`,
       );
     }
+    return this.webhookReady;
   }
 
   private async configureMenu(token: string) {
@@ -134,6 +160,7 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     if (!this.config.configured) return { status: 'DISABLED' };
     if (!this.config.validatesWebhookSecret(secret))
       return { status: 'UNAUTHORIZED' };
+    this.webhookReady = true;
     return this.processUpdate(update);
   }
 

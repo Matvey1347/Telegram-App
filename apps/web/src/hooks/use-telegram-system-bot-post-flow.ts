@@ -71,6 +71,15 @@ export function useTelegramSystemBotPostFlow<
   const pollDeadlineRef = useRef(0);
   const pollStartedAtRef = useRef(0);
   const workflowIdRef = useRef("");
+  const mountedRef = useRef(false);
+  /** Changes when a start is given up, so its late answer is not taken for the current one. */
+  const startRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const key = workspaceId ? postImportStorageKey(workspaceId, mode) : undefined;
   const keyRef = useRef(key);
   const [workflowId, setWorkflowId] = useState("");
@@ -141,6 +150,7 @@ export function useTelegramSystemBotPostFlow<
     if (!checkedWorkflowId || checkingRef.current) return false;
     const checkedKey = keyRef.current;
     const isCurrent = () =>
+      mountedRef.current &&
       keyRef.current === checkedKey &&
       workflowIdRef.current === checkedWorkflowId;
     checkingRef.current = true;
@@ -307,6 +317,7 @@ export function useTelegramSystemBotPostFlow<
 
   const startImport = useCallback(async () => {
     if (!workspaceId || importStatus === "working") return false;
+    const start = ++startRef.current;
     const replaceKnownImport = Boolean(workflowIdRef.current);
     if (replaceKnownImport) {
       const confirmed = await confirmImportReplacement();
@@ -337,6 +348,7 @@ export function useTelegramSystemBotPostFlow<
             caught.response?.data?.code ===
               TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE;
           if (!active) throw caught;
+          if (start !== startRef.current) return false;
           setImportStatus("idle");
           if (!(await confirmImportReplacement())) {
             setError(
@@ -345,6 +357,7 @@ export function useTelegramSystemBotPostFlow<
             );
             return false;
           }
+          if (start !== startRef.current) return false;
           setImportStatus("working");
           started = await telegramSystemBotApi.startPostImport({
             ...payload,
@@ -354,6 +367,12 @@ export function useTelegramSystemBotPostFlow<
       }
       if (!started.workflowId)
         throw new Error("Import workflow was not prepared");
+      if (start !== startRef.current) {
+        void telegramSystemBotApi
+          .cancelPostImport(started.workflowId)
+          .catch(() => undefined);
+        return false;
+      }
       recoveryAttemptedWorkflowRef.current = "";
       pollStartedAtRef.current = Date.now();
       pollDeadlineRef.current = Date.now() + 120_000;
@@ -373,6 +392,7 @@ export function useTelegramSystemBotPostFlow<
         );
       return true;
     } catch (caught) {
+      if (start !== startRef.current) return false;
       setImportStatus("idle");
       setNotListening(
         axios.isAxiosError(caught) &&
@@ -438,6 +458,24 @@ export function useTelegramSystemBotPostFlow<
     }
   }, [cancelError, clearWorkflow]);
 
+  /** The user took another post: whatever this import still brings is ignored, even if the server cannot be told. */
+  const dropImport = useCallback(() => {
+    startRef.current += 1;
+    const current = workflowIdRef.current;
+    if (current) {
+      publishPollTerminal(
+        keyRef.current,
+        pollInstanceId.current,
+        current,
+        "CANCELLED",
+      );
+      clearWorkflow("CANCELLED");
+      void telegramSystemBotApi.cancelPostImport(current).catch(() => undefined);
+    }
+    setImportStatus("idle");
+    setError("");
+  }, [clearWorkflow]);
+
   const send = useCallback(
     async (draftOverride?: TelegramSystemBotPostDraft) => {
       const draft = draftOverride ?? latest.current.previewDraft;
@@ -475,6 +513,7 @@ export function useTelegramSystemBotPostFlow<
     startImport,
     checkImport,
     cancelImport,
+    dropImport,
     send,
     reset,
   };

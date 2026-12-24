@@ -29,6 +29,20 @@ export type {
   TelegramChatMenuButtonInfo,
 } from './telegram-bot-api.types';
 
+/** Stops at the limit: a file without a declared length is never read whole first. */
+async function readCapped(response: Response, maxBytes: number) {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of (response.body ??
+    []) as AsyncIterable<Uint8Array>) {
+    size += part.length;
+    if (size > maxBytes)
+      throw new BadRequestException('Telegram file exceeds the allowed size');
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
 @Injectable()
 export class TelegramBotApiClient {
   private readonly profile = new TelegramBotProfileApi({
@@ -155,8 +169,9 @@ export class TelegramBotApiClient {
   async getUpdates<TUpdate>(
     token: string,
     payload: Parameters<TelegramBotWebhookApi['getUpdates']>[1],
+    cancellation?: AbortSignal,
   ) {
-    return this.webhook.getUpdates<TUpdate>(token, payload);
+    return this.webhook.getUpdates<TUpdate>(token, payload, cancellation);
   }
 
   async sendMessage(
@@ -328,11 +343,8 @@ export class TelegramBotApiClient {
     const declared = Number(response.headers.get('content-length') || 0);
     if (declared > maxBytes)
       throw new BadRequestException('Telegram file exceeds the allowed size');
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > maxBytes)
-      throw new BadRequestException('Telegram file exceeds the allowed size');
     return {
-      bytes,
+      bytes: await readCapped(response, maxBytes),
       contentType:
         response.headers.get('content-type') || 'application/octet-stream',
     };

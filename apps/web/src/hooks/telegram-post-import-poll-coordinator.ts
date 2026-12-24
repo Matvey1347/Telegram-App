@@ -42,6 +42,21 @@ export function postImportStorageKey(
   return `telegram-system-bot-post-import:${workspaceId}:${mode}`;
 }
 
+/** Forgets an unfinished import whose owner is not on the screen now, so it is not restored later. */
+export function forgetStoredPostImport(
+  workspaceId: string,
+  mode: TelegramSystemBotPostImportMode,
+  isOwner: (owner: string) => boolean,
+) {
+  const key = postImportStorageKey(workspaceId, mode);
+  const workflowId = window.localStorage.getItem(key);
+  if (!workflowId || !isOwner(window.localStorage.getItem(`${key}:owner`) ?? ""))
+    return;
+  window.localStorage.removeItem(key);
+  window.localStorage.removeItem(`${key}:owner`);
+  void telegramSystemBotApi.cancelPostImport(workflowId).catch(() => undefined);
+}
+
 export function importedValue<M extends TelegramSystemBotPostImportMode>(
   mode: M,
   drafts: TelegramSystemBotPostDraft[],

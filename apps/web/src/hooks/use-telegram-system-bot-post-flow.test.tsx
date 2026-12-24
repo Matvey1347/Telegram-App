@@ -365,6 +365,49 @@ describe("useTelegramSystemBotPostFlow", () => {
     expect(mocks.readPostImport).toHaveBeenCalledTimes(after);
   });
 
+  it("ignores a post that arrives after the import was dropped, even when the server cannot be told", async () => {
+    let answer!: (result: unknown) => void;
+    mocks.readPostImport.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    mocks.cancelPostImport.mockRejectedValueOnce(new Error("offline"));
+    const onImported = vi.fn();
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1", onImported }),
+    );
+    await act(async () => result.current.startImport());
+    let check!: Promise<boolean>;
+    act(() => {
+      check = result.current.checkImport();
+      result.current.dropImport();
+    });
+    await act(async () => {
+      answer({ ready: true, mode: "single", status: "COMPLETED", drafts: [draft] });
+      await check;
+    });
+    expect(onImported).not.toHaveBeenCalled();
+    expect(mocks.cancelPostImport).toHaveBeenCalledWith("workflow-1");
+    expect(result.current).toMatchObject({ importStatus: "idle", workflowId: "" });
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("drops an import that is only being started", async () => {
+    let started!: (result: unknown) => void;
+    mocks.startPostImport.mockReturnValueOnce(new Promise((resolve) => (started = resolve)));
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1" }),
+    );
+    let start!: Promise<boolean>;
+    act(() => {
+      start = result.current.startImport();
+    });
+    act(() => result.current.dropImport());
+    await act(async () => {
+      started({ workflowId: "workflow-2", mode: "single" });
+      await start;
+    });
+    expect(mocks.cancelPostImport).toHaveBeenCalledWith("workflow-2");
+    expect(result.current).toMatchObject({ importStatus: "idle", workflowId: "" });
+  });
+
   it("confirms replacement and starts a new contextual import", async () => {
     mocks.confirmImportReplacement.mockResolvedValueOnce(true);
     mocks.startPostImport

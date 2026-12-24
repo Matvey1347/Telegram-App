@@ -115,27 +115,12 @@ export function telegramTransportDisabled(
 
 /**
  * With the transport closed, the one Bot API token named here (the local dev system bot of the AI-posting
- * launcher) may still be used; every other token, MTProto and file download stay refused.
+ * launcher) may still be used, under the conditions of `localDevBot`; every other token and MTProto stay refused.
  */
 export function telegramTransportAllowedBotToken(
   environment: DeploymentEnvironment = process.env,
 ) {
   return nonBlank(environment.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN) ?? null;
-}
-
-/**
- * With the transport closed, lets the allowed dev bot also receive: the owner's local stand reads its messages
- * by long polling. Set by the launcher of that stand only, because two readers would take each other's messages.
- */
-export function telegramSystemBotLocalPolling(
-  environment: DeploymentEnvironment = process.env,
-) {
-  return (
-    telegramTransportDisabled(environment) &&
-    telegramTransportAllowedBotToken(environment) !== null &&
-    nonBlank(environment.TELEGRAM_SYSTEM_BOT_LOCAL_POLLING)?.toLowerCase() ===
-      'true'
-  );
 }
 
 export function deploymentFlag(

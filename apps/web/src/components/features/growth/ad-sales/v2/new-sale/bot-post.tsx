@@ -15,9 +15,9 @@ import type { PlacementManagedPostDraft } from "../../placement-post/placement-p
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { systemBotConnectUrl } from "../../use-ad-sale-shared-post";
 import { CreativePost } from "./creative-post";
-import { PostLinkField } from "./post-link";
+import { PostLinkField } from "./post-link-field";
 
-type Flow = Pick<ReturnType<typeof useTelegramSystemBotPostFlow>, "importStatus" | "error" | "startImport"> & { notListening?: boolean };
+type Flow = Pick<ReturnType<typeof useTelegramSystemBotPostFlow>, "importStatus" | "error" | "startImport" | "dropImport"> & { notListening?: boolean };
 export type SaleBot = { connected?: boolean; username?: string | null; workspaceId?: string | null };
 
 /** The title is only a name in our lists, so it follows the first line of the text. */
@@ -53,11 +53,11 @@ function scrollStepTo(target: HTMLElement | null) {
 }
 
 /** One post: where it comes from, then only its preview; everything else is behind "Edit". */
-export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChannels, linkName, workspaceId, onChange, onDetach }: {
+export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChannels, linkName, workspaceId, onChange, onCreative, onDetach }: {
   draft?: PlacementManagedPostDraft | null; flow: Flow; bot: SaleBot; channel?: TelegramChannel; attached?: boolean;
   /** Requests are sold: a saved creative is offered too, and the link they come through is asked. */
   leads: boolean; linkChannels: TelegramChannel[]; linkName: string; workspaceId: string;
-  onChange: (draft: PlacementManagedPostDraft) => void; onDetach?: () => void;
+  onChange: (draft: PlacementManagedPostDraft) => void; onCreative: () => void; onDetach?: () => void;
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false), [creative, setCreative] = useState(""), [way, setWay] = useState<"bot" | "creative">("bot");
@@ -76,7 +76,10 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
     {leads && <StepChoice label={t("newSale.postFrom")} value={way} onChange={setWay} options={[
       { value: "bot", title: t("newSale.postBot"), caption: t("newSale.postBotHint"), Icon: Send, tone: "sky" },
       { value: "creative", title: t("newSale.postCreative"), caption: t("newSale.postCreativeHint"), Icon: Sparkles, tone: "sky" }]} />}
-    {leads && way === "creative" && <CreativePost workspaceId={workspaceId} value={creative} onChoose={(id, next) => { setCreative(id); change(next); }} />}
+    {leads && way === "creative" && <CreativePost workspaceId={workspaceId} value={creative} onChoose={(id, next) => {
+      // The bot may still be waited for; the post chosen last is the one that stays.
+      flow.dropImport(); setCreative(id); onCreative(); change(next);
+    }} />}
     {way === "bot" && (!received || waiting || editing || leads || flow.error) && <BotPost flow={flow} bot={bot} received={received} />}
     {draft && (received || editing) && <div ref={top} className="pt-3">
       {received && <p role="status" className="mb-2 flex items-center gap-2 text-[15px] font-[600] text-blue-300"><Check size={18} aria-hidden />{t("newSale.postReady")}</p>}

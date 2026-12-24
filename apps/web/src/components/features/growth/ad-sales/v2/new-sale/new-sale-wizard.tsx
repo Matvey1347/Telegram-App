@@ -100,7 +100,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); setTimePending(null); sale.createNewDraft();
+  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); setTimePending(null); post.botFlow.dropImport(); sale.createNewDraft();
     originTouchedRef.current = sellerTouchedRef.current = false;
     timeTouchedRef.current = Boolean(props.initialTime);
     setAssignedMemberId(currentMemberId ?? "");
@@ -180,7 +180,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
       channels={channels} timezone={timezone} onAccount={chooseAccount} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />,
       sale.externalSale ? { question: t("newSale.question.received") } : undefined)]),
-    ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} workspaceId={background?.workspaceId || selectedWorkspace()}
+    ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} onCreative={() => setChoice("ready")} workspaceId={background?.workspaceId || selectedWorkspace()}
       bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }} />)]),
   ];
 

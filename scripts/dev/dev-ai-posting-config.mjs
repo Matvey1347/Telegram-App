@@ -172,21 +172,36 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
   return { jwt: saved.jwt, botEncryption: saved.botEncryption };
 }
 
+/** Why the LOCAL token must not be used, or null. An empty setting refuses: nothing would prove whose bot it is. */
+export function localDevBotProblem(envFileContents) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const ids = (key) => value(key).split(",").map((id) => id.trim()).filter((id) => /^[1-9]\d*$/u.test(id));
+  const botId = (key) => /^([1-9]\d*):./u.exec(value(key))?.[1];
+  const local = botId("TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN"), production = botId("TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN");
+  if (!local) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not set";
+  if (!production) return "TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN is not set, so the two bots cannot be told apart";
+  if (local === production) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is the production bot";
+  if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS").includes(local)) return "the LOCAL bot is not listed in TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS";
+  if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS").length) return "TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS has no Telegram user id";
+  return null;
+}
+
 /**
- * Sending a draft "to the bot" needs the dev system bot, never the production one: only the LOCAL bot's token
- * (and only that token) is let through the otherwise closed Telegram transport. No token in .env, no Telegram.
- * Only the owner's preview also reads what is sent to the bot: a second reader would take its messages.
+ * The dev system bot for the otherwise closed Telegram transport, never the production one. The API checks the same
+ * conditions again in its transport guard. Only the owner's preview also reads what is sent to the bot: a second
+ * reader would take its messages.
  */
 export function localSystemBotEnvironment(envFileContents, environment = {}) {
-  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim();
-  if (!token) return {};
-  // A "local" token that is really the production bot (same bot id) must never open the transport.
-  const botId = (value) => String(value ?? "").trim().split(":")[0];
-  if (botId(token) && botId(token) === botId(envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN)) return {};
+  if (localDevBotProblem(envFileContents)) return {};
+  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN.trim();
   return {
     TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "LOCAL",
     TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: token,
     TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME?.trim() ?? "",
+    TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS.trim(),
+    TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS.trim(),
+    // The id is not a secret; the production token itself never gets into the stand.
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN.trim().split(":")[0],
     TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: token,
     TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: environment.NEXELOQ_LOCAL_PREVIEW === "1" ? "true" : "",
   };

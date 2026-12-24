@@ -29,7 +29,7 @@ describe('TelegramSystemBotController write authorization', () => {
       controller: new TelegramSystemBotController(
         connections as never,
         notifications as never,
-        { receivesUpdates } as never,
+        { receivesUpdates: jest.fn().mockResolvedValue(receivesUpdates) } as never,
         {} as never,
         postImports as never,
         workspace as never,

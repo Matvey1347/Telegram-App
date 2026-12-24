@@ -21,34 +21,72 @@ describe('Telegram transport guard', () => {
     ).toThrow(ServiceUnavailableException);
   });
 
-  it('lets the named dev bot only send a preview to a private chat while the transport is closed', () => {
-    const closed = { TELEGRAM_TRANSPORT_DISABLED: 'true', TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot' };
-    const send = (token: string, method: string, chatId: unknown, environment: Record<string, string> = closed) =>
+  const stand = {
+    NODE_ENV: 'development',
+    DATABASE_ENV: 'local',
+    DATABASE_URL: 'postgresql://u:p@localhost:5433/x',
+    TELEGRAM_TRANSPORT_DISABLED: 'true',
+    TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: '777:dev',
+    TELEGRAM_SYSTEM_BOT_ENVIRONMENT: 'LOCAL',
+    TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: '777:dev',
+    TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '777',
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '123',
+    TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '42',
+  };
+  const reading = { ...stand, TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: 'true' };
+  const allows = (
+    environment: Record<string, string>,
+    method: string,
+    chatId?: unknown,
+    token = '777:dev',
+  ) => {
+    try {
       assertTelegramTransportEnabled(environment, { token, method, chatId });
-    expect(() => send('local-bot', 'sendPhoto', '123456789')).not.toThrow();
-    expect(() => send('local-bot', 'sendMessage', 42)).not.toThrow();
-    // Channels and groups have negative ids; no publishing.
-    expect(() => send('local-bot', 'sendMessage', '-1001952591661')).toThrow(ServiceUnavailableException);
-    expect(() => send('local-bot', 'sendMessage', '@some_channel')).toThrow(ServiceUnavailableException);
-    // Other methods (webhook, menu, edits, deletes) stay closed even for the dev bot.
-    for (const method of ['setWebhook', 'getWebhookInfo', 'setMyCommands', 'editMessageText', 'deleteMessage'])
-      expect(() => send('local-bot', method, '123')).toThrow(ServiceUnavailableException);
-    expect(() => send('production-bot', 'sendMessage', '123')).toThrow(ServiceUnavailableException);
-    expect(() => assertTelegramTransportEnabled(closed)).toThrow(ServiceUnavailableException);
-    expect(() => send('local-bot', 'sendMessage', '123', { TELEGRAM_TRANSPORT_DISABLED: 'true' })).toThrow(ServiceUnavailableException);
+      return true;
+    } catch (error) {
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      return false;
+    }
+  };
+  const receiving = ['getMe', 'getUpdates', 'getWebhookInfo', 'getFile', 'downloadFile', 'answerCallbackQuery'];
+  const chatting = ['editMessageText', 'deleteMessage', 'sendChatAction'];
+  const never = ['setWebhook', 'deleteWebhook', 'setMyCommands', 'banChatMember'];
+
+  it('lets the dev bot of a local stand only send, and only to its owner', () => {
+    expect(allows(stand, 'sendPhoto', '42')).toBe(true);
+    expect(allows(stand, 'sendMessage', 42)).toBe(true);
+    // A person from the copied database, a channel, a group, nobody.
+    for (const chatId of ['43', '-1001952591661', '@some_channel', '', undefined])
+      expect(allows(stand, 'sendMessage', chatId)).toBe(false);
+    for (const method of [...receiving, ...chatting, ...never])
+      expect(allows(stand, method, '42')).toBe(false);
+    expect(allows(stand, 'sendMessage', '42', '123:real')).toBe(false);
+    expect(() => assertTelegramTransportEnabled(stand)).toThrow(ServiceUnavailableException);
   });
 
-  it('lets the dev bot of the local stand read its messages, still only in private chats', () => {
-    const polling = { TELEGRAM_TRANSPORT_DISABLED: 'true', TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot', TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: 'true' };
-    const use = (token: string, method: string, chatId?: unknown) => () => assertTelegramTransportEnabled(polling, { token, method, chatId });
-    for (const method of ['getUpdates', 'getWebhookInfo', 'getFile', 'downloadFile', 'answerCallbackQuery'])
-      expect(use('local-bot', method)).not.toThrow();
-    for (const method of ['deleteMessage', 'editMessageText', 'sendMessage']) {
-      expect(use('local-bot', method, '123')).not.toThrow();
-      expect(use('local-bot', method, '-1001952591661')).toThrow(ServiceUnavailableException);
+  it('lets the stand that reads the bot also receive and tidy up the chat with the owner', () => {
+    for (const method of receiving) expect(allows(reading, method)).toBe(true);
+    for (const method of chatting) {
+      expect(allows(reading, method, '42')).toBe(true);
+      expect(allows(reading, method, '43')).toBe(false);
+      expect(allows(reading, method, '-1001952591661')).toBe(false);
     }
-    for (const method of ['setWebhook', 'deleteWebhook', 'setMyCommands']) expect(use('local-bot', method, '123')).toThrow(ServiceUnavailableException);
-    expect(use('production-bot', 'getUpdates')).toThrow(ServiceUnavailableException);
+    for (const method of never) expect(allows(reading, method, '42')).toBe(false);
+    expect(allows(reading, 'getUpdates', undefined, '123:real')).toBe(false);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['a production process', { NODE_ENV: 'production' }],
+    ['a hosted process', { RAILWAY_ENVIRONMENT_NAME: 'production' }],
+    ['a remote database', { DATABASE_URL: 'postgresql://u:p@db.example/x' }],
+    ['an unknown role', { TELEGRAM_SYSTEM_BOT_ENVIRONMENT: 'STAGING' }],
+    ['the production token in LOCAL', { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '777' }],
+    ['nothing to compare the bot with', { TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: '' }],
+    ['an empty list of dev bots', { TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '' }],
+    ['an empty list of owners', { TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '' }],
+  ])('keeps everything closed for %s', (_name, change) => {
+    for (const method of ['sendMessage', ...receiving, ...chatting])
+      expect(allows({ ...reading, ...change }, method, '42')).toBe(false);
   });
 
   it('keeps file downloads closed for the dev bot too', async () => {

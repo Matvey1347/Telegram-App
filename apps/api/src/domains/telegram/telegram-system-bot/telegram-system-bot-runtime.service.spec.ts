@@ -73,20 +73,44 @@ describe('TelegramSystemBotRuntimeService', () => {
     expect(api.getUpdates).not.toHaveBeenCalled();
   });
 
-  it('never sends the messages of the LOCAL bot to the production server', async () => {
-    config.webhookUrl =
-      'https://api.nexeloq.com/api/telegram/system-bot/webhook';
+  it.each(['api.nexeloq.com', 'API.nexeloq.com.', 'api.nexeloq.com:8443'])(
+    'never sends the messages of the LOCAL bot to the production server at %s',
+    async (host) => {
+      config.webhookUrl = `https://${host}/api/telegram/system-bot/webhook`;
+      await service.onModuleInit();
+      expect(api.setWebhook).not.toHaveBeenCalled();
+      await expect(service.receivesUpdates()).resolves.toBe(false);
+    },
+  );
+
+  it('receives messages only with a webhook that is really set, and tries a failed setup again', async () => {
+    api.setWebhook.mockRejectedValueOnce(new Error('Telegram unavailable'));
     await service.onModuleInit();
-    expect(api.setWebhook).not.toHaveBeenCalled();
+    api.setWebhook.mockResolvedValueOnce(false);
+    await expect(service.receivesUpdates()).resolves.toBe(false);
+    api.setWebhook.mockResolvedValueOnce(true);
+    await expect(service.receivesUpdates()).resolves.toBe(true);
+    await expect(service.receivesUpdates()).resolves.toBe(true);
+    expect(api.setWebhook).toHaveBeenCalledTimes(3);
+    config.token = null;
+    const unset = new TelegramSystemBotRuntimeService(prisma, config, api, handler);
+    await expect(unset.receivesUpdates()).resolves.toBe(false);
   });
 
-  it('receives messages with an open transport, and with a closed one only while polling', () => {
-    expect(service.receivesUpdates).toBe(true);
+  it('knows that it receives messages once a webhook call was accepted', async () => {
+    api.getWebhookInfo.mockRejectedValue(new Error('Telegram unavailable'));
+    config.validatesWebhookSecret.mockReturnValue(true);
+    await expect(service.receivesUpdates()).resolves.toBe(false);
+    await service.handleWebhook('secret', {});
+    await expect(service.receivesUpdates()).resolves.toBe(true);
+  });
+
+  it('receives messages with a closed transport only while polling', async () => {
     process.env.TELEGRAM_TRANSPORT_DISABLED = 'true';
     try {
-      expect(service.receivesUpdates).toBe(false);
+      await expect(service.receivesUpdates()).resolves.toBe(false);
       service.polling = true;
-      expect(service.receivesUpdates).toBe(true);
+      await expect(service.receivesUpdates()).resolves.toBe(true);
     } finally {
       delete process.env.TELEGRAM_TRANSPORT_DISABLED;
     }

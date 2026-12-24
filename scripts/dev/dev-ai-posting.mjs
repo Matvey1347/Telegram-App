@@ -8,6 +8,7 @@ import {
   aiPostingEnvironment,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
+  localDevBotProblem,
   localSystemBotEnvironment,
   localTestBucketEnvironment,
   persistedLocalSecrets,
@@ -108,6 +109,9 @@ async function main() {
     systemBot: localSystemBotEnvironment(envFileContents, process.env),
     secrets: persistedLocalSecrets(),
   });
+
+  const botProblem = localDevBotProblem(envFileContents);
+  if (botProblem) console.log(`[ai-posting] dev bot: off (${botProblem})`);
 
   const hasProduction = Boolean(envFileContents.DATABASE_URL_PRODUCTION);
   const databaseExists = psqlValue(dbUser, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${databaseName}'`) === "1";
