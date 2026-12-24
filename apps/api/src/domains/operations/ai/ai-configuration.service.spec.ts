@@ -95,6 +95,7 @@ describe('internal AI configuration', () => {
       }),
     ).toBe(true);
     expect(result.models.map((m) => m.modelId)).toEqual([
+      'gpt-6.1-terra',
       'gpt-6-luna',
       'gpt-5.4-mini-2026-03-17',
       'gpt-image-2.5-flare',

@@ -3,12 +3,19 @@ import actions from "./common-actions";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import newSale from "./new-sale";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  "common.previousMonth": "Previous month",
+  "common.nextMonth": "Next month",
+  "common.syncStatus": "Sync status",
+  "common.syncInfo": "About sync",
+  "common.addFormat": "Add format",
   "adSale.belowReceived": "Less than already received: edit the payment first.",
   "adSale.unpaidBalance": "Received {received}, not paid {outstanding}",
   "adSale.dealKind": "Deal type",
@@ -571,6 +578,12 @@ const common = {
     "Old posts could not be removed from Telegram. Try again.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "This page is out of date. Refresh the page and try again.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateFailed":
+    "Telegram did not accept the change of the partner post in any channel.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateRefused":
+    "The partner post cannot be updated: its time or posts have changed. Open the promotion and try again.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
+    "The promotion has changed since this update was started, so the old text was not applied. Open it and update the post again.",
 } as const satisfies TranslationCatalog;
 
 export default common;

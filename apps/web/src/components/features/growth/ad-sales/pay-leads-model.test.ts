@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 describe("pay leads model", () => {
   it("totals by cents without float drift", () => {
@@ -14,6 +14,13 @@ describe("pay leads model", () => {
     expect(payLeadsSummary("5", { a: "2" }).invalid).toBe(false);
     expect(payLeadsSummary("0", { a: "2" }).invalid).toBe(true);
     expect(payLeadsSummary("5", {}).invalid).toBe(true);
+  });
+
+  it("recognizes the same payment however it was typed, and a different one", () => {
+    const same = payLeadsFingerprint("acc", "EUR", "2.5", { a: "3", b: "1" });
+    expect(payLeadsFingerprint("acc", "EUR", "2,50", { b: "1", c: "", a: "3" })).toBe(same);
+    expect(payLeadsFingerprint("acc", "EUR", "2.5", { a: "4", b: "1" })).not.toBe(same);
+    expect(payLeadsFingerprint("other", "EUR", "2.5", { a: "3", b: "1" })).not.toBe(same);
   });
 
   it("builds the API payload from the account currency", () => {

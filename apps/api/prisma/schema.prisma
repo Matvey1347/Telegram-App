@@ -1050,6 +1050,7 @@ model Workspace {
   publicationNotificationDueAt             DateTime?
   coverageNotificationDestination          PublicationNotificationDestination @default(TELEGRAM_GROUP)
   coverageNotificationSentKeys             String[] @default([])
+  publicationCheckDestination              PublicationConfirmationDestination @default(TELEGRAM_GROUP)
   publicationCheckDueAt                    DateTime?
   publicationCheckSentKeys                 String[] @default([])
   autopilotNotificationDestination         PublicationNotificationDestination @default(TELEGRAM_GROUP)
@@ -3834,6 +3835,8 @@ model AdPlacementObservation {
   source              AdPlacementEvidenceSource
   observedChannelTgId String
   observedMessageId   Int
+  observedChannelTitle    String?
+  observedChannelUsername String?
   messageDate         DateTime?
   firstObservedAt     DateTime
   lastObservedAt      DateTime

@@ -4,6 +4,8 @@ export type AdPlacementObservationItem = {
   id: string;
   source: "PUBLIC_FORWARD" | "SEARCH" | "MANUAL_LINK";
   observedChannelTgId: string;
+  observedChannelTitle: string | null;
+  observedChannelUsername: string | null;
   observedMessageId: number;
   messageDate: string | null;
   firstObservedAt: string;

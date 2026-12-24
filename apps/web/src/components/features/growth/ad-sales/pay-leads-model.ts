@@ -50,6 +50,12 @@ export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: str
     (!(Number(sale.totalPaidAmount || 0) > 0) || Number(sale.outstandingAmount || 0) > 0);
 }
 
+/** Two forms with the same fingerprint ask for the same receipts, however they were typed. */
+export function payLeadsFingerprint(accountId: string, currency: string, unitPrice: string, counts: PayLeadsCounts) {
+  const rows = payLeadsSummary(unitPrice, counts).rows.map(row => [row.saleId, row.count] as const).sort(([a], [b]) => a < b ? -1 : 1);
+  return JSON.stringify([accountId, currency, Number(unitPrice.replace(",", ".")), rows]);
+}
+
 const pad = (value: number) => String(value).padStart(2, "0");
 export const localDateKey = (now: Date) =>
   `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
