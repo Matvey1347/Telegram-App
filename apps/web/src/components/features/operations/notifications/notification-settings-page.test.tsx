@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authApi, telegramSystemBotApi } from "@/lib/api";
+import { publicationNotificationsApi } from "@/lib/features/operations/publication-notifications-api";
 import { NotificationSettingsPage } from "./notification-settings-page";
 import "@/components/ui/v2/dialog-test";
 
@@ -10,6 +11,9 @@ vi.mock("@/components/layout/app-shell", () => ({
 }));
 const design = vi.hoisted(() => ({ v2: false }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
+vi.mock("@/lib/features/operations/publication-notifications-api", () => ({
+  publicationNotificationsApi: { settings: vi.fn(), preview: vi.fn(), save: vi.fn() },
+}));
 vi.mock("@/lib/api", () => ({
   authApi: { me: vi.fn() },
   telegramSystemBotApi: {
@@ -196,5 +200,17 @@ describe("NotificationSettingsPage", () => {
     expect(screen.queryByRole("button", { name: "Действия с группой уведомлений" })).toBeNull();
     fireEvent.click(row);
     expect(screen.getByRole("button", { name: "Действия с группой уведомлений" })).toBeInTheDocument();
+  });
+
+  it("keeps unsaved publication settings while their window is closed", async () => {
+    design.v2 = true;
+    vi.mocked(publicationNotificationsApi.settings).mockResolvedValue({ enabled: true, excludedChannelIds: [], channels: [] } as never);
+    renderPage();
+    const open = async () => fireEvent.click(await screen.findByRole("button", { name: "Уведомления о публикациях" }));
+    await open();
+    fireEvent.click((await screen.findAllByRole("button", { pressed: true }))[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await open();
+    expect(screen.getByRole("button", { name: "Сохранить" })).toBeInTheDocument();
   });
 });

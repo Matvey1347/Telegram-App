@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { PublicationNotificationSettings as PublicationSettingsDraft } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,6 +36,8 @@ type LinkCode = {
 export function NotificationSettingsPage() {
   const queryClient = useQueryClient();
   const isV2 = useIsV2();
+  const publicationDraft = useState<PublicationSettingsDraft | null>(null);
+  const [, setPublicationDraft] = publicationDraft;
   const [groupLink, setGroupLink] = useState<LinkCode | null>(null);
   const [accountLink, setAccountLink] = useState<LinkCode | null>(null);
   const t = useOptionalI18n()?.t;
@@ -44,9 +47,9 @@ export function NotificationSettingsPage() {
   const linkWorkspace = useRef(workspaceId);
   useEffect(() => {
     if (!workspaceId) return;
-    if (linkWorkspace.current && workspaceId !== linkWorkspace.current) { setGroupLink(null); setAccountLink(null); }
+    if (linkWorkspace.current && workspaceId !== linkWorkspace.current) { setGroupLink(null); setAccountLink(null); setPublicationDraft(null); }
     linkWorkspace.current = workspaceId;
-  }, [workspaceId]);
+  }, [workspaceId, setPublicationDraft]);
   useNotificationLinkWatch(workspaceId, "group", groupLink);
   useNotificationLinkWatch(workspaceId, "account", accountLink);
   const canManage =
@@ -100,6 +103,7 @@ export function NotificationSettingsPage() {
       <PublicationNotificationSettings
         key={workspaceId}
         workspaceId={workspaceId}
+      draftState={publicationDraft}
         botUsername={group.data?.botUsername}
         accountName={account.data?.connected
           ? account.data.displayName || account.data.telegramUsername?.replace(/^@?/, "@")
