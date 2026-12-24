@@ -124,6 +124,17 @@ export type TelegramPublicationPlanCalendar = {
   events: TelegramPublicationPlanCalendarEvent[];
 };
 
+/** Who a deal or a VP is made with. */
+export type DashboardPartner = { name: string; username: string | null; photoUrl: string | null };
+
+/** One publication of a VP. Its posts in several channels share the id. */
+export type DashboardPromotion = {
+  id: string;
+  partner: DashboardPartner | null;
+  /** New members and requests since the start; null before it and when not measured. */
+  arrivals: number | null;
+};
+
 export type DashboardPublication = {
   id: string;
   channelId: string;
@@ -135,6 +146,10 @@ export type DashboardPublication = {
   scheduledAt?: string | null;
   /** The post this app manages; null for a message known only from Telegram history. */
   managedPostId: string | null;
+  /** VP only, with access to promotions. */
+  promotion?: DashboardPromotion | null;
+  /** VP only: the channel's usual views. */
+  expectedViews?: number | null;
 };
 
 export type DashboardAdPlacement = {
@@ -145,6 +160,11 @@ export type DashboardAdPlacement = {
   /** Whole deal: received at least the agreed sum, or agreed as free. Null without access to sales. */
   paid: boolean | null;
   hasPost: boolean;
+  /** The agreed price of this placement. Null without access to sales, like the client. */
+  price?: string | null;
+  currency?: string | null;
+  partner?: DashboardPartner | null;
+  expectedViews?: number | null;
   scheduledAt: string;
   publishedAt: string | null;
   topMinutes: number | null;

@@ -12,6 +12,12 @@ import type {
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
+import {
+  partnerPresenter,
+  partnerSelect,
+  readDashboardPromotions,
+  readUsualViews,
+} from './telegram-dashboard-promotions';
 import type { TelegramPublicationOccurrenceQueryDto } from './telegram-publication-schedules.dto';
 
 // Compare minute-based promises without treating a few seconds of delivery lag as a breach.
@@ -29,6 +35,8 @@ type Message = {
 const saleSelect = {
   title: true,
   advertiserName: true,
+  advertiserTelegram: true,
+  advertiser: { select: partnerSelect },
   financeSkipped: true,
   placements: { select: { agreedPrice: true } },
   payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
@@ -52,8 +60,9 @@ export async function readDashboardCalendar(
   workspaceId: string,
   adSlotsByChannel: TelegramDashboardCalendar['adSlotsByChannel'],
   query: TelegramPublicationOccurrenceQueryDto,
-  canReadSales: boolean,
+  access: { sales: boolean; promotions: boolean },
 ): Promise<TelegramDashboardCalendar> {
+  const canReadSales = access.sales;
   const ids = Object.keys(adSlotsByChannel);
   const from = new Date(query.from),
     to = new Date(query.to);
@@ -90,6 +99,9 @@ export async function readDashboardCalendar(
         sale: (canReadSales && { select: saleSelect }) as {
           select: typeof saleSelect;
         },
+        agreedPrice: true,
+        currency: true,
+        expectedViews: true,
         publishedAt: true,
         scheduledAt: true,
         deletedAt: true,
@@ -121,7 +133,12 @@ export async function readDashboardCalendar(
         telegramMessageIds: true,
         telegramPostId: true,
         group: { select: { systemKey: true } },
-        mutualPromotionDelivery: { select: { id: true } },
+        mutualPromotionDelivery: {
+          select: {
+            folderPostId: true,
+            folderPost: { select: { folder: { select: { title: true } } } },
+          },
+        },
       },
     }),
     db.$queryRaw<Message[]>`
@@ -135,6 +152,32 @@ export async function readDashboardCalendar(
     throw new BadRequestException(
       'Select fewer channels or a shorter calendar range',
     );
+
+  const isVp = (post: (typeof managed)[number]) =>
+    post.group?.systemKey === MUTUAL_PROMOTION_SYSTEM_GROUP_KEY ||
+    Boolean(post.mutualPromotionDelivery);
+  const vps = access.promotions ? managed.filter(isVp) : [];
+  const [promotions, usualViews, presentPartner] = await Promise.all([
+    readDashboardPromotions(
+      db,
+      workspaceId,
+      vps.map((post) => post.id),
+    ),
+    readUsualViews(db, workspaceId, [
+      ...new Set(vps.map((post) => post.telegramChannelId)),
+    ]),
+    partnerPresenter(canReadSales ? ads.map((ad) => ad.sale.advertiser) : []),
+  ]);
+  const promotionOf = (post: (typeof managed)[number]) => {
+    const folder = post.mutualPromotionDelivery;
+    if (!folder) return promotions.get(post.id) ?? null;
+    const name = folder.folderPost.folder.title;
+    return {
+      id: `folder:${folder.folderPostId}`,
+      partner: { name, username: null, photoUrl: null },
+      arrivals: null,
+    };
+  };
 
   const publications: DashboardPublication[] = [];
   const slots = new Map(
@@ -169,10 +212,7 @@ export async function readDashboardCalendar(
     )
       continue;
     const at = (post.publishedAt ?? post.scheduledAt)!.toISOString();
-    const vp =
-      post.group?.systemKey === MUTUAL_PROMOTION_SYSTEM_GROUP_KEY ||
-      post.mutualPromotionDelivery;
-    const kind = vp
+    const kind = isVp(post)
       ? 'VP'
       : post.group?.systemKey === ADVERTISE_SYSTEM_GROUP_KEY
         ? 'AD'
@@ -185,6 +225,11 @@ export async function readDashboardCalendar(
       scheduledAt: post.scheduledAt?.toISOString() ?? null,
       kind,
       managedPostId: post.id,
+      ...(kind === 'VP' &&
+        access.promotions && {
+          promotion: promotionOf(post),
+          expectedViews: usualViews.get(channelId) ?? null,
+        }),
       status: post.publishedAt
         ? 'PUBLISHED'
         : post.status === 'PUBLISHING'
@@ -349,6 +394,16 @@ export async function readDashboardCalendar(
       id: ad.id,
       title,
       paid: canReadSales ? isSalePaid(ad.sale) : null,
+      price: canReadSales ? ad.agreedPrice.toFixed(2) : null,
+      currency: canReadSales ? ad.currency : null,
+      partner: canReadSales
+        ? (presentPartner(ad.sale.advertiser, ad.sale.advertiserTelegram) ?? {
+            name: title,
+            username: null,
+            photoUrl: null,
+          })
+        : null,
+      expectedViews: ad.expectedViews == null ? null : Number(ad.expectedViews),
       hasPost: Boolean(ad.managedPostId ?? ad.telegramPostId ?? published),
       adSaleId: ad.telegramAdSaleId,
       channelId,

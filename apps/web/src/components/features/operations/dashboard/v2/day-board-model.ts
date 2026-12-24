@@ -7,13 +7,17 @@ type Slot = Pick<TelegramPublicationSlotOccurrence, "state" | "kind" | "slotId">
 /** `underTop`: the place is free, but another ad was promised the top at that moment. */
 /** `taken`: the slot is occupied by something this view has no entry for. */
 /** `off`: ads and VPs whose time is not a slot of this channel's schedule. */
-export type BoardCell = { items: DayItem[]; off: DayItem[]; free: (Omit<Slot, "state"> & { underTop: boolean })[]; taken: boolean; past: boolean };
-export type Board = { columns: string[]; rows: { channelId: string; cells: BoardCell[] }[]; free: number };
+export type BoardCell = { items: DayItem[]; off: DayItem[]; free: (Omit<Slot, "state"> & { underTop: boolean })[]; taken: boolean; past: boolean;
+  /** One deal or VP over several channels in a row: the first cell holds them all, the rest are skipped. */
+  block?: DayItem[]; merged?: boolean };
+/** `labels`: what stands above the columns; a deal over several channels has a column with its own time. */
+export type Board = { columns: string[]; labels: string[]; rows: { channelId: string; cells: BoardCell[] }[]; free: number };
 
 /**
  * Channels × times of one local day. Ad mode has a column per ad slot; an ad or VP outside the
  * channel's schedule stands under the last slot before it, so it neither adds a column nor takes a
- * place. The full mode groups everything by hour, so a busy day stays readable.
+ * place. The full mode groups everything by hour, so a busy day stays readable, and gives a deal or
+ * VP of several channels a column of its own. Columns with nothing left to show are dropped.
  */
 export function buildBoard({ mode, day, timezone, now, channelIds, items, slots, carriedTops = [] }: {
   mode: BoardMode | "week"; day: string; timezone: string; now: Date; channelIds: string[]; items: DayItem[];
@@ -59,21 +63,32 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   const inSlot = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${Date.parse(slot.at)}`)));
   const isOff = (item: DayItem) => mode === "ads" && !inSlot.has(`${item.channelId} ${Date.parse(placeOf(item))}`);
   const shown = items.filter((item) => onDay(placeOf(item)) && (item.kind !== "CONTENT" || !isOff(item)));
-  const columns = [...new Set([
+  const groups = new Map<string, { time: string; channels: Set<string> }>();
+  for (const item of shown) {
+    const key = blockKey(item);
+    if (!key) continue;
+    const group = groups.get(key) ?? { time: channelLocalTime(placeOf(item), timezone), channels: new Set() };
+    groups.set(key, { ...group, channels: group.channels.add(item.channelId) });
+  }
+  const itemColumn = (item: DayItem) => {
+    const group = mode === "all" ? groups.get(blockKey(item) ?? "") : undefined;
+    return group && group.channels.size > 1 ? `${group.time} ${blockKey(item)}` : columnOf(placeOf(item));
+  };
+  const allColumns = [...new Set([
     ...channelIds.flatMap((id) => slotsOf(id).map((slot) => columnOf(slot.at))),
-    ...shown.filter((item) => !isOff(item)).map((item) => columnOf(placeOf(item))),
+    ...shown.filter((item) => !isOff(item)).map(itemColumn),
   ])].sort();
   // A day without a single slot still has one unnamed column for the deals made outside a schedule.
-  if (!columns.length && shown.length) columns.push("");
-  const offColumn = (item: DayItem) => columns.findLast((column) => column <= columnOf(placeOf(item))) ?? columns[0];
+  if (!allColumns.length && shown.length) allColumns.push("");
+  const offColumn = (item: DayItem) => allColumns.findLast((column) => column <= columnOf(placeOf(item))) ?? allColumns[0];
 
   let free = 0;
   const rows = channelIds.map((channelId) => {
     const own = shown.filter((item) => item.channelId === channelId);
     const ownSlots = slotsOf(channelId);
     const tops = channelTops(channelId, items, carriedTops);
-    const cells = columns.map((column): BoardCell => {
-      const cellItems = own.filter((item) => !isOff(item) && columnOf(placeOf(item)) === column);
+    const cells = allColumns.map((column): BoardCell => {
+      const cellItems = own.filter((item) => !isOff(item) && itemColumn(item) === column);
       const cellSlots = ownSlots.filter((slot) => columnOf(slot.at) === column);
       const open = cellSlots.map((slot) => ({ ...slot, time: Date.parse(slot.at) })).filter(({ state, time }) =>
         state === "AVAILABLE" && time > now.getTime() && !own.some((item) => Date.parse(placeOf(item)) === time));
@@ -82,13 +97,49 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
         items: cellItems,
         off: own.filter((item) => isOff(item) && offColumn(item) === column),
         free: open.map(({ at, time, kind, slotId }) => ({ at, kind, slotId, underTop: tops.some((top) => time >= top.from && time < top.to) })),
-        taken: cellSlots.some((slot) => slot.state === "OCCUPIED" && Date.parse(slot.at) > now.getTime()),
+        taken: cellSlots.some((slot) => slot.state === "OCCUPIED" && Date.parse(slot.at) > now.getTime()
+          && !own.some((item) => Date.parse(placeOf(item)) === Date.parse(slot.at))),
         past: cellSlots.length > 0,
       };
     });
     return { channelId, cells };
   });
-  return { columns, rows, free };
+  // The week reads empty cells itself: there they mark the channel's regular times.
+  if (mode === "week") return { columns: allColumns, labels: allColumns, rows, free };
+  const kept = allColumns.map((_, index) => rows.some(({ cells }) => {
+    const cell = cells[index];
+    return cell.items.length > 0 || cell.off.length > 0 || cell.free.length > 0 || cell.taken;
+  }));
+  const columns = allColumns.filter((_, index) => kept[index]);
+  const shownRows = rows.map(({ channelId, cells }) => ({ channelId, cells: cells.filter((_, index) => kept[index]) }));
+  mergeBlocks(shownRows);
+  return { columns, labels: columns.map((column) => column.split(" ")[0]), rows: shownRows, free };
+}
+
+/** The same deal, or the same publication of a VP, at the same planned time. */
+function blockKey({ ad, promotion, at, scheduledAt }: DayItem) {
+  if (ad) return `sale:${ad.adSaleId}:${ad.scheduledAt}`;
+  return promotion ? `vp:${promotion.id}:${scheduledAt ?? at}` : null;
+}
+
+function mergeBlocks(rows: Board["rows"]) {
+  const only = (cell: BoardCell) => {
+    const entries = [...cell.items, ...cell.off];
+    return entries.length === 1 && !cell.free.length ? entries[0] : null;
+  };
+  for (let column = 0; column < (rows[0]?.cells.length ?? 0); column++) {
+    let first: BoardCell | null = null;
+    for (const { cells } of rows) {
+      const cell = cells[column];
+      const item = only(cell);
+      const key = item && blockKey(item);
+      const above = first && only(first);
+      if (first && item && key && above && blockKey(above) === key && first.off.length === cell.off.length) {
+        first.block = [...(first.block ?? [above]), item];
+        cell.merged = true;
+      } else first = cell;
+    }
+  }
 }
 
 // Same delivery grace as telegram-dashboard-calendar. Deletion ends visibility immediately.

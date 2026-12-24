@@ -27,7 +27,7 @@ function weekDays(day: string, offset: number) {
 
 export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }: {
   calendar: DayCalendar; day: string;
-  entry: (item: DayItem, channel: string, covers: boolean) => ReactNode;
+  entry: (item: DayItem, covers: boolean) => ReactNode;
   canCreate: (id: string) => boolean; onCreate: (slot: CreateSlot) => void; onClose: () => void;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
@@ -99,7 +99,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
                 const at = Date.parse(item.at);
                 const canCover = item.ad ? item.ad.reason !== "UNPUBLISHED"
                   : item.status === "PUBLISHED" || at > now.getTime();
-                return entry(item, title, canCover && grid.tops.some((top) => at > top.from && at < top.to));
+                return entry(item, canCover && grid.tops.some((top) => at > top.from && at < top.to));
               })}
               {cell?.free.map(({ at, underTop, slotId, kind }) => {
                 const regular = kind === "CONTENT";
@@ -113,7 +113,8 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
                   {underTop && <small>{ru ? "топ" : "top"}</small>}
                 </button>;
               })}
-              {cell && !cell.items.length && !cell.free.length && <span className={styles.past}>{cell.taken ? "•" : postTime ? (ru ? "пост" : "post") : ""}</span>}
+              {cell && !cell.items.length && !cell.free.length && (cell.taken || postTime)
+                && <span className={styles.past}>{cell.taken ? "•" : ru ? "пост" : "post"}</span>}
             </td>;
           })}
         </tr>)}</tbody>

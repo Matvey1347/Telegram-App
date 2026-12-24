@@ -9,20 +9,18 @@ import { CreateSheet } from "@/components/layout/v2/create-sheet";
 import type { CreateSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
-import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { BoardEntry } from "./board-entry";
 import { WeekSlots } from "./week-slots";
 import { buildBoard, type BoardMode } from "./day-board-model";
-import { chosenFormat, dayLabel, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
-import { initials, NameAvatar } from "./name-avatar";
+import { dayLabel, type DayItem } from "./day-calendar-model";
+import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
-
-const postHref = ({ channelId, managedPostId }: DayItem) =>
-  managedPostId ? buildTelegramPostsUrl({ channelId, postId: managedPostId, postView: "editor" }) : null;
 
 /** Channels × slots of one day. Starts with ad slots only; one button shows every publication. */
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
@@ -41,7 +39,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     [mode, day, timezone, now, channels, items, slots, carriedTops],
   );
   const nowTime = channelLocalTime(now, timezone);
-  const current = day === days[0] ? board.columns.findLastIndex((time) => time <= nowTime) : 0;
+  const current = day === days[0] ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
   useEffect(() => {
     const grid = gridRef.current;
@@ -71,32 +69,22 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     setPlace(slot);
     setPlaceOpen(true);
   };
-  const entry = (item: DayItem, channel: string, covers?: boolean, off = false) => {
-    const { ad, kind } = item;
-    const check = ad && formatCheck(ad, ru);
-    const time = channelLocalTime(item.at, timezone);
-    const name = { AD: ru ? "Реклама" : "Ad", VP: ru ? "ВП" : "VP", CONTENT: ru ? "пост" : "post" }[kind];
-    const paid = ad?.paid == null ? null : ad.paid ? (ru ? "оплачено" : "paid") : (ru ? "ждёт оплату" : "unpaid");
-    const label = [channel, time, off && offText, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, covers && (ru ? "перекрывает топ рекламы" : "covers ad")].filter(Boolean).join(", ");
-    const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-    const props = { className: styles.entry, "data-tone": tone, "data-bad": covers || check?.state === "bad", "data-off": off || undefined, "aria-label": label, title: label };
-    const content = <>
-      {(off || (mode === "all" && covers === undefined)) && <small>{time}</small>}
-      <b>{kind === "AD" && covers !== undefined ? (ru ? "Рекл." : "Ad") : kind === "AD" && item.title ? initials(item.title) : name}</b>
-      {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
-    </>;
-    const href = postHref(item);
-    if (ad?.paid != null) return <button key={item.id} type="button" {...props} onClick={() => { setWeek(false); onOpenSale(ad.adSaleId); }}>{content}</button>;
-    if (href && !ad) return <Link key={item.id} href={href} prefetch={false} {...props}>{content}</Link>;
-    return <span key={item.id} role="img" {...props}>{content}</span>;
+  // Ordered by time: the first publication after the ad, while the ad should still be on top.
+  const nextOf = ({ id, channelId, at, ad }: DayItem) => {
+    const until = Date.parse(at) + (ad?.topMinutes ?? 0) * 60_000;
+    return items.find((row) => row.channelId === channelId && row.id !== id && row.at > at && Date.parse(row.at) < until);
   };
+  const entry = (row: DayItem[], over: { covers?: boolean; off?: boolean } = {}) => (
+    <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
+      showTime={mode === "all" && over.covers === undefined} nextOf={nextOf} {...over}
+      onOpenSale={(saleId) => { setWeek(false); onOpenSale(saleId); }} />
+  );
 
   return (
     <section aria-label={ru ? "Доска дня" : "Day board"} className={styles.board}>
       <div className={styles.head}>
         <h2>{board.free ? `${ru ? "Свободно" : "Free:"} ${freeText}` : ru ? "Свободных мест нет" : "No free slots"}</h2>
-        <button type="button" className={styles.link} onClick={() => setMode(mode === "ads" ? "all" : "ads")}
-          title={mode === "ads" ? (ru ? "Показать все публикации дня" : "Show every publication of the day") : (ru ? "Показать только места под рекламу" : "Show ad slots only")}>
+        <button type="button" className={styles.link} onClick={() => setMode(mode === "ads" ? "all" : "ads")}>
           {mode === "ads" ? (ru ? "Все слоты" : "All slots") : (ru ? "Реклама" : "Ads")}
         </button>
         <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>
@@ -108,31 +96,39 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       {board.columns.length > 0 && (
         <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
           <span className={styles.corner} />
-          {board.columns.map((time, index) => <span key={time} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{time || offText}</span>)}
-          {board.rows.map(({ channelId, cells }) => {
+          {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{board.labels[index] || offText}</span>)}
+          {board.rows.map(({ channelId, cells }, row) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             return [
-              <Link key={channelId} href={`/telegram/channels/${channelId}`} prefetch={false} className={styles.who} aria-label={channel.title} title={channel.title}>
-                <NameAvatar name={channel.title} photoUrl={channel.photoUrl} />
-              </Link>,
-              ...cells.map((cell, index) => (
-                <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}>
-                  {cell.items.map((item) => entry(item, channel.title))}
-                  {cell.free.map(({ at, underTop }) => {
-                    const time = channelLocalTime(at, timezone);
-                    const label = `${channel.title}, ${time}: ${underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free")}`;
-                    return (
-                      <button key={at} type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={label} title={label}
-                        disabled={!actionsFor(channelId).length} onClick={() => create({ channelId, at })}>
-                        {mode === "all" && <small>{time}</small>}
-                        {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
-                      </button>
-                    );
-                  })}
-                  {!cell.items.length && !cell.free.length && (cell.taken
-                    ? <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>
-                    : cell.past && !cell.off.length && <span aria-hidden className={styles.past} />)}
-                  {cell.off.map((item) => entry(item, channel.title, undefined, true))}
+              <span key={channelId} className={styles.who} style={{ gridRow: row + 2 }}>
+                <Tooltip content={channel.title}>
+                  <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={channel.title}>
+                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} />
+                  </Link>
+                </Tooltip>
+              </span>,
+              ...cells.map((cell, index) => !cell.merged && (
+                <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}
+                  style={{ gridColumn: index + 2, gridRow: `${row + 2} / span ${cell.block?.length ?? 1}` }}>
+                  {cell.block ? entry(cell.block, { off: cell.off.length > 0 }) : <>
+                    {cell.items.map((item) => entry([item]))}
+                    {cell.free.map(({ at, underTop }) => {
+                      const time = channelLocalTime(at, timezone);
+                      const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
+                      return (
+                        <Tooltip key={at} className={styles.tipHost} content={`${channel.title}, ${time}: ${state}`}>
+                          <button type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={`${channel.title}, ${time}: ${state}`}
+                            disabled={!actionsFor(channelId).length} onClick={() => create({ channelId, at })}>
+                            {mode === "all" && <small>{time}</small>}
+                            {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
+                          </button>
+                        </Tooltip>
+                      );
+                    })}
+                    {!cell.items.length && !cell.free.length && cell.taken
+                      && <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>}
+                    {cell.off.map((item) => entry([item], { off: true }))}
+                  </>}
                 </div>
               )),
             ];
@@ -149,7 +145,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       </p>
       {week && channels.length > 0 && createPortal(
         <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
-          entry={entry} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+          entry={(item, covers) => entry([item], { covers })} onCreate={create} onClose={() => setWeek(false)} />, document.body,
       )}
       {createPortal(
         <CreateSheet

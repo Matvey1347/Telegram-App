@@ -1,0 +1,139 @@
+import { Prisma } from '@prisma/client';
+import type {
+  DashboardPartner,
+  DashboardPromotion,
+} from '@telegram-system/shared';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  promotionAvatarThumbnails,
+  promotionAvatarUrl,
+} from '../../growth/promotion-avatar-thumbnails';
+
+/** The client as the board shows it: name, username and the Telegram photo. */
+export const partnerSelect = {
+  displayName: true,
+  telegramUsername: true,
+  crmPeers: {
+    where: { photoUrl: { not: null } },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    take: 1,
+    select: { photoUrl: true },
+  },
+} satisfies Prisma.TelegramAdvertiserSelect;
+
+export type PartnerRow = Prisma.TelegramAdvertiserGetPayload<{
+  select: typeof partnerSelect;
+}>;
+
+type PlanRow = {
+  id: string;
+  managedPostId: string;
+  publicationId: string | null;
+  advertiserId: string | null;
+  partnerTelegramUsername: string | null;
+  arrivals: number | null;
+};
+
+const photoOf = (row?: PartnerRow | null) => row?.crmPeers[0]?.photoUrl;
+const username = (value?: string | null) =>
+  value?.trim().replace(/^@/, '') || null;
+
+/** Photos are stored inline, so each distinct one is made small once per read. */
+export async function partnerPresenter(
+  rows: ReadonlyArray<PartnerRow | null | undefined>,
+) {
+  const thumbnails = await promotionAvatarThumbnails(rows.map(photoOf));
+  return (
+    row: PartnerRow | null | undefined,
+    fallback: string | null,
+  ): DashboardPartner | null => {
+    const handle = username(row?.telegramUsername) ?? username(fallback);
+    const name = row?.displayName?.trim() || handle;
+    return name
+      ? {
+          name,
+          username: handle,
+          photoUrl: promotionAvatarUrl(thumbnails, photoOf(row)),
+        }
+      : null;
+  };
+}
+
+/**
+ * Whose VP each managed post belongs to. Posts of one publication share an id, whatever channels
+ * they go to. Arrivals are new members and requests since the start, while the VP is measured.
+ */
+export async function readDashboardPromotions(
+  db: PrismaService,
+  workspaceId: string,
+  managedPostIds: string[],
+): Promise<Map<string, DashboardPromotion>> {
+  if (!managedPostIds.length) return new Map();
+  const plans = await db.$queryRaw<PlanRow[]>`
+    SELECT plan.id, placement->>'managedPostId' AS "managedPostId",
+      placement->>'publicationId' AS "publicationId",
+      plan."advertiserId", plan."partnerTelegramUsername",
+      CASE WHEN plan."scheduledAt" <= now() AND COALESCE(plan."trackingEndsAt", now()) >= now() THEN (
+        SELECT CASE WHEN bool_and(baseline IS NOT NULL) THEN
+          sum(GREATEST(0, link."joinedCount" - (baseline->>'joinedCount')::int
+            + COALESCE(link."requestedCount", 0) - COALESCE((baseline->>'requestedCount')::int, 0)))::int END
+        FROM jsonb_array_elements(plan.targets) target
+        JOIN "TelegramInviteLink" link ON link.id = target->>'inviteLinkId' AND link."workspaceId" = plan."workspaceId"
+        LEFT JOIN LATERAL (
+          SELECT item AS baseline FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(plan."baselineTargetCounters") = 'array' THEN plan."baselineTargetCounters" ELSE '[]'::jsonb END
+          ) item
+          WHERE item->>'inviteLinkId' = link.id AND jsonb_typeof(item->'joinedCount') = 'number' LIMIT 1
+        ) opening ON TRUE
+      ) END AS arrivals
+    FROM "CrossPromotionPlan" plan
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(plan."placementPostIds") = 'array' THEN plan."placementPostIds" ELSE '[]'::jsonb END
+    ) placement
+    WHERE plan."workspaceId" = ${workspaceId} AND jsonb_typeof(plan.targets) = 'array'
+      AND placement->>'managedPostId' IN (${Prisma.join(managedPostIds)})`;
+  const ids = [...new Set(plans.flatMap((plan) => plan.advertiserId ?? []))];
+  const partners = ids.length
+    ? await db.telegramAdvertiser.findMany({
+        where: { workspaceId, id: { in: ids } },
+        select: { id: true, ...partnerSelect },
+      })
+    : [];
+  const byId = new Map(partners.map((row) => [row.id, row]));
+  const present = await partnerPresenter(partners);
+  return new Map(
+    plans.map((plan) => [
+      plan.managedPostId,
+      {
+        id: `${plan.id}:${plan.publicationId ?? ''}`,
+        partner: present(
+          byId.get(plan.advertiserId ?? ''),
+          plan.partnerTelegramUsername,
+        ),
+        arrivals: plan.arrivals,
+      },
+    ]),
+  );
+}
+
+/** The channel's usual views, the same number its card shows. */
+export async function readUsualViews(
+  db: PrismaService,
+  workspaceId: string,
+  channelIds: string[],
+) {
+  if (!channelIds.length) return new Map<string, number>();
+  const rows = await db.telegramChannelAudienceSnapshot.findMany({
+    where: { workspaceId, telegramChannelId: { in: channelIds } },
+    distinct: ['telegramChannelId'],
+    orderBy: [{ telegramChannelId: 'asc' }, { collectedAt: 'desc' }],
+    select: { telegramChannelId: true, avgViewsAdjusted: true },
+  });
+  return new Map(
+    rows.flatMap((row) =>
+      row.avgViewsAdjusted == null
+        ? []
+        : [[row.telegramChannelId, Math.round(row.avgViewsAdjusted)] as const],
+    ),
+  );
+}
