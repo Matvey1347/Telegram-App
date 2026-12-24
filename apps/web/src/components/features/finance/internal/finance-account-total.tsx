@@ -6,18 +6,24 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { AccountScope } from "./account-groups";
 
-export function FinanceAccountTotal({ scope }: { scope: AccountScope }) {
+/** Total balance of a scope, per currency when a rate is missing. */
+export function useFinanceAccountTotal(scope: AccountScope) {
   const currency = useFinanceValuationCurrency();
-  const i18n = useOptionalI18n();
   const total = useQuery({
     queryKey: accountKeys.balanceTotal(scope, currency),
     queryFn: () => accountsApi.balances({ scope, displayCurrency: currency }),
     enabled: Boolean(currency),
   });
-  if (!currency) return null;
   const amounts = total.data?.length
     ? total.data.map(({ currency, balance, rateUnavailable }) => ({ currency, amount: String(balance), rateUnavailable }))
-    : [{ amount: "0", currency }];
+    : [{ amount: "0", currency: currency ?? "" }];
+  return { currency, total, amounts };
+}
+
+export function FinanceAccountTotal({ scope }: { scope: AccountScope }) {
+  const i18n = useOptionalI18n();
+  const { currency, total, amounts } = useFinanceAccountTotal(scope);
+  if (!currency) return null;
   const label = i18n?.locale === "ru" ? "Всего" : "Total";
   const unavailable = i18n?.locale === "ru" ? "Итог недоступен" : "Total unavailable";
   return (

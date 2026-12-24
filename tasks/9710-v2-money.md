@@ -3,7 +3,7 @@ id: 9710
 title: "Новый дизайн: «Деньги»"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 11
 depends: [9702, 9704, 9705]
 links:
