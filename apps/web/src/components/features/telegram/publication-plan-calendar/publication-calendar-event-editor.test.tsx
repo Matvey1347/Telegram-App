@@ -186,17 +186,21 @@ describe("PublicationCalendarEventEditor", () => {
     });
   });
 
-  it("updates a partner post of the calendar as a job", async () => {
+  it("updates a partner post of the calendar as a job and closes the stale form", async () => {
     updatePublicationsJob.mockReset().mockResolvedValue({ id: "job-7" });
     renderEditor(vpEvent);
     const user = userEvent.setup();
     await screen.findByText("VP editor: vp-1");
+
+    onClose.mockClear();
 
     await user.click(screen.getByRole("button", { name: "Update VP post" }));
 
     await waitFor(() =>
       expect(updatePublicationsJob).toHaveBeenCalledExactlyOnceWith("vp-1", ["pub-1"], { title: "Spring" }),
     );
+    // The job has the new content; the open form still shows the old one.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it("keeps the editor open and hands the refusal to the form when the job is refused", async () => {

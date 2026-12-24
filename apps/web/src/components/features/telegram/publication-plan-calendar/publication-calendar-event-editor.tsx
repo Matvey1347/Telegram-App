@@ -187,7 +187,10 @@ export function PublicationCalendarEventEditor({
       if (!plan) throw new Error("Direct exchange is no longer available.");
       return updatePublicationsJob(plan.id, [publicationId], payload);
     },
-    onSuccess: refreshPlan,
+    onSuccess: async () => {
+      await refreshPlan();
+      onClose();
+    },
   });
   const replacePublicationMutation = useMutation({
     mutationFn: ({
