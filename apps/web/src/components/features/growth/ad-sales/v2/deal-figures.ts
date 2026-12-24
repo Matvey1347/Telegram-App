@@ -1,3 +1,4 @@
+import type { TelegramAdSale } from "@telegram-system/shared";
 import { sumMoneyAmounts, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
@@ -11,11 +12,19 @@ export function receivedMoney(payments: Paid[], currency: string) {
   return { received: sum(currency), foreign: others.map((code) => ({ amount: sum(code), currency: code })).filter((money) => money.amount > 0) };
 }
 
+/** What payments brought to one placement, by currency. */
+export function placementMoney(sale: Pick<TelegramAdSale, "payments">, placement: { id: string; currency: string }) {
+  return receivedMoney((sale.payments ?? []).filter((payment) => payment.status !== "VOIDED").flatMap((payment) => (payment.allocations ?? [])
+    .filter((allocation) => allocation.telegramAdSalePlacementId === placement.id).map(({ amount }) => ({ amount, currency: payment.currency }))), placement.currency);
+}
+
 /**
  * What a deal still waits for. One recorded payment closes a regular deal, whatever its sum;
  * only a deal paid per lead is paid in parts. The server settles a deal by the same rule.
+ * Money in another currency is never converted, so what a leads deal lacks after it is unknown: null.
  */
 export function outstandingAmount({ leads, total, received, foreign = [] }: { leads: boolean; total: number; received: number; foreign?: unknown[] }) {
+  if (leads && foreign.length) return null;
   return leads || !(received > 0 || foreign.length) ? Math.max(0, sumMoneyAmounts([total, -received])) : 0;
 }
 
@@ -32,7 +41,8 @@ export function dealFigures({ sale, drafts, payments, freeDeal, leadFields, pric
   // A new leads deal is marked as having no money until its leads are counted and paid.
   const free = Boolean(freeDeal) || !leads && Boolean(sale.financeSkipped) && !(received > 0) && !foreign.length;
   const outstanding = outstandingAmount({ leads, total, received, foreign });
-  const owed = !free && sale.status !== "CANCELLED" && (leads
+  // An unknown rest is not called a debt; one more payment can still be recorded on the payment step.
+  const owed = !free && sale.status !== "CANCELLED" && outstanding !== null && (leads
     ? isUnpaidLeadsDeal({ dealKind: "LEADS", status: sale.status, totalPaidAmount: String(received), outstandingAmount: String(outstanding) })
     : outstanding > 0);
   return { leads, total, received, foreign, outstanding, free, owed, repriced: total !== stored };
