@@ -10,8 +10,6 @@ import { adCampaignsApi } from "@/lib/api";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { adCampaignKeys } from "@/lib/query-keys";
 
-const PAGE_SIZE = 10;
-
 const errors: Record<string, string> = {
   AD_PLACEMENT_LINK_MISSING: "This campaign has no invite link to search for.",
   AD_PLACEMENT_CHANNEL_MISSING: "Add a partner channel to the campaign or type its @username here.",
@@ -42,11 +40,11 @@ export function PlacementsPanel({ campaignId }: { campaignId: string }) {
   const { workspace } = useAuth();
   const canCheck = workspaceCan(workspace?.access, "advertising.editAny");
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
+  const [{ page, pageSize }, setPaging] = useState({ page: 1, pageSize: 10 });
   const [channels, setChannels] = useState("");
   const { data, isLoading, isError } = useQuery({
-    queryKey: adCampaignKeys.placements(campaignId, page),
-    queryFn: () => adCampaignsApi.placements(campaignId, { page, pageSize: PAGE_SIZE }),
+    queryKey: adCampaignKeys.placements(campaignId, page, pageSize),
+    queryFn: () => adCampaignsApi.placements(campaignId, { page, pageSize }),
   });
   const check = useMutation({
     mutationFn: () =>
@@ -108,7 +106,13 @@ export function PlacementsPanel({ campaignId }: { campaignId: string }) {
           </li>
         ))}
       </ul>
-      {data ? <Pagination {...data.pagination} onPageChange={setPage} /> : null}
+      {data ? (
+        <Pagination
+          {...data.pagination}
+          onPageChange={(next) => setPaging({ page: next, pageSize })}
+          onPageSizeChange={(next) => setPaging({ page: 1, pageSize: next })}
+        />
+      ) : null}
     </Card>
   );
 }

@@ -16,8 +16,8 @@ export const adCampaignKeys = {
   admissionViewAnalytics: (campaignId?: string) =>
     ["ad-campaign-admission-view-analytics", campaignId] as const,
   retention: (campaignId?: string) => ["ad-campaign-retention", campaignId] as const,
-  placements: (campaignId: string, page?: number) =>
-    ["ad-campaign-placements", campaignId, ...(page ? [page] : [])] as const,
+  placements: (campaignId: string, ...paging: number[]) =>
+    ["ad-campaign-placements", campaignId, ...paging] as const,
   inviteLinkWindows: (campaignId?: string) => ["ad-campaign-invite-windows", campaignId] as const,
   inviteLinkHistory: (campaignId?: string) =>
     ["campaign-invite-link-history", campaignId] as const,
