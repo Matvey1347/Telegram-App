@@ -6,7 +6,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { TimeInput } from "@/components/ui/time-input";
 import { useAuth } from "@/hooks/use-auth";
-import type { CrossPromotionPublicationChannelMove } from "@telegram-system/shared";
+import { isAxiosError } from "axios";
+import type { CrossPromotionMoveConflictDetails } from "@telegram-system/shared";
 import { telegramAdSalesApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/http/api-client";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
@@ -91,7 +92,9 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
     }
   }
   const outcomes = (error:unknown) => {
-    const rows = (error as {response?:{data?:{channels?:CrossPromotionPublicationChannelMove[]}}})?.response?.data?.channels;
+    if (kind!=="VP" || !isAxiosError<{details?:CrossPromotionMoveConflictDetails}>(error) ||
+      error.response?.status!==409) return [];
+    const rows = error.response.data?.details?.channels;
     return Array.isArray(rows) ? rows : [];
   };
   const move = useMutation({

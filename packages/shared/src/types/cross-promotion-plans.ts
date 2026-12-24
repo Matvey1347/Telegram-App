@@ -195,7 +195,12 @@ export type CrossPromotionPublicationChannelMove = {
   error: string | null;
 };
 
-/** 200 body; a 409 body carries the same fields plus `message`. */
+/** Public 409 details for a move with one or more refused channels. */
+export type CrossPromotionMoveConflictDetails = {
+  channels: Pick<CrossPromotionPublicationChannelMove, "telegramChannelId" | "managedPostId" | "state">[];
+};
+
+/** Successful time change (HTTP 200). */
 export type CrossPromotionPublicationTimesMoveResponse = {
   plan: CrossPromotionPlan;
   channels: CrossPromotionPublicationChannelMove[];
