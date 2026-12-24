@@ -128,7 +128,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     step("who", ({ advance }) => <>
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
-      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member}
+      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member} onEdit={onEdit}
         onPayLeads={() => { close(); router.push(PAY_LEADS_PAGE); }}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),

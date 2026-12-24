@@ -19,7 +19,7 @@ export function recentBuyers(clients: TelegramAdvertiser[]) {
     .sort((a, b) => (b.lastPurchaseAt ?? "").localeCompare(a.lastPurchaseAt ?? "")).slice(0, 6);
 }
 
-export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPayLeads, member }: {
+export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPayLeads, member, onEdit }: {
   sale: NewSale;
   next: () => void;
   onSearch: (query: string) => Promise<TelegramAdvertiser[]>;
@@ -30,6 +30,8 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPa
   onPayLeads: () => void;
   /** Name of the chosen seller. */
   member?: string;
+  /** The user changed what the window had filled in itself. */
+  onEdit: () => void;
 }) {
   const i18n = useI18n(), { t } = i18n;
   const { leads, externalSale, advertiserContact: contact, selectedAdvertiserId, selectedAdvertiser } = sale;
@@ -83,6 +85,7 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPa
           ...(onMutual ? [{ value: "mutual", label: t("newSale.mutual") }] : [])]}
         onChange={(value: string) => {
           if (value === "mutual") return onMutual?.();
+          onEdit();
           sale.setLeads(value === "leads");
           if (value === "leads") sale.setExternalSale(false);
         }} />
@@ -108,11 +111,12 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPa
       {!leads && <div className="mb-3">
         <SegmentedControl ariaLabel={t("newSale.whatSold")} value={externalSale ? "external" : "own"}
           options={[{ value: "own", label: t("newSale.ownChannels") }, { value: "external", label: t("newSale.externalChannels") }]}
-          onChange={value => sale.setExternalSale(value === "external")} />
+          onChange={value => { onEdit(); sale.setExternalSale(value === "external"); }} />
       </div>}
       {!leads && <StepField label={t("newSale.originLabel")} plain>
         <Select aria-label={t("newSale.originLabel")} value={sale.saleOrigin} onChange={event => {
           originTouchedRef.current = true;
+          onEdit();
           sale.setSaleOrigin(event.target.value as TelegramAdSaleOrigin);
         }}>
           {adSaleOriginOptions.map(option => <option key={option.value} value={option.value} data-icon-emoji={option.iconEmoji} data-icon-url={option.iconUrl}>
@@ -120,7 +124,11 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPa
         </Select>
       </StepField>}
       <p className="mb-1 text-[13px] text-neutral-500">{t("newSale.seller")}</p>
-      <div className="[&_button]:min-h-11"><MemberSelect value={sale.assignedMemberId} onChange={sale.setAssignedMemberId} defaultToCurrent unassignedLabel={t("newSale.noSeller")} /></div>
+      <div className="[&_button]:min-h-11"><MemberSelect value={sale.assignedMemberId} onChange={id => {
+        // The first value is the current member, filled in by the field itself.
+        if (sale.assignedMemberId) onEdit();
+        sale.setAssignedMemberId(id);
+      }} defaultToCurrent unassignedLabel={t("newSale.noSeller")} /></div>
     </StepFold>
   </>;
 }

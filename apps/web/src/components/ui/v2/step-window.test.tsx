@@ -281,3 +281,10 @@ it("stores the draft on the server and keeps the browser copy when that fails", 
   expect(clearCurrentDraft).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it("hides the draft choice together with the window", () => {
+  const drafts = { pendingDrafts: [{ id: "d1", createdAt: "2026-01-01", updatedAt: "2026-01-01", schemaVersion: 1, form: {} }],
+    continueDraft: vi.fn(), deleteDraft: vi.fn(), createNewDraft: vi.fn(), clearCurrentDraft: vi.fn() };
+  render(<Steps drafts={drafts} hidden />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

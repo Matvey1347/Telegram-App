@@ -275,6 +275,10 @@ it.each([
   ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } }); }],
   ["the account", async () => { const user = userEvent.setup(); await atPrice(); await user.click(button("Account")); await user.click(await screen.findByRole("option", { name: /Cash/ })); }],
   ["the time", async () => { await next(); fireEvent.click(await screen.findByRole("button", { name: "18:00" })); }],
+  ["the deal type", async () => { fireEvent.click(button("Leads")); }],
+  ["whose channels are sold", async () => { fireEvent.click(screen.getByText(/^More/)); fireEvent.click(button("Someone else’s channel")); }],
+  ["the source", async () => { const user = userEvent.setup(); fireEvent.click(screen.getByText(/^More/));
+    await user.click(button("Origin")); await user.click((await screen.findAllByRole("option"))[1]); }],
 ])("asks before losing %s changed over a preselected slot", async (_name, change) => {
   const { props } = renderSale(slot);
   await change();
