@@ -1,0 +1,28 @@
+import { fireEvent, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/test/render-with-i18n";
+import type { Account } from "@/lib/api";
+import { AccountList } from "./accounts";
+
+const account = (name: string, balance: number) => ({
+  id: name, name, balance, currency: "USD", isActive: true, isSystem: false, initialBalance: 0,
+}) as Account;
+
+it("ranks positive balances in display currency and opens the selected ledger", () => {
+  const open = vi.fn();
+  const foreign = { ...account("Travel", 3), currency: "EUR", displayBalance: { amount: "20", currency: "USD" } };
+  render(<AccountList items={[account("Debt", -9), foreign, account("Bank", 60)]} complete onOpen={open} />);
+  expect(screen.getAllByRole("button")[0]).toHaveTextContent("Bank");
+  expect(screen.getByText("75%")).toBeVisible();
+  fireEvent.click(screen.getByText("25%"));
+  expect(open).toHaveBeenCalledWith(foreign);
+  expect(screen.getByText("Debt")).toBeVisible();
+});
+
+it("does not present a page or mixed currencies as a complete portfolio", () => {
+  const items = [account("Bank", 1), account("Card", 2)];
+  const view = render(<AccountList items={items} complete={false} onOpen={vi.fn()} />);
+  expect(screen.queryByText(/%/)).toBeNull();
+  view.rerender(<AccountList items={[items[0], { ...items[1], currency: "EUR" }]} complete onOpen={vi.fn()} />);
+  expect(screen.queryByText(/%/)).toBeNull();
+});
