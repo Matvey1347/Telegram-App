@@ -36,7 +36,8 @@ export function TrafficBlockV2({ traffic, trend, requests, text }: {
       </Block>
       <Block title={`${t("Откуда люди", "Where people come from")}${periodSay(period?.startsAt, period?.endsAt, text)}`}>
         <Fact label={t("Пришли по ссылкам", "Came through links")} tone="good">{signed(traffic.acquired)}</Fact>
-        <Fact label={t("Из них отписались", "Of them unsubscribed")}>{num(traffic.unsubscribed)}</Fact>
+        {/* Despite the field name it also counts withdrawn join requests. */}
+        <Fact label={t("Ушло", "Lost")}>{num(traffic.unsubscribed)}</Fact>
       </Block>
       <Block title={t("Платная реклама за всё время", "Paid ads, all time")}>
         <Fact label={t("Цена оставшегося подписчика или заявки", "Cost per kept subscriber or request")}>{paid?.retainedSubscriberCost == null ? none : money(paid.retainedSubscriberCost, traffic.currency)}</Fact>

@@ -91,7 +91,7 @@ it("shows the figures of the old card and says when there is no data", async () 
   expect(text(sheet)).toContain("Cost per active readerno data");
   // Each group is under its own period: snapshots, the links' window, and all time for the cost.
   expect(text(sheet)).toMatch(/Audience change, Feb 1( 2026)? – Mar 1( 2026)?Subscribers−50Join requests\+7Total−43/);
-  expect(text(sheet)).toMatch(/Where people come from, Jan 20( 2026)? – Feb 19( 2026)?Came through links\+30Of them unsubscribed12/);
+  expect(text(sheet)).toMatch(/Where people come from, Jan 20( 2026)? – Feb 19( 2026)?Came through links\+30Lost12/);
   expect(text(sheet)).toContain("Paid ads, all timeCost per kept subscriber or request4 ₴");
   await userEvent.click(screen.getByRole("button", { name: /^Sources and links/ }));
   expect(await screen.findByText("sources window")).toBeInTheDocument();
