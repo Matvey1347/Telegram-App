@@ -27,12 +27,9 @@ import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model
 import { TelegramCalendarImportModal } from "./telegram-calendar-import-modal";
 import { TelegramPostCalendar } from "./telegram-post-calendar";
 import { TelegramManagedPostEditor } from "./telegram-managed-post-editor";
-import { TelegramPostsEditorV2 } from "./v2/posts-editor-v2";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
 
 export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
   const model = useTelegramPostWorkspace(props);
-  const v2 = useIsV2();
   const {
     postView,
     channelTitle,
@@ -211,8 +208,6 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         />
       ) : postView === "calendar" ? (
         <TelegramPostCalendar model={model} />
-      ) : v2 ? (
-        <TelegramPostsEditorV2 model={model} />
       ) : (
         <TelegramManagedPostEditor model={model} />
       )}

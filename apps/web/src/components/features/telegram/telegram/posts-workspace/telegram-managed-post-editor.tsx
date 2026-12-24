@@ -1,7 +1,8 @@
 "use client";
 
 import { Card, Skeleton } from "@/components/ui/primitives";
-import { ManagedPostPreview } from "./managed-post-preview";
+import { normalizeTelegramPostMediaItems } from "@telegram-system/shared";
+import { TelegramPostPreview } from "./telegram-post-workspace-lazy-views";
 import { TelegramDraftEditor } from "./telegram-draft-editor";
 import { TelegramPostSidebar } from "./telegram-post-sidebar";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
@@ -132,7 +133,24 @@ type Model = Pick<
 >;
 
 export function TelegramManagedPostEditor({ model }: { model: Model }) {
-  const { isDeepLinkedPostLoading, t } = model;
+  const {
+    isDeepLinkedPostLoading,
+    t,
+    channelTitle,
+    channelPhotoUrl,
+    text,
+    isReadOnlyTelegramPost,
+    editingMeta,
+    customEmojiPacks,
+    imageUrls,
+    mediaItems,
+    buttonRows,
+    textEditorRef,
+    setText,
+    longTextMode,
+    effectiveCaptionLengthMax,
+    effectiveMessageLengthMax,
+  } = model;
   return (
     <div className="relative grid items-start gap-4 xl:grid-cols-[minmax(270px,0.7fr)_minmax(420px,1.25fr)_minmax(280px,0.72fr)]">
       {isDeepLinkedPostLoading ? (
@@ -161,7 +179,49 @@ export function TelegramManagedPostEditor({ model }: { model: Model }) {
           </Card>
         </div>
       ) : null}
-      <ManagedPostPreview model={model} />
+      <TelegramPostPreview
+        channelTitle={channelTitle}
+        channelPhotoUrl={channelPhotoUrl}
+        text={text}
+        formattedHtml={
+          isReadOnlyTelegramPost ? editingMeta?.formattedText : null
+        }
+        customEmojiPacks={customEmojiPacks.data?.packs}
+        imageUrls={
+          isReadOnlyTelegramPost ? (editingMeta?.imageUrls ?? []) : imageUrls
+        }
+        mediaItems={
+          isReadOnlyTelegramPost
+            ? normalizeTelegramPostMediaItems(
+                editingMeta?.mediaItems,
+                editingMeta?.imageUrls,
+              )
+            : mediaItems
+        }
+        hasMedia={editingMeta?.hasMedia}
+        engagement={editingMeta?.engagementMetrics}
+        buttonRows={buttonRows}
+        onTextChange={
+          isReadOnlyTelegramPost
+            ? null
+            : (nextValue) => {
+                if (textEditorRef.current) {
+                  textEditorRef.current.commitExternalChange(nextValue);
+                  return;
+                }
+                setText(nextValue);
+              }
+        }
+        onUndo={
+          isReadOnlyTelegramPost ? null : () => textEditorRef.current?.undo()
+        }
+        onRedo={
+          isReadOnlyTelegramPost ? null : () => textEditorRef.current?.redo()
+        }
+        longTextMode={longTextMode}
+        captionLengthMax={effectiveCaptionLengthMax}
+        messageLengthMax={effectiveMessageLengthMax}
+      />
       <TelegramDraftEditor model={model} />
 
       <TelegramPostSidebar model={model} />
