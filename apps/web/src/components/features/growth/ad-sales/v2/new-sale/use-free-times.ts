@@ -1,4 +1,4 @@
-import { useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { TelegramPublicationSlotOccurrencesByChannel } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
@@ -52,12 +52,13 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
   const spans = [{ from: today, to: end }, ...further.map(date => ({ from: date, to: shiftDay(date, 1) }))];
   const combine = useCallback((reads: UseQueryResult<TelegramPublicationSlotOccurrencesByChannel>[]) => ({
     slots: slotsByDay(reads.map(read => read.data), timezone), known: reads.map(read => read.data !== undefined),
-    pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError && !read.data), refetch: () => Promise.all(reads.map(read => read.refetch())),
+    pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError && !read.data),
   }), [timezone]);
-  const { slots, known, pending, failed, refetch } = useQueries({ combine, queries: (fits ? spans : []).map(span => {
+  const requests = (fits ? spans : []).map(span => {
     const range = { from: zonedDateTimeToUtc(span.from, "00:00", timezone).toISOString(), to: zonedDateTimeToUtc(span.to, "00:00", timezone).toISOString() };
     return { queryKey: keys.occurrencesByChannels(ids, range), queryFn: () => telegramPublicationSchedulesApi.occurrencesByChannels(ids, range), staleTime: 60_000 };
-  }) });
+  });
+  const client = useQueryClient(), { slots, known, pending, failed } = useQueries({ combine, queries: requests });
   const freeOn = (date: string) => known[further.indexOf(date) + 1] ? freeTimes(slots, date, ids) : [];
   /** Free on every one of the given days; nothing until it is known what is taken on them. */
   const free = (days: string[]) => {
@@ -80,14 +81,19 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
   };
   /** The same, only when these days have no free slot. */
   const missing = (days: string[]) => free(days).length ? undefined : status(days);
-  /** Asks the server again whether these suggested times are still free; undefined when it does not answer in time. */
+  /**
+   * Asks the server again whether these suggested times are still free; undefined when it does not answer in time. The
+   * window learns only an answer in time: one that comes after the refusal must not change the form by itself.
+   */
   const stillFree = async (open: { date: string; time: string }[]) => {
     if (!open.length) return true;
     let timer: number | undefined;
-    const reads = await Promise.race([refetch(), new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, CHECK_TIMEOUT); })]);
+    const late = new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, CHECK_TIMEOUT); });
+    const answers = await Promise.race([Promise.all(requests.map(request => request.queryFn())).catch(() => undefined), late]);
     clearTimeout(timer);
-    if (!reads?.every(read => read.isSuccess)) return undefined;
-    const fresh = slotsByDay(reads.map(read => read.data), timezone);
+    if (!answers) return undefined;
+    requests.forEach(({ queryKey }, index) => client.setQueryData(queryKey, answers[index]));
+    const fresh = slotsByDay(answers, timezone);
     return open.every(({ date, time }) => freeTimes(fresh, date, ids).includes(time));
   };
   return { today, timezone, free, nearest, status, missing, pending, stillFree };
