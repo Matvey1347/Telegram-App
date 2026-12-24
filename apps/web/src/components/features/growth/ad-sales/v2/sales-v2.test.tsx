@@ -147,9 +147,11 @@ describe("DealOverviewV2", () => {
     function Card() {
       const [advertiser, setAdvertiser] = useState<string | null>("a-client");
       const [seller, setSeller] = useState("");
+      const [picked, setPicked] = useState<Parameters<NonNullable<React.ComponentProps<typeof DealOverviewV2>["onSelectAdvertiser"]>>[0]>(null);
       return overview({ ...deal("0", "10"), advertiserId: "a-client" }, {
         selectedAdvertiserId: advertiser, selectedClient: { id: "a-client", displayName: "Ann" },
-        onSelectAdvertiser: (next) => setAdvertiser(next?.id ?? null), sellerMemberId: seller, onSellerMember: setSeller,
+        pickedAdvertiser: picked,
+        onSelectAdvertiser: (next) => { setAdvertiser(next?.id ?? null); setPicked(next); }, sellerMemberId: seller, onSellerMember: setSeller,
       });
     }
     wrap(<Card />);

@@ -34,11 +34,11 @@ export function DealOverviewV2(props: DealOverviewProps) {
   // A sale is a list item with richer relations; the list helpers read only the shared fields.
   const listed = sale as unknown as Parameters<typeof adSaleClientLabel>[0];
   // The head and the client row show what Save will write: the draft, not the stored deal.
-  const [picked, setPicked] = useState<Parameters<DealOverviewProps["onSelectAdvertiser"]>[0]>(null);
+  const picked = props.pickedAdvertiser?.id === props.selectedAdvertiserId ? props.pickedAdvertiser : null;
   const client = (() => {
     const id = props.selectedAdvertiserId;
     if (id && id === sale.advertiserId) return props.selectedClient?.displayName || adSaleClientLabel(listed);
-    if (id && picked?.id === id) return picked.displayName || picked.telegramUsername || props.buyerContact;
+    if (id && picked) return picked.displayName || picked.telegramUsername || props.buyerContact;
     const typed = props.buyerContact.trim().replace(/^@+/, "");
     return typed || (sale.advertiserId ? (ru ? "Клиент не выбран" : "No client") : adSaleClientLabel(listed));
   })();
@@ -68,10 +68,10 @@ export function DealOverviewV2(props: DealOverviewProps) {
         <CrmClientField
           contact={props.buyerContact}
           selectedAdvertiserId={props.selectedAdvertiserId}
-          selectedClient={props.selectedClient}
+          selectedClient={picked ?? props.selectedClient}
           onContactChange={props.onBuyerContact}
           onTelegramChange={() => undefined}
-          onSelect={(advertiser) => { setPicked(advertiser); props.onSelectAdvertiser(advertiser); }}
+          onSelect={props.onSelectAdvertiser}
           onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
         />
         {props.leadFields ?? <FormField label="Sale origin">
