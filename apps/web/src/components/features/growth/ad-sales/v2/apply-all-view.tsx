@@ -30,6 +30,7 @@ export function ApplyAllView({ overview, onSave }: { overview: DealOverviewProps
   const chosen = Object.fromEntries(Object.entries(changes).filter(([, value]) => value)) as AdSaleApplyAllChanges;
   return <>
     <StepHint>{t("dealCard.all.scope", { count: ahead.length })}</StepHint>
+    {timezone && <StepHint>{t("dealCard.all.timezone", { timezone })}</StepHint>}
     {formats.length > 0 && <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips my-3">
       {formats.map((format) => <Chip key={format.id} on={changes.formatName === format.name}
         onClick={() => change({ formatName: changes.formatName === format.name ? undefined : format.name })}>{adProductLabel(format.name, locale === "ru")}</Chip>)}
@@ -44,7 +45,6 @@ export function ApplyAllView({ overview, onSave }: { overview: DealOverviewProps
           value={changes.time ?? ""} onChange={(event) => change({ time: event.target.value })} />
       </StepField>
     </div>
-    {timezone && <StepHint>{t("dealCard.all.timezone", { timezone })}</StepHint>}
     <ViewFooter error={overview.error} loading={overview.saving} disabled={!Object.keys(chosen).length}
       onClick={() => void onSave({ ...chosen, ...(timezone && { timezone }), placementIds: placementsAhead(sale, Date.now()).map((placement) => placement.id) })}>{t("dealCard.all.apply")}</ViewFooter>
   </>;
