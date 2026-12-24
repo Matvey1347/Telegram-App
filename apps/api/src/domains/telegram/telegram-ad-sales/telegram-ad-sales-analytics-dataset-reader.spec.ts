@@ -3,7 +3,10 @@ import {
   adSalesAnalyticsPlacementWhere,
   TelegramAdSalesAnalyticsDatasetReader,
 } from './telegram-ad-sales-analytics-dataset-reader';
-import { bucketAdSalesAnalyticsDate } from './telegram-ad-sales-analytics-utils';
+import {
+  bucketAdSalesAnalyticsDate,
+  outstandingAdSalesPlacement,
+} from './telegram-ad-sales-analytics-utils';
 import { buildAdSalesAnalyticsSummary } from './telegram-ad-sales-analytics-summary';
 
 const from = new Date('2026-07-01T00:00:00.000Z');
@@ -283,6 +286,22 @@ describe('TelegramAdSalesAnalyticsDatasetReader', () => {
     await expect(reader.sumAgreedRevenue(params())).resolves.toEqual(
       decimal(0),
     );
+  });
+});
+
+describe('outstandingAdSalesPlacement', () => {
+  const unallocated = (dealKind: string, payments: unknown[]) =>
+    outstandingAdSalesPlacement({
+      agreedPrice: decimal(100),
+      status: 'SCHEDULED',
+      paymentAllocations: [],
+      sale: { dealKind, payments },
+    }).toString();
+
+  it('owes nothing for a placement when the payment of its deal went to another one', () => {
+    expect(unallocated('PLACEMENT', [{ id: 'payment' }])).toBe('0');
+    expect(unallocated('PLACEMENT', [])).toBe('100');
+    expect(unallocated('LEADS', [{ id: 'payment' }])).toBe('100');
   });
 });
 

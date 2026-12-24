@@ -138,12 +138,14 @@ export function outstandingAdSalesPlacement(placement: {
   paymentAllocations?: PaidAllocation[];
   status?: string;
   publishedAt?: Date | null;
-  sale?: { dealKind?: string | null } | null;
+  sale?: { dealKind?: string | null; payments?: unknown[] } | null;
 }) {
   if (
     !placement.publishedAt &&
     ['CANCELLED', 'MISSED'].includes(placement.status ?? '')
   )
+    return decimal(0);
+  if (placement.sale?.dealKind !== 'LEADS' && placement.sale?.payments?.length)
     return decimal(0);
   const allocated = sumAdSalesPaidAllocations([placement]);
   return settleSale({

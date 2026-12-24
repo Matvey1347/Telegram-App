@@ -9,7 +9,11 @@ import type {
 export async function loadCrmActiveDealTotals(
   prisma: PrismaService,
   workspaceId: string,
-  deals: Array<{ id: string; dealKind: string }>,
+  deals: Array<{
+    id: string;
+    dealKind: string;
+    externalAgreedAmount: Prisma.Decimal | null;
+  }>,
 ) {
   if (!deals.length) return new Map<string, ActiveDealTotals>();
   const dealIds = deals.map(({ id }) => id);
@@ -42,8 +46,8 @@ export async function loadCrmActiveDealTotals(
     ]),
   );
   return new Map(
-    deals.map(({ id: dealId, dealKind }) => {
-      const agreed = agreedByDeal.get(dealId) ?? new Prisma.Decimal(0);
+    deals.map(({ id: dealId, dealKind, externalAgreedAmount }) => {
+      const agreed = externalAgreedAmount ?? agreedByDeal.get(dealId) ?? new Prisma.Decimal(0);
       const paid = paidByDeal.get(dealId) ?? new Prisma.Decimal(0);
       return [
         dealId,
@@ -65,13 +69,13 @@ export function loadCrmContactPaymentSummary(
   return prisma.$queryRaw<PaymentSummaryRow[]>(Prisma.sql`
       SELECT
         sale."settlementCurrency" AS currency,
-        SUM(COALESCE(placement_totals.agreed, 0)) AS "agreedAmount",
+        SUM(COALESCE(sale."externalAgreedAmount", placement_totals.agreed, 0)) AS "agreedAmount",
         SUM(COALESCE(payment_totals.paid, 0)) AS "paidAmount",
         -- The rule of settleSale: one payment settles every deal but one paid per request.
         SUM(CASE
           WHEN COALESCE(payment_totals.paid, 0) > 0 AND sale."dealKind"::text <> 'LEADS' THEN 0
           ELSE GREATEST(
-            ROUND(COALESCE(placement_totals.agreed, 0), 2) - ROUND(COALESCE(payment_totals.paid, 0), 2),
+            ROUND(COALESCE(sale."externalAgreedAmount", placement_totals.agreed, 0), 2) - ROUND(COALESCE(payment_totals.paid, 0), 2),
             0
           )
         END) AS "outstandingAmount"
