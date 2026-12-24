@@ -78,6 +78,8 @@ export function normalizeAdSaleModalDraft(
 }
 
 function normalizeDraftTime(value: string | null | undefined) {
+  // Left open on purpose: it is asked for again, not replaced by a default nobody chose.
+  if (value === "") return "";
   const match = String(value ?? "").match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return "12:00";
   const hours = Number(match[1]);

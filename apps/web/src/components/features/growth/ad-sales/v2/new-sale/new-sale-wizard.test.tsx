@@ -668,3 +668,18 @@ it("chooses the day in the zone of the workspace, not in UTC", async () => {
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0].scheduledAt).toBe("2026-06-16T15:10:00.000Z");
 });
+
+it("looks for a free time again in a draft that was left without one", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00")] });
+  const first = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await screen.findByText("No free slots in the next 14 days. Set your own time.");
+  first.unmount();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-06-16T18:10")] });
+  renderSale();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?");
+  await waitFor(() => expect(chosen()).toEqual([expect.stringMatching(/16/), "18:10", "1/24"]));
+});

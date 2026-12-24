@@ -82,16 +82,16 @@ export function useSuggestedTime({ sale, times, timeTouchedRef, dayTouchedRef, e
   const { nearest, today, pending } = times, onDays = times.free(dates)[0];
   const channels = sale.effectiveChannelIds.join();
   useEffect(() => {
-    if (!enabled || !channels || pending || timeTouchedRef.current) return;
-    if (!dayTouchedRef.current) {
+    if (!enabled || !channels || timeTouchedRef.current) return;
+    if (!pending && !dayTouchedRef.current) {
       const date = nearest?.date ?? today;
       if (dates.join() !== date) {
         sale.setPlacementDates([date]);
         sale.setPlacementDateRange({ from: date, to: date });
       }
     }
-    // Nothing is free: the time stays empty and is asked for, never recorded as some default.
-    const time = (dayTouchedRef.current ? onDays : nearest?.time) ?? "";
+    // Not known yet or nothing is free: the time stays empty and is asked for, never recorded as some default.
+    const time = (pending ? undefined : dayTouchedRef.current ? onDays : nearest?.time) ?? "";
     sale.setPlacements(current => current.every(item => item.time === time) ? current : current.map(item => ({ ...item, time })));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the answer or what it was asked for changes
   }, [enabled, channels, pending, dates.join(), onDays, nearest?.date, nearest?.time, today]);

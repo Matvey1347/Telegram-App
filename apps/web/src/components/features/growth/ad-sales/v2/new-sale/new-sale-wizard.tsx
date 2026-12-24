@@ -84,8 +84,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const resume = (form: AdSaleModalDraft) => {
     // A draft keeps every answer it has, "nobody" as the seller too.
     originTouchedRef.current = sellerTouchedRef.current = true;
-    // Without channels it has no time yet, only the default one.
-    timeTouchedRef.current = dayTouchedRef.current = form.placements.length > 0;
+    // Without channels it has no time yet, and without a free slot it was left open.
+    timeTouchedRef.current = dayTouchedRef.current = form.placements.length > 0 && form.placements.every(item => item.time);
     setChoice(null);
     setEdited(true);
     setViewingSaved(false);
@@ -122,10 +122,10 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: sale.leadPricing.currency ?? "", to: sale.paymentCurrency });
     return key && t(key);
   };
-  /** Why no free time could be suggested, while nobody has chosen one. */
+  /** Why no free time could be suggested, when there is none on the screen. */
   const timeMissing = () => {
     const status = times.status(days);
-    return days.length && status && !timeTouchedRef.current && (times.pending || sale.placements.some(item => !item.time)) ? t(status, { days: DAYS_AHEAD }) : undefined;
+    return status && !times.free(days).length && sale.placements.some(item => !item.time) ? t(status, { days: DAYS_AHEAD }) : undefined;
   };
   const submit = async () => {
     if (creating.current || isAdSaleCheckoutUncertain()) return false;
