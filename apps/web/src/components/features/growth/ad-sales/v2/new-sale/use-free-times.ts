@@ -83,8 +83,8 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
   /** Asks the server again whether these suggested times are still free; undefined when it does not answer in time. */
   const stillFree = async (open: { date: string; time: string }[]) => {
     if (!open.length) return true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reads = await Promise.race([refetch(), new Promise<undefined>(resolve => { timer = setTimeout(resolve, CHECK_TIMEOUT); })]);
+    let timer: number | undefined;
+    const reads = await Promise.race([refetch(), new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, CHECK_TIMEOUT); })]);
     clearTimeout(timer);
     if (!reads?.every(read => read.isSuccess)) return undefined;
     const fresh = slotsByDay(reads.map(read => read.data), timezone);
