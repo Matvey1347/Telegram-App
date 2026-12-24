@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   DashboardComparison as Comparison,
@@ -27,6 +27,12 @@ export function useIntakeTest() {
   });
 }
 
+/** Local clock only, no requests: the page re-renders when the day changes, not every minute. */
+function subscribeToMinutes(notify: () => void) {
+  const timer = window.setInterval(notify, 60_000);
+  return () => window.clearInterval(timer);
+}
+
 /** Theory tests, the evidence of the selected one and its actions; shared by both designs. */
 export function useDashboardTheories({ evidence, period }: {
   evidence?: Comparison["postcardTheory"];
@@ -35,10 +41,13 @@ export function useDashboardTheories({ evidence, period }: {
   const client = useQueryClient();
   const workspaceContext = useAppShellWorkspace();
   const timezone = workspaceContext?.availableWorkspaces.find((item) => item.id === workspaceContext.workspaceId)?.timezone ?? "UTC";
-  const today = formatDashboardDate(new Date(), timezone);
+  const readToday = () => formatDashboardDate(new Date(), timezone);
+  const today = useSyncExternalStore(subscribeToMinutes, readToday, readToday);
   const [tab, setTab] = useState<"active" | "completed">("active");
   const [selectedId, setSelectedId] = useState("");
-  const [end, setEnd] = useState(today);
+  // Undefined until the member picks a date: a page left open over midnight must not keep yesterday.
+  const [pickedEnd, setEnd] = useState<string>();
+  const end = pickedEnd ?? today;
   const query = useQuery({
     queryKey: dashboardKeys.theories(),
     queryFn: getDashboardTheories,
@@ -89,7 +98,7 @@ export function useDashboardTheories({ evidence, period }: {
     }: {
       id: string;
       outcome: DashboardTheoryOutcome;
-    }) => completeDashboardTheory(id, { endedOn: end, outcome }),
+    }) => completeDashboardTheory(id, { endedOn: pickedEnd ?? readToday(), outcome }),
     onMutate: () => ({ workspaceId: workspace() }),
     onSuccess: (test, _input, context) => {
       if (workspace() !== context.workspaceId) return;

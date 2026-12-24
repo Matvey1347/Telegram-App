@@ -1,7 +1,7 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DashboardIntakeTest, DashboardPostcardEvidence, DashboardTheoryTest } from "@telegram-system/shared";
 import { completeDashboardTheory, getDashboardIntakeTest, getDashboardTheories, getDashboardTheoryEvidence } from "@/lib/api";
 import { AnalyticsTests } from "./analytics-tests";
@@ -30,6 +30,8 @@ function show() {
     <AnalyticsTests period={{ dateFrom: "2026-12-01", dateTo: "2026-12-31" }} onDetails={onDetails} />
   </QueryClientProvider>);
 }
+
+afterEach(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -86,4 +88,16 @@ it("leads to the comparison when every channel took its requests", async () => {
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Compare the results" }));
   expect(onDetails).toHaveBeenCalledOnce();
+});
+
+it("ends the test on the day of the confirmation when the page stayed open over midnight", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-24T23:59:00Z"));
+  vi.mocked(completeDashboardTheory).mockResolvedValue({ ...vp, endedOn: "2026-12-25", outcome: "SUCCESS" });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Successful" }));
+  vi.setSystemTime(new Date("2026-12-25T00:00:30Z"));
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  await screen.findByText("Dec 12 – Dec 25, successful");
+  expect(completeDashboardTheory).toHaveBeenCalledWith("vp", { endedOn: "2026-12-25", outcome: "SUCCESS" });
 });
