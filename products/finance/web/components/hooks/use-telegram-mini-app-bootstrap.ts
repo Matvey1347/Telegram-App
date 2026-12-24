@@ -43,9 +43,11 @@ function hasTelegramLaunchSignal(location: Location) {
 }
 
 function telegramInitDataFromLocation(location: Location) {
+  // Telegram writes the current launch data to the fragment, so it wins over a
+  // stale query parameter left in a saved or shared link.
   const sources = [
-    new URLSearchParams(location.search),
     new URLSearchParams(location.hash.replace(/^#/, "")),
+    new URLSearchParams(location.search),
   ];
   for (const params of sources) {
     const initData = params.get("tgWebAppData")?.trim();
@@ -71,6 +73,7 @@ export function useTelegramMiniAppBootstrap(): TelegramMiniAppBootstrap {
     };
     const telegramLaunch = hasTelegramLaunchSignal(window.location);
     const launchInitData = telegramInitDataFromLocation(window.location);
+    let launchCommitted = false;
     const bootstrap = () => {
       const webApp = window.Telegram?.WebApp;
       if (!webApp) return false;
@@ -87,7 +90,7 @@ export function useTelegramMiniAppBootstrap(): TelegramMiniAppBootstrap {
         webApp.expand?.();
         webApp.disableVerticalSwipes?.();
       }
-      commit({ status: "ready", initData });
+      if (!launchCommitted) commit({ status: "ready", initData });
       return true;
     };
 
@@ -95,6 +98,18 @@ export function useTelegramMiniAppBootstrap(): TelegramMiniAppBootstrap {
     if (!telegramLaunch) {
       commit({ status: "browser" });
       return () => void (disposed = true);
+    }
+
+    // Signed launch data can be verified by the server while the SDK loads.
+    // Still initialize the SDK when it arrives, without restarting auth.
+    if (launchInitData) {
+      launchCommitted = true;
+      commit({ status: "ready", initData: launchInitData });
+      window.addEventListener(TELEGRAM_WEB_APP_SDK_READY_EVENT, bootstrap, { once: true });
+      return () => {
+        disposed = true;
+        window.removeEventListener(TELEGRAM_WEB_APP_SDK_READY_EVENT, bootstrap);
+      };
     }
 
     const reportError = () =>

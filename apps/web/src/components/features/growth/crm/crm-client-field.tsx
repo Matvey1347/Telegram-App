@@ -38,7 +38,7 @@ export function dedupeAdvertisersByTelegramIdentity(
   });
 }
 
-function advertiserContact(advertiser: TelegramAdvertiser) {
+export function advertiserContact(advertiser: TelegramAdvertiser) {
   return (
     advertiser.telegramUsername ??
     advertiser.email ??

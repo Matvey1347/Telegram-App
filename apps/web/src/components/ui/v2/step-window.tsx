@@ -6,6 +6,7 @@ import { apiErrorMessage } from "@/lib/http/api-client";
 import type { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
+import { ExitDialog } from "./exit-dialog";
 import { Button, Modal } from "./primitives";
 
 export type StepProblem = { stepId?: string; message: string };
@@ -31,6 +32,8 @@ export type WindowStep = {
   later?: boolean;
   /** Overrides "Next", for example "Next: 3 channels". */
   nextLabel?: string;
+  /** Already answered (for example, by the pressed slot): "Next" passes it, "Back" still opens it. */
+  skip?: boolean;
   validate?: () => string | null | undefined;
 };
 
@@ -47,20 +50,34 @@ type Props<T> = {
   submitLabel: string;
   /** Shown above the review: what will not work and where to fix it. */
   reviewNote?: ReactNode;
-  /** Resolve with no value only on success. The window then clears the session and closes. */
-  onSubmit: () => Promise<void | StepProblem>;
+  submitDisabled?: boolean;
+  /** Resolve with no value only on success: the window clears the session and closes.
+   *  `false` means the feature already showed the outcome, so the window changes nothing. */
+  onSubmit: () => Promise<void | false | StepProblem>;
+  /** Stores the draft elsewhere (server). The browser copy is dropped once this resolves. */
+  onSaveDraft?: () => Promise<void>;
+  /** First question to show, for example after a draft was restored. */
+  startAt?: string;
+  /** Message of the feature itself above every question. */
+  notice?: ReactNode;
+  loading?: boolean;
+  /** The request continues in the background: closing does not ask about the draft. */
+  allowCloseWhileLoading?: boolean;
+  readOnlyReason?: string;
+  /** Closed on screen, but the answers and the current question stay. */
+  hidden?: boolean;
 };
 
 export function StepWindow<T>(props: Props<T>) {
   if (!props.open) return null;
   const { drafts, title, onClose } = props;
-  if (drafts?.pendingDrafts.length) return <Modal open title={title} onClose={onClose}>
+  if (drafts?.pendingDrafts.length) return <Modal open={!props.hidden} title={title} onClose={onClose}>
     <div className="[&_button]:min-h-11 [&_button]:min-w-11">
       <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
     </div>
   </Modal>;
-  if (!props.steps.length) return <Modal open loading allowCloseWhileLoading title={title} onClose={onClose} />;
+  if (!props.steps.length) return <Modal open={!props.hidden} loading allowCloseWhileLoading title={title} onClose={onClose} />;
   return <Session {...props} />;
 }
 
@@ -68,15 +85,18 @@ function StepContent({ content, navigation }: { content: WindowStep["content"]; 
   return typeof content === "function" ? content(navigation) : content;
 }
 
-function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, drafts, onSubmit, dirty }: Props<T>) {
+function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabled, reviewNote, drafts, onSubmit, onSaveDraft, dirty,
+  startAt, notice, loading, allowCloseWhileLoading, readOnlyReason, hidden }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [opened, setOpened] = useState<readonly string[]>([]);
   const steps = allSteps.filter(item => !item.later || opened.includes(item.id));
-  const [id, setId] = useState<string | null>(steps[0]?.id ?? null);
+  const [id, setId] = useState<string | null>(startAt ?? steps[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [exiting, setExiting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [storing, setStoring] = useState(false);
+  const [draftError, setDraftError] = useState("");
   const submitting = useRef(false);
   const blockedUntil = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -84,8 +104,6 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
   const step = steps[index];
   const previousStep = useRef(step?.id);
   const edit = ru ? "Изменить" : "Edit", add = ru ? "Добавить" : "Add";
-  const exitTitle = drafts ? (ru ? "Сохранить черновик?" : "Save draft?") : (ru ? "Отменить изменения?" : "Discard changes?");
-  const discard = drafts ? (ru ? "Удалить черновик" : "Delete draft") : (ru ? "Отменить изменения" : "Discard changes");
   const question = step?.question ?? (ru ? "Всё верно?" : "Review");
 
   useLayoutEffect(() => {
@@ -126,6 +144,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
     setError("");
     try {
       const problem = await onSubmit();
+      if (problem === false) return;
       if (problem) return showProblem(problem);
       drafts?.clearCurrentDraft();
       onClose();
@@ -145,13 +164,32 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
   }
 
   function forward() {
-    go(editing ? undefined : steps[index + 1]);
+    go(editing ? undefined : steps.slice(index + 1).find(item => !item.skip));
   }
 
   const navigation: StepNavigation = { advance: forward, goTo: stepId => go(allSteps.find(item => item.id === stepId)) };
 
+  async function saveDraft() {
+    if (!onSaveDraft) return onClose();
+    setStoring(true);
+    setDraftError("");
+    try {
+      await onSaveDraft();
+      drafts?.clearCurrentDraft();
+      onClose();
+    } catch {
+      setDraftError(ru ? "Не удалось сохранить черновик. Повторите попытку." : "Could not save the draft. Try again.");
+    } finally {
+      setStoring(false);
+    }
+  }
+
+  const busy = saving || loading;
+  const close = () => dirty && !(busy && allowCloseWhileLoading) ? setExiting(true) : onClose();
+
   return <>
-    <Modal open stableHeight loading={saving} title={title} onClose={() => dirty ? setExiting(true) : onClose()}
+    <Modal open={!hidden} stableHeight loading={busy} allowCloseWhileLoading={allowCloseWhileLoading} readOnlyReason={readOnlyReason}
+      title={title} onClose={close}
       headerAction={<span className="nx-count">{index + 1} {ru ? "из" : "of"} {steps.length + 1}</span>}
       footer={<>
       {error && <p role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
@@ -159,7 +197,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
         {(index > 0 || editing) && <Button variant="secondary" onClick={() => go(editing ? undefined : steps[index - 1])}>
           {ru ? "Назад" : "Back"}
         </Button>}
-        <Button className="flex-1" loading={saving} onClick={event => {
+        <Button className="flex-1" loading={busy} disabled={!step && submitDisabled} onClick={event => {
           if (isEcho() || event.detail > 1) return;
           if (step) next();
           else void submit();
@@ -173,6 +211,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
           aria-label={`${ru ? "Шаг" : "Step"} ${i + 1}`} onClick={() => go(item ?? undefined)} />)}
       </div>
       <h3 ref={heading} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{question}</h3>
+      {notice}
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
       }}><StepContent content={step.content} navigation={navigation} /></div> : <>
@@ -195,16 +234,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, 
         })}
       </>}
     </Modal>
-    <Modal open={exiting} title={exitTitle}
-      closeLabel={ru ? "Назад" : "Back"} onClose={() => setExiting(false)}>
-      <div className="grid gap-3">
-        {/* useWorkspaceModalDrafts already autosaves every meaningful change. */}
-        {drafts && <Button onClick={onClose}>{ru ? "Сохранить черновик" : "Save draft"}</Button>}
-        <Button variant="secondary" onClick={() => setExiting(false)}>{ru ? "Продолжить" : "Continue editing"}</Button>
-        <Button variant="danger" onClick={() => { drafts?.clearCurrentDraft(); onClose(); }}>
-          {discard}
-        </Button>
-      </div>
-    </Modal>
+    <ExitDialog open={exiting && !hidden} drafts={!!drafts} loading={storing} error={draftError} onSave={() => void saveDraft()}
+      onStay={() => setExiting(false)} onDiscard={() => { drafts?.clearCurrentDraft(); onClose(); }} />
   </>;
 }
