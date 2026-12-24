@@ -30,7 +30,6 @@ import { TelegramChannelRemindersController } from './telegram-channel-reminders
 import { TelegramChannelRemindersService } from './telegram-channel-reminders.service';
 import { TelegramChannelRemindersDueService } from './telegram-channel-reminders-due.service';
 import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
-import { TelegramOrganicBotPublicationReportService } from './telegram-organic-bot-publication-report.service';
 import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
 import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
@@ -240,7 +239,6 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelRemindersService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,
-    TelegramOrganicBotPublicationReportService,
     TelegramPublisherRightsPrecheckService,
     TelegramPublisherRightsPrecheckState,
     TelegramChannelPublicationCheckDueService,
