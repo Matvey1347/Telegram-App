@@ -510,7 +510,9 @@ export class TelegramAiPostingGeneratorService {
         generationConfig.visualVariety === true && generationConfig.imageMode === 'ai';
       const postcardStyles = preferences.filter(({ purpose }) => purpose !== 'SEARCH');
       const configuredVisualDirections = editorialSelections.map((_, index) =>
-        readTelegramAiPostingVisualDirection(telegramAiPostingEditorialStep(generationConfig, rotationIndex(index))?.visualDirection),
+        readTelegramAiPostingVisualDirection(telegramAiPostingEditorialStep(
+          generationConfig, rotationIndex(index), retrySlot?.editorialAssignment?.lengthId,
+        )?.visualDirection),
       );
       const visualDirections = editorialSelections.map((_, index) =>
         retrySlot?.editorialAssignment?.visualDirection ??

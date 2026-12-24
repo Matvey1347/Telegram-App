@@ -25,14 +25,12 @@ export function telegramAiPostingChronologicalUses(inventoryNewestFirst: any[], 
   return [...inventoryNewestFirst].reverse().concat(byRun);
 }
 
-export function telegramAiPostingEditorialStep(config: Record<string, unknown>, index: number) {
-  const rotation = config.variedLength !== false && Array.isArray(config.editorialRotation)
-    ? config.editorialRotation : [];
-  return rotation.length ? rotation[index % rotation.length] as {
-    lengthId?: string;
-    rubricId?: string;
-    visualDirection?: string;
-  } | undefined : undefined;
+export function telegramAiPostingEditorialStep(config: Record<string, unknown>, index: number, savedLengthId?: string) {
+  const rotation: Array<{ lengthId?: string; rubricId?: string; visualDirection?: string }> =
+    config.variedLength !== false && Array.isArray(config.editorialRotation) ? config.editorialRotation : [];
+  return savedLengthId
+    ? rotation.find((step) => step?.lengthId === savedLengthId)
+    : rotation[index % rotation.length];
 }
 
 export function telegramAiPostingEditorialSelection(

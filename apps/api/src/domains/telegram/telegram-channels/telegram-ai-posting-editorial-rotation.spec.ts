@@ -2,6 +2,7 @@ import {
   TELEGRAM_AI_POSTING_RUBRIC_WINDOW,
   telegramAiPostingChronologicalUses,
   telegramAiPostingEditorialSelection,
+  telegramAiPostingEditorialStep,
 } from './telegram-ai-posting-editorial-selection';
 
 describe('AI Posting editorial rotation', () => {
@@ -67,6 +68,23 @@ describe('AI Posting editorial rotation', () => {
     }
     expect(new Set(recent.filter((_, index) => index % 4 === 0).map((slot) => slot.rubric?.id)).size)
       .toBeGreaterThan(1);
+  });
+
+  it('recovers the configured image form by saved length when a retry lands at a different index', () => {
+    const psychology = {
+      ...config,
+      editorialRotation: [
+        { lengthId: 'ultra-short', visualDirection: 'abstract' },
+        { lengthId: 'medium' },
+      ],
+    };
+
+    const stepFor = (index: number, savedLengthId?: string) =>
+      telegramAiPostingEditorialStep(psychology, index, savedLengthId);
+    expect(stepFor(1, 'ultra-short')?.visualDirection).toBe('abstract');
+    expect(stepFor(0, 'medium')?.visualDirection).toBeUndefined();
+    expect(stepFor(0, 'removed-length')).toBeUndefined();
+    expect(stepFor(0)?.visualDirection).toBe('abstract');
   });
 
   it('orders saved drafts and test runs oldest first, keeping publications inside a run ascending', () => {
