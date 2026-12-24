@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/v2/primitives";
+import { forgetOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
 import type { TranslationKey } from "@/i18n/catalog";
 import { StepField, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
@@ -20,7 +21,7 @@ import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-m
 import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { isTimeUnanswered } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
+import { saleImportOwner, useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { restorePosts } from "./kept-posts";
 import { PostStep, type PostChoice } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
@@ -55,11 +56,16 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), creating = useRef(false);
   // A post asked from the bot is waited for on every question, also after "Back": it stays the last choice of the post,
   // because another one can be made only on its own step, and that gives the import up. It fills in the placements as
-  // they are when it comes and changes nothing else in them. When the sale ends or another one is taken, it is given up.
+  // they are when it comes and changes nothing else in them. It belongs to the draft that asked for it: another draft
+  // never gets it, it waits until its own one is opened again, and is given up when that one is recorded or deleted.
   const post = useAdSaleSharedPost({
-    placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
+    placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername, draftId: sale.draftId,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
   });
+  const forgetImports = (draftId: string | null) => {
+    if (draftId === sale.draftId) post.botFlow.dropImport();
+    if (draftId && props.systemBotWorkspaceId) forgetOwnPostImports(props.systemBotWorkspaceId, "single", saleImportOwner(draftId));
+  };
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select(), enabled: open });
   const workspaces = useQuery({ queryKey: workspaceKeys.workspaces(), queryFn: workspacesApi.list, enabled: open });
   const access = workspaces.data?.find(workspace => workspace.id === selectedWorkspace())?.access;
@@ -101,7 +107,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); post.botFlow.dropImport(); sale.createNewDraft();
+  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
     originTouchedRef.current = sellerTouchedRef.current = false;
     setAssignedMemberId(currentMemberId ?? "");
   };
@@ -112,17 +118,19 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       : counted(i18n, "channels", draft.form.selectedChannelIds.length || draft.form.placements.length) } }));
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
     pendingDrafts: viewingSaved ? [...named(sale.pendingDrafts), ...stored] : named(sale.pendingDrafts),
-    clearCurrentDraft: () => { post.botFlow.dropImport(); sale.clearCurrentDraft(); },
+    clearCurrentDraft: () => { forgetImports(sale.draftId); sale.clearCurrentDraft(); },
     createNewDraft: restart,
     continueDraft: draft => {
-      // Chosen from inside another sale: the post that one still waits for is not for this draft.
-      if (viewingSaved) post.botFlow.dropImport();
       const saved = stored.find(item => item.id === draft.id);
       setSavedDraftId(saved?.id);
       if (saved) { sale.createNewDraft(); sale.restoreDraft(saved.form); } else sale.continueDraft(draft);
       resume(draft.form);
     },
-    deleteDraft: draft => stored.some(item => item.id === draft.id) ? void props.onDeleteSavedDraft?.(draft.id) : sale.deleteDraft(draft),
+    deleteDraft: draft => {
+      if (stored.some(item => item.id === draft.id)) return void props.onDeleteSavedDraft?.(draft.id);
+      forgetImports(draft.id);
+      sale.deleteDraft(draft);
+    },
   };
 
   const problem = (id: SaleStepId) => {
@@ -140,7 +148,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       if (!ready.canSubmit) return { message: t("newSale.notReady") };
       setSending(true);
       if (await ready.submit()) {
-        post.botFlow.dropImport();
+        forgetImports(sale.draftId);
         if (savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
       }
       // The controller closes the window itself, or leaves the reason in `submissionError`.

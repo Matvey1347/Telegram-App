@@ -739,6 +739,80 @@ it("puts a post that came after Back into the placements as they are then, and c
     ["channel-1", "2026-06-15T14:00:00.000Z", "Late post"], ["channel-2", "2026-06-15T14:00:00.000Z", "Late post"]]);
 });
 
+const IMPORT = "telegram-system-bot-post-import:workspace-1:single";
+const storedImports = () => Object.keys(localStorage).filter(key => key.startsWith(IMPORT) && !key.endsWith(":owner")).map(key => localStorage.getItem(key));
+const toWaiting = async (client: string) => {
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: client } });
+  await next(); await atPrice(); await next();
+  await question("Where is the post?");
+  return askBot();
+};
+const continueDraft = async (client: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: `Continue draft ${client}` }));
+  await question("When and for how long?");
+};
+
+it("gives the post after a reload only to the draft that waited for it", async () => {
+  const open = () => renderSale({ initialChannelId: "channel-1", ...withBot });
+  const first = open();
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@second" } });
+  await next(); await question("When and for how long?");
+  first.unmount();
+  const before = open();
+  fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
+  const come = await toWaiting("@first");
+  before.unmount();
+
+  // Another draft neither reads the post nor shows it, also when it has already come.
+  const another = open();
+  await come();
+  bot.readPostImport.mockClear();
+  await continueDraft("@second");
+  await timesKnown(); await toPost("100");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(bot.readPostImport).not.toHaveBeenCalled();
+  expect(button("Get the post from the bot")).toBeVisible();
+  expect(bot.cancelPostImport).not.toHaveBeenCalled();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(another.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(another.props).map(item => item.managedPostDraft)).toEqual([null]);
+  expect(storedImports()).toEqual([`import-${asked}`]);
+  another.unmount();
+
+  // The post is still there for the sale that asked for it.
+  const same = open();
+  await continueDraft("@first");
+  await timesKnown(); await toPost("100");
+  expect((await screen.findAllByText("Late post"))[0]).toBeVisible();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(same.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(same.props).map(item => item.managedPostDraft?.text)).toEqual(["Late post"]);
+  expect(storedImports()).toEqual([]);
+});
+
+it("does not give an old import that names no draft to any sale", async () => {
+  localStorage.setItem(IMPORT, "old-import");
+  localStorage.setItem(`${IMPORT}:owner`, "ad-sale");
+  bot.readPostImport.mockResolvedValue({ status: "COMPLETED", ready: true, drafts: [{ title: "Old", text: "Old post", imageUrls: [], buttonRows: [] }] });
+  renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@first" } });
+  await next(); await atPrice(); await next();
+  await question("Where is the post?");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(bot.readPostImport).not.toHaveBeenCalled();
+  expect(button("Get the post from the bot")).toBeVisible();
+});
+
+it("forgets the import together with its deleted draft", async () => {
+  const first = renderSale({ initialChannelId: "channel-1", ...withBot });
+  await toWaiting("@first");
+  first.unmount();
+  renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.click(await screen.findByRole("button", { name: "Delete draft @first" }));
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  expect(storedImports()).toEqual([]);
+});
+
 it("does not put the post one sale waits for into the draft of another", async () => {
   const { props } = renderSale({ initialChannelId: "channel-1", ...withBot, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], postMode: "shared",
     networkPricingMode: "total", networkTotalPrice: "100", placements: [savedPlacement("channel-1", "a-24", "Own post")] }) });
@@ -748,11 +822,12 @@ it("does not put the post one sale waits for into the draft of another", async (
   const come = await askBot();
   await next("Back"); await next("Back"); await next("Back"); await next("Back");
   await openSaved();
-  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
   await come();
   await toPost("100"); await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(sentPlacements(props).map(item => item.managedPostDraft?.text)).toEqual(["Own post"]);
+  // It waits for its own sale, which is still among the drafts.
+  expect(storedImports()).toEqual([`import-${asked}`]);
 });
 
 it.each([["discarded", async () => { fireEvent.click(button("Cancel")); fireEvent.click(await screen.findByRole("button", { name: "Delete draft" })); }],
@@ -765,7 +840,7 @@ it.each([["discarded", async () => { fireEvent.click(button("Cancel")); fireEven
   await end();
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
-  expect(localStorage.getItem("telegram-system-bot-post-import:workspace-1:single")).toBeNull();
+  expect(storedImports()).toEqual([]);
 });
 
 it("says in the review where the post came from: the last one chosen", async () => {
