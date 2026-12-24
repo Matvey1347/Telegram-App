@@ -1,0 +1,20 @@
+.sheet { padding: 0 5px 16px; }
+.sheet form { display: flex; flex-direction: column; gap: 16px; }
+.sheet legend { margin-bottom: 6px; font-size: 17px; font-weight: 640; }
+.sheet fieldset { min-width: 0; }
+.sheet button { overflow-wrap: anywhere; max-width: 100%; }
+.sheet :global(.nx-chips) button { font-size: 14px; padding: 6px 14px; text-align: left; line-height: 1.2; }
+.sheet [role="alert"] { color: var(--color-rose-300); }
+:global([data-app-modal]):has(.sheet) [data-modal-title-icon],
+:global([data-app-modal]):has(.sheet) > div:first-child > button { display: none; }
+:global([data-app-modal]):has(.sheet) h3 { text-align: center; padding-right: 60px; font-size: 18px; }
+:global([data-modal-overlay]):has(.sheet) { backdrop-filter: blur(4px); background: color-mix(in srgb, var(--nx-ink) 35%, transparent); }
+.sheet :global(.nx-chips) button:has(small) { flex-direction: column-reverse; gap: 1px; align-items: flex-start; }
+.sheet input[type="number"] { font-size: 24px; line-height: 1.2; min-height: 32px; }
+.sheet :global(.nx-chips) button { font-weight: 500; }
+.sheet :global(.nx-chips) small { font-weight: 400; }
+:global([data-app-modal]):has(.sheet) footer { padding-inline: 18px; }
+:global([data-app-modal]):has(.sheet) footer button { min-height: 50px; }
+@media (min-width: 768px) {
+  :global([data-app-modal]):has(.sheet) { max-width: min(600px, calc(100vw - 2rem)) !important; border-radius: 22px; }
+}

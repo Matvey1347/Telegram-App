@@ -1,14 +1,21 @@
 const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
-/** Menu label of every "＋" row and what only its own window says. A post opens the editor page instead. */
+/** Match the money sheets by their accessible title and submit action, independent of header layout. */
+const moneySheet = (submit) => async (page, action) => {
+  const sheet = page.getByRole('dialog', { name: action, exact: true });
+  await sheet.getByRole('spinbutton', { name: 'Amount', exact: true }).waitFor();
+  await sheet.getByRole('button', { name: submit, exact: true }).waitFor();
+};
+
+/** Menu label of every "＋" row and how to identify its window. A post opens the editor page instead. */
 const ACTIONS = [
   ['Sold an ad', /^New ad sale\n/],
   ['Bought an ad', /^Create Campaign\n/],
   ['Plan mutual promotion', /^Promotion type\n/],
   ['Post', null],
-  ['Expense', /^Create transaction\n[\s\S]*?\nType\n+Expense\n/],
-  ['Income', /^Create transaction\n[\s\S]*?\nType\n+Income\n/],
-  ['Transfer', /^Create transfer\n/],
+  ['Expense', moneySheet('Record expense')],
+  ['Income', moneySheet('Record income')],
+  ['Transfer', moneySheet('Transfer')],
 ];
 
 module.exports = {
@@ -31,8 +38,12 @@ module.exports = {
         await page.locator('[contenteditable="true"], textarea').first().waitFor({ timeout: 60000 });
         continue;
       }
-      const opened = page.locator('[role="dialog"]:not(#v2-create)').first();
-      await eventually(() => opened.innerText({ timeout: 1000 }).catch(() => ''), (text) => expected.test(text), 'the window of "' + action + '"');
+      if (typeof expected === 'function') {
+        await expected(page, action);
+      } else {
+        const opened = page.locator('[role="dialog"]:not(#v2-create)').first();
+        await eventually(() => opened.innerText({ timeout: 1000 }).catch(() => ''), (text) => expected.test(text), 'the window of "' + action + '"');
+      }
       await page.waitForURL((url) => !url.searchParams.has('create-new'));
     }
 

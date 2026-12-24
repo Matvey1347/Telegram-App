@@ -1,7 +1,8 @@
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CircleDollarSign, FileText, Handshake, TrendingUp, type LucideIcon } from "lucide-react";
 import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
-import { CREATE_PARAM, type CreateKind } from "@/hooks/use-create-request";
+import { CREATE_PARAM, createSlotParams, type CreateKind, type CreateSlot } from "@/hooks/use-create-request";
 import type { TranslationKey } from "@/i18n/catalog";
+import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 
 export type CreateAction = {
@@ -30,4 +31,13 @@ export function createActionsFor(access: Pick<EffectiveWorkspaceAccess, "isOwner
     kind, label, Icon, tone,
     href: `${page}${page.includes("?") ? "&" : "?"}${CREATE_PARAM}=${kind}`,
   }));
+}
+
+/** The same window, opened with this channel and time filled in. */
+export function createHrefForSlot({ kind, href }: Pick<CreateAction, "kind" | "href">, slot: CreateSlot) {
+  const params = createSlotParams(slot);
+  if (kind !== "post") return `${href}&${params}`;
+  // Posts live under their channel, and the bare address would open the last used one.
+  params.set(CREATE_PARAM, kind);
+  return buildTelegramPostsUrl({ channelId: slot.channelId, postView: "editor", extraParams: params });
 }

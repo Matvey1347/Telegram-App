@@ -52,7 +52,7 @@ it("shows validation on its question, keeps answers on Back and returns from Edi
   await advance(user);
   await user.click(button("Edit Who?"));
   await user.type(client(), "B");
-  await advance(user);
+  await advance(user, "Done");
   expect(screen.getByText("AB")).toBeVisible();
   expect(button("Create sale")).toBeEnabled();
 });
@@ -74,7 +74,7 @@ it("locks submission, routes a server error to the answer and clears only after 
   resolveFirst({ stepId: "client", message: "Client already exists" });
   expect(await screen.findByRole("alert")).toHaveTextContent("Client already exists");
   await user.type(client(), "B");
-  await advance(user);
+  await advance(user, "Done");
   await advance(user, "Create sale");
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(button("Open"));
@@ -181,4 +181,43 @@ it("protects review from a second single click without pointer metadata for 350 
   vi.advanceTimersByTime(1);
   await user.click(button("Create sale"));
   expect(submit).toHaveBeenCalledOnce();
+});
+
+function Vp({ submit = vi.fn() }: { submit?: () => Promise<void> }) {
+  const [partner, setPartner] = useState("");
+  return <StepWindow open title="VP" dirty={false} drafts={null} onClose={vi.fn()} submitLabel="Save" onSubmit={submit} steps={[
+    { id: "who", question: "Who?", summary: partner, validate: () => partner ? null : "Pick",
+      content: nav => <button onClick={() => { setPartner("Sample"); nav.advance(); }}>Sample partner</button> },
+    { id: "when", question: "When?", nextLabel: "Next: 2 channels", content: nav => <button onClick={() => nav.goTo("who")}>Another</button>,
+      review: [{ title: "Slots", rows: [["Day", "Today"], ["Time", "18:00"]] }] },
+    { id: "post", question: "Post?", later: true, content: "Composer", review: [{ title: "Partner post", rows: [["Post", "later"]] }] },
+  ]} />;
+}
+
+it("moves on when one tap is the answer and ignores the second tap of a double tap", async () => {
+  const user = userEvent.setup();
+  render(<Vp />);
+  await user.click(button("Sample partner"));
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+  await user.click(button("Another"));
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+  vi.advanceTimersByTime(350);
+  await user.click(button("Another"));
+  expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
+});
+
+it("keeps an optional step out of the way until it is added on the review", async () => {
+  const user = userEvent.setup();
+  render(<Vp />);
+  await user.click(button("Sample partner"));
+  expect(screen.getByText("2 of 3")).toBeVisible();
+  await advance(user, "Next: 2 channels");
+  expect(screen.getByText("18:00")).toBeVisible();
+  await user.click(button("Add Post?"));
+  expect(screen.getByText("Composer")).toBeVisible();
+  expect(screen.getByText("3 of 4")).toBeVisible();
+  await advance(user, "Done");
+  expect(button("Edit Post?")).toBeVisible();
+  await user.click(button("Step 1"));
+  expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
 });

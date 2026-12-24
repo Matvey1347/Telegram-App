@@ -8,6 +8,7 @@ import {
 import type {
   CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
+  CrossPromotionMoveConflictDetails,
   CrossPromotionPublicationChannelMove,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -136,6 +137,13 @@ export class CrossPromotionPublicationTimeMoveService {
       message: `Telegram did not move the post in ${refused.length} of ${results.length} channels.`,
       plan: shaped,
       channels: results,
+      details: {
+        channels: results.map(({ telegramChannelId, managedPostId, state }) => ({
+          telegramChannelId,
+          managedPostId,
+          state,
+        })),
+      } satisfies CrossPromotionMoveConflictDetails,
     });
   }
 

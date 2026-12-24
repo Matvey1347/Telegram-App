@@ -151,7 +151,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 | v2 screen | Code today | What differs |
 |---|---|---|
 | Today | `operations/dashboard` | hero, day board, "To do", today's schedule; metrics, rings, ratings, tests move to Analytics |
-| Analytics (`/analytics`, sub-page of the first menu item; classic shows its dashboard there) | `operations/dashboard` | same widgets, period under "⋯" |
+| Analytics (`/analytics`, sub-page of the first menu item; classic shows its dashboard there) | `operations/dashboard` | money, bot requests, channel ranking and running tests as cards; period and the detailed classic blocks under "⋯" |
 | Ads: Sales | `growth/ad-sales` | deals grouped by day with amount and payment status; deal card with rare actions under "More" |
 | New sale | `ad-sale-modal*` | steps: client, channels, when, format, amount, paid, post, review |
 | Ads: Slots | `telegram/publication-plan-calendar` | week, month, 3 months; one calendar instead of two |

@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type {
   DashboardIntakeChannel,
   DashboardIntakeTest,
@@ -8,9 +7,8 @@ import type {
 import { Star } from "lucide-react";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { getDashboardIntakeTest } from "@/lib/api";
-import { dashboardKeys } from "@/lib/query-keys";
 import { intakeLeaders, type IntakeWindowKey } from "./dashboard-intake-rank";
+import { useIntakeTest } from "./use-dashboard-theories";
 
 const WINDOWS: Array<{ key: IntakeWindowKey; ru: string; en: string }> = [
   {
@@ -120,11 +118,7 @@ function WindowTable({
 
 /** Compare channels after each reaches the API sample. */
 export function IntakeTest({ ru }: { ru: boolean }) {
-  const query = useQuery({
-    queryKey: dashboardKeys.intakeTest(),
-    queryFn: getDashboardIntakeTest,
-    staleTime: 300_000,
-  });
+  const query = useIntakeTest();
   const data = query.data;
   return (
     <div className="space-y-3">

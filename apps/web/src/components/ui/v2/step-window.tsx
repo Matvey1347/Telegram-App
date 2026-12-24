@@ -10,12 +10,27 @@ import { Button, Modal } from "./primitives";
 
 export type StepProblem = { stepId?: string; message: string };
 
+export type StepNavigation = {
+  /** The tap itself was the answer: move on without re-reading the form, submit validates it again. */
+  advance: () => void;
+  goTo: (stepId: string) => void;
+};
+
+/** One titled block of the review: rows of a caption and its value. */
+export type ReviewBlock = { title: string; rows: ReadonlyArray<readonly [string, ReactNode]> };
+
 export type WindowStep = {
   id: string;
   question: string;
   /** Controlled by the feature's existing form hook. */
-  content: ReactNode;
-  summary: ReactNode;
+  content: ReactNode | ((navigation: StepNavigation) => ReactNode);
+  summary?: ReactNode;
+  /** Replaces the question and summary of this step on the review. */
+  review?: readonly ReviewBlock[];
+  /** Can wait: skipped until opened with "Add" on the review. */
+  later?: boolean;
+  /** Overrides "Next", for example "Next: 3 channels". */
+  nextLabel?: string;
   validate?: () => string | null | undefined;
 };
 
@@ -30,6 +45,8 @@ type Props<T> = {
   dirty: boolean;
   onClose: () => void;
   submitLabel: string;
+  /** Shown above the review: what will not work and where to fix it. */
+  reviewNote?: ReactNode;
   /** Resolve with no value only on success. The window then clears the session and closes. */
   onSubmit: () => Promise<void | StepProblem>;
 };
@@ -47,8 +64,14 @@ export function StepWindow<T>(props: Props<T>) {
   return <Session {...props} />;
 }
 
-function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirty }: Props<T>) {
+function StepContent({ content, navigation }: { content: WindowStep["content"]; navigation: StepNavigation }) {
+  return typeof content === "function" ? content(navigation) : content;
+}
+
+function Session<T>({ steps: allSteps, title, onClose, submitLabel, reviewNote, drafts, onSubmit, dirty }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  const steps = allSteps.filter(item => !item.later || opened.includes(item.id));
   const [id, setId] = useState<string | null>(steps[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
@@ -60,10 +83,10 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
   const previousStep = useRef(step?.id);
-  const edit = ru ? "Изменить" : "Edit";
+  const edit = ru ? "Изменить" : "Edit", add = ru ? "Добавить" : "Add";
   const exitTitle = drafts ? (ru ? "Сохранить черновик?" : "Save draft?") : (ru ? "Отменить изменения?" : "Discard changes?");
   const discard = drafts ? (ru ? "Удалить черновик" : "Delete draft") : (ru ? "Отменить изменения" : "Discard changes");
-  const question = step?.question ?? (ru ? "Проверьте данные" : "Review");
+  const question = step?.question ?? (ru ? "Всё верно?" : "Review");
 
   useLayoutEffect(() => {
     if (previousStep.current !== step?.id) {
@@ -71,17 +94,23 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
       blockedUntil.current = performance.now() + 350;
     }
     heading.current?.focus({ preventScroll: true });
-    heading.current?.parentElement?.scrollTo?.(0, 0);
+    if (!error) heading.current?.parentElement?.scrollTo?.(0, 0);
   }, [step?.id, error]);
 
+  /** iOS may deliver a double tap as two clicks: the second must not answer the question that has just appeared. */
+  function isEcho() {
+    return performance.now() < blockedUntil.current;
+  }
+
   function go(target?: WindowStep, fromReview = false) {
+    if (target?.later) setOpened(current => current.includes(target.id) ? current : [...current, target.id]);
     setId(target?.id ?? null);
     setEditing(fromReview);
     setError("");
   }
 
   function showProblem(problem: StepProblem) {
-    const target = steps.find(item => item.id === problem.stepId);
+    const target = allSteps.find(item => item.id === problem.stepId);
     go(target, !!target);
     setError(problem.message);
   }
@@ -112,40 +141,59 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
   function next() {
     const message = step.validate?.();
     if (message) return setError(message);
+    forward();
+  }
+
+  function forward() {
     go(editing ? undefined : steps[index + 1]);
   }
 
+  const navigation: StepNavigation = { advance: forward, goTo: stepId => go(allSteps.find(item => item.id === stepId)) };
+
   return <>
     <Modal open stableHeight loading={saving} title={title} onClose={() => dirty ? setExiting(true) : onClose()}
-      headerAction={<span className="ml-auto shrink-0 text-[13px] text-neutral-500">{index + 1} / {steps.length + 1}</span>}
-      footer={<div className="flex gap-3">
+      headerAction={<span className="nx-count">{index + 1} {ru ? "из" : "of"} {steps.length + 1}</span>}
+      footer={<>
+      {error && <p role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
+      <div className="flex gap-2.5">
         {(index > 0 || editing) && <Button variant="secondary" onClick={() => go(editing ? undefined : steps[index - 1])}>
           {ru ? "Назад" : "Back"}
         </Button>}
         <Button className="flex-1" loading={saving} onClick={event => {
-          // iOS may deliver a double tap as two independent mouse clicks.
-          if (performance.now() < blockedUntil.current || event.detail > 1) return;
+          if (isEcho() || event.detail > 1) return;
           if (step) next();
           else void submit();
         }}>
-          {step ? (ru ? "Далее" : "Next") : submitLabel}
+          {step ? editing ? (ru ? "Готово" : "Done") : step.nextLabel ?? (ru ? "Далее" : "Next") : submitLabel}
         </Button>
-      </div>}>
-      <div role="progressbar" aria-label={title} aria-valuenow={index + 1} aria-valuemax={steps.length + 1} className="flex gap-1">
-        {[...steps, null].map((item, i) => <span key={item ? "step-" + item.id : "review"}
-          className={`h-1 flex-1 rounded-full ${i <= index ? "bg-blue-600" : "bg-neutral-800"}`} />)}
+      </div></>}>
+      <div role="group" aria-label={ru ? "Шаги" : "Steps"} className="nx-steps">
+        {[...steps, null].map((item, i) => <button type="button" key={item ? "step-" + item.id : "review"}
+          data-on={i <= index || undefined} disabled={i >= index} aria-current={i === index ? "step" : undefined}
+          aria-label={`${ru ? "Шаг" : "Step"} ${i + 1}`} onClick={() => go(item ?? undefined)} />)}
       </div>
-      <h3 ref={heading} tabIndex={-1} className="my-4 text-2xl font-[640] tracking-[-.04em] outline-none">{question}</h3>
-      {error && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
-      {step ? <div key={step.id}>{step.content}</div> : steps.map(item =>
-        <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">
-          <div className="min-w-0 wrap-anywhere">
-            <div className="text-[13px] text-neutral-500">{item.question}</div>
-            <div className="text-[15px] font-[640]">{item.summary}</div>
-          </div>
-          <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm text-blue-300"
-            aria-label={`${edit} ${item.question}`} onClick={() => go(item, true)}>{edit}</button>
-        </div>)}
+      <h3 ref={heading} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{question}</h3>
+      {step ? <div key={step.id} onClickCapture={event => {
+        if (isEcho()) event.stopPropagation();
+      }}><StepContent content={step.content} navigation={navigation} /></div> : <>
+        {reviewNote}
+        {allSteps.map(item => {
+          const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;
+          const button = <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
+            aria-label={`${action} ${item.question}`} onClick={() => go(item, true)}>{action}</button>;
+          if (item.review) return item.review.map((block, i) => <section key={item.id + i} className="nx-review">
+            <header><b>{block.title}</b>{i === 0 && button}</header>
+            {block.rows.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
+          </section>);
+          return <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">
+            <div className="min-w-0 wrap-anywhere">
+              <div className="text-[13px] text-neutral-500">{item.question}</div>
+              <div className="text-[15px] font-[640]">{item.summary}</div>
+            </div>
+            {button}
+          </div>;
+        })}
+      </>}
     </Modal>
     <Modal open={exiting} title={exitTitle}
       closeLabel={ru ? "Назад" : "Back"} onClose={() => setExiting(false)}>

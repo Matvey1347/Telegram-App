@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { CalendarScreen } from "./v2/calendar-screen";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import {
@@ -152,9 +154,10 @@ function eventTone(event: TelegramPublicationPlanCalendarEvent) {
 }
 
 export function PublicationPlanCalendarPage() {
+  const v2 = useIsV2();
   return (
     <AppShell>
-      <PublicationPlanCalendar />
+      {v2 ? <CalendarScreen /> : <PublicationPlanCalendar />}
     </AppShell>
   );
 }

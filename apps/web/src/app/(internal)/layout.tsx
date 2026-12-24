@@ -7,6 +7,7 @@ import { NEW_DESIGN_HEADER } from "@/lib/new-design-url";
 import "./nexeloq-v2.css";
 import "./nexeloq-v2/charts.css";
 import "./nexeloq-v2/components.css";
+import "./nexeloq-v2/crm.css";
 
 /** An app installed from `/new` starts in the new design. */
 export async function generateMetadata(): Promise<Metadata> {

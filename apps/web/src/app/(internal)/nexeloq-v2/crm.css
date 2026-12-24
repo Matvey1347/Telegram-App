@@ -1,0 +1,2 @@
+/* CRM clients: in v2 the "List" view is a real one-column list. */
+html[data-design="v2"] [data-crm-list] { grid-template-columns: minmax(0, 1fr); }
