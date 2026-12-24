@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DashboardAdPlacement, DashboardPublication, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DayBoard } from "./day-board";
 import { calendarItems, shortFormat } from "./day-calendar-model";
 import type { DayCalendar } from "./use-day-calendar";
@@ -33,7 +33,11 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
 }
 const columns = () => screen.queryAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
 
-beforeEach(() => Object.assign(access, { isOwner: true, permissionKeys: [] }));
+beforeEach(() => {
+  Object.assign(access, { isOwner: true, permissionKeys: [] });
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(at("11:20")) });
+});
+afterEach(() => vi.useRealTimers());
 
 describe("day board", () => {
   it("starts with ad slots only and shows every publication of the day on a tap", () => {
@@ -334,4 +338,49 @@ it("only counts published or upcoming items as covering a top", async () => {
   expect(week.getByLabelText(/Ad Missed/)).toHaveAttribute("data-bad", "false");
   expect(week.getByLabelText(/post live, covers ad/)).toBeVisible();
   expect(week.getByLabelText(/post upcoming, covers ad/)).toBeVisible();
+});
+
+it("checks the clock when a slot or a custom time is pressed, not when the week was opened", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [], adSlotsByChannel: { city: [slot("12:00"), slot("18:30")] } });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  const noon = await week.findByRole("button", { name: /12:00.*free/ });
+  fireEvent.click(week.getByRole("button", { name: /Custom time/ }));
+  fireEvent.change(week.getByLabelText("Time"), { target: { value: "12:15" } });
+  vi.setSystemTime(new Date(at("12:01")));
+  fireEvent.click(noon);
+  expect(screen.queryByRole("dialog", { name: "today, 12:00" })).toBeNull();
+  expect(week.getByRole("alert")).toHaveTextContent("12:00 has already passed");
+  expect(week.queryByRole("button", { name: /12:00.*free/ })).toBeNull();
+  vi.setSystemTime(new Date(at("12:16")));
+  fireEvent.click(week.getByRole("button", { name: "Continue" }));
+  expect(screen.queryByRole("dialog", { name: "today, 12:15" })).toBeNull();
+  expect(week.getByRole("button", { name: "Continue" })).toBeDisabled();
+  fireEvent.click(week.getByRole("button", { name: /18:30.*free/ }));
+  expect(screen.getByRole("dialog", { name: "today, 18:30" })).toBeVisible();
+});
+
+it("warns that a custom time is taken by a slot or a publication and still lets the owner continue", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [], publications: [post("evening", "20:00")], adSlotsByChannel: { city: [slot("12:00", "OCCUPIED"), slot("18:30")] },
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  await week.findByText("20:00");
+  fireEvent.click(week.getByRole("button", { name: /Custom time/ }));
+  const pick = (value: string) => fireEvent.change(week.getByLabelText("Time"), { target: { value } });
+  for (const free of ["18:30", "19:00"]) {
+    pick(free);
+    expect(week.queryByRole("status")).toBeNull();
+  }
+  for (const taken of ["20:00", "12:00"]) {
+    pick(taken);
+    expect(week.getByRole("status")).toHaveTextContent("already taken");
+  }
+  fireEvent.click(week.getByRole("button", { name: "Continue" }));
+  expect(screen.getByRole("dialog", { name: "today, 12:00" })).toBeVisible();
 });
