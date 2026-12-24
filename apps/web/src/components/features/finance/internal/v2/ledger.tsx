@@ -44,7 +44,7 @@ export function Ledger({ model: m }: { model: FinanceOverview }) {
           const linked = item.adSalePayment;
           const edit = () => m.setEditor({ kind: "transaction", item });
           const label = linked?.saleTitle || item.description || categoryName(item);
-          const content = <><Direction kind={item.type} />
+          const content = <><Direction kind={item.type} label={t(`money.${item.type}`)} />
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-3">
                 <span className="line-clamp-2 min-w-0">{label}</span>
@@ -73,8 +73,9 @@ export function Ledger({ model: m }: { model: FinanceOverview }) {
       edit={{ caption: t("money.operationParts"),
         onClick: () => m.setEditor({ kind: "transaction", item: detail }) }}>
       <div className="pt-1 pb-4 text-center">
-        <strong className={"block text-4xl font-bold tracking-[-.04em]" + (detail.type === "income" ? " text-emerald-300" : "")}>
-          {detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
+        <strong className={"flex items-center justify-center gap-1 text-4xl font-bold tracking-[-.04em]" + (detail.type === "income" ? " text-emerald-300" : "")}>
+          <Direction kind={detail.type} label={t(`money.${detail.type}`)} />
+          <span>{detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></span></strong>
         <b className="mt-2 block text-[15px] font-[640] wrap-anywhere">{detail.description || categoryName(detail)}</b>
         <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(detail.date, i18n, m.timezone), detail.account?.name,
           detail.description && categoryName(detail), detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(", ")}</p>

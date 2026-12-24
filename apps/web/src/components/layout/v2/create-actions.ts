@@ -21,8 +21,8 @@ const RULES: readonly CreateRule[] = [
   { kind: "purchase", label: "navigation.create.purchase", Icon: TrendingUp, tone: "waiting", page: "/ad-campaigns?section=campaigns", permissionId: "advertising.create" },
   { kind: "mutual-promotion", label: "navigation.create.mutual", Icon: Handshake, tone: "vp", page: "/ad-campaigns?section=mutual-promotion", permissionId: "advertising.create" },
   { kind: "post", label: "navigation.create.post", Icon: FileText, tone: "post", page: "/telegram-posts?postView=editor", permissionId: "posts.create" },
-  { kind: "expense", label: "navigation.create.expense", Icon: ArrowUpRight, tone: "error", page: "/finance", permissionId: "finance.create" },
-  { kind: "income", label: "navigation.create.income", Icon: ArrowDownLeft, tone: "paid", page: "/finance", permissionId: "finance.create" },
+  { kind: "expense", label: "navigation.create.expense", Icon: ArrowDownLeft, tone: "error", page: "/finance", permissionId: "finance.create" },
+  { kind: "income", label: "navigation.create.income", Icon: ArrowUpRight, tone: "paid", page: "/finance", permissionId: "finance.create" },
   { kind: "transfer", label: "navigation.create.transfer", Icon: ArrowLeftRight, tone: "plain", page: "/finance", permissionId: "finance.create" },
 ];
 

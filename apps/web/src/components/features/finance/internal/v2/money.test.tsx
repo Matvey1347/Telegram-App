@@ -55,10 +55,39 @@ function openMoney(hash = "accounts") {
   render(<QueryClientProvider client={new QueryClient()}><InternalFinanceOverview /></QueryClientProvider>);
 }
 
+it.each([
+  ["", "Accounts", "Bank"], ["analytics", "Accounts", "Bank"], ["manage", "Accounts", "Bank"],
+  ["categories", "Categories", "expense"], ["transactions", "Operations", "Manual income"], ["transfers", "Operations", "Archived → Bank"],
+])("shows the list of the tab on the page for #%s", async (hash, tab, row) => {
+  openMoney(hash);
+  const tabs = within(screen.getByRole("navigation", { name: "Money" }));
+  expect(["button", "link"].flatMap(role => tabs.queryAllByRole(role)).map(item => item.textContent)).toEqual(["Accounts", "Categories", "Operations"]);
+  expect(tabs.getByRole("button", { name: tab })).toHaveAttribute("aria-current", "page");
+  expect((await screen.findAllByText(row))[0]).toBeVisible();
+  expect(!!screen.queryByRole("dialog")).toBe(hash === "transfers");
+});
+
+it("points income up to the right, expenses down to the left and says it in words", async () => {
+  openMoney("transactions");
+  const arrow = async (name: RegExp) => within(await screen.findByRole("button", { name })).getByRole("img").firstElementChild;
+  expect(await arrow(/^Income.*Manual income/)).toHaveClass("lucide-arrow-up-right");
+  expect(await arrow(/^Expense.*Manual expense/)).toHaveClass("lucide-arrow-down-left");
+  fireEvent.click(screen.getByText("Manual expense"));
+  expect(within(screen.getByRole("dialog", { name: "Operation" })).getByRole("img", { name: "Expense" }).firstElementChild)
+    .toHaveClass("lucide-arrow-down-left");
+});
+
+it("gives every icon of a list one size and no plate", () => {
+  const css = readFileSync(resolve(__dirname, "money.module.css"), "utf8");
+  const rules = [...css.matchAll(/\.icon[^{]*\{([^}]*)\}/g)].map(match => match[1]).join();
+  expect(rules).toContain("width: 28px");
+  expect(rules).not.toMatch(/background|radius|border/);
+});
+
 it("opens account operations, links to the sale and offers all three recording paths", async () => {
   openMoney();
-  expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
   fireEvent.click(await screen.findByText("Bank"));
+  fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
   await waitFor(() => expect(transactionsApi.listPage).toHaveBeenCalledWith(expect.objectContaining({ accountId: "bank" })));
   expect(await screen.findByRole("link", { name: /Sale invoice/ })).toHaveAttribute("href", "/ad-sales/sales?saleId=a+b");
   expect(screen.getByRole("link", { name: /Void invoice/ })).toHaveTextContent("Voided payment");
@@ -144,27 +173,34 @@ it("filters operations from the window and clears each choice by its own chip", 
 });
 
 it("opens the other lists over the current tab and returns to it", async () => {
-  openMoney("transactions");
+  openMoney("categories");
   fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Categories" }));
-  const list = await screen.findByRole("dialog", { name: "Categories" });
-  expect(window.location.hash).toBe("#transactions/categories");
-  // Both kinds at once, each with its own way to add one.
-  expect(await within(within(list).getByRole("region", { name: "Income" })).findByRole("button", { name: /income$/ })).toBeVisible();
-  expect(within(list).getByRole("region", { name: "Expenses" })).toHaveTextContent("+ Expense category");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "All transfers" }));
+  const list = await screen.findByRole("dialog", { name: "Transfers between accounts" });
+  expect(window.location.hash).toBe("#categories/transfers");
   fireEvent.click(within(list).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(window.location.hash).toBe("#transactions");
+  expect(window.location.hash).toBe("#categories");
 });
 
-it("archives an account and opens its operations from the totals window", async () => {
-  openMoney("manage");
-  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
-  fireEvent.click(await within(list).findByRole("button", { name: /Bank/ }));
+it("adds, edits and deletes categories of both kinds on their tab", async () => {
+  openMoney("categories");
+  const income = screen.getByRole("region", { name: "Income" });
+  expect(screen.getByRole("region", { name: "Expenses" })).toHaveTextContent("+ Expense category");
+  const open = async () => fireEvent.click(await within(income).findByRole("button", { name: /^income/ }));
+  await open();
+  expect(screen.getByRole("button", { name: "Delete category" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  expect(await screen.findByDisplayValue("income")).toBeInTheDocument();
+});
+
+it("archives an account, restores it and opens its operations", async () => {
+  openMoney("accounts");
+  fireEvent.click(await screen.findByRole("button", { name: /Bank/ }));
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
   await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("bank", { isActive: false }));
-  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  const old = () => within(list).findByText("Archived", { selector: "span" });
+  fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+  const old = () => screen.findByRole("button", { name: /Archived\s*USD/ });
   fireEvent.click(await old());
   fireEvent.click(screen.getByRole("button", { name: "Restore from archive" }));
   await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("old", { isActive: true }));
@@ -175,24 +211,22 @@ it("archives an account and opens its operations from the totals window", async 
 });
 
 it("offers what fits the account itself while the list of another scope is loading", async () => {
-  openMoney("manage");
-  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
-  await within(list).findByRole("button", { name: /Bank/ });
+  openMoney("accounts");
+  await screen.findByRole("button", { name: /Bank/ });
   vi.mocked(accountsApi.listPage).mockReturnValueOnce(new Promise(() => {}));
-  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  fireEvent.click(within(list).getByRole("button", { name: /Bank/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+  fireEvent.click(screen.getByRole("button", { name: /Bank/ }));
   expect(screen.getByRole("button", { name: "Archive" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Restore from archive" })).toBeNull();
 });
 
 it("offers to restore an archived account while the active ones are loading", async () => {
-  openMoney("manage");
-  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
-  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  const old = await within(list).findByText("Archived", { selector: "span" });
+  openMoney("accounts");
+  fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+  await screen.findByRole("button", { name: /Archived\s*USD/ });
   vi.mocked(accountsApi.listPage).mockReturnValueOnce(new Promise(() => {}));
-  fireEvent.click(within(list).getByRole("button", { name: "Mine" }));
-  fireEvent.click(old);
+  fireEvent.click(screen.getByRole("button", { name: "Mine" }));
+  fireEvent.click(screen.getByRole("button", { name: /Archived\s*USD/ }));
   expect(screen.getByRole("button", { name: "Restore from archive" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
 });

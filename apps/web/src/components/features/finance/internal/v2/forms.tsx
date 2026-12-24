@@ -12,10 +12,11 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
 import { useTransactionForm, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
+import { Direction } from "./direction";
 import styles from "./forms.module.css";
 
-function Sheet({ title, question, form, action, saving, onClose, children }: {
-  title: string; question: string; form: string; action: string;
+function Sheet({ kind, title, question, form, action, saving, onClose, children }: {
+  kind: ComponentProps<typeof Direction>["kind"]; title: string; question: string; form: string; action: string;
   saving?: boolean; onClose: () => void; children: ReactNode;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
@@ -24,7 +25,7 @@ function Sheet({ title, question, form, action, saving, onClose, children }: {
     leadingHeaderAction={<button className="text-blue-300" onClick={onClose}>{ru ? "Отмена" : "Cancel"}</button>}
     footer={<Button type="submit" form={form} loading={saving} className="w-full">{action}</Button>}>
     <div className={styles.sheet}>
-      <h2 className="mb-3 text-2xl font-semibold tracking-tight">{question}</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-2xl font-semibold tracking-tight"><Direction kind={kind} />{question}</h2>
       {children}
     </div>
   </Modal>;
@@ -74,7 +75,7 @@ export function RecordTransaction(props: TransactionModalProps) {
   const change = (key: "accountId" | "categoryId" | "memberId" | "telegramChannelId", value: string) =>
     setValue(key, value, { shouldValidate: true, shouldDirty: true });
   const choices = initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts;
-  return <Sheet title={title} question={question} onClose={onClose} saving={saving} form={formId}
+  return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     action={initial ? (ru ? "Сохранить изменения" : "Save changes") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
       <MoneyInput label={ru ? "Сумма" : "Amount"} currency={choices.find(a => a.id === f.accountId)?.currency}
@@ -138,7 +139,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving }:
     if (manualReceipt || !fromCurrency || !toCurrency) return;
     setValue("toAmount", different ? Number.NaN : amount);
   }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
-  return <Sheet title={ru ? "Перевод" : "Transfer"} question={ru ? "Сколько перевести?" : "How much to transfer?"}
+  return <Sheet kind="transfer" title={ru ? "Перевод" : "Transfer"} question={ru ? "Сколько перевести?" : "How much to transfer?"}
     onClose={onClose} saving={saving} form={id}
     action={initial ? (ru ? "Сохранить изменения" : "Save changes") : (ru ? "Перевести" : "Transfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
