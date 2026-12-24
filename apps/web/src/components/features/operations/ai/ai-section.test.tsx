@@ -6,6 +6,7 @@ import { AiAgentsPage } from "./agents/ai-agents-page";
 const redirect = vi.fn();
 let permissionKeys: string[] = ["operations.manageAi"];
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => redirect(path),
 }));
@@ -66,9 +67,9 @@ describe("legacy AI routes", () => {
     const legacy = (await import("../../../../app/(internal)/(workspace)/settings/ai-usage/page")).default;
     const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
     const limits = (await import("../../../../app/(internal)/(workspace)/ai/limits/page")).default;
-    legacy();
-    root();
-    limits();
+    await legacy();
+    await root();
+    await limits();
     expect(redirect).toHaveBeenNthCalledWith(1, "/ai/usage");
     expect(redirect).toHaveBeenNthCalledWith(2, "/ai/usage");
     expect(redirect).toHaveBeenNthCalledWith(3, "/ai/usage");

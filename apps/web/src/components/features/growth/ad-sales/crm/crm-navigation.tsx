@@ -1,10 +1,10 @@
 "use client";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { InboxBarSpace, SectionTabs, useIsV2, type SectionTab } from "@/components/layout/v2/section-tabs";
 import { CrmAiUsage } from "@/components/features/operations/ai/crm-ai-usage";
-import { usePathname } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import {
   CircleDollarSign,
   Users,
@@ -55,7 +55,7 @@ export function CrmNavigation({
     "nav.contacts": "Клиенты",
     "nav.deals": "Сделки",
   } as const;
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const { workspace: authWorkspace } = useAuth();
   // Every CRM page records its tab; the sidebar CRM link restores it.
   useRememberedTab({

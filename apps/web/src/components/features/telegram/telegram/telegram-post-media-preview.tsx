@@ -8,16 +8,16 @@ export function TelegramPostMediaPreview({
   const visible = mediaItems.slice(0, 4);
   if (visible.length === 1)
     return (
-      <div className="w-full bg-[#101b27]">
+      <div className="w-full bg-[#dfe6e2]">
         <MediaItem item={visible[0]} single />
       </div>
     );
   return (
-    <div className="grid grid-cols-2 gap-0.5 bg-[#0e1621]">
+    <div className="grid grid-cols-2 gap-0.5 bg-white">
       {visible.map((item, index) => (
         <div
           key={`${item.kind}-${item.url}-${index}`}
-          className={`relative overflow-hidden bg-[#101b27] ${visible.length === 3 && index === 0 ? "row-span-2 aspect-auto min-h-56" : "aspect-square"}`}
+          className={`relative overflow-hidden bg-[#dfe6e2] ${visible.length === 3 && index === 0 ? "row-span-2 aspect-auto min-h-56" : "aspect-square"}`}
         >
           <MediaItem item={item} />
           {index === 3 && mediaItems.length > 4 ? (
