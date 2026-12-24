@@ -3,7 +3,7 @@ id: 9803
 title: AI Posting не пропускает картинки с дефектами генерации
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: owner
 links: issue #2088
@@ -29,3 +29,5 @@ estimate: 2
 2. Картинка с тремя руками, поданная в инспектор, отклоняется; обычные
    иллюстрации канала проходят.
 3. Регрессия: `telegram-ai-posting-image.service.spec.ts`, `defect inspection`.
+
+Сделано: PR #2089 в main. Осталась дымовая проверка на проде по пунктам 1–2 приёмки.

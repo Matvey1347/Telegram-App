@@ -1,6 +1,6 @@
 "use client";
 
-import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useMemo, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import dynamic from "next/dynamic";
@@ -9,7 +9,6 @@ import { AppShell } from "@/components/layout/app-shell";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { sortChannelsByScale } from "@/components/features/telegram/telegram/channel-economics-summary";
 import { TelegramChannelCatalogCard } from "@/components/features/telegram/telegram/telegram-channel-catalog-card";
-import { ChannelCardV2, ChannelsSummaryV2 } from "@/components/features/telegram/telegram/v2/channel-card-v2";
 import {
   ChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
@@ -60,6 +59,10 @@ import {
 import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
+import type { ChannelSort } from "./v2/channel-figures";
+import { ChannelListV2 } from "./v2/channel-list-v2";
+import { ChannelsHeadV2 } from "./v2/channels-head-v2";
+import v2Styles from "./v2/channels-v2.module.css";
 
 const MtprotoAccountsPanel = dynamic(
   () =>
@@ -82,7 +85,7 @@ export function TelegramChannelsWorkspace() {
 
 function TelegramChannelsContent() {
   const v2 = useIsV2();
-  const ChannelCard = v2 ? ChannelCardV2 : TelegramChannelCatalogCard;
+  const [sort, setSort] = useState<ChannelSort>("subscribers");
   const { workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
@@ -219,37 +222,67 @@ function TelegramChannelsContent() {
       setExporting(false);
     }
   };
-  const headerAction = (
-    <TelegramChannelsHeaderActions
-      tab={tab}
-      hasChannels={Boolean(channels?.length)}
-      canConnectAccount={canConnectAccount}
-      canCreateChannels={can.canCreate}
-      onCreateNetwork={() => {
-        setEditingNetwork(null);
-        setNetworkFormOpen(true);
-      }}
-      onConnectAccount={() => setMtprotoCreateOpen(true)}
-      onSyncAll={() => setWorkspaceSyncOpen(true)}
-      onExport={() => setExportOpen(true)}
-      onImport={() => setImportOpen(true)}
-    />
-  );
-  return (
+  const openCreateNetwork = () => {
+    setEditingNetwork(null);
+    setNetworkFormOpen(true);
+  };
+  const cardActions = {
+    currencySettings,
+    onRestore: can.canEdit ? (channelId: string) => restoreMutation.mutate(channelId) : undefined,
+    onArchive: can.canEdit ? (channelId: string) => archiveMutation.mutate(channelId) : undefined,
+    onDelete: can.canDelete ? setDeleting : undefined,
+    onSync: (target: TelegramChannel) => {
+      setSyncTargetChannel(target);
+      setSyncSelection(syncSelectionFromChannel(target));
+      setSyncPostLimit(target.postSyncLimit ?? 50);
+    },
+    onRefreshPublicData: can.canCreate
+      ? (username: string) => importMutation.mutate({ input: `@${username}`, mode: "refresh" })
+      : undefined,
+    onEditAnalysis: (target: TelegramChannel, analysis?: TelegramChannelAdAnalysis) =>
+      setAnalysisEditor({ channel: target, analysis }),
+    onDeleteAnalysis: (target: TelegramChannel, analysis: TelegramChannelAdAnalysis) =>
+      setDeletingAnalysis({ channel: target, analysis }),
+  };
+  const addV2 = {
+    channels: can.canCreate ? () => setImportOpen(true) : undefined,
+    networks: can.canCreate ? openCreateNetwork : undefined,
+    accounts: canConnectAccount ? () => setMtprotoCreateOpen(true) : undefined,
+  }[tab];
+  const body = (
     <>
+      {v2 ? (
+        <ChannelsHeadV2
+          tab={tab}
+          onTab={(next) => updateTabs({ tab: next })}
+          lifecycle={lifecycleTab}
+          onLifecycle={(lifecycle) => updateTabs({ lifecycle })}
+          archivedCount={channelCounts?.archived}
+          sort={sort}
+          onSort={setSort}
+          onAdd={addV2}
+          onSyncAll={() => setWorkspaceSyncOpen(true)}
+          onExport={channels?.length ? () => setExportOpen(true) : undefined}
+        />
+      ) : <>
       <PageHeader
         title="Telegram"
         subtitle="Channels, networks and Telegram accounts"
-        action={headerAction}
+        action={
+          <TelegramChannelsHeaderActions
+            tab={tab}
+            hasChannels={Boolean(channels?.length)}
+            canConnectAccount={canConnectAccount}
+            canCreateChannels={can.canCreate}
+            onCreateNetwork={openCreateNetwork}
+            onConnectAccount={() => setMtprotoCreateOpen(true)}
+            onSyncAll={() => setWorkspaceSyncOpen(true)}
+            onExport={() => setExportOpen(true)}
+            onImport={() => setImportOpen(true)}
+          />
+        }
       />
-      {v2 ? (
-        <SectionTabs
-          label="Telegram"
-          tabs={TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => ({
-            id: item, label: TELEGRAM_CHANNEL_TAB_LABELS[item], active: tab === item, onSelect: () => updateTabs({ tab: item }),
-          }))}
-        />
-      ) : <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
+      <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
         {TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => (
           <button
             key={item}
@@ -260,8 +293,18 @@ function TelegramChannelsContent() {
             {TELEGRAM_CHANNEL_TAB_LABELS[item]}
           </button>
         ))}
-      </div>}
-      {tab === "channels" ? (
+      </div>
+      </>}
+      {tab === "channels" && v2 ? (
+        <ChannelListV2
+          channels={filteredChannels}
+          loading={channelsInitialLoading}
+          failed={channelsInitialError}
+          archive={lifecycleTab === "archive"}
+          sort={sort}
+          {...cardActions}
+        />
+      ) : tab === "channels" ? (
         <>
           <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
             {TELEGRAM_CHANNEL_LIFECYCLE_TABS.map(({ status, label, countKey }) => {
@@ -283,34 +326,9 @@ function TelegramChannelsContent() {
           {channelsInitialError ? (
             <ErrorState text="Failed to load channels" />
           ) : null}
-          {v2 ? <ChannelsSummaryV2 channels={filteredChannels} /> : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredChannels.map((channel: TelegramChannel) => (
-              <ChannelCard
-                key={channel.id}
-                channel={channel}
-                currencySettings={currencySettings}
-                onRestore={can.canEdit ? (channelId) => restoreMutation.mutate(channelId) : undefined}
-                onArchive={can.canEdit ? (channelId) => archiveMutation.mutate(channelId) : undefined}
-                onDelete={can.canDelete ? setDeleting : undefined}
-                onSync={(target) => {
-                  setSyncTargetChannel(target);
-                  setSyncSelection(syncSelectionFromChannel(target));
-                  setSyncPostLimit(target.postSyncLimit ?? 50);
-                }}
-                onRefreshPublicData={can.canCreate ? (username) =>
-                  importMutation.mutate({
-                    input: `@${username}`,
-                    mode: "refresh",
-                  }) : undefined
-                }
-                onEditAnalysis={(target, analysis) =>
-                  setAnalysisEditor({ channel: target, analysis })
-                }
-                onDeleteAnalysis={(target, analysis) =>
-                  setDeletingAnalysis({ channel: target, analysis })
-                }
-              />
+              <TelegramChannelCatalogCard key={channel.id} channel={channel} {...cardActions} />
             ))}
           </div>
           {!channelsInitialLoading &&
@@ -471,4 +489,5 @@ function TelegramChannelsContent() {
       />
     </>
   );
+  return v2 ? <div className={v2Styles.page}>{body}</div> : body;
 }

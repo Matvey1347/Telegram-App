@@ -90,6 +90,9 @@ function setup() {
     ]),
     markRescheduling: jest.fn().mockResolvedValue(undefined),
     claimRescheduling: jest.fn().mockResolvedValue(1),
+    claimChannelRescheduling: jest.fn().mockResolvedValue('token-1'),
+    linksPost: jest.fn().mockResolvedValue(false),
+    linkChannelReplacement: jest.fn().mockResolvedValue(undefined),
     saveReschedulingPlacements: jest
       .fn()
       .mockImplementation(async (_user, _id, _post, revision: number) => revision + 1),
@@ -247,7 +250,165 @@ describe('CrossPromotionPlanSchedulingService', () => {
       rescheduled,
       expect.objectContaining({ managedPostId: 'post-2' }),
       'SCHEDULED',
+      'token-1',
     );
+  });
+
+  describe.each([
+    'updatePublicationChannelSchedule',
+    'replacePublicationChannelSchedule',
+  ] as const)('%s', (method) => {
+    const placement = {
+      telegramChannelId: 'channel-1',
+      managedPostId: 'old-post',
+      postGroupId: 'old-group',
+      publicationId: 'legacy-publisher-publication',
+    };
+    const start = () => {
+      const context = setup();
+      context.plans.placementsForReschedule.mockResolvedValue([placement]);
+      context.remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
+        failed: 0,
+        results: [],
+      });
+      const run = (dto = payload) =>
+        context.service[method](
+          'user-1',
+          'plan-1',
+          placement.publicationId,
+          'channel-1',
+          dto,
+        );
+      return { ...context, run };
+    };
+
+    it.each(['2026-09-14T07:59:59.000Z', '2026-09-14T08:00:00.000Z', 'invalid'])(
+      'leaves the post and the plan alone when the new time is %s',
+      async (scheduledAt) => {
+        const { run, plans, telegram, remoteDeletion } = start();
+        const [first] = payload.publicationPost.publisherPlacements;
+
+        await expect(
+          run({
+            ...payload,
+            publicationPost: {
+              ...payload.publicationPost,
+              publisherPlacements: [{ ...first, scheduledAt }],
+            },
+          }),
+        ).rejects.toThrow('must be scheduled in the future');
+
+        expect(plans.claimChannelRescheduling).not.toHaveBeenCalled();
+        expect(plans.markRescheduling).not.toHaveBeenCalled();
+        expect(
+          remoteDeletion.deletePublishedManagedPosts,
+        ).not.toHaveBeenCalled();
+        expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+        expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      },
+    );
+
+    it('ends with its own claim, whether it works or fails', async () => {
+      const { run, plans, telegram } = start();
+      await run();
+      expect(
+        plans.replacePublicationChannelPlacement.mock.calls[0].at(-1),
+      ).toBe('token-1');
+
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('refused'));
+      await expect(run()).rejects.toThrow('refused');
+      expect(plans.markRescheduling).toHaveBeenCalledWith(
+        'user-1',
+        'plan-1',
+        'refused',
+        { token: 'token-1' },
+      );
+    });
+  });
+
+  it.each([
+    // [name, write that fails, taken over, still linked, expected removals]
+    ['removes the new post when the plan was taken before the link', 1, true, false, ['old-post', 'post-1']],
+    ['leaves a linked post to the new owner of the plan', 2, true, true, ['old-post']],
+    ['removes the new post when the plan is gone at the end', 2, true, false, ['old-post', 'post-1']],
+    ['keeps the new post when only the answer was lost', 2, false, true, ['old-post']],
+  ] as const)('%s', async (_name, failing, taken, linked, removals) => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.placementsForReschedule.mockResolvedValue([
+      {
+        telegramChannelId: 'channel-1',
+        managedPostId: 'old-post',
+        postGroupId: 'old-group',
+        publicationId: 'legacy-publisher-publication',
+      },
+    ]);
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
+      failed: 0,
+      results: [],
+    });
+    const error = taken
+      ? saveRefusal('CROSS_PROMOTION_PLAN_CHANGED')
+      : new Error('connection lost');
+    const write =
+      failing === 1
+        ? plans.linkChannelReplacement
+        : plans.replacePublicationChannelPlacement;
+    write.mockRejectedValueOnce(error);
+    plans.linksPost.mockResolvedValue(linked);
+
+    await expect(
+      service.replacePublicationChannelSchedule(
+        'user-1',
+        'plan-1',
+        'legacy-publisher-publication',
+        'channel-1',
+        payload,
+      ),
+    ).rejects.toBe(error);
+
+    const removed = telegram.deleteManagedPost.mock.calls.map(
+      ([, , postId]: unknown[]) => postId,
+    );
+    expect(removed).toEqual(removals);
+    // Telegram never gets a post that the plan does not link yet.
+    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(failing - 1);
+  });
+
+  it('refuses to replace a post when the new time may pass before the old one is removed', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.placementsForReschedule.mockResolvedValue([
+      {
+        telegramChannelId: 'channel-1',
+        managedPostId: 'old-post',
+        postGroupId: 'old-group',
+        publicationId: 'legacy-publisher-publication',
+      },
+    ]);
+    const [first] = payload.publicationPost.publisherPlacements;
+
+    await expect(
+      service.replacePublicationChannelSchedule(
+        'user-1',
+        'plan-1',
+        'legacy-publisher-publication',
+        'channel-1',
+        {
+          ...payload,
+          publicationPost: {
+            ...payload.publicationPost,
+            publisherPlacements: [
+              { ...first, scheduledAt: '2026-09-14T08:00:30.000Z' },
+            ],
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_POST_SCHEDULE_IN_PAST' },
+    });
+
+    expect(plans.claimChannelRescheduling).not.toHaveBeenCalled();
+    expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
   });
 
   it('reconciles an overdue native post before deleting the promotion', async () => {
