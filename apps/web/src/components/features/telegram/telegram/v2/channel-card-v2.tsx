@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { TelegramChannel } from "@/lib/api";

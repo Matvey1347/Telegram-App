@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/app-shell";
 import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";

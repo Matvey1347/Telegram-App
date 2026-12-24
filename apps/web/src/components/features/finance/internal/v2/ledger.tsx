@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { Info } from "lucide-react";
 import { DateRangeInput } from "@/components/ui/primitives";
 import { Modal, SegmentedControl } from "@/components/ui/v2/primitives";
