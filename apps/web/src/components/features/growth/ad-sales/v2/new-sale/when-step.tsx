@@ -60,8 +60,8 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouch
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
       hint={key && t(key, { days: DAYS_AHEAD })}>
       <div className="nx-chips">
-        {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
-        <Chip on={own} onClick={() => setOwnTime(true)}>{own && value ? value : t("newSale.ownTime")}</Chip>
+        {list.map(time => <Chip key={time} on={!own && value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
+        <Chip on={own} onClick={() => setOwnTime(true)}>{own && value && !list.includes(value) ? value : t("newSale.ownTime")}</Chip>
       </div>
       {own && <div className="mt-2"><StepField label={t("newSale.ownTime")}>
         <TimeInput noIcon aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}

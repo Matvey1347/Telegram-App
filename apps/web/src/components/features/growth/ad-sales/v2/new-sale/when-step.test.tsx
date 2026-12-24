@@ -70,7 +70,11 @@ it("does not offer a time that has already passed today, and still takes one typ
   show({ date: today });
   await screen.findByRole("button", { name: "18:30" });
   expect(chips()).toEqual(["18:30", "21:00", "Own time"]);
+  fireEvent.click(screen.getByRole("button", { name: "18:30" }));
   fireEvent.click(screen.getByRole("button", { name: "Own time" }));
+  // The chosen place is not repeated as a second pressed 18:30.
+  expect(chips()).toEqual(["18:30", "21:00", "Own time"]);
+  expect(screen.getByRole("button", { name: "18:30" })).toHaveAttribute("aria-pressed", "false");
   fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "09:15" } });
   expect(times()).toBe("09:15,09:15");
   vi.useRealTimers();
