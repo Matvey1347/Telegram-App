@@ -12,6 +12,12 @@ export type TelegramManagedPostAiOrigin = {
   aiGenerated?: boolean;
 };
 
+export type TelegramManagedPostDraftPrecondition = {
+  status: "DRAFT";
+  /** The exact UTC ISO timestamp returned as the post's updatedAt. */
+  updatedAt: string;
+};
+
 export type TelegramManagedPostLookupItem = {
   id: string;
   title: string;

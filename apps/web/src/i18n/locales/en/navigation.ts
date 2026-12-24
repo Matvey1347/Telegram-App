@@ -74,6 +74,7 @@ const navigation = {
   "navigation.create": "Add",
   "navigation.create.close": "Close",
   "navigation.create.sale": "Sold an ad",
+  "navigation.create.payLeads": "Leads paid",
   "navigation.create.purchase": "Bought an ad",
   "navigation.create.mutual": "Plan mutual promotion",
   "navigation.create.post": "Post",

@@ -50,7 +50,6 @@ beforeEach(() => {
     channelId: "1", acquired: 30, retained: 20, unsubscribed: 10, currency: "UAH", retainedSubscriberCost: 9, points: [], historyTruncated: false, dataQualityNote: "Counters are collected during channel sync.",
     sources: [{ kind: "AD_CAMPAIGNS", label: "Ad campaigns", acquired: 30, unsubscribed: 10, sourceCount: 1, linkCount: 2, currency: "UAH", retainedSubscriberCost: 9 }], items: [],
   } as never);
-  vi.spyOn(telegramChannelsApi, "get").mockResolvedValue({ organicBotPublicationNotificationsEnabled: false } as never);
   vi.spyOn(telegramChannelsApi, "analyticsSources").mockRejectedValue(new Error("not here"));
   vi.spyOn(telegramPublicationSchedulesApi, "getAssignment").mockResolvedValue(null as never);
   vi.spyOn(telegramPublicationSchedulesApi, "list").mockResolvedValue([]);

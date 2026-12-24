@@ -74,6 +74,7 @@ const navigation = {
   "navigation.create": "Добавить",
   "navigation.create.close": "Закрыть",
   "navigation.create.sale": "Продал рекламу",
+  "navigation.create.payLeads": "Оплатили заявки",
   "navigation.create.purchase": "Купил рекламу",
   "navigation.create.mutual": "Запланировать ВП",
   "navigation.create.post": "Пост",
