@@ -23,6 +23,7 @@ import {
   publishAdPlacement,
   reconcileAdPlacement,
 } from './telegram-ad-single-placement-publication';
+import { rethrowPlacementCancelled } from './telegram-ad-placement-cancellation';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
@@ -116,16 +117,23 @@ export async function schedulePlacement(
       longTextMode: dto.longTextMode,
     },
   );
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: {
-      scheduledAt,
-      scheduledManagedAt: scheduledAt,
-      status: TelegramAdPlacementStatus.SCHEDULED,
-      plannedDeleteAt: null,
-    },
-    include: { paymentAllocations: { include: { payment: true } } },
-  });
+  const updated = await operations.prisma.telegramAdSalePlacement
+    .update({
+      // A cancellation that finished meanwhile took this post off and is final.
+      where: {
+        id: placementId,
+        managedPostId: placement.managedPostId,
+        status: { not: TelegramAdPlacementStatus.CANCELLED },
+      },
+      data: {
+        scheduledAt,
+        scheduledManagedAt: scheduledAt,
+        status: TelegramAdPlacementStatus.SCHEDULED,
+        plannedDeleteAt: null,
+      },
+      include: { paymentAllocations: { include: { payment: true } } },
+    })
+    .catch(rethrowPlacementCancelled);
   if (sale.status === TelegramAdSaleStatus.CONFIRMED) {
     await operations.prisma.telegramAdSale.update({
       where: { id: sale.id },

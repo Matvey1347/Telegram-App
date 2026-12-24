@@ -2946,6 +2946,7 @@ model TelegramAdSalePlacement {
   tasks                TelegramAdvertiserTask[]
   advertiserResult     TelegramAdPlacementAdvertiserResult?
   automationExecutions TelegramAdvertiserAutomationExecution[]
+  cancellation         TelegramAdPlacementCancellation?
 
   @@unique([id, workspaceId])
   @@unique([workspaceId, telegramChannelId, inventoryOpportunityKey], map: "TelegramAdSalePlacement_workspaceId_telegramChannelId_inventory")
@@ -2963,6 +2964,18 @@ model TelegramAdSalePlacement {
   @@index([pricingSnapshotId])
   @@index([workspaceId, publishedAt])
   @@index([workspaceId, plannedDeleteAt, deletedAt], map: "TelegramAdSalePlacement_workspaceId_plannedDeleteAt_deletedAt_i")
+}
+
+/// A cancellation in progress: the placement keeps its status while its post is
+/// taken off, and payments and new links to that post wait. Publication never reads it.
+model TelegramAdPlacementCancellation {
+  placementId String   @id
+  owner       String
+  /// Another attempt may take the cancellation over from this moment.
+  retryAfter  DateTime
+  createdAt   DateTime @default(now())
+
+  placement TelegramAdSalePlacement @relation(fields: [placementId], references: [id], onDelete: Cascade)
 }
 
 model TelegramAdvertiser {

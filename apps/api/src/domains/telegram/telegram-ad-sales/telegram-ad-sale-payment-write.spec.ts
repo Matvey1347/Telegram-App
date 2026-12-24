@@ -75,14 +75,19 @@ describe('multi-channel deal payment writes', () => {
         'USD',
         'payment-1',
       ),
-    ).toThrow(new BadRequestException('Allocation exceeds placement agreedPrice'));
+    ).toThrow(
+      new BadRequestException('Allocation exceeds placement agreedPrice'),
+    );
   });
 
   it('rejects stale allocations that exceed a lowered amount', () => {
     expect(() =>
       validatePaymentAllocations(
         240,
-        threeChannelPlacements().map(({ id }) => ({ placementId: id, amount: 100 })),
+        threeChannelPlacements().map(({ id }) => ({
+          placementId: id,
+          amount: 100,
+        })),
         threeChannelPlacements(),
         false,
         'USD',
@@ -92,6 +97,35 @@ describe('multi-channel deal payment writes', () => {
       new BadRequestException('Allocation total cannot exceed payment amount'),
     );
   });
+
+  it.each([
+    ['cancelled', { status: 'CANCELLED' }, 'A cancelled placement'],
+    ['being cancelled', { cancellation: { owner: 'x' } }, 'being cancelled'],
+  ])(
+    'takes no new money for a placement that is %s, but keeps what it already has',
+    (_name, state, message) => {
+      const placements = threeChannelPlacements([200, 200, 200]).map(
+        (placement, index) => (index ? placement : { ...placement, ...state }),
+      );
+      const pay =
+        (amount: number, paymentId?: string, publishedAt?: Date) => () =>
+          validatePaymentAllocations(
+            amount,
+            [{ placementId: 'placement-1', amount }],
+            publishedAt
+              ? placements.map((placement) => ({ ...placement, publishedAt }))
+              : placements,
+            false,
+            'USD',
+            paymentId,
+          );
+      expect(pay(50)).toThrow(message);
+      expect(pay(150, 'payment-1')).toThrow(message);
+      expect(pay(100, 'payment-1')).not.toThrow();
+      // The ad went out after all, so it can be paid.
+      expect(pay(50, undefined, new Date())).not.toThrow();
+    },
+  );
 
   it('derives the direct channel only for a fully allocated single-channel payment', () => {
     const placements = threeChannelPlacements().map((placement) => ({

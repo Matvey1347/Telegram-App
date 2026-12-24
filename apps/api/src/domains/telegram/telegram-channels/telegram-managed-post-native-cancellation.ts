@@ -48,6 +48,14 @@ export type NativeCancellationBotConversion = {
   recoverFrom?: { owner: string; fingerprint: string };
 };
 
+/** Errors after which it is unknown whether Telegram deleted the message, with the claim they left. */
+const unconfirmedClaims = new WeakMap<Error, string>();
+
+/** The claim still fencing the post when this error means a lost answer, not a refusal. */
+export function unconfirmedCancellationClaim(error: unknown) {
+  return error instanceof Error ? unconfirmedClaims.get(error) : undefined;
+}
+
 export async function cancelNativeManagedPost(
   deps: {
     prisma: PrismaService;
@@ -356,6 +364,8 @@ export async function cancelNativeManagedPost(
       throw new ConflictException(
         'Telegram cancellation remains unconfirmed. Verify the original schedule before recovering.',
       );
+    if (started && !conversion && error instanceof Error)
+      unconfirmedClaims.set(error, owner);
     throw error;
   } finally {
     // A missing acknowledgement permanently fences automatic cancellation retries.

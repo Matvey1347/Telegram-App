@@ -2,22 +2,91 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { settleNativeCancellation } from '../telegram-channels/telegram-managed-post-cancellation-outcome';
+import { TelegramManagedPostMoveService } from '../telegram-channels/telegram-managed-post-move.service';
+import { cancelNativeManagedPost } from '../telegram-channels/telegram-managed-post-native-cancellation';
 import { cancelPlacement } from './telegram-ad-placement-cancellation';
+import {
+  attachManagedPost,
+  updatePlacement,
+} from './telegram-ad-sales-placement-editing';
+import { createPayment } from './telegram-ad-sales-payments';
+import { schedulePlacement } from './telegram-ad-sales-publication-lifecycle';
 import {
   appendPlacementFinancials,
   includeSaleRelations,
   mapPayment,
   mapPlacement,
 } from './telegram-ad-sales-sale-projections';
-import { createPayment } from './telegram-ad-sales-payments';
 
 const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
+const when = new Date('2030-01-01T12:00:00Z');
 
-integration('Cancelling a placement while it is being paid', () => {
+/** Stops one side at an exact point until the test lets it go on. */
+function gate() {
+  let reach!: () => void;
+  let open!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  const pass = () => {
+    reach();
+    return opened;
+  };
+  return { reached, open, pass };
+}
+
+/** The transaction has read and written everything, and waits before its commit. */
+function pausedBeforeCommit(db: PrismaClient, pass: () => Promise<void>) {
+  const $transaction = (
+    run: (tx: unknown) => Promise<unknown>,
+    options?: object,
+  ) =>
+    db.$transaction(async (tx) => {
+      const result = await run(tx);
+      await pass();
+      return result;
+    }, options);
+  return new Proxy(db, {
+    get: (target, key) =>
+      key === '$transaction'
+        ? $transaction
+        : (Reflect.get(target, key) as unknown),
+  });
+}
+
+type Post = { text: string | null; telegramScheduledMessageIds: string[] };
+
+/** The channel's scheduled queue as the original sender sees it. */
+function telegram(posts: Post[]) {
+  const queue = new Map(
+    posts.map(({ text, telegramScheduledMessageIds: [id] }) => [
+      id,
+      { id, text: text ?? '', date: when.toISOString(), hasMedia: false },
+    ]),
+  );
+  const remove = (params: { messageIds: string[] }): Promise<void> => {
+    params.messageIds.forEach((id) => queue.delete(id));
+    return Promise.resolve();
+  };
+  return {
+    queue,
+    remove,
+    historyComplete: true,
+    recentPublished: [] as { id: string; text: string; hasMedia: boolean }[],
+    deleteScheduledPost: remove,
+  };
+}
+
+integration('Cancelling a placement with PostgreSQL', () => {
   let db: PrismaClient;
+  let userId: string;
+  let workspaceId: string;
+  let accountId: string;
+  let channelId: string;
+  let memberId: string;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     const url = new URL(connectionString!);
     if (
       !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
@@ -28,10 +97,6 @@ integration('Cancelling a placement while it is being paid', () => {
       );
     }
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  });
-  afterAll(() => db?.$disconnect());
-
-  it('never keeps a paid placement without its post', async () => {
     const marker = randomUUID();
     const user = await db.user.create({
       data: {
@@ -40,130 +105,519 @@ integration('Cancelling a placement while it is being paid', () => {
         name: 'Synthetic QA',
       },
     });
-    const { id: workspaceId } = await db.workspace.create({
+    const workspace = await db.workspace.create({
       data: { name: marker, primaryCurrency: 'USD', timezone: 'UTC' },
     });
-    try {
-      const account = await db.account.create({
-        data: { workspaceId, name: 'QA cash', currency: 'USD' },
-      });
-      const channel = await db.telegramChannel.create({
-        data: { workspaceId, title: 'Synthetic test channel' },
-      });
-      await db.transactionCategory.create({
-        data: {
-          workspaceId,
-          key: 'channel_advertising_revenue',
-          name: 'Ad revenue',
-          type: 'income',
-        },
-      });
-      const operations = {
-        prisma: db as PrismaService,
-        invalidateAvailabilityCache: () => undefined,
-        workspace: () => Promise.resolve(workspaceId),
-        appendPlacementFinancials: (placement: unknown): unknown =>
-          appendPlacementFinancials(undefined, placement),
-        mapPlacement: (placement: unknown): unknown =>
-          mapPlacement(undefined, placement),
-        getSaleDetails: (scope: string, id: string) =>
-          db.telegramAdSale.findFirstOrThrow({
-            where: { id, workspaceId: scope },
-            include: includeSaleRelations(undefined),
-          }),
-        mapPayment: (payment: Parameters<typeof mapPayment>[1]) =>
-          mapPayment(undefined, payment),
-        recalculateAdvertiserStats: () => Promise.resolve(undefined),
-        resolveRateToPrimary: () =>
-          Promise.resolve({ primaryCurrency: 'USD', rate: 1 }),
-        resolveSystemCategory: (scope: string, key: string) =>
-          db.transactionCategory.findFirstOrThrow({
-            where: { workspaceId: scope, key },
-          }),
-        telegramManagedPostMoveService: {
-          deleteManagedPost: (_user: string, _channel: string, id: string) =>
-            db.telegramManagedPost.delete({ where: { id } }),
-        },
-      };
-      const member = await db.workspaceMember.create({
-        data: { workspaceId, userId: user.id },
-      });
-      const outcomes = new Set<string>();
-      for (let round = 0; round < 12; round += 1) {
-        const post = await db.telegramManagedPost.create({
-          data: {
-            workspaceId,
-            telegramChannelId: channel.id,
-            title: 'Ad',
-            assignedMemberId: member.id,
-          },
-        });
-        const sale = await db.telegramAdSale.create({
-          data: {
-            workspaceId,
-            advertiserName: 'Synthetic advertiser',
-            settlementCurrency: 'USD',
-            status: 'CONFIRMED',
-          },
-        });
-        const placement = await db.telegramAdSalePlacement.create({
-          data: {
-            workspaceId,
-            telegramAdSaleId: sale.id,
-            telegramChannelId: channel.id,
-            managedPostId: post.id,
-            status: 'SCHEDULED',
-            scheduledAt: new Date('2030-01-01T12:00:00Z'),
-            timezone: 'UTC',
-            pricingMode: 'MANUAL',
-            expectedViews: 1,
-            recommendedPrice: 10,
-            minimumPrice: 0,
-            agreedPrice: 10,
-            currency: 'USD',
-          },
-        });
-        const pay = () =>
-          createPayment(operations, user.id, sale.id, {
-            accountId: account.id,
-            amount: 10,
-            currency: 'USD',
-            paidAt: '2026-12-01T10:00:00Z',
-            allocations: [{ placementId: placement.id, amount: 10 }],
-            idempotencyKey: `${marker}-${round}`,
-          });
-        const cancel = () =>
-          cancelPlacement(operations as never, user.id, sale.id, placement.id);
-        // Shift the start a little each round, so both orders and the overlap happen.
-        const wait = (ms: number) =>
-          new Promise((resolve) => setTimeout(resolve, ms));
-        const [paid, cancelled] = await Promise.allSettled([
-          wait(Math.max(0, 6 - round) * 2).then(pay),
-          wait(Math.max(0, round - 6) * 2).then(cancel),
-        ]);
-        const after = await db.telegramAdSalePlacement.findUniqueOrThrow({
-          where: { id: placement.id },
-        });
-        outcomes.add(`${paid.status}/${cancelled.status}`);
-        if (cancelled.status === 'fulfilled') {
-          expect(after).toMatchObject({
-            status: 'CANCELLED',
-            managedPostId: null,
-          });
-        } else {
-          expect(after).toMatchObject({
-            status: 'SCHEDULED',
-            managedPostId: post.id,
-          });
-        }
-      }
-      // Without a round where one side lost, the race itself was never tried.
-      expect([...outcomes].join()).toContain('rejected');
-    } finally {
+    userId = user.id;
+    workspaceId = workspace.id;
+    const scope = { workspaceId };
+    const account = await db.account.create({
+      data: { ...scope, name: 'QA cash', currency: 'USD' },
+    });
+    const channel = await db.telegramChannel.create({
+      data: {
+        ...scope,
+        title: 'Synthetic test channel',
+        telegramChatId: '512',
+      },
+    });
+    const member = await db.workspaceMember.create({
+      data: { ...scope, userId },
+    });
+    await db.transactionCategory.create({
+      data: {
+        ...scope,
+        key: 'channel_advertising_revenue',
+        name: 'Ad revenue',
+        type: 'income',
+      },
+    });
+    [accountId, channelId, memberId] = [account.id, channel.id, member.id];
+  });
+
+  afterAll(async () => {
+    if (!db) return;
+    if (workspaceId) {
       await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
       await db.transaction.deleteMany({ where: { workspaceId } });
       await db.workspace.delete({ where: { id: workspaceId } });
-      await db.user.delete({ where: { id: user.id } });
+      await db.user.delete({ where: { id: userId } });
     }
-  }, 60_000);
+    await db.$disconnect();
+  });
+
+  let lastMessageId = 800;
+  const createPost = () => {
+    const messageId = String((lastMessageId += 1));
+    return db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: memberId,
+        title: 'Ad',
+        text: `Ad ${messageId}.`,
+        status: 'SCHEDULED',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        telegramRemoteStatus: 'SCHEDULED',
+        sourceType: 'MTPROTO',
+        sourceId: 'original-account',
+        telegramScheduledMessageIds: [messageId],
+        scheduledAt: when,
+      },
+    });
+  };
+
+  async function createPlacement(
+    managedPostId: string | null,
+    status: 'RESERVED' | 'SCHEDULED' = 'SCHEDULED',
+  ) {
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Synthetic advertiser',
+        settlementCurrency: 'USD',
+        status: 'CONFIRMED',
+      },
+    });
+    return db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channelId,
+        managedPostId,
+        status,
+        scheduledAt: when,
+        timezone: 'UTC',
+        pricingMode: 'MANUAL',
+        expectedViews: 1,
+        recommendedPrice: 10,
+        minimumPrice: 0,
+        agreedPrice: 10,
+        currency: 'USD',
+      },
+    });
+  }
+
+  /** The real cancellation, post deletion and reconciliation over a fake Telegram. */
+  function setup(...posts: Post[]) {
+    const remote = telegram(posts);
+    const access = {
+      connectedAccount: () => Promise.resolve({}),
+      accountCredentials: () => ({}),
+      mtprotoChannelReference: (reference: unknown) => reference,
+    } as never;
+    const mtprotoClient = {
+      getScheduledHistory: () => Promise.resolve([...remote.queue.values()]),
+      getManagedPostMessages: () =>
+        Promise.resolve({
+          recentPublishedComplete: remote.historyComplete,
+          recentPublished: remote.recentPublished,
+        }),
+      deleteScheduledPost: (params: { messageIds: string[] }) =>
+        remote.deleteScheduledPost(params),
+    } as never;
+    const prisma = db as PrismaService;
+    const publication = {
+      scheduleManagedPost: () => Promise.resolve(),
+      cancelScheduledManagedPost: (
+        scope: string,
+        post: Parameters<typeof cancelNativeManagedPost>[2],
+      ) =>
+        cancelNativeManagedPost(
+          { prisma, mtprotoClient, access, logger: {} as never },
+          scope,
+          post,
+        ),
+      settleNativeCancellation: (scope: string, id: string, own?: string) =>
+        settleNativeCancellation(
+          { prisma, mtprotoClient, access },
+          scope,
+          id,
+          own,
+        ),
+    };
+    const none = {} as never;
+    const moves = new TelegramManagedPostMoveService(
+      prisma,
+      mtprotoClient,
+      { workspace: () => Promise.resolve(workspaceId) } as never,
+      access,
+      { createManagedPostRevision: () => Promise.resolve() } as never,
+      none,
+      publication as never,
+      none,
+    );
+    const operations = {
+      prisma: db,
+      workspace: () => Promise.resolve(workspaceId),
+      invalidateAvailabilityCache: () => undefined,
+      notifyAdDeletionDueWorkChanged: () => undefined,
+      recalculateAdvertiserStats: () => Promise.resolve(),
+      assertPlacementTransition: () => undefined,
+      appendPlacementFinancials: (placement: unknown): unknown =>
+        appendPlacementFinancials(undefined, placement),
+      mapPlacement: (placement: unknown): unknown =>
+        mapPlacement(undefined, placement),
+      mapPayment: (payment: Parameters<typeof mapPayment>[1]) =>
+        mapPayment(undefined, payment),
+      getSaleDetails: (scope: string, id: string) =>
+        db.telegramAdSale.findFirstOrThrow({
+          where: { id, workspaceId: scope },
+          include: includeSaleRelations(undefined),
+        }),
+      ensurePlacementBelongsToSale: (scope: string, sale: string, id: string) =>
+        db.telegramAdSalePlacement.findFirstOrThrow({
+          where: { id, workspaceId: scope, telegramAdSaleId: sale },
+          include: { managedPost: true },
+        }),
+      resolveRateToPrimary: () =>
+        Promise.resolve({ primaryCurrency: 'USD', rate: 1 }),
+      resolveSystemCategory: (scope: string, key: string) =>
+        db.transactionCategory.findFirstOrThrow({
+          where: { workspaceId: scope, key },
+        }),
+      telegramPostGroupsService: {
+        ensureAdvertiseSystemGroup: () => Promise.resolve({ id: 'group' }),
+        addPostsToGroup: () => Promise.resolve(),
+      },
+      telegramManagedPostPublicationService: publication,
+      telegramManagedPostMoveService: moves,
+      botConfirmation: { sendScheduledOnce: () => Promise.resolve() },
+    };
+    type Target = { id: string; telegramAdSaleId: string };
+    const with_ = (prismaClient?: PrismaClient) =>
+      ({ ...operations, prisma: prismaClient ?? db }) as never;
+    return {
+      remote,
+      operations: with_(),
+      cancel: ({ id, telegramAdSaleId }: Target, client?: PrismaClient) =>
+        cancelPlacement(with_(client), userId, telegramAdSaleId, id),
+      pay: ({ id, telegramAdSaleId }: Target, client?: PrismaClient) =>
+        createPayment(with_(client), userId, telegramAdSaleId, {
+          accountId,
+          amount: 10,
+          currency: 'USD',
+          paidAt: '2026-12-01T10:00:00Z',
+          allocations: [{ placementId: id, amount: 10 }],
+        }),
+    };
+  }
+
+  /** What the database holds for one placement, its money and its post. */
+  async function stored(placement: { id: string }, postId: string) {
+    const row = await db.telegramAdSalePlacement.findUniqueOrThrow({
+      where: { id: placement.id },
+      include: { cancellation: true, paymentAllocations: true },
+    });
+    const post = await db.telegramManagedPost.findUnique({
+      where: { id: postId },
+    });
+    const receipts = await db.transaction.count({
+      where: {
+        telegramAdSalePayment: { telegramAdSaleId: row.telegramAdSaleId },
+      },
+    });
+    return {
+      status: row.status,
+      linked: row.managedPostId,
+      running: row.cancellation !== null,
+      allocations: row.paymentAllocations.length,
+      payments: await db.telegramAdSalePayment.count({
+        where: { telegramAdSaleId: row.telegramAdSaleId },
+      }),
+      receipts,
+      post: post && { status: post.status, claim: post.deliveryClaimOwner },
+    };
+  }
+  const paidAndWaiting = (postId: string) => ({
+    status: 'SCHEDULED',
+    linked: postId,
+    running: false,
+    allocations: 1,
+    payments: 1,
+    receipts: 1,
+    post: { status: 'SCHEDULED', claim: null },
+  });
+  const cancelledUnpaid = {
+    status: 'CANCELLED',
+    linked: null,
+    running: false,
+    allocations: 0,
+    payments: 0,
+    receipts: 0,
+    post: null,
+  };
+  const waitingUnpaid = (postId: string) => ({
+    ...paidAndWaiting(postId),
+    allocations: 0,
+    payments: 0,
+    receipts: 0,
+  });
+  const conflict = { status: 409 };
+
+  describe('one payment against one cancellation', () => {
+    it('paid first: the cancellation is refused and the post stays', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const t = setup(post);
+      await t.pay(placement);
+      await expect(t.cancel(placement)).rejects.toThrow('Paid placement');
+      expect(await stored(placement, post.id)).toEqual(paidAndWaiting(post.id));
+      expect(t.remote.queue.size).toBe(1);
+    });
+
+    it('cancelled first: the payment is refused', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const t = setup(post);
+      await t.cancel(placement);
+      await expect(t.pay(placement)).rejects.toThrow(
+        'A cancelled placement cannot take a payment',
+      );
+      expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+      expect(t.remote.queue.size).toBe(0);
+    });
+
+    it('paid while the post is being taken off: the payment is refused', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const t = setup(post);
+      const g = gate();
+      t.remote.deleteScheduledPost = async (params) => {
+        await g.pass();
+        await t.remote.remove(params);
+      };
+      const cancelling = t.cancel(placement);
+      await g.reached;
+      await expect(t.pay(placement)).rejects.toMatchObject(conflict);
+      g.open();
+      await cancelling;
+      expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+    });
+
+    it('the cancellation commits while the payment is still open: only the cancellation passes', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const t = setup(post);
+      const g = gate();
+      const paying = t.pay(placement, pausedBeforeCommit(db, g.pass));
+      const paid = expect(paying).rejects.toMatchObject(conflict);
+      await g.reached;
+      await t.cancel(placement);
+      g.open();
+      await paid;
+      expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+    });
+
+    it('the payment commits while the cancellation is still starting: only the payment passes', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const t = setup(post);
+      const g = gate();
+      const cancelling = t.cancel(placement, pausedBeforeCommit(db, g.pass));
+      const cancelled = expect(cancelling).rejects.toMatchObject(conflict);
+      await g.reached;
+      await t.pay(placement);
+      g.open();
+      await cancelled;
+      expect(await stored(placement, post.id)).toEqual(paidAndWaiting(post.id));
+      expect(t.remote.queue.size).toBe(1);
+    });
+  });
+
+  it('a second cancellation is refused while the first runs, and a failed first one changes nothing', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    const g = gate();
+    t.remote.deleteScheduledPost = async () => {
+      await g.pass();
+      throw new Error('Lost reply');
+    };
+    const first = expect(t.cancel(placement)).rejects.toMatchObject(conflict);
+    await g.reached;
+    await expect(t.cancel(placement)).rejects.toThrow(
+      'already being cancelled',
+    );
+    g.open();
+    await first;
+    // The message is still queued, so the post was given back to publication.
+    expect(await stored(placement, post.id)).toEqual(waitingUnpaid(post.id));
+    const { updatedAt } = await db.telegramAdSalePlacement.findUniqueOrThrow({
+      where: { id: placement.id },
+    });
+    expect(updatedAt).toEqual(placement.updatedAt);
+  });
+
+  it('finishes when Telegram removed the message but its answer was lost', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    t.remote.deleteScheduledPost = async (params) => {
+      await t.remote.remove(params);
+      throw new Error('Lost reply');
+    };
+    await t.cancel(placement);
+    expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+  });
+
+  it('never calls a placement ready while the fate of its post is unknown', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    t.remote.historyComplete = false;
+    t.remote.deleteScheduledPost = async (params) => {
+      await t.remote.remove(params);
+      throw new Error('Lost reply');
+    };
+    await expect(t.cancel(placement)).rejects.toThrow('not confirmed');
+    const left = await stored(placement, post.id);
+    expect(left).toMatchObject({ status: 'SCHEDULED', running: true });
+    expect(left.post?.claim).toMatch(/^native-cancel:/);
+    await expect(t.pay(placement)).rejects.toMatchObject(conflict);
+    // Later the history can be read in full: cancelling again finishes.
+    t.remote.historyComplete = true;
+    await db.telegramManagedPost.update({
+      where: { id: post.id },
+      data: { updatedAt: new Date(Date.now() - 10 * 60_000) },
+    });
+    await t.cancel(placement);
+    expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+  });
+
+  it('finishes a cancellation whose process died after the post was deleted', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    await db.telegramManagedPost.delete({ where: { id: post.id } });
+    await db.telegramAdPlacementCancellation.create({
+      data: {
+        placementId: placement.id,
+        owner: 'dead',
+        retryAfter: new Date(0),
+      },
+    });
+    await setup().cancel(placement);
+    expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+  });
+
+  it('keeps a post that another placement still needs, and deletes it with the last one', async () => {
+    const post = await createPost();
+    const [mine, other] = [
+      await createPlacement(post.id),
+      await createPlacement(post.id),
+    ];
+    const t = setup(post);
+    await t.pay(other);
+    await t.cancel(mine);
+    expect(await stored(mine, post.id)).toMatchObject({
+      status: 'CANCELLED',
+      linked: null,
+      post: { status: 'SCHEDULED', claim: null },
+    });
+    expect(await stored(other, post.id)).toEqual(paidAndWaiting(post.id));
+
+    const shared = await createPost();
+    const pair = [
+      await createPlacement(shared.id),
+      await createPlacement(shared.id),
+    ];
+    const u = setup(shared);
+    for (const placement of pair) await u.cancel(placement);
+    for (const placement of pair)
+      expect(await stored(placement, shared.id)).toEqual(cancelledUnpaid);
+  });
+
+  it('keeps the new post of a placement that got one while the old was being taken off', async () => {
+    const [oldPost, newPost] = [await createPost(), await createPost()];
+    const placement = await createPlacement(oldPost.id);
+    const other = await createPlacement(null);
+    const t = setup(oldPost, newPost);
+    const g = gate();
+    t.remote.deleteScheduledPost = async (params) => {
+      await g.pass();
+      await t.remote.remove(params);
+    };
+    const edit = (
+      { id, telegramAdSaleId }: typeof placement,
+      managedPostId: string,
+    ) =>
+      updatePlacement(t.operations, userId, telegramAdSaleId, id, {
+        managedPostId,
+      });
+    const cancelling = expect(t.cancel(placement)).rejects.toMatchObject(
+      conflict,
+    );
+    await g.reached;
+    // The post on its way out cannot be given to another placement.
+    await expect(edit(other, oldPost.id)).rejects.toThrow('being removed');
+    await expect(
+      attachManagedPost(
+        t.operations,
+        userId,
+        other.telegramAdSaleId,
+        other.id,
+        { managedPostId: oldPost.id },
+      ),
+    ).rejects.toThrow('being removed');
+    await edit(placement, newPost.id);
+    g.open();
+    await cancelling;
+    expect(await stored(placement, newPost.id)).toEqual(
+      waitingUnpaid(newPost.id),
+    );
+    expect(
+      await db.telegramManagedPost.findUnique({ where: { id: oldPost.id } }),
+    ).toBeNull();
+  });
+
+  it('scheduling and linking that end after the cancellation do not bring the placement back', async () => {
+    const [post, late] = [await createPost(), await createPost()];
+    const placement = await createPlacement(post.id, 'RESERVED');
+    const t = setup(post, late);
+    const g = gate();
+    const operations = t.operations as {
+      telegramManagedPostPublicationService: {
+        scheduleManagedPost: () => Promise<void>;
+      };
+    };
+    operations.telegramManagedPostPublicationService.scheduleManagedPost =
+      g.pass;
+    const scheduling = expect(
+      schedulePlacement(
+        t.operations,
+        userId,
+        placement.telegramAdSaleId,
+        placement.id,
+        {},
+      ),
+    ).rejects.toThrow('cancelled or changed meanwhile');
+    await g.reached;
+    const h = gate();
+    const linking = expect(
+      updatePlacement(
+        {
+          ...(t.operations as object),
+          prisma: new Proxy(db, {
+            get: (target, key) =>
+              key === '$transaction'
+                ? async (...args: Parameters<typeof db.$transaction>) => {
+                    await h.pass();
+                    return db.$transaction(...args);
+                  }
+                : (Reflect.get(target, key) as unknown),
+          }),
+        } as never,
+        userId,
+        placement.telegramAdSaleId,
+        placement.id,
+        { managedPostId: late.id },
+      ),
+    ).rejects.toThrow('cancelled or changed meanwhile');
+    await h.reached;
+    await t.cancel(placement);
+    g.open();
+    h.open();
+    await Promise.all([scheduling, linking]);
+    expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+  });
 });
