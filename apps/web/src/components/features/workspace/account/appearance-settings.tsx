@@ -33,7 +33,7 @@ export function AppearanceSettings() {
           return (
             <button key={design} type="button" aria-pressed={selected} className={optionClass(selected)}
               onClick={() => choose({ ...appearance, design })}>
-              <img src={design === "v2" ? SYSTEM_BRAND.v2Mark : "/brand/nexeloq-icon-v2-192.png"} alt="" className="size-9 shrink-0 rounded-lg" />
+              <img src={design === "v2" ? SYSTEM_BRAND.v2Mark : SYSTEM_BRAND.productionLogo} alt="" className="size-9 shrink-0 rounded-lg" />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{t(`account.appearance.${design}`)}</span>
                 <span className="block text-xs text-neutral-500">{t(`account.appearance.${design}Hint`)}</span>
