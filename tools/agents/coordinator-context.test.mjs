@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contextLine, coordinatorContext, COORDINATOR_CONTEXT_LIMIT, overLimitCoordinators } from "./coordinator-context.mjs";
+import { fileURLToPath } from "node:url";
+import { contextLine, coordinatorContext, COORDINATOR_CONTEXT_LIMIT, handoffBlock, overLimitCoordinators, withoutCaller } from "./coordinator-context.mjs";
+import { classifyCwd } from "./usage-collect.mjs";
 
 const now = Date.parse("2026-12-14T12:00:00Z");
 const row = (cwd, context, at = "2026-12-14T11:00:00Z") => ({ cwd, context, at, model: "claude-sonnet-5-5" });
@@ -70,4 +73,78 @@ test("anonymous t3-* executor threads are not coordinators, whatever their conte
     { ...row(t3, 300_000), prompt: "Ты координатор. Прочти docs/agents/COORDINATOR_HANDOFF.md" },
   ], { now });
   assert.deepEqual(over.map((o) => o.context), [300_000]);
+});
+
+test("delegated T3 sub-agents are not coordinators", () => {
+  const cwd = "/Users/u/.t3/worktrees/Telegram-App/t3-9ade14f4-0123456789abcdef";
+  const brief = (kind, task = "") => `[T3 Code: the agent in T3 thread "mcp:1" sent this message] Act as the ${kind} sub-agent for this task.${task}`;
+  assert.deepEqual(classifyCwd(cwd, { prompt: brief("review") }), { task: null, role: "unassigned-dev" });
+  assert.deepEqual(classifyCwd(cwd, { prompt: brief("review", "\nЗАДАЧА:\n#119") }), { task: 119, role: "review" });
+  for (const kind of ["design", "research", "test"])
+    assert.equal(classifyCwd(cwd, { prompt: brief(kind) }).role, "unassigned-dev", kind);
+});
+
+// A home directory with one Claude and one Codex session of the given size.
+function fakeHome(t, { context, cwd = coord, prompt = "" }) {
+  const home = mkdtempSync(join(tmpdir(), "handoff-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const at = new Date().toISOString();
+  const claude = join(home, ".claude", "projects", "p");
+  const codex = join(home, ".codex", "sessions", "2026", "12", "14");
+  mkdirSync(claude, { recursive: true });
+  mkdirSync(codex, { recursive: true });
+  writeFileSync(join(claude, "s1.jsonl"), [
+    JSON.stringify({ type: "user", cwd, message: { content: prompt } }),
+    JSON.stringify({ type: "assistant", cwd, timestamp: at,
+      message: { id: "1", model: "claude-sonnet-4-6", usage: { input_tokens: context, output_tokens: 1 } } }),
+  ].join("\n"));
+  writeFileSync(join(codex, "rollout-2026-12-14T11-00-00-x1.jsonl"), [
+    JSON.stringify({ type: "session_meta", timestamp: at, payload: { cwd } }),
+    JSON.stringify({ type: "event_msg", timestamp: at, payload: { info: {
+      total_token_usage: { input_tokens: context, output_tokens: 1, total_tokens: context + 1 },
+      last_token_usage: { input_tokens: context, output_tokens: 1 } } } }),
+  ].join("\n"));
+  return home;
+}
+
+test("an oversized coordinator cannot start new executors, from Claude or Codex", (t) => {
+  const home = fakeHome(t, { context: 300_000 });
+  for (const env of [{ CLAUDE_CODE_SESSION_ID: "s1" }, { CODEX_THREAD_ID: "x1" }])
+    for (const tier of ["standard", "complex"])
+      assert.match(handoffBlock({ tier, env, home }), /300k > 100k.*COORDINATOR_HANDOFF\.md/s);
+});
+
+test("review, quick and critical launches, small coordinators, executors and unknown callers pass", (t) => {
+  const env = { CLAUDE_CODE_SESSION_ID: "s1" };
+  const big = fakeHome(t, { context: 300_000 });
+  for (const tier of ["review", "quick", "critical"]) assert.equal(handoffBlock({ tier, env, home: big }), null, tier);
+  assert.equal(handoffBlock({ tier: "standard", env: {}, home: big }), null);
+  assert.equal(handoffBlock({ tier: "standard", env: { CLAUDE_CODE_SESSION_ID: "missing" }, home: big }), null);
+  assert.equal(handoffBlock({ tier: "standard", env, home: fakeHome(t, { context: COORDINATOR_CONTEXT_LIMIT }) }), null);
+  assert.equal(handoffBlock({ tier: "standard", env, home: fakeHome(t, { context: 300_000, cwd: worker }) }), null);
+});
+
+test("a launcher that passes on its own env drops the caller ids", (t) => {
+  const env = { CLAUDE_CODE_SESSION_ID: "s1", CODEX_THREAD_ID: "x1", PATH: "/bin" };
+  const passed = withoutCaller(env);
+  assert.deepEqual(passed, { PATH: "/bin" });
+  assert.equal(handoffBlock({ tier: "standard", env: passed, home: fakeHome(t, { context: 300_000 }) }), null);
+});
+
+test("a delegated sub-agent in the shared checkout is not held", (t) => {
+  const prompt = "Act as the research sub-agent for this task.";
+  const home = fakeHome(t, { context: 300_000, prompt });
+  assert.equal(handoffBlock({ tier: "standard", env: { CLAUDE_CODE_SESSION_ID: "s1" }, home }), null);
+});
+
+test("delegate run refuses an oversized coordinator before touching T3", (t) => {
+  const home = fakeHome(t, { context: 300_000 });
+  const script = fileURLToPath(new URL("./delegate.mjs", import.meta.url));
+  const r = spawnSync(process.execPath, [script, "run", "--branch", "r1-x", "--title", "R1", "do it"], {
+    encoding: "utf8",
+    // Node stands in for the t3 CLI, which CI does not have.
+    env: { HOME: home, T3CODE_CLI_PATH: process.execPath, T3CODE_HOME: join(home, "no-t3"), CLAUDE_CODE_SESSION_ID: "s1" },
+  });
+  assert.equal(r.status, 77, r.stderr);
+  assert.match(r.stderr, /COORDINATOR_HANDOFF/);
 });
