@@ -5,20 +5,25 @@ import type { TelegramAdSale } from "@telegram-system/shared";
 import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { placementTimer } from "./ad-placement-lifecycle";
 
-type Placement = Pick<
-  TelegramAdSale["placements"][number],
-  "scheduledAt" | "publishedAt" | "plannedDeleteAt" | "deletedAt"
->;
+type Placement = Parameters<typeof placementTimer>[0];
 
-// The last moment at which the countdown text of a placement can still change.
-export function countdownDeadline(placement: Placement) {
-  if (!placement.publishedAt) return Number.POSITIVE_INFINITY;
-  const confirmation = new Date(placement.publishedAt).getTime() + 3_000;
-  const deletion =
-    placement.plannedDeleteAt && !placement.deletedAt
-      ? new Date(placement.plannedDeleteAt).getTime()
-      : 0;
-  return Math.max(confirmation, deletion);
+// The moment after which the countdown text of a placement stops changing.
+// The deals table animates "Publication pending", so for it that moment never
+// comes while the post is unpublished.
+export function countdownDeadline(
+  placement: Placement,
+  { animatesPending = false } = {},
+) {
+  // Same text long before and long after: deleted, failed or no linked post.
+  const frozen =
+    placementTimer(placement, 0)?.label ===
+    placementTimer(placement, Number.MAX_SAFE_INTEGER)?.label;
+  if (frozen) return 0;
+  if (placement.publishedAt)
+    return new Date(placement.plannedDeleteAt!).getTime();
+  return animatesPending
+    ? Number.POSITIVE_INFINITY
+    : new Date(placement.scheduledAt).getTime();
 }
 
 // Ticks once a second. Call it in the leaf that shows the countdown, so that
@@ -26,12 +31,18 @@ export function countdownDeadline(placement: Placement) {
 export function useCountdownNow(deadline: number) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (Date.now() >= deadline) return;
-    const timer = window.setInterval(() => {
+    let interval: number | undefined;
+    const tick = () => {
       setNow(Date.now());
-      if (Date.now() >= deadline) window.clearInterval(timer);
-    }, 1_000);
-    return () => window.clearInterval(timer);
+      if (Date.now() >= deadline) window.clearInterval(interval);
+    };
+    // A changed deadline may already be over: read the clock once regardless.
+    const resync = window.setTimeout(tick, 0);
+    if (Date.now() < deadline) interval = window.setInterval(tick, 1_000);
+    return () => {
+      window.clearTimeout(resync);
+      window.clearInterval(interval);
+    };
   }, [deadline]);
   return now;
 }

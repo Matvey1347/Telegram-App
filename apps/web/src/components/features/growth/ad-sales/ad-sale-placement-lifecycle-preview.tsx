@@ -97,7 +97,7 @@ function Status({
   observedPublishedAt?: number;
 }) {
   const now = Math.max(
-    useCountdownNow(countdownDeadline(placement)),
+    useCountdownNow(countdownDeadline(placement, { animatesPending: true })),
     transitionTick,
   );
   const justPublished =

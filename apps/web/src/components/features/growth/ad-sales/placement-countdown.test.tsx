@@ -81,4 +81,39 @@ describe("placement countdown ticker", () => {
     expect(screen.getByText("Automatic deletion pending")).toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it.each([
+    ["deleted", { publishedAt: null, deletedAt: "2026-08-28T11:30:00.000Z" }],
+    ["failed", { publishedAt: null, managedPost: { status: "FAILED" } }],
+    ["unlinked", { publishedAt: null, managedPostId: null }],
+    ["overdue", { publishedAt: null }],
+  ])("keeps no timer for the frozen text of a %s placement", (_name, patch) => {
+    render(<PlacementCountdown placement={{ ...placement, ...patch } as never} />);
+
+    act(() => vi.advanceTimersByTime(1));
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("reads the current time again when the deadline moves into the past", () => {
+    const view = render(<PlacementCountdown placement={placement as never} />);
+    act(() => vi.advanceTimersByTime(6_000));
+
+    view.rerender(
+      <PlacementCountdown
+        placement={{ ...placement, plannedDeleteAt: "2026-08-28T12:00:03.000Z" } as never}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText("Automatic deletion pending")).toBeInTheDocument();
+
+    vi.setSystemTime(new Date("2026-08-28T13:00:00.000Z"));
+    view.rerender(
+      <PlacementCountdown
+        placement={{ ...placement, plannedDeleteAt: "2026-08-28T12:30:00.000Z" } as never}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText("Automatic deletion pending")).toBeInTheDocument();
+  });
 });
