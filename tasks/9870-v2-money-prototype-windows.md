@@ -1,9 +1,9 @@
 ---
-id: 9816
+id: 9870
 title: "Новый дизайн: «Деньги» 1:1 с прототипом"
 project: nexeloq
 stage: 2
-status: review
+status: in_progress
 order: 11
 depends: [9710]
 origin: owner
