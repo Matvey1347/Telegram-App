@@ -295,7 +295,7 @@ export class CrossPromotionPlanSchedulingService {
     onProgress: Progress = () => undefined,
     signal?: AbortSignal,
   ) {
-    const { placements, nextPost } = await preparePublicationUpdate(
+    const { placements, edits } = await preparePublicationUpdate(
       {
         placements: () => this.plans.placementsForReschedule(userId, id),
         schedule: () =>
@@ -316,7 +316,7 @@ export class CrossPromotionPlanSchedulingService {
       0,
       total,
     );
-    for (const [index, placement] of placements.entries()) {
+    for (const [index, placement] of edits.entries()) {
       signal?.throwIfAborted();
       // This is an explicit remote-repair action. Do not skip Telegram merely
       // because the local snapshot already matches: a previous Bot API edit can
@@ -336,7 +336,7 @@ export class CrossPromotionPlanSchedulingService {
         userId,
         placement.telegramChannelId,
         placement.managedPostId,
-        nextPost,
+        placement.payload,
       );
       onProgress(
         {

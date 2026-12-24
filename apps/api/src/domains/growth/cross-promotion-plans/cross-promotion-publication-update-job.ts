@@ -4,15 +4,21 @@ import type { WorkspaceJobStepFailure } from '@telegram-system/shared';
 import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   WorkspaceJobRegistry,
+  type WorkspaceJobAccessTarget,
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { activatePlanJob } from './cross-promotion-plan-lock';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
-import { preparePublicationUpdate } from './cross-promotion-publication-update';
+import {
+  preparePublicationUpdate,
+  storedPublications,
+} from './cross-promotion-publication-update';
 import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
@@ -26,11 +32,16 @@ export type CrossPromotionPublicationUpdatePorts = {
     | 'channelSummaries'
   >;
   posts: Pick<TelegramChannelsService, 'updateManagedPost'>;
+  /** True once a later job has been started for the same plan. */
+  superseded: () => Promise<boolean>;
+  storedPublications: () => Promise<{ id: string }[]>;
 };
 
 export type PublicationUpdatePayload = {
   publicationIds: string[];
   dto: CreateCrossPromotionPlanDto;
+  /** Each partner post as the plan stored it when the job was admitted. */
+  base: Record<string, string>;
 };
 
 /**
@@ -53,7 +64,7 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
     const store = this.scheduleJob.placementStore();
     this.registry.register({
       kind: 'cross_promotion.update_publication',
-      authorize: () => Promise.resolve(true),
+      authorize: (userId, job, action) => this.authorize(userId, job, action),
       exclusive: (item, activate) =>
         activatePlanJob(this.prisma, item, activate),
       run: async (context) =>
@@ -64,17 +75,88 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
             TelegramChannelsService,
             context.job.workspaceId,
           ),
+          superseded: () => this.superseded(context.job.id),
+          storedPublications: () =>
+            storedPublications(
+              this.prisma,
+              context.job.workspaceId,
+              context.job.subjectId ?? '',
+            ),
         }),
     });
   }
 
+  /** Retrying or cancelling needs what the admission route needs. */
+  async authorize(
+    userId: string,
+    { workspaceId, subjectId }: WorkspaceJobAccessTarget,
+    action: 'view' | 'manage',
+  ) {
+    if (action === 'view') return true;
+    // Request-scoped: injecting it would keep this job from registering.
+    const authorization = await resolveForWorkspace(
+      this.moduleRef,
+      WorkspaceAuthorizationService,
+      workspaceId,
+    );
+    if (!(await authorization.can(userId, 'posts.publish'))) return false;
+    if (await authorization.can(userId, 'advertising.editAny')) return true;
+    if (!(await authorization.can(userId, 'advertising.editOwn'))) return false;
+    const plan = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id: subjectId ?? '', workspaceId },
+      select: { createdByUserId: true },
+    });
+    return plan?.createdByUserId === userId;
+  }
+
+  private async superseded(jobId: string) {
+    const own = await this.prisma.workspaceJob.findUnique({
+      where: { id: jobId },
+      select: { workspaceId: true, subjectId: true, createdAt: true },
+    });
+    if (!own) return true;
+    const later = await this.prisma.workspaceJob.findFirst({
+      where: {
+        workspaceId: own.workspaceId,
+        subjectId: own.subjectId,
+        createdAt: { gt: own.createdAt },
+      },
+      select: { id: true },
+    });
+    return Boolean(later);
+  }
+
   async run(
     { job, checkpoint, progress }: WorkspaceJobRunContext,
-    { store, posts }: CrossPromotionPublicationUpdatePorts,
+    {
+      store,
+      posts,
+      superseded,
+      storedPublications: readStored,
+    }: CrossPromotionPublicationUpdatePorts,
   ): Promise<WorkspaceJobRunResult> {
     const { workspaceId, actorUserId: userId } = job;
     const planId = job.subjectId ?? '';
-    const { publicationIds, dto } = job.payload as PublicationUpdatePayload;
+    const { publicationIds, dto, base } =
+      job.payload as PublicationUpdatePayload;
+    // A retry of an old job must not bring its content back over a newer one.
+    // Stored as admitted, or as this job itself saved it: anything else is new.
+    const stored = await readStored();
+    const changed = publicationIds.some((publicationId) => {
+      const now = stableJson(stored.find(({ id }) => id === publicationId));
+      const own = stableJson(
+        dto.publicationPost.publisherPublications?.find(
+          ({ id }) => id === publicationId,
+        ),
+      );
+      return now !== base[publicationId] && now !== own;
+    });
+    if (changed || (await superseded())) {
+      return {
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED',
+      };
+    }
     // Every partner post is checked before the first remote edit of any.
     const publications: Awaited<ReturnType<typeof preparePublicationUpdate>>[] =
       [];
@@ -113,17 +195,18 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
     const refused: Omit<WorkspaceJobStepFailure, 'channel'>[] = [];
     const refusedChannels: string[] = [];
     let edited = 0;
-    for (const [index, { placements, nextPost }] of publications.entries()) {
+    for (const [index, { placements, edits }] of publications.entries()) {
       const publicationId = publicationIds[index];
       const refusedBefore = refused.length;
-      for (const placement of placements) {
+      for (const placement of edits) {
         await checkpoint();
         try {
           await posts.updateManagedPost(
             userId,
             placement.telegramChannelId,
             placement.managedPostId,
-            nextPost,
+            // A repeated or resumed edit must never send a new message.
+            { ...placement.payload, inPlaceOnly: true },
           );
           edited += 1;
         } catch (error) {
@@ -149,6 +232,7 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
         });
       }
       if (refused.length === refusedBefore) {
+        await checkpoint();
         await store.replacePublicationPlacements(
           workspaceId,
           planId,

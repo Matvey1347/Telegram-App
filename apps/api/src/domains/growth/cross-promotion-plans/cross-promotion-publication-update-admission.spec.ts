@@ -48,8 +48,17 @@ function setup() {
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1'),
   };
+  const prisma = {
+    crossPromotionPlan: {
+      findFirst: jest.fn().mockResolvedValue({
+        publicationPost: {
+          publisherPublications: [{ id: 'publication-1', post: 'old' }],
+        },
+      }),
+    },
+  };
   const service = new CrossPromotionScheduleAdmissionService(
-    {} as never,
+    prisma as never,
     workspace as never,
     plans as never,
     jobs as never,
@@ -79,7 +88,12 @@ describe('CrossPromotionScheduleAdmissionService.updatePublication', () => {
           id: 'plan-1',
           title: 'Promotion',
         },
-        payload: { publicationIds: ['publication-1'], dto: dto() },
+        // What is stored now: a later change makes the job stale.
+        payload: {
+          publicationIds: ['publication-1'],
+          dto: dto(),
+          base: { 'publication-1': '{"id":"publication-1","post":"old"}' },
+        },
         total: 1,
         deadlineAt: new Date(AT),
       }),

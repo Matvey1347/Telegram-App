@@ -13,7 +13,10 @@ import { stableJson } from '../../operations/workspace-jobs/workspace-job-finger
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { withImmediatePublisherTimes } from './cross-promotion-placement-input';
-import { preparePublicationUpdate } from './cross-promotion-publication-update';
+import {
+  preparePublicationUpdate,
+  storedPublications,
+} from './cross-promotion-publication-update';
 import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
@@ -189,6 +192,8 @@ export class CrossPromotionScheduleAdmissionService {
     if (!publicationIds.length) {
       throw new BadRequestException('Partner post not found');
     }
+    const stored = await storedPublications(this.prisma, workspaceId, id);
+    const base: Record<string, string> = {};
     const keys = new Set<string>();
     for (const publicationId of publicationIds) {
       const { placements } = await preparePublicationUpdate(
@@ -206,6 +211,9 @@ export class CrossPromotionScheduleAdmissionService {
         dto,
         publicationId,
       );
+      base[publicationId] = stableJson(
+        stored.find((item) => item.id === publicationId),
+      );
       for (const placement of placements) {
         keys.add(`${publicationId}:${placement.telegramChannelId}`);
       }
@@ -213,7 +221,11 @@ export class CrossPromotionScheduleAdmissionService {
     return this.jobs.admit({
       ...request,
       subject: { type: SUBJECT, id, title: dto.title },
-      payload: { publicationIds, dto } as unknown as Prisma.InputJsonValue,
+      payload: {
+        publicationIds,
+        dto,
+        base,
+      } as unknown as Prisma.InputJsonValue,
       total: keys.size,
       phase: 'VALIDATING',
       deadlineAt: this.nearest(

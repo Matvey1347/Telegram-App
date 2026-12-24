@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   managedPostPayload,
   publisherPublications,
@@ -56,7 +57,6 @@ export async function preparePublicationUpdate(
       'A partner-post time cannot be changed in place. Replace the publication to create a new Telegram schedule.',
     );
   }
-  const nextPost = managedPostPayload(dto, publication.post);
   const existingPosts = new Map(
     (await reads.posts()).map((post) => [
       post.linkedManagedPostId ?? post.id,
@@ -74,11 +74,39 @@ export async function preparePublicationUpdate(
       `Partner post cannot be updated because its managed post is missing for ${unavailable.map((placement) => placement.telegramChannelId).join(', ')}. Replace the publication to recreate the missing Telegram post, then try again.`,
     );
   }
+  const resolved = placements.map((placement) => ({
+    ...placement,
+    managedPostId: existingPosts.get(placement.managedPostId)!.id,
+  }));
   return {
-    nextPost,
-    placements: placements.map((placement) => ({
+    placements: resolved,
+    edits: resolved.map((placement) => ({
       ...placement,
-      managedPostId: existingPosts.get(placement.managedPostId)!.id,
+      // Built for its placement: without it the edit would drop the agreed
+      // automatic deletion of the post.
+      payload: managedPostPayload(
+        dto,
+        publication.post,
+        publication.placements.find(
+          (item) => item.telegramChannelId === placement.telegramChannelId,
+        ),
+      ),
     })),
   };
+}
+
+/** The partner posts as the plan stores them. */
+export async function storedPublications(
+  db: Pick<PrismaService, 'crossPromotionPlan'>,
+  workspaceId: string,
+  planId: string,
+) {
+  const row = await db.crossPromotionPlan.findFirst({
+    where: { id: planId, workspaceId },
+    select: { publicationPost: true },
+  });
+  const post = row?.publicationPost as {
+    publisherPublications?: { id: string }[];
+  } | null;
+  return post?.publisherPublications ?? [];
 }

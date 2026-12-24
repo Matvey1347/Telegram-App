@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { CrossPromotionPublicationUpdateJob } from './cross-promotion-publication-update-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
+import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 
 const AT = '2100-01-02T10:00:00.000Z';
 const CHANNELS = ['channel-1', 'channel-2'];
@@ -54,6 +55,10 @@ function setup() {
       channelSummaries: jest.fn().mockResolvedValue([]),
     },
     posts: { updateManagedPost: jest.fn().mockResolvedValue({}) },
+    superseded: jest.fn().mockResolvedValue(false),
+    storedPublications: jest
+      .fn()
+      .mockResolvedValue(dto.publicationPost.publisherPublications),
   };
   const context = {
     job: {
@@ -61,19 +66,39 @@ function setup() {
       workspaceId: 'w1',
       actorUserId: 'u1',
       subjectId: 'plan-1',
-      payload: { publicationIds: ['publication-1'], dto },
+      payload: {
+        publicationIds: ['publication-1'],
+        dto,
+        base: {
+          'publication-1': stableJson(
+            dto.publicationPost.publisherPublications![0],
+          ),
+        },
+      },
     },
     checkpoint: jest.fn().mockResolvedValue(undefined),
     progress: jest.fn().mockResolvedValue(undefined),
   };
+  const authorization = {
+    can: jest.fn().mockResolvedValue(false),
+  };
+  const prisma = {
+    crossPromotionPlan: {
+      findFirst: jest.fn().mockResolvedValue({ createdByUserId: 'u1' }),
+    },
+  };
+  const moduleRef = {
+    registerRequestByContextId: jest.fn(),
+    resolve: jest.fn().mockResolvedValue(authorization),
+  };
   const job = new CrossPromotionPublicationUpdateJob(
+    prisma as never,
     {} as never,
-    {} as never,
-    {} as never,
+    moduleRef as never,
     {} as never,
   );
   const run = () => job.run(context as never, ports);
-  return { run, ports, posts: ports.posts, context };
+  return { run, job, authorization, ports, posts: ports.posts, context };
 }
 
 describe('CrossPromotionPublicationUpdateJob', () => {
@@ -87,7 +112,11 @@ describe('CrossPromotionPublicationUpdateJob', () => {
         'u1',
         channel,
         `post-${index + 1}`,
-        expect.objectContaining({ text: 'New copy' }) as unknown,
+        expect.objectContaining({
+          text: 'New copy',
+          // Never a new message instead of the edited one.
+          inPlaceOnly: true,
+        }) as unknown,
       ]),
     );
     expect(ports.store.replacePublicationPlacements).toHaveBeenCalledWith(
@@ -133,7 +162,17 @@ describe('CrossPromotionPublicationUpdateJob', () => {
       id: 'publication-2',
       placements: [{ telegramChannelId: 'channel-1', scheduledAt: AT }],
     };
+    ports.storedPublications.mockResolvedValue([
+      dto.publicationPost.publisherPublications![0],
+      second,
+    ]);
     context.job.payload = {
+      base: {
+        'publication-1': stableJson(
+          dto.publicationPost.publisherPublications![0],
+        ),
+        'publication-2': stableJson(second),
+      },
       publicationIds: ['publication-1', 'publication-2'],
       dto: {
         ...dto,
@@ -192,6 +231,104 @@ describe('CrossPromotionPublicationUpdateJob', () => {
 
     expect(ports.posts.updateManagedPost).toHaveBeenCalledTimes(1);
     expect(ports.store.replacePublicationPlacements).not.toHaveBeenCalled();
+  });
+
+  it('keeps the automatic deletion of each placement', async () => {
+    const { run, posts, context } = setup();
+    const placements =
+      context.job.payload.dto.publicationPost.publisherPublications![0]
+        .placements;
+    context.job.payload = {
+      ...context.job.payload,
+      dto: {
+        ...dto,
+        publicationPost: {
+          ...dto.publicationPost,
+          publisherPublications: [
+            {
+              ...dto.publicationPost.publisherPublications![0],
+              placements: placements.map((placement) => ({
+                ...placement,
+                deleteAt: '2100-01-03T10:00:00.000Z',
+              })),
+            },
+          ],
+        },
+      },
+    };
+
+    await run();
+
+    expect(posts.updateManagedPost).toHaveBeenCalledWith(
+      'u1',
+      'channel-1',
+      'post-1',
+      expect.objectContaining({ deleteAfterHours: 24 }),
+    );
+  });
+
+  it.each([
+    [
+      'a newer job took the plan',
+      (ports: ReturnType<typeof setup>['ports']) =>
+        ports.superseded.mockResolvedValue(true),
+    ],
+    [
+      'the stored partner post changed since',
+      (ports: ReturnType<typeof setup>['ports']) =>
+        ports.storedPublications.mockResolvedValue([
+          {
+            ...dto.publicationPost.publisherPublications![0],
+            post: { title: 'Partner', text: 'Newer copy' },
+          },
+        ]),
+    ],
+  ])('never brings old content back when %s', async (_name, change) => {
+    const { run, ports, posts } = setup();
+    change(ports);
+
+    await expect(run()).resolves.toEqual({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED',
+    });
+
+    expect(posts.updateManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('does not save the plan after a cancel during the last edit', async () => {
+    const { run, ports, context } = setup();
+    context.checkpoint
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new WorkspaceJobStop('cancel'));
+
+    await expect(run()).rejects.toBeInstanceOf(WorkspaceJobStop);
+
+    expect(ports.posts.updateManagedPost).toHaveBeenCalledTimes(2);
+    expect(ports.store.replacePublicationPlacements).not.toHaveBeenCalled();
+  });
+
+  it('lets only a member who may publish this promotion manage its job', async () => {
+    const { job, authorization } = setup();
+    const target = {
+      workspaceId: 'w1',
+      subjectType: 'CROSS_PROMOTION_PLAN',
+      subjectId: 'plan-1',
+    };
+    const allow = (...permissions: string[]) =>
+      authorization.can.mockImplementation((_user: string, asked: string) =>
+        Promise.resolve(permissions.includes(asked)),
+      );
+
+    await expect(job.authorize('u2', target, 'view')).resolves.toBe(true);
+    allow('advertising.editAny');
+    await expect(job.authorize('u2', target, 'manage')).resolves.toBe(false);
+    allow('posts.publish', 'advertising.editAny');
+    await expect(job.authorize('u2', target, 'manage')).resolves.toBe(true);
+    // Own promotions only: this one was made by another member.
+    allow('posts.publish', 'advertising.editOwn');
+    await expect(job.authorize('u2', target, 'manage')).resolves.toBe(false);
+    await expect(job.authorize('u1', target, 'manage')).resolves.toBe(true);
   });
 
   it('edits nothing when a managed post is gone', async () => {
