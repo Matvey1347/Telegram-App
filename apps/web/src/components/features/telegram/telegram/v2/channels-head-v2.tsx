@@ -25,55 +25,55 @@ export function ChannelsHeadV2({ tab, onTab, lifecycle, onLifecycle, archivedCou
   onExport?: () => void;
   onConnectAccount?: () => void;
 }) {
-  const { t } = useChannelText();
+  const { say } = useChannelText();
   const [open, setOpen] = useState(false);
   const archive = lifecycle === "archive";
-  const first = t("Сначала показать", "Show first");
+  const first = say("channelsV2.showFirst");
   const sorts: Record<ChannelSort, string> = {
-    subscribers: t("Подписчики", "Subscribers"),
-    payback: t("Окупаемость", "Payback"),
-    decline: t("Просадка", "Decline"),
-    content: t("Мало постов", "Few posts"),
+    subscribers: say("channelsV2.subscribers"),
+    payback: say("channelsV2.payback"),
+    decline: say("channelsV2.decline"),
+    content: say("channelsV2.fewPosts"),
   };
   /** A row of the window: it closes the window and acts. */
   const pick = (action: () => void) => () => { setOpen(false); action(); };
   const filter = archive
-    ? { label: t("архив", "archive"), clear: () => onLifecycle("active") }
-    : sort !== "subscribers" ? { label: `${t("сначала", "first")}: ${sorts[sort].toLowerCase()}`, clear: () => onSort("subscribers") } : undefined;
+    ? { label: say("channelsV2.archive"), clear: () => onLifecycle("active") }
+    : sort !== "subscribers" ? { label: say("channelsV2.first", { what: sorts[sort].toLowerCase() }), clear: () => onSort("subscribers") } : undefined;
   return (
     <>
       <PageHeader
-        title={t("Каналы", "Channels")}
+        title={say("channelsV2.channels")}
         filter={tab === "channels" ? filter : undefined}
         action={tab === "channels" ? (
-          <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog" aria-label={t("Ещё", "More")} onClick={() => setOpen(true)}>
+          <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog" aria-label={say("channelsV2.more")} onClick={() => setOpen(true)}>
             <MoreVertical size={20} />
           </button>
         ) : undefined}
       />
-      <Modal open={open} title={t("Каналы", "Channels")} closeLabel={t("Закрыть", "Close")} onClose={() => setOpen(false)}>
+      <Modal open={open} title={say("channelsV2.channels")} closeLabel={say("channelsV2.close")} onClose={() => setOpen(false)}>
         <div className={styles.sheet}>
           <h3 className={styles.heading}>{first}</h3>
           <SegmentedControl ariaLabel={first} value={sort} onChange={(next) => pick(() => onSort(next))()}
             options={(Object.keys(sorts) as ChannelSort[]).map((value) => ({ value, label: sorts[value] }))} />
           <div className={styles.actions}>
-            <ActionRow title={t("Синхронизировать всё", "Sync all channels")} onClick={pick(onSyncAll)} />
-            <ActionRow title={archive ? t("Показать активные", "Show active") : t("Показать архив", "Show archive")}
+            <ActionRow title={say("channelsV2.syncAll")} onClick={pick(onSyncAll)} />
+            <ActionRow title={archive ? say("channelsV2.showActive") : say("channelsV2.showArchive")}
               caption={archive ? undefined : String(archivedCount ?? 0)} onClick={pick(() => onLifecycle(archive ? "active" : "archive"))} />
-            {onExport ? <ActionRow title={t("Экспорт каналов", "Export channels")} caption={t("все или выбранные", "all or chosen")} onClick={pick(onExport)} /> : null}
-            {onConnectAccount ? <ActionRow title={t("Подключить Telegram-аккаунт", "Connect a Telegram account")} onClick={pick(onConnectAccount)} /> : null}
+            {onExport ? <ActionRow title={say("channelsV2.export")} caption={say("channelsV2.exportNote")} onClick={pick(onExport)} /> : null}
+            {onConnectAccount ? <ActionRow title={say("channelsV2.connectTelegram")} onClick={pick(onConnectAccount)} /> : null}
           </div>
         </div>
       </Modal>
       <SectionTabs
-        label={t("Каналы", "Channels")}
-        tabs={([["channels", t("Каналы", "Channels")], ["networks", t("Сети", "Networks")], ["accounts", t("Аккаунты", "Accounts")]] as const)
+        label={say("channelsV2.channels")}
+        tabs={([["channels", say("channelsV2.channels")], ["networks", say("channelsV2.networks")], ["accounts", say("channelsV2.accounts")]] as const)
           .map(([id, label]) => ({ id, label, active: tab === id, onSelect: () => onTab(id) }))}
       />
       {onAdd ? (
         <Button className={styles.cta} onClick={onAdd}>
           <Plus size={20} aria-hidden />
-          {tab === "channels" ? t("Добавить канал", "Add channel") : tab === "networks" ? t("Создать сеть", "Create network") : t("Подключить аккаунт", "Connect account")}
+          {tab === "channels" ? say("channelsV2.addChannel") : tab === "networks" ? say("channelsV2.createNetwork") : say("channelsV2.connectAccount")}
         </Button>
       ) : null}
     </>

@@ -20,7 +20,7 @@ export function ChannelSettingsV2({ channel, figures, text, currencySettings }: 
   text: ChannelText;
   currencySettings?: CurrencySettings | null;
 }) {
-  const { t, money } = text;
+  const { say, money } = text;
   const [tab, setTab] = useState<Tab>();
   const { owned } = figures;
   const ready = getOverallChannelSettingsCompletion(channel, { includeBot: owned }).percent;
@@ -28,16 +28,16 @@ export function ChannelSettingsV2({ channel, figures, text, currencySettings }: 
   const currency = channel.adBaseCurrency || figures.currency;
   const prices = figures.prices.flatMap(({ price }) => price ? [money(price, figures.priceCurrency)] : []);
   const rows: ([Tab, string, ReactNode] | false)[] = [
-    owned && ["bot", t("Публикация", "Publishing"), figures.botMissing ? t("бот не подключён", "bot not connected") : [t("бот подключён", "bot connected"), autopilotSay(figures, text, true)].filter(Boolean).join(", ")],
-    ["economics", t("Цены", "Prices"), prices.join(", ") || t("пока нет, мало постов", "none yet, too few posts")],
-    ["economics", t("Экономика", "Economics"), cpm > 0 ? `CPM ${money(cpm, currency)}` : t("CPM не задан", "CPM not set")],
-    ["appearance", t("Внешний вид и ссылки", "Appearance and links"), channel.defaultInviteLinkId ? t("основная ссылка выбрана", "main link chosen") : t("основная ссылка не выбрана", "main link not chosen")],
-    ["sources", t("Загрузка", "Sync"), channel.autoSyncEnabled === false ? t("только вручную", "manual only") : t("обновляется сама", "updates by itself")],
-    ["schedule", t("Слоты", "Slots"), channel.preview?.hasPublicationSchedule ? <SlotTimes channelId={channel.id} text={text} /> : t("расписание не выбрано", "schedule not chosen")],
+    owned && ["bot", say("channelsV2.publishing"), figures.botMissing ? say("channelsV2.botMissing") : [say("channelsV2.botConnected"), autopilotSay(figures, text, true)].filter(Boolean).join(", ")],
+    ["economics", say("channelsV2.prices"), prices.join(", ") || say("channelsV2.noPrices")],
+    ["economics", say("channelsV2.economics"), cpm > 0 ? `CPM ${money(cpm, currency)}` : say("channelsV2.noCpm")],
+    ["appearance", say("channelsV2.appearance"), channel.defaultInviteLinkId ? say("channelsV2.linkChosen") : say("channelsV2.linkNotChosen")],
+    ["sources", say("channelsV2.sync"), channel.autoSyncEnabled === false ? say("channelsV2.manualOnly") : say("channelsV2.updatesItself")],
+    ["schedule", say("channelsV2.slots"), channel.preview?.hasPublicationSchedule ? <SlotTimes channelId={channel.id} text={text} /> : say("channelsV2.scheduleNotChosen")],
   ];
   return (
     <>
-      <p className={styles.note}>{t(`Настроено на ${ready}%`, `${ready}% set up`)}</p>
+      <p className={styles.note}>{say("channelsV2.setUp", { percent: ready })}</p>
       {rows.map((row) => row ? <ActionRow key={row[1]} title={row[1]} caption={row[2]} onClick={() => setTab(row[0])} /> : null)}
       {tab ? <SettingsModal channel={channel} currencySettings={currencySettings} canManageBot={owned} initialTab={tab} onClose={() => setTab(undefined)} /> : null}
     </>

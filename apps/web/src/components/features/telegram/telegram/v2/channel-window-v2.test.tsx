@@ -1,16 +1,15 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Modal } from "@/components/ui/modal";
-import { telegramAdSalesApi } from "@/lib/api";
 import { telegramPublicationSchedulesApi } from "@/lib/features/telegram/api-instance";
 import { testChannel } from "./channel-fixture";
 import { ChannelWindowV2 } from "./channel-window-v2";
 
 const session = vi.hoisted(() => ({ role: "OWNER" }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { timezone: "Europe/Kyiv", access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", timezone: "Europe/Kyiv", access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
 vi.mock("@/lib/features/workspace/workspace-can", () => ({ workspaceCan: (access: { role: string }) => access.role === "OWNER" }));
 vi.mock("../channel-settings-modal", () => ({
   ChannelSettingsModal: ({ initialTab, onClose }: { initialTab: string; onClose: () => void }) => <Modal open title={`settings ${initialTab}`} onClose={onClose}>form</Modal>,
@@ -28,6 +27,7 @@ const show = (channel = testChannel("1"), props: Partial<typeof actions> = actio
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const tab = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 beforeEach(() => { vi.clearAllMocks(); session.role = "OWNER"; });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it("opens on the overview with payback, prices, today and selling", () => {
   const sheet = text(show());
@@ -124,18 +124,59 @@ it("opens each group of settings on its own part; Escape closes only that window
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it("names the next free time of the day from the list, and the day alone when it is unknown", async () => {
-  const slot = (scheduledAt: string, state: string) => ({ channelId: "1", scheduledAt, state });
-  const availability = vi.spyOn(telegramAdSalesApi, "availability").mockResolvedValue({ slots: [
-    slot("2090-01-10T16:30:00.000Z", "AVAILABLE"), slot("2090-01-10T08:00:00.000Z", "SOLD"), slot("2090-01-10T10:00:00.000Z", "AVAILABLE"),
-  ] } as never);
-  const channel = testChannel("1", {}, { bookingSchedule: { nextAvailableDate: "2090-01-10" } });
-  const sheet = show(channel);
-  expect(text(sheet)).toMatch(/Next free dayJan 10/);
-  expect(await screen.findByText("Next free time")).toBeInTheDocument();
-  expect(text(sheet)).toMatch(/Next free timeJan 10 2090, 12:00/);
-  // The whole day of the workspace, not of UTC.
-  expect(availability).toHaveBeenCalledWith({ from: "2090-01-09T22:00:00.000Z", to: "2090-01-10T22:00:00.000Z", channelIds: ["1"] });
+/** Kyiv is UTC+2 in winter; the clock goes forward on March 29, 2026. */
+const slot = (scheduledAt: string, state = "AVAILABLE", kind = "AD") => ({ slotId: scheduledAt, scheduledAt, state, kind });
+const at = (now: string) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(now); };
+const planned = () => testChannel("1", {}, { hasPublicationSchedule: true, bookingSchedule: { nextAvailableDate: "2026-01-21" } });
+const freeTime = (value: string) => waitFor(() => expect(screen.getByText("Next free time").parentElement!.textContent).toBe(`Next free time${value}`));
+
+it("names today's free ad time by the rule of the free-slot board, though the day already has posts", async () => {
+  at("2026-01-20T09:30:00Z");
+  const publication = { id: "p", channelId: "1", title: "Post", kind: "CONTENT", at: "2026-01-20T11:00:00.000Z", managedPostId: null };
+  const read = vi.spyOn(telegramPublicationSchedulesApi, "dashboardCalendar").mockResolvedValue({
+    adSlotsByChannel: { "1": [
+      slot("2026-01-21T08:00:00.000Z"), slot("2026-01-20T18:30:00.000Z"),
+      slot("2026-01-20T08:00:00.000Z"), slot("2026-01-20T10:00:00.000Z", "OCCUPIED"), slot("2026-01-20T10:30:00.000Z", "AVAILABLE", "CONTENT"),
+      slot("2026-01-20T11:00:00.000Z"), slot("2026-01-20T12:00:00.000Z"), slot("2026-01-20T16:30:00.000Z"),
+    ] },
+    publications: [publication],
+    // Sold for 14:00 and published three minutes later: the place it was sold for is taken.
+    placements: [{ id: "ad", channelId: "1", title: "Ad", scheduledAt: "2026-01-20T12:00:00.000Z", publishedAt: "2026-01-20T12:03:00.000Z" }],
+  } as never);
+  show(planned());
+  await freeTime("18:30");
+  // Whole days of the workspace, not of UTC, today included.
+  expect(read).toHaveBeenCalledWith(["1"], { from: "2026-01-19T22:00:00.000Z", to: "2026-02-02T22:00:00.000Z" });
+});
+
+it("looks two weeks of calendar days ahead over a clock change and names another day", async () => {
+  at("2026-03-28T20:00:00Z");
+  const read = vi.spyOn(telegramPublicationSchedulesApi, "dashboardCalendar").mockResolvedValue({
+    adSlotsByChannel: { "1": [slot("2026-03-29T07:00:00.000Z")] }, publications: [], placements: [] } as never);
+  show(planned());
+  await freeTime("Mar 29, 10:00");
+  expect(read).toHaveBeenCalledWith(["1"], { from: "2026-03-27T22:00:00.000Z", to: "2026-04-10T21:00:00.000Z" });
+});
+
+it("reads the slots alone without the right to the dashboard and says when nothing is free", async () => {
+  at("2026-01-20T09:30:00Z");
+  session.role = "MEMBER";
+  const dashboard = vi.spyOn(telegramPublicationSchedulesApi, "dashboardCalendar");
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({ "1": [slot("2026-01-20T16:30:00.000Z", "OCCUPIED")] } as never);
+  show(planned());
+  await freeTime("none in 14 days");
+  expect(dashboard).not.toHaveBeenCalled();
+});
+
+it("does not promise a free time without data", async () => {
+  vi.spyOn(telegramPublicationSchedulesApi, "dashboardCalendar").mockRejectedValue(new Error("down"));
+  show(planned());
+  await freeTime("no data");
+});
+
+it("says that a channel without a schedule has none", async () => {
+  show();
+  await freeTime("schedule not chosen");
 });
 
 it("lists the prices and the chosen times of the schedule in the settings", async () => {

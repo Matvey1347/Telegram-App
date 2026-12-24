@@ -30,9 +30,10 @@ export function Meter({ payback, label }: { payback: Payback; label: string }) {
 }
 
 /** The short form of the payback for one-line rows; `done` is said of one channel that has paid back. */
-export const paidBackSay = (payback: Payback, { t, num }: ChannelText, done = false) =>
-  payback.state === "percent" ? t(done && payback.percent >= 100 ? `окупился, ${num(payback.percent)}%` : `окупилось ${num(payback.percent)}%`, `${num(payback.percent)}% paid back`)
-    : payback.state === "none" ? t("вложений не было", "nothing invested") : t("нет данных", "no data");
+export const paidBackSay = (payback: Payback, { say, num }: ChannelText, done = false) =>
+  payback.state === "percent"
+    ? say(done && payback.percent >= 100 ? "channelsV2.paidBackDone" : "channelsV2.paidBack", { percent: num(payback.percent) })
+    : say(payback.state === "none" ? "channelsV2.nothingInvested" : "channelsV2.noData");
 
 export function PaybackBar({ payback, currency, text }: { payback: Payback; currency: string; text: ChannelText }) {
   const { t, money, num, plural } = text;
@@ -82,18 +83,19 @@ export function MonthChange({ month, text }: { month: ChannelFigures["month"]; t
   return <span data-tone={change < 0 ? "bad" : change > 0 ? "good" : undefined}>{text.month(change)}</span>;
 }
 
-export function contentSay({ contentUntil }: ChannelFigures, { t, day }: ChannelText) {
-  if (!contentUntil) return t("постов нет", "no content");
+export function contentSay({ contentUntil }: ChannelFigures, { say, day }: ChannelText) {
+  if (!contentUntil) return say("channelsV2.noContent");
   const over = Date.parse(contentUntil) < Date.now();
-  return `${over ? t("посты кончились", "content ran out") : t("посты до", "content until")} ${day(contentUntil)}`;
+  return say(over ? "channelsV2.contentOver" : "channelsV2.contentUntil", { day: day(contentUntil) });
 }
 
 /** Short on a card; `full` words where there is room. */
-export const autopilotSay = ({ autopilot, botMissing }: ChannelFigures, { t }: ChannelText, full = false) =>
-  botMissing ? t("бот не подключён", "bot not connected")
-    : autopilot === "ON" ? t(full ? "автопилот включён" : "автопилот вкл", "autopilot on")
-    : autopilot === "REVIEW" ? t("автопилот на проверке", "autopilot in review")
-    : autopilot === "OFF" ? t(full ? "автопилот выключен" : "автопилот выкл", "autopilot off") : "";
+export function autopilotSay({ autopilot, botMissing }: ChannelFigures, { say }: ChannelText, full = false) {
+  if (botMissing) return say("channelsV2.botMissing");
+  if (autopilot === "ON") return say(full ? "channelsV2.autopilotOnFull" : "channelsV2.autopilotOn");
+  if (autopilot === "REVIEW") return say("channelsV2.autopilotReview");
+  return autopilot === "OFF" ? say(full ? "channelsV2.autopilotOffFull" : "channelsV2.autopilotOff") : "";
+}
 
 export type Tone = "good" | "bad" | "low" | undefined;
 export const toneOf = (value: number | null | undefined): Tone => (!value ? undefined : value > 0 ? "good" : "bad");

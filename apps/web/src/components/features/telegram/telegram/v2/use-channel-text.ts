@@ -4,16 +4,23 @@ import { useMemo } from "react";
 import { currencyPresentation } from "@telegram-system/shared";
 import { toDisplayMoney } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import channelsV2 from "@/i18n/locales/en/channels-v2";
+import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type Forms = readonly [one: string, few: string, many: string];
 
 /** Words and numbers of the v2 channel screens in the interface language. */
 export function useChannelText() {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const i18n = useOptionalI18n();
+  const ru = i18n?.locale === "ru";
+  const translate = i18n?.t;
   const rates = useFinanceDisplay().rates;
   return useMemo(() => {
     const locale = ru ? "ru-RU" : "en-US";
+    /** A text of the catalog; new texts go there, not into `t`. */
+    const say = (key: keyof typeof channelsV2, values?: TranslationValues) =>
+      translate ? translate(key, values) : interpolateTranslation(channelsV2[key], values);
     const t = (russian: string, english: string) => (ru ? russian : english);
     const num = (value: number, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
     const signed = (value: number, digits = 0) =>
@@ -39,8 +46,8 @@ export function useChannelText() {
     const subscribers = (count: number) => plural(count, ["подписчик", "подписчика", "подписчиков"], ["subscriber", "subscribers"]);
     const channels = (count: number) => `${num(count)} ${plural(count, ["канал", "канала", "каналов"], ["channel", "channels"])}`;
     const month = (change: number) => `${signed(change)} ${t("за 30 дней", "in 30 days")}`;
-    return { t, num, signed, plural, money, day, subscribers, channels, month };
-  }, [ru, rates]);
+    return { say, t, num, signed, plural, money, day, subscribers, channels, month };
+  }, [ru, rates, translate]);
 }
 
 export type ChannelText = ReturnType<typeof useChannelText>;

@@ -23,11 +23,10 @@ export function ChannelOverviewV2({ channel, figures, text, actions, onDelete }:
   /** Asks first; left out when the member may not delete. */
   onDelete?: () => void;
 }) {
-  const { t, num } = text;
+  const { say, t, num } = text;
   const access = useAuth().workspace?.access;
   const { owned } = figures;
   const archived = Boolean(channel.archivedAt);
-  const free = channel.preview?.bookingSchedule?.nextAvailableDate;
   const username = channel.username?.replace(/^@/, "").trim();
   const { onSync, onRefreshPublicData, onArchive, onRestore } = actions;
   return (
@@ -39,7 +38,9 @@ export function ChannelOverviewV2({ channel, figures, text, actions, onDelete }:
       {figures.prices.length ? <><h3 className={styles.heading}>{t("Цены за рекламу", "Ad prices")}</h3><PriceGrid figures={figures} text={text} /></> : null}
       {owned ? (
         <Block title={t("Сегодня", "Today")}>
-          {free ? <FreeTimeFact channelId={channel.id} date={free} text={text} /> : null}
+          {archived ? null : channel.preview?.hasPublicationSchedule
+            ? <FreeTimeFact channelId={channel.id} text={text} />
+            : <Fact label={say("channelsV2.nextFree")}>{say("channelsV2.scheduleNotChosen")}</Fact>}
           <Fact label={t("Обычные посты", "Regular posts")} tone={figures.contentLow ? "low" : undefined}>{contentSay(figures, text)}</Fact>
           <Fact label={t("Черновиков", "Drafts")}>{num(figures.drafts)}</Fact>
           <Fact label={t("Ждут вступления", "Waiting to join")}>{figures.pending == null ? t("нет данных", "no data") : num(figures.pending)}</Fact>
