@@ -93,9 +93,10 @@ function useFinanceOverview(v2: boolean) {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
   const [editor, setEditor] = useState<FinanceEditor>(null);
-  useCreateRequest(["expense", "income", "transfer"], (kind) =>
-    setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" }),
-  );
+  useCreateRequest(["finance", "expense", "income", "transfer"], (kind) => {
+    if (kind === "finance" && v2) setEditor({ kind: "money" });
+    else setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" });
+  });
   const [deleting, setDeleting] = useState<Exclude<FinanceEditor, null> | null>(null);
   const [accountScope, setAccountScope] = useState<AccountScope>(v2 ? "all" : "mine");
   const [accountPage, setAccountPage] = useState<PageState>({
@@ -174,12 +175,12 @@ function useFinanceOverview(v2: boolean) {
     enabled:
       accountFilterFocused ||
       (editor?.kind === "transaction" && !editor.item?.adSalePayment) ||
-      editor?.kind === "transfer",
+      editor?.kind === "transfer" || editor?.kind === "money",
   });
   const transactionMembers = useQuery({
     queryKey: ["workspace-members", "select"],
     queryFn: () => workspaceMembersApi.select(),
-    enabled: editor?.kind === "transaction" && !editor.item?.adSalePayment,
+    enabled: editor?.kind === "money" || (editor?.kind === "transaction" && !editor.item?.adSalePayment),
   });
 
   const save = useMutation<unknown, Error, { target: Exclude<FinanceEditor, null>; value: unknown }>({
