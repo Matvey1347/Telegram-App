@@ -654,7 +654,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
 
-      {tab === "sales" ? <AdSalesKindStats /> : null}
+      {tab === "sales" ? <div className={v2 ? "mb-4 empty:hidden" : "contents"}><AdSalesKindStats /></div> : null}
       {tab === "sales" ? (
         <SalesView
           sales={filteredSales}
