@@ -123,22 +123,29 @@ describe('linked ad sale transactions', () => {
     });
   });
 
-  it.each([
-    [true, { client: 'Anna K.', dealKind: 'LEADS' }],
-    [false, {}],
-  ])(
-    'names the client in the list only with access to sales: %s',
-    async (allowed, expected) => {
+  describe('client in the list', () => {
+    const view = 'adSales.sales.view';
+    const own = 'adSales.sales.editOwn';
+    const any = 'adSales.sales.editAny';
+    async function listed(
+      permissions: string[],
+      sale: Record<string, unknown> = {},
+      reversal = false,
+    ) {
       const { transaction, payment } = fixture();
       Object.assign(payment.sale, {
         dealKind: 'LEADS',
         advertiserNameSnapshot: '@Anna K.',
-        advertiserName: '@anna_old',
-        advertiserTelegram: '@anna',
+        advertiserName: '@Anna old',
+        assignedMemberId: 'me',
+        ...sale,
       });
-      const can = jest.fn((_user: string, key: string) =>
-        Promise.resolve(allowed && key === 'adSales.sales.view'),
-      );
+      if (reversal)
+        Object.assign(transaction, {
+          type: 'expense',
+          telegramAdSalePayment: null,
+          telegramAdSalePaymentReversal: payment,
+        });
       const service = new TransactionsService(
         {
           transaction: { findMany: jest.fn(), count: jest.fn() },
@@ -149,19 +156,64 @@ describe('linked ad sale transactions', () => {
         {} as never,
         { ensureSystemCategories: jest.fn() } as never,
         {
-          require: jest.fn().mockResolvedValue({ workspaceId: 'workspace' }),
-          can,
+          require: jest
+            .fn()
+            .mockResolvedValue({ workspaceId: 'workspace', memberId: 'me' }),
+          can: jest.fn((_user: string, key: string) =>
+            Promise.resolve(permissions.includes(key)),
+          ),
         } as never,
       );
+      const item = (await service.findAll('user')).items[0];
+      return { item, whole: JSON.stringify(item) };
+    }
 
-      const { adSalePayment } = (await service.findAll('user')).items[0];
-      const { client, dealKind } = adSalePayment!;
-      expect(JSON.parse(JSON.stringify({ client, dealKind }))).toEqual(
-        expected,
-      );
-      expect(JSON.stringify(adSalePayment).includes('anna')).toBe(false);
-    },
-  );
+    it.each([
+      ['a viewer of all sales', [view], 'other'],
+      ['an editor of any sale', [view, own, any], 'other'],
+      ['the member of the deal', [view, own], 'me'],
+    ])('is named for %s', async (_, permissions, assignedMemberId) => {
+      const { item } = await listed(permissions, { assignedMemberId });
+      expect(item.adSalePayment).toMatchObject({
+        client: 'Anna K.',
+        dealKind: 'LEADS',
+      });
+    });
+
+    it.each([
+      ['without access to sales', [], 'me', false],
+      ["for another member's deal", [view, own], 'other', false],
+      ['for a deal without a member', [view, own], null, false],
+      ["for a reversal of another member's deal", [view, own], 'other', true],
+    ])(
+      'is nowhere in the operation %s',
+      async (_, permissions, assignedMemberId, reversal) => {
+        const { item, whole } = await listed(
+          permissions,
+          { assignedMemberId },
+          reversal,
+        );
+        expect(item.adSalePayment?.kind).toBe(
+          reversal ? 'reversal' : 'payment',
+        );
+        expect(item.adSalePayment).not.toHaveProperty('dealKind');
+        expect(whole).not.toMatch(/anna/i);
+      },
+    );
+
+    it.each([
+      ['  ', 'Anna old'],
+      ['@@', 'Anna old'],
+      [null, 'Anna old'],
+      [' @ Anna K. ', 'Anna K.'],
+    ])(
+      'reads the saved name %p as %s',
+      async (advertiserNameSnapshot, client) => {
+        const { item } = await listed([view], { advertiserNameSnapshot });
+        expect(item.adSalePayment?.client).toBe(client);
+      },
+    );
+  });
 
   it('values linked allocations by payment date and unrecognized cash by ledger date', async () => {
     const { transaction, payment } = fixture();

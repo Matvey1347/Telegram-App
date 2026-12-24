@@ -43,6 +43,7 @@ import {
   assertExpectedEditVersion,
   updatePaymentNotes,
 } from '../../telegram/telegram-ad-sales/telegram-ad-sale-payment-write';
+import { ownAdSalesOnly } from '../../telegram/telegram-ad-sales/own-ad-sales-only';
 import { isSystemDescription } from './system-description';
 import {
   isCalendarDate,
@@ -163,12 +164,16 @@ export class TransactionsService {
       }),
       this.prisma.transaction.count({ where }),
     ]);
-    const withClient = await this.authorization.can(
+    const seesSales = await this.authorization.can(
       userId,
       'adSales.sales.view',
     );
+    const ownOnly = await ownAdSalesOnly(this.authorization, userId);
     const linkedPayments = items.map((item) =>
-      getTransactionAdSalePayment(item, { withClient }),
+      getTransactionAdSalePayment(
+        item,
+        (sale) => seesSales && (!ownOnly || sale.assignedMemberId === memberId),
+      ),
     );
     const [enrichedItems, displayAmounts] = await Promise.all([
       this.purchaseChannels.attach(workspaceId, items),
