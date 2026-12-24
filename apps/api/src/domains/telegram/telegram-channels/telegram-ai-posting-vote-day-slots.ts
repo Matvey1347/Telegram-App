@@ -22,8 +22,6 @@ export function draftIsEmojiVote(modelUsage: unknown) {
   return isEmojiVoteRubric(rubric?.name);
 }
 
-type Queued = { id: string; vote: boolean; lengthId?: string };
-
 /**
  * Assigns drafts to slots in queue order. At most one vote draft lands on each
  * local day; a skipped vote stays in stock for a later slot, and a slot with no
@@ -31,45 +29,29 @@ type Queued = { id: string; vote: boolean; lengthId?: string };
  * every fill of one run and seeded with days that already hold a scheduled vote.
  */
 export function assignDraftsToSlots<Slot>(
-  drafts: Queued[],
+  drafts: { id: string; vote: boolean; lengthId?: string }[],
   slots: Slot[],
   dayOf: (slot: Slot) => string,
   votedDays = new Set<string>(),
-  /** The lengths a slot asks for. A preference: it never costs a slot its post. */
-  wantedLengths?: (slot: Slot) => string[] | undefined,
-): { draft: string; slot: Slot }[] {
-  const plainDays = new Set(votedDays);
-  const plain = fillSlots(drafts, slots, dayOf, plainDays);
-  let chosen = { assignments: plain, days: plainDays };
-  if (wantedLengths) {
-    const days = new Set(votedDays);
-    const assignments = fillSlots(drafts, slots, dayOf, days, wantedLengths);
-    // Taking a later draft early can leave only votes for a day that already has one.
-    if (assignments.length >= plain.length) chosen = { assignments, days };
-  }
-  for (const day of chosen.days) votedDays.add(day);
-  return chosen.assignments;
-}
-
-function fillSlots<Slot>(
-  drafts: Queued[],
-  slots: Slot[],
-  dayOf: (slot: Slot) => string,
-  votedDays: Set<string>,
+  /** The lengths a slot asks for. A preference: it never changes which slots get a post. */
   wantedLengths: (slot: Slot) => string[] | undefined = () => undefined,
 ): { draft: string; slot: Slot }[] {
   const pending = [...drafts];
   const assignments: { draft: string; slot: Slot }[] = [];
   for (const slot of slots) {
     const day = dayOf(slot);
-    const allowed = ({ vote }: { vote: boolean }) => !vote || !votedDays.has(day);
-    const wanted = wantedLengths(slot);
-    let index = wanted?.length
-      ? pending.findIndex((draft) => allowed(draft) && wanted.includes(draft.lengthId ?? ''))
-      : -1;
-    if (index < 0) index = pending.findIndex(allowed);
+    const index = pending.findIndex(({ vote }) => !vote || !votedDays.has(day));
     if (index < 0) continue;
-    const [draft] = pending.splice(index, 1);
+    let draft = pending[index];
+    const wanted = wantedLengths(slot);
+    const fits = (item: { lengthId?: string }) => wanted?.includes(item.lengthId ?? '') === true;
+    if (wanted?.length && !fits(draft)) {
+      // Only a draft of the same kind (vote or not) may step in, and the displaced one takes its
+      // place in the queue, so the daily vote cap meets exactly the same sequence as without lengths.
+      const other = pending.findIndex((item, at) => at > index && item.vote === draft.vote && fits(item));
+      if (other >= 0) [draft, pending[other]] = [pending[other], draft];
+    }
+    pending.splice(index, 1);
     if (draft.vote) votedDays.add(day);
     assignments.push({ draft: draft.id, slot });
   }

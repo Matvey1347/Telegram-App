@@ -35,6 +35,24 @@ describe('slot length order', () => {
     expect(result).toHaveLength(3);
   });
 
+  it('fills exactly the slots and vote days that the queue order alone would, for any stock', () => {
+    let seed = 7;
+    const random = (limit: number) => (seed = (seed * 48271) % 2147483647) % limit;
+    for (let round = 0; round < 2000; round++) {
+      const slots = Array.from({ length: 1 + random(6) }, (_, at) => slot(`2026-01-0${1 + random(3)}T1${at}:00:00Z`));
+      const drafts = Array.from({ length: random(8) }, (_, at) => ({
+        id: `d${at}`, vote: random(2) === 0, lengthId: ['short', 'long'][random(2)],
+      }));
+      const wanted = slots.map(() => [['short', 'long'][random(2)]]);
+      const kinds = (result: { draft: string; slot: { scheduledAt: string } }[]) => result.map(
+        (item) => `${item.slot.scheduledAt}:${drafts.find(({ id }) => id === item.draft)!.vote}`);
+      const plain = assignDraftsToSlots(drafts, slots, dayOf);
+      const preferred = assignDraftsToSlots(drafts, slots, dayOf, new Set(), (item) => wanted[slots.indexOf(item)]);
+      expect(kinds(preferred)).toEqual(kinds(plain));
+      expect(new Set(preferred.map(({ draft }) => draft)).size).toBe(preferred.length);
+    }
+  });
+
   it('aligns a day already under way with the end of the order', () => {
     const wanted = wantedSlotLengths(order, day('2026-01-05', ['15', '18']), dayOf);
     expect([...wanted.values()]).toEqual([['short'], ['long']]);
