@@ -12,7 +12,13 @@ const row = (description: string | null, more = {}) => ({
   ...more,
 });
 const now = { date: new Date('2026-12-24T10:15:30.150Z') };
-const autumn = { folderId: 'folder', folder: { title: 'Autumn' } };
+const promotion = {
+  mutualPromotionParticipantId: 'participant',
+  mutualPromotionParticipant: {
+    folderId: 'folder',
+    folder: { title: 'Autumn' },
+  },
+};
 
 describe('isSystemDescription', () => {
   it.each([
@@ -37,12 +43,7 @@ describe('isSystemDescription', () => {
         memberCompensationSettlement: { notes: null },
       }),
     ],
-    [
-      'a mutual promotion',
-      row('Mutual promotion: Autumn', {
-        mutualPromotionParticipant: autumn,
-      }),
-    ],
+    ['a mutual promotion', row('Mutual promotion: Autumn', promotion)],
   ])('recognizes %s', (_, item) => {
     expect(isSystemDescription(item)).toBe(true);
   });
@@ -74,15 +75,11 @@ describe('isSystemDescription', () => {
     ['a manual expense', row('Mutual promotion: Autumn')],
     [
       'an edited mutual promotion',
-      row('Mutual promotion: My custom note', {
-        mutualPromotionParticipant: autumn,
-      }),
+      row('Mutual promotion: My custom note', promotion),
     ],
     [
       'a mutual promotion with a longer text',
-      row('Mutual promotion: Autumn, paid in cash', {
-        mutualPromotionParticipant: autumn,
-      }),
+      row('Mutual promotion: Autumn, paid in cash', promotion),
     ],
     [
       'an edited reinvestment',
