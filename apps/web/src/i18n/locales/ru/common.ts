@@ -1,10 +1,12 @@
 import en from "@/i18n/locales/en/common";
 import agents from "./agents";
 import dealCard from "./deal-card";
+import postMedia from "./post-media";
 
 const common = {
   ...agents,
   ...dealCard,
+  ...postMedia,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",

@@ -10,6 +10,16 @@ import {
 import { telegramChannelsApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
 import { Button, FormField, Input } from "@/components/ui/primitives";
+import commonEn from "@/i18n/locales/en/common";
+import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+
+/** Interface language; English where a host has no language provider. */
+function useMediaText() {
+  const translate = useOptionalI18n()?.t;
+  return (key: keyof typeof commonEn, values?: TranslationValues) =>
+    translate?.(key, values) ?? interpolateTranslation(commonEn[key], values);
+}
 
 export function TelegramPostMediaUpload({
   value,
@@ -25,11 +35,11 @@ export function TelegramPostMediaUpload({
   dropPrompt,
   browseLabel,
   sizeHint,
-  removeLabel = "Remove media",
-  uploadingLabel = "Uploading media…",
-  urlPlaceholder = "Direct image, video or GIF URL",
-  addLabel = "Add",
-  limitHint = (count) => `Up to ${count} photos/videos; GIF is sent separately.`,
+  removeLabel,
+  uploadingLabel,
+  urlPlaceholder,
+  addLabel,
+  limitHint,
   showUrlInput = true,
   onUploadingChange,
 }: {
@@ -54,6 +64,7 @@ export function TelegramPostMediaUpload({
   showUrlInput?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
 }) {
+  const t = useMediaText();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -66,13 +77,13 @@ export function TelegramPostMediaUpload({
 
   const append = (items: TelegramPostMediaItem[]) => {
     if (items.some((item) => !allowsKind(item.kind))) {
-      pushToast("This post can only use the supported media types.", "error");
+      pushToast(t("postMedia.error.kind"), "error");
       return;
     }
     const next = [...value, ...items].slice(0, itemLimit);
     if (next.some((item) => item.kind === "ANIMATION") && next.length > 1) {
       pushToast(
-        "GIF/animation must be the only media item in a post.",
+        t("postMedia.error.animation"),
         "error",
       );
       return;
@@ -84,7 +95,7 @@ export function TelegramPostMediaUpload({
     if (!files.length) return;
     if (files.some((file) => file.size > maxFileSizeBytes)) {
       pushToast(
-        `Media files must be ${Math.round(maxFileSizeBytes / (1024 * 1024))} MB or smaller.`,
+        t("postMedia.error.size", { size: Math.round(maxFileSizeBytes / (1024 * 1024)) }),
         "error",
       );
       return;
@@ -97,8 +108,8 @@ export function TelegramPostMediaUpload({
     ) {
       pushToast(
         allowedKinds?.length === 1 && allowedKinds[0] === "PHOTO"
-          ? "Only photos can replace this post's media."
-          : "Only photos, GIFs, MP4 and WebM videos are supported.",
+          ? t("postMedia.error.onlyPhotos")
+          : t("postMedia.error.unsupported"),
         "error",
       );
       return;
@@ -113,7 +124,7 @@ export function TelegramPostMediaUpload({
       append(uploaded);
     } catch {
       pushToast(
-        `Media upload failed. Ensure each file is no larger than ${Math.round(maxFileSizeBytes / (1024 * 1024))} MB.`,
+        t("postMedia.error.upload", { size: Math.round(maxFileSizeBytes / (1024 * 1024)) }),
         "error",
       );
     } finally {
@@ -130,7 +141,7 @@ export function TelegramPostMediaUpload({
       const kind = inferTelegramPostMediaKind(normalizedUrl);
       if (!kind) {
         pushToast(
-          "Could not detect the media type. Use a direct image, video or GIF file URL.",
+          t("postMedia.error.unknownUrl"),
           "error",
         );
         return;
@@ -138,7 +149,7 @@ export function TelegramPostMediaUpload({
       append([{ kind, url: normalizedUrl }]);
       setUrl("");
     } catch {
-      pushToast("Enter a valid HTTP or HTTPS media URL.", "error");
+      pushToast(t("postMedia.error.invalidUrl"), "error");
     }
   };
 
@@ -164,12 +175,12 @@ export function TelegramPostMediaUpload({
   };
 
   return (
-    <FormField label={label ?? "Media (photos, video, GIF)"}>
+    <FormField label={label ?? t("dealCard.post.media")}>
       {!readOnly ? (
         <div className="space-y-2">
           <div
             role="region"
-            aria-label={dropAreaLabel ?? "Media drop and paste area"}
+            aria-label={dropAreaLabel ?? t("dealCard.post.mediaArea")}
             className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-5 text-center transition ${
               dragging
                 ? "border-blue-500 bg-blue-950/30 text-white"
@@ -189,8 +200,8 @@ export function TelegramPostMediaUpload({
                 <FileUp size={18} />
               )}
               {uploading
-                ? uploadingLabel
-                : (dropPrompt ?? "Drop or paste photos, video or GIF")}
+                ? (uploadingLabel ?? t("dealCard.post.mediaUploading"))
+                : (dropPrompt ?? t("dealCard.post.mediaDrop"))}
             </span>
             <button
               type="button"
@@ -198,10 +209,10 @@ export function TelegramPostMediaUpload({
               onClick={() => inputRef.current?.click()}
               className="inline-flex h-9 items-center gap-2 rounded-lg border border-blue-500/70 bg-blue-600/15 px-4 text-sm font-medium text-blue-200 transition hover:bg-blue-600/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Upload size={14} /> {browseLabel ?? "Choose files"}
+              <Upload size={14} /> {browseLabel ?? t("dealCard.post.mediaBrowse")}
             </button>
             <span className="text-xs text-neutral-500">
-              {sizeHint ?? "Images, GIFs, MP4, or WebM up to 20 MB"}
+              {sizeHint ?? t("dealCard.post.mediaSize")}
             </span>
             <input
               ref={inputRef}
@@ -225,7 +236,7 @@ export function TelegramPostMediaUpload({
               <Input
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
-                placeholder={urlPlaceholder}
+                placeholder={urlPlaceholder ?? t("dealCard.post.mediaUrl")}
                 disabled={locked}
               />
               <Button
@@ -236,7 +247,7 @@ export function TelegramPostMediaUpload({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Link2 size={15} />
-                  {addLabel}
+                  {addLabel ?? t("dealCard.post.mediaAdd")}
                 </span>
               </Button>
             </div>
@@ -252,12 +263,12 @@ export function TelegramPostMediaUpload({
             >
               <MediaThumbnail item={item} />
               <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
-                {item.kind}
+                {t(`postMedia.kind.${item.kind}`)}
               </span>
               {!readOnly ? (
                 <button
                   type="button"
-                  aria-label={removeLabel}
+                  aria-label={removeLabel ?? t("dealCard.post.mediaRemove")}
                   disabled={locked}
                   onClick={() =>
                     onChange(value.filter((_, position) => position !== index))
@@ -274,7 +285,7 @@ export function TelegramPostMediaUpload({
       {!readOnly && value.length < itemLimit ? (
         <p className="mt-1 text-xs text-neutral-500">
           <Plus size={11} className="mr-1 inline" />
-          {limitHint(itemLimit)}
+          {limitHint?.(itemLimit) ?? t("dealCard.post.mediaLimit", { count: itemLimit })}
         </p>
       ) : null}
     </FormField>

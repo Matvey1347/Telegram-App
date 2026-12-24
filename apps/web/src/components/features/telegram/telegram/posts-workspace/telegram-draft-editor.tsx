@@ -318,6 +318,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
                 setAssignedMemberId(value || null);
               }}
               defaultToCurrent={!editing}
+              unassignedLabel={t("channelReminders.unassigned")}
               disabled={busy}
             />
           </FormField>
@@ -457,7 +458,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
           />
         </div>
       ) : null}
-      <FormField label="Remove after publication">
+      <FormField label={t("telegram.posts.editor.removeAfter")}>
         <div className="space-y-1.5">
           <Select
             value={postBatchFormatValue(
@@ -471,12 +472,12 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
           >
             {POST_BATCH_FORMAT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {option.value === "permanent" ? t("telegram.posts.editor.noAutoDelete") : option.label}
               </option>
             ))}
           </Select>
           <p className="text-xs text-neutral-500">
-            The post will be deleted from Telegram after publication.
+            {t("telegram.posts.editor.removeAfterHint")}
           </p>
         </div>
       </FormField>

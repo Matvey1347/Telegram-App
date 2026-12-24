@@ -467,7 +467,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
         supportedFiles.map((file) => telegramChannelsApi.uploadManagedPostMedia(file)),
       );
       const images = uploaded.filter((item) => item.kind === "PHOTO");
-      if (!images.length) throw new Error("The pasted file is not a supported image.");
+      if (!images.length) throw new Error(t("telegram.posts.editorComponents.images.errors.unsupported"));
       const blocks = images.map((item) => `![Image](${item.url})`).join("\n\n");
       const current = lastKnownValueRef.current;
       const insertion = `${start > 0 && !current.slice(0, start).endsWith("\n\n") ? "\n\n" : ""}${blocks}${end < current.length && !current.slice(end).startsWith("\n\n") ? "\n\n" : ""}`;
@@ -475,10 +475,10 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
         `${current.slice(0, start)}${insertion}${current.slice(end)}`,
         start + insertion.length,
       );
-      pushToast("Image inserted into the publication text.", "success");
+      pushToast(t("telegram.posts.editorComponents.images.inserted"), "success");
     } catch (error) {
       pushToast(
-        error instanceof Error ? error.message : "Could not upload the pasted image.",
+        error instanceof Error ? error.message : t("telegram.posts.editorComponents.images.errors.pasteFailed"),
         "error",
       );
     } finally {
