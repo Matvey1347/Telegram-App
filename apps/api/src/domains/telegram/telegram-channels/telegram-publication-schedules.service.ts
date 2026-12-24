@@ -555,6 +555,32 @@ export class TelegramPublicationSchedulesService {
           : [];
       }),
     );
+    // A place can be sold before its post exists. Only the fact is read: no client, no price.
+    // Content slots keep counting posts alone, so the autopilot plans exactly as before.
+    const hasAdSlots = [...slotsByChannel.values()].some((slots) =>
+      slots.some((slot) => slot.kind === 'AD'),
+    );
+    const sold = new Set<string>(
+      mode === 'reservations' && hasAdSlots
+        ? (
+            await this.prisma.telegramAdSalePlacement.findMany({
+              where: {
+                workspaceId,
+                telegramChannelId: { in: channelIds },
+                status: {
+                  in: ['RESERVED', 'SCHEDULED', 'PUBLISHED', 'COMPLETED'],
+                },
+                deletedAt: null,
+                scheduledAt: { gte: from, lt: to },
+              },
+              select: { telegramChannelId: true, scheduledAt: true },
+            })
+          ).map(
+            (placement) =>
+              `${placement.telegramChannelId}:${placement.scheduledAt.toISOString()}`,
+          )
+        : [],
+    );
     const result: TelegramPublicationSlotOccurrencesByChannel = {};
     const now = Date.now();
     const uniqueSlots = new Map(
@@ -591,7 +617,8 @@ export class TelegramPublicationSchedulesService {
       const rows: TelegramPublicationSlotOccurrence[] = [];
       for (const slot of slotsByChannel.get(channelId) ?? []) {
         for (const scheduledAt of timesBySlot.get(slot.id) ?? []) {
-          const reservation = occupied.get(`${channelId}:${scheduledAt}`);
+          const place = `${channelId}:${scheduledAt}` as const;
+          const reservation = occupied.get(place);
           rows.push({
             slotId: slot.id,
             scheduledAt,
@@ -600,11 +627,12 @@ export class TelegramPublicationSchedulesService {
             isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
             time: publicationScheduleTimeForDisplay(slot.time),
             timezone,
-            state: reservation
-              ? 'OCCUPIED'
-              : Date.parse(scheduledAt) <= now
-                ? 'PAST'
-                : 'AVAILABLE',
+            state:
+              reservation || (slot.kind === 'AD' && sold.has(place))
+                ? 'OCCUPIED'
+                : Date.parse(scheduledAt) <= now
+                  ? 'PAST'
+                  : 'AVAILABLE',
             postId: reservation?.id ?? null,
             postTitle: reservation?.title ?? null,
           });

@@ -11,6 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 import {
   partnerPresenter,
@@ -38,11 +39,12 @@ const saleSelect = {
   advertiserTelegram: true,
   advertiser: { select: partnerSelect },
   financeSkipped: true,
+  dealKind: true,
   placements: { select: { agreedPrice: true } },
   payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
 } satisfies Prisma.TelegramAdSaleSelect;
 
-/** The ad calendar's rule: nothing received is unpaid, unless the deal was agreed as free. */
+/** The deal's own rule: nothing received is unpaid, unless the deal was agreed as free. */
 function isSalePaid(
   sale: Prisma.TelegramAdSaleGetPayload<{ select: typeof saleSelect }>,
 ) {
@@ -51,8 +53,11 @@ function isSalePaid(
     0,
     ...sale.placements.map((p) => p.agreedPrice),
   );
-  const received = Prisma.Decimal.sum(0, ...sale.payments.map((p) => p.amount));
-  return received.gt(0) && received.gte(agreed);
+  const paid = Prisma.Decimal.sum(0, ...sale.payments.map((p) => p.amount));
+  return (
+    paid.gt(0) &&
+    settleSale({ dealKind: sale.dealKind, paid, agreed }).outstanding.lte(0)
+  );
 }
 
 export async function readDashboardCalendar(

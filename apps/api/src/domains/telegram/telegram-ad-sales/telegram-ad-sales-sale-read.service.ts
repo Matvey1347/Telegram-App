@@ -21,6 +21,7 @@ import { TelegramAdSalesQueryDto } from './dto';
 import { buildTelegramAdSaleListWhere } from './telegram-ad-sales-sale-list-query';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
+import { settleSale } from './domain/sale-settlement';
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -196,13 +197,6 @@ type PaymentRow = {
   status: TelegramAdSalePaymentStatus;
 };
 
-function paymentStatus(totalPaid: Prisma.Decimal, totalAgreed: Prisma.Decimal) {
-  if (totalPaid.eq(0)) return 'UNPAID' as const;
-  if (totalPaid.lt(totalAgreed)) return 'PARTIALLY_PAID' as const;
-  if (totalPaid.eq(totalAgreed)) return 'PAID' as const;
-  return 'OVERPAID' as const;
-}
-
 @Injectable()
 export class TelegramAdSalesSaleReadService {
   constructor(
@@ -356,12 +350,11 @@ export class TelegramAdSalesSaleReadService {
     const latestPayment = [...activePayments].sort(
       (left, right) => right.paidAt.getTime() - left.paidAt.getTime(),
     )[0];
-    const outstanding = totalPaid.gte(totalAgreed)
-      ? decimal(0)
-      : totalAgreed.sub(totalPaid);
-    const overpaid = totalPaid.gt(totalAgreed)
-      ? totalPaid.sub(totalAgreed)
-      : decimal(0);
+    const { status: paymentStatus, outstanding, overpaid } = settleSale({
+      dealKind: sale.dealKind,
+      paid: totalPaid,
+      agreed: totalAgreed,
+    });
     return {
       id: sale.id,
       workspaceId: sale.workspaceId,
@@ -438,7 +431,7 @@ export class TelegramAdSalesSaleReadService {
       totalPaidAmount: decimalToString(totalPaid),
       outstandingAmount: decimalToString(outstanding),
       overpaidAmount: decimalToString(overpaid),
-      paymentStatus: paymentStatus(totalPaid, totalAgreed),
+      paymentStatus,
       totalAmountInPrimaryCurrency: decimalToString(totalPrimary),
       paymentSummary: latestPayment
         ? {

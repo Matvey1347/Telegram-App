@@ -10,10 +10,11 @@ import { authKeys } from "@/lib/query-keys";
 import { useAiText } from "./ai-copy";
 import { aiPermissions } from "./ai-format";
 
-export type AiSectionTab = "usage" | "agents" | "settings";
+export type AiSectionTab = "usage" | "limits" | "agents" | "settings";
 
-const TABS: readonly { id: AiSectionTab; href: string; label: string }[] = [
+const TABS: readonly { id: AiSectionTab; href: string; label: string; v2Only?: boolean }[] = [
   { id: "usage", href: "/ai/usage", label: "Spending" },
+  { id: "limits", href: "/ai/limits", label: "Limits", v2Only: true },
   { id: "agents", href: "/ai/agents", label: "Agents" },
   { id: "settings", href: "/ai/settings", label: "Settings" },
 ];
@@ -68,7 +69,7 @@ export function AiSection({
                 aria-label={t("AI sections")}
                 className="flex flex-wrap gap-2"
               >
-                {TABS.map((tab) => (
+                {TABS.filter((tab) => !tab.v2Only).map((tab) => (
                   <Link
                     key={tab.id}
                     href={tab.href}

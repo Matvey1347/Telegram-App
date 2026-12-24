@@ -8,8 +8,6 @@
 .bar>button:last-child { display:flex; width:auto; min-width:118px; justify-content:space-between; margin-left:auto; padding:8px 12px; border-radius:12px; font-size:15px; }
 .channels { display:flex; gap:8px; overflow-x:auto; margin:0 -16px 6px; padding:4px 16px 8px; scrollbar-width:none; }
 .channels button { display:grid; place-items:center; min-width:44px; flex:none; height:44px; border-radius:14px; }
-.channels :is(div,img) { border-radius:14px; border:none; background-color:var(--color-neutral-950); }
-.channels button>div { width:40px; height:40px; }
 .channels button:first-child { padding:0 14px; font-size:14px; background:var(--color-neutral-950); font-weight:560; }
 .channels button:first-child[aria-pressed=true] { background:var(--color-blue-950); color:var(--color-blue-300); }
 .channels button[aria-pressed=true]:not(:first-child) { box-shadow:0 0 0 2px var(--color-blue-500); }
