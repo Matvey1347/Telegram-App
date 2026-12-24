@@ -1,6 +1,6 @@
+import crmClients from "./crm-clients";
 import en from "@/i18n/locales/en/common";
 import agents from "./agents";
-import crmClients from "./crm-clients";
 
 const common = {
   ...agents,

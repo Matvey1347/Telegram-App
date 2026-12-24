@@ -1,9 +1,9 @@
 import type { TranslationCatalog } from "@/i18n/types";
+import crmClients from "./crm-clients";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
 import agents from "./agents";
-import crmClients from "./crm-clients";
 
 const common = {
   ...agents,
