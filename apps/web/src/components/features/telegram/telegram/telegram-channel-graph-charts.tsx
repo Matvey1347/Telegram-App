@@ -54,29 +54,29 @@ export function TelegramChannelAudienceChart({
             data={chartRows}
             margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
           >
-            <CartesianGrid stroke="#1e293b" strokeDasharray="4 4" />
+            <CartesianGrid stroke="var(--nx-chart-grid, #1e293b)" strokeDasharray="4 4" />
             <XAxis
               dataKey="timestamp"
               type="number"
               domain={["dataMin", "dataMax"]}
               tickFormatter={(value) => formatLocalDate(value)}
-              tick={{ fill: "#94a3b8", fontSize: 12 }}
+              tick={{ fill: "var(--nx-chart-axis, #94a3b8)", fontSize: 12 }}
               minTickGap={24}
             />
-            <YAxis tick={{ fill: "#94a3b8", fontSize: 12 }} width={48} />
+            <YAxis tick={{ fill: "var(--nx-chart-axis, #94a3b8)", fontSize: 12 }} width={48} />
             <Tooltip
               labelFormatter={(value) => formatLocalDateTime(value)}
               contentStyle={{
-                background: "#020617",
-                border: "1px solid #334155",
+                background: "var(--nx-chart-tip, #020617)",
+                border: "1px solid var(--nx-chart-tip-line, #334155)",
                 borderRadius: 10,
               }}
-              labelStyle={{ color: "#e2e8f0" }}
+              labelStyle={{ color: "var(--nx-chart-tip-ink, #e2e8f0)" }}
             />
             <Line
               type="linear"
               dataKey="subscribersCount"
-              stroke="#38bdf8"
+              stroke="var(--nx-chart-sky, #38bdf8)"
               strokeWidth={2}
               dot={false}
               name="Subscribers"
@@ -84,7 +84,7 @@ export function TelegramChannelAudienceChart({
             <Line
               type="linear"
               dataKey="activeSubscribersEstimate"
-              stroke="#22c55e"
+              stroke="var(--nx-chart-green, #22c55e)"
               strokeWidth={2}
               dot={false}
               name="Active estimate"
@@ -109,24 +109,24 @@ export function MtprotoGraphChart({
             data={chart.rows}
             margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
           >
-            <CartesianGrid stroke="#1e293b" strokeDasharray="4 4" />
+            <CartesianGrid stroke="var(--nx-chart-grid, #1e293b)" strokeDasharray="4 4" />
             <XAxis
               dataKey="timestamp"
               type="number"
               domain={["dataMin", "dataMax"]}
               tickFormatter={(value) => formatLocalDate(value)}
-              tick={{ fill: "#94a3b8", fontSize: 12 }}
+              tick={{ fill: "var(--nx-chart-axis, #94a3b8)", fontSize: 12 }}
               minTickGap={24}
             />
-            <YAxis tick={{ fill: "#94a3b8", fontSize: 12 }} width={42} />
+            <YAxis tick={{ fill: "var(--nx-chart-axis, #94a3b8)", fontSize: 12 }} width={42} />
             <Tooltip
               labelFormatter={(value) => formatLocalDateTime(value)}
               contentStyle={{
-                background: "#020617",
-                border: "1px solid #334155",
+                background: "var(--nx-chart-tip, #020617)",
+                border: "1px solid var(--nx-chart-tip-line, #334155)",
                 borderRadius: 10,
               }}
-              labelStyle={{ color: "#e2e8f0" }}
+              labelStyle={{ color: "var(--nx-chart-tip-ink, #e2e8f0)" }}
             />
             {chart.series.map((series) =>
               series.type === "bar" ? (

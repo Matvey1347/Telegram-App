@@ -267,6 +267,10 @@ describe("AdCampaignsTable admission view analytics", () => {
       }),
     ]);
 
+    // Контейнер скролла для узких экранов (~390px) сохраняется.
+    const table = container.querySelector("table") as HTMLElement;
+    expect(table.parentElement?.className).toContain("table-scroll");
+    expect(table.className).toContain("min-w-[1120px]");
     expect(screen.getAllByText("View uplift").length).toBeGreaterThan(0);
     expect(screen.getByText("Exact")).toBeInTheDocument();
     expect(screen.getByText(/\+500/)).toBeInTheDocument();

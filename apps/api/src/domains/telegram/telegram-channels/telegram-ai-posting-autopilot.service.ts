@@ -15,23 +15,31 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
-
-
+import { autopilotLeases } from './telegram-ai-posting-autopilot-leases';
+import {
+  AutopilotReportOutbox,
+  REPORT_STAGE,
+  waitingReportStage,
+} from './telegram-ai-posting-autopilot-report-outbox';
 
 @Injectable()
 export class TelegramAiPostingAutopilotService {
+  private readonly reports: AutopilotReportOutbox;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
     private readonly workspace: WorkspaceService,
     private readonly notifications: TelegramAiPostingAutopilotNotificationService,
     @Optional() private readonly deployment?: AiDeploymentConfig,
-  ) {}
+  ) {
+    this.reports = new AutopilotReportOutbox(prisma, notifications);
+  }
 
   async nextDueAt() {
     if (this.deployment?.postingAutopilotEnabled === false) return null;
     const now = new Date();
-    const [next, leased, deliveryAt] = await Promise.all([
+    const [next, leased, deliveryAt, reportAt] = await Promise.all([
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
           autopilotEnabled: true,
@@ -55,8 +63,9 @@ export class TelegramAiPostingAutopilotService {
           strict: false,
         })
         .then((service) => service.nextDueDeliveryAt()),
+      this.reports.nextAttemptAt(),
     ]);
-    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt]
+    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt, reportAt]
       .filter((value): value is Date => value instanceof Date)
       .sort((left, right) => left.getTime() - right.getTime());
     return values[0] ?? null;
@@ -109,20 +118,20 @@ export class TelegramAiPostingAutopilotService {
     } catch {
       totals.notificationFailures++;
     }
-    if (due.length) {
-      const retentionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60_000);
+    const flushReports = async () => {
       try {
-        await this.prisma.telegramAiPostingAutopilotRun.deleteMany({
-          where: { createdAt: { lt: retentionCutoff } },
-        });
+        await this.reports.flush();
       } catch {
-        // Retention cleanup must not block active channel runs.
+        totals.notificationFailures++;
       }
-    }
-    const reports = new Map<string, { channelId: string; runId: string; result: Parameters<TelegramAiPostingAutopilotNotificationService['emitRunSummary']>[3] }[]>();
-    for (const row of due) {
-      const owner = randomUUID();
+    };
+    // Results left by a batch that died or could not queue its report.
+    await flushReports();
+    const batchId = randomUUID();
+    const processRow = async (row: (typeof due)[number], owner: string) => {
       let claim: { count: number };
+      if (autopilotLeases.stopping()) return;
+      autopilotLeases.hold(owner, row.id);
       try {
         claim = await this.prisma.telegramAiPostingSettings.updateMany({
           where: {
@@ -142,9 +151,10 @@ export class TelegramAiPostingAutopilotService {
         });
       } catch {
         totals.failed++;
-        continue;
+        return;
       }
-      if (!claim.count) continue;
+      if (!claim.count) return;
+      if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
       totals.processed++;
       let run: { id: string } | null = null;
       try {
@@ -157,6 +167,7 @@ export class TelegramAiPostingAutopilotService {
             trigger: row.autopilotRetryOfRunId ? 'MANUAL_RETRY' : 'WEEKLY_DUE',
             status: 'RUNNING',
             currentStage: 'START',
+            ...waitingReportStage(batchId),
           },
         });
       } catch {
@@ -178,8 +189,10 @@ export class TelegramAiPostingAutopilotService {
             },
           })
           .catch(() => undefined);
-        continue;
+        return;
       }
+      autopilotLeases.run(owner, run.id);
+      if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
       try {
         const result = await this.processChannel(
           row.workspaceId,
@@ -189,43 +202,79 @@ export class TelegramAiPostingAutopilotService {
         );
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
-        if (result.status === 'STOPPED') {
+        // A shutdown took the lease: the run still keeps what it saved, and its report waits.
+        const interrupted = await autopilotLeases.settleInterrupted(this.prisma, owner);
+        if (interrupted || result.status === 'STOPPED') {
           await this.prisma.telegramAiPostingSettings.updateMany({
             where: { id: row.id, autopilotLeaseOwner: owner },
             data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
           });
-          await this.prisma.telegramAiPostingAutopilotRun.update({
-            where: { id: run.id },
+          // One transaction: the report never sees a held stage without the stored summary.
+          await this.prisma.$transaction(async (tx) => {
+            await tx.telegramAiPostingAutopilotRun.update({
+              where: { id: run.id },
+              data: {
+                status: 'STOPPED',
+                currentStage: 'STOPPED',
+                completedAt: new Date(),
+                summary: result,
+              },
+            });
+            await tx.telegramAiPostingAutopilotStage.updateMany({
+              where: { runId: run.id, stage: REPORT_STAGE },
+              data: { status: 'DEFERRED' },
+            });
+          });
+          return;
+        }
+        const releaseWhere = {
+          id: row.id,
+          autopilotLeaseOwner: owner,
+          autopilotEnabled: true,
+          autopilotLeaseExpiresAt: { gt: new Date() },
+        };
+        const outcome = {
+          autopilotLeaseOwner: null,
+          autopilotLeaseExpiresAt: null,
+          autopilotLastRunAt: new Date(),
+          autopilotLastStatus: result.status,
+          autopilotLastError: result.errors.join('; ').slice(0, 1000) || null,
+          autopilotLastSummary: result,
+        };
+        // One transaction: the lease is never released without the stored result.
+        const released = await this.prisma.$transaction(async (tx) => {
+          let release = await tx.telegramAiPostingSettings.updateMany({
+            where: { ...releaseWhere, autopilotNextRunAt: row.autopilotNextRunAt },
             data: {
-              status: 'STOPPED',
-              currentStage: 'STOPPED',
+              ...outcome,
+              // A retry within the hour counts from the end: the run itself may outlast it.
+              autopilotNextRunAt: new Date(
+                (result.nextCheckHours < 1 ? Date.now() : now.getTime()) + result.nextCheckHours * 60 * 60_000),
+              autopilotRetryOfRunId: null,
+            },
+          });
+          // The owner requested an earlier run while this one was working: keep that request.
+          if (!release.count)
+            release = await tx.telegramAiPostingSettings.updateMany({
+              where: releaseWhere,
+              data: outcome,
+            });
+          if (!release.count) return release;
+          await tx.telegramAiPostingAutopilotRun.update({
+            where: { id: run!.id },
+            data: {
+              status: result.status,
+              currentStage: 'COMPLETE',
               completedAt: new Date(),
               summary: result,
             },
           });
-          continue;
-        }
-        const released = await this.prisma.telegramAiPostingSettings.updateMany(
-          {
-            where: {
-              id: row.id,
-              autopilotLeaseOwner: owner,
-              autopilotEnabled: true,
-              autopilotLeaseExpiresAt: { gt: new Date() },
-            },
-            data: {
-              autopilotNextRunAt: new Date(Date.now() + result.nextCheckHours * 60 * 60_000),
-              autopilotLeaseOwner: null,
-              autopilotLeaseExpiresAt: null,
-              autopilotLastRunAt: new Date(),
-              autopilotLastStatus: result.status,
-              autopilotLastError:
-                result.errors.join('; ').slice(0, 1000) || null,
-              autopilotLastSummary: result,
-              autopilotRetryOfRunId: null,
-            },
-          },
-        );
+          await tx.telegramAiPostingAutopilotStage.updateMany({
+            where: { runId: run!.id, stage: REPORT_STAGE },
+            data: { status: 'PENDING', startedAt: new Date() },
+          });
+          return release;
+        });
         if (!released.count) {
           const current = await this.prisma.telegramAiPostingSettings.findFirst(
             {
@@ -241,6 +290,7 @@ export class TelegramAiPostingAutopilotService {
               where: { id: row.id, autopilotLeaseOwner: owner },
               data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
             });
+            await this.holdStoppedReport(run.id);
             await this.prisma.telegramAiPostingAutopilotRun.update({
               where: { id: run.id },
               data: {
@@ -250,28 +300,16 @@ export class TelegramAiPostingAutopilotService {
                 summary: result,
               },
             });
-            continue;
+            return;
           }
           throw new ConflictException('AI_POSTING_AUTOPILOT_LEASE_LOST');
         }
-        await this.prisma.telegramAiPostingAutopilotRun.update({
-          where: { id: run.id },
-          data: {
-            status: result.status,
-            currentStage: 'COMPLETE',
-            completedAt: new Date(),
-            summary: result,
-          },
-        });
-        if (result.generated || result.errors.length)
-          reports.set(row.workspaceId, [
-            ...(reports.get(row.workspaceId) ?? []),
-            { channelId: row.telegramChannelId, runId: run.id, result },
-          ]);
       } catch (error) {
+        if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
         totals.failed++;
         const errorType = classifyAutopilotError(error);
         await Promise.allSettled([
+          this.skipReport(run.id),
           this.prisma.telegramAiPostingAutopilotRun.update({
             where: { id: run.id },
             data: {
@@ -311,6 +349,7 @@ export class TelegramAiPostingAutopilotService {
           }),
         ]);
         try {
+          await this.reports.release(row.workspaceId, row.telegramChannelId);
           await this.notifications.emitRunFailure(
             row.workspaceId,
             row.telegramChannelId,
@@ -321,10 +360,44 @@ export class TelegramAiPostingAutopilotService {
           // Notification failure is separately recorded by its adapter when possible.
         }
       }
+        };
+    // Every due channel starts at once (at most 20), so none queues behind slow ones.
+    const timer = setInterval(() => void flushReports(), 60_000);
+    timer.unref?.();
+    try {
+      await Promise.all(
+        due.map(async (row) => {
+          const owner = randomUUID();
+          try {
+            await processRow(row, owner);
+          } finally {
+            autopilotLeases.drop(owner);
+          }
+          await flushReports();
+        }),
+      );
+    } finally {
+      clearInterval(timer);
     }
-    for (const [workspaceId, items] of reports)
-      await this.notifications.emitCombinedRunSummary(workspaceId, items);
     return totals;
+  }
+
+  /**
+   * A stopped run keeps its saved drafts and costs: its report waits (DEFERRED)
+   * until the next run of the set attaches it to one report.
+   */
+  private holdStoppedReport(runId: string) {
+    return this.prisma.telegramAiPostingAutopilotStage.updateMany({
+      where: { runId, stage: REPORT_STAGE },
+      data: { status: 'DEFERRED' },
+    });
+  }
+
+  private skipReport(runId: string) {
+    return this.prisma.telegramAiPostingAutopilotStage.updateMany({
+      where: { runId, stage: REPORT_STAGE },
+      data: { status: 'SKIPPED' },
+    });
   }
 
   private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string) {

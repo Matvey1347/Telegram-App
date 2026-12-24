@@ -211,6 +211,17 @@ describe('TelegramAdSalesQuotePreviewService', () => {
         currency: 'USD',
       },
     });
+    const quote = result.items[0].quote!;
+    expect(
+      JSON.stringify({
+        targetCpm: quote.targetCpm,
+        recommendedPrice: quote.recommendedPrice,
+        minimumPrice: quote.minimumPrice,
+        currency: quote.currency,
+      }),
+    ).toBe(
+      '{"targetCpm":"0.3","recommendedPrice":"0.3","minimumPrice":"0.25","currency":"USD"}',
+    );
   });
 
   it('returns a per-placement error when the requested conversion rate is unavailable', async () => {

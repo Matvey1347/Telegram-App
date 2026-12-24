@@ -35,10 +35,8 @@ import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
-import {
-  assertHistoricalMergeable,
-  combineHistoricalPlans,
-} from './cross-promotion-plan-merge';
+import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
+import { cancelledUnsent } from './cross-promotion-placement-mappers';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -57,6 +55,7 @@ const json = <T>(value: unknown, fallback: T): T =>
 @Injectable()
 export class CrossPromotionPlansService {
   private readonly placements: CrossPromotionPlanPlacementStore;
+  private readonly history: CrossPromotionPlanHistoryService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -70,6 +69,7 @@ export class CrossPromotionPlansService {
       readService,
       publicationPostResolver,
     );
+    this.history = new CrossPromotionPlanHistoryService(prisma, readService);
   }
 
   async refreshInviteLinkData(userId: string, id: string) {
@@ -422,39 +422,9 @@ export class CrossPromotionPlansService {
     return this.workspace(userId).then((ws) => this.placements.releaseAddition(ws, id, claim));
   }
 
-  /**
-   * A direct exchange is one commercial agreement even when its two sides
-   * publish a different number of posts.  Older records represented every
-   * extra post as another plan.  Merge their immutable history rather than
-   * scheduling, deleting, or re-sending anything to Telegram.
-   */
   async mergeHistorical(userId: string, id: string, sourcePlanId: string) {
     const workspaceId = await this.workspace(userId);
-    if (!sourcePlanId || sourcePlanId === id) {
-      throw new BadRequestException('Choose a different promotion to combine');
-    }
-    const [target, source] = await Promise.all(
-      [id, sourcePlanId].map((planId) =>
-        this.prisma.crossPromotionPlan.findFirst({
-          where: { id: planId, workspaceId },
-        }),
-      ),
-    );
-    if (!target || !source) {
-      throw new NotFoundException('Cross-promotion plan not found');
-    }
-    assertHistoricalMergeable(target, source);
-    const data = combineHistoricalPlans(target, source);
-    const merged = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.crossPromotionPlan.update({
-        where: { id: target.id },
-        data,
-      });
-      // No managed post is deleted: its id is now owned by the merged plan.
-      await tx.crossPromotionPlan.delete({ where: { id: source.id } });
-      return row;
-    });
-    return this.readService.shape(workspaceId, merged);
+    return this.history.mergeHistorical(workspaceId, id, sourcePlanId);
   }
 
   async rename(userId: string, id: string, title: string) {
@@ -585,11 +555,13 @@ export class CrossPromotionPlansService {
         scheduleMode: true,
         scheduledAt: true,
         telegramMessageIds: true,
+        telegramRemoteStatus: true,
       },
     });
     return {
       workspaceId,
       remotePostIds: remotePosts.map((post) => post.id),
+      cancelledPostIds: remotePosts.filter(cancelledUnsent).map(({ id }) => id),
       overdueNativePosts: remotePosts
         .filter(
           (post) =>

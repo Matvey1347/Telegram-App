@@ -3,7 +3,7 @@ id: 9466
 title: Сценарий E2E свежести статистики канала на мобильном
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9466
 depends: [9358]
 links: issue #1416
@@ -21,3 +21,4 @@ estimate: 1
 - Проверки сценария: ширина 390 px без горизонтального скролла; рейтинг (`/dashboard/comparison`) совпадает со списком (`sourceHealth`); после PATCH `syncIncludeChannelStats: false` и перезагрузки бейдж «Data stale» исчезает только у выбранного канала, у второго канала остаётся; API даёт `isStale: false`.
 - CI на коммите `7c7d43fc0` (тот же стек, что локальный `pnpm test:e2e`, отдельная e2e_* база): `e2e-owner-flows` — success, все 7 проверок зелёные.
 - Локальный прогон: `pnpm test:e2e channel-sync-health` на локальном Postgres 17 (отдельная e2e_owner_flows, TCP 127.0.0.1), API :4000 и web :3000 собраны из этого ветки — `PASS`, 2 с.
+- Дымовая проверка прода 2026-12-22 (10:42 UTC): api.nexeloq.com и www.nexeloq.com — `a1c881c45`, groshly — `70338dad3`, оба содержат `daec799c7`; health `ok`, приложения открываются (200). Данные на проде не создавались.

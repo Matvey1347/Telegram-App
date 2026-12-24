@@ -39,6 +39,9 @@ export type TelegramScheduledMessage = {
   cancellationIdentity?: string;
   cancellationContentIdentity?: string;
   cancellationPayload?: string;
+  /** Both are set only by the exact published-identity read. */
+  hasReplyMarkup?: boolean;
+  captionIdentity?: string | null;
   id: string;
   text: string;
   html: string;
@@ -54,6 +57,7 @@ export type TelegramManagedPostHistory = {
   recentPublished: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
   scheduledLookupComplete: boolean;
   scheduled: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
+  scheduledQueue?: TelegramScheduledMessage[];
 };
 
 export type ResolvedTelegramCustomEmojiPack = {

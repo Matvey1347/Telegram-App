@@ -137,6 +137,33 @@ describe('TelegramAiPostingImageService', () => {
     ]);
   });
 
+  it('rejects a matching form without a connection to the post and keeps the relevant retry', async () => {
+    const verdict = (candidateObservation: string, candidateConnection?: string) => ({
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { reply: JSON.stringify({ candidateIndex: 1, candidateObservation, candidateForm: 'abstract', candidateConnection }) },
+    });
+    gateway.execute
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(verdict('A collage around a door hinge'))
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(verdict(
+        'Two interrupted strokes that rejoin',
+        'The break and reconnection depict returning to a conversation after a pause.',
+      ));
+
+    const result = await service.resolve({
+      ...request('ai'),
+      publicationText: 'May we return to the conversation?',
+      visualDirection: 'abstract',
+      requireVisualConnection: true,
+    });
+
+    expect(result.readiness).toBe('READY');
+    expect(gateway.execute).toHaveBeenCalledTimes(4);
+    expect(gateway.execute.mock.calls[1][0].input).toContain('candidateConnection');
+    expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
+  });
+
   it('rechecks the same artwork after an unreadable review and stores it with a typeset greeting', async () => {
     gateway.execute.mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
       .mockResolvedValueOnce({
@@ -194,6 +221,30 @@ describe('TelegramAiPostingImageService', () => {
     expect(result).toEqual(expect.objectContaining({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' }));
     expect(media.persistImageBytes).not.toHaveBeenCalled();
     expect(gateway.execute.mock.calls[2][0].input).toContain('without letters');
+  });
+
+  it('falls back to the overlay in AUTOMATIC mode when the styled daily lettering is rejected', async () => {
+    const bad = {
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { candidateIndex: 1, candidateObservation: 'Quiet window', embeddedGreeting: true, visibleGreeting: 'Добрaніч!' },
+    };
+    const good = {
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { candidateIndex: 1, candidateObservation: 'Quiet window', embeddedGreeting: false, visibleGreeting: '' },
+    };
+    gateway.execute
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(bad)
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(good);
+    const result = await service.resolve({
+      ...request('ai'), mode: 'AUTOMATIC',
+      postcard: { profile: 'daily', wish: 'Добраніч!', ordinal: 1, styled: true },
+    });
+    expect(result.readiness).toBe('READY');
+    expect(gateway.execute.mock.calls[2][0].input).toContain('without letters');
+    const [stored] = media.persistImageBytes.mock.calls[0][0];
+    expect(stored.bytes).not.toEqual(imageBytes);
   });
 
   it('does not store an image whose bytes already appeared in this run', async () => {

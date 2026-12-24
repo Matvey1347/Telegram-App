@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -13,10 +12,7 @@ import {
   LoadingState,
   PageHeader,
 } from "@/components/ui/primitives";
-import { adCampaignsApi } from "@/lib/api";
-import { adCampaignKeys } from "@/lib/query-keys";
-import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
-import { useAppToast } from "@/providers/toast-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 
 import {
   formatDateTime,
@@ -31,46 +27,18 @@ import {
 } from "./ad-campaign-detail-panels";
 
 import { RetentionPanel } from "./ad-campaign-retention-panel";
+import { AdCampaignFunnelInsights } from "./ad-campaign-funnel-insights";
 import { displayCampaignTitle } from "./campaign-display-title";
-
-function errorMessage(error: unknown, fallback: string) {
-  const message = (
-    error as { response?: { data?: { message?: unknown } } } | null
-  )?.response?.data?.message;
-  if (Array.isArray(message)) return message.join(", ");
-  return typeof message === "string" && message.trim() ? message : fallback;
-}
+import { useCampaignDetail } from "./use-campaign-detail";
+import { CampaignDetailV2 } from "./v2/campaign-detail-v2";
 
 export function AdCampaignDetail({ id }: { id: string }) {
-  return <AppShell><AdCampaignDetailContent id={id} /></AppShell>;
+  const v2 = useIsV2();
+  return <AppShell>{v2 ? <CampaignDetailV2 id={id} /> : <AdCampaignDetailContent id={id} />}</AppShell>;
 }
 
 function AdCampaignDetailContent({ id }: { id: string }) {
-  const queryClient = useQueryClient();
-  const { pushToast } = useAppToast();
-  const displayCurrency = useFinanceValuationCurrency();
-  const {
-    data: campaign,
-    isLoading,
-    error,
-  } = useQuery({
-    queryKey: adCampaignKeys.detail(id, displayCurrency),
-    queryFn: () => adCampaignsApi.get(id, displayCurrency),
-    enabled: Boolean(displayCurrency),
-  });
-  const { data: retention, isLoading: retentionLoading } = useQuery({
-    queryKey: adCampaignKeys.retention(id),
-    queryFn: () => adCampaignsApi.retention(id),
-  });
-  const recalcMutation = useMutation({
-    mutationFn: () => adCampaignsApi.recalculateAnalytics(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adCampaignKeys.root });
-      pushToast("Campaign analytics recalculated.", "success");
-    },
-    onError: (err) =>
-      pushToast(errorMessage(err, "Failed to recalculate campaign."), "error"),
-  });
+  const { campaign, displayCurrency, isLoading, error, retention, retentionLoading, recalcMutation } = useCampaignDetail(id);
 
   return (
     <>
@@ -139,6 +107,7 @@ function AdCampaignDetailContent({ id }: { id: string }) {
           </Card>
 
           <AnalyticsPanel campaign={campaign} />
+          <AdCampaignFunnelInsights key={campaign.id} campaign={campaign} />
           <AdmissionViewAnalyticsPanel campaign={campaign} />
           <RetentionPanel data={retention} isLoading={retentionLoading} />
 

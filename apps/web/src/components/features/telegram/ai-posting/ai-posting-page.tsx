@@ -38,6 +38,7 @@ import {
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 import { AiPostingReviewQueue } from "./ai-posting-review-queue";
 import { AiPostingAutopilot } from "./ai-posting-autopilot";
+import { useI18n } from "@/providers/i18n-provider";
 import { AiPostingSettingsTransfer } from "./ai-posting-settings-transfer";
 import { RenderedPreviewText } from "@/components/features/telegram/telegram/telegram-post-preview-content";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -62,9 +63,11 @@ type Config = {
   historyMode: string;
   historyFrom: string;
   variedLength: boolean;
+  editorialRotation?: { lengthId: string; rubricId?: string; visualDirection?: string }[];
   emojiPolicy: "start" | "end" | "contextual";
   ending: string;
   hashtags: string;
+  singleSourceFooter?: boolean;
   imageMode: string;
   hybridSearchPercent?: number;
   imageSearchSources?: string[];
@@ -83,6 +86,7 @@ type Config = {
   autopilotStockTarget?: number;
   autopilotStockOnly?: boolean;
   autopilotCoverageDays?: number;
+  autopilotScheduleViaBot?: boolean;
 };
 const initial: Config = {
   language: "",
@@ -120,9 +124,11 @@ function comparableConfig(value?: Config): Config {
     historyMode: config.historyMode ?? "all",
     historyFrom: config.historyFrom ?? "",
     variedLength: config.variedLength ?? true,
+    editorialRotation: config.editorialRotation ?? [],
     emojiPolicy: config.emojiPolicy ?? "contextual",
     ending: config.ending ?? "",
     hashtags: config.hashtags ?? "disabled",
+    singleSourceFooter: config.singleSourceFooter ?? false,
     imageMode: config.imageMode ?? "hybrid",
     imageSearchSources: telegramAiPostingImageSourceUrls(config.imageSearchSources),
     hybridSearchPercent: config.hybridSearchPercent ?? DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT,
@@ -132,6 +138,7 @@ function comparableConfig(value?: Config): Config {
     lengths: config.lengths ?? DEFAULT_AI_POSTING_LENGTHS,
     imageAvoidances: config.imageAvoidances ?? [],
     useChannelAvatarInMedia: config.useChannelAvatarInMedia ?? false,
+    autopilotScheduleViaBot: config.autopilotScheduleViaBot === true,
     channelAvatarWatermarkSize: config.channelAvatarWatermarkSize ?? 12,
     channelAvatarWatermarkOpacity: config.channelAvatarWatermarkOpacity ?? 100,
     channelAvatarWatermarkGlass: config.channelAvatarWatermarkGlass !== false,
@@ -173,6 +180,7 @@ export function AiPostingPage({
 }) {
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
+  const { t } = useI18n();
   const [settingsTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
   useEffect(() => {
     const syncTabFromUrl = () => {
@@ -619,7 +627,15 @@ export function AiPostingPage({
                 />
               </div>
               {settingsTab === "autopilot" ? (
-                <AiPostingAutopilot key={channelId} channelId={channelId} />
+                <>
+                  <ToggleRow
+                    checked={config.autopilotScheduleViaBot === true}
+                    onChange={(autopilotScheduleViaBot) => patch({ autopilotScheduleViaBot })}
+                    label={t("telegram.posts.aiPostingAutopilot.viaBot")}
+                    description={t("telegram.posts.aiPostingAutopilot.viaBotDescription")}
+                  />
+                  <AiPostingAutopilot key={channelId} channelId={channelId} />
+                </>
               ) : null}
               <div hidden={settingsTab !== "transfer"}>
                 <Card className={section}>
@@ -639,7 +655,7 @@ export function AiPostingPage({
                   />
                 </Card>
               </div>
-              {settingsTab !== "transfer" && settingsTab !== "autopilot" ? (
+              {settingsTab !== "transfer" ? (
                 <div className="flex justify-end border-t border-neutral-800 pt-3">
                   <Button
                     disabled={

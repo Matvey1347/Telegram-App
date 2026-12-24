@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpException,
   Injectable,
   InternalServerErrorException,
 } from '@nestjs/common';
@@ -21,7 +22,11 @@ import { TelegramChannelsSupportService } from './telegram-channels-support.serv
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
-import { nonBatchPost } from './telegram-managed-post-ownership';
+import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
+import {
+  nonBatchPost,
+  liveVpPlacementGuard,
+} from './telegram-managed-post-ownership';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
@@ -444,16 +449,69 @@ export class TelegramManagedPostMoveService {
         'Post is already published: remove it from Telegram first',
       );
     }
+    // A held schedule admission on a post whose Telegram outcome is unknown
+    // would hit its Restrict foreign key. Refuse before any Telegram call or
+    // row delete; known-outcome posts keep the normal cancellation path.
+    const admission =
+      post.telegramRemoteStatus === 'UNKNOWN'
+        ? await this.prisma.telegramManagedPostScheduleAdmission.findUnique({
+            where: { postId: post.id },
+            select: { postId: true },
+          })
+        : null;
+    if (admission) {
+      throw new ConflictException(
+        'Telegram may already hold this post. Verify it in Telegram first (verify-telegram-id), then retry. The post and its send evidence were kept.',
+      );
+    }
+    // A native schedule Telegram no longer holds has nothing to cancel: confirm
+    // the absence from fresh queue and history reads, then drop the local row.
+    const confirmedMissing =
+      !options?.rollback &&
+      post.status === 'SCHEDULED' &&
+      post.scheduleMode === 'TELEGRAM_NATIVE' &&
+      post.telegramRemoteStatus === 'MISSING';
     const deleteWhere = options?.rollback
       ? await this.rollbackDeletionWhere(post)
-      : { status: post.status };
-    const deleteClaim =
-      deleteWhere.status === 'SCHEDULED'
-        ? await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+      : confirmedMissing
+        ? {
+            status: post.status,
+            telegramRemoteStatus: 'MISSING' as const,
+            updatedAt: post.updatedAt,
+          }
+        : { status: post.status };
+    // A rollback has just removed its copy from Telegram.
+    const effective = {
+      ...post,
+      ...deleteWhere,
+      telegramMessageIds: post.telegramMessageIds,
+    };
+    const vpRefusal = await liveVpPlacementGuard(this.prisma, workspaceId, [
+      effective,
+    ]);
+    const refusal = vpRefusal(effective);
+    if (refusal) throw new ConflictException(refusal);
+    let deleteClaim: string | undefined;
+    if (confirmedMissing) {
+      await verifyMissingNativeDraft(
+        post,
+        this.telegramChannelAccessService,
+        this.mtprotoClient,
+      );
+    } else if (deleteWhere.status === 'SCHEDULED') {
+      try {
+        deleteClaim =
+          await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
             workspaceId,
             post,
-          )
-        : undefined;
+          );
+      } catch (error) {
+        if (error instanceof HttpException) throw error;
+        throw new ConflictException(
+          'The Telegram schedule could not be verified or cancelled. Reconcile the post before deleting it.',
+        );
+      }
+    }
     return this.prisma.$transaction(async (tx) => {
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,

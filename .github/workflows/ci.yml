@@ -26,10 +26,10 @@ jobs:
           fetch-depth: 0
       - name: Check new migration indexes
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        # HEAD is the merge commit, HEAD^1 the base tip. `pull_request.base.sha`
+        # goes stale and would report migrations already merged to main.
         run: |
-          git diff --name-only -z --diff-filter=AM "$BASE_SHA" HEAD -- 'apps/api/prisma/migrations/*/migration.sql' | xargs -0 -r node scripts/migrations/check-indexes.mjs
+          git diff --name-only -z --diff-filter=AM HEAD^1 HEAD -- 'apps/api/prisma/migrations/*/migration.sql' | xargs -0 -r node scripts/migrations/check-indexes.mjs
       - run: node --test scripts/migrations/check-indexes.test.mjs
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -112,7 +112,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -151,7 +151,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -233,7 +233,7 @@ jobs:
       FINANCE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finance_ci?schema=public
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

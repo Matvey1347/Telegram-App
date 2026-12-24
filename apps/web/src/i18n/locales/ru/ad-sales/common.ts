@@ -50,7 +50,6 @@ const messages = {
   "ads.kpi_range_or_enough_cpa_data_is_missing":
     "Не задан диапазон KPI или недостаточно данных.",
 
-  "ads.filters": "Фильтры",
   "ads.direct_exchange": "Прямой обмен",
   "ads.vp_peak_requests": "Пик заявок",
   "ads.vp_joined_via_link": "Вступили по ссылке",
@@ -73,7 +72,10 @@ const messages = {
   "ads.status_deleting": "Завершение",
   "ads.status_cancelled": "Отменено",
   "ads.no_active_promotions": "Нет активных продвижений.",
-  "ads.hide_filters": "Скрыть фильтры",
+  "ads.excluded": "Исключена",
+  "ads.more": "Ещё",
+  "ads.table_view": "Таблица",
+  "ads.rows_view": "Строками",
   "ads.section_campaigns": "Рекламные кампании",
   "ads.section_hypotheses": "Гипотезы",
   "ads.section_promo": "Промо",

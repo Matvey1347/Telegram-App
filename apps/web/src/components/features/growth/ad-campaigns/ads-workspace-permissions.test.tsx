@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ access: undefined as unknown, promoId: "", pro
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: state.access } }),
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.promoId ? { promoId: state.promoId } : {}) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.promoId ? { promoId: state.promoId } : {}) }));
 vi.mock("@/providers/i18n-provider", () => ({
   useI18n: () => ({ t: (key: string) => key, locale: "en" }),
   useOptionalI18n: () => null,
@@ -38,7 +38,7 @@ vi.mock("./use-promo-deep-link", () => ({ usePromoDeepLink: () => ({ data: state
 vi.mock("./promo-form-modal", () => ({ PromoFormModal: ({ open }: { open: boolean }) => open ? <div>Promo editor open</div> : null }));
 vi.mock("./ads-channel-scope-filter", () => ({ useAdsChannelScopeState: () => ({}) }));
 vi.mock("./ads-filters-panel", () => ({ AdsFiltersPanel: () => null }));
-vi.mock("./ads-filter-presentation", () => ({ AdsFilterSurface: () => null, useAdsFilterPresentation: vi.fn() }));
+vi.mock("@/components/ui/filter-presentation", () => ({ FilterSurface: () => null, useFilterPresentation: vi.fn() }));
 vi.mock("./ads-header-actions", () => ({ AdsHeaderActions: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./campaigns-table", () => ({
   AdCampaignsTable: (props: { onEdit?: unknown; onDelete?: unknown }) => (

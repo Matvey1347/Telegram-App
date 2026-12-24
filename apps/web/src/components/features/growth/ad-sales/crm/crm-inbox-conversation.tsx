@@ -52,7 +52,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   const name = displayName || (selected ? [selected.peer.firstName, selected.peer.lastName].filter(Boolean).join(" ") ||
     (selected.peer.username ? `@${selected.peer.username}` : "Telegram contact") : "Conversation");
   const back = <button type="button" aria-label="Back to inbox" onClick={onBack}
-    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-800"><ChevronLeft size={20} /></button>;
+    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--chat-icon,#d4d4d4)] hover:bg-[var(--chat-icon-hover,#262626)]"><ChevronLeft size={20} /></button>;
   if (query.isLoading) return <div className="flex h-full min-h-0 flex-col">
     <header className="flex shrink-0 items-center gap-2 border-b border-neutral-800 bg-neutral-900/95 px-3 py-2">{back}<IconAvatar label={name} size="md" className="!rounded-full" icon={photoUrl ? { type: "image", id: conversationId, url: photoUrl, name } : null} /><h2 className="truncate text-sm font-semibold text-white">{name}</h2></header>
     <p role="status" className="m-auto text-sm text-neutral-400">Loading messages…</p>
@@ -70,13 +70,13 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
     accountAvatar={accountAvatar}
     header={<div className="flex min-w-0 items-center gap-2">
       {back}
-      <button type="button" aria-label={detailsOpen ? "Закрыть профиль" : "Открыть профиль"} aria-expanded={Boolean(detailsOpen)} onClick={onOpenDetails} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 text-left hover:bg-neutral-800/70">
+      <button type="button" aria-label={detailsOpen ? "Закрыть профиль" : "Открыть профиль"} aria-expanded={Boolean(detailsOpen)} onClick={onOpenDetails} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 text-left hover:bg-[var(--chat-icon-hover)]">
         <IconAvatar label={name} size="md" className="!rounded-full" icon={avatar} />
         <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-white">{name}</span>
-          {activity && <span className="block truncate text-xs text-neutral-400">{activity}</span>}
+          <span className="block truncate text-sm font-semibold text-[var(--chat-text)]">{name}</span>
+          {activity && <span className="block truncate text-xs text-[var(--chat-details)]">{activity}</span>}
         </span>
       </button>
-      <button type="button" onClick={onOpenDetails} aria-label={detailsOpen ? "Скрыть данные клиента" : "Показать данные клиента"} aria-expanded={Boolean(detailsOpen)} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-800"><Info size={20} /></button>
+      <button type="button" onClick={onOpenDetails} aria-label={detailsOpen ? "Скрыть данные клиента" : "Показать данные клиента"} aria-expanded={Boolean(detailsOpen)} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--chat-icon)] hover:bg-[var(--chat-icon-hover)]"><Info size={20} /></button>
     </div>} />;
 }

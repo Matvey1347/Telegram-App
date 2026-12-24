@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateAccountDto } from './dto';
@@ -174,6 +175,28 @@ describe('AccountsService', () => {
       select: { id: true, currency: true, initialBalance: true },
     });
     expect(conversion.convertCurrency).not.toHaveBeenCalled();
+  });
+
+  it('shows a zero balance for income 0.3, expense 0.2 and transfer 0.1 out', async () => {
+    const account = { id: 'a1', name: 'Cash', currency: 'USD', initialBalance: new Prisma.Decimal(0), isActive: true, createdAt: new Date(), updatedAt: new Date() };
+    prisma.account.findMany.mockResolvedValue([account]);
+    prisma.account.count.mockResolvedValue(1);
+    const mockLedger = () => {
+      prisma.transaction.groupBy.mockResolvedValue([
+        { accountId: 'a1', type: 'income', _sum: { amount: new Prisma.Decimal('0.3') }, _count: { _all: 1 } },
+        { accountId: 'a1', type: 'expense', _sum: { amount: new Prisma.Decimal('0.2') }, _count: { _all: 1 } },
+      ]);
+      prisma.transfer.groupBy
+        .mockResolvedValueOnce([{ fromAccountId: 'a1', _sum: { fromAmount: new Prisma.Decimal('0.1') } }])
+        .mockResolvedValueOnce([]);
+    };
+    mockLedger();
+    const card = (await service.findAll('user-1', {})).items[0];
+    expect(card.balance).toBe(0);
+    expect(card.calculatedBalance).toBe(0);
+    expect(card.transactionStats.delta).toBe(0);
+    mockLedger();
+    await expect(service.balances('user-1', {})).resolves.toEqual([{ currency: 'USD', balance: 0 }]);
   });
 
   it("skips ledger aggregation when the visible scope has no accounts", async () => {

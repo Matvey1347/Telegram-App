@@ -6,6 +6,12 @@ import {
 } from "./telegram-text-editor-format";
 
 describe("telegram-text-editor-format", () => {
+  it("keeps ins and strike as underline and strikethrough", () => {
+    expect(editorHtmlToTelegramMarkup("<ins>a</ins> <strike>b</strike>")).toBe(
+      "++a++ ~~b~~",
+    );
+  });
+
   it("uses the stable Telegram URL for a synchronized channel post", () => {
     expect(
       telegramPostLinkMarkup("тест 1", {

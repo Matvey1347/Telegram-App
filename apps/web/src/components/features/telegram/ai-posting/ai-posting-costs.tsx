@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { TelegramAiPostingAnalytics } from "@telegram-system/shared";
+import type {
+  AiPostingUsageMode,
+  TelegramAiPostingAnalytics,
+} from "@telegram-system/shared";
 import { api } from "@/lib/api";
 import { telegramAiPostingKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -21,6 +24,8 @@ export function AiPostingCosts({ channelId }: { channelId: string }) {
   const money = (amount: string | null | undefined) => amount == null ? "—" :
     new Intl.NumberFormat(ru ? "ru" : "en", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(Number(amount));
   const data = costs.data;
+  const modeCost = (mode: AiPostingUsageMode) =>
+    money(data?.byMode.find((row) => row.mode === mode)?.knownCost ?? "0");
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-lg border border-neutral-800 p-3">
       <summary className="cursor-pointer text-sm font-medium">{t("AI costs · last 30 days", "Расходы AI · последние 30 дней")}</summary>
@@ -29,9 +34,11 @@ export function AiPostingCosts({ channelId }: { channelId: string }) {
       {open && data && <>
         <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
           {[
-            [t("Testing", "Тестирование"), money(data.byMode.find(row => row.mode === "TEST")?.knownCost ?? "0")],
-            [t("Autopilot", "Автопилот"), money(data.byMode.find(row => row.mode === "AUTOMATIC")?.knownCost ?? "0")],
-            [t("Rejected tests", "Отклонённые тесты"), money(data.rejectedTests.knownCost)],
+            [t("Autopilot", "Автопилот"), modeCost("AUTOMATIC")],
+            [t("Manual generation", "Ручная генерация"), modeCost("MANUAL")],
+            [t("Local generation", "Локальная генерация"), modeCost("LOCAL")],
+            [t("Settings checks", "Проверки настроек"), modeCost("TEST")],
+            [t("Rejected drafts", "Отклонённые черновики"), money(data.rejectedTests.knownCost)],
             [t("Failed requests", "Запросы с ошибками"), money(data.expenses.failedKnownCost)],
             [t("Retries", "Повторные попытки"), money(data.expenses.retryKnownCost)],
             [t("Ready drafts generated", "Создано готовых черновиков"), data.readyPosts],
@@ -43,7 +50,7 @@ export function AiPostingCosts({ channelId }: { channelId: string }) {
           {t("Direct cost uses posts with a saved cost breakdown", "Прямая цена рассчитана по постам с сохранённой разбивкой")} · {data.readyPostsWithCostBreakdown} / {data.readyPosts}
         </p>}
         <p className="mt-3 text-xs text-neutral-400">
-          {t("Total spend per ready post includes testing, failed attempts and planning. Only known costs are included. Failed requests and retries can overlap.", "Полная цена включает тесты, неудачные попытки и планирование. В сумме только учтённые расходы. Ошибки и повторы могут пересекаться.")}
+          {t("Total spend per ready post includes checks, failed attempts and planning. Only known costs are included. Failed requests and retries can overlap. ChatGPT subscription work is included by API tariffs and is not charged.", "Полная цена включает проверки, неудачные попытки и планирование. В сумме только учтённые расходы. Ошибки и повторы могут пересекаться. Работа подписки ChatGPT входит по тарифам API, деньги за неё не списываются.")}
           {data.expenses.unpricedOperations > 0 && ` ${t("Operations without a confirmed price", "Операций без подтверждённой цены")} · ${data.expenses.unpricedOperations}`}
         </p>
       </>}

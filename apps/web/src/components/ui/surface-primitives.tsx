@@ -34,10 +34,14 @@ export function Card({
     </div>
   );
 }
-export function Table({ children }: PropsWithChildren) {
+export function Table({
+  children,
+  className = "",
+  tableClassName = "w-max min-w-full text-left text-sm text-neutral-200",
+}: PropsWithChildren<{ className?: string; tableClassName?: string }>) {
   return (
-    <div className="table-scroll w-full">
-      <table className="w-max min-w-full text-left text-sm text-neutral-200">
+    <div className={`table-scroll w-full${className ? ` ${className}` : ""}`}>
+      <table className={tableClassName}>
         {children}
       </table>
     </div>

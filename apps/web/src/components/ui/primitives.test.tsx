@@ -22,12 +22,35 @@ import {
   Modal,
   MultiSelect,
   TimeInput,
+  Table,
   Tooltip,
 } from "@/components/ui/primitives";
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("Table", () => {
+  it("keeps the default horizontal-scroll shell and table classes", () => {
+    const { container } = render(<Table><tbody><tr><td>x</td></tr></tbody></Table>);
+    const shell = container.firstElementChild as HTMLElement;
+    expect(shell.className).toBe("table-scroll w-full");
+    expect(shell.querySelector("table")?.className).toBe(
+      "w-max min-w-full text-left text-sm text-neutral-200",
+    );
+  });
+
+  it("lets consumers extend the shell and replace the table width classes", () => {
+    const { container } = render(
+      <Table className="mb-5 rounded-lg border" tableClassName="w-full min-w-[900px] text-left text-sm">
+        <tbody><tr><td>x</td></tr></tbody>
+      </Table>,
+    );
+    const shell = container.firstElementChild as HTMLElement;
+    expect(shell.className).toBe("table-scroll w-full mb-5 rounded-lg border");
+    expect(shell.querySelector("table")?.className).toBe("w-full min-w-[900px] text-left text-sm");
+  });
 });
 
 describe("MasonryGrid", () => {

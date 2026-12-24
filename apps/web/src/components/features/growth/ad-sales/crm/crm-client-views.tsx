@@ -4,6 +4,9 @@ import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Columns3, LayoutGrid, Radar } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
+import { SegmentedControl } from "@/components/ui/v2/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { CrmContactFiltersV2 } from "./v2/crm-contact-filters-v2";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CrmContactList } from "./crm-contact-list";
 import { LeadDiscoveryPage } from "./leads/lead-discovery-page";
@@ -14,6 +17,7 @@ export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId
   initialContactId?: string;
   initialConversationId?: string;
 }) {
+  const v2 = useIsV2();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -33,14 +37,19 @@ export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId
     router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
   };
   return <section>
-    <div role="group" aria-label={ru ? "Вид списка клиентов" : "Client view"} className="mb-3 flex flex-wrap gap-2">
-      {canViewContacts && <>
-        <Button variant={view === "board" ? "primary" : "secondary"} aria-pressed={view === "board"} onClick={() => selectView("board")}><Columns3 size={16} />{ru ? "Доска" : "Board"}</Button>
-        <Button variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => selectView("cards")}><LayoutGrid size={16} />{ru ? "Карточки" : "Cards"}</Button>
-      </>}
-      {canViewLeads && <Button variant={view === "leads" ? "primary" : "secondary"} aria-pressed={view === "leads"} onClick={() => selectView("leads")}><Radar size={16} />{ru ? "Поиск рекламодателей" : "Advertiser search"}</Button>}
-    </div>
-    {canViewContacts && <div hidden={view === "leads"}><CrmContactList view={view === "cards" ? "cards" : "board"} initialContactId={initialContactId} initialConversationId={initialConversationId} /></div>}
+    {v2 ? <div className="my-3"><SegmentedControl tabs ariaLabel={ru ? "Вид списка клиентов" : "Client view"} value={view} onChange={selectView} options={[
+      ...(canViewContacts ? [{ value: "board" as const, label: ru ? "Доска" : "Board" }, { value: "cards" as const, label: ru ? "Список" : "List" }] : []),
+      ...(canViewLeads ? [{ value: "leads" as const, label: ru ? "Поиск рекламодателей" : "Advertiser search" }] : []),
+    ]} /></div> : (
+      <div role="group" aria-label={ru ? "Вид списка клиентов" : "Client view"} className="mb-3 flex flex-wrap gap-2">
+        {canViewContacts && <>
+          <Button variant={view === "board" ? "primary" : "secondary"} aria-pressed={view === "board"} onClick={() => selectView("board")}><Columns3 size={16} />{ru ? "Доска" : "Board"}</Button>
+          <Button variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => selectView("cards")}><LayoutGrid size={16} />{ru ? "Карточки" : "Cards"}</Button>
+        </>}
+        {canViewLeads && <Button variant={view === "leads" ? "primary" : "secondary"} aria-pressed={view === "leads"} onClick={() => selectView("leads")}><Radar size={16} />{ru ? "Поиск рекламодателей" : "Advertiser search"}</Button>}
+      </div>
+    )}
+    {canViewContacts && <div hidden={view === "leads"}><CrmContactList renderFilters={v2 ? (filters) => <CrmContactFiltersV2 {...filters} /> : undefined} view={view === "cards" ? "cards" : "board"} initialContactId={initialContactId} initialConversationId={initialConversationId} /></div>}
     {canViewLeads && (openedLeads || view === "leads") && <div hidden={view !== "leads"}><LeadDiscoveryPage /></div>}
   </section>;
 }

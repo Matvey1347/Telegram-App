@@ -142,6 +142,43 @@ describe('prepared native schedule replacement', () => {
     );
   });
 
+  it.each([
+    ['every accepted part was removed', { id: 201 }, [201, 203], true],
+    ['an accepted part has no message ID', undefined, [203], undefined],
+  ])(
+    'trusts a later scheduled refusal only when %s',
+    async (_name, first, removed, definite) => {
+      const h = harness();
+      h.params.replacement = undefined;
+      h.params.imageUrls = [];
+      h.params.textHtmlParts = ['first', 'second', 'third'];
+      const refusal = Object.assign(new Error('403: CHAT_WRITE_FORBIDDEN'), {
+        code: 403,
+        errorMessage: 'CHAT_WRITE_FORBIDDEN',
+      });
+      h.deps.sendText
+        .mockResolvedValueOnce(first as never)
+        .mockResolvedValueOnce({ id: 203 })
+        .mockRejectedValueOnce(refusal);
+      h.invoke.mockResolvedValue(
+        new Api.UpdateShort({
+          date: 1,
+          update: new Api.UpdateDeleteScheduledMessages({
+            peer: new Api.PeerChannel({ channelId: returnBigInt(42) }),
+            messages: removed,
+          }),
+        }),
+      );
+
+      const error = (await publishTelegramPost(h.deps, h.params).catch(
+        (caught: unknown) => caught,
+      )) as { explicitRejected?: boolean };
+
+      expect(error).toBe(refusal);
+      expect(error.explicitRejected).toBe(definite);
+    },
+  );
+
   it('reports the scheduled media ID when cleanup cannot be confirmed', async () => {
     const h = harness();
     h.params.replacement = undefined;
@@ -441,6 +478,18 @@ describe('prepared native schedule replacement', () => {
     await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual([
       '203',
     ]);
+    expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
+  });
+
+  it('replaces a text-only schedule with a link preview', async () => {
+    const previous = rawMessage();
+    previous.media = new Api.MessageMediaWebPage({
+      webpage: new Api.WebPageEmpty({ id: returnBigInt(1) }),
+    });
+    const h = harness([previous]);
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['Caption'];
+    await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual(['203']);
     expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
   });
 });

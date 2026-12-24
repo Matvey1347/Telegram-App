@@ -7,8 +7,8 @@
     inset: auto 0 0;
     z-index: 35;
     width: 100%;
-    border-top: 1px solid #262626;
-    background: #111;
+    border-top: 1px solid var(--nx-chrome-line, #262626);
+    background: var(--nx-chrome, #111);
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -38,3 +38,11 @@
     clip-path: inset(50%);
   }
 }
+
+/* v2 design: tabs above the list on phones; on desktop the menu switches the CRM pages. */
+.inboxTabs { padding-inline: 16px; }
+.inboxTabs > div { margin-bottom: 0; }
+.extras { margin-bottom: 20px; overflow: hidden; border: 1px solid var(--nx-line); border-radius: 16px; }
+.extras:empty { display: none; }
+.extras > :first-child { border-top: 0; }
+@media (min-width: 1024px) { .inboxTabs { display: none; } }

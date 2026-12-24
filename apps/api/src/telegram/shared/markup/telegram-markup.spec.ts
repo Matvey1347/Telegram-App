@@ -22,6 +22,22 @@ describe('Telegram Rich HTML limits', () => {
   });
 });
 
+describe('telegramMarkupToRichHtml line breaks', () => {
+  it('keeps paragraphs and single line breaks of a long photo post', () => {
+    expect(
+      telegramMarkupToRichHtml('First\nsecond\n\n**Third**\n\n> a\n> b'),
+    ).toBe(
+      '<p>First<br>second</p><p><b>Third</b></p><blockquote>a<br>b</blockquote>',
+    );
+    expect(telegramMarkupToRichHtml('**a\n\nb**')).toBe(
+      '<p><b>a<br><br>b</b></p>',
+    );
+    expect(
+      telegramMarkupToRichHtml(Array(500).fill('a').join('\n\n')).match(/<p>/g),
+    ).toHaveLength(1);
+  });
+});
+
 describe('telegramMarkupToHtml', () => {
   it('keeps multiline Telegram code as a fenced block instead of invalid inline backticks', () => {
     expect(telegramHtmlToManagedMarkup('<code>first\nsecond</code>')).toBe(
@@ -117,7 +133,7 @@ describe('telegramMarkupToHtml', () => {
       'Before image\n\n![Image](https://cdn.example.test/image.png)\n\nAfter image';
     expect(requiresNativeTelegramRichMessage(source)).toBe(true);
     expect(telegramMarkupToRichHtml(source)).toBe(
-      'Before image\n\n<img src="https://cdn.example.test/image.png"/>\n\nAfter image',
+      '<p>Before image</p><img src="https://cdn.example.test/image.png"/><p>After image</p>',
     );
   });
   it('renders the reported combined rich post without leaking source directives', () => {
@@ -298,6 +314,30 @@ describe('telegramMarkupToHtml', () => {
     ).toBe('<b>visible</b> <spoiler>secret</spoiler>');
   });
 
+  it('keeps ins and strike formatting through GramJS parsing', () => {
+    const html = '<ins>a</ins> <strike>b</strike> <del>c</del>';
+    const [text, entities] = HTMLParser.parse(telegramHtmlToMtprotoHtml(html));
+
+    expect(text).toBe('a b c');
+    expect(entities.map((entity) => entity.className)).toEqual([
+      'MessageEntityUnderline',
+      'MessageEntityStrike',
+      'MessageEntityStrike',
+    ]);
+    expect(telegramHtmlToManagedMarkup(html)).toBe('++a++ ~~b~~ ~~c~~');
+  });
+
+  it('keeps ins and strike written with whitespace inside the tag', () => {
+    const [, entities] = HTMLParser.parse(
+      telegramHtmlToMtprotoHtml('<ins >a</ins > <strike\n>b</strike >'),
+    );
+
+    expect(entities.map((entity) => entity.className)).toEqual([
+      'MessageEntityUnderline',
+      'MessageEntityStrike',
+    ]);
+  });
+
   it('lets GramJS parse spoilers as MTProto spoiler entities', () => {
     const [text, entities] = HTMLParser.parse(
       telegramHtmlToMtprotoHtml('<tg-spoiler>hidden text</tg-spoiler>'),
@@ -329,7 +369,9 @@ describe('telegramMarkupToHtml', () => {
       offset: 6,
       length: 2,
     });
-    expect((entities[0] as Api.MessageEntityCustomEmoji).documentId.toString()).toBe('5368324170671202286');
+    expect(
+      (entities[0] as Api.MessageEntityCustomEmoji).documentId.toString(),
+    ).toBe('5368324170671202286');
   });
 });
 

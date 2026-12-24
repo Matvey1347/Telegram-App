@@ -18,6 +18,16 @@ export type UsageAggregateRow = TotalRow & {
   label?: string | null;
 };
 
+/** Local receipts are shown as local. Receipts written before 2026-12-23 marked
+ * ordered drafts as TEST; a receipt that belongs to a draft run is manual work. The cube keeps the run only
+ * together with a draft number, so planning of those old runs stays under checks there. */
+export function postingModeSql(belongsToRun: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`CASE
+    WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED') AND ("aiPostingMode" IN ('MANUAL', 'AUTOMATIC', 'TEST') OR "aiPostingChannelId" <> '') THEN 'LOCAL'
+    WHEN "aiPostingMode" = 'TEST' AND ${belongsToRun} THEN 'MANUAL'
+    ELSE COALESCE("aiPostingMode", 'NONE') END`;
+}
+
 /** Aggregate the compact daily cube in Postgres, with at most 32 unsettled
  * operations per workspace added to the cube. Never load operation history. */
 export function usageAggregateQuery(
@@ -48,15 +58,15 @@ export function usageAggregateQuery(
   );
   // Finance bot receipts stay in the product-owned journal and join the cube
   // on read, so nothing is copied and one receipt can never be counted twice.
-  const finance = !query.category && (!query.scope || query.scope === 'ALL');
+  const finance = !query.category && query.provider !== 'chatgpt' && (!query.scope || query.scope === 'ALL');
   const stalePending = new Date(now.getTime() - FINANCE_PENDING_MS);
   return Prisma.sql`
     WITH cube AS (
-      SELECT "day", "category", "provider", "model", "status", "source", "aiPostingChannelId", "aiPostingMode", "requests", "errors", "pricedRequests", "unpricedRequests", "unknownUsageRequests", "knownCost", ${Prisma.join(TOKENS.map((key) => Prisma.raw(`"${key}"`)))}
+      SELECT "day", "category", "provider", "model", "status", "source", "aiPostingChannelId", ${postingModeSql(Prisma.sql`"aiPostingPublicationKey" <> ''`)} AS "aiPostingMode", "requests", "errors", "pricedRequests", "unpricedRequests", "unknownUsageRequests", "knownCost", ${Prisma.join(TOKENS.map((key) => Prisma.raw(`"${key}"`)))}
       FROM "AiUsageDaily" WHERE "workspaceId" = ${workspaceId} AND "day" >= ${min} AND "day" < ${tomorrow} ${dimensionFilter(query)}
       UNION ALL
       SELECT "createdAt"::date, "category", "provider", "model",
-        CASE WHEN "deadlineAt" <= ${now} THEN 'UNKNOWN' ELSE 'RUNNING' END, "source", COALESCE("aiPostingChannelId", ''), COALESCE("aiPostingMode", 'NONE'),
+        CASE WHEN "deadlineAt" <= ${now} THEN 'UNKNOWN' ELSE 'RUNNING' END, "source", COALESCE("aiPostingChannelId", ''), ${postingModeSql(Prisma.sql`"aiPostingTestRunId" IS NOT NULL`)},
         1, 0, 0, CASE WHEN "deadlineAt" <= ${now} THEN 1 ELSE 0 END,
         CASE WHEN "deadlineAt" <= ${now} THEN 1 ELSE 0 END, 0::decimal, ${pendingColumns}
       FROM "AiOperation" WHERE "workspaceId" = ${workspaceId} AND "status" = 'RUNNING'
@@ -67,7 +77,7 @@ export function usageAggregateQuery(
       SELECT *, CASE WHEN "category" = 'FINANCE_BOT' THEN 'FINANCE_BOT'
         WHEN "aiPostingChannelId" <> '' OR starts_with("category", 'TELEGRAM_POSTING_')
         THEN 'CHANNELS' ELSE 'OTHER' END AS product,
-        CASE WHEN "aiPostingMode" IN ('TEST', 'AUTOMATIC') THEN "aiPostingMode" ELSE 'OTHER' END AS mode
+        CASE WHEN "aiPostingMode" IN ('MANUAL', 'AUTOMATIC', 'TEST', 'LOCAL') THEN "aiPostingMode" ELSE 'OTHER' END AS mode
       FROM filtered WHERE "day" >= ${range.from} AND "day" < ${range.end}
     ),
     posting AS (
@@ -84,6 +94,7 @@ export function usageAggregateQuery(
     UNION ALL SELECT 'timeline', TO_CHAR("day", 'YYYY-MM-DD'), NULL::text, ${sums}, NULL::text FROM selected GROUP BY "day"
     UNION ALL SELECT 'feature', "category", NULL::text, ${sums}, NULL::text FROM selected GROUP BY "category"
     UNION ALL SELECT 'model', "model", "provider", ${sums}, NULL::text FROM selected GROUP BY "model", "provider"
+    UNION ALL SELECT 'provider', "provider", NULL, ${sums}, NULL FROM selected GROUP BY "provider"
     UNION ALL SELECT 'product', product, NULL, ${sums}, NULL FROM selected GROUP BY product
     UNION ALL SELECT 'execution', CASE WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED')
       THEN 'LOCAL' ELSE 'PRODUCTION' END, NULL, ${sums}, NULL FROM selected GROUP BY 2

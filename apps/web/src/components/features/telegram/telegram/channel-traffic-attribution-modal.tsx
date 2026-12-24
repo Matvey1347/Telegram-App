@@ -23,14 +23,14 @@ import { ErrorState, Button, Modal, Skeleton, Table } from "@/components/ui/prim
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 
 const sourceColors: Record<TelegramChannelTrafficSourceKind, string> = {
-  MUTUAL_PROMOTION: "#60a5fa",
-  FOLDERS: "#a78bfa",
-  AD_CAMPAIGNS: "#34d399",
-  AUDIENCE_TRANSFER: "#f59e0b",
-  BOT: "#22d3ee",
-  BROADCAST: "#f472b6",
-  OTHER: "#a3a3a3",
-  UNATTRIBUTED: "#fb7185",
+  MUTUAL_PROMOTION: "var(--nx-chart-blue, #60a5fa)",
+  FOLDERS: "var(--nx-chart-violet, #a78bfa)",
+  AD_CAMPAIGNS: "var(--nx-chart-green, #34d399)",
+  AUDIENCE_TRANSFER: "var(--nx-chart-amber, #f59e0b)",
+  BOT: "var(--nx-chart-cyan, #22d3ee)",
+  BROADCAST: "var(--nx-chart-pink, #f472b6)",
+  OTHER: "var(--nx-chart-gray, #a3a3a3)",
+  UNATTRIBUTED: "var(--nx-chart-rose, #fb7185)",
 };
 
 const sourceLabels: Record<TelegramChannelTrafficSourceKind, string> = {
@@ -272,27 +272,27 @@ export function TrafficAttributionModal({
                     data={chartData}
                     margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
                   >
-                    <CartesianGrid stroke="#262626" strokeDasharray="3 3" />
+                    <CartesianGrid stroke="var(--nx-chart-grid, #262626)" strokeDasharray="3 3" />
                     <XAxis
                       dataKey="date"
-                      tick={{ fill: "#a3a3a3", fontSize: 11 }}
+                      tick={{ fill: "var(--nx-chart-axis, #a3a3a3)", fontSize: 11 }}
                       minTickGap={24}
                     />
                     <YAxis
-                      tick={{ fill: "#a3a3a3", fontSize: 11 }}
+                      tick={{ fill: "var(--nx-chart-axis, #a3a3a3)", fontSize: 11 }}
                       allowDecimals={false}
                     />
                     <ChartTooltip
                       contentStyle={{
-                        background: "#080808",
-                        backgroundColor: "#080808",
+                        background: "var(--nx-chart-tip, #080808)",
+                        backgroundColor: "var(--nx-chart-tip, #080808)",
                         opacity: 1,
-                        border: "1px solid #525252",
+                        border: "1px solid var(--nx-chart-tip-line, #525252)",
                         borderRadius: 8,
-                        boxShadow: "0 12px 30px rgba(0, 0, 0, 0.75)",
+                        boxShadow: "0 12px 30px var(--nx-chart-tip-shadow, rgba(0, 0, 0, 0.75))",
                       }}
                       wrapperStyle={{ zIndex: 30, pointerEvents: "none" }}
-                      labelStyle={{ color: "#d4d4d4" }}
+                      labelStyle={{ color: "var(--nx-chart-tip-ink, #d4d4d4)" }}
                     />
                     <Legend />
                     {visibleKinds.map((kind) => (

@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
 import { createHash } from 'crypto';
+import { describeSendFailure } from '@api/telegram/shared/bot/telegram-bot-send-failure';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -35,7 +36,23 @@ type Rejection = {
   errorCode?: number;
   retryAfterSeconds?: number;
   message?: string;
+  /** The transport failed before its first send request. */
+  notSent?: boolean;
 };
+
+/** Bounds automatic retries of a failure that happens before every send. */
+const MAX_NOT_SENT_ATTEMPTS = 5;
+
+/** An explicit 4xx answer or a failure before every send: nothing was published. */
+export function isDefiniteSendRejection(error: unknown): error is Rejection {
+  const rejection = error as Rejection | null;
+  return Boolean(
+    (rejection?.confirmedRejection || rejection?.explicitRejected) &&
+    rejection.errorCode &&
+    rejection.errorCode >= 400 &&
+    rejection.errorCode < 500,
+  );
+}
 
 export function botPublicationDate(response: unknown) {
   const message = Array.isArray(response) ? response[0] : response;
@@ -90,6 +107,8 @@ export function managedPostSendPayloadHash(payload: unknown): string {
 
 @Injectable()
 export class TelegramManagedPostSendJournalService {
+  private readonly logger = new Logger(TelegramManagedPostSendJournalService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   forPost(input: Omit<ManagedPostSendInput, 'ordinal' | 'payloadHash'>) {
@@ -133,7 +152,7 @@ export class TelegramManagedPostSendJournalService {
           AND operation.ordinal = ${input.ordinal}
           AND operation."payloadHash" = ${input.payloadHash}
           AND operation.status = ${from}
-          AND (CAST(${from} AS text) <> 'REJECTED' OR operation."errorCode" = 429)
+          AND (CAST(${from} AS text) <> 'REJECTED' OR operation."errorCode" IN (408, 429))
           AND (operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
                OR operation."sourceId" <> ${input.sourceId})
           AND EXISTS (
@@ -209,11 +228,12 @@ export class TelegramManagedPostSendJournalService {
       if (
         row.status === 'SENDER_REFUSED' ||
         row.status === 'READY' ||
-        limited
+        limited ||
+        (row.status === 'REJECTED' && row.errorCode === 408)
       ) {
         await this.switchRefusedSource(
           input,
-          limited ? 'REJECTED' : (row.status as 'SENDER_REFUSED' | 'READY'),
+          row.status as 'SENDER_REFUSED' | 'READY' | 'REJECTED',
         );
         row =
           await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
@@ -295,7 +315,19 @@ export class TelegramManagedPostSendJournalService {
   }
 
   async rejected(key: string, error: Rejection) {
-    const retryable = error.errorCode === 429;
+    if (error.notSent) {
+      const exhausted =
+        await this.prisma.telegramManagedPostSendOperation.updateMany({
+          where: {
+            id: key,
+            status: 'STARTED',
+            attemptCount: { gte: MAX_NOT_SENT_ATTEMPTS },
+          },
+          data: { status: 'BLOCKED', errorCode: 408, retryAt: null },
+        });
+      if (exhausted.count) return;
+    }
+    const retryable = error.errorCode === 429 || error.notSent === true;
     const seconds = Number.isFinite(error.retryAfterSeconds)
       ? Math.max(1, Math.min(error.retryAfterSeconds!, 86400))
       : 30;
@@ -310,7 +342,10 @@ export class TelegramManagedPostSendJournalService {
             ? 'SENDER_REFUSED'
             : 'BLOCKED',
         errorCode: error.errorCode ?? null,
-        retryAt: retryable ? new Date(Date.now() + seconds * 1000) : null,
+        // Nothing was sent: the next dispatcher pass may retry, no added delay.
+        retryAt: retryable
+          ? new Date(Date.now() + (error.notSent ? 0 : seconds * 1000))
+          : null,
       },
     });
   }
@@ -417,12 +452,29 @@ export class TelegramManagedPostSendJournalService {
     const rows = await this.prisma.telegramManagedPostSendOperation.findMany({
       where: { postId, workspaceId, channelId },
       orderBy: { ordinal: 'asc' },
-      select: { status: true, retryAt: true },
+      select: {
+        status: true,
+        retryAt: true,
+        startedAt: true,
+        createdAt: true,
+      },
     });
-    if (
-      rows.some((row) => row.status === 'UNKNOWN' || row.status === 'STARTED')
-    )
-      return { state: 'UNKNOWN' as const, retryAt: null };
+    const uncertain = rows.filter(
+      (row) => row.status === 'UNKNOWN' || row.status === 'STARTED',
+    );
+    if (uncertain.length)
+      return {
+        state: 'UNKNOWN' as const,
+        retryAt: null,
+        // When the oldest unresolved send left; legacy rows lack startedAt.
+        since: new Date(
+          Math.min(
+            ...uncertain.map((row) =>
+              (row.startedAt ?? row.createdAt).getTime(),
+            ),
+          ),
+        ),
+      };
     if (
       rows.some(
         (row) => row.status === 'BLOCKED' || row.status === 'SENDER_REFUSED',
@@ -492,15 +544,12 @@ export class TelegramManagedPostSendJournalService {
       await this.confirmed(attempt.key, ids, telegramPublishedAt);
       return ids;
     } catch (error) {
-      const rejection = error as Rejection | null;
-      if (
-        (rejection?.confirmedRejection || rejection?.explicitRejected) &&
-        rejection.errorCode &&
-        rejection.errorCode >= 400 &&
-        rejection.errorCode < 500
-      ) {
-        await this.rejected(attempt.key, rejection);
+      if (isDefiniteSendRejection(error)) {
+        await this.rejected(attempt.key, error);
       } else {
+        this.logger.warn(
+          `Telegram send outcome unknown post=${input.postId} ordinal=${input.ordinal} ${describeSendFailure(error)}`,
+        );
         await this.unknown(attempt.key);
       }
       throw error;

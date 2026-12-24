@@ -1,6 +1,6 @@
 import {
   BadGatewayException,
-  BadRequestException,
+  HttpException,
   Injectable,
   Logger,
 } from '@nestjs/common';
@@ -161,12 +161,7 @@ export class FinanceAiAnalyticsService {
       };
     } catch (error) {
       errorCategory = financeAiErrorCategory(error);
-      if (
-        error instanceof BadRequestException ||
-        error instanceof BadGatewayException
-      ) {
-        throw error;
-      }
+      if (error instanceof HttpException) throw error;
       throw new BadGatewayException(
         'Finance AI analysis timed out or returned invalid output',
       );
@@ -224,7 +219,7 @@ export class FinanceAiAnalyticsService {
         content: [
           {
             type: 'input_text',
-            text: `Conversation: ${JSON.stringify(input.history)}\nQuoted message: ${JSON.stringify(input.replyTo ?? null)}\nCurrent message: ${input.text}\nFinance context: ${JSON.stringify(input.facts)}`,
+            text: `Finance context: ${JSON.stringify(input.facts)}\nConversation: ${JSON.stringify(input.history)}\nQuoted message: ${JSON.stringify(input.replyTo ?? null)}\nCurrent message: ${input.text}`,
           },
         ],
         schema: assistantRouteSchema,
@@ -306,11 +301,7 @@ export class FinanceAiAnalyticsService {
       this.logger.warn(
         `Finance assistant request failed ${JSON.stringify(describeFinanceAiFailure(error))}`,
       );
-      if (
-        error instanceof BadRequestException ||
-        error instanceof BadGatewayException
-      )
-        throw error;
+      if (error instanceof HttpException) throw error;
       throw new BadGatewayException(
         'Finance assistant timed out or returned invalid output',
       );

@@ -150,11 +150,6 @@ describe('TelegramManagedPostIdentityService', () => {
     ).toBeNull();
   });
 
-  it('keeps the album primary id semantics', () => {
-    expect(service.primaryMessageId(['40', '41', '42'], 2)).toBe('41');
-    expect(service.primaryMessageId(['42'], 0)).toBe('42');
-  });
-
   it.each([
     {
       name: 'album caption',
@@ -322,14 +317,18 @@ describe('TelegramManagedPostIdentityService', () => {
     expect(data).not.toHaveProperty('imageUrls');
   });
 
-  it.each(['RICH_MESSAGE', 'MEDIA_WITH_CAPTION'])(
-    'verifies a Bot API %s by its exact acknowledged id when the text differs',
-    async (publishMode) => {
+  it.each([
+    ['RICH_MESSAGE', '📢'],
+    ['MEDIA_WITH_CAPTION', '📢'],
+    ['MEDIA_WITH_CAPTION', '📣'],
+  ])(
+    'verifies a Bot API %s (%s) by its exact acknowledged id when the text differs',
+    async (publishMode, alt) => {
       const photo = publishMode === 'MEDIA_WITH_CAPTION';
       const update = jest.fn().mockResolvedValue({});
       const richMessage = {
         id: '10',
-        text: photo ? '📣 Post' : '',
+        text: photo ? 'Server caption' : '',
         date: '2026-09-04T00:31:00.000Z',
         hasMedia: true,
         groupedId: null,
@@ -342,7 +341,7 @@ describe('TelegramManagedPostIdentityService', () => {
               workspaceId: 'workspace',
               telegramChannelId: 'channel',
               status: 'PUBLISHED',
-              text: photo ? '![📢](tg://emoji?id=42) Post' : '# Heading',
+              text: photo ? `![${alt}](tg://emoji?id=42) Post` : '# Heading',
               sourceType: 'BOT',
               sourceId: 'bot',
               sendOperations: photo

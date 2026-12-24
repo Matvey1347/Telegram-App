@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AI_POSTING_MODES } from '@telegram-system/shared';
+import { postingModeSql } from '../../operations/ai/ai-usage-aggregate';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 
@@ -77,14 +79,14 @@ export class TelegramAiPostingAnalyticsService {
             AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}
           GROUP BY category`),
       this.prisma.$queryRaw<ModeAggregate[]>(Prisma.sql`
-          SELECT COALESCE("aiPostingMode", 'OTHER') AS mode,
+          SELECT ${postingModeSql(Prisma.sql`"aiPostingTestRunId" IS NOT NULL`)} AS mode,
             COUNT(*)::int AS operations,
             COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS "unpricedOperations",
             COALESCE(SUM("actualCost"), 0)::text AS "knownCost"
           FROM "AiOperation"
           WHERE "workspaceId" = ${workspaceId} AND "aiPostingChannelId" = ${channelId}
             AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}
-          GROUP BY "aiPostingMode"`),
+          GROUP BY 1`),
       this.prisma.$queryRaw<Aggregate[]>(Prisma.sql`
           WITH rejected AS (
             SELECT r.id, r."workspaceId", r."telegramChannelId", r."createdAt",
@@ -109,7 +111,7 @@ export class TelegramAiPostingAnalyticsService {
             FROM "AiOperation" o JOIN rejected r
               ON r.id = o."aiPostingTestRunId" AND r.publication_index = o."aiPostingPublicationIndex"
             WHERE o."workspaceId" = ${workspaceId} AND o."aiPostingChannelId" = ${channelId}
-              AND o."aiPostingMode" = 'TEST'
+              AND o."aiPostingMode" IN ('MANUAL', 'TEST')
           ), rejected_planning AS (
             SELECT allocated_planning_cost FROM rejected WHERE allocated_planning_cost IS NOT NULL
           )
@@ -199,7 +201,7 @@ export class TelegramAiPostingAnalyticsService {
         unpricedOperations: Number(row.unpricedOperations),
       })),
       byMode: modeRows.map((row) => ({
-        mode: row.mode === 'AUTOMATIC' || row.mode === 'TEST' ? row.mode : 'OTHER' as const,
+        mode: ([...AI_POSTING_MODES, 'LOCAL'] as const).find((mode) => mode === row.mode) ?? ('OTHER' as const),
         knownCost: decimalString(row.knownCost),
         operations: Number(row.operations),
         unpricedOperations: Number(row.unpricedOperations),

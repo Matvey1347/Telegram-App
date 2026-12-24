@@ -98,12 +98,13 @@ export class TelegramCrmAccountSessionService {
         'Telegram account has no connected session',
       );
     }
-    return decryptTelegramMtprotoCredentials(this.encryption, {
+    const credentials = decryptTelegramMtprotoCredentials(this.encryption, {
       ...row,
       sessionEncrypted: row.sessionEncrypted,
       sessionIv: row.sessionIv,
       sessionAuthTag: row.sessionAuthTag,
     });
+    return { ...credentials, accountId: row.id };
   }
 
   private async require(workspaceId: string, accountId: string) {

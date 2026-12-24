@@ -155,6 +155,44 @@ describe("PromoFormModal", () => {
     );
   });
 
+  it("shows the picker instead of the form and keeps the draft on close", async () => {
+    window.localStorage.setItem(
+      "ads:promo:draft:default",
+      JSON.stringify({
+        version: 3,
+        drafts: [
+          {
+            id: "promo-draft",
+            createdAt: "2026-09-15T10:00:00.000Z",
+            updatedAt: "2026-09-15T11:00:00.000Z",
+            schemaVersion: 1,
+            form: { title: "Kept promo", post: { text: "Body" } },
+          },
+        ],
+      }),
+    );
+    const onClose = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PromoFormModal
+          open
+          title="Create Promo"
+          channels={[]}
+          onClose={onClose}
+          onSubmit={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Saved drafts");
+    expect(screen.queryByPlaceholderText("Promo title")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem("ads:promo:draft:default")).toContain(
+      "Kept promo",
+    );
+  });
+
   it("shows every promo field immediately and opens the creative editor for an existing promo", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -525,13 +563,15 @@ describe("PromoFormModal", () => {
     expect(
       screen.getByText(/Waiting for your forwarded post/),
     ).toBeInTheDocument();
-    window.dispatchEvent(new Event("focus"));
-    await waitFor(() =>
+    // The hook listens for focus only after its effect has run; a single early event would be
+    // lost and leave the 1 s poll racing the 1 s waitFor limit.
+    await waitFor(() => {
+      window.dispatchEvent(new Event("focus"));
       expect(mocks.createEmoji).toHaveBeenCalledWith({
         emoji: "🔷",
         name: expect.any(String),
-      }),
-    );
+      });
+    });
     expect(await screen.findByTestId("promo-emoji-picker")).toHaveTextContent(
       "emoji-icon",
     );

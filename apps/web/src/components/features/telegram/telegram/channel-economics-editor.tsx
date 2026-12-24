@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { IconButton } from "@/components/ui/buttons";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
@@ -252,7 +253,8 @@ export function ChannelEconomicsEditor({
       </p>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(150px,0.32fr)]">
         <FormField label="External CPM">
-          <Input
+          <CurrencyAmountInput
+            currency={currency}
             inputMode="decimal"
             value={cpm}
             onChange={(event) => setCpm(event.target.value)}
@@ -260,7 +262,8 @@ export function ChannelEconomicsEditor({
           />
         </FormField>
         <FormField label="Internal CPM">
-          <Input
+          <CurrencyAmountInput
+            currency={currency}
             inputMode="decimal"
             value={internalCpm}
             onChange={(event) => setInternalCpm(event.target.value)}
@@ -283,7 +286,8 @@ export function ChannelEconomicsEditor({
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <FormField label="Good — CPA up to">
-            <Input
+            <CurrencyAmountInput
+              currency={currency}
               inputMode="decimal"
               value={targetCpa}
               onChange={(event) => setTargetCpa(event.target.value)}
@@ -291,7 +295,8 @@ export function ChannelEconomicsEditor({
             />
           </FormField>
           <FormField label="Normal — CPA up to">
-            <Input
+            <CurrencyAmountInput
+              currency={currency}
               inputMode="decimal"
               value={normalCpa}
               onChange={(event) => setNormalCpa(event.target.value)}

@@ -4,7 +4,7 @@ title: AI Posting: сохранение настроек канала с руб�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 9426
 depends: []
 links: чат владельца 2026-12-20; ApplicationLog application.unhandled_exception 2026-12-20 22:23-22:25
@@ -36,3 +36,5 @@ links: чат владельца 2026-12-20; ApplicationLog application.unhandle
 ## Рамки
 
 Один PR, без схемы.
+
+проверено: 2026-12-22 UTC, версия 8cdd58e348c612703552b1d34eb882f52fbe9fbd (содержит f13a8fa12), в workspace Test (канал «Test 2», Test Agent) PUT ai-posting с 3 рубриками (маркер ZZ-9426-20261222, по 2 длины) = 200, повторный PUT без изменений = 200, рубрики и связи с длинами сохранились; исходная конфигурация (0 рубрик) восстановлена, маркера в данных нет. «Жіноча сила» в Business не трогали (правило: без записей в рабочем workspace).
