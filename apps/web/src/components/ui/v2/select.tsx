@@ -52,7 +52,7 @@ export function Select({ ref, ...props }: SelectProps & { ref?: React.Ref<HTMLBu
   };
   return <>
     <button ref={ref} id={props.id} type="button" aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
-      aria-describedby={props["aria-describedby"]} aria-invalid={props["aria-invalid"]} disabled={props.disabled} aria-haspopup="dialog" aria-expanded={!!anchor}
+      aria-describedby={props["aria-describedby"]} disabled={props.disabled} aria-haspopup="dialog" aria-expanded={!!anchor}
       aria-controls={anchor ? id : undefined} className={`nx-field nx-select ${props.className ?? ""}`}
       onClick={e => open(e.currentTarget)} onKeyDown={e => {
         props.onKeyDown?.(e as unknown as KeyboardEvent<HTMLSelectElement>);
