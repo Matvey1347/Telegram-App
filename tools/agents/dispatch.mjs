@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
+import { withoutCaller } from "./coordinator-context.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
@@ -122,7 +123,7 @@ export function brief(lane, task, sha, attempts = 0) {
 }
 
 function sh(cmd, args, opts = {}) {
-  const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
+  const env = { ...withoutCaller(process.env), PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
   return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", maxBuffer: 64 << 20, ...opts });
 }
 
