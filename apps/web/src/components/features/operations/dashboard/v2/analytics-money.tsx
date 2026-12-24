@@ -67,7 +67,7 @@ function SplitCard({ title, parts }: { title: string; parts: { label: string; mo
   // Shares of a sum with a negative part (a withdrawal) would lie, so only amounts are shown then.
   const shares = total > 0 && values.every((value) => value >= 0);
   const missingRate = parts.find(({ money }) => money.rateUnavailable);
-  const percent = new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "percent", maximumFractionDigits: 1 });
+  const percent = new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { maximumFractionDigits: 1 });
   return (
     <section className={styles.block}>
       <h2>{title}</h2>
@@ -82,7 +82,7 @@ function SplitCard({ title, parts }: { title: string; parts: { label: string; mo
           {parts.map(({ label, money }, index) => (
             <div key={label}>
               <dt><span className={styles.dot} style={{ background: PARTS[index] }} />{label}</dt>
-              <dd>{exact(money)} {shares && <small>{percent.format(values[index] / total)}</small>}</dd>
+              <dd>{exact(money)} {shares && <small>{percent.format(100 * values[index] / total)}%</small>}</dd>
             </div>
           ))}
         </dl>
