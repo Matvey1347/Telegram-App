@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
 import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
 
@@ -29,6 +30,7 @@ beforeEach(() => {
   vi.spyOn(authApi, "me").mockResolvedValue({ workspace: { timezone: "Europe/Warsaw" }, user: {} } as Awaited<ReturnType<typeof authApi.me>>);
   vi.spyOn(telegramSystemBotApi, "connection").mockResolvedValue({ connected: false } as Awaited<ReturnType<typeof telegramSystemBotApi.connection>>);
   vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]);
+  vi.spyOn(telegramAdSalesApi, "listAdvertisers").mockResolvedValue({ items: [{ id: "client", displayName: "Known Client", telegramUsername: "@known_client", photoUrl: null }] } as never);
   vi.spyOn(telegramAdSalesApi, "listProductsByChannels").mockImplementation(async (ids) => Object.fromEntries(ids.map((id) =>
     [id, [{ id: `${id}-124`, name: "1/24", deleteAfterHours: 24 }, { id: `${id}-148`, name: "1/48", deleteAfterHours: 48 }]])) as never);
   vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({});
@@ -158,4 +160,39 @@ it("does not ask about a draft before anything is answered", async () => {
   await screen.findByLabelText("Partner");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("offers the client base before anything is typed, earlier partners first", async () => {
+  open("DIRECT_MUTUAL");
+  const known = await screen.findByRole("radio", { name: /Known Client/ });
+  const rows = screen.getAllByRole("radio");
+  expect(rows[0]).toHaveTextContent("Partner One");
+  expect(rows[1]).toBe(known);
+  expect(telegramAdSalesApi.searchAdvertisers).not.toHaveBeenCalled();
+});
+
+it("starts from a free slot instead of the current minute and keeps a time chosen by hand", async () => {
+  const slot = (days: number, time: string) => {
+    const date = localDay(Date.now() + days * 86_400_000);
+    return { slotId: date + time, scheduledAt: zonedDateTimeToUtc(date, time, "Europe/Warsaw").toISOString(), title: "", kind: "AD", time, timezone: "Europe/Warsaw", state: "AVAILABLE" };
+  };
+  vi.mocked(telegramPublicationSchedulesApi.occurrencesByChannels).mockResolvedValue({
+    c: [slot(1, "12:01"), slot(1, "18:01"), slot(1, "21:01"), slot(2, "12:01"), slot(2, "18:01")] } as never);
+  const user = userEvent.setup();
+  open("OWN_CHANNELS");
+  await user.click(await screen.findByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  await user.click(screen.getByRole("checkbox", { name: /Channel c/ }));
+  await next(user, "Next: 1 channel");
+  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+  const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
+  await user.click(days()[2]);
+  // The suggestion follows the day while nobody chose a time.
+  await waitFor(() => expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "true"));
+  await user.click(days()[1]);
+  await user.click(await screen.findByRole("button", { name: "21:01" }));
+  await user.click(days()[2]);
+  await waitFor(() => expect(screen.queryAllByRole("button", { name: "21:01" })).toHaveLength(1));
+  expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "false");
 });

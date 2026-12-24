@@ -1,18 +1,20 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TelegramAdProduct } from "@telegram-system/shared";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { telegramPublicationSchedulesApi, type TelegramChannel } from "@/lib/api";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { ChannelPicker, describeChannels } from "./channel-picker";
 import { exitSlots, withPublishers, type Exits } from "./exits";
-import { WhenStep } from "./when-step";
+import { dayLabel, WhenStep } from "./when-step";
 
 const channel = (id: string, currentSubscribersCount = 1000) => ({ id, title: `Channel ${id}`, currentSubscribersCount }) as TelegramChannel;
 const channels = ["a", "b", "c", "d"].map((id) => channel(id));
-const networks = [{ id: "n", name: "Net", channels: [{ id: "a" }, { id: "b" }, { id: "gone" }] }];
+const icon = { type: "unicode", value: "🌴" } as const;
+const networks = [{ id: "n", name: "Net", iconPresentation: icon, channels: [{ id: "a" }, { id: "b" }, { id: "gone" }] }];
 
 function Picker({ start = [] as string[], ...props }) {
   const [value, setValue] = useState(start);
@@ -23,6 +25,8 @@ it("adds and removes a whole network and shows a partial choice as mixed", async
   const user = userEvent.setup();
   render(<Picker start={["c"]} />);
   const net = screen.getByRole("button", { name: "Net 2" });
+  expect(net).toHaveTextContent("🌴");
+  expect(screen.getByRole("button", { name: /^All/ })).not.toHaveTextContent("🌴");
   await user.click(net);
   expect(screen.getByText("c,a,b")).toBeVisible();
   await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
@@ -58,18 +62,18 @@ function When({ repeatable = true, seen }: { repeatable?: boolean; seen: (exits:
     publisherSettings: { formatIds: {}, times: {} },
   }, ["a", "b"]));
   return <WhenStep exits={exits} onChange={(next) => { seen(next); setExits(next); }} channels={channels} products={products}
-    timezone="UTC" repeatable={repeatable} />;
+    timezone="UTC" repeatable={repeatable} blankTime="" autoTimeRef={useRef(null)} onAutoTime={setExits} />;
 }
 
-function renderWhen(repeatable = true) {
+function renderWhen(repeatable = true, locale: "en" | "ru" = "en", early: "AVAILABLE" | "OCCUPIED" = "OCCUPIED") {
   const slot = (time: string, state: "AVAILABLE" | "OCCUPIED", postTitle?: string) => ({
     slotId: time, scheduledAt: `2030-01-10T${time}:00.000Z`, title: "", kind: "AD" as const, time, timezone: "UTC", state, postTitle,
   });
   vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({
-    a: [slot("18:00", "OCCUPIED", "Sample ad"), slot("20:00", "AVAILABLE")], b: [slot("18:00", "AVAILABLE"), slot("20:00", "AVAILABLE")],
+    a: [slot("18:00", early, "Sample ad"), slot("20:00", "AVAILABLE")], b: [slot("18:00", "AVAILABLE"), slot("20:00", "AVAILABLE")],
   });
   const seen = vi.fn();
-  render(<QueryClientProvider client={new QueryClient()}><When repeatable={repeatable} seen={seen} /></QueryClientProvider>);
+  render(<I18nProvider initialLocale={locale} preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}><When repeatable={repeatable} seen={seen} /></QueryClientProvider></I18nProvider>);
   return () => seen.mock.lastCall![0] as Exits;
 }
 
@@ -84,7 +88,7 @@ it("shows only slots free in every channel and offers to move from a taken one",
 
 it("takes several days and one format for all channels", async () => {
   const user = userEvent.setup(), last = renderWhen();
-  await user.click(screen.getByRole("button", { name: "Sat Jan 12" }));
+  await user.click(screen.getByRole("button", { name: "Sat 12" }));
   await user.click(screen.getByRole("button", { name: "1/24" }));
   expect(new Set(exitSlots(last()).map(({ date }) => date))).toEqual(new Set(["2030-01-10", "2030-01-12"]));
   expect(last().additionalPublisherPosts[0].settings.formatIds).toEqual({ a: "a24", b: "b24" });
@@ -93,7 +97,27 @@ it("takes several days and one format for all channels", async () => {
 
 it("replaces the day and asks for no format when own channels are promoted", async () => {
   const user = userEvent.setup(), last = renderWhen(false);
-  await user.click(screen.getByRole("button", { name: "Fri Jan 11" }));
+  await user.click(screen.getByRole("button", { name: "Fri 11" }));
   expect(last()).toMatchObject({ date: "2030-01-11", additionalPublisherPosts: [] });
   expect(screen.queryByRole("heading", { name: "Format" })).toBeNull();
+});
+
+it("never offers a time that has passed, even if its slot is free", async () => {
+  vi.setSystemTime(new Date("2030-01-10T19:00:00Z"));
+  renderWhen(true, "en", "AVAILABLE");
+  expect(await screen.findByRole("button", { name: "20:00" })).toBeVisible();
+  // The chosen 18:00 is shown as an own time with a warning, not among the slots.
+  expect(screen.queryByRole("button", { name: "Custom" })).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("This time has passed");
+});
+
+it("speaks Russian: the zone in words, short days and the seeded format", async () => {
+  products.a.push({ id: "aKeep", name: "No auto-delete" } as TelegramAdProduct);
+  products.b.push({ id: "bKeep", name: "No auto-delete" } as TelegramAdProduct);
+  renderWhen(true, "ru");
+  expect(await screen.findByRole("button", { name: "Без удаления" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Сегодня" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Пт 11" })).toBeVisible();
+  expect(screen.queryByText("No auto-delete")).toBeNull();
+  expect(dayLabel("2030-01-25", "ru", "2030-01-10")).toBe("Пт 25 янв.");
 });

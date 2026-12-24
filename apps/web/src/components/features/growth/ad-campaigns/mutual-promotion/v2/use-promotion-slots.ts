@@ -30,8 +30,9 @@ export function usePromotionSlots(channelIds: readonly string[], dates: readonly
     loading: query.isFetching && !query.data,
     failed: query.isError,
     retry: () => void query.refetch(),
-    /** Times free in every chosen channel on every chosen day. */
-    free: commonAdSlotOptionsForDates(ids, days, local).map(({ time }) => time),
+    /** Times still ahead and free in every chosen channel on every chosen day. */
+    free: commonAdSlotOptionsForDates(ids, days, local).map(({ time }) => time)
+      .filter((time) => days.every((date) => !isPastSlot({ date, time }, timezone))),
     /** Who already stands on one of these exact slots. */
     takenAt: (slots: readonly Slot[]) => slots.flatMap((slot) => {
       const item = local[slot.channelId]?.find((occurrence) => occurrence.state === "OCCUPIED" &&

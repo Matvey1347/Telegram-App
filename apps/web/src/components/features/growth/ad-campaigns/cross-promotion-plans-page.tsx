@@ -441,7 +441,7 @@ function CrossPromotionPlansContent({
     mutationFn: (id: string) => mutualPromotionFoldersApi.refreshInviteLinkData(id),
     onSuccess: (folder) => reconcileMutualPromotionFolder(qc, folder),
   });
-  const header = adsSectionHeader("mutual-promotion");
+  const header = adsSectionHeader("mutual-promotion", v2 && i18n?.locale === "ru");
   // A promotion is its own scheduling and tracking record. Do not collapse
   // records that happen to share an advertiser or partner channels: doing so
   // hides real placements behind an "Integrations" list.
