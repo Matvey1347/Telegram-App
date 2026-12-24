@@ -17,6 +17,7 @@ import { SYSTEM_BOT_COMMANDS } from './telegram-system-bot-menu';
 
 const SYSTEM_BOT_UPDATE_RECLAIM_AFTER_MS = 5 * 60_000;
 const MAX_SYSTEM_BOT_UPDATE_ATTEMPTS = 3;
+const PRODUCTION_API_HOST = 'api.nexeloq.com';
 const SYSTEM_BOT_COMMAND_LOCALES = ['en', 'ru', 'uk', 'pl'] as const;
 const SYSTEM_BOT_PRIVATE_CHAT_SCOPE = {
   type: 'all_private_chats',
@@ -48,6 +49,14 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     private readonly handler: TelegramSystemBotHandlerService,
   ) {}
 
+  /** Set by the local long polling while it really reads the bot's messages. */
+  polling = false;
+
+  /** Whether a message sent to the bot reaches this process at all. */
+  get receivesUpdates() {
+    return this.polling || !telegramTransportDisabled();
+  }
+
   async onModuleInit() {
     if (telegramTransportDisabled()) {
       this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
@@ -66,6 +75,13 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     if (!token || !url || !secret) {
       this.logger.log(
         `Telegram System Bot ${environment} runtime is disabled: token, webhook URL, or webhook secret is not configured.`,
+      );
+      return;
+    }
+    if (environment === 'LOCAL' && new URL(url).host === PRODUCTION_API_HOST) {
+      // Production answers for its own bot only, so every message to the dev bot would be lost there.
+      this.logger.warn(
+        `Telegram System Bot LOCAL webhook is not registered: API_PUBLIC_URL points at ${PRODUCTION_API_HOST}.`,
       );
       return;
     }
@@ -121,7 +137,7 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     return this.processUpdate(update);
   }
 
-  private processUpdate(
+  processUpdate(
     update: TelegramSystemBotUpdate,
   ): Promise<SystemBotUpdateResult> {
     if (update.update_id === undefined || update.update_id === null)

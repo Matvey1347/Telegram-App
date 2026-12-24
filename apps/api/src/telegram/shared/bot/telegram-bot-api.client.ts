@@ -318,7 +318,7 @@ export class TelegramBotApiClient {
   }
 
   async downloadFile(token: string, filePath: string, maxBytes: number) {
-    assertTelegramTransportEnabled();
+    assertTelegramTransportEnabled(undefined, { token, method: 'downloadFile' });
     const response = await fetch(
       `https://api.telegram.org/file/bot${token}/${filePath}`,
       { signal: AbortSignal.timeout(15_000) },

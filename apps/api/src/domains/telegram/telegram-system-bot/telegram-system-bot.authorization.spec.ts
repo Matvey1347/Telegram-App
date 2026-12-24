@@ -4,7 +4,7 @@ import { TelegramSystemBotController } from './telegram-system-bot.controller';
 describe('TelegramSystemBotController write authorization', () => {
   const user = { sub: 'user-1' } as never;
   const d = {} as never;
-  const setup = (granted: string[]) => {
+  const setup = (granted: string[], receivesUpdates = true) => {
     const ok = () => jest.fn().mockResolvedValue({});
     const connections = {
       workflowScopeForUser: ok(),
@@ -29,7 +29,7 @@ describe('TelegramSystemBotController write authorization', () => {
       controller: new TelegramSystemBotController(
         connections as never,
         notifications as never,
-        {} as never,
+        { receivesUpdates } as never,
         {} as never,
         postImports as never,
         workspace as never,
@@ -61,6 +61,14 @@ describe('TelegramSystemBotController write authorization', () => {
     expect(notifications.disconnectNotificationGroup).not.toHaveBeenCalled();
     await controller.notificationGroup(user);
     expect(notifications.notificationGroupStatus).toHaveBeenCalled();
+  });
+
+  it('refuses an import before the bot asks for a post when its messages do not arrive here', async () => {
+    const { controller, postImports } = setup(['posts.create'], false);
+    await expect(cases[0][1](controller)).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_SYSTEM_BOT_NOT_LISTENING' },
+    });
+    expect(postImports.prepare).not.toHaveBeenCalled();
   });
 
   it('each endpoint requires exactly its own permission key', async () => {

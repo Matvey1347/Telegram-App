@@ -4,6 +4,7 @@ import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE,
+  TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
   type TelegramSystemBotPostDraft,
   type TelegramSystemBotPostImportMode,
   type TelegramSystemBotPostImportStatus,
@@ -78,6 +79,7 @@ export function useTelegramSystemBotPostFlow<
     useState<TelegramSystemBotPostImportStatus | null>(null);
   const [sendStatus, setSendStatus] = useState<ActionStatus>("idle");
   const [error, setError] = useState("");
+  const [notListening, setNotListening] = useState(false);
   const [dots, setDots] = useState(1);
 
   const clearWorkflow = useCallback(
@@ -270,6 +272,11 @@ export function useTelegramSystemBotPostFlow<
         pollDeadlineRef.current += Date.now() - hiddenAt;
         hiddenAt = 0;
       }
+      // Telegram often opens beside the page, which then only loses focus: coming back goes on waiting.
+      pollDeadlineRef.current = Math.max(
+        pollDeadlineRef.current,
+        Date.now() + 120_000,
+      );
       schedule(0);
     };
     schedule(1_000);
@@ -306,6 +313,7 @@ export function useTelegramSystemBotPostFlow<
       if (!confirmed) return false;
     }
     setError("");
+    setNotListening(false);
     setDots(1);
     setTerminalStatus(null);
     setImportStatus("working");
@@ -364,8 +372,13 @@ export function useTelegramSystemBotPostFlow<
           "noopener,noreferrer",
         );
       return true;
-    } catch {
+    } catch (caught) {
       setImportStatus("idle");
+      setNotListening(
+        axios.isAxiosError(caught) &&
+          caught.response?.data?.code ===
+            TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
+      );
       setError(startError ?? "Could not start the bot post import.");
       return false;
     }
@@ -456,6 +469,8 @@ export function useTelegramSystemBotPostFlow<
     terminalStatus,
     sendStatus,
     error,
+    /** The last start was refused because this server does not hear the bot. */
+    notListening,
     dots,
     startImport,
     checkImport,

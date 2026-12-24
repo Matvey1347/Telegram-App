@@ -105,7 +105,7 @@ async function main() {
     // Blank anything the API's, Prisma's or Next's own env-file lookup would load.
     envFileContents: { ...allEnvFileContents(envFile) },
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
-    systemBot: localSystemBotEnvironment(envFileContents),
+    systemBot: localSystemBotEnvironment(envFileContents, process.env),
     secrets: persistedLocalSecrets(),
   });
 

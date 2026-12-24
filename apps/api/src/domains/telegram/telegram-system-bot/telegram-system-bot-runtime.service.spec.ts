@@ -73,6 +73,25 @@ describe('TelegramSystemBotRuntimeService', () => {
     expect(api.getUpdates).not.toHaveBeenCalled();
   });
 
+  it('never sends the messages of the LOCAL bot to the production server', async () => {
+    config.webhookUrl =
+      'https://api.nexeloq.com/api/telegram/system-bot/webhook';
+    await service.onModuleInit();
+    expect(api.setWebhook).not.toHaveBeenCalled();
+  });
+
+  it('receives messages with an open transport, and with a closed one only while polling', () => {
+    expect(service.receivesUpdates).toBe(true);
+    process.env.TELEGRAM_TRANSPORT_DISABLED = 'true';
+    try {
+      expect(service.receivesUpdates).toBe(false);
+      service.polling = true;
+      expect(service.receivesUpdates).toBe(true);
+    } finally {
+      delete process.env.TELEGRAM_TRANSPORT_DISABLED;
+    }
+  });
+
   it('configures only the selected PRODUCTION credential', async () => {
     config.environment = 'PRODUCTION';
     config.token = 'production-token';

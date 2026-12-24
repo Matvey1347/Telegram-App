@@ -38,6 +38,19 @@ describe('Telegram transport guard', () => {
     expect(() => send('local-bot', 'sendMessage', '123', { TELEGRAM_TRANSPORT_DISABLED: 'true' })).toThrow(ServiceUnavailableException);
   });
 
+  it('lets the dev bot of the local stand read its messages, still only in private chats', () => {
+    const polling = { TELEGRAM_TRANSPORT_DISABLED: 'true', TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot', TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: 'true' };
+    const use = (token: string, method: string, chatId?: unknown) => () => assertTelegramTransportEnabled(polling, { token, method, chatId });
+    for (const method of ['getUpdates', 'getWebhookInfo', 'getFile', 'downloadFile', 'answerCallbackQuery'])
+      expect(use('local-bot', method)).not.toThrow();
+    for (const method of ['deleteMessage', 'editMessageText', 'sendMessage']) {
+      expect(use('local-bot', method, '123')).not.toThrow();
+      expect(use('local-bot', method, '-1001952591661')).toThrow(ServiceUnavailableException);
+    }
+    for (const method of ['setWebhook', 'deleteWebhook', 'setMyCommands']) expect(use('local-bot', method, '123')).toThrow(ServiceUnavailableException);
+    expect(use('production-bot', 'getUpdates')).toThrow(ServiceUnavailableException);
+  });
+
   it('keeps file downloads closed for the dev bot too', async () => {
     process.env.TELEGRAM_TRANSPORT_DISABLED = 'true';
     process.env.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN = 'local-bot';

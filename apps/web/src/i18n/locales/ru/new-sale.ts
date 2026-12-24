@@ -131,6 +131,7 @@ const newSale = {
   "newSale.openBot": "Открыть бота",
   "newSale.botNotConnected": "Системный бот ещё не подключён.",
   "newSale.connectBot": "Подключить бота",
+  "newSale.botNotListening": "Этот сервер не получает сообщения боту, пост сюда не придёт. Нужно настроить бота.",
   "newSale.botError": "Бот не ответил. Попробуй ещё раз.",
   "newSale.separatePosts": "Отдельный пост на каждое размещение",
   "newSale.postsByPlacement": "Посты по размещениям",

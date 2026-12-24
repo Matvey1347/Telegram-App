@@ -131,6 +131,7 @@ const newSale = {
   "newSale.openBot": "Open the bot",
   "newSale.botNotConnected": "The system bot is not connected yet.",
   "newSale.connectBot": "Connect the bot",
+  "newSale.botNotListening": "This server does not get messages sent to the bot, so the post would not arrive. The bot needs setting up.",
   "newSale.botError": "The bot did not answer. Try again.",
   "newSale.separatePosts": "Separate post for each placement",
   "newSale.postsByPlacement": "Posts by placement",

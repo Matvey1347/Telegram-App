@@ -175,8 +175,9 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
 /**
  * Sending a draft "to the bot" needs the dev system bot, never the production one: only the LOCAL bot's token
  * (and only that token) is let through the otherwise closed Telegram transport. No token in .env, no Telegram.
+ * Only the owner's preview also reads what is sent to the bot: a second reader would take its messages.
  */
-export function localSystemBotEnvironment(envFileContents) {
+export function localSystemBotEnvironment(envFileContents, environment = {}) {
   const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim();
   if (!token) return {};
   // A "local" token that is really the production bot (same bot id) must never open the transport.
@@ -187,6 +188,7 @@ export function localSystemBotEnvironment(envFileContents) {
     TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: token,
     TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME?.trim() ?? "",
     TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: token,
+    TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: environment.NEXELOQ_LOCAL_PREVIEW === "1" ? "true" : "",
   };
 }
 

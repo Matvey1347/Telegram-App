@@ -145,6 +145,13 @@ test("only the LOCAL dev system bot is let through the closed Telegram transport
   assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "local-token");
 });
 
+test("only the owner's preview reads what is sent to the dev bot", () => {
+  const file = { TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "777:AAA" };
+  assert.equal(localSystemBotEnvironment(file, { NEXELOQ_LOCAL_PREVIEW: "1" }).TELEGRAM_SYSTEM_BOT_LOCAL_POLLING, "true");
+  assert.equal(localSystemBotEnvironment(file, {}).TELEGRAM_SYSTEM_BOT_LOCAL_POLLING, "");
+  assert.equal(localSystemBotEnvironment(file).TELEGRAM_SYSTEM_BOT_LOCAL_POLLING, "");
+});
+
 test("a secret file readable by others is replaced and a second launcher reads the first one's secret", () => {
   const file = join(mkdtempSync(join(tmpdir(), "nexeloq-secrets-")), "secrets.json");
   writeFileSync(file, JSON.stringify({ jwt: "x".repeat(40) }), { mode: 0o644 });

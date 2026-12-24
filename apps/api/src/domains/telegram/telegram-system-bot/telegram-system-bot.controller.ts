@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -10,6 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE } from '@telegram-system/shared';
 import {
   CurrentUser,
   type JwtUser,
@@ -100,6 +102,12 @@ export class TelegramSystemBotController {
     @Headers('x-replace-active-import') replaceActiveHeader?: string,
   ) {
     await this.authorization.require(user.sub, 'posts.create');
+    // Asking for a post nobody will hear leaves the user waiting for nothing.
+    if (!this.runtime.receivesUpdates)
+      throw new ConflictException({
+        code: TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
+        message: 'This server does not receive messages sent to the bot.',
+      });
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(
       user.sub,
     );

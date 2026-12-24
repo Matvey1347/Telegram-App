@@ -17,7 +17,7 @@ import { systemBotConnectUrl } from "../../use-ad-sale-shared-post";
 import { CreativePost } from "./creative-post";
 import { PostLinkField } from "./post-link";
 
-type Flow = Pick<ReturnType<typeof useTelegramSystemBotPostFlow>, "importStatus" | "error" | "startImport">;
+type Flow = Pick<ReturnType<typeof useTelegramSystemBotPostFlow>, "importStatus" | "error" | "startImport"> & { notListening?: boolean };
 export type SaleBot = { connected?: boolean; username?: string | null; workspaceId?: string | null };
 
 /** The title is only a name in our lists, so it follows the first line of the text. */
@@ -41,7 +41,7 @@ function BotPost({ flow, bot, received }: { flow: Flow; bot: SaleBot; received: 
     {waiting && name && <a href={`https://t.me/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer" className="nx-btn w-full" data-variant="secondary">{t("newSale.openBot")}</a>}
     {!waiting && <Button variant={received ? "secondary" : "primary"} className="w-full" loading={flow.importStatus === "working"}
       onClick={() => void flow.startImport()}>{t(received ? "newSale.botAnother" : "newSale.botGet")}</Button>}
-    {flow.error && <p role="alert" className="mt-2 text-sm text-rose-300">{t("newSale.botError")}</p>}
+    {flow.error && <p role="alert" className="mt-2 text-sm text-rose-300">{t(flow.notListening ? "newSale.botNotListening" : "newSale.botError")}</p>}
   </div>;
 }
 

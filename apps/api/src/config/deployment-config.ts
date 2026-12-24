@@ -123,6 +123,21 @@ export function telegramTransportAllowedBotToken(
   return nonBlank(environment.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN) ?? null;
 }
 
+/**
+ * With the transport closed, lets the allowed dev bot also receive: the owner's local stand reads its messages
+ * by long polling. Set by the launcher of that stand only, because two readers would take each other's messages.
+ */
+export function telegramSystemBotLocalPolling(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    telegramTransportDisabled(environment) &&
+    telegramTransportAllowedBotToken(environment) !== null &&
+    nonBlank(environment.TELEGRAM_SYSTEM_BOT_LOCAL_POLLING)?.toLowerCase() ===
+      'true'
+  );
+}
+
 export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'
