@@ -39,6 +39,11 @@ import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.ser
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { slotsOutsideAdTops } from './telegram-ad-tops';
 import {
+  futurePlannerDay,
+  readRerollablePosts,
+  replacePlannedPosts,
+} from './telegram-post-calendar-planner-reroll';
+import {
   loadEligibleTelegramPlannerPosts,
   type EligiblePlannerPost,
 } from './telegram-post-calendar-planner-eligible-posts';
@@ -359,6 +364,15 @@ export class TelegramPostCalendarPlannerService {
       workspaceTimezone,
       dto,
     );
+    return this.applyPreview(userId, workspaceId, channelId, preview);
+  }
+
+  private async applyPreview(
+    userId: string,
+    workspaceId: string,
+    channelId: string,
+    preview: TelegramPostPlannerPreviewResult,
+  ): Promise<TelegramPostPlannerApplyResult> {
     if (!preview.assignments.length) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS',
@@ -422,50 +436,31 @@ export class TelegramPostCalendarPlannerService {
       await this.channelContext(userId, channelId);
     const timezone = dto.timezone?.trim() || workspaceTimezone;
     this.assertTimezone(timezone);
-    const day = plannerDateKeyFromInput(dto.date, timezone);
-    const dayStart = zonedDateTimeToUtc(day, '00:00', timezone);
-    const nextDay = plannerDateKeys(day, day)[0];
-    const dayEndCursor = new Date(`${nextDay}T00:00:00.000Z`);
-    dayEndCursor.setUTCDate(dayEndCursor.getUTCDate() + 1);
-    const dayEnd = zonedDateTimeToUtc(
-      dayEndCursor.toISOString().slice(0, 10),
-      '00:00',
-      timezone,
-    );
-    if (dayEnd.getTime() <= Date.now()) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_SCHEDULE_IN_PAST',
-        'Only future planner days can be rerolled',
-      );
-    }
-    const autoPosts = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        workspaceId,
-        telegramChannelId: channelId,
-        status: TelegramManagedPostStatus.SCHEDULED,
-        plannerRunId: { not: null },
-        plannerSlotId: { not: null },
-        scheduledAt: { gte: dayStart, lt: dayEnd },
+    const { day, dayStart, dayEnd } = futurePlannerDay(dto.date, timezone);
+    // The whole plan, sold ads included, is ready before any post leaves the schedule.
+    const scope = { workspaceId, telegramChannelId: channelId };
+    const posts = await readRerollablePosts(this.prisma, scope, dayStart, dayEnd);
+    const preview = await this.buildPreview(
+      workspaceId,
+      channelId,
+      workspaceTimezone,
+      {
+        ...dto,
+        from: day,
+        to: day,
+        timezone,
+        rerollOffset: (dto.rerollOffset ?? 0) + 1,
       },
-      orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true },
-    });
-    for (const post of autoPosts) {
-      await this.telegramManagedPostPublicationService.returnManagedPostToDraft(
-        userId,
-        channelId,
-        post.id,
-      );
-    }
-    return this.apply(userId, channelId, {
-      from: day,
-      to: day,
-      timezone,
-      postGroupIds: dto.postGroupIds,
-      formatIds: dto.formatIds,
-      formatWeights: dto.formatWeights,
-      limit: dto.limit,
-      rerollOffset: (dto.rerollOffset ?? 0) + 1,
+      posts.map((post) => post.id),
+    );
+    return replacePlannedPosts({
+      prisma: this.prisma,
+      publication: this.telegramManagedPostPublicationService,
+      userId,
+      scope,
+      posts,
+      assignments: preview.assignments,
+      schedule: () => this.applyPreview(userId, workspaceId, channelId, preview),
     });
   }
 
@@ -474,6 +469,7 @@ export class TelegramPostCalendarPlannerService {
     channelId: string,
     workspaceTimezone: string,
     dto: PostPlannerPreviewDto,
+    releasedIds: string[] = [],
   ): Promise<TelegramPostPlannerPreviewResult> {
     const timezone = dto.timezone?.trim() || workspaceTimezone;
     this.assertTimezone(timezone);
@@ -538,6 +534,7 @@ export class TelegramPostCalendarPlannerService {
         telegramChannelId: channelId,
         status: TelegramManagedPostStatus.SCHEDULED,
         scheduledAt: { in: slots.map((slot) => slot.scheduledAt) },
+        id: { notIn: releasedIds },
       },
       select: { scheduledAt: true },
     });
@@ -577,6 +574,8 @@ export class TelegramPostCalendarPlannerService {
       requestedGroupIds,
       dto.excludePostIds ?? [],
       dto.limit ?? 50,
+      undefined,
+      releasedIds,
     );
     const remainingPosts = rotatePlannerItems(posts, dto.rerollOffset ?? 0);
     const assignments: TelegramPostPlannerAssignment[] = [];
@@ -792,5 +791,4 @@ export class TelegramPostCalendarPlannerService {
     }
     return [...ordered, ...unformattedSlots];
   }
-
 }

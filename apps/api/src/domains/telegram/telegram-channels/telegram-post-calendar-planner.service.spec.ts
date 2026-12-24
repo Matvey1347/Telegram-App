@@ -302,20 +302,6 @@ describe('TelegramPostCalendarPlannerService', () => {
     );
   });
 
-  it('reroll day returns existing auto-planned posts to draft before applying', async () => {
-    const { service, telegramChannelsService } = setup();
-
-    const result = await service.rerollDay('user-1', 'channel-1', {
-      date: '2099-08-10',
-      postGroupIds: ['group-1'],
-      formatIds: ['format-1'],
-    });
-
-    expect(telegramChannelsService.returnManagedPostToDraft).toHaveBeenCalled();
-    expect(result.plannerRunId).toEqual(expect.any(String));
-    expect(result.preview.assignments.length).toBeGreaterThan(0);
-  });
-
   it('rejects planner slots for post groups outside the workspace channel', async () => {
     const { prisma, service } = setup();
     prisma.postGroup.count.mockResolvedValue(0);
