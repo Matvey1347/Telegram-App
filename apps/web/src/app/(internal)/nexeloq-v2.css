@@ -1,0 +1,189 @@
+/*
+ * Nexeloq v2 ("green") theme. Spec: docs/design-system/nexeloq-v2/SPEC.md.
+ * Every selector starts with html[data-design="v2"]; the classic design sets no
+ * attribute, so nothing here can match it. The app paints through Tailwind palette
+ * variables, so remapping them re-themes every screen without touching components:
+ * blue = action green, emerald/green = paid, amber = waiting, sky = info/post,
+ * violet = VP, rose/red = error, neutral/slate = surfaces and text.
+ */
+@font-face {
+  font-family: "Nexeloq Inter";
+  src: url("/brand/v2/inter-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+html[data-design="v2"] {
+  --font-geist-sans: "Nexeloq Inter", Inter, Arial, sans-serif;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.375rem;
+  --background: var(--nx-paper);
+  --foreground: var(--nx-ink);
+  --canvas: var(--nx-paper);
+  --surface: var(--color-neutral-900);
+  --surface-elevated: var(--color-neutral-800);
+  --surface-inset: var(--color-neutral-950);
+  --border: var(--nx-line);
+  --text-primary: var(--nx-ink);
+  --text-secondary: var(--color-neutral-300);
+  --text-muted: var(--color-neutral-500);
+  --action: var(--color-blue-600);
+  --focus: var(--color-blue-500);
+  --nx-line: var(--color-neutral-800);
+  --nx-chrome: color-mix(in srgb, var(--nx-paper) 95%, transparent);
+  --nx-chrome-line: var(--nx-line);
+  --nx-tabbar-shadow: none;
+  --nx-tab: var(--color-neutral-400);
+  --nx-tab-active: var(--color-blue-300);
+  --nx-tab-active-bg: color-mix(in srgb, var(--color-blue-500) 12%, transparent);
+}
+
+/* Dark is derived from the forest palette. Telegram previews keep it in light too:
+   they imitate the Telegram client, not the app. */
+html[data-design="v2"][data-theme="dark"],
+html[data-design="v2"] :is(
+  .telegram-preview-wallpaper, .telegram-preview-text,
+  [class*="bg-[#0e1621]"], [class*="bg-[#17212b]"], [class*="bg-[#182533]"], [class*="bg-[#1f3042]"],
+  [class*="bg-[#101b27]"], [class*="bg-[#101c27]"], [class*="bg-[#172534]"], [class*="bg-[#1e2c3b]"], [class*="bg-[#203345]"]
+) {
+  --nx-paper: #0f1412;
+  --nx-ink: #f3f6f4;
+  --color-white: #fff;
+  --color-neutral-50: #fafcfb;  --color-neutral-100: #eef2ef; --color-neutral-200: #dde3df;
+  --color-neutral-300: #c6cec9; --color-neutral-400: #a4aea8; --color-neutral-500: #8b968f;
+  --color-neutral-600: #59645e; --color-neutral-700: #36403b; --color-neutral-800: #242c28;
+  --color-neutral-900: #161c19; --color-neutral-950: #0f1412;
+  --color-blue-50: #ecfbf2;  --color-blue-100: #d7f6e3; --color-blue-200: #b3ecca;
+  --color-blue-300: #86dcae; --color-blue-400: #4fc088; --color-blue-500: #2b9a62;
+  --color-blue-600: #187a4b; --color-blue-700: #1f6e46; --color-blue-800: #1a5737;
+  --color-blue-900: #14402a; --color-blue-950: #0d2a1b;
+}
+
+/* Light is the design's own palette: the neutral scale is inverted. */
+html[data-design="v2"][data-theme="light"] {
+  color-scheme: light;
+  --nx-paper: #fff;
+  --nx-ink: #181b1a;
+  --color-white: #181b1a;
+  --color-neutral-50: #101211;  --color-neutral-100: #181b1a; --color-neutral-200: #2c312e;
+  --color-neutral-300: #424844; --color-neutral-400: #565e59; --color-neutral-500: #656d68;
+  --color-neutral-600: #8a928c; --color-neutral-700: #c9cecb; --color-neutral-800: #e4e7e5;
+  --color-neutral-900: #fff;    --color-neutral-950: #f8f9f8;
+  --color-blue-50: #0b3520;  --color-blue-100: #104a2d; --color-blue-200: #145a37;
+  --color-blue-300: #17663f; --color-blue-400: #1f6a45; --color-blue-500: #23734c;
+  --color-blue-600: #187a4b; --color-blue-700: #7fb896; --color-blue-800: #a9d3b9;
+  --color-blue-900: #cfe9d8; --color-blue-950: #e1f3e7;
+  --color-amber-50: #4a2c04;  --color-amber-100: #613a06; --color-amber-200: #774708;
+  --color-amber-300: #8d550b; --color-amber-400: #98600f; --color-amber-500: #c98a1b;
+  --color-amber-600: #8d550b; --color-amber-700: #d9ac4f; --color-amber-800: #eccb82;
+  --color-amber-900: #ffe6ab; --color-amber-950: #fff1cf;
+  --color-rose-50: #5a1210;  --color-rose-100: #761a17; --color-rose-200: #93231f;
+  --color-rose-300: #af302b; --color-rose-400: #b8342f; --color-rose-500: #c23a34;
+  --color-rose-600: #af302b; --color-rose-700: #e08b84; --color-rose-800: #f3b6b0;
+  --color-rose-900: #ffd8d3; --color-rose-950: #ffe8e5;
+  --color-sky-50: #122a4e;  --color-sky-100: #1a3d70; --color-sky-200: #214d8c;
+  --color-sky-300: #295eaa; --color-sky-400: #2f66b3; --color-sky-500: #3b73c4;
+  --color-sky-600: #295eaa; --color-sky-700: #88aee4; --color-sky-800: #b3cdf4;
+  --color-sky-900: #d5e4fd; --color-sky-950: #e5efff;
+  --color-violet-50: #32204f;  --color-violet-100: #43296b; --color-violet-200: #543784;
+  --color-violet-300: #66459d; --color-violet-400: #6e4ca8; --color-violet-500: #7a56b5;
+  --color-violet-600: #66459d; --color-violet-700: #a896dc; --color-violet-800: #c9bbf3;
+  --color-violet-900: #e1d8ff; --color-violet-950: #eee9ff;
+}
+
+/* Families that share a meaning point at one ramp, so a status has one colour. */
+html[data-design="v2"] {
+  --color-slate-50: var(--color-neutral-50); --color-slate-100: var(--color-neutral-100); --color-slate-200: var(--color-neutral-200);
+  --color-slate-300: var(--color-neutral-300); --color-slate-400: var(--color-neutral-400); --color-slate-500: var(--color-neutral-500);
+  --color-slate-600: var(--color-neutral-600); --color-slate-700: var(--color-neutral-700); --color-slate-800: var(--color-neutral-800);
+  --color-slate-900: var(--color-neutral-900); --color-slate-950: var(--color-neutral-950);
+  --color-cyan-50: var(--color-blue-50); --color-cyan-100: var(--color-blue-100); --color-cyan-200: var(--color-blue-200);
+  --color-cyan-300: var(--color-blue-300); --color-cyan-400: var(--color-blue-400); --color-cyan-500: var(--color-blue-500);
+  --color-cyan-600: var(--color-blue-600); --color-cyan-700: var(--color-blue-700); --color-cyan-800: var(--color-blue-800);
+  --color-cyan-900: var(--color-blue-900); --color-cyan-950: var(--color-blue-950);
+}
+html[data-design="v2"][data-theme="light"] {
+  --color-emerald-50: var(--color-blue-50); --color-emerald-100: var(--color-blue-100); --color-emerald-200: var(--color-blue-200);
+  --color-emerald-300: var(--color-blue-300); --color-emerald-400: var(--color-blue-400); --color-emerald-500: var(--color-blue-500);
+  --color-emerald-600: var(--color-blue-600); --color-emerald-700: var(--color-blue-700); --color-emerald-800: var(--color-blue-800);
+  --color-emerald-900: var(--color-blue-900); --color-emerald-950: var(--color-blue-950);
+  --color-green-50: var(--color-blue-50); --color-green-100: var(--color-blue-100); --color-green-200: var(--color-blue-200);
+  --color-green-300: var(--color-blue-300); --color-green-400: var(--color-blue-400); --color-green-500: var(--color-blue-500);
+  --color-green-600: var(--color-blue-600); --color-green-700: var(--color-blue-700); --color-green-800: var(--color-blue-800);
+  --color-green-900: var(--color-blue-900); --color-green-950: var(--color-blue-950);
+  --color-teal-50: var(--color-blue-50); --color-teal-100: var(--color-blue-100); --color-teal-200: var(--color-blue-200);
+  --color-teal-300: var(--color-blue-300); --color-teal-400: var(--color-blue-400); --color-teal-500: var(--color-blue-500);
+  --color-teal-600: var(--color-blue-600); --color-teal-700: var(--color-blue-700); --color-teal-800: var(--color-blue-800);
+  --color-teal-900: var(--color-blue-900); --color-teal-950: var(--color-blue-950);
+  --color-yellow-50: var(--color-amber-50); --color-yellow-100: var(--color-amber-100); --color-yellow-200: var(--color-amber-200);
+  --color-yellow-300: var(--color-amber-300); --color-yellow-400: var(--color-amber-400); --color-yellow-500: var(--color-amber-500);
+  --color-yellow-600: var(--color-amber-600); --color-yellow-700: var(--color-amber-700); --color-yellow-800: var(--color-amber-800);
+  --color-yellow-900: var(--color-amber-900); --color-yellow-950: var(--color-amber-950);
+  --color-orange-50: var(--color-amber-50); --color-orange-100: var(--color-amber-100); --color-orange-200: var(--color-amber-200);
+  --color-orange-300: var(--color-amber-300); --color-orange-400: var(--color-amber-400); --color-orange-500: var(--color-amber-500);
+  --color-orange-600: var(--color-amber-600); --color-orange-700: var(--color-amber-700); --color-orange-800: var(--color-amber-800);
+  --color-orange-900: var(--color-amber-900); --color-orange-950: var(--color-amber-950);
+  --color-red-50: var(--color-rose-50); --color-red-100: var(--color-rose-100); --color-red-200: var(--color-rose-200);
+  --color-red-300: var(--color-rose-300); --color-red-400: var(--color-rose-400); --color-red-500: var(--color-rose-500);
+  --color-red-600: var(--color-rose-600); --color-red-700: var(--color-rose-700); --color-red-800: var(--color-rose-800);
+  --color-red-900: var(--color-rose-900); --color-red-950: var(--color-rose-950);
+  --color-indigo-50: var(--color-sky-50); --color-indigo-100: var(--color-sky-100); --color-indigo-200: var(--color-sky-200);
+  --color-indigo-300: var(--color-sky-300); --color-indigo-400: var(--color-sky-400); --color-indigo-500: var(--color-sky-500);
+  --color-indigo-600: var(--color-sky-600); --color-indigo-700: var(--color-sky-700); --color-indigo-800: var(--color-sky-800);
+  --color-indigo-900: var(--color-sky-900); --color-indigo-950: var(--color-sky-950);
+  --color-purple-50: var(--color-violet-50); --color-purple-100: var(--color-violet-100); --color-purple-200: var(--color-violet-200);
+  --color-purple-300: var(--color-violet-300); --color-purple-400: var(--color-violet-400); --color-purple-500: var(--color-violet-500);
+  --color-purple-600: var(--color-violet-600); --color-purple-700: var(--color-violet-700); --color-purple-800: var(--color-violet-800);
+  --color-purple-900: var(--color-violet-900); --color-purple-950: var(--color-violet-950);
+  --color-fuchsia-50: var(--color-violet-50); --color-fuchsia-100: var(--color-violet-100); --color-fuchsia-200: var(--color-violet-200);
+  --color-fuchsia-300: var(--color-violet-300); --color-fuchsia-400: var(--color-violet-400); --color-fuchsia-500: var(--color-violet-500);
+  --color-fuchsia-600: var(--color-violet-600); --color-fuchsia-700: var(--color-violet-700); --color-fuchsia-800: var(--color-violet-800);
+  --color-fuchsia-900: var(--color-violet-900); --color-fuchsia-950: var(--color-violet-950);
+}
+
+html[data-design="v2"] body { letter-spacing: -0.011em; }
+/* The installed iPhone app draws a white clock over the page: give it a dark strip on the white theme. */
+html[data-design="v2"][data-theme="light"] body::before {
+  content: ""; position: fixed; inset: 0 0 auto; z-index: 46; height: env(safe-area-inset-top); background: #123d28; pointer-events: none;
+}
+html[data-design="v2"] :is(.telegram-preview-wallpaper, .telegram-preview-text) { letter-spacing: 0; }
+html[data-design="v2"] main { background-color: var(--nx-paper); }
+
+/* `text-white` is ink on light surfaces but stays white on solid colour fills.
+   The nearest surface wins, so a panel inside a dark backdrop reads as ink again. */
+html[data-design="v2"][data-theme="light"] :is(
+  .bg-neutral-900, .bg-neutral-950, .bg-neutral-800, .bg-neutral-700, .bg-slate-900, .bg-slate-950
+) { --color-white: #181b1a; }
+html[data-design="v2"][data-theme="light"] :is(
+  .bg-blue-500, .bg-blue-600, .bg-emerald-500, .bg-emerald-600, .bg-green-600, .bg-sky-500, .bg-sky-600,
+  .bg-rose-500, .bg-rose-600, .bg-red-500, .bg-red-600, .bg-amber-600, .bg-violet-500, .bg-violet-600, .peer:checked ~ svg,
+  [class*="bg-[#2b7eb6]"], [class*="bg-[#277e5b]"], [class*="bg-[#a94e56]"], [class*="bg-[#635bff]"]
+) { --color-white: #fff; }
+html[data-design="v2"][data-theme="light"] .bg-white { background-color: #fff; }
+
+/* The primary action darkens on hover and press (white text stays above 4.5:1). */
+html[data-design="v2"] .bg-blue-600:is(button, a):not(:disabled):hover { background-color: #136a40; }
+html[data-design="v2"] .bg-blue-600:is(button, a):not(:disabled):active { background-color: #0f5a36; }
+
+/* Neutral fills use the softer block colour; the scale value itself is a border. */
+html[data-design="v2"][data-theme="light"] :is(.bg-neutral-700, .bg-neutral-800):not(:hover) { background-color: #eceeed; }
+/* Off switches need a visible track behind the white thumb. */
+html[data-design="v2"][data-theme="light"] :is([aria-pressed="false"], [aria-checked="false"]):has(> .rounded-full.bg-white) { background-color: #838a85; }
+html[data-design="v2"][data-theme="light"] :is([aria-pressed="true"], [aria-checked="true"]):has(> .rounded-full.bg-white) { background-color: var(--color-blue-500); }
+
+/* App surfaces that were written as literal dark hex values. */
+html[data-design="v2"] :is(
+  .bg-\[\#111111\], .bg-\[\#171717\], .bg-\[\#1b1b1b\], .bg-\[\#1f1f1f\], .bg-\[\#262626\],
+  .bg-\[\#070c16\], .bg-\[\#09111e\], .bg-\[\#0b1220\], .bg-\[\#0e1b26\], .bg-\[\#09111e\]\/95
+) { background-color: var(--color-neutral-900); }
+
+/* Shared rules from globals.css that carry literal dark colours. */
+html[data-design="v2"] [data-app-modal] [class*="border-t"]:has(> button) { background: color-mix(in srgb, var(--color-neutral-900) 96%, transparent); }
+html[data-design="v2"] .table-scroll thead th { background: var(--color-neutral-950); }
+html[data-design="v2"] :is(.app-scrollbar, .table-scroll) { scrollbar-color: var(--color-neutral-700) transparent; }
+html[data-design="v2"] .app-scrollbar::-webkit-scrollbar-thumb { background: var(--color-neutral-700); }
+/* The closed mobile menu sits off-canvas; its shadow would show on light pages. */
+html[data-design="v2"] #app-sidebar:not(.\!translate-x-0) { box-shadow: none; }

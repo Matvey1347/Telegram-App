@@ -200,6 +200,7 @@ export function RescheduleChannelPostsButton({
         type="button"
         variant="secondary"
         className="h-[42px] shrink-0"
+        data-reschedule-trigger
         onClick={() => setOpen(true)}
         disabled={pending}
       >

@@ -22,6 +22,10 @@ describe("sanitizeTelegramHtml", () => {
       '<b><i>x</i></b><a href="https://a.io/?q=1&amp;r=2">l</a><a href="tg://user?id=1">t</a><tg-spoiler>s</tg-spoiler><blockquote expandable>q</blockquote><pre language="js"><code class="language-js">1</code></pre><tg-emoji emoji-id="5">e</tg-emoji>';
     expect(sanitizeTelegramHtml(html)).toBe(html);
   });
+  it("keeps del, ins and strike", () => {
+    const html = "<del>a</del><ins>b</ins><strike>c</strike>";
+    expect(sanitizeTelegramHtml(html)).toBe(html);
+  });
   it("escapes stray angle brackets", () => {
     expect(sanitizeTelegramHtml("a < b <img src=x onerror=1")).toBe("a &lt; b &lt;img src=x onerror=1");
   });

@@ -2,11 +2,16 @@ import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analyti
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+import { TelegramAiPostingAutopilotRetentionService } from './telegram-ai-posting-autopilot-retention.service';
 import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-autopilot.controller';
+import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
-import { TelegramOperatorContractController, TelegramProductionRecoveryTransportController } from './telegram-production-recovery-transport.controller';
+import {
+  TelegramOperatorContractController,
+  TelegramProductionRecoveryTransportController,
+} from './telegram-production-recovery-transport.controller';
 import { TelegramProductionRecoveryTransportService } from './telegram-production-recovery-transport.service';
 import { ChannelAvatarEmojiProcessorService } from './channel-avatar-emoji-processor.service';
 import { ChannelAvatarEmojiController } from './channel-avatar-emoji.controller';
@@ -27,9 +32,12 @@ import { TelegramChannelRemindersDueService } from './telegram-channel-reminders
 import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
 import { TelegramOrganicBotPublicationReportService } from './telegram-organic-bot-publication-report.service';
 import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
+import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
+import { TelegramChannelPublishersController } from './telegram-channel-publishers.controller';
+import { TelegramChannelPublishersService } from './telegram-channel-publishers.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
@@ -68,6 +76,7 @@ import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.servic
 import { TelegramChannelAdmissionSyncService } from './telegram-channel-admission-sync.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 import { TelegramChannelBookingReadService } from './telegram-channel-booking-read.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
@@ -178,6 +187,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramOperatorContractController,
     ChannelAvatarEmojiController,
     TelegramChannelPostGroupsController,
+    TelegramChannelPublishersController,
     TelegramChannelsController,
     TelegramAiPostingController,
     TelegramAiPostingAutopilotController,
@@ -197,6 +207,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchesController,
   ],
   providers: [
+    TelegramChannelPublishersService,
     TelegramManagedPostNativeRecoveryStore,
     TelegramProductionRecoveryTransportService,
     TelegramOperatorSendService,
@@ -210,7 +221,9 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingService,
     TelegramAiPostingContentModelService,
     TelegramAiPostingGeneratorService,
+    TelegramAiPostingBackgroundRunService,
     TelegramAiPostingAutopilotService,
+    TelegramAiPostingAutopilotRetentionService,
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
     TelegramAiPostingAnalyticsService,
@@ -229,6 +242,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramOverduePostAlertService,
     TelegramOrganicBotPublicationReportService,
     TelegramPublisherRightsPrecheckService,
+    TelegramPublisherRightsPrecheckState,
     TelegramChannelPublicationCheckDueService,
     TelegramPublicationSchedulesService,
     TelegramContentHypothesesService,
@@ -268,6 +282,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelPerformanceHistoryService,
     TelegramChannelPeriodComparisonReadService,
     TelegramChannelCatalogService,
+    TelegramChannelCatalogListService,
     TelegramChannelLifecycleService,
     TelegramManagedPostGroupPresentationService,
     TelegramPostGroupsService,
@@ -346,6 +361,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchPublicationRunnerService,
   ],
   exports: [
+    TelegramAiPostingContentModelService,
     TelegramInviteMembershipService,
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,

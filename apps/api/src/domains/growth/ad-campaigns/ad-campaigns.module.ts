@@ -12,20 +12,25 @@ import { AdCampaignRetentionService } from './ad-campaign-retention.service';
 import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.service';
 
 import { AdPlacementObservationService } from './ad-placement-observation.service';
+import { AdPlacementCollectionService } from './ad-placement-collection.service';
+import { AiModule } from '../../operations/ai/ai.module';
+import { AdCampaignFunnelExplanationService } from './ad-campaign-funnel-explanation.service';
 
 @Module({
-  imports: [FinanceCategoriesModule, forwardRef(() => TelegramChannelsModule)],
+  imports: [FinanceCategoriesModule, forwardRef(() => TelegramChannelsModule), AiModule],
   controllers: [AdCampaignsController],
   providers: [
     AdCampaignsService,
     AdCampaignInviteWindowsService,
     AdCampaignRetentionService,
     AdCampaignListReadService,
+    AdCampaignFunnelExplanationService,
     AdCampaignAnalyticsService,
     AdCampaignAdmissionAnalyticsService,
     AdCampaignAdmissionBackfillService,
     GrowthInviteLinkReservationService,
     AdPlacementObservationService,
+    AdPlacementCollectionService,
   ],
   exports: [
     AdPlacementObservationService,

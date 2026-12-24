@@ -23,6 +23,7 @@ import type {
   BotAdLinkKind,
   CreateBotAdPlacements,
 } from '@telegram-system/shared';
+import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class BotAdsScopeDto {
   @IsIn(['LOCAL', 'PRODUCTION'])
@@ -79,8 +80,7 @@ export class SaveBotAdPromoDto {
   plainText?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(48000)
+  @IsTelegramFormattedHtml()
   formattedHtml?: string | null;
 
   @IsOptional()

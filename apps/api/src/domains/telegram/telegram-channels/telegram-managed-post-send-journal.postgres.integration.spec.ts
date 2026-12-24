@@ -535,6 +535,42 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     }
   });
 
+  it('rejects a copy while the failed original waits for a retry, not without one', async () => {
+    const at = new Date('2090-04-13T09:18:22.000Z');
+    const original = await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'FAILED',
+        scheduledAt: at,
+        deliveryNextAttemptAt: new Date(at.getTime() + 30_000),
+      },
+    });
+    const copy = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: original.assignedMemberId,
+        title: 'Copy of the waiting post',
+        text: original.text,
+      },
+    });
+    const admitCopy = () =>
+      db.$transaction((tx) => admitManagedPostSchedule(tx, copy, at));
+    try {
+      await expect(admitCopy()).rejects.toThrow(/already scheduled/);
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: { deliveryNextAttemptAt: null },
+      });
+      await expect(admitCopy()).resolves.toBeUndefined();
+    } finally {
+      await db.telegramManagedPostScheduleAdmission.deleteMany({
+        where: { workspaceId },
+      });
+      await db.telegramManagedPost.delete({ where: { id: copy.id } });
+    }
+  });
+
   function input(ordinal = 0): ManagedPostSendInput {
     return {
       postId,
@@ -2141,7 +2177,9 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(remoteSend).toHaveBeenCalledTimes(1);
     expect(remoteSend).toHaveBeenCalledWith('test-only', 'sendRichMessage', {
       chat_id: telegramChatId,
-      rich_message: { html: `<img src="${photo}"/>\n<b>${plainCaption}</b>` },
+      rich_message: {
+        html: `<img src="${photo}"/>\n<p><b>${plainCaption}</b></p>`,
+      },
     });
     expect(
       await db.telegramManagedPostSendOperation.findMany({

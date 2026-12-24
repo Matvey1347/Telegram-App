@@ -1,4 +1,5 @@
 import { TelegramManagedPostStatus, TelegramSourceType } from '@prisma/client';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 import { TelegramManagedPostEditTransportService } from './telegram-managed-post-edit-transport.service';
 
 const bot = (
@@ -12,12 +13,17 @@ const bot = (
   permissions,
 });
 
-function setup(sources: ReturnType<typeof bot>[], parts = 1) {
+function setup(
+  sources: ReturnType<typeof bot>[],
+  parts = 1,
+  sourceId: string | null = 'sender',
+) {
   const botCall = jest.fn().mockResolvedValue({ ok: true });
   const editReplyMarkup = jest.fn().mockResolvedValue({ ok: true });
   const botTokenForSource = jest.fn(
     async (_w: string, id: string) => `token-${id}`,
   );
+  const refreshRights = jest.fn().mockResolvedValue(undefined);
   const service = new TelegramManagedPostEditTransportService(
     { editPostText: jest.fn() } as never,
     { sourcesForChannel: jest.fn().mockResolvedValue(sources) } as never,
@@ -27,6 +33,7 @@ function setup(sources: ReturnType<typeof bot>[], parts = 1) {
         .fn()
         .mockReturnValue({ telegramChatId: '-100123', username: 'example' }),
       botTokenForSource,
+      refreshBotSenderRights: refreshRights,
       botChatId: jest.fn().mockReturnValue('@example'),
     } as never,
     {
@@ -60,8 +67,8 @@ function setup(sources: ReturnType<typeof bot>[], parts = 1) {
         text: 'Old text',
         imageUrls: [],
         publishMode: 'TEXT_ONLY',
-        sourceId: 'sender',
-        sourceType: TelegramSourceType.BOT,
+        sourceId,
+        sourceType: sourceId ? TelegramSourceType.BOT : null,
         scheduledAt: null,
         telegramScheduledMessageIds: [],
         telegramMessageIds: Array.from({ length: parts }, (_, i) =>
@@ -83,8 +90,8 @@ function setup(sources: ReturnType<typeof bot>[], parts = 1) {
         [{ text: 'Open', url: 'https://example.com', style: 'default' }],
       ],
       inPlaceOnly: true,
-    } as never);
-  return { edit, botCall, editReplyMarkup };
+    });
+  return { edit, botCall, editReplyMarkup, refreshRights };
 }
 
 describe('editing a message sent by another bot', () => {
@@ -130,6 +137,38 @@ describe('editing a message sent by another bot', () => {
     });
   });
 
+  it.each([1, 2])(
+    'leaves the buttons on the last of %s messages after another bot edits the text',
+    async (parts) => {
+      const t = setup(
+        [
+          lostSender,
+          bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+        ],
+        parts,
+      );
+      // Like Telegram: an edit without reply_markup removes the keyboard.
+      const keyboards = new Map<number, unknown>();
+      const store = (
+        _token: string,
+        body: { message_id: number; reply_markup?: unknown },
+      ) => Promise.resolve(keyboards.set(body.message_id, body.reply_markup));
+      t.botCall.mockImplementation(
+        (token: string, _method: string, body: Parameters<typeof store>[1]) =>
+          store(token, body),
+      );
+      t.editReplyMarkup.mockImplementation(store);
+
+      await t.edit();
+
+      const last = 41 + parts;
+      expect(keyboards.get(last)).toEqual({
+        inline_keyboard: [[{ text: 'Open', url: 'https://example.com' }]],
+      });
+      if (parts > 1) expect(keyboards.get(42)).toBeUndefined();
+    },
+  );
+
   it('changes nothing when Telegram refuses the buttons of another bot', async () => {
     const t = setup([
       lostSender,
@@ -171,6 +210,34 @@ describe('editing a message sent by another bot', () => {
     });
   });
 
+  it.each([
+    ['fails', 'fetch failed', 'TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL'],
+    [
+      'finds the previous buttons already in place',
+      'Bad Request: message is not modified',
+      'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+    ],
+  ])(
+    'reports the real outcome when putting the previous buttons back %s',
+    async (_case, rollbackError, code) => {
+      const t = setup([
+        lostSender,
+        bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+      ]);
+      t.botCall.mockRejectedValue(
+        new Error("Bad Request: message can't be edited"),
+      );
+      t.editReplyMarkup
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValueOnce(new Error(rollbackError));
+
+      await expect(t.edit()).rejects.toMatchObject({
+        response: expect.objectContaining({ code }),
+      });
+      expect(t.editReplyMarkup).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('says so when only some parts of a multi-message post were updated', async () => {
     const t = setup(
       [
@@ -200,5 +267,110 @@ describe('editing a message sent by another bot', () => {
       }),
     });
     expect(t.botCall).not.toHaveBeenCalled();
+  });
+});
+
+describe('the sender is refused while its stored rights are stale', () => {
+  const refusal = () =>
+    new TelegramBotApiError(
+      "Bad Request: message can't be edited",
+      'PERMANENT',
+      { explicitRejected: true, errorCode: 400 },
+    );
+  const rights = { canEditMessages: true, canPostMessages: true };
+
+  function refusedSender(others: ReturnType<typeof bot>[], parts = 1) {
+    const sender = bot('sender', { ...rights }, 1);
+    const t = setup([sender, ...others], parts);
+    t.botCall.mockImplementation(async (token: string) => {
+      if (token === 'token-sender') throw refusal();
+      return { ok: true };
+    });
+    t.refreshRights.mockImplementation(async () => {
+      sender.permissions = {
+        canEditMessages: false,
+        canPostMessages: false,
+      };
+    });
+    return t;
+  }
+
+  it('refreshes the rights and edits through another bot', async () => {
+    const t = refusedSender([bot('other', rights, 2)]);
+    await expect(t.edit()).resolves.toMatchObject({ sourceId: 'sender' });
+    expect(t.refreshRights).toHaveBeenCalledWith(
+      'workspace',
+      'sender',
+      expect.objectContaining({ id: 'channel' }),
+    );
+    expect(t.botCall).toHaveBeenLastCalledWith(
+      'token-other',
+      'editMessageText',
+      expect.anything(),
+    );
+  });
+
+  it('skips the refused sender that may still post but not edit', async () => {
+    const t = refusedSender([bot('other', rights, 2)]);
+    t.refreshRights.mockResolvedValue(undefined);
+    await expect(t.edit()).resolves.toMatchObject({ sourceId: 'sender' });
+    expect(t.botCall).toHaveBeenLastCalledWith(
+      'token-other',
+      'editMessageText',
+      expect.anything(),
+    );
+  });
+
+  it('retries a post without a recorded sender only through an editor', async () => {
+    const t = setup(
+      [
+        bot('sender', rights, 1),
+        bot('post-only', {
+          canEditMessages: false,
+          canPostMessages: true,
+        }),
+        bot('editor', rights, 3),
+      ],
+      1,
+      null,
+    );
+    t.botCall.mockImplementation(async (token: string) => {
+      if (token === 'token-sender') throw refusal();
+      return { ok: true };
+    });
+    await t.edit();
+    expect(t.botCall.mock.calls.map((call) => call[0])).toEqual([
+      'token-sender',
+      'token-editor',
+    ]);
+  });
+
+  it('returns a clear error when no other bot may edit', async () => {
+    const t = refusedSender([]);
+    await expect(t.edit()).rejects.toMatchObject({
+      status: 400,
+      response: expect.objectContaining({ code: 'TELEGRAM_POST_EDIT_REFUSED' }),
+    });
+    expect(t.botCall).toHaveBeenCalledTimes(1);
+    expect(t.refreshRights).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry after a part was already updated', async () => {
+    const t = setup([bot('sender', rights, 1), bot('other', rights, 2)], 2);
+    t.botCall.mockResolvedValueOnce({ ok: true }).mockRejectedValue(refusal());
+    await expect(t.edit()).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'TELEGRAM_POST_EDIT_PARTIAL',
+      }),
+    });
+    expect(t.botCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a temporary failure as it is', async () => {
+    const t = setup([bot('sender', rights, 1)]);
+    const error = new TelegramBotApiError('fetch failed', 'TRANSIENT');
+    t.botCall.mockRejectedValue(error);
+    await expect(t.edit()).rejects.toBe(error);
+    expect(t.refreshRights).not.toHaveBeenCalled();
   });
 });

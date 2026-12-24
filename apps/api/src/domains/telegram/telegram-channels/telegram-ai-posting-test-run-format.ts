@@ -1,4 +1,5 @@
 import { telegramHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
+import { compactTelegramAiPostingSources } from './telegram-ai-posting-render';
 
 export function preserveTelegramAiPostingReferences(text: string, original: string, config: Record<string, unknown>, feedback = '') {
   let result = text.trim();
@@ -6,8 +7,12 @@ export function preserveTelegramAiPostingReferences(text: string, original: stri
   const removeTags = /(?:удал|убер|видал|прибери|remove).{0,50}(?:хеш|хэштег|тег|hashtag)/iu.test(feedback);
   const ending = typeof config.ending === 'string' ? config.ending : '';
   if (!removeLinks) {
+    // With the occasional footer a dropped source line stays dropped; in-text links and photo credits come back.
+    const restorable = config.singleSourceFooter === true
+      ? original.replace(/^[ \t]*(?:🔗|Джерел[оа][ \t]*:).*$/gimu, '')
+      : original;
     const endingUrls = new Set([...ending.matchAll(/\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\)/giu)].map((match) => match[1]));
-    const links = [...original.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/giu)]
+    const links = [...restorable.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/giu)]
       .filter((match) => !endingUrls.has(match[2]) && !result.includes(match[2])).slice(0, 3);
     if (links.length) result += `\n\n${links.map((match) => `[${match[1]}](${match[2]})`).join(' ')}`;
   }
@@ -23,7 +28,8 @@ export function applyTelegramAiPostingTestRunFormatting(
   text: string,
   config: Record<string, any>,
 ) {
-  const managedText = telegramHtmlToManagedMarkup(text);
+  const markup = telegramHtmlToManagedMarkup(text);
+  const managedText = config.singleSourceFooter === true ? compactTelegramAiPostingSources(markup) : markup;
   const tags = [...new Set(managedText.match(/#[\p{L}\p{N}_]+/gu) ?? [])];
   let clean = managedText
     .replace(/#[\p{L}\p{N}_]+/gu, '')

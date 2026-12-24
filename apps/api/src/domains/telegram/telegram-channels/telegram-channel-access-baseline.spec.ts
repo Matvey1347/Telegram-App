@@ -84,6 +84,41 @@ describe('channel access baseline', () => {
     expect(sourceAccess.upsertAccess).not.toHaveBeenCalled();
   });
 
+  it('refreshes system bot access before returning inline capabilities', async () => {
+    const { service, prisma, botApi, sourceAccess } = setup();
+    prisma.telegramChannel.findFirst.mockResolvedValue({
+      id: 'channel-a',
+      username: 'channel_a',
+      telegramChatId: '-100123',
+    });
+    const member = { status: 'administrator', can_post_messages: true };
+    botApi.getChatMember.mockResolvedValue(member);
+    const capabilities = { canPublishInlineButtons: true };
+    sourceAccess.publishingCapabilitiesForChannel.mockResolvedValue(
+      capabilities,
+    );
+
+    await expect(
+      service.checkInlineButtonPublishingAccess('user-a', 'channel-a'),
+    ).resolves.toBe(capabilities);
+    expect(botApi.getChatMember).toHaveBeenCalledWith(
+      'test-token',
+      '-100123',
+      '42',
+    );
+    expect(sourceAccess.upsertAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: 'workspace-a',
+        channelId: 'channel-a',
+        rawPermissions: member,
+        permissions: { canPostMessages: true },
+      }),
+    );
+    expect(sourceAccess.upsertAccess.mock.invocationCallOrder[0]).toBeLessThan(
+      sourceAccess.publishingCapabilitiesForChannel.mock.invocationCallOrder[0],
+    );
+  });
+
   it.each(['unavailable', 'missing permission'])(
     'rejects a refresh when the bot is %s without writing access',
     async (reason) => {

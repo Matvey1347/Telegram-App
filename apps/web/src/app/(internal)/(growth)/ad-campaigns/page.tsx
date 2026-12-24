@@ -2,7 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useAdsFilterVisibility } from "@/components/features/growth/ad-campaigns/use-ads-filter-visibility";
-import { AdsFilterButton, useAdsFilterPresentation } from "@/components/features/growth/ad-campaigns/ads-filter-presentation";
+import { FilterButton, useFilterPresentation } from "@/components/ui/filter-presentation";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/ui/primitives";
 import { AdsSectionTabs, useAdsSection, type AdsSection } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
@@ -48,12 +49,14 @@ const LazyCrossPromotionPlansPage = dynamic(
 export default function AdsPage() {
   const section: AdsSection = useAdsSection();
   const [filtersOpen, toggleFilters] = useAdsFilterVisibility();
-  const filterPresentation = useAdsFilterPresentation();
-  const showFilterToggle = ["campaigns", "hypotheses", "promo"].includes(section);
+  const filterPresentation = useFilterPresentation();
+  const v2 = useIsV2();
+  // The v2 campaigns header keeps filters under "⋯".
+  const showFilterToggle = (v2 ? ["hypotheses", "promo"] : ["campaigns", "hypotheses", "promo"]).includes(section);
   const sectionTabs = (
     <AdsSectionTabs
       value={section}
-      trailing={showFilterToggle ? <AdsFilterButton presentation={filterPresentation} desktopOpen={filtersOpen} toggleDesktop={toggleFilters} /> : undefined}
+      trailing={showFilterToggle ? <FilterButton presentation={filterPresentation} desktopOpen={filtersOpen} toggleDesktop={toggleFilters} /> : undefined}
     />
   );
   return section === "mutual-promotion" || section === "own-promotion" ? (

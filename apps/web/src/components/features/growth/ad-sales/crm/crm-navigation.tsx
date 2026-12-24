@@ -2,6 +2,7 @@
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import Link from "next/link";
+import { InboxBarSpace, SectionTabs, useIsV2, type SectionTab } from "@/components/layout/v2/section-tabs";
 import { CrmAiUsage } from "@/components/features/operations/ai/crm-ai-usage";
 import { usePathname } from "next/navigation";
 import {
@@ -64,6 +65,7 @@ export function CrmNavigation({
     defaultValue: "contacts",
     explicitValue: crmTabFromPathname(pathname),
   });
+  const v2 = useIsV2();
   const tabsRef = useRef<HTMLDivElement>(null);
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -94,6 +96,20 @@ export function CrmNavigation({
     )
       container.scrollLeft = left + active.offsetWidth - container.clientWidth;
   }, [pathname, showSales, showInbox, canViewSettings]);
+  if (v2) {
+    const inboxActive = pathname.startsWith("/ad-sales/inbox");
+    const settings = i18n?.t("crm.settings.nav") ?? "Settings";
+    const tabs: SectionTab[] = [
+      ...(showInbox ? [{ id: "inbox", label: ru ? "Входящие" : "Inbox", href: "/ad-sales/inbox", active: inboxActive, badge: facets.data?.unread, badgeTitle: ru ? "Непрочитанные диалоги" : "Unread conversations" }] : []),
+      ...primary.filter(([key]) => key !== "nav.deals" || showSales).map(([key, href]) => ({
+        id: key, label: ru ? navRu[key] : crmText(key), href,
+        active: key === "nav.contacts" ? contactsActive : pathname === href || pathname.startsWith(`${href}/`),
+      })),
+      ...(canViewSettings ? [{ id: "settings", label: settings, href: "/ad-sales/settings", active: pathname === "/ad-sales/settings" }] : []),
+    ];
+    if (!inboxLayout) return <><SectionTabs label="CRM navigation" tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
+    return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label="CRM navigation" tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;
+  }
   return (
     <nav
       aria-label="CRM navigation"

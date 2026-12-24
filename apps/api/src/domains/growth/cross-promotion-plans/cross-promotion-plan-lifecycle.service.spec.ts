@@ -108,7 +108,11 @@ describe('CrossPromotionPlanLifecycleService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramManagedPost: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'post-1', status: 'PUBLISHED' }]),
+      },
     };
     const remoteDeletion = {
       deletePublishedManagedPosts: jest.fn().mockResolvedValue({
@@ -148,7 +152,11 @@ describe('CrossPromotionPlanLifecycleService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramManagedPost: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'post-1', status: 'PUBLISHED' }]),
+      },
     };
     const remoteDeletion = {
       deletePublishedManagedPosts: jest.fn().mockResolvedValue({
@@ -257,6 +265,7 @@ describe('CrossPromotionPlanLifecycleService', () => {
   it('marks a plan active when a partner placement reaches its scheduled time', async () => {
     const plan = {
       ...duePlan,
+      placementPostIds: [],
       nextDueAt: new Date('2026-09-15T10:00:00.000Z'),
       publicationPost: {
         ...duePlan.publicationPost,
@@ -291,6 +300,188 @@ describe('CrossPromotionPlanLifecycleService', () => {
         nextDueAt: new Date('2026-09-16T10:00:00.000Z'),
         lastError: null,
       },
+    });
+  });
+
+  describe('a placement post whose record is gone', () => {
+    const now = new Date('2026-09-16T10:01:00.000Z');
+    const slot = (telegramChannelId: string, deleteAt: string) => ({
+      telegramChannelId,
+      scheduledAt: '2026-09-15T10:00:00.000Z',
+      deleteAt,
+    });
+    const setup = (
+      managedPosts: Array<Record<string, unknown>>,
+      deleteAt = '2026-09-16T10:00:00.000Z',
+    ) => {
+      const plan = {
+        ...duePlan,
+        status: 'ACTIVE',
+        publicationPost: {
+          ...duePlan.publicationPost,
+          publisherPlacements: [
+            slot('channel-1', deleteAt),
+            slot('channel-2', deleteAt),
+          ],
+        },
+        placementPostIds: [
+          { telegramChannelId: 'channel-1', managedPostId: 'post-1' },
+          { telegramChannelId: 'channel-2', managedPostId: 'post-gone' },
+        ],
+      };
+      const prisma = {
+        crossPromotionPlan: {
+          findMany: jest.fn().mockResolvedValue([plan]),
+          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        telegramManagedPost: {
+          findMany: jest.fn().mockResolvedValue(managedPosts),
+        },
+        telegramChannel: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ id: 'channel-2', title: 'Psychology' }]),
+        },
+      };
+      const remoteDeletion = {
+        deletePublishedManagedPosts: jest
+          .fn()
+          .mockResolvedValue({ failed: 0, results: [] }),
+      };
+      const service = new CrossPromotionPlanLifecycleService(
+        prisma as never,
+        remoteDeletion as never,
+        { sendPublicationConfirmation: jest.fn() } as never,
+      );
+      return { service, prisma, remoteDeletion };
+    };
+    const note = expect.stringMatching(
+      /post-gone in «Psychology».*check the channel/i,
+    ) as unknown as string;
+    const published = {
+      id: 'post-1',
+      telegramChannelId: 'channel-1',
+      status: 'PUBLISHED',
+    };
+
+    it('completes the plan once the other posts are deleted and names the missing one', async () => {
+      const { service, prisma, remoteDeletion } = setup([published]);
+
+      await expect(service.processDueActions(now)).resolves.toMatchObject({
+        completed: 1,
+        retried: 0,
+      });
+      expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
+        workspaceId: 'workspace-1',
+        managedPostIds: ['post-1'],
+      });
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: {
+          status: 'COMPLETED',
+          nextDueAt: null,
+          trackingEndsAt: now,
+          lastError: note,
+        },
+      });
+    });
+
+    it('completes a plan with no post record left instead of waking every minute', async () => {
+      const { service, remoteDeletion } = setup([]);
+
+      await expect(service.processDueActions(now)).resolves.toMatchObject({
+        completed: 1,
+        retried: 0,
+      });
+      expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+    });
+
+    it('keeps retrying a Telegram failure on an existing post', async () => {
+      const { service, prisma, remoteDeletion } = setup([published]);
+      remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
+        failed: 1,
+        results: [{ success: false, error: 'Telegram unavailable' }],
+      });
+
+      await expect(service.processDueActions(now)).resolves.toMatchObject({
+        completed: 0,
+        retried: 1,
+      });
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: {
+          status: 'ACTIVE',
+          nextDueAt: new Date(now.getTime() + 60_000),
+          lastError: 'Telegram unavailable',
+        },
+      });
+    });
+
+    it('stops waking when no record is left and nothing is to be deleted', async () => {
+      const { service, prisma } = setup([]);
+      const [plan] = (await prisma.crossPromotionPlan.findMany()) as Array<{
+        publicationPost: {
+          publisherPlacements: Array<{ deleteAt: string | null }>;
+        };
+      }>;
+      plan.publicationPost.publisherPlacements.forEach((placement) => {
+        placement.deleteAt = null;
+      });
+
+      await service.processDueActions(now);
+
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: expect.objectContaining({
+          status: 'COMPLETED',
+          nextDueAt: null,
+          lastError: note,
+        }) as unknown,
+      });
+    });
+
+    it('does not complete before a post without auto-delete goes out', async () => {
+      const { service, prisma, remoteDeletion } = setup([
+        { ...published, status: 'SCHEDULED', telegramIdLastCheckedAt: null },
+      ]);
+      const [plan] = (await prisma.crossPromotionPlan.findMany()) as Array<{
+        publicationPost: {
+          publisherPlacements: Array<{ deleteAt: string | null }>;
+        };
+      }>;
+      plan.publicationPost.publisherPlacements[0].deleteAt = null;
+
+      await expect(service.processDueActions(now)).resolves.toMatchObject({
+        completed: 0,
+      });
+      expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: expect.objectContaining({
+          status: 'SCHEDULED',
+          nextDueAt: now,
+          lastError: note,
+        }) as unknown,
+      });
+    });
+
+    it('keeps the note while waiting for a post that is not out yet', async () => {
+      const { service, prisma, remoteDeletion } = setup([
+        { ...published, status: 'SCHEDULED', telegramIdLastCheckedAt: null },
+      ]);
+
+      await service.processDueActions(now);
+
+      expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: expect.objectContaining({
+          status: 'SCHEDULED',
+          nextDueAt: now,
+          lastError: note,
+        }) as unknown,
+      });
     });
   });
 });

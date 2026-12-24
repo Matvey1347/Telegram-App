@@ -17,7 +17,6 @@ import { TelegramManagedPostPresentationService } from './telegram-managed-post-
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { rejectLiveForeignClaim } from './telegram-managed-post-claim-guard';
 import {
@@ -25,11 +24,10 @@ import {
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
 import type { TelegramManagedPost } from '@prisma/client';
-import {
-  assertManagedPostPublicationSlot,
-  PublicationSlotOccupiedError,
-} from './telegram-managed-post-publication-slot';
+import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
+import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
+import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
 @Injectable()
 export class TelegramManagedPostPublicationService {
@@ -63,7 +61,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    explicitContentSlotId?: string,
+    manualSchedule?: ManualScheduleCommit,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -79,7 +77,7 @@ export class TelegramManagedPostPublicationService {
       actorUserId,
       requireTelegramNativeSchedule,
       onRescheduleProgress,
-      explicitContentSlotId,
+      manualSchedule,
     );
   }
 
@@ -110,10 +108,10 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    explicitContentSlotId?: string,
+    manualSchedule?: ManualScheduleCommit,
   ) {
-    const slotAdmission: [autopilot?: undefined, contentSlotId?: string] =
-      explicitContentSlotId ? [undefined, explicitContentSlotId] : [];
+    const manual: [autopilot?: undefined, commit?: ManualScheduleCommit] =
+      manualSchedule ? [undefined, manualSchedule] : [];
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
@@ -124,7 +122,7 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        ...slotAdmission,
+        ...manual,
       );
     } catch (error) {
       if (error instanceof PublicationSlotOccupiedError) throw error;
@@ -170,20 +168,26 @@ export class TelegramManagedPostPublicationService {
     }
   }
 
-  async scheduleManagedPostNatively(
+  private get scheduling(): ManagedPostScheduleService {
+    return new ManagedPostScheduleService({
+      prisma: this.prisma,
+      support: this.telegramChannelsSupportService,
+      publisher: this.telegramManagedPostPublisherService,
+      publish: (...args) => this.publishManagedPost(...args),
+    });
+  }
+
+  scheduleManagedPostNatively(
     workspaceId: string,
     channelId: string,
     postId: string,
     scheduledAt: Date,
   ) {
-    return this.publishManagedPost(
+    return this.scheduling.scheduleManagedPostNatively(
       workspaceId,
       channelId,
       postId,
       scheduledAt,
-      'IMAGES_THEN_TEXT',
-      undefined,
-      true,
     );
   }
 
@@ -225,7 +229,7 @@ export class TelegramManagedPostPublicationService {
     );
   }
 
-  async scheduleManagedPost(
+  scheduleManagedPost(
     userId: string,
     channelId: string,
     postId: string,
@@ -237,82 +241,14 @@ export class TelegramManagedPostPublicationService {
     ) => void,
     autopilotScheduleViaBot = false,
   ) {
-    const scheduledAt = new Date(dto.scheduledAt);
-    if (!(scheduledAt.getTime() > Date.now()))
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_SCHEDULE_IN_PAST',
-        'Schedule date must be in the future',
-      );
-    const workspaceId =
-      await this.telegramChannelsSupportService.workspace(userId);
-
-    const exactSlot = dto.botOnly === true;
-    const expectedUpdatedAt = dto.expectedUpdatedAt
-      ? new Date(dto.expectedUpdatedAt)
-      : undefined;
-    if (
-      exactSlot &&
-      (!dto.publicationSlotId?.trim() ||
-        !expectedUpdatedAt ||
-        !Number.isFinite(+expectedUpdatedAt) ||
-        !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(dto.scheduledAt))
-    ) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_NOT_SCHEDULED',
-        'Bot-only scheduling requires a publication slot, an explicit time offset and the reviewed draft updatedAt.',
-      );
-    }
-    const slotKind = dto.publicationSlotId
-      ? await assertManagedPostPublicationSlot(this.prisma, {
-          postId,
-          workspaceId,
-          channelId,
-          publicationSlotId: dto.publicationSlotId,
-          scheduledAt,
-          exactSlot,
-        })
-      : undefined;
-    if (autopilotScheduleViaBot || exactSlot) {
-      return this.telegramManagedPostPublisherService.publishManagedPost(
-        workspaceId,
-        channelId,
-        postId,
-        scheduledAt,
-        'CAPTION_THEN_TEXT',
-        userId,
-        false,
-        undefined,
-        {
-          publicationSlotId: dto.publicationSlotId,
-          ...(exactSlot && { exactSlot, expectedUpdatedAt }),
-        },
-      );
-    }
-    await this.prisma.telegramManagedPost.updateMany({
-      where: { id: postId, workspaceId, telegramChannelId: channelId },
-      data: { publicationSlotId: dto.publicationSlotId ?? null },
-    });
-    await this.prisma.telegramManagedPostSendOperation.deleteMany({
-      where: {
-        postId,
-        workspaceId,
-        channelId,
-        status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
-      },
-    });
-    const result = await this.publishManagedPost(
-      workspaceId,
+    return this.scheduling.scheduleManagedPost(
+      userId,
       channelId,
       postId,
-      scheduledAt,
-      (dto.longTextMode as 'IMAGES_THEN_TEXT' | 'CAPTION_THEN_TEXT') ||
-        'IMAGES_THEN_TEXT',
-      userId,
-      false,
-      (stage, message) => onProgress?.({ stage, message }, 1, 1),
-      slotKind === 'CONTENT' ? dto.publicationSlotId : undefined,
+      dto,
+      onProgress,
+      autopilotScheduleViaBot,
     );
-    return result;
   }
 
   /**

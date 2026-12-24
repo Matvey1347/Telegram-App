@@ -3,7 +3,7 @@ id: 9327
 title: Общий компонент DatedLinkRuleEditor (UI-7)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10530
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -36,3 +36,5 @@ estimate: 2
 Общий `DatedLinkRuleEditor` объединял бы разные модели и превратился бы в набор флагов, поэтому компонент не создаётся.
 
 Проверка: существующие тесты обоих мест зелёные; код не менялся.
+
+проверено: 2026-12-22 UTC, версия e5e92345909e7a5c78e9cd305adb5dfd9c30f841 (API; web 3dc81fcc5bb5be6314a3a26d17cf925741a6c67a) — код задачей не менялся (17d2e41d4, 87b30b917 — только docs/tasks, входят в обе версии). Сравнение сверено с кодом обоих мест: общего сверх CustomSelect/DateInput нет, DatedLinkRuleEditor в apps/web отсутствует; acceptance-preflight ok; vitest обоих мест зелёный. UI на проде не открывался (поведение не менялось), тестовые данные не создавались.

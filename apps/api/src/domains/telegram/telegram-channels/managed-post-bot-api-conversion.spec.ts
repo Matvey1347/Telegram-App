@@ -61,6 +61,7 @@ function fixture(caption?: string, queueText = caption ?? 'Link') {
       id: '17',
       date: post.scheduledAt.toISOString(),
       hasMedia: true,
+      mediaKind: 'MessageMediaPhoto',
       text: queueText,
       cancellationIdentity: 'photo-and-entities',
     },
@@ -310,6 +311,23 @@ it('leaves the native schedule untouched when its Rich Message photo cannot be p
   expect(writes).toEqual([]);
 });
 
+it('does not delete a native schedule if its conversion recovery identity is unavailable', async () => {
+  const { convert, readQueue, deleteScheduledPost, isCommitted } = fixture();
+  const [message] = await readQueue();
+  readQueue.mockResolvedValueOnce([{ ...message, mediaKind: 'MessageMediaWebPage', cancellationIdentity: undefined as never }]);
+  await expect(convert()).rejects.toThrow('identity could not be verified');
+  expect(deleteScheduledPost).not.toHaveBeenCalled();
+  expect(isCommitted()).toBe(false);
+});
+
+it('preserves conversion of existing document schedules without a recovery identity', async () => {
+  const { convert, readQueue, deleteScheduledPost } = fixture();
+  const [message] = await readQueue();
+  readQueue.mockResolvedValueOnce([{ ...message, mediaKind: 'MessageMediaDocument', cancellationIdentity: undefined as never }]);
+  await expect(convert()).resolves.toMatchObject({ scheduleMode: 'LOCAL' });
+  expect(deleteScheduledPost).toHaveBeenCalled();
+});
+
 it.each([
   { imageUrls: ['https://example.com/a.jpg', 'https://example.com/b.jpg'] },
   {
@@ -448,6 +466,7 @@ describe('explicit conversion recovery', () => {
         id: '17',
         date: post.scheduledAt.toISOString(),
         hasMedia: true,
+        mediaKind: 'MessageMediaPhoto',
         text: 'Link',
         cancellationIdentity: 'different-photo-or-link',
       },
@@ -469,6 +488,7 @@ describe('explicit conversion recovery', () => {
           id: '17',
           date: post.scheduledAt.toISOString(),
           hasMedia: true,
+          mediaKind: 'MessageMediaPhoto',
           text: 'Link',
           cancellationIdentity: 'edited-link',
         },

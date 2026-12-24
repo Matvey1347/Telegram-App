@@ -91,6 +91,8 @@ export type TelegramPublicationPlanCalendarEvent = {
   kind: "CONTENT" | "AD" | "VP";
   slotId: string | null;
   adSaleId?: string | null;
+  /** Version of the placement shown when an edit starts. */
+  placementUpdatedAt?: string;
   /** Agreed deal total when available in the workspace primary currency. */
   dealAmount?: DisplayMoney;
   /** This placement's own agreed price in the workspace primary currency; a multi-channel deal has one per tile. */
@@ -106,6 +108,9 @@ export type TelegramPublicationPlanCalendarEvent = {
   /** Subscribers who joined after requests were admitted; absent until observed. */
   observedSubscribers?: number;
   crossPromotionPlanId?: string | null;
+  /** Publisher deliveries represented by this publication's daily calendar entry. */
+  publicationId?: string;
+  deliveries?: Array<{ channelId: string; scheduledAt: string; managedPostId?: string }>;
   /** Which day of a multi-day VP this tile is; the views on every tile are the whole VP's. */
   crossPromotionDay?: { index: number; count: number };
   avatarPresentation?: ResolvedEmoji | null;
@@ -117,4 +122,44 @@ export type TelegramPublicationPlanCalendar = {
   channelIds: string[];
   occurrencesByChannel: TelegramPublicationSlotOccurrencesByChannel;
   events: TelegramPublicationPlanCalendarEvent[];
+};
+
+export type DashboardPublication = {
+  id: string;
+  channelId: string;
+  title: string;
+  kind: "AD" | "CONTENT" | "VP";
+  status: "SCHEDULED" | "PUBLISHING" | "PUBLISHED";
+  at: string;
+  /** The post this app manages; null for a message known only from Telegram history. */
+  managedPostId: string | null;
+};
+
+export type DashboardAdPlacement = {
+  id: string;
+  channelId: string;
+  adSaleId: string;
+  title: string;
+  /** Whole deal: received at least the agreed sum, or agreed as free. Null without access to sales. */
+  paid: boolean | null;
+  hasPost: boolean;
+  scheduledAt: string;
+  publishedAt: string | null;
+  topMinutes: number | null;
+  feedHours: number | null;
+  permanent: boolean;
+  plannedDeleteAt: string | null;
+  deletedAt: string | null;
+  /** Elapsed minutes until coverage or confirmed deletion. Lookahead ends 48h after the range. */
+  actualTopMinutes: number | null;
+  projectedTopMinutes: number | null;
+  /** Null means the format cannot yet be verified. */
+  violation: boolean | null;
+  reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "UNPUBLISHED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
+};
+
+export type TelegramDashboardCalendar = {
+  adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
+  publications: DashboardPublication[];
+  placements: DashboardAdPlacement[];
 };

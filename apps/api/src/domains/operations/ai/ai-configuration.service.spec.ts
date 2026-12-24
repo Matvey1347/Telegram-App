@@ -61,6 +61,14 @@ function setup(manage = true, view = true) {
       authorization as never,
       registry,
       deployment,
+      {
+        resolve: () =>
+          Promise.resolve(
+            deployment.key()
+              ? { key: deployment.key(), connection: null }
+              : null,
+          ),
+      } as never,
     ),
     prisma,
     authorization,
@@ -68,7 +76,7 @@ function setup(manage = true, view = true) {
 }
 
 describe('internal AI configuration', () => {
-  it('returns all disabled categories without initializing configuration or exposing credentials', async () => {
+  it('returns disabled categories, except those of agents, without initializing configuration or exposing credentials', async () => {
     const { service, prisma } = setup();
     const result = await service.get('user-current');
     expect(result.settings).toMatchObject({
@@ -79,8 +87,12 @@ describe('internal AI configuration', () => {
       maxRequestCost: null,
     });
     expect(result.categories.map(({ category }) => category)).toEqual(AI_CATEGORIES);
+    // An agent is switched on by its own button, so only its spending category starts enabled.
     expect(
-      result.categories.every((c) => !c.enabled && !c.automaticEnabled),
+      result.categories.every(({ category, enabled, automaticEnabled }) => {
+        const agent = category.startsWith('AGENT_');
+        return enabled === agent && automaticEnabled === agent;
+      }),
     ).toBe(true);
     expect(result.models.map((m) => m.modelId)).toEqual([
       'gpt-6-luna',

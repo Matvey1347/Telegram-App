@@ -126,7 +126,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     fireEvent.change(
-      screen.getByRole("spinbutton", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Число публикаций" }),
       {
         target: { value: "2" },
       },
@@ -153,7 +153,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     fireEvent.change(
-      screen.getByRole("spinbutton", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Число публикаций" }),
       { target: { value: "1" } },
     );
     first.unmount();
@@ -167,8 +167,8 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     expect(
-      screen.getByRole("spinbutton", { name: "Число публикаций" }),
-    ).toHaveValue(1);
+      screen.getByRole("textbox", { name: "Число публикаций" }),
+    ).toHaveValue("1");
     fireEvent.click(
       screen.getByRole("button", { name: "Сгенерировать" }),
     );
@@ -185,7 +185,7 @@ describe("AiPostingTestConsole", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [] });
     vi.mocked(api.post).mockResolvedValue({ data: { runId: "batch-of-ten" } });
     renderWithProviders(<AiPostingTestConsole channelId="channel-ten" channelTitle="Channel" settingsReady />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Число публикаций" }), { target: { value: "10" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Число публикаций" }), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/telegram-channels/channel-ten/ai-posting/generate/background",
@@ -424,6 +424,22 @@ describe("AiPostingTestConsole", () => {
     expect(row).toHaveClass("flex-nowrap");
     expect(row).toContainElement(clear);
     expect(clear.parentElement).toHaveClass("flex-nowrap");
+  });
+
+  it("says which part of the costs the subscription covered", async () => {
+    const work = (provider: string) => ({ stage: "text", model: "m", status: "SUCCEEDED", pricingStatus: "PRICED", actualCost: "0.01", provider });
+    const post = (operations: unknown[]) => previewRun(undefined, {
+      costs: { planning: "0", text: "0.02", image: "0", review: "0" }, operations,
+    } as never);
+    const totals = { planningCost: "0", textCost: "0.02", imageCost: "0", reviewCost: "0" };
+    vi.mocked(api.get).mockResolvedValue({ data: [{ ...post([work("chatgpt"), work("openai")]), ...totals }] });
+    const first = renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    expect(await screen.findByText(/^За эту публикацию: \$0\.02 · часть по подписке, не списана$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Итого за запуск.*\$0\.02 · часть по подписке, не списана$/)).toBeInTheDocument();
+    first.unmount();
+    vi.mocked(api.get).mockResolvedValue({ data: [post([work("chatgpt"), work("chatgpt")])] });
+    renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    expect(await screen.findByText(/^За эту публикацию: \$0\.02 · подписка, не списано$/)).toBeInTheDocument();
   });
 
   it("shows one publication at a time and navigates the batch", async () => {

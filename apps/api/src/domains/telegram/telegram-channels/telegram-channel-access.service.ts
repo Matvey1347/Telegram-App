@@ -1,4 +1,3 @@
-import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
 import { telegramAccountCredentials, type EncryptedTelegramAccountCredentials } from '@api/telegram/shared/mtproto/telegram-account-credentials';
 import {
   BadRequestException,
@@ -40,11 +39,15 @@ import {
   sourceDisplayName,
 } from './telegram-channel-access.helpers';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
+import { ChannelInlineAccessChecker } from './channel-inline-access-checker';
+import { recoveryPublisherIds } from './channel-recovery-publishers';
 import { ManagedPostSyncMessage } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 
 @Injectable()
 export class TelegramChannelAccessService {
+  private readonly inlineAccessChecker: ChannelInlineAccessChecker;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly encryptionService: TokenEncryptionService,
@@ -54,7 +57,14 @@ export class TelegramChannelAccessService {
     private readonly botApiClient: TelegramBotApiClient,
     private readonly systemBotConfig: TelegramSystemBotConfigService,
     private readonly telegramChannelsSupportService: TelegramChannelsSupportService,
-  ) {}
+  ) {
+    this.inlineAccessChecker = new ChannelInlineAccessChecker(
+      this.botApiClient,
+      this.sourceAccessService,
+      (channel) => this.botChatId(channel),
+      (workspaceId, sourceId) => this.botTokenForSource(workspaceId, sourceId),
+    );
+  }
 
   async checkInlineButtonPublishingAccess(userId: string, channelId: string) {
     const workspaceId =
@@ -207,7 +217,7 @@ export class TelegramChannelAccessService {
       telegramChatId: string | null;
     },
   ) {
-    return this.refreshBotPublishingAccess(
+    return this.inlineAccessChecker.refreshBotPublishingAccess(
       workspaceId,
       channel,
       this.systemBotConfig.productionToken,
@@ -225,7 +235,7 @@ export class TelegramChannelAccessService {
       telegramChatId: string | null;
     },
   ) {
-    return this.refreshBotPublishingAccess(
+    return this.inlineAccessChecker.refreshBotPublishingAccess(
       workspaceId,
       channel,
       this.systemBotConfig.token,
@@ -234,75 +244,32 @@ export class TelegramChannelAccessService {
     );
   }
 
-  private async refreshBotPublishingAccess(
+  public refreshBotSenderRights(
     workspaceId: string,
+    sourceId: string,
     channel: {
       id: string;
-      title?: string | null;
       username: string | null;
       telegramChatId: string | null;
     },
-    token: string | null,
-    sourceId: string,
-    botLabel: string,
   ) {
-    const channelLabel =
-      channel.title?.trim() || channel.username || channel.id;
-    if (!token) throw new BadRequestException(`${botLabel} is not configured`);
-    const bot = await this.botApiClient.getMe(token);
-    if (!bot.id) throw new BadRequestException('System bot is unavailable');
-    const chatId = this.botChatId(channel);
-    if (!chatId)
-      throw new BadRequestException('Channel has no Telegram chat id');
-    let member: Record<string, unknown>;
-    try {
-      member = await this.botApiClient.getChatMember(
-        token,
-        chatId,
-        String(bot.id),
-      );
-    } catch (error) {
-      if (error instanceof TelegramBotApiError) {
-        throw new BadRequestException(
-          `The ${botLabel} is not an administrator of channel “${channelLabel}”. Add it in Telegram and grant permission to post messages, then check again.`,
-        );
-      }
-      throw error;
-    }
-    const normalized = this.sourceAccessService.normalizeBotPermissions(member);
-    if (!normalized.permissions.canPostMessages) {
-      throw new BadRequestException(
-        `The ${botLabel} cannot post messages in channel “${channelLabel}”. Grant it permission to post messages in Telegram, then check again.`,
-      );
-    }
-    await this.sourceAccessService.upsertAccess({
+    return this.inlineAccessChecker.refreshBotSenderRights(
       workspaceId,
-      channelId: channel.id,
       sourceId,
-      sourceType: TelegramSourceType.BOT,
-      role: normalized.role,
-      permissions: normalized.permissions,
-      rawPermissions: member,
-    });
+      channel,
+    );
   }
 
-  public async checkBotPublishingAccess(
+  public checkBotPublishingAccess(
     workspaceId: string,
     sourceId: string,
     channel: Parameters<TelegramChannelAccessService['botChatId']>[0],
   ) {
-    const chatId = this.botChatId(channel);
-    if (!chatId) return false;
-    const token = await this.botTokenForSource(workspaceId, sourceId);
-    const bot = await this.botApiClient.getMe(token);
-    if (!bot.id) return false;
-    const member = await this.botApiClient.getChatMember(
-      token,
-      chatId,
-      String(bot.id),
+    return this.inlineAccessChecker.checkBotPublishingAccess(
+      workspaceId,
+      sourceId,
+      channel,
     );
-    return this.sourceAccessService.normalizeBotPermissions(member).permissions
-      .canPostMessages;
   }
 
   public async botTokenForSource(workspaceId: string, sourceId: string) {
@@ -335,7 +302,9 @@ export class TelegramChannelAccessService {
             botIntegrationId: sourceId,
             workspaceId,
             environment,
-            runtimeStatus: 'ACTIVE',
+            // No runtimeStatus filter: it describes the bot's webhook
+            // application, and a bot without one stays DISABLED. Sending needs
+            // only the saved token.
             botIntegration: { isActive: true },
           },
         })
@@ -516,11 +485,8 @@ export class TelegramChannelAccessService {
     return account;
   }
 
-  public async recoveryPublisherIds(workspaceId: string, channelId: string) {
-    const sources = await this.sourceAccessService.sourcesForChannel(workspaceId, channelId);
-    return orderedMtprotoPublishingSources(
-      sources.filter((source) => source.permissions.canDeleteMessages),
-    ).map((source) => source.sourceId);
+  public recoveryPublisherIds(workspaceId: string, channelId: string) {
+    return recoveryPublisherIds(this.sourceAccessService, workspaceId, channelId);
   }
 
   public sourceDisplayName(account: Parameters<typeof sourceDisplayName>[0]) {

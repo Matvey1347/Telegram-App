@@ -32,10 +32,11 @@ describe('autopilot run report', () => {
     expect(lines.map(({ text }) => text)).toEqual([
       channel.title,
       'Расходы · $0.27',
-      'Черновики · +2',
+      'Сохранено черновиков · 2',
       'В расписании · +3',
       'Запас · 9 · 4 дн.',
-      'Ошибки · $0.00',
+      'Ошибок · 0',
+      'Расходы на неудачные попытки · $0.00',
       'Общее планирование · $0.08',
     ]);
     const html = publicationNotificationHtml(lines);
@@ -44,9 +45,9 @@ describe('autopilot run report', () => {
     // above the quote only the heading and the bold total; the details are collapsed
     const [top, hidden] = html.split('<blockquote expandable>');
     expect(top).toContain('<b>Расходы · $0.27</b>');
-    expect(top).not.toContain('Черновики');
-    expect(hidden).toContain('Черновики');
-    expect(hidden).toContain('Ошибки');
+    expect(top).not.toContain('Сохранено черновиков');
+    expect(hidden).toContain('Сохранено черновиков');
+    expect(hidden).toContain('Ошибок');
     expect(html).toMatch(/Запас · 9 <tg-emoji emoji-id="\d+">📝<\/tg-emoji> · 4 дн\./);
     expect(html).not.toContain('черн.');
     const ids = [...html.matchAll(/<tg-emoji emoji-id="(\d+)">/g)].map(([, id]) => id);
@@ -73,7 +74,8 @@ describe('autopilot run report', () => {
     expect(text).toContain('Сбой автопилота');
     expect(text).toContain('Общее планирование · уточняется');
     expect(text).toContain('Расходы · уточняется');
-    expect(text).toContain('Ошибки · уточняется · 1');
+    expect(text).toContain('Ошибок · 1 · причина не уточнена');
+    expect(text).toContain('Расходы на неудачные попытки · уточняется');
     expect(text.some((line) => line.startsWith('Запас'))).toBe(false);
   });
 });
@@ -93,6 +95,21 @@ describe('combined autopilot report', () => {
     expect(html).not.toContain('черн.');
   });
 
+  it('names the subscription share inside the quote and only when it was used', () => {
+    const subscription = { cost: '0.2', requests: 5, failed: 0 };
+    const single = autopilotReportLines(channel, { ...metrics, subscription });
+    expect(single.find(({ text }) => text.startsWith('Из них'))).toMatchObject({
+      text: 'Из них подписка ChatGPT · $0.20 по тарифам API, не списано',
+      quote: true,
+    });
+    const combined = autopilotCombinedReportLines([
+      { channel, metrics: { ...metrics, subscription } },
+      { channel, metrics },
+    ]);
+    expect(combined.filter(({ text }) => text.startsWith('Из них'))).toHaveLength(1);
+    expect(autopilotReportLines(channel, metrics).some(({ text }) => text.startsWith('Из них'))).toBe(false);
+  });
+
   it('combined report keeps error and planning costs and flags unconfirmed amounts', () => {
     const lines = autopilotCombinedReportLines(
       ['A', 'B'].map((title) => ({
@@ -101,8 +118,117 @@ describe('combined autopilot report', () => {
       })),
     ).map(({ text }) => text);
     expect(lines).toContain('Расходы · $0.54 · есть неподтверждённые расходы');
-    expect(lines).toContain('Ошибки · $0.00');
+    expect(lines).toContain('Расходы на неудачные попытки · $0.00');
     expect(lines).toContain('Общее планирование · $0.16');
+  });
+});
+
+describe('autopilot report failures', () => {
+  // Production run of the Business channel, 2026-12-22: nothing saved, scheduled or paid, one scheduling failure.
+  const business = {
+    generated: 0, scheduled: 0, scheduleMode: 'NO_SCHEDULE', readyDrafts: 153, coverageDays: 1,
+    errorCount: 1, schedulingErrorCount: 1, errorCodes: ['PUBLICATION_FAILED'],
+    totalCost: '0', unknownCosts: 0,
+    costBreakdown: {
+      successful: '0', failed: '0', shared: '0',
+      unknownByBucket: { successful: 0, failed: 0, shared: 0 },
+    },
+  };
+  const texts = (lines: { text: string }[]) => lines.map(({ text }) => text);
+  const withFailed = (failed: string, unknown: number) => ({
+    ...business,
+    schedulingErrorCount: 0,
+    errorCodes: ['GENERATION_FAILED'],
+    totalCost: failed,
+    unknownCosts: unknown,
+    costBreakdown: {
+      ...business.costBreakdown, failed, unknownByBucket: { successful: 0, failed: unknown, shared: 0 },
+    },
+  });
+
+  it('never shows the scheduling failure of the Business run as a generated draft', () => {
+    const lines = autopilotReportLines(channel, business);
+    expect(texts(lines)).toEqual([
+      channel.title,
+      'Расходы · $0.00',
+      'Сохранено черновиков · 0',
+      'В расписании · +0',
+      'Запас · 153 · 1 дн.',
+      'Ошибок планирования · 1 · не удалось поставить пост в расписание',
+      'Расходы на неудачные попытки · $0.00',
+      'Общее планирование · $0.00',
+    ]);
+    expect(publicationNotificationHtml(lines).match(/<blockquote expandable>/g)).toHaveLength(1);
+  });
+
+  it('keeps the same meaning in a combined report', () => {
+    const lines = texts(autopilotCombinedReportLines([
+      { channel: { ...channel, title: 'Business' }, metrics: business },
+      { channel: { ...channel, id: 'b', title: 'Second' }, metrics },
+    ]));
+    expect(lines).toEqual([
+      'Автопилот · 2 канала',
+      'Расходы · $0.27',
+      'Сохранено черновиков · 2',
+      'В расписании · +3',
+      'Ошибок планирования · 1',
+      'Business',
+      'Запас · 153 · 1 дн.',
+      'Сохранено черновиков · 0 · +0 в расписании · $0.00',
+      'Ошибок планирования · 1 · не удалось поставить пост в расписание',
+      'Second',
+      'Запас · 9 · 4 дн.',
+      'Сохранено черновиков · 2 · +3 в расписании · $0.27',
+      'Расходы на неудачные попытки · $0.00',
+      'Общее планирование · $0.08',
+    ]);
+  });
+
+  it('includes the scheduling subtotal when errors have mixed origins', () => {
+    const mixed = { ...business, errorCount: 3, errorCodes: ['GENERATION_FAILED', 'PUBLICATION_FAILED'] };
+    expect(texts(autopilotReportLines(channel, mixed))).toContain(
+      'Ошибок · 3 · из них ошибок планирования · 1 · не удалось поставить пост в расписание, генерация не удалась',
+    );
+    // A generated text over the Telegram length limit is classified as PUBLICATION_FAILED too.
+    const unknownOrigin = { ...business, schedulingErrorCount: undefined };
+    expect(texts(autopilotReportLines(channel, unknownOrigin))).toContain('Ошибок · 1 · причина не уточнена');
+    expect(texts(autopilotCombinedReportLines([
+      { channel, metrics: mixed }, { channel, metrics: withFailed('0.05', 0) },
+    ]))).toEqual(expect.arrayContaining([
+      'Ошибок · 4 · из них ошибок планирования · 1',
+      'Ошибок · 3 · из них ошибок планирования · 1 · не удалось поставить пост в расписание, генерация не удалась',
+    ]));
+  });
+
+  it.each([
+    ['0.05', 0, '$0.05'],
+    ['0.05', 1, '$0.05 · есть неподтверждённые расходы'],
+    ['0', 1, 'уточняется'],
+  ])('reports failed spend %s with %i unsettled operations as "%s"', (failed, unknown, expected) => {
+    const line = `Расходы на неудачные попытки · ${expected}`;
+    const failing = withFailed(failed, unknown);
+    expect(texts(autopilotReportLines(channel, failing))).toContain(line);
+    const combined = texts(autopilotCombinedReportLines([
+      { channel, metrics: failing }, { channel, metrics: business },
+    ]));
+    expect(combined).toContain(line);
+    expect(combined).toContain(`Сохранено черновиков · 0 · +0 в расписании · ${expected}`);
+  });
+
+  it('names the text length limit as the reason', () => {
+    const tooLong = { ...withFailed('0', 0), errorCodes: ['TEXT_TOO_LONG'] };
+    expect(texts(autopilotReportLines(channel, tooLong))).toContain('Ошибок · 1 · текст длиннее лимита Telegram');
+  });
+
+  it('never prints an unrecognized error value', () => {
+    const raw = { ...withFailed('0', 0), errorCodes: ['400: https://t.me/+secret chat 42', 'constructor'] };
+    for (const lines of [
+      autopilotReportLines(channel, raw),
+      autopilotCombinedReportLines([{ channel, metrics: raw }, { channel, metrics: raw }]),
+    ]) {
+      expect(texts(lines)).toContain('Ошибок · 1 · причина не уточнена');
+      expect(publicationNotificationHtml(lines)).not.toMatch(/secret|chat 42|constructor|function/);
+    }
   });
 });
 

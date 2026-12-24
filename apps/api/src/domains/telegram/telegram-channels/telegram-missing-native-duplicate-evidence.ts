@@ -20,13 +20,34 @@ type Connection = ReturnType<
 
 const refuse = (message: string) => new ConflictException(message);
 
+/** The deadlines these reads can hit. Any other wording stays out of the log. */
+const ownDeadlines = new Set([
+  'Telegram channel dialogs',
+  'Telegram managed-post channel lookup',
+  'Telegram managed-post identity lookup',
+  'Telegram managed-post peer lookup',
+  'Telegram managed-post reconciliation read',
+  'Telegram post-history page',
+  'Telegram published-copy identity lookup',
+  'Telegram published-copy search',
+  'Telegram recent-post identity lookup',
+  'Telegram scheduled-message identity lookup',
+]);
+const expired =
+  /^(.+?)( transport cleanup \(session remains owned\))? timed out after \d+ms$/;
+
 /** GramJS may put raw RPC text here, so only a bare code passes. */
 function readFailureCode(error: {
   errorMessage?: string;
   name?: string;
   message?: string;
 }) {
-  if (/ timed out after \d+ms$/.test(error?.message ?? '')) return 'TIMEOUT';
+  const message = error?.message ?? '';
+  if (/ timed out after \d+ms$/.test(message)) {
+    // Only our own constant wording is repeated, never a value from the message.
+    const [, label = '', cleanup = ''] = expired.exec(message) ?? [];
+    return ownDeadlines.has(label) ? `TIMEOUT: ${label}${cleanup}` : 'TIMEOUT';
+  }
   const code = error?.errorMessage;
   return code && /^[A-Z][A-Z0-9_]{1,60}$/.test(code) ? code : error?.name;
 }
@@ -120,45 +141,38 @@ export async function readMissingDuplicateEvidence(
 ) {
   const { scheduledId, publishedId } = expected;
   const matches = nativePostContentMatch(expected.text);
-  const { message, history, search, queue } = await (async () => {
-    const [message, history, search] = await Promise.all([
-      readStep(
-        'published message',
-        mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
-      ),
-      readStep(
-        'history',
-        mtproto.getManagedPostMessages({
-          ...connection,
-          publishedMessageIds: [],
-          scheduledMessageIds: [scheduledId],
-          recentPublishedFrom: expected.historyFrom,
-          recentPublishedUntil: new Date(),
-        }),
-      ),
-      readStep(
-        'search',
-        mtproto.searchPublishedMessages({
-          ...connection,
-          query: searchQuery(expected.text),
-        }),
-      ),
-    ]);
-    const queue = await readStep(
-      'scheduled queue',
-      mtproto.getScheduledHistory({
+  // Kept apart from the destructuring, which would otherwise widen the types.
+  const reads = Promise.all([
+    readStep(
+      'published message',
+      mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
+    ),
+    readStep(
+      'history and scheduled queue',
+      mtproto.getManagedPostMessages({
         ...connection,
-        expectedTelegramUserId: expected.senderTelegramUserId,
-        requirePostingAccess: true,
-        // Resolving the channel alone can outlast the metadata deadline.
-        timeoutMs: 60_000,
+        publishedMessageIds: [],
+        scheduledMessageIds: [scheduledId],
+        recentPublishedFrom: expected.historyFrom,
+        recentPublishedUntil: new Date(),
+        // Resolving a private channel again can outlast its dialog deadline.
+        scheduledQueueSender: expected.senderTelegramUserId,
       }),
-    );
-    return { message, history, search, queue };
-  })().catch(() => {
+    ),
+    readStep(
+      'search',
+      mtproto.searchPublishedMessages({
+        ...connection,
+        query: searchQuery(expected.text),
+      }),
+    ),
+  ]);
+  const [message, history, search] = await reads.catch(() => {
     throw refuse('Complete Telegram evidence could not be read.');
   });
+  const queue = history.scheduledQueue;
   if (
+    !queue ||
     !history.scheduledLookupComplete ||
     !history.recentPublishedComplete ||
     !search.complete

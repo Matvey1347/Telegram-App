@@ -1,4 +1,4 @@
-import type { AdCampaignAnalyticsFields, AdCampaignAdmissionViewAnalytics, AdCampaignFunnel, CreativeVerdict, AdCampaignBottleneck } from "./ad-campaign-analytics";
+import type { AdCampaignAnalyticsFields, AdCampaignAdmissionViewAnalytics, AdCampaignFunnel, CreativeVerdict, AdCampaignBottleneck, AdCampaignLinkFunnel } from "./ad-campaign-analytics";
 export type * from "./ad-campaign-analytics";
 import type { AdCampaignResultMoney, CampaignInviteWindow } from "@telegram-system/shared";
 import type { Currency, Icon, ResolvedEmoji, WorkspaceMember } from "../core";
@@ -135,5 +135,6 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
     funnel?: AdCampaignFunnel | null;
     creativeVerdict?: CreativeVerdict | null;
     bottleneck?: AdCampaignBottleneck | null;
+    linkFunnels?: AdCampaignLinkFunnel[];
   };
 };

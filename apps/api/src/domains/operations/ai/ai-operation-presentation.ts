@@ -1,5 +1,8 @@
 import type { AiOperation, Prisma } from '@prisma/client';
-import type { AiOperationView } from '@telegram-system/shared';
+import {
+  AI_POSTING_MODES,
+  type AiOperationView,
+} from '@telegram-system/shared';
 
 export const aiOperationPresentationSelect = {
   id: true,
@@ -84,9 +87,7 @@ export function mapAiOperationView(
     aiPostingPublicationIndex: row.aiPostingPublicationIndex,
     aiPostingAttempt: row.aiPostingAttempt,
     aiPostingMode:
-      row.aiPostingMode === 'TEST' || row.aiPostingMode === 'AUTOMATIC'
-        ? row.aiPostingMode
-        : null,
+      AI_POSTING_MODES.find((mode) => mode === row.aiPostingMode) ?? null,
     aiPostingManagedPostId: row.aiPostingManagedPostId,
   };
 }

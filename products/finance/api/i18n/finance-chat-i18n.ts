@@ -23,6 +23,8 @@ const en = {
     'Jarvis could not process that message. Try again or use a quick entry such as “250 coffee”.',
   assistantLimit:
     'Your current Jarvis message limit is used up. Quick amount input still works, or you can choose a plan with more access.',
+  assistantSpendLimit:
+    'A temporary AI safety limit was reached. Try again later; quick amount input still works.',
   openRecommended: 'Open recommended section',
   reminderNotification: ({ name, amount, currency }) =>
     `Reminder: ${name}\n${amount} ${currency}`,
@@ -231,6 +233,8 @@ const uk = {
     'Джаврис не зміг обробити повідомлення. Спробуйте ще раз або скористайтеся швидким записом, наприклад «250 кава».',
   assistantLimit:
     'Ліміт повідомлень Джаврису у вашому тарифі вичерпано. Швидкий запис суми працює й далі, або можна обрати тариф із більшим доступом.',
+  assistantSpendLimit:
+    'Досягнуто тимчасового захисного ліміту AI. Спробуйте пізніше; швидкий запис суми працює.',
   openRecommended: 'Відкрити рекомендований розділ',
   reminderNotification: ({ name, amount, currency }) =>
     `Нагадування: ${name}\n${amount} ${currency}`,
@@ -437,6 +441,8 @@ const ru = {
     'Джаврис не смог обработать сообщение. Попробуйте снова или используйте быстрый ввод, например «250 кофе».',
   assistantLimit:
     'Лимит сообщений Джаврису на вашем тарифе исчерпан. Быстрый ввод суммы продолжает работать, либо можно выбрать тариф с большим доступом.',
+  assistantSpendLimit:
+    'Достигнут временный защитный лимит AI. Попробуйте позже; быстрый ввод суммы работает.',
   openRecommended: 'Открыть рекомендованный раздел',
   reminderNotification: ({ name, amount, currency }) =>
     `Напоминание: ${name}\n${amount} ${currency}`,

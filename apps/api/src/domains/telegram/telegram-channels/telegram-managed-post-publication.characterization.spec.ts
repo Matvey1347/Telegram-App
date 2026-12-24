@@ -219,6 +219,91 @@ describe('scheduling', () => {
   });
 });
 
+describe('scheduling writes and hand-off', () => {
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  const scheduling = (publish: jest.Mock) => {
+    const calls: unknown[] = [];
+    const record = (name: string) => (args: unknown) => {
+      calls.push([name, args]);
+      return Promise.resolve({ count: 1 });
+    };
+    const service = build({
+      prisma: {
+        telegramManagedPost: { updateMany: record('post') },
+        telegramManagedPostSendOperation: { deleteMany: record('operations') },
+      },
+      publisher: { publishManagedPost: publish },
+    });
+    return { service, calls };
+  };
+
+  it('hands the slot to publication instead of writing before it', async () => {
+    const publish = jest.fn().mockResolvedValue({ id: 'post' });
+    const { service, calls } = scheduling(publish);
+    const facade = jest.spyOn(service, 'publishManagedPost');
+
+    await service.scheduleManagedPost('user', 'channel', 'post', {
+      scheduledAt: at,
+    });
+
+    expect(calls).toEqual([]);
+    expect(facade).toHaveBeenCalledTimes(1);
+    expect(facade.mock.calls[0][8]).toEqual({ publicationSlotId: null });
+  });
+
+  it('sends the autopilot bot schedule straight to the publisher', async () => {
+    const lost = new Error('lost response');
+    const publish = jest.fn().mockRejectedValue(lost);
+    const { service, calls } = scheduling(publish);
+
+    await expect(
+      service.scheduleManagedPost(
+        'user',
+        'channel',
+        'post',
+        { scheduledAt: at },
+        undefined,
+        true,
+      ),
+    ).rejects.toBe(lost);
+
+    expect(calls).toEqual([]);
+    expect(publish.mock.calls[0]).toEqual([
+      'ws',
+      'channel',
+      'post',
+      new Date(at),
+      'CAPTION_THEN_TEXT',
+      'user',
+      false,
+      undefined,
+      { publicationSlotId: undefined },
+    ]);
+  });
+
+  it('schedules natively through the publication entry point', async () => {
+    const { service } = scheduling(jest.fn().mockResolvedValue({}));
+    const facade = jest.spyOn(service, 'publishManagedPost');
+
+    await service.scheduleManagedPostNatively(
+      'ws',
+      'channel',
+      'post',
+      new Date(at),
+    );
+
+    expect(facade).toHaveBeenCalledWith(
+      'ws',
+      'channel',
+      'post',
+      new Date(at),
+      'IMAGES_THEN_TEXT',
+      undefined,
+      true,
+    );
+  });
+});
+
 const channel = { username: null, telegramChatId: '-1000000000002' };
 const scheduledPost = () => ({
   id: 'post',

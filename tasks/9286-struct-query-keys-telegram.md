@@ -3,7 +3,7 @@ id: 9286
 title: Query keys: telegram-группа (STRUCT-01)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10170
 depends: [9285]
 links: docs/audits/2026-12-20-structure.md STRUCT-01
@@ -27,3 +27,5 @@ estimate: 2
 `query-keys/telegram.ts` (373 файла), typecheck web и `pnpm architecture:check` проходят;
 `query-keys.ts` 179 строк, `query-keys/telegram.ts` 262 строки. UI и данные не менялись.
 Осталась дымовая проверка прода проверяющим.
+
+проверено: 2026-12-22 UTC, версия 7e964053c7878f4373703d736227f8388eccc4eb (API и Groshly; web bdc132738dda452cbe3bf234105eeddecaddbf92, оба содержат a1c881c45), дымовая проверка прода под Test Agent в workspace Test: preflight ok (2 канала); список каналов, боты, AI-постинг, календарь публикаций и сети открываются без ошибок API и страницы; тестовая сеть ZZ-9286-20261222 (cmxyqeva500150cqhje0j982d) создана, переименована и удалена, список и карточка обновлялись без перезагрузки, после удаления сети нет.
