@@ -24,10 +24,12 @@ vi.mock(
       initial,
       onSubmit,
       onReplaceAndPublishNow,
+      onUpdatePublicationInTelegram,
     }: {
       initial: { id: string } | null;
       onSubmit: (payload: unknown) => Promise<unknown>;
       onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
+      onUpdatePublicationInTelegram: (id: string, payload: unknown) => Promise<unknown>;
     }) => (
       <div>
         VP editor: {initial?.id ?? "loading"}
@@ -46,6 +48,13 @@ vi.mock(
           }
         >
           Publish VP now
+        </button>
+        <button
+          onClick={() =>
+            onUpdatePublicationInTelegram("pub-1", { title: "Spring" }).catch(() => undefined)
+          }
+        >
+          Update VP post
         </button>
       </div>
     ),
@@ -70,12 +79,14 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 const rescheduleJob = vi.hoisted(() => vi.fn());
 const publishNowJob = vi.hoisted(() => vi.fn());
+const updatePublicationsJob = vi.hoisted(() => vi.fn());
 const submitOutcome = vi.hoisted(() => vi.fn());
 vi.mock(
   "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job",
   () => ({
     useCrossPromotionRescheduleJob: () => rescheduleJob,
     useCrossPromotionPublishNowJob: () => publishNowJob,
+    useCrossPromotionUpdatePublicationsJob: () => updatePublicationsJob,
   }),
 );
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
@@ -84,7 +95,6 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
     list: vi.fn().mockResolvedValue([{ id: "vp-1" }]),
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
-    updatePublicationInTelegram: vi.fn(),
     replacePublicationAndPublishNow: vi.fn(),
   },
 }));
@@ -174,6 +184,23 @@ describe("PublicationCalendarEventEditor", () => {
     expect(publishNowJob).toHaveBeenCalledExactlyOnceWith("vp-1", {
       title: "Spring",
     });
+  });
+
+  it("updates a partner post of the calendar as a job and closes the stale form", async () => {
+    updatePublicationsJob.mockReset().mockResolvedValue({ id: "job-7" });
+    renderEditor(vpEvent);
+    const user = userEvent.setup();
+    await screen.findByText("VP editor: vp-1");
+
+    onClose.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Update VP post" }));
+
+    await waitFor(() =>
+      expect(updatePublicationsJob).toHaveBeenCalledExactlyOnceWith("vp-1", ["pub-1"], { title: "Spring" }),
+    );
+    // The job has the new content; the open form still shows the old one.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it("keeps the editor open and hands the refusal to the form when the job is refused", async () => {
