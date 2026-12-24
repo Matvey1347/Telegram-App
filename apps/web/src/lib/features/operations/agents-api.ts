@@ -52,6 +52,8 @@ type Plan = { items: AgentPlanItemView[] };
 /** What the lead agent suggests; every decision answers with the whole plan. */
 export const leadPlanApi = {
   items: async () => (await api.get<Plan>(`${url}/lead/plan`)).data,
+  add: async (line: { title: string; reason: string }) =>
+    (await api.post<Plan>(`${url}/lead/plan`, line, silent)).data,
   decide: async (id: string, decision: AgentPlanDecision) =>
     (
       await api.post<Plan>(

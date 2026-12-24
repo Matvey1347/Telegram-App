@@ -79,7 +79,7 @@ export type AgentMessageView = {
   text: string;
   /** Numbers the answer rests on. */
   facts: string[];
-  proposal: AgentProposal | null;
+  proposal: AgentProposal | AgentPlanProposal | null;
   createdAt: string;
 };
 /** One line of the lead agent's plan. The owner agrees or declines. */
@@ -103,3 +103,13 @@ export type AgentPlanItemView = {
   decidedAt: string | null;
 };
 export type AgentPlanDecision = "ACCEPT" | "REJECT" | "DONE";
+/** What the lead agent offers to do with the plan while talking about it. */
+export type AgentPlanProposal =
+  | { type: "PLAN_ADD"; title: string; reason: string }
+  | {
+      type: "PLAN_ACCEPT" | "PLAN_REJECT" | "PLAN_DONE";
+      itemId: string;
+      title: string;
+      /** Agreeing with this line also starts an agent. */
+      starts: boolean;
+    };

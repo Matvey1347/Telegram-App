@@ -1,3 +1,4 @@
+import type { AgentPlanItemView } from '@telegram-system/shared';
 import { leadChatPrompt, parseLeadAnswer } from './lead-agent-chat-prompt';
 import { LeadAgentChatController } from './lead-agent-chat.controller';
 import { LeadAgentChatService } from './lead-agent-chat.service';
@@ -16,6 +17,7 @@ const input = {
   history: [],
   question: 'Как дела с деньгами?',
   agents,
+  plan: [] as AgentPlanItemView[],
 };
 const reply = (over: object) => ({
   answer: 'Пока минус',
@@ -67,6 +69,55 @@ describe('lead agent answer', () => {
     });
   });
 
+  it('turns a decision about the plan into a button for the right line', () => {
+    const line = (
+      id: string,
+      status: AgentPlanItemView['status'],
+      command: AgentPlanItemView['command'] = null,
+    ): AgentPlanItemView => ({
+      id,
+      kind: 'DECISION',
+      title: `Строка ${id}`,
+      reason: 'Причина',
+      evidence: [],
+      command,
+      status,
+      createdAt: '',
+      decidedAt: null,
+    });
+    const run = {
+      type: 'RUN' as const,
+      agentKey: 'content',
+      agentName: '',
+      subjectKey: 'c1',
+      subjectTitle: '',
+    };
+    const plan = [
+      line('a', 'PROPOSED', run),
+      line('b', 'ACCEPTED'),
+      line('c', 'REJECTED'),
+    ];
+    const offer = (command: object, question = input.question) =>
+      parseLeadAnswer(reply({ command }), { ...input, plan, question })
+        .proposal;
+    expect(offer({ type: 'PLAN_ACCEPT', item: 'P1' })).toEqual({
+      type: 'PLAN_ACCEPT',
+      itemId: 'a',
+      title: 'Строка a',
+      starts: true,
+    });
+    expect(offer({ type: 'PLAN_DONE', item: 'P2' })).toMatchObject({
+      itemId: 'b',
+      starts: false,
+    });
+    // Unknown lines and lines already decided get no button.
+    expect(offer({ type: 'PLAN_ACCEPT', item: 'P9' })).toBeNull();
+    expect(offer({ type: 'PLAN_ACCEPT', item: 'P3' })).toBeNull();
+    const add = { type: 'PLAN_ADD', title: 'Цена 500', reason: '' };
+    expect(offer(add, 'Добавь цену 500')).toEqual(add);
+    expect(() => offer(add)).toThrow('AGENT_REPLY_NUMBERS_UNKNOWN');
+  });
+
   it('keeps names from outside apart from the owner’s words', () => {
     const prompt = leadChatPrompt({
       ...input,
@@ -100,6 +151,7 @@ describe('lead agent chat', () => {
       { snapshot: () => Promise.resolve(emptySnapshot) } as never,
       control as never,
       { execute } as never,
+      { items: () => Promise.resolve([]) } as never,
     );
     const saved = () =>
       (createMany.mock.calls as [{ data: { text: string }[] }][])[0][0].data[1]
