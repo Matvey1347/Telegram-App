@@ -3,7 +3,7 @@ id: 9583
 title: Замена поста ВП в одном канале ждёт сверки, если неизвестно, вышел ли старый пост
 project: nexeloq
 stage: 1
-status: todo
+status: backlog
 order: 1
 depends: [9582]
 links: PR #231 (ревью 24.12.2026); docs/telegram/PUBLICATION_RELIABILITY.md
