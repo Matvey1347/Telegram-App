@@ -62,4 +62,14 @@ describe("chart colours in the new design", () => {
     expect(series.length).toBeGreaterThan(8);
     for (const [, hex] of series) expect(contrastOnWhite(hex)).toBeGreaterThanOrEqual(3);
   });
+
+  it("keeps campaign rows and performance cards light behind the uplift chart", () => {
+    const theme = read("app/(internal)/nexeloq-v2.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const table = read("components/features/growth/ad-campaigns/campaigns-table.tsx");
+    const performance = read("components/features/growth/ad-campaigns/campaign-performance-cell.tsx");
+    expect(table).toContain("campaign-table-row");
+    expect(performance).toContain("campaign-performance-card");
+    expect(theme).toMatch(/html\[data-design="v2"\]\[data-theme="light"\] \.campaign-table-row[^{}]*\{\s*background-color:\s*var\(--color-neutral-900\)/);
+    expect(theme).toMatch(/html\[data-design="v2"\]\[data-theme="light"\] \.campaign-performance-card[^{}]*\{\s*background-color:\s*var\(--color-neutral-900\)/);
+  });
 });
