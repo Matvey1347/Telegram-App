@@ -140,13 +140,13 @@ it("records a leads deal without money and a sale in someone else's channel with
   const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
   await user.click(button("Leads"));
   await next();
+  await question("When and for how long?");
+  await next();
   await question("How much per lead?");
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("positive price and a whole number");
   fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
-  await next();
-  await question("When and for how long?");
   await next();
   await question("Where is the post?");
   await next();
@@ -222,4 +222,57 @@ it("continues a saved draft from the first open question and opens mutual promot
   await user.click(button("Mutual promo"));
   expect(push).toHaveBeenCalledWith("/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion");
   expect(props.onClose).toHaveBeenCalled();
+});
+
+it("asks for the lead price again when a channel in another currency is chosen", async () => {
+  const user = userEvent.setup();
+  const mixed = { ...products, "channel-2": [{ ...product("b-24", "1/24", "300"), currency: "EUR" }] };
+  api.listProductsByChannels.mockResolvedValue(mixed);
+  const { props } = renderSale({ productsByChannelId: mixed as never, accounts: [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, { id: "account-2", name: "Cash", currency: "EUR", isActive: true }] as never });
+  await user.click(button("Leads"));
+  await next();
+  await user.click(await screen.findByRole("checkbox", { name: /City/ }));
+  await next(); await next();
+  await question("How much per lead?");
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "50" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
+  await next("Back"); await next("Back");
+  await user.click(await screen.findByRole("checkbox", { name: /City/ }));
+  await user.click(screen.getByRole("checkbox", { name: /News/ }));
+  await next(); await next();
+  await question("How much per lead?");
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("given in UAH, but the chosen channels sell in EUR");
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "1.2" } });
+  await next();
+  await question("Where is the post?");
+  await next();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentCurrency: "EUR", leadUnitPrice: 1.2, leadCount: 20 });
+});
+
+const slot = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" };
+const atPrice = async () => {
+  await next(); await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+};
+
+it("closes an untouched slot without a question", async () => {
+  const { props } = renderSale(slot);
+  await atPrice();
+  fireEvent.click(button("Cancel"));
+  expect(props.onClose).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } }); }],
+  ["the account", async () => { const user = userEvent.setup(); await atPrice(); await user.click(button("Account")); await user.click(await screen.findByRole("option", { name: /Cash/ })); }],
+  ["the time", async () => { await next(); fireEvent.click(await screen.findByRole("button", { name: "18:00" })); }],
+])("asks before losing %s changed over a preselected slot", async (_name, change) => {
+  const { props } = renderSale(slot);
+  await change();
+  fireEvent.click(button("Cancel"));
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(await screen.findByRole("button", { name: "Continue editing" })).toBeInTheDocument();
 });
