@@ -8,6 +8,7 @@ html[data-design="v2"] .nx-btn[data-variant="primary"]:enabled:hover { backgroun
 html[data-design="v2"] .nx-btn[data-variant="primary"]:enabled:active { background: #0f5a36; }
 html[data-design="v2"] .nx-btn[data-variant="secondary"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--nx-ink); }
 html[data-design="v2"] .nx-btn[data-variant="danger"] { background: var(--color-rose-600); }
+html[data-design="v2"] .nx-btn[data-variant="danger-soft"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--color-rose-300); }
 html[data-design="v2"] .nx-field { width: 100%; padding: 12px; font-size: 16px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
@@ -30,6 +31,7 @@ html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; 
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-self: start; font-weight: 560; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
+html[data-design="v2"] .nx-exit .nx-btn { padding-inline: 8px; font-size: 14px; }
 html[data-design="v2"] .nx-count { font-size: 13px; text-align: right; color: var(--text-muted); }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-body { margin-inline: -16px; padding: 0 16px 16px; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-footer { margin-inline: -16px; padding: 10px 16px 0; border-top: 1px solid var(--nx-line); }
@@ -53,6 +55,7 @@ html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16p
 html[data-design="v2"] .nx-undo button { font-weight: 700; }
 /* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
 @media (max-width: 767px) {
+  html[data-design="v2"] .nx-sheet:is([data-tall="true"], :has(.nx-exit))::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
   html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
   /* min-width wins over the size classes of the modal without !important. */
   html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }

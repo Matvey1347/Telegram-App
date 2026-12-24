@@ -1,5 +1,5 @@
 import "./dialog-test";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -220,4 +220,64 @@ it("keeps an optional step out of the way until it is added on the review", asyn
   expect(button("Edit Post?")).toBeVisible();
   await user.click(button("Step 1"));
   expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
+});
+
+function Steps(props: Partial<ComponentProps<typeof StepWindow>>) {
+  return <StepWindow open title="Sale" dirty drafts={null} onClose={vi.fn()} submitLabel="Create sale" onSubmit={vi.fn()} steps={[
+    { id: "who", question: "Who?", summary: "Ann", content: nav => <button onClick={nav.advance}>Ann</button> },
+    { id: "where", question: "Where?", summary: "News", content: "All channels", skip: true, nextLabel: "Next: 1 channel" },
+    { id: "when", question: "When?", review: [{ title: "Time", rows: [["Day", "Friday"]] }], content: "Friday" },
+  ]} {...props} />;
+}
+
+it("passes an answered question on Next, opens it on Back and on its progress bar", async () => {
+  const user = userEvent.setup();
+  render(<Steps />);
+  expect(screen.getByText("1 of 4")).toBeVisible();
+  await user.click(button("Ann"));
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+  await user.click(button("Back"));
+  expect(button("Next: 1 channel")).toBeVisible();
+  await user.click(button("Step 1"));
+  vi.advanceTimersByTime(350);
+  await user.click(button("Ann"));
+  await advance(user);
+  expect(screen.getByText("Time")).toBeVisible();
+  expect(screen.getByText("Friday")).toBeVisible();
+});
+
+it("keeps the question when the feature handled a failed submit, and while hidden", async () => {
+  const user = userEvent.setup(), onClose = vi.fn();
+  const props = { startAt: "when", onClose, onSubmit: vi.fn().mockResolvedValue(false) };
+  const { rerender } = render(<Steps {...props} />);
+  await advance(user);
+  await advance(user, "Create sale");
+  expect(onClose).not.toHaveBeenCalled();
+  rerender(<Steps {...props} hidden />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  rerender(<Steps {...props} notice="Slot is taken" submitDisabled />);
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  expect(screen.getByText("Slot is taken")).toBeVisible();
+  expect(button("Create sale")).toBeDisabled();
+});
+
+it("closes without the draft question while the request runs in the background", async () => {
+  const onClose = vi.fn();
+  render(<Steps loading allowCloseWhileLoading onClose={onClose} />);
+  await userEvent.setup().click(button("Cancel"));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("stores the draft on the server and keeps the browser copy when that fails", async () => {
+  const user = userEvent.setup(), onClose = vi.fn(), clearCurrentDraft = vi.fn();
+  const onSaveDraft = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+  const drafts = { pendingDrafts: [], continueDraft: vi.fn(), deleteDraft: vi.fn(), createNewDraft: vi.fn(), clearCurrentDraft };
+  render(<Steps drafts={drafts} onSaveDraft={onSaveDraft} onClose={onClose} />);
+  await user.click(button("Cancel"));
+  await user.click(button("Save draft"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the draft");
+  expect(clearCurrentDraft).not.toHaveBeenCalled();
+  await user.click(button("Save draft"));
+  expect(clearCurrentDraft).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledOnce();
 });
