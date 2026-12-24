@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { testChannel } from "./channel-fixture";
+import { TrafficBlockV2 } from "./traffic-block-v2";
+import { useChannelText } from "./use-channel-text";
 import { NetworkListV2 } from "./network-list-v2";
 
 vi.mock("./channel-windows-v2", () => ({ ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p> }));
@@ -120,4 +122,14 @@ it("asks before deleting and keeps the figures, sources, charts and page of the 
   expect(await screen.findByText("sources window")).toBeInTheDocument();
   await click(/^Charts/);
   expect(await screen.findByText("charts window")).toBeInTheDocument();
+});
+
+function TrafficWithoutHistory() {
+  const traffic = { currency: "UAH", acquired: 0, unsubscribed: 0, sources: [], allTimePaid: null, attributionPeriod: null };
+  return <TrafficBlockV2 traffic={traffic as never} trend={null} text={useChannelText()} />;
+}
+
+it("has no change of join requests to report when there is nothing to compare with", () => {
+  const { container } = render(<TrafficWithoutHistory />);
+  expect(container.textContent).toContain("Join requestsno data");
 });

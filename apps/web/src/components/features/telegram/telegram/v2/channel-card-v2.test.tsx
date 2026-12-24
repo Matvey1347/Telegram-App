@@ -231,3 +231,12 @@ describe("ChannelsHeadV2", () => {
     expect(screen.queryByRole("button", { name: "first: payback" })).toBeNull();
   });
 });
+
+it("counts people from the audience snapshot first and never turns unknown into zero", () => {
+  const snapshot = testChannel("snapshot", { currentSubscribersCount: null }, { audience: { subscribersCount: 12000 } });
+  const unknown = testChannel("unknown", { currentSubscribersCount: null }, { audience: null, audienceTrend: null });
+  expect(sortChannels([unknown, testChannel("small"), snapshot], "subscribers").map((c) => c.id)).toEqual(["snapshot", "small", "unknown"]);
+  render(<ChannelListV2 {...list} channels={[snapshot, unknown]} />);
+  expect(text(screen.getByRole("heading"))).toContain("12,000 subscribers");
+  expect(text(screen.getByRole("button", { name: "Channel unknown" }).closest("article")!)).toContain("Channel unknownno data");
+});

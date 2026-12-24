@@ -33,7 +33,7 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
         <div className={styles.grow}>
           <button type="button" title={channel.title} className={`${styles.name} ${styles.open}`} onClick={() => onOpen(channel, "stats")}>{channel.title}</button>
           <small className={styles.figures}>
-            <span>{num(figures.subscribers)}</span>
+            <span>{text.count(figures.subscribers)}</span>
             {figures.pending == null ? null : <IconFigure icon={UserPlus} label={say("channelsV2.waitingToJoin")}>{num(figures.pending)}</IconFigure>}
           </small>
         </div>
@@ -61,7 +61,7 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
 /** The same channel as one line: the brief view, and the channels of a network. */
 export function ChannelRowV2({ channel, onOpen, menu }: { channel: TelegramChannel; onOpen: OpenChannel; menu?: ReactNode }) {
   const text = useChannelText();
-  const { say, num, money } = text;
+  const { say, count, money } = text;
   const figures = channelFigures(channel);
   const { payback } = figures;
   const day = figures.prices.find((price) => price.key === "h24");
@@ -72,7 +72,7 @@ export function ChannelRowV2({ channel, onOpen, menu }: { channel: TelegramChann
       <div className={styles.grow}>
         <span className={styles.line}>
           <button type="button" title={channel.title} className={`${styles.name} ${styles.open}`} onClick={() => onOpen(channel, "stats")}>{channel.title}</button>
-          <b>{num(figures.subscribers)}</b>
+          <b>{count(figures.subscribers)}</b>
         </span>
         <span className={styles.facts}>
           <MonthChange month={figures.month} text={text} />

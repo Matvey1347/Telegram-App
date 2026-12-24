@@ -24,13 +24,16 @@ export function TrafficBlockV2({ traffic, trend, text }: {
   const period = traffic.attributionPeriod;
   // Only the lifetime aggregate: the top-level cost covers the reporting window.
   const paid = traffic.allTimePaid;
+  // The zero request baseline stands in for snapshots that stored none; with no snapshot at all there is nothing to compare.
+  const hasBase = balance.totalPrevious != null || trend?.metrics.pendingJoinRequests?.previous != null;
+  const requestChange = hasBase ? balance.joinRequestChange : null;
   const none = t("нет данных", "no data");
   const change = (value: number | null) => (value == null ? none : signed(value));
   return (
     <>
       <Block title={`${t("Изменение аудитории", "Audience change")}${periodSay(trend?.baselineAt, trend?.currentAt, text)}`}>
         <Fact label={t("Подписчики", "Subscribers")} tone={toneOf(balance.subscriberChange)}>{change(balance.subscriberChange)}</Fact>
-        <Fact label={t("Заявки", "Join requests")} tone={toneOf(balance.joinRequestChange)}>{change(balance.joinRequestChange)}</Fact>
+        <Fact label={t("Заявки", "Join requests")} tone={toneOf(requestChange)}>{change(requestChange)}</Fact>
         <Fact label={t("Итого", "Total")} tone={toneOf(balance.totalChange)}>{change(balance.totalChange)}</Fact>
       </Block>
       <Block title={`${t("Откуда люди", "Where people come from")}${periodSay(period?.startsAt, period?.endsAt, text)}`}>
