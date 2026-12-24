@@ -145,6 +145,7 @@ function TelegramChannelsContent() {
     networks,
     networksLoading,
     networksError,
+    networkCandidates,
     currencySettings,
     rates,
   } = useTelegramChannelsWorkspaceReads({
@@ -348,13 +349,14 @@ function TelegramChannelsContent() {
           openId={openNetworkId}
           onOpen={setOpenNetworkId}
           channels={channels}
+          candidates={networkCandidates}
           channelActions={cardActions}
           onEdit={(network) => {
             setEditingNetwork(network);
             setNetworkFormOpen(true);
           }}
           onDelete={setDeletingNetwork}
-          onSave={(network, payload) => updateNetworkMutation.mutate({ id: network.id, payload })}
+          onSave={(network, payload) => updateNetworkMutation.mutate({ network, payload })}
           saving={updateNetworkMutation.isPending}
         />
       ) : tab === "networks" ? (
@@ -454,7 +456,7 @@ function TelegramChannelsContent() {
         }}
         onSubmit={(payload) => {
           if (editingNetwork) {
-            updateNetworkMutation.mutate({ id: editingNetwork.id, payload });
+            updateNetworkMutation.mutate({ network: editingNetwork, payload });
           } else {
             createNetworkMutation.mutate({
               name: payload.name!,

@@ -9,7 +9,9 @@ import {
   type ImportedTelegramSource,
   type TelegramChannel,
   type TelegramChannelAdAnalysisPayload,
+  type TelegramChannelNetwork,
   type TelegramChannelSyncNowPayload,
+  type UpdateTelegramChannelNetworkPayload,
 } from "@/lib/api";
 import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
@@ -22,6 +24,7 @@ import { invalidateTelegramChannelQueries } from "@/lib/features/telegram/telegr
 import {
   type TelegramChannelsTab as TelegramTab,
 } from "@/components/features/telegram/telegram/telegram-channels-route-state";
+import { reconcileNetworkUpdate } from "./network-membership";
 import {
   requestErrorMessage,
   isPersonSource,
@@ -221,19 +224,18 @@ export function useTelegramChannelsWorkspaceMutations({
       ),
   });
   const updateNetworkMutation = useMutation({
-    mutationFn: ({
-      id,
+    mutationFn: async ({
+      network,
       payload,
     }: {
-      id: string;
-      payload: {
-        name?: string;
-        description?: string | null;
-        iconId?: string | null;
-        telegramChannelIds?: string[];
-        excludedTelegramChannelIds?: string[];
-      };
-    }) => telegramChannelNetworksApi.update(id, payload),
+      /** The network as it was shown to the person who edited it. */
+      network: TelegramChannelNetwork;
+      payload: UpdateTelegramChannelNetworkPayload;
+    }) =>
+      telegramChannelNetworksApi.update(
+        network.id,
+        await reconcileNetworkUpdate(network, payload),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: networkKeys.list(),

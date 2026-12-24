@@ -20,7 +20,7 @@ function network(id: string, members: TelegramChannel[], extra: Record<string, u
     summary: {
       channelsCount: members.length, totalSubscribers: 1200 * members.length, activeSubscribersEstimate: 100, totalPendingSubscribers: 0, pendingJoinRequestsCount: null, viewRate: 12.5, reactionRate: null,
       assetEconomics: economics, audienceTrend: trend,
-      trafficAttribution: { currency: "UAH", acquired: 30, unsubscribed: 1240, sources: [{ id: "s" }], retainedSubscriberCost: 4, observedAudience: { ...trend, baselineAt: "2026-02-01T12:00:00Z", currentAt: "2026-03-01T12:00:00Z" } },
+      trafficAttribution: { currency: "UAH", acquired: 30, unsubscribed: 1240, sources: [{ id: "s" }], retainedSubscriberCost: 9, allTimePaid: { spend: 400, acquired: 120, retained: 100, averageSubscriberCost: 3.33, retainedSubscriberCost: 4 }, attributionPeriod: { startsAt: "2026-01-20T12:00:00Z", endsAt: null }, observedAudience: { ...trend, baselineAt: "2026-02-01T12:00:00Z", currentAt: "2026-03-01T12:00:00Z" } },
       ...summary,
     },
     ...extra,
@@ -29,8 +29,8 @@ function network(id: string, members: TelegramChannel[], extra: Record<string, u
 
 const actions = { onOpen: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onSave: vi.fn() };
 const channelActions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
-const show = (networks: TelegramChannelNetwork[], openId?: string, loaded = channels) =>
-  render(<NetworkListV2 networks={networks} loading={false} failed={false} saving={false} openId={openId} channels={loaded} channelActions={channelActions} {...actions} />);
+const show = (networks: TelegramChannelNetwork[], openId?: string, loaded = channels, candidates: { id: string; title: string }[] | undefined = channels) =>
+  render(<NetworkListV2 networks={networks} loading={false} failed={false} saving={false} openId={openId} channels={loaded} candidates={candidates} channelActions={channelActions} {...actions} />);
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 beforeEach(() => vi.clearAllMocks());
@@ -38,7 +38,8 @@ beforeEach(() => vi.clearAllMocks());
 it("lists networks by size with people, unsubscribes and payback", async () => {
   show([network("small", channels.slice(0, 2)), network("big", channels)]);
   const [big, small] = screen.getAllByRole("button");
-  expect(text(big)).toContain("+3Network big7,2006 channels−50 in 30 daysunsubscribed 1,240subscribers50% paid back");
+  expect(text(big)).toContain("+3Network big7,2006 channels−50 in 30 daysunsubscribed 1,240, since Jan 20");
+  expect(text(big)).toContain("subscribers50% paid back");
   expect(text(small)).toContain("Network small2,400");
   await userEvent.click(small);
   expect(actions.onOpen).toHaveBeenCalledWith("small");
@@ -66,6 +67,15 @@ it("changes the channels of a network, but never leaves fewer than two", async (
   await click("Channel 3");
   await click("Save channels");
   expect(actions.onSave).toHaveBeenCalledWith(net, { telegramChannelIds: ["1", "3"] });
+});
+
+it("offers the network candidates, not what the Channels tab happens to list", async () => {
+  const archivedTab = [testChannel("9", { archivedAt: "2026-01-01T00:00:00.000Z" })];
+  // Channel 2 was archived after it joined: still a member, so it can be taken out.
+  show([network("1", channels.slice(0, 2))], "1", archivedTab, [channels[0], channels[2]]);
+  expect(screen.queryByRole("button", { name: "Channel 9" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Channel 3" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "Channel 2" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("stores excluded channels for the system network and cannot delete it", async () => {
@@ -97,7 +107,9 @@ it("asks before deleting and keeps the figures, sources, charts and page of the 
   expect(figures).toContain("Active readers100Waiting to joinno dataView rate12.5%Reaction rateno data");
   expect(figures).toContain("Earned500 ₴Spent1,000 ₴");
   expect(figures).toContain("Cost per active reader10 ₴CPM200 ₴");
-  expect(figures).toContain("Unsubscribed1,240Paid request cost4 ₴");
+  expect(figures).toMatch(/Audience change, Feb 1( 2026)? – Mar 1( 2026)?Subscribers−50/);
+  expect(figures).toMatch(/Where people come from, since Jan 20( 2026)?Came through links\+30Of them unsubscribed1,240/);
+  expect(figures).toContain("Paid ads, all timeCost per kept subscriber or request4 ₴");
   expect(screen.getByRole("link", { name: /^By channel/ })).toHaveAttribute("href", "/telegram-channel-networks/1");
   await click(/^Name, icon/);
   expect(actions.onEdit).toHaveBeenCalledWith(net);

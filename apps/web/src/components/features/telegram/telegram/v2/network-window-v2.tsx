@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { TelegramChannel, TelegramChannelNetwork, UpdateTelegramChannelNetworkPayload } from "@/lib/api";
 import { Button, Modal } from "@/components/ui/v2/primitives";
-import { isOwnChannel } from "../telegram-channels-workspace-utils";
+import { storedChannelIds } from "../network-membership";
 import { ChannelRowV2 } from "./channel-card-v2";
 import { ActionRow } from "./channel-parts";
 import { ChannelWindowV2, type ChannelWindowActions } from "./channel-window-v2";
@@ -11,6 +11,8 @@ import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { NetworkFiguresV2 } from "./network-figures-v2";
 import { type ChannelText, useChannelText } from "./use-channel-text";
+
+export type NetworkCandidate = { id: string; title: string };
 
 export type NetworkActions = {
   onEdit: (network: TelegramChannelNetwork) => void;
@@ -20,9 +22,11 @@ export type NetworkActions = {
 };
 
 /** Which channels are in the network. The "All" network stores the excluded ones instead. */
-function MembersEditor({ network, channels, text, onSave, saving }: { network: TelegramChannelNetwork; channels: readonly TelegramChannel[]; text: ChannelText } & Pick<NetworkActions, "onSave" | "saving">) {
+function MembersEditor({ network, candidates, text, onSave, saving }: { network: TelegramChannelNetwork; candidates: readonly NetworkCandidate[]; text: ChannelText } & Pick<NetworkActions, "onSave" | "saving">) {
   const { t } = text;
-  const stored = network.isSystem ? network.excludedTelegramChannelIds ?? [] : network.channels.map((channel) => channel.id);
+  const stored = storedChannelIds(network);
+  // A member that was archived later is still a member, so it can be taken out.
+  const archived = network.isSystem ? [] : network.channels.filter(({ id }) => !candidates.some((channel) => channel.id === id));
   const [ids, setIds] = useState(stored);
   const changed = ids.length !== stored.length || ids.some((id) => !stored.includes(id));
   const few = !network.isSystem && ids.length < 2;
@@ -30,7 +34,7 @@ function MembersEditor({ network, channels, text, onSave, saving }: { network: T
     <>
       <h3 className={styles.heading}>{t("Изменить состав", "Change channels")}</h3>
       <div className={styles.choices}>
-        {channels.map(({ id, title }) => (
+        {[...candidates, ...archived].map(({ id, title }) => (
           <button key={id} type="button" aria-pressed={ids.includes(id) !== Boolean(network.isSystem)} disabled={saving}
             onClick={() => setIds(ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])}>{title}</button>
         ))}
@@ -45,9 +49,11 @@ function MembersEditor({ network, channels, text, onSave, saving }: { network: T
   );
 }
 
-export function NetworkWindowV2({ network, channels, channelActions, onEdit, onDelete, onSave, saving, onClose }: {
+export function NetworkWindowV2({ network, channels, candidates, channelActions, onEdit, onDelete, onSave, saving, onClose }: {
   network: TelegramChannelNetwork;
   channels?: readonly TelegramChannel[];
+  /** Channels that may be in a network; not tied to the filter of the Channels tab. */
+  candidates?: readonly NetworkCandidate[];
   channelActions: ChannelWindowActions;
   onClose: () => void;
 } & NetworkActions) {
@@ -70,8 +76,8 @@ export function NetworkWindowV2({ network, channels, channelActions, onEdit, onD
             ? <ChannelRowV2 key={member.id} channel={full} onOpen={({ id }) => setChannelId(id)} />
             : <ActionRow key={member.id} title={member.title} caption={count == null ? undefined : `${num(count)} ${subscribers(count)}`} href={`/telegram/channels/${member.id}`} />;
         })}
-        {network.canEdit && channels ? (
-          <MembersEditor key={`${members}/${network.excludedTelegramChannelIds?.join()}`} network={network} channels={channels.filter(isOwnChannel)} text={text} onSave={onSave} saving={saving} />
+        {network.canEdit && candidates ? (
+          <MembersEditor key={`${members}/${network.excludedTelegramChannelIds?.join()}`} network={network} candidates={candidates} text={text} onSave={onSave} saving={saving} />
         ) : null}
         {network.canDelete ? <Button variant="secondary" className={styles.remove} onClick={() => setOpen("delete")}><span data-tone="bad">{t("Удалить сеть", "Delete network")}</span></Button> : null}
         <ActionRow title={t("Название, цифры и описание", "Name, figures and description")} caption={t("расход, окупаемость, цены, отписки", "spend, payback, prices, unsubscribes")} onClick={() => setOpen("figures")} />
