@@ -253,6 +253,57 @@ it("stops suggesting once one channel got a time of its own", async () => {
   expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
 });
 
+/** A mutual promotion in channel C with a repeat on the third day, its time typed as 18:01 on the post step. */
+async function withRepeatByHand(user: UserEvent) {
+  freeSlots({ c: [adSlot(1, "12:01"), adSlot(1, "18:01"), adSlot(1, "21:01"), adSlot(2, "12:01"), adSlot(2, "18:01"), adSlot(2, "21:01"), adSlot(3, "12:01"), adSlot(3, "18:01"), adSlot(4, "12:01")] });
+  open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await user.click(screen.getByRole("checkbox", { name: /Channel c/ }));
+  await next(user, "Next: 1 channel");
+  await suggests("21:01");
+  await user.click(day(2));
+  await suggests("21:01");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await next(user);
+  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  await screen.findByRole("radio", { name: "Promo a" });
+  await next(user);
+  await user.click(await screen.findByRole("button", { name: "Add The partner post on my side" }));
+  fireEvent.change(screen.getByLabelText("Time: One more post 1"), { target: { value: "18:01" } });
+  await next(user, "Done");
+  await user.click(screen.getByRole("button", { name: "Edit When" }));
+  await suggests("21:01");
+}
+const day = (index: number) => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[index];
+const suggests = (time: string) => waitFor(() => expect(screen.getByRole("button", { name: time })).toHaveAttribute("aria-pressed", "true"));
+
+it("never moves the time of a repeat set by hand, even after the suggestion was the same", async () => {
+  const user = userEvent.setup();
+  await withRepeatByHand(user);
+  await user.click(day(3));
+  await suggests("18:01");
+  await user.click(day(4));
+  await suggests("12:01");
+  await next(user, "Done");
+  await user.click(screen.getByRole("button", { name: "Edit The partner post on my side" }));
+  expect([1, 2, 3].map((index) => screen.getByLabelText<HTMLInputElement>(`Time: One more post ${index}`).value)).toEqual(["18:01", "12:01", "12:01"]);
+});
+
+it("keeps the time set by hand when the repeat takes the place of the first day", async () => {
+  const user = userEvent.setup();
+  await withRepeatByHand(user);
+  await user.click(day(3));
+  await suggests("18:01");
+  // The repeat becomes the main publication with the very time the suggestion stands on.
+  await user.click(day(1));
+  await user.click(day(4));
+  await waitFor(() => expect(screen.getByText("Goes out on these days: 3")).toBeVisible());
+  expect(await screen.findByRole("button", { name: "12:01" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "true");
+});
+
 it("keeps the time copied from the last promotion although another slot is free", async () => {
   freeSlots({ a: [adSlot(1, "23:58")] });
   const user = userEvent.setup();

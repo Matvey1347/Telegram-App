@@ -60,8 +60,9 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const chooseTime = (time: string) => { onTimeChosen(); onChange(withTime(exits, time)); };
   const pick = (date: string) => {
     const next = repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date);
-    // Without the first day its repeat takes over, with the time that was set for it.
-    if (next.time !== exits.time) onTimeChosen();
+    // Without the first day its repeat takes over, with the time a person may have set for it.
+    const first = date === exits.date ? exits.additionalPublisherPosts[0] : undefined;
+    if (first?.timeChosen || next.time !== exits.time) onTimeChosen();
     onChange(next);
   };
   const override = (id: string, key: "dates" | "times" | "formatIds", value: string) => {
