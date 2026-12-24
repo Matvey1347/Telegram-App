@@ -87,7 +87,7 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   openMoney("transactions");
   const open = async () => fireEvent.click(await screen.findByText("Manual " + type));
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
   const amount = await screen.findByRole("spinbutton", { name: "Amount" });
   expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(amount, { target: { value: "30" } });
@@ -96,6 +96,33 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
     expect.objectContaining({ type, amount: 30, accountId: "old" })));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "Delete operation" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete operation" }));
   await waitFor(() => expect(transactionsApi.remove).toHaveBeenCalledWith(type));
+});
+
+it("filters operations from the window and clears each choice by its own chip", async () => {
+  openMoney("transactions");
+  await screen.findByText("Manual income");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const window = screen.getByRole("dialog", { name: "Operations" });
+  fireEvent.click(within(window).getByRole("button", { name: "Expenses" }));
+  fireEvent.click(await within(window).findByRole("button", { name: "Bank" }));
+  // A category of the other type cannot be combined with the chosen one.
+  expect(within(window).queryByRole("button", { name: "income" })).toBeNull();
+  fireEvent.click(within(window).getByRole("button", { name: "expense" }));
+  await waitFor(() => expect(transactionsApi.listPage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ type: "expense", accountId: "bank", categoryId: "expense" })));
+  fireEvent.click(within(window).getByRole("button", { name: "Close" }));
+  for (const name of ["Bank", "expenses only", "expense"])
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter: " + name }));
+  await waitFor(() => expect(vi.mocked(transactionsApi.listPage).mock.lastCall?.[0]).not.toHaveProperty("type"));
+  expect(screen.queryByRole("button", { name: /Remove filter/ })).toBeNull();
+});
+
+it("opens the other lists of Money from its window", async () => {
+  openMoney();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "Categories" }));
+  expect(window.location.hash).toBe("#categories");
+  expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();
 });

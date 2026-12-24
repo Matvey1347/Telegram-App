@@ -1,20 +1,20 @@
 import { useState } from "react";
 import Link from "next/link";
-import { Info } from "lucide-react";
-import { DateRangeInput } from "@/components/ui/primitives";
-import { Modal, SegmentedControl } from "@/components/ui/v2/primitives";
+import { Info, Pencil } from "lucide-react";
 import type { Transaction } from "@/lib/api";
-import { formatDate } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { FinanceActionMenu } from "../finance-action-menu";
-import { FinanceTransactionFilterToolbar } from "../finance-transaction-filter-toolbar";
 import { FinancePagination } from "../finance-pagination";
 import { linkedAdSaleHref, paymentNeedsReview } from "../linked-ad-sale-transaction";
 import { Amount } from "./accounts";
+import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
+import { FilterChips } from "./filters";
+import { Window, WindowRow } from "./window";
 import styles from "./money.module.css";
 
+const categoryName = (t: Transaction) => t.categoryRef?.name ?? t.category;
 const shown = (t: Transaction) => t.displayAmount ?? { amount: String(t.amount), currency: t.currency };
 
 function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
@@ -29,33 +29,15 @@ function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
   </p>;
 }
 
-export function Ledger({ model: m, transfers, filters }: { model: FinanceOverview; transfers: boolean; filters: boolean }) {
+export function Ledger({ model: m, transfers }: { model: FinanceOverview; transfers: boolean }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [detail, setDetail] = useState<Transaction>();
-  const { transactionFilters: f, transactions, period, accounts, allAccounts } = m;
+  const { transactions } = m;
   const query = transfers ? m.transfers : transactions;
-  const active = period.from || period.to || (!transfers && (f.accountId || f.categoryId || f.type !== "all" || f.search));
-  const account = accounts.data?.items.find(a => a.id === f.accountId);
-  const accountOnly = account && !filters && !transfers && !period.from && !period.to && !f.categoryId && f.type === "all" && !f.search;
   const rows = transactions.data?.items ?? [];
   return <>
     {transfers && <h2 className="mt-4 text-lg font-semibold">{ru ? "Переводы между счетами" : "Transfers between accounts"}</h2>}
-    {accountOnly ? <button className="mt-3 min-h-11 rounded-xl bg-blue-950 px-3 text-blue-300"
-      onClick={() => f.setAccountId("")}>{account.name} ×</button> : (filters || active) && <div className="my-3 space-y-3">
-      <DateRangeInput {...period} onChange={value => {
-        m.setPeriod(value);
-        m.setTransactionPage(page => ({ ...page, page: 1 }));
-        m.setTransferPage(page => ({ ...page, page: 1 }));
-      }} />
-      {!transfers && <>
-        <SegmentedControl value={f.type} onChange={f.setType} ariaLabel={ru ? "Тип" : "Type"}
-          options={[{ value: "all", label: ru ? "Все" : "All" }, { value: "income", label: ru ? "Доход" : "Income" },
-            { value: "expense", label: ru ? "Расход" : "Expense" }]} />
-        <FinanceTransactionFilterToolbar accounts={allAccounts.data ?? accounts.data?.items ?? []} categories={m.categories ?? []}
-          search={f.search} accountId={f.accountId} categoryId={f.categoryId} onSearchChange={f.setSearch}
-          onAccountChange={f.setAccountId} onAccountFocus={() => m.setAccountFilterFocused(true)} onCategoryChange={f.setCategoryId} />
-      </>}
-    </div>}
+    <FilterChips model={m} transfers={transfers} />
     {query.error ? <p role="alert">{ru ? "Ошибка загрузки" : "Could not load operations"}</p> :
       query.isLoading || query.isPlaceholderData ? <p role="status">…</p> :
       !query.data?.items.length ? <p className="mt-4">{ru ? "Таких операций нет" : "No matching operations"}</p> :
@@ -63,7 +45,7 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
         <Direction kind="transfer" />
         <button className="min-w-0 flex-1 text-left" onClick={() => m.setEditor({ kind: "transfer", item })}>
           {item.fromAccount?.name} → {item.toAccount?.name}
-          <span className={styles.caption}>{formatDate(item.date, ru ? "ru" : "en", m.timezone)} {item.description}</span>
+          <span className={styles.caption}>{dayLabel(item.date, ru, m.timezone)} {item.description}</span>
         </button>
         <span className="max-w-[35%] text-right">
           <Amount money={item.displayWithdrawal ?? { currency: item.fromCurrency, amount: String(-item.fromAmount) }} />
@@ -76,20 +58,22 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
         {rows.map(item => {
           const linked = item.adSalePayment;
           const edit = () => m.setEditor({ kind: "transaction", item });
-          const label = linked?.saleTitle || item.description || item.categoryRef?.name || item.category;
-          const category = item.categoryRef?.name ?? item.category;
+          const label = linked?.saleTitle || item.description || categoryName(item);
           const content = <><Direction kind={item.type} />
-            <span className="min-w-0 flex-1">{label}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="line-clamp-2 min-w-0">{label}</span>
+                <span className={"shrink-0 whitespace-nowrap" + (item.type === "income" ? " text-emerald-300" : "")}>
+                  {item.type === "income" ? "+" : "−"}<Amount money={shown(item)} /></span>
+              </span>
               {linked?.kind === "reversal" ? <small className="block text-rose-300">{ru ? "Сторно оплаты" : "Payment reversal"}</small>
                 : linked?.status === "VOIDED" && <small className="block text-rose-300">{ru ? "Оплата отменена" : "Voided payment"}</small>}
               {linked && paymentNeedsReview(linked, item.date) && <small className="block text-amber-300">
                 {ru ? "Требует проверки" : "Requires review"}</small>}
-              <span className={styles.caption}>{[formatDate(item.date, ru ? "ru" : "en", m.timezone), item.account?.name,
-                category !== label && category].filter(Boolean).join(" · ")}</span></span>
-            <span className={item.type === "income" ? "text-emerald-300" : ""}>
-              {item.type === "income" ? "+" : "−"}<Amount money={shown(item)} />
-              {shown(item).currency !== item.currency && <small className="block text-neutral-500">
-                <Amount money={{ amount: String(item.amount), currency: item.currency }} /></small>}
+              <span className={styles.caption}>
+                <span className="min-w-0 flex-1 truncate">{[dayLabel(item.date, ru, m.timezone), item.account?.name].filter(Boolean).join("\u00a0 ·\u00a0 ")}</span>
+                {shown(item).currency !== item.currency && <span><Amount money={{ amount: String(item.amount), currency: item.currency }} /></span>}
+              </span>
             </span></>;
           return <div key={item.id} className={styles.row}>
             {linked ? <>
@@ -99,19 +83,20 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
           </div>;
         })}
       </>}
-    {detail && <Modal open onClose={() => setDetail(undefined)} title={ru ? "Операция" : "Operation"}>
-      <div className="text-center">
-        <strong className="text-4xl">{detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
-        <p>{detail.description || detail.category}</p>
-        <p className="text-sm text-neutral-500">{[formatDate(detail.date, ru ? "ru" : "en", m.timezone),
-          detail.account?.name, detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(" · ")}</p>
+    {detail && <Window onClose={() => setDetail(undefined)} title={ru ? "Операция" : "Operation"}>
+      <div className="pt-1 pb-4 text-center">
+        <strong className={"block text-4xl font-bold tracking-[-.04em]" + (detail.type === "income" ? " text-emerald-300" : "")}>
+          {detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
+        <b className="mt-2 block text-[15px] font-[640] wrap-anywhere">{detail.description || categoryName(detail)}</b>
+        <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(detail.date, ru, m.timezone), detail.account?.name,
+          detail.description && categoryName(detail), detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(", ")}</p>
       </div>
-      <button className={styles.row} onClick={() => { m.setEditor({ kind: "transaction", item: detail }); setDetail(undefined); }}>
-        {ru ? "Изменить" : "Edit"}</button>
-      <button className={styles.row + " text-rose-300"} onClick={() => {
-        m.setDeleting({ kind: "transaction", item: detail }); setDetail(undefined);
-      }}>{ru ? "Удалить операцию" : "Delete operation"}</button>
-    </Modal>}
+      <button className={styles.remove} onClick={() => { m.setDeleting({ kind: "transaction", item: detail }); setDetail(undefined); }}>
+        {ru ? "Удалить операцию" : "Delete operation"}</button>
+      <WindowRow icon={<span className={styles.icon}><Pencil size={18} /></span>} title={ru ? "Изменить" : "Edit"}
+        caption={ru ? "сумма, счёт, дата, категория" : "amount, account, date, category"}
+        onClick={() => { m.setEditor({ kind: "transaction", item: detail }); setDetail(undefined); }} />
+    </Window>}
     {query.data && <FinancePagination data={query.data.pagination} loading={query.isFetching}
       state={transfers ? m.transferPage : m.transactionPage} setState={transfers ? m.setTransferPage : m.setTransactionPage} />}
   </>;
