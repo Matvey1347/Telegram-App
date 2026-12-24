@@ -1,12 +1,16 @@
 // Development-only: hard context limit for coordinator threads (R103 item 3).
 // A coordinator thread whose latest prompt exceeds the limit must write
-// COORDINATOR_HANDOFF.md and ask for a fresh thread. Never runs in production.
+// COORDINATOR_HANDOFF.md and continue in a fresh thread; delegate.mjs refuses
+// to start executors from it until then. Never runs in production.
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { claudeSessions, classifyCwd, codexSessions } from "./usage-collect.mjs";
 
 export const COORDINATOR_CONTEXT_LIMIT = 100_000; // tokens in the last prompt
 const DAY_MS = 24 * 3600 * 1000;
+// Tiers that start new executor work. Reviews, quick searches and critical
+// (publication, money) launches are never held.
+const HELD_TIERS = new Set(["standard", "complex"]);
 
 // Spend rows (claudeSessions output) -> coordinator sessions over the limit,
 // active within `activeMs`; the largest context first.
@@ -33,4 +37,31 @@ export function coordinatorContext({ projectsDir, sessionsDir = join(homedir(), 
   const spend = [...claudeSessions(projectsDir, now - DAY_MS), ...codexSessions(sessionsDir, now - DAY_MS).spend];
   const over = overLimitCoordinators(spend, { limit, now });
   return { over, line: contextLine(over, limit) };
+}
+
+// The session running this command, found by the id Codex or Claude Code puts
+// into its shell environment (a nested Codex inherits the Claude one).
+function callerSession(env, home) {
+  const thread = env.CODEX_THREAD_ID;
+  if (thread) {
+    const dir = join(env.CODEX_HOME ?? join(home, ".codex"), "sessions");
+    return codexSessions(dir, 0, { match: (p) => p.endsWith(`-${thread}.jsonl`) }).spend[0];
+  }
+  const session = env.CLAUDE_CODE_SESSION_ID;
+  if (!session) return undefined;
+  const dir = join(env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), "projects");
+  return claudeSessions(dir, 0, { match: (p) => basename(p) === `${session}.jsonl` })
+    .find((s) => s.latestContext !== false);
+}
+
+// Why `delegate.mjs run` must not start this launch, or null. A caller whose
+// session cannot be read (the dispatcher, a plain shell) is never held.
+export function handoffBlock({ tier, env = process.env, home = homedir(), limit = COORDINATOR_CONTEXT_LIMIT }) {
+  if (!HELD_TIERS.has(tier)) return null;
+  const session = callerSession(env, home);
+  const [over] = session ? overLimitCoordinators([session], { limit, activeMs: Infinity }) : [];
+  if (!over) return null;
+  return `Контекст координатора ${Math.round(over.context / 1000)}k > ${Math.round(limit / 1000)}k: из этого треда исполнители не запускаются. `
+    + "Перепиши docs/agents/COORDINATOR_HANDOFF.md по скиллу handoff, создай новый тред (t3_thread_launch) и запусти из него. "
+    + "Review, quick и critical запуски не останавливаются.";
 }

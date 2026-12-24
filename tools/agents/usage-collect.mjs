@@ -157,10 +157,10 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
 }
 
 // Per ChatGPT account: latest limits and token spend per working directory.
-export function codexSessions(sessionDir, sinceMs) {
+export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) {
   const accounts = {};
   const spend = [];
-  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
+  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
     let account = null;
     let cwd = null;
     let total = null;
@@ -261,10 +261,10 @@ export function codexSessions(sessionDir, sinceMs) {
 
 const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
 
-export function claudeSessions(projectsDir, sinceMs) {
+export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
-  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
+  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
     const seen = new Set();
     let cwd = null;
     let prompt = "";
@@ -347,12 +347,13 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
 
 // An anonymous `t3-<id>` thread is development, not coordination, when its
 // first prompt is an executor brief ("Ты исполнитель … ЗАДАЧА:\n#N",
-// "Act as the implementation sub-agent", "Задача владельца …").
-const EXECUTOR_PROMPT = /Ты исполнитель|Act as the implementation sub-agent|Задача владельца/;
+// "Задача владельца …") or a T3 delegation ("Act as the review sub-agent").
+const EXECUTOR_PROMPT = /Ты исполнитель|Act as the [a-z]+ sub-agent|Задача владельца/;
 function executorPrompt(prompt, taskIds) {
   if (!prompt || !EXECUTOR_PROMPT.test(prompt)) return null;
   const n = /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
-  if (n && (!taskIds || taskIds.has(Number(n)))) return { task: Number(n), role: "impl" };
+  const role = prompt.includes("Act as the review sub-agent") ? "review" : "impl";
+  if (n && (!taskIds || taskIds.has(Number(n)))) return { task: Number(n), role };
   return { task: null, role: "unassigned-dev" };
 }
 
