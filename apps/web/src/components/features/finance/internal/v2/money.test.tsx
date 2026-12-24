@@ -1,10 +1,14 @@
 import "@/components/ui/v2/dialog-test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { transactionsApi, transfersApi } from "@/lib/api";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { InternalFinanceOverview } from "../internal-finance-overview";
+import styles from "./money.module.css";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD" } }) }));
@@ -51,6 +55,20 @@ function openMoney(hash = "accounts") {
   render(<QueryClientProvider client={new QueryClient()}><InternalFinanceOverview /></QueryClientProvider>);
 }
 
+it("opens one switchable window for the menu's Finance and the single window for an old expense link", async () => {
+  openMoney();
+  const [kinds, open] = vi.mocked(useCreateRequest).mock.lastCall!;
+  expect(kinds).toEqual(["finance", "expense", "income", "transfer"]);
+  act(() => open("finance", null));
+  const window = within(await screen.findByRole("dialog", { name: "Finance" }));
+  expect(window.getByRole("button", { name: "Record expense" })).toBeInTheDocument();
+  fireEvent.click(window.getByRole("button", { name: "Transfer" }));
+  expect(await screen.findByRole("heading", { name: "How much to transfer?" })).toBeInTheDocument();
+  act(() => open("expense", null));
+  expect(await screen.findByRole("dialog", { name: "Expense" })).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "What to record" })).not.toBeInTheDocument();
+});
+
 it("opens account operations, links to the sale and offers all three recording paths", async () => {
   openMoney();
   expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
@@ -87,7 +105,7 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   openMoney("transactions");
   const open = async () => fireEvent.click(await screen.findByText("Manual " + type));
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
   const amount = await screen.findByRole("spinbutton", { name: "Amount" });
   expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(amount, { target: { value: "30" } });
@@ -96,6 +114,51 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
     expect.objectContaining({ type, amount: 30, accountId: "old" })));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "Delete operation" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete operation" }));
   await waitFor(() => expect(transactionsApi.remove).toHaveBeenCalledWith(type));
+});
+
+it("opens the calendar from any point of the period control", async () => {
+  openMoney("transactions");
+  expect((await screen.findByText(/^Received/)).textContent).toMatch(/^Received \S+ \$, spent \S+ \$$/);
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const button = within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Select From" });
+  // The styles are not loaded here, so the size comes from the rule of the class the button really has.
+  expect(styles.dateButton).toBeTruthy();
+  expect(button).toHaveClass(styles.dateButton);
+  const css = readFileSync(resolve(__dirname, "money.module.css"), "utf8");
+  const rule = (name: string) => css.match(new RegExp(`${name} \\{([^}]*)\\}`))![1];
+  expect(Number(rule("\\.dateButton").match(/min-height: (\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
+  // The name lies over the button without taking its presses, and nothing else around it has a size of its own.
+  expect(rule("\\.date > span")).toContain("pointer-events: none");
+  expect(rule("\\.date")).not.toMatch(/padding|height/);
+  fireEvent.click(button);
+  expect(screen.getByRole("dialog", { name: "Select start date" })).toBeInTheDocument();
+});
+
+it("filters operations from the window and clears each choice by its own chip", async () => {
+  openMoney("transactions");
+  await screen.findByText("Manual income");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const window = screen.getByRole("dialog", { name: "Operations" });
+  fireEvent.click(within(window).getByRole("button", { name: "Expenses" }));
+  fireEvent.click(await within(window).findByRole("button", { name: "Bank" }));
+  // A category of the other type cannot be combined with the chosen one.
+  expect(within(window).queryByRole("button", { name: "income" })).toBeNull();
+  fireEvent.click(within(window).getByRole("button", { name: "expense" }));
+  await waitFor(() => expect(transactionsApi.listPage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ type: "expense", accountId: "bank", categoryId: "expense" })));
+  fireEvent.click(within(window).getByRole("button", { name: "Close" }));
+  for (const name of ["Bank", "expenses only", "expense"])
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter: " + name }));
+  await waitFor(() => expect(vi.mocked(transactionsApi.listPage).mock.lastCall?.[0]).not.toHaveProperty("type"));
+  expect(screen.queryByRole("button", { name: /Remove filter/ })).toBeNull();
+});
+
+it("opens the other lists of Money from its window", async () => {
+  openMoney();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "Categories" }));
+  expect(window.location.hash).toBe("#categories");
+  expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();
 });
