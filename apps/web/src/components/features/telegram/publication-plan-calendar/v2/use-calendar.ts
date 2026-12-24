@@ -42,7 +42,7 @@ export function useCalendar(days: string[], scheduleId: string) {
     queries: groups.flatMap(group => requestRanges(days, zone, Math.min(31, Math.floor(300 / group.length))).map(range => ({
       queryKey: dashboard ? keys.dashboard(id, group, range) : keys.occurrencesByChannels(group, range),
       queryFn: async () => dashboard ? api.dashboardCalendar(group, range) : {
-        adSlotsByChannel: await api.occurrencesByChannels(group, range), placements: [], publications: [],
+        adSlotsByChannel: await api.occurrencesByChannels(group, range), placements: [], publications: [], carriedTops: [],
       },
       staleTime,
     }))),

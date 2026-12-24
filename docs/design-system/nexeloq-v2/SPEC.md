@@ -142,7 +142,7 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |
-| Day board | new, publication calendar data | channels × slots, tap a free cell to sell, VP or post |
+| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP or post with channel and time filled in |
 
 Telegram previews keep Telegram's dark colours in both themes: they imitate the client.
 

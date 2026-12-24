@@ -3834,6 +3834,8 @@ model AdPlacementObservation {
   source              AdPlacementEvidenceSource
   observedChannelTgId String
   observedMessageId   Int
+  observedChannelTitle    String?
+  observedChannelUsername String?
   messageDate         DateTime?
   firstObservedAt     DateTime
   lastObservedAt      DateTime
