@@ -199,11 +199,12 @@ export function RescheduleChannelPostsButton({
       <Button
         type="button"
         variant="secondary"
-        className="h-[42px] shrink-0"
+        className="min-h-[42px] max-w-full"
         onClick={() => setOpen(true)}
         disabled={pending}
       >
-        <CalendarClock size={17} /> {t("telegram.posts.support.rescheduleAll")}
+        <CalendarClock size={17} />
+        <span className="min-w-0 whitespace-normal">{t("telegram.posts.support.rescheduleAll")}</span>
       </Button>
       <Modal
         open={open}

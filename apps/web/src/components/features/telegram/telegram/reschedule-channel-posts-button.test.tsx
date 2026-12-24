@@ -349,3 +349,19 @@ describe("reschedule results", () => {
     );
   });
 });
+
+describe("reschedule trigger on a narrow screen", () => {
+  it("wraps its label instead of being wider than the page (#9714)", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TestI18nProvider>
+          <RescheduleChannelPostsButton channelId="channel-1" channelTitle="News" />
+        </TestI18nProvider>
+      </QueryClientProvider>,
+    );
+    const button = screen.getByRole("button");
+    expect(button).toHaveClass("max-w-full", "min-h-[42px]");
+    expect(button).not.toHaveClass("shrink-0", "h-[42px]");
+    expect(screen.getByText(/reschedule/i, { selector: "span" })).toHaveClass("whitespace-normal", "min-w-0");
+  });
+});

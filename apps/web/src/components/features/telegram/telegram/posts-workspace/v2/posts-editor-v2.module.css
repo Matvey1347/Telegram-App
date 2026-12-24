@@ -1,0 +1,26 @@
+/* "Posts" of the v2 design: list, editor, preview. Used only by TelegramPostsEditorV2. */
+.layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+.layout > * { min-width: 0; }
+.loading { position: absolute; inset: 0; z-index: 50; background: var(--surface); }
+/* Phone: the editor comes first, the list closes the page. */
+.list { order: 3; }
+.editor { order: 1; }
+.preview { order: 2; }
+@media (min-width: 1024px) {
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
+  .editor { grid-area: 1 / 1; }
+  .preview { grid-area: 1 / 2; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .list { grid-area: 2 / 1 / auto / -1; }
+}
+@media (min-width: 1280px) {
+  .layout { grid-template-columns: minmax(270px, .7fr) minmax(420px, 1.25fr) minmax(280px, .75fr); }
+  .list { grid-area: 1 / 1; }
+  .editor { grid-area: 1 / 2; }
+  .preview { grid-area: 1 / 3; }
+}
+
+/* Rows are divided by lines instead of frames; the open and selected ones keep their tint. */
+.list :global([data-post-row]) { min-height: 56px; border-width: 0 0 1px; border-radius: 0; }
+.list :global([data-post-status-tabs]) { border-width: 0 0 1px; border-radius: 0; background: transparent; padding: 0; }
+.list :global([data-post-status-tabs] button) { height: 44px; border-radius: 0; background: transparent; color: var(--color-neutral-500); }
+.list :global([data-post-status-tabs] button[aria-pressed="true"]) { color: var(--nx-ink); box-shadow: inset 0 -2px; }
