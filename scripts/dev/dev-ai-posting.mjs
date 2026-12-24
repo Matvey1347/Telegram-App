@@ -13,6 +13,7 @@ import {
   persistedLocalSecrets,
   readEnvFile,
   resolveAiPostingPorts,
+  scheduledSyncHours,
 } from "./dev-ai-posting-config.mjs";
 import { assertDockerDatabase, psql, psqlValue } from "./dev-ai-posting-docker.mjs";
 import {
@@ -160,7 +161,7 @@ async function main() {
       syncing = false;
     }
   };
-  const hours = Number(process.env.NEXELOQ_LOCAL_SYNC_HOURS ?? 6);
+  const hours = scheduledSyncHours();
   if (hasProduction && hours > 0) setInterval(() => void cycle(false), hours * 3_600_000).unref();
   // Preview mode (task 180): follow origin/main and the tracked agent branches without a manual step.
   const refreshMinutes = Number(process.env.NEXELOQ_LOCAL_PREVIEW_REFRESH_MINUTES ?? 5);
@@ -186,7 +187,7 @@ async function main() {
   console.log(`[ai-posting] launcher PID ${process.pid}; stop with: pnpm dev:ai-posting:stop (or kill ${process.pid})`);
   console.log("[ai-posting] login: any user of the copy with their production email and password (password hashes are copied as is)");
   console.log(`[ai-posting] Telegram transport, scheduler, MTProto and CRM runtime are OFF; database ${databaseName} on localhost; ${readSyncState() ? `production snapshot from ${readSyncState().finishedAt}` : "no production copy"}`);
-  console.log(`[ai-posting] sync: ${hasProduction ? `every ${hours}h and on request (pnpm dev:ai-posting:sync)` : "off (no DATABASE_URL_PRODUCTION)"}`);
+  console.log(`[ai-posting] sync: ${hasProduction ? `${hours > 0 ? `every ${hours}h and ` : "scheduled replacement OFF, only "}on request (pnpm dev:ai-posting:sync)` : "off (no DATABASE_URL_PRODUCTION)"}`);
   console.log(`[ai-posting] AI: ${openAiKey ? "key loaded from env file" : "NO key (generation off)"}; workspace caps $2/day, $10/month, $0.5/request; at most 10 posts per generation; images need NEXELOQ_LOCAL_B2_* (a TEST bucket)`);
 }
 

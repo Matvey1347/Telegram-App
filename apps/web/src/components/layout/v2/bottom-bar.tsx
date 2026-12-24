@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { useI18n } from "@/providers/i18n-provider";
 import { routeIsActive, visibleNavigation, type NavigationAccess } from "../navigation-model";

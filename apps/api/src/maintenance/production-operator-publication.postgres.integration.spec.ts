@@ -149,6 +149,56 @@ suite('Operator publish with independent local, Railway and worker DB clients', 
     expect((await calendar.managedPostsCalendar(scope.userId, scope.channelId, query, { authoritative: true })).items[0].status).toBe('PUBLISHED');
   });
 
+  it('reads scoped calendar evidence and keeps failed cards at their original slot', async () => {
+    const calendar = await module.resolve(TelegramManagedPostCalendarService, contextId);
+    const scheduledAt = new Date(Date.now() - 2_000);
+    const publishedAt = scheduledAt;
+    const base = {
+      workspaceId: scope.workspaceId, telegramChannelId: scope.channelId,
+      assignedMemberId: post.assignedMemberId, scheduledAt,
+    };
+    const native = {
+      scheduleMode: 'TELEGRAM_NATIVE', sourceType: 'MTPROTO', telegramScheduledMessageIds: ['8'] as string[],
+    } as const;
+    const rows = await db.telegramManagedPost.createManyAndReturn({ data: [
+      { ...base, title: 'Bot', status: 'SCHEDULED', scheduleMode: 'LOCAL', botOnlySchedule: true },
+      { ...base, ...native, title: 'Native', status: 'SCHEDULED', telegramRemoteStatus: 'SCHEDULED' },
+      { ...base, ...native, title: 'Missing', status: 'FAILED', telegramRemoteStatus: 'MISSING' },
+      { ...base, title: 'Blocked', status: 'FAILED' },
+      { ...base, title: 'Other failure', status: 'FAILED' },
+      { ...base, title: 'Published', status: 'PUBLISHED', publishedAt, telegramMessageIds: ['9'] },
+      { ...base, title: 'Published native', status: 'PUBLISHED', publishedAt, telegramMessageIds: ['10'],
+        sourceType: 'MTPROTO', scheduleMode: 'TELEGRAM_NATIVE', telegramRemoteStatus: 'PUBLISHED',
+        telegramIdVerificationStatus: 'VERIFIED' },
+      { ...base, title: 'Legacy', status: 'PUBLISHED', publishedAt },
+      { ...base, title: 'Manual match', status: 'PUBLISHED', publishedAt, telegramMessageIds: ['11'],
+        sourceType: 'BOT', sourceId, publishMode: 'TEXT', scheduleMode: 'LOCAL', telegramRemoteStatus: 'PUBLISHED',
+        telegramIdVerificationStatus: 'VERIFIED' },
+    ] });
+    try {
+      const byTitle = (title: string) => rows.find((row) => row.title === title)!.id;
+      await db.telegramManagedPostSendOperation.createMany({ data: [
+        { postId: byTitle('Blocked'), status: 'BLOCKED', workspaceId: scope.workspaceId, messageIds: [] },
+        { postId: byTitle('Other failure'), status: 'BLOCKED', workspaceId: 'other-scope', messageIds: [] },
+        { postId: byTitle('Manual match'), status: 'SENDER_REFUSED', workspaceId: scope.workspaceId, messageIds: [] },
+        { postId: byTitle('Published'), status: 'ACKED', workspaceId: scope.workspaceId, messageIds: ['9'] },
+      ].map((operation) => ({
+        channelId: scope.channelId, sourceType: 'BOT', sourceId, ordinal: 0,
+        payloadHash: 'fixture', ...operation,
+      })) });
+      const result = await calendar.managedPostsCalendar(scope.userId, scope.channelId, {
+        from: new Date(scheduledAt.getTime() - 60_000).toISOString(),
+        to: new Date(scheduledAt.getTime() + 60_000).toISOString(),
+      }, { authoritative: true });
+      expect(Object.fromEntries(result.items.map((row) => [row.title, row.deliveryTransport])))
+        .toEqual({ 'Operator draft': 'UNKNOWN', Bot: 'BOT', Native: 'MTPROTO', Missing: 'MISSING', Blocked: 'BLOCKED', Published: 'BOT', 'Published native': 'MTPROTO', Legacy: 'UNKNOWN', 'Manual match': 'UNKNOWN' });
+      expect(result.items.find((row) => row.id === byTitle('Missing'))?.scheduledAt).toBe(scheduledAt.toISOString());
+      expect(result.summary).toMatchObject({ scheduledInRange: 3, publishedInRange: 4 });
+    } finally {
+      await db.telegramManagedPost.deleteMany({ where: { id: { in: rows.map(({ id }) => id) } } });
+    }
+  });
+
   it('retains the cloud ACK and blocks a new request after loss of the reply', async () => {
     bridge({ loseAck: true });
     send.mockResolvedValueOnce({ message_id: 161, date: 1797843600 });

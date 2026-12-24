@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";

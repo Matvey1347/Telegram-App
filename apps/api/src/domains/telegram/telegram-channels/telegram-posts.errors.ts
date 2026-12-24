@@ -4,8 +4,19 @@ import type {
 } from '@telegram-system/shared';
 import {
   badRequest,
+  StructuredBadRequestException,
   notFound,
 } from '../../../common/http/structured-http-error';
+
+export class UnresolvedManagedPostLinksError extends StructuredBadRequestException {
+  constructor(message: string, unresolvedCount: number) {
+    super({
+      code: 'TELEGRAM_POST_PUBLISH_FAILED',
+      message,
+      params: { unresolvedCount },
+    });
+  }
+}
 
 export function telegramPostsBadRequest(
   code: TelegramPostsErrorCode,

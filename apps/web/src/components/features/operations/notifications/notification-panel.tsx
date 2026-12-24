@@ -1,7 +1,7 @@
 "use client";
 
 import type { OperationsNotificationItem } from "@telegram-system/shared";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { Bell, Settings, X } from "lucide-react";
 import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
