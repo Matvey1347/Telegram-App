@@ -171,4 +171,18 @@ describe('readTelegramPlacementPosts', () => {
     ]);
     expect(client.getMessages).toHaveBeenCalledTimes(1);
   });
+
+  it('counts a slow connection against the same budget, so the deadline never cuts a read', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const { read, client, context } = setup({ partner: [[]] });
+    context.createClient.mockImplementationOnce(() => {
+      now = 50_000;
+      return Promise.resolve(client);
+    });
+    const [result] = await read(['partner']);
+    expect(result.status).toBe('SKIPPED');
+    expect(context.resolveStoredChannel).not.toHaveBeenCalled();
+    clock.mockRestore();
+  });
 });

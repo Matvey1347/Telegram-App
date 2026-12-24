@@ -96,6 +96,9 @@ export function readTelegramPlacementPosts(
   params: TelegramPlacementReadParams,
 ): Promise<TelegramPlacementChannelPosts[]> {
   const wanted = new Set(params.linkKeys);
+  // Counted from before the connection, like the deadline itself.
+  const startedAt = Date.now();
+  const spent = () => Date.now() - startedAt >= BUDGET_MS;
   return withTelegramReadDeadline({
     timeoutMs: 60_000,
     label: 'Telegram placement link search',
@@ -103,8 +106,6 @@ export function readTelegramPlacementPosts(
     close: (client) => context.closeClient(client),
     run: async (client) => {
       const results: TelegramPlacementChannelPosts[] = [];
-      const startedAt = Date.now();
-      const spent = () => Date.now() - startedAt >= BUDGET_MS;
       let flooded = false;
       for (const channel of params.channels) {
         const result: TelegramPlacementChannelPosts = {
