@@ -70,7 +70,7 @@ try {
   }
   // Ready answers must come from our own processes, not foreign servers on these ports.
   await waitForVerifiedOrigins(ownedEnv);
-  const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, ...ownedEnv, E2E_DEBUG: process.env.E2E_DEBUG, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
+  const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, ...ownedEnv, E2E_DEBUG: process.env.E2E_DEBUG, E2E_DESIGN: process.env.E2E_DESIGN, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
   code = await new Promise((done) => run.on('exit', (value) => done(value ?? 1)));
 } catch (error) {
   console.error(String(error.message));

@@ -4,16 +4,18 @@ type CalendarEvent = TelegramPublicationPlanCalendarEvent;
 
 /**
  * One advertising deal placed on several channels at the same minute is one
- * calendar tile; every other event stays a tile of its own. Placements of one
- * deal at different times become one tile per time.
+ * calendar tile. V2 also expands VP deliveries, which move as one group
+ * only when both the publisher publication and original instant match.
  */
-export function groupDealEvents(events: CalendarEvent[]): CalendarEvent[][] {
-  const groups = new Map<string, CalendarEvent[]>();
+export function groupDealEvents<T extends CalendarEvent>(events: T[], groupVP = false): T[][] {
+  const groups = new Map<string, T[]>();
   for (const event of events) {
     const key =
       event.kind === "AD" && event.adSaleId
         ? `ad:${event.adSaleId}:${event.scheduledAt.slice(0, 16)}`
-        : `event:${event.id}`;
+        : groupVP && event.kind === "VP" && event.crossPromotionPlanId && event.publicationId
+          ? JSON.stringify([event.crossPromotionPlanId, event.publicationId, event.scheduledAt])
+          : `event:${event.id}`;
     const group = groups.get(key);
     if (group) group.push(event);
     else groups.set(key, [event]);

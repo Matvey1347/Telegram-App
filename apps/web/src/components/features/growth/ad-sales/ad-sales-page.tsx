@@ -5,7 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
-import { type TelegramAdAvailabilitySlot } from "@telegram-system/shared";
+import { adSaleSeedFromSlot, type AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { AppShell } from "@/components/layout/app-shell";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -15,6 +15,8 @@ import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-s
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
+import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -53,6 +55,7 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
+  const SalesView = useIsV2() ? SalesListV2 : SalesTab;
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -78,13 +81,12 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
-  useCreateRequest(["sale"], () => setAdSaleModalOpen(true));
   const initialAdvertiser = useCrmDealDeepLink(
     searchParams,
     setAdSaleModalOpen,
   );
   const [adSaleSeedSlot, setAdSaleSeedSlot] =
-    useState<TelegramAdAvailabilitySlot | null>(null);
+    useState<AdSaleSeedSlot | null>(null);
   const [postEditorPlacement, setPostEditorPlacement] = useState<{
     saleId: string;
     placementId: string;
@@ -161,6 +163,10 @@ const { data: settings } = useQuery({
     refetchOnWindowFocus: "always",
   });
   const workspaceTimezone = me?.workspace.timezone || "Europe/Warsaw";
+  useCreateRequest(["sale"], (_, slot) => {
+    setAdSaleSeedSlot(slot && adSaleSeedFromSlot(slot, workspaceTimezone));
+    setAdSaleModalOpen(true);
+  }, Boolean(me));
   const preferencesQuery = useQuery({
     queryKey: telegramAdSalesKeys.preferences(),
     queryFn: telegramAdSalesApi.getPreferences,
@@ -645,7 +651,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
 
       {tab === "sales" ? <AdSalesKindStats /> : null}
       {tab === "sales" ? (
-        <SalesTab
+        <SalesView
           sales={filteredSales}
           loading={salesQuery.isLoading || salesQuery.isPlaceholderData}
           error={salesQuery.error}
