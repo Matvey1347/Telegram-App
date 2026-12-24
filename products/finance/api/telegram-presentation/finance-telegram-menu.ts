@@ -63,14 +63,5 @@ export function financeMainMenu(
   locale: FinanceChatLocale = 'en',
 ) {
   void botId;
-  return [
-    [{ text: t(locale, 'menuAssistant') }],
-    [{ text: t(locale, 'menuExpense') }, { text: t(locale, 'menuIncome') }],
-    [{ text: t(locale, 'menuRecent') }, { text: t(locale, 'menuAccounts') }],
-    [
-      { text: t(locale, 'menuCategories') },
-      { text: t(locale, 'menuTransfer') },
-    ],
-    [{ text: t(locale, 'menuSettings') }, { text: t(locale, 'menuHelp') }],
-  ];
+  return [[{ text: t(locale, 'menuAssistant') }, { text: t(locale, 'menuSettings') }]];
 }

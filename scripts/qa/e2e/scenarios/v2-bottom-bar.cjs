@@ -10,6 +10,7 @@ const moneySheet = (submit) => async (page, action) => {
 /** Menu label of every "＋" row and how to identify its window. A post opens the editor page instead. */
 const ACTIONS = [
   ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/],
+  ['Leads paid', /Leads paid/],
   ['Bought an ad', /^Create Campaign\n/],
   ['Plan mutual promotion', /^Promotion type\n/],
   ['Post', null],
