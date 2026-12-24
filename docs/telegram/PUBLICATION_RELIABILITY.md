@@ -695,6 +695,19 @@ miss adds one conditional post update and ends that post's recurring identity
 checks. Idle scheduling, Telegram requests, retention and process count are
 unchanged.
 
+## Failover between a bot and an MTProto account (task 9579)
+
+The two transports render different requests, so their payload hashes never
+match. A definite non-send (`SENDER_REFUSED`, `READY`, 408, or a 429 under the
+rules below) of the only operation of a post, ordinal 0, may move to the other
+transport under the claim; the journal then stores the new payload. A post with
+any further operation stays on its transport, because MTProto sends the whole
+post as one operation and would repeat the delivered parts. `STARTED`,
+`UNKNOWN`, `BLOCKED` and `ACKED` operations never move. An account without
+posting rights (`CHAT_WRITE_FORBIDDEN` in `errorMessage`) is a sender refusal.
+Regression: `telegram-managed-post-sender-failover.postgres.integration.spec.ts`,
+"change of transport".
+
 ## Reserve bot after a confirmed 429 (task 9163)
 
 Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).

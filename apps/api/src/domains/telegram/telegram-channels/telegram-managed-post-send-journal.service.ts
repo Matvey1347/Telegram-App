@@ -36,6 +36,8 @@ type Rejection = {
   errorCode?: number;
   retryAfterSeconds?: number;
   message?: string;
+  /** The RPC error name of an MTProto refusal. */
+  errorMessage?: string;
   /** The transport failed before its first send request. */
   notSent?: boolean;
 };
@@ -128,6 +130,9 @@ export class TelegramManagedPostSendJournalService {
   /**
    * Hands an operation that cannot have reached Telegram (SENDER_REFUSED, or
    * READY left by an interrupted failover) to another sender, under the claim.
+   * Bot API and MTProto render different requests, so the new payload is stored
+   * too, but only while this is the first and only operation of the post: once
+   * any part went out, another transport would send the whole post again.
    */
   async switchRefusedSource(
     input: ManagedPostSendInput,
@@ -144,13 +149,17 @@ export class TelegramManagedPostSendJournalService {
       const updated = await tx.$executeRaw`
         UPDATE "TelegramManagedPostSendOperation" AS operation
         SET "sourceType" = CAST(${input.sourceType} AS "TelegramSourceType"),
-            "sourceId" = ${input.sourceId}, status = 'READY',
+            "sourceId" = ${input.sourceId}, "payloadHash" = ${input.payloadHash}, status = 'READY',
             "retryAt" = NULL, "errorCode" = NULL, "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
         WHERE operation."postId" = ${input.postId}
           AND operation."workspaceId" = ${input.workspaceId}
           AND operation."channelId" = ${input.channelId}
           AND operation.ordinal = ${input.ordinal}
-          AND operation."payloadHash" = ${input.payloadHash}
+          AND (operation."payloadHash" = ${input.payloadHash}
+               OR (operation.ordinal = 0 AND NOT EXISTS (
+                 SELECT 1 FROM "TelegramManagedPostSendOperation" AS other
+                 WHERE other."postId" = operation."postId" AND other.ordinal <> 0
+               )))
           AND operation.status = ${from}
           AND (CAST(${from} AS text) <> 'REJECTED' OR operation."errorCode" IN (408, 429))
           AND (operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
@@ -195,16 +204,16 @@ export class TelegramManagedPostSendJournalService {
       await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
         where,
       });
-    const sameIdentity =
-      row.payloadHash === input.payloadHash &&
+    const sameChannel =
       row.workspaceId === input.workspaceId &&
       row.channelId === input.channelId;
+    const samePayload = row.payloadHash === input.payloadHash;
     const otherSender =
       row.sourceType !== input.sourceType || row.sourceId !== input.sourceId;
-    if (sameIdentity && otherSender) {
+    if (sameChannel && otherSender && (samePayload || input.ordinal === 0)) {
       // An acknowledged part is never sent again, whoever sent it; the rest of
       // the post continues with the next sender.
-      if (row.status === 'ACKED')
+      if (row.status === 'ACKED' && samePayload)
         return { key: row.id, acknowledged: true, messageIds: row.messageIds };
       // A definite sender refusal hands the operation over, under the claim.
       // READY was never started, so a claim interrupted right after a switch
