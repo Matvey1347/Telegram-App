@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { CalendarDays, ExternalLink } from "lucide-react";
@@ -12,7 +12,7 @@ import { allowedSaleActions, type SaleActionKey } from "./sale-status-actions";
 import { CustomSelect, FormField, IconButton, Skeleton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
-import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
+import { PlacementCountdown } from "./placement-countdown";
 import { isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { formatDateTime } from "@/lib/date-format";
 import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
@@ -136,22 +136,7 @@ export function DealOverview(props: {
     currency: props.sale.settlementCurrency,
   };
   const i18n = useOptionalI18n();
-  const [now, setNow] = useState(() => Date.now());
   const [deletingPublications, setDeletingPublications] = useState(false);
-  useEffect(() => {
-    const hasCountdown = props.sale.placements.some(
-      (placement) =>
-        (!placement.publishedAt &&
-          new Date(placement.scheduledAt).getTime() > Date.now()) ||
-        (placement.publishedAt &&
-          placement.plannedDeleteAt &&
-          !placement.deletedAt &&
-          new Date(placement.plannedDeleteAt).getTime() > Date.now()),
-    );
-    if (!hasCountdown) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [props.sale.placements]);
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
@@ -228,7 +213,8 @@ export function DealOverview(props: {
               : placement.scheduledAt;
             const p = { ...placement, scheduledAt };
             const format = product?.name ?? placementFormatLabel(p);
-            const timer = linked ? placementTimer(p, now) : null;
+            // Only the phase is read here; it does not depend on the current time.
+            const phase = linked ? placementTimer(p, 0)?.phase : undefined;
             return (
             <div
               key={p.id}
@@ -280,12 +266,12 @@ export function DealOverview(props: {
                     `Scheduled ${formatDateTime(p.scheduledAt, undefined, p.timezone)}`}
                 </span>
                 {format ? <span className="text-neutral-400">Format {format}</span> : null}
-                {timer ? <LifecycleCountdown value={timer} /> : null}
+                {linked ? <PlacementCountdown placement={p} /> : null}
               </div>
               {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {timer?.phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
+                    {phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
                       <span className="text-emerald-400">Post published</span>
                     ) : null}
                     {p.managedPostId ||
@@ -305,7 +291,7 @@ export function DealOverview(props: {
                             Open in system <ExternalLink size={12} />
                           </a>
                         ) : null}
-                        {timer?.phase !== "complete" &&
+                        {phase !== "complete" &&
                         (p.telegramPostUrl ??
                           p.managedPost?.telegramMessageUrls[0]) ? (
                           <a

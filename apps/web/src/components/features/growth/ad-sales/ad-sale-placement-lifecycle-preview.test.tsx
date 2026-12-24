@@ -21,7 +21,6 @@ describe("AdSalePlacementLifecyclePreview", () => {
       channelsById: new Map([
         ["channel", { id: "channel", title: "Channel" } as never],
       ]),
-      now: Date.now(),
     };
     const view = render(
       <AdSalePlacementLifecyclePreview
@@ -66,7 +65,6 @@ describe("AdSalePlacementLifecyclePreview", () => {
       channelsById: new Map([
         ["channel", { id: "channel", title: "Channel" } as never],
       ]),
-      now: Date.now(),
     };
     const view = render(
       <AdSalePlacementLifecyclePreview
@@ -126,7 +124,6 @@ describe("AdSalePlacementLifecyclePreview time zone (R264)", () => {
     render(
       <AdSalePlacementLifecyclePreview
         channelsById={channelsById}
-        now={Date.parse("2026-01-01T00:00:00.000Z")}
         placements={[
           {
             id: "p",

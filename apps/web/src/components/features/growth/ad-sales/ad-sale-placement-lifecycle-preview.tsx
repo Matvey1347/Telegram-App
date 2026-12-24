@@ -11,6 +11,7 @@ import {
   placementFormatLabel,
   placementTimer,
 } from "./ad-placement-lifecycle";
+import { countdownDeadline, useCountdownNow } from "./placement-countdown";
 
 type Placement = TelegramAdSaleListItem["placements"][number];
 
@@ -88,13 +89,17 @@ function ChannelPreview({
 
 function Status({
   placement,
-  now,
+  transitionTick,
   observedPublishedAt,
 }: {
   placement: Placement;
-  now: number;
+  transitionTick: number;
   observedPublishedAt?: number;
 }) {
+  const now = Math.max(
+    useCountdownNow(countdownDeadline(placement)),
+    transitionTick,
+  );
   const justPublished =
     observedPublishedAt != null && now - observedPublishedAt < 3_000;
   if (justPublished)
@@ -131,11 +136,9 @@ function Status({
 export function AdSalePlacementLifecyclePreview({
   placements,
   channelsById,
-  now,
 }: {
   placements: Placement[];
   channelsById: Map<string, TelegramChannel>;
-  now: number;
 }) {
   const previousPublishedRef = useRef(
     new Map(placements.map((item) => [item.id, Boolean(item.publishedAt)])),
@@ -173,7 +176,6 @@ export function AdSalePlacementLifecyclePreview({
       window.clearTimeout(endTimeout);
     };
   }, [placements, publicationSignature]);
-  const effectiveNow = Math.max(now, transitionTick);
   const sameChannel =
     placements.length > 1 &&
     placements.every(
@@ -210,7 +212,7 @@ export function AdSalePlacementLifecyclePreview({
             {statusPlacement ? (
               <Status
                 placement={statusPlacement}
-                now={effectiveNow}
+                transitionTick={transitionTick}
                 observedPublishedAt={groupObservedPublishedAt}
               />
             ) : null}

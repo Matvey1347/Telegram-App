@@ -102,7 +102,6 @@ export function SalesTab(props: {
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(
     null,
   );
-  const [now, setNow] = useState(() => Date.now());
   const botConfirmation = useSendPublicationConfirmation(telegramAdSalesApi.sendToBot);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -120,24 +119,6 @@ export function SalesTab(props: {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [menuSaleId]);
-  useEffect(() => {
-    const hasCountdown = props.sales.some((sale) =>
-      sale.placements.some(
-        (placement) =>
-          hasLinkedPlacementPost(placement) &&
-          (!placement.publishedAt ||
-            (placement.publishedAt &&
-              Date.now() - new Date(placement.publishedAt).getTime() < 3_000) ||
-            (placement.publishedAt &&
-              placement.plannedDeleteAt &&
-              !placement.deletedAt &&
-              new Date(placement.plannedDeleteAt).getTime() > Date.now())),
-      ),
-    );
-    if (!hasCountdown) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [props.sales]);
   const channelsById = new Map(
     props.channels.map((channel) => [channel.id, channel]),
   );
@@ -274,7 +255,6 @@ export function SalesTab(props: {
                           <AdSalePlacementLifecyclePreview
                             placements={sale.placements}
                             channelsById={channelsById}
-                            now={now}
                           />
                         ) : (
                           "—"

@@ -1,0 +1,84 @@
+import { act, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TelegramAdSaleListItem } from "@telegram-system/shared";
+import { ToastProvider } from "@/providers/toast-provider";
+import { SalesTab } from "./ad-sales-sales-tab";
+import { PlacementCountdown } from "./placement-countdown";
+
+const rowRender = vi.fn();
+vi.mock("./ad-sale-post-metrics", () => ({
+  AdSalePostMetrics: () => {
+    rowRender();
+    return null;
+  },
+}));
+
+const placement = {
+  id: "placement-1",
+  managedPostId: "managed-post",
+  telegramChannelId: "channel-1",
+  scheduledAt: "2026-08-28T11:00:00.000Z",
+  publishedAt: "2026-08-28T11:00:00.000Z",
+  plannedDeleteAt: "2026-08-28T12:00:05.000Z",
+  deletedAt: null,
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-08-28T12:00:00.000Z"));
+  rowRender.mockClear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe("placement countdown ticker", () => {
+  it("ticks inside the countdown without re-rendering the deals table", () => {
+    const sale = {
+      id: "sale-1",
+      advertiserName: "Buyer",
+      settlementCurrency: "USD",
+      totalPaidAmount: "0",
+      payments: [],
+      placements: [placement],
+    } as unknown as TelegramAdSaleListItem;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <SalesTab
+            sales={[sale]}
+            channels={[]}
+            loading={false}
+            error={null}
+            page={1}
+            pageSize={25}
+            onPageChange={vi.fn()}
+            onPageSizeChange={vi.fn()}
+            search=""
+            onSearchChange={vi.fn()}
+            settings={undefined}
+            rates={undefined}
+            onOpenSale={vi.fn()}
+            onDeleteSale={vi.fn()}
+          />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const before = screen.getByText(/Auto-delete in/).textContent;
+    const renders = rowRender.mock.calls.length;
+
+    act(() => vi.advanceTimersByTime(2_000));
+
+    expect(screen.getByText(/Auto-delete in/).textContent).not.toBe(before);
+    expect(rowRender).toHaveBeenCalledTimes(renders);
+  });
+
+  it("stops the timer once nothing is left to count down", () => {
+    render(<PlacementCountdown placement={placement as never} />);
+    expect(screen.getByText(/Auto-delete in/)).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(6_000));
+
+    expect(screen.getByText("Automatic deletion pending")).toBeInTheDocument();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
