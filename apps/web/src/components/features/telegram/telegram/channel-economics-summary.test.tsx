@@ -640,6 +640,12 @@ describe("ChannelEconomicsSummary", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Edit Weekend" }));
     expect(screen.getByDisplayValue("Weekend")).toBeInTheDocument();
+    const topHours = screen.getByText("Hours first").parentElement!.querySelector("input")!;
+    expect(topHours).toBeEnabled();
+    expect(topHours).toHaveValue("2");
+    fireEvent.change(screen.getByDisplayValue("Weekend"), { target: { value: "1/48" } });
+    expect(topHours).toBeDisabled();
+    expect(topHours).toHaveValue("1");
     await userEvent.click(screen.getByRole("button", { name: "New format" }));
     expect(screen.getByRole("button", { name: "Save format" })).toBeDisabled();
   });

@@ -2,49 +2,47 @@
 -- formats 2/48 and 3/72 become 1/48 and 1/72. Data only; prices and
 -- "updatedAt" stay as they are.
 
--- A channel can already have the new name, and (workspace, channel, name) is
--- unique. Keep the product that is on sale (the new name when both are), move
--- the placements and price snapshots of the other one to it, then drop the other.
-CREATE TEMP TABLE "_AdFormatMerge" AS
-SELECT
-  CASE WHEN former."isActive" AND NOT renamed."isActive" THEN former."id" ELSE renamed."id" END AS "keepId",
-  CASE WHEN former."isActive" AND NOT renamed."isActive" THEN renamed."id" ELSE former."id" END AS "dropId"
-FROM "TelegramAdProduct" AS former
-JOIN "TelegramAdProduct" AS renamed
-  ON renamed."workspaceId" = former."workspaceId"
+-- (workspace, channel, name) is unique. Where the channel already has the new
+-- name, both products stay with their own price, placements and snapshots; the
+-- old one only goes off sale.
+UPDATE "TelegramAdProduct" AS former
+SET "isActive" = false
+FROM "TelegramAdProduct" AS renamed
+WHERE renamed."workspaceId" = former."workspaceId"
   AND renamed."telegramChannelId" = former."telegramChannelId"
   AND (former."name", renamed."name") IN (('2/48', '1/48'), ('3/72', '1/72'));
 
-UPDATE "TelegramAdSalePlacement" AS placement
-SET "telegramAdProductId" = merge."keepId"
-FROM "_AdFormatMerge" AS merge
-WHERE placement."telegramAdProductId" = merge."dropId";
-
-UPDATE "TelegramAdPriceSnapshot" AS snapshot
-SET "telegramAdProductId" = merge."keepId"
-FROM "_AdFormatMerge" AS merge
-WHERE snapshot."telegramAdProductId" = merge."dropId";
-
-DELETE FROM "TelegramAdProduct" AS product
-USING "_AdFormatMerge" AS merge
-WHERE product."id" = merge."dropId";
-
-DROP TABLE "_AdFormatMerge";
-
-UPDATE "TelegramAdProduct"
+UPDATE "TelegramAdProduct" AS former
 SET
-  "name" = CASE "name" WHEN '2/48' THEN '1/48' WHEN '3/72' THEN '1/72' ELSE "name" END,
+  "name" = CASE former."name" WHEN '2/48' THEN '1/48' ELSE '1/72' END,
   "topDurationMinutes" = 60
-WHERE "name" IN ('2/48', '3/72')
-  OR ("name" IN ('1/48', '1/72') AND "topDurationMinutes" IS DISTINCT FROM 60);
+WHERE former."name" IN ('2/48', '3/72')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM "TelegramAdProduct" AS renamed
+    WHERE renamed."workspaceId" = former."workspaceId"
+      AND renamed."telegramChannelId" = former."telegramChannelId"
+      AND (former."name", renamed."name") IN (('2/48', '1/48'), ('3/72', '1/72'))
+  );
 
--- Finished deals keep the hours they were agreed with.
-UPDATE "TelegramAdSalePlacement"
+-- Only ads that are still ahead get the new hour. The status alone does not
+-- tell: a published or past placement can stay RESERVED, and it keeps the
+-- hours it was sold with. "scheduledAt" holds UTC without a time zone.
+UPDATE "TelegramAdSalePlacement" AS placement
 SET "topDurationMinutesSnapshot" = 60
-WHERE "status" NOT IN ('COMPLETED', 'CANCELLED')
+WHERE placement."status" NOT IN ('PUBLISHED', 'COMPLETED', 'CANCELLED')
+  AND placement."publishedAt" IS NULL
+  AND placement."telegramPostId" IS NULL
+  AND placement."scheduledAt" > (now() AT TIME ZONE 'UTC')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM "TelegramManagedPost" AS post
+    WHERE post."id" = placement."managedPostId"
+      AND (post."status" IN ('PUBLISHING', 'PUBLISHED') OR post."publishedAt" IS NOT NULL)
+  )
   AND (
-    ("topDurationMinutesSnapshot" = 120 AND "feedDurationHoursSnapshot" = 48)
-    OR ("topDurationMinutesSnapshot" = 180 AND "feedDurationHoursSnapshot" = 72)
+    (placement."topDurationMinutesSnapshot" = 120 AND placement."feedDurationHoursSnapshot" = 48)
+    OR (placement."topDurationMinutesSnapshot" = 180 AND placement."feedDurationHoursSnapshot" = 72)
   );
 
 -- Message templates refer to formats by name.

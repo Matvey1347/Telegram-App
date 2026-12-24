@@ -2228,6 +2228,48 @@ describe('TelegramAdSalesService', () => {
     );
   });
 
+  it('keeps the hours a deal was sold with when the same format is sent again', async () => {
+    const { service, prisma } = createService();
+    const current = makePlacement({
+      telegramAdProductId: 'format-48',
+      topDurationMinutesSnapshot: 120,
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({
+      id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 48,
+      deleteAfterHours: 48, isPermanent: false,
+    });
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
+      telegramAdProductId: 'format-48',
+    });
+
+    const [{ data }] = prisma.telegramAdSalePlacement.update.mock.calls[0] as [{ data: object }];
+    expect(data).not.toHaveProperty('topDurationMinutesSnapshot');
+  });
+
+  it.each([
+    ['a changed duration alone', '1/48', { topDurationMinutes: 120 }, 60],
+    ['a rename to 1/72', 'Weekend', { name: '1/72' }, 60],
+    ['an old tab', '1/48', { name: '2/48', topDurationMinutes: 120 }, 60],
+    ['a custom format', 'Weekend', { topDurationMinutes: 120 }, 120],
+  ])('stores one hour for 1/48 and 1/72 only: %s', async (_case, name, patch, expected) => {
+    const { service, prisma } = createService();
+    const stamp = new Date('2026-08-01T00:00:00.000Z');
+    const stored = { id: 'product-1', name, createdAt: stamp, updatedAt: stamp };
+    prisma.telegramAdProduct.findFirst.mockResolvedValue(stored);
+    prisma.telegramAdProduct.update.mockResolvedValue(stored);
+
+    await service.updateProduct('user-1', 'product-1', patch);
+
+    expect(prisma.telegramAdProduct.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ topDurationMinutes: expected }),
+      }),
+    );
+  });
+
   it('projects exactly one notification for a fresh persisted MISSED transition', async () => {
     const { service, prisma, notificationProjector } = createService();
     const scheduled = makePlacement({

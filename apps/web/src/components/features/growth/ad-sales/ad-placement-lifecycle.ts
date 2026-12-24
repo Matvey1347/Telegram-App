@@ -103,3 +103,19 @@ export function placementFormatLabel(placement: LifecyclePlacement) {
       : String(feedHours);
   return top && feed ? `${top}/${feed}` : (top ?? feed);
 }
+
+/**
+ * A format in a picker of an existing deal. The deal's own format shows the
+ * hours it was sold with: a deal sold as "2/48" is linked to today's "1/48".
+ */
+export function placementProductLabel(
+  placement: LifecyclePlacement & { telegramAdProductId?: string | null },
+  product: { id: string; name: string },
+) {
+  const sold =
+    product.id === placement.telegramAdProductId &&
+    /^\d+\/\d+$/.test(product.name.trim()) &&
+    placement.topDurationMinutesSnapshot != null &&
+    placement.feedDurationHoursSnapshot != null;
+  return (sold && placementFormatLabel(placement)) || product.name;
+}

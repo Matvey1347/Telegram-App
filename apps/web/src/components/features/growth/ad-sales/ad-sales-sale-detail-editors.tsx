@@ -20,7 +20,7 @@ import type { Account } from "@/lib/api";
 import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
-import { placementTimer } from "./ad-placement-lifecycle";
+import { placementProductLabel, placementTimer } from "./ad-placement-lifecycle";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AdSalePlacementBotActions } from "./ad-sale-placement-bot-actions";
 import {
@@ -250,7 +250,7 @@ export function PlacementEditor(props: {
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
                 { value: "", label: "No format selected" },
-                ...props.products.map((p) => ({ value: p.id, label: p.name })),
+                ...props.products.map((p) => ({ value: p.id, label: placementProductLabel(props.placement, p) })),
               ]}
             />
           </FormField>

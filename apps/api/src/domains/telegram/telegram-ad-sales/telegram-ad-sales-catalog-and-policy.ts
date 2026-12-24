@@ -363,12 +363,16 @@ export async function updateProduct(
   id: string,
   input: UpdateTelegramAdProductDto,
 ) {
-  const dto = currentAdSalesProduct(input);
   const workspaceId = await operations.workspace(userId);
   const existing = await operations.prisma.telegramAdProduct.findFirst({
     where: { id, workspaceId },
   });
   if (!existing) throw new NotFoundException('Telegram ad product not found');
+  const { topDurationMinutes } = currentAdSalesProduct({
+    name: input.name ?? existing.name,
+    topDurationMinutes: input.topDurationMinutes,
+  });
+  const dto = { ...currentAdSalesProduct(input), topDurationMinutes };
   const product = await operations.prisma.telegramAdProduct.update({
     where: { id },
     data: {

@@ -106,6 +106,19 @@ describe('TelegramAdSalesPlacementOptionsService', () => {
     });
   });
 
+  it('labels a sold deal with its own hours, not the renamed format', async () => {
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      {
+        ...placement,
+        product: { id: 'product-1', name: '1/48' },
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
+      },
+    ]);
+    const [option] = await service.list('user-1');
+    expect(option.productLabel).toBe('2/48');
+  });
+
   it('revalidates the selected placement with the same workspace-safe predicate', async () => {
     await expect(
       service.resolve('user-1', ' placement-1 '),

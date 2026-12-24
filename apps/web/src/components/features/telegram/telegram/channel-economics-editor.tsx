@@ -32,6 +32,13 @@ const standardFormats = new Set([
   "No auto-delete",
 ]);
 
+// These two are one hour on top by definition; the server reads the old names as them.
+const oneHourFormats = new Set(["1/48", "1/72", "2/48", "3/72"]);
+
+function draftTopHours(draft: Pick<FormatDraft, "name" | "topHours">) {
+  return oneHourFormats.has(draft.name.trim()) ? "1" : draft.topHours;
+}
+
 type FormatDraft = {
   productId?: string;
   name: string;
@@ -207,7 +214,7 @@ export function ChannelEconomicsEditor({
         currency,
         isActive: draft.active,
         position: draft.position,
-        topDurationMinutes: Math.max(1, Number(draft.topHours)) * 60,
+        topDurationMinutes: Math.max(1, Number(draftTopHours(draft))) * 60,
         feedDurationHours: draft.permanent ? null : feedHours,
         deleteAfterHours: draft.permanent ? null : feedHours,
         isPermanent: draft.permanent,
@@ -242,7 +249,7 @@ export function ChannelEconomicsEditor({
   const invalidFormat =
     editing &&
     (!editing.name.trim() ||
-      Number(editing.topHours) <= 0 ||
+      Number(draftTopHours(editing)) <= 0 ||
       (!editing.permanent && Number(editing.feedHours) <= 0));
 
   const content = (
@@ -396,7 +403,8 @@ export function ChannelEconomicsEditor({
               <FormField label="Hours first">
                 <Input
                   inputMode="numeric"
-                  value={editing.topHours}
+                  disabled={oneHourFormats.has(editing.name.trim())}
+                  value={draftTopHours(editing)}
                   onChange={(event) =>
                     setEditing({ ...editing, topHours: event.target.value })
                   }

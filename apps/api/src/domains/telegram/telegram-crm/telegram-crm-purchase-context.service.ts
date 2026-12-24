@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CrmPurchasesPage } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { currentAdSalesProductName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
+import { soldAdSalesFormatName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
@@ -35,6 +35,8 @@ const purchaseSelect = {
       currency: true,
       telegramChannel: { select: { id: true, title: true } },
       product: { select: { name: true, workspaceId: true } },
+      topDurationMinutesSnapshot: true,
+      feedDurationHoursSnapshot: true,
       network: { select: { name: true, workspaceId: true } },
     },
   },
@@ -178,10 +180,12 @@ export class TelegramCrmPurchaseContextService {
             placements: row.placements.slice(0, 100).map((placement) => ({
               id: placement.id,
               channel: placement.telegramChannel,
-              productName:
+              productName: soldAdSalesFormatName(
+                placement,
                 placement.product?.workspaceId === workspaceId
-                  ? currentAdSalesProductName(placement.product.name)
+                  ? placement.product.name
                   : null,
+              ),
               networkName:
                 placement.network?.workspaceId === workspaceId
                   ? placement.network.name

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, type TelegramAdPlacementStatus } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import {
   loadAdSalesProductsForChannelsWithDefaults,
   materializeDefaultAdSalesProducts,
@@ -52,8 +52,6 @@ run('one hour on top migration (real Postgres)', () => {
     telegramAdSaleId: string,
     telegramChannelId: string,
     telegramAdProductId: string,
-    status: TelegramAdPlacementStatus,
-    [top, feed]: [number, number],
   ) =>
     prisma.telegramAdSalePlacement.create({
       data: {
@@ -61,8 +59,7 @@ run('one hour on top migration (real Postgres)', () => {
         telegramAdSaleId,
         telegramChannelId,
         telegramAdProductId,
-        status,
-        scheduledAt: new Date('2026-12-30T10:00:00Z'),
+        scheduledAt: new Date(Date.now() + 86_400_000),
         timezone: 'Europe/Kyiv',
         pricingMode: 'MANUAL',
         expectedViews: 0,
@@ -70,8 +67,8 @@ run('one hour on top migration (real Postgres)', () => {
         minimumPrice: 5,
         agreedPrice: 200,
         currency: 'USD',
-        topDurationMinutesSnapshot: top,
-        feedDurationHoursSnapshot: feed,
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
       },
     });
   const productsOf = (telegramChannelId: string) =>
@@ -92,32 +89,17 @@ run('one hour on top migration (real Postgres)', () => {
 
   afterAll(async () => {
     await prisma?.workspace.deleteMany({ where: { id: workspaceId } });
+    await prisma?.user.deleteMany({
+      where: { email: `zz-9849-${workspaceId}@example.test` },
+    });
     await prisma?.$disconnect();
     await client?.end();
   });
 
-  it('renames formats in place, keeps prices and only shortens unfinished deals', async () => {
+  it('renames formats in place and keeps their prices', async () => {
     const { id: channelId } = await channel('plain');
     const day2 = await product(channelId, '2/48', { defaultFixedPrice: 150 });
     const day3 = await product(channelId, '3/72', { defaultFixedPrice: 210 });
-    const sale = await prisma.telegramAdSale.create({
-      data: { workspaceId, advertiserName: 'A', settlementCurrency: 'USD' },
-    });
-    const cases: Array<[TelegramAdPlacementStatus, [number, number], number]> =
-      [
-        ['DRAFT', [120, 48], 60],
-        ['RESERVED', [180, 72], 60],
-        ['SCHEDULED', [120, 48], 60],
-        ['PUBLISHED', [180, 72], 60],
-        ['COMPLETED', [120, 48], 120],
-        ['CANCELLED', [180, 72], 180],
-        ['SCHEDULED', [120, 24], 120],
-      ];
-    const placed = await Promise.all(
-      cases.map(([status, hours]) =>
-        placement(sale.id, channelId, day2.id, status, hours),
-      ),
-    );
 
     await client.query(migration);
 
@@ -125,73 +107,133 @@ run('one hour on top migration (real Postgres)', () => {
       { ...day2, name: '1/48', topDurationMinutes: 60 },
       { ...day3, name: '1/72', topDurationMinutes: 60 },
     ]);
+  });
+
+  it('gives the new hour only to ads that are still ahead', async () => {
+    const { id: channelId } = await channel('deals');
+    const { id: productId } = await product(channelId, '2/48');
+    const sale = await prisma.telegramAdSale.create({
+      data: { workspaceId, advertiserName: 'A', settlementCurrency: 'USD' },
+    });
+    const member = await prisma.workspaceMember.create({
+      data: {
+        workspace: { connect: { id: workspaceId } },
+        role: 'owner',
+        user: {
+          create: {
+            email: `zz-9849-${workspaceId}@example.test`,
+            name: 'ZZ',
+            passwordHash: 'x',
+          },
+        },
+      },
+    });
+    const hour = 3_600_000;
+    const ahead = new Date(Date.now() + hour);
+    const past = new Date(Date.now() - hour);
+    const post = (data: { status: 'SCHEDULED' | 'PUBLISHED' }) =>
+      prisma.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          title: 'x',
+          assignedMemberId: member.id,
+          ...data,
+        },
+      });
+    const [scheduledPost, publishedPost, telegramPost] = await Promise.all([
+      post({ status: 'SCHEDULED' }),
+      post({ status: 'PUBLISHED' }),
+      prisma.telegramPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          telegramMessageId: '1',
+          postDate: past,
+        },
+      }),
+    ]);
+    const cases: Array<
+      [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput]
+    > = [
+      [60, { status: 'RESERVED', scheduledAt: ahead }],
+      [60, { status: 'SCHEDULED', managedPostId: scheduledPost.id }],
+      // Production has 140 of these: already out, but still RESERVED.
+      [120, { status: 'RESERVED', scheduledAt: past }],
+      [120, { status: 'RESERVED', publishedAt: past }],
+      [120, { status: 'RESERVED', managedPostId: publishedPost.id }],
+      [120, { status: 'RESERVED', telegramPostId: telegramPost.id }],
+      [120, { status: 'PUBLISHED' }],
+      [120, { status: 'COMPLETED' }],
+      [120, { status: 'CANCELLED' }],
+      [120, { status: 'SCHEDULED', feedDurationHoursSnapshot: 24 }],
+    ];
+    const placed = await Promise.all(
+      cases.map(async ([, data]) => {
+        const { id } = await placement(sale.id, channelId, productId);
+        return prisma.telegramAdSalePlacement.update({
+          where: { id },
+          data: { scheduledAt: ahead, ...data },
+        });
+      }),
+    );
+
+    // "scheduledAt" is UTC; the session's own time zone must not matter.
+    for (const zone of ['America/New_York', 'Asia/Tokyo']) {
+      await client.query(`SET TIME ZONE '${zone}'`);
+      await client.query(migration);
+    }
+
     for (const [index, before] of placed.entries()) {
       await expect(
         prisma.telegramAdSalePlacement.findUnique({ where: { id: before.id } }),
       ).resolves.toEqual({
         ...before,
-        topDurationMinutesSnapshot: cases[index][2],
+        topDurationMinutesSnapshot: cases[index][0],
       });
     }
   });
 
-  it.each([
-    ['both on sale: the new name stays', true, true, '1/48'],
-    ['only the old one on sale: it stays', true, false, '2/48'],
-  ])(
-    'merges a channel that already has 1/48 (%s)',
-    async (title, oldActive, newActive, kept) => {
-      const { id: channelId } = await channel(title);
-      const former = await product(channelId, '2/48', { isActive: oldActive });
-      const renamed = await product(channelId, '1/48', { isActive: newActive });
-      const sale = await prisma.telegramAdSale.create({
-        data: { workspaceId, advertiserName: 'B', settlementCurrency: 'USD' },
-      });
-      const linked: Array<Record<'snapshot' | 'deal', { id: string }>> = [];
-      for (const { id } of [former, renamed]) {
-        const snapshot = await prisma.telegramAdPriceSnapshot.create({
-          data: {
-            workspaceId,
-            telegramChannelId: channelId,
-            telegramAdProductId: id,
-            source: 'test',
-            methodVersion: 'test',
-            statisticsWindowDays: 1,
-            postsSampleCount: 1,
-            expectedViews: 1,
-            targetCpm: 1,
-            recommendedPrice: 1,
-            minimumPrice: 1,
-            currency: 'USD',
-          },
-        });
-        const deal = await placement(sale.id, channelId, id, 'DRAFT', [60, 48]);
-        linked.push({ snapshot, deal });
-      }
+  it('only takes the old format off sale when the channel already has the new one', async () => {
+    const { id: channelId } = await channel('both names');
+    const former = await product(channelId, '2/48', { defaultFixedPrice: 150 });
+    const renamed = await product(channelId, '1/48', {
+      defaultFixedPrice: 170,
+    });
+    const sale = await prisma.telegramAdSale.create({
+      data: { workspaceId, advertiserName: 'B', settlementCurrency: 'USD' },
+    });
+    const deal = await placement(sale.id, channelId, former.id);
+    const snapshot = await prisma.telegramAdPriceSnapshot.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        telegramAdProductId: former.id,
+        source: 'test',
+        methodVersion: 'test',
+        statisticsWindowDays: 1,
+        postsSampleCount: 1,
+        expectedViews: 1,
+        targetCpm: 1,
+        recommendedPrice: 1,
+        minimumPrice: 1,
+        currency: 'USD',
+      },
+    });
 
-      await client.query(migration);
+    await client.query(migration);
 
-      const keptId = kept === '1/48' ? renamed.id : former.id;
-      expect(await productsOf(channelId)).toEqual([
-        expect.objectContaining({
-          id: keptId,
-          name: '1/48',
-          isActive: true,
-          topDurationMinutes: 60,
-        }),
-      ]);
-      for (const { snapshot, deal } of linked) {
-        await expect(
-          prisma.telegramAdPriceSnapshot.findUnique({
-            where: { id: snapshot.id },
-          }),
-        ).resolves.toMatchObject({ telegramAdProductId: keptId });
-        await expect(
-          prisma.telegramAdSalePlacement.findUnique({ where: { id: deal.id } }),
-        ).resolves.toMatchObject({ telegramAdProductId: keptId });
-      }
-    },
-  );
+    expect(await productsOf(channelId)).toEqual([
+      renamed,
+      { ...former, isActive: false },
+    ]);
+    await expect(
+      prisma.telegramAdSalePlacement.findUnique({ where: { id: deal.id } }),
+    ).resolves.toMatchObject({ telegramAdProductId: former.id });
+    await expect(
+      prisma.telegramAdPriceSnapshot.findUnique({ where: { id: snapshot.id } }),
+    ).resolves.toEqual(snapshot);
+  });
 
   it('renames formats inside message templates and leaves the others alone', async () => {
     const [renamed, untouched] = await Promise.all([

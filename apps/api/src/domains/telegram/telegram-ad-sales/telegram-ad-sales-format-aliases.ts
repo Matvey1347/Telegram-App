@@ -19,15 +19,37 @@ export function currentAdSalesProductName(name: string) {
   return RENAMED_FORMATS.get(name.trim()) ?? name;
 }
 
-/** Product (or product input) with an old format name read as the current one. */
+const ONE_HOUR_FORMATS = new Set(RENAMED_FORMATS.values());
+
+/**
+ * Product (or product input) under its current name. 1/48 and 1/72 are always
+ * one hour on top, whatever was stored or sent; other formats keep their own.
+ */
 export function currentAdSalesProduct<
   T extends { name?: string; topDurationMinutes?: number | null },
 >(product: T): T {
   if (product.name === undefined) return product;
   const name = currentAdSalesProductName(product.name);
-  return name === product.name
-    ? product
-    : { ...product, name, topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES };
+  return ONE_HOUR_FORMATS.has(name.trim())
+    ? { ...product, name, topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES }
+    : product;
+}
+
+/**
+ * Format of an existing deal: the hours it was sold with. The linked product
+ * may have been renamed since, so its name is only used without those hours.
+ */
+export function soldAdSalesFormatName(
+  placement: {
+    topDurationMinutesSnapshot: number | null;
+    feedDurationHoursSnapshot: number | null;
+  },
+  productName: string | null,
+) {
+  const top = placement.topDurationMinutesSnapshot;
+  const feed = placement.feedDurationHoursSnapshot;
+  if (top == null || feed == null) return productName;
+  return `${top % 60 === 0 ? top / 60 : `${top}m`}/${feed}`;
 }
 
 /** Renames format keys; a value already stored under the current name wins. */

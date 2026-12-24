@@ -252,7 +252,10 @@ export async function updatePlacement(
       ? {}
       : {
           telegramAdProductId: product?.id ?? null,
-          topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
+          // Sending the same format again must not rewrite the hours it was sold with.
+          ...(formatChanged || placement.topDurationMinutesSnapshot == null
+            ? { topDurationMinutesSnapshot: product?.topDurationMinutes ?? null }
+            : {}),
           feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
           deleteAfterHoursSnapshot: nextDeleteAfterHours,
           isPermanentSnapshot: nextIsPermanent,
