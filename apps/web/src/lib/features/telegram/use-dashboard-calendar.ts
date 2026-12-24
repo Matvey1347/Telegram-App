@@ -50,9 +50,9 @@ export function useDashboardCalendar(workspaceId: string, channelIds: string[], 
   return useQuery(calendarQuery(workspaceId, channelIds, range));
 }
 
-const loaded = (results: UseQueryResult<TelegramDashboardCalendar>[]) => results.flatMap((result) => result.data ?? []);
+const loaded = (results: UseQueryResult<TelegramDashboardCalendar>[]) => results.map((result) => result.data);
 
-/** Several periods of the same channels, for dates further apart than one read allows; those already loaded. */
+/** Several periods of the same channels, for dates further apart than one read allows: one entry per period, empty until it is loaded. */
 export function useDashboardCalendars(workspaceId: string, channelIds: string[], ranges: CalendarRange[]) {
   return useQueries({ queries: ranges.map((range) => calendarQuery(workspaceId, channelIds, range)), combine: loaded });
 }

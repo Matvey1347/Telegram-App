@@ -8,13 +8,13 @@ const PAYMENT_RU: Record<string, string> = {
   Free: "бесплатно", "Not paid": "не оплачено", "Partially received": "получено частично", "Money received": "получено",
 };
 
-/** The payment pill of the v2 list row and deal card header. */
-export function PaymentStatus({ sale, ru }: { sale: TelegramAdSaleListItem; ru: boolean }) {
+/** The payment pill of the v2 list row and deal card header. `mixed`: some money came in another currency, so what is left has no exact sum. */
+export function PaymentStatus({ sale, ru, mixed }: { sale: TelegramAdSaleListItem; ru: boolean; mixed?: boolean }) {
   if (sale.status === "CANCELLED") return <StatusPill value={ru ? "отменена" : "Cancelled"} />;
   if (isUnpaidLeadsDeal(sale)) {
     return <>
       <StatusPill tone="waiting" value={ru ? "заявки не оплачены" : "Not paid"} />
-      {Number(sale.totalPaidAmount || 0) > 0 && <span data-testid="leads-outstanding" className="block text-[13px]">
+      {!mixed && Number(sale.totalPaidAmount || 0) > 0 && <span data-testid="leads-outstanding" className="block text-[13px]">
         <NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
       </span>}
     </>;
