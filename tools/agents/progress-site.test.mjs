@@ -209,3 +209,24 @@ test("owner digest renders a blocked task instead of crashing", async () => {
   const { html } = renderOwnerDigest({ tasks: [task], state: { perTask: {}, accounts: [] } });
   assert.ok(html.includes("Заблокированы"));
 });
+
+test("a snapshot replaced after the index was read is loaded from a fresh index", async () => {
+  const nodes = {};
+  const el = (id) => (nodes[id] ??= { innerHTML: "", textContent: "", value: "" });
+  let reads = 0;
+  const sandbox = {
+    document: { querySelector: (s) => el(s) },
+    location: { hash: "#overview" },
+    window: { scrollTo() {} },
+    fetch: async (u) => {
+      if (u.endsWith("index.json")) return { json: async () => [{ file: reads++ ? "b.json" : "a.json", at: snapshot.at, usd: 15 }] };
+      return u.endsWith("a.json") ? { ok: false, json: async () => { throw new SyntaxError("not found"); } } : { ok: true, json: async () => snapshot };
+    },
+    console,
+  };
+  sandbox.window.location = sandbox.location;
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox);
+  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
+  assert.match(el("#view").innerHTML, /готово 1 из 4/);
+});
