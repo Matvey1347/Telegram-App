@@ -71,13 +71,13 @@ type Props<T> = {
 export function StepWindow<T>(props: Props<T>) {
   if (!props.open) return null;
   const { drafts, title, onClose } = props;
-  if (drafts?.pendingDrafts.length) return <Modal open title={title} onClose={onClose}>
+  if (drafts?.pendingDrafts.length) return <Modal open={!props.hidden} title={title} onClose={onClose}>
     <div className="[&_button]:min-h-11 [&_button]:min-w-11">
       <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
     </div>
   </Modal>;
-  if (!props.steps.length) return <Modal open loading allowCloseWhileLoading title={title} onClose={onClose} />;
+  if (!props.steps.length) return <Modal open={!props.hidden} loading allowCloseWhileLoading title={title} onClose={onClose} />;
   return <Session {...props} />;
 }
 

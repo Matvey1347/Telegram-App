@@ -1,11 +1,12 @@
 "use client";
 
+import { Wallet } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramAdSaleOrigin, TelegramAdvertiser } from "@telegram-system/shared";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
-import { StepAvatar, StepField, StepFold, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
+import { StepAvatar, StepField, StepFold, StepGroup, StepHint, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact, canonicalTelegramUsername, dedupeAdvertisersByTelegramIdentity } from "../../../crm/crm-client-field";
@@ -18,15 +19,19 @@ export function recentBuyers(clients: TelegramAdvertiser[]) {
     .sort((a, b) => (b.lastPurchaseAt ?? "").localeCompare(a.lastPurchaseAt ?? "")).slice(0, 6);
 }
 
-export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, member }: {
+export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPayLeads, member, onEdit }: {
   sale: NewSale;
   next: () => void;
   onSearch: (query: string) => Promise<TelegramAdvertiser[]>;
   originTouchedRef: RefObject<boolean>;
   /** Opens the mutual promotion window; absent when the user may not create one. */
   onMutual?: () => void;
+  /** Opens «Оплатили заявки» instead of a new deal. */
+  onPayLeads: () => void;
   /** Name of the chosen seller. */
   member?: string;
+  /** The user changed what the window had filled in itself. */
+  onEdit: () => void;
 }) {
   const i18n = useI18n(), { t } = i18n;
   const { leads, externalSale, advertiserContact: contact, selectedAdvertiserId, selectedAdvertiser } = sale;
@@ -80,10 +85,12 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, memb
           ...(onMutual ? [{ value: "mutual", label: t("newSale.mutual") }] : [])]}
         onChange={(value: string) => {
           if (value === "mutual") return onMutual?.();
+          onEdit();
           sale.setLeads(value === "leads");
           if (value === "leads") sale.setExternalSale(false);
         }} />
     </div>
+    {leads && <div className="mb-3"><StepRow avatar={<StepIcon Icon={Wallet} tone="green" />} title={t("adSale.payLeads")} caption={t("newSale.pay.open")} onClick={onPayLeads} /></div>}
     <StepField label={t("newSale.client")} hint={hint}>
       <input value={known?.displayName ?? contact} placeholder={t(externalSale ? "newSale.clientAnyPlaceholder" : "newSale.clientPlaceholder")}
         autoComplete="off" onChange={event => {
@@ -104,11 +111,12 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, memb
       {!leads && <div className="mb-3">
         <SegmentedControl ariaLabel={t("newSale.whatSold")} value={externalSale ? "external" : "own"}
           options={[{ value: "own", label: t("newSale.ownChannels") }, { value: "external", label: t("newSale.externalChannels") }]}
-          onChange={value => sale.setExternalSale(value === "external")} />
+          onChange={value => { onEdit(); sale.setExternalSale(value === "external"); }} />
       </div>}
       {!leads && <StepField label={t("newSale.originLabel")} plain>
         <Select aria-label={t("newSale.originLabel")} value={sale.saleOrigin} onChange={event => {
           originTouchedRef.current = true;
+          onEdit();
           sale.setSaleOrigin(event.target.value as TelegramAdSaleOrigin);
         }}>
           {adSaleOriginOptions.map(option => <option key={option.value} value={option.value} data-icon-emoji={option.iconEmoji} data-icon-url={option.iconUrl}>
@@ -116,7 +124,11 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, memb
         </Select>
       </StepField>}
       <p className="mb-1 text-[13px] text-neutral-500">{t("newSale.seller")}</p>
-      <div className="[&_button]:min-h-11"><MemberSelect value={sale.assignedMemberId} onChange={sale.setAssignedMemberId} defaultToCurrent unassignedLabel={t("newSale.noSeller")} /></div>
+      <div className="[&_button]:min-h-11"><MemberSelect value={sale.assignedMemberId} onChange={id => {
+        // The first value is the current member, filled in by the field itself.
+        if (sale.assignedMemberId) onEdit();
+        sale.setAssignedMemberId(id);
+      }} defaultToCurrent unassignedLabel={t("newSale.noSeller")} /></div>
     </StepFold>
   </>;
 }

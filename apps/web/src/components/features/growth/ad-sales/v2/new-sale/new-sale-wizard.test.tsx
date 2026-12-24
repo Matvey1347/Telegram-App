@@ -191,6 +191,12 @@ it("sends only the post that is on the screen: a linked post replaces the writte
   fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/5" } });
   await user.click(button("Attach the post"));
   expect(await screen.findByText("Attached: Old ad")).toBeVisible();
+  // A wrong second link changes nothing, so the attached post stays on the screen next to the reason.
+  vi.mocked(props.onLoadPublishedPosts).mockResolvedValue([]);
+  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/404" } });
+  await user.click(button("Attach the post"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.getByText("Attached: Old ad")).toBeVisible();
   await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -275,6 +281,10 @@ it.each([
   ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } }); }],
   ["the account", async () => { const user = userEvent.setup(); await atPrice(); await user.click(button("Account")); await user.click(await screen.findByRole("option", { name: /Cash/ })); }],
   ["the time", async () => { await next(); fireEvent.click(await screen.findByRole("button", { name: "18:00" })); }],
+  ["the deal type", async () => { fireEvent.click(button("Leads")); }],
+  ["whose channels are sold", async () => { fireEvent.click(screen.getByText(/^More/)); fireEvent.click(button("Someone else’s channel")); }],
+  ["the source", async () => { const user = userEvent.setup(); fireEvent.click(screen.getByText(/^More/));
+    await user.click(button("Origin")); await user.click((await screen.findAllByRole("option"))[1]); }],
 ])("asks before losing %s changed over a preselected slot", async (_name, change) => {
   const { props } = renderSale(slot);
   await change();
@@ -342,3 +352,13 @@ it.each([["an older draft without a currency", undefined, "does not say in which
     await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
     expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentCurrency: "EUR", leadUnitPrice: 1.2, leadCount: 20 });
   });
+
+it("leads the paid join requests from the leads tab to their own window", async () => {
+  const { props } = renderSale();
+  await screen.findByRole("region", { name: "Recent buyers" });
+  expect(screen.queryByRole("button", { name: /^Leads paid/ })).toBeNull();
+  fireEvent.click(screen.getByText("Leads", { selector: "button" }));
+  fireEvent.click(button(/^Leads paid/));
+  expect(props.onClose).toHaveBeenCalled();
+  expect(push).toHaveBeenCalledWith("/ad-sales/sales?create-new=pay-leads");
+});

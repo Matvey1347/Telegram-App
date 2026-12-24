@@ -120,8 +120,10 @@ function ExistingPost({ sale, placement, label, link }: { sale: NewSale; placeme
     telegramPostId: post?.id ?? null, time: post ? channelLocalTime(post.publishedAt, item.timezone) : item.time }));
   const linked = posts.find(post => post.id === placement.telegramPostId);
   if (link) return <>
-    <StepField label={label} hint={missing ? <span role="alert" className="text-rose-300">{t("newSale.linkNotFound")}</span>
-      : placement.telegramPostId ? t("newSale.linked", { title: linked?.title ?? "" }) : undefined}>
+    <StepField label={label} hint={(missing || placement.telegramPostId) && <>
+      {missing && <span role="alert" className="block text-rose-300">{t("newSale.linkNotFound")}</span>}
+      {placement.telegramPostId && <span className="block">{t("newSale.linked", { title: linked?.title ?? "" })}</span>}
+    </>}>
       <input type="url" aria-label={`${t("newSale.postLink")}: ${label}`} placeholder={t("newSale.linkPlaceholder")} value={url}
         onChange={event => { setUrl(event.target.value); setMissing(false); }} />
     </StepField>

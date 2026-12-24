@@ -29,6 +29,7 @@ import { WhereStep } from "./where-step";
 import { WhoStep } from "./who-step";
 
 const MUTUAL_PAGE = "/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion";
+const PAY_LEADS_PAGE = "/ad-sales/sales?create-new=pay-leads";
 const selectedWorkspace = () => typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? "";
 
 /** «Продажа рекламы» by steps, over the same controller, drafts and request as the classic window. */
@@ -127,7 +128,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     step("who", ({ advance }) => <>
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
-      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member}
+      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member} onEdit={onEdit}
+        onPayLeads={() => { close(); router.push(PAY_LEADS_PAGE); }}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),
     ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")}>
