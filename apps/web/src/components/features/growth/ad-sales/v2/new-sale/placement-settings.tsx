@@ -4,6 +4,7 @@ import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepFold, StepHint } from "@/components/ui/v2/step-parts";
+import type { RefObject } from "react";
 import type { TelegramChannel } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
@@ -15,8 +16,12 @@ export function updatePlacement(sale: NewSale, key: string, change: (placement: 
 }
 
 /** Date, time, format and price of every single placement. */
-export function PlacementSettings({ sale, channels, prices }: { sale: NewSale; channels: TelegramChannel[]; prices: boolean }) {
+export function PlacementSettings({ sale, channels, prices, timeTouchedRef, onEdit }: { sale: NewSale; channels: TelegramChannel[]; prices: boolean;
+  /** Set by a date or time edited here, so the date question never replaces it by a suggested slot. */
+  timeTouchedRef: RefObject<boolean>; onEdit: () => void }) {
   const { t } = useI18n();
+  const update = (key: string, change: (placement: SalePlacementDraft) => SalePlacementDraft) => { onEdit(); updatePlacement(sale, key, change); };
+  const reschedule = (key: string, change: Partial<SalePlacementDraft>) => { timeTouchedRef.current = true; update(key, item => ({ ...item, ...change })); };
   if (!sale.placements.length) return null;
   return <StepFold title={t("newSale.eachPlacement", { count: sale.placements.length })}>
     {sale.placements.map(placement => {
@@ -26,11 +31,11 @@ export function PlacementSettings({ sale, channels, prices }: { sale: NewSale; c
       return <section key={placement.key} aria-label={`${name}, ${placement.date}`} className="border-t border-neutral-800 py-3">
         <div className="mb-2 flex items-center gap-2 text-[15px] font-[600]"><StepAvatar size="sm" name={name} url={channel?.photoUrl} channel />{name}</div>
         <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0 [&_button]:min-h-11 [&_input]:min-h-11">
-          <DateInput aria-label={label(t("newSale.day"))} value={placement.date} onChange={event => updatePlacement(sale, placement.key,
-            item => ({ ...item, date: event.target.value, inventoryOpportunityKey: null, telegramPostId: null }))} />
+          <DateInput aria-label={label(t("newSale.day"))} value={placement.date} onChange={event => reschedule(placement.key,
+            { date: event.target.value, inventoryOpportunityKey: null, telegramPostId: null })} />
           <TimeInput aria-label={label(t("newSale.time"))} value={placement.time}
-            onChange={event => updatePlacement(sale, placement.key, item => ({ ...item, time: event.target.value }))} />
-          <Select aria-label={label(t("newSale.format"))} value={placement.productId} onChange={event => updatePlacement(sale, placement.key,
+            onChange={event => reschedule(placement.key, { time: event.target.value })} />
+          <Select aria-label={label(t("newSale.format"))} value={placement.productId} onChange={event => update(placement.key,
             item => applyProductToPlacement(item, products.find(product => product.id === event.target.value)))}>
             <option value="">{t("newSale.defaultFormat")}</option>
             {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
@@ -38,7 +43,7 @@ export function PlacementSettings({ sale, channels, prices }: { sale: NewSale; c
           {prices && <CurrencyAmountInput currency={sale.paymentCurrency} aria-label={label(t("newSale.price"))} inputMode="decimal" value={placement.agreedPrice} onChange={event => {
             // The same rule as in the classic window: a price typed by hand defines the total.
             if (sale.networkPricing.mode === "total") sale.networkPricing.setMode("per-placement");
-            updatePlacement(sale, placement.key, item => ({ ...item, agreedPrice: event.target.value, agreedPriceManuallyEdited: true }));
+            update(placement.key, item => ({ ...item, agreedPrice: event.target.value, agreedPriceManuallyEdited: true }));
           }} />}
         </div>
         {placement.conflict && <p role="alert" className="mt-2 text-sm text-rose-300">{placement.conflict}</p>}

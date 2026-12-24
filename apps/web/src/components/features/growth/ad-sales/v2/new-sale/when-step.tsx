@@ -15,12 +15,14 @@ import { useFreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
-export function WhenStep({ sale, channels, timezone, timeTouchedRef }: {
+export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
   sale: NewSale;
   channels: TelegramChannel[];
   timezone: string;
   /** Set once a time was chosen, restored or came with the slot: it is never replaced by a suggestion. */
   timeTouchedRef: RefObject<boolean>;
+  /** The user changed an answer here; a suggested time does not count. */
+  onEdit: () => void;
 }) {
   const i18n = useI18n(), { t } = i18n;
   const { placements, productsByChannelId } = sale;
@@ -38,11 +40,13 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef }: {
 
   const setTime = (time: string, date?: string) => sale.setPlacements(current =>
     current.map(item => !date || item.date === date ? { ...item, time } : item));
-  const setFormat = (name: string, date?: string) => sale.setPlacements(current => current.map(item => {
+  const chooseTime = (time: string, date?: string) => { timeTouchedRef.current = true; onEdit(); setTime(time, date); };
+  const setFormat = (name: string, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => {
     const product = !date || item.date === date ? productsByChannelId[item.channelId]?.find(candidate => candidate.name === name) : undefined;
     return product ? applyProductToPlacement(item, product) : item;
-  }));
+  })); };
   const setDates = (next: string[]) => {
+    onEdit();
     sale.setPlacementDates(next);
     if (next[0]) sale.setPlacementDateRange({ from: next[0], to: next[0] });
   };
@@ -58,12 +62,12 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef }: {
     return <StepGroup key={`time-${date}`} title={date ? `${t("newSale.time")} · ${dayLabel(i18n, date, today)}` : t("newSale.time")}
       hint={!ready ? undefined : t(list.length ? "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
       <div className="nx-chips">
-        {list.map(time => <Chip key={time} on={value === time} onClick={() => { timeTouchedRef.current = true; setOwnTime(false); setTime(time, date); }}>{time}</Chip>)}
+        {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}><Clock size={18} aria-hidden />{own && value ? value : t("newSale.ownTime")}</Chip>
       </div>
       {own && <div className="mt-2"><StepField label={t("newSale.ownTime")}>
         <TimeInput aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}
-          onChange={event => { timeTouchedRef.current = true; setTime(event.target.value, date); }} />
+          onChange={event => chooseTime(event.target.value, date)} />
       </StepField></div>}
     </StepGroup>;
   };
@@ -95,7 +99,7 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef }: {
       <StepSwitch label={t("newSale.timeByDay")} checked={timesByDay} onChange={setTimesByDay} />
       <StepSwitch label={t("newSale.formatByDay")} checked={formatsByDay} onChange={setFormatsByDay} />
     </StepFold>}
-    {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} />}
+    {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />}
     {placements.filter(item => item.conflict).map(item => <StepHint key={item.key}>
       <span role="alert" className="text-rose-300">{channels.find(channel => channel.id === item.channelId)?.title}: {item.conflict}</span></StepHint>)}
   </>;
