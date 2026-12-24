@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
+import { applicationLogMinimumLevel } from '@api/domains/operations/application-logs/application-logger.service';
 import { Api } from 'telegram';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
@@ -95,8 +96,25 @@ describe('Premium emoji confirmation after bot delivery', () => {
     );
     expect(logged(warn)).toEqual([
       expect.stringContaining('lost on post post-1'),
+      expect.stringContaining('confirmed on post post-1'),
     ]);
-    expect(logged(log)).toEqual([
+  });
+
+  it('writes the confirmation at a level the production log filter keeps', async () => {
+    const { service } = setup();
+
+    await service.restoreCustomEmojiAfterBotDelivery(params);
+
+    // Info lines are dropped on production (default minimum level: warn).
+    expect(log).not.toHaveBeenCalled();
+    const order = ['debug', 'info', 'warn', 'error'];
+    const minimum = applicationLogMinimumLevel({
+      NODE_ENV: 'production',
+    } as NodeJS.ProcessEnv);
+    expect(order.indexOf('warn')).toBeGreaterThanOrEqual(
+      order.indexOf(minimum),
+    );
+    expect(logged(warn)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
   });
@@ -108,7 +126,7 @@ describe('Premium emoji confirmation after bot delivery', () => {
 
     expect(wait).toHaveBeenCalledTimes(1);
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
-    expect(logged(log)).toEqual([
+    expect(logged(warn)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
   });
@@ -148,7 +166,7 @@ describe('Premium emoji confirmation after bot delivery', () => {
 
     expect(wait).not.toHaveBeenCalled();
     expect(mtprotoClient.getPublishedPhotoCaption).not.toHaveBeenCalled();
-    expect(logged(log)).toEqual([expect.stringContaining('post post-1')]);
+    expect(logged(warn)).toEqual([expect.stringContaining('post post-1')]);
   });
 
   it('accepts an album edit, which touches only its captioned message', async () => {
@@ -238,7 +256,7 @@ describe('Premium emoji confirmation after bot delivery', () => {
     await service.restoreCustomEmojiAfterBotDelivery(twoEditors);
 
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
-    expect(logged(log)).toEqual([
+    expect(logged(warn)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
   });

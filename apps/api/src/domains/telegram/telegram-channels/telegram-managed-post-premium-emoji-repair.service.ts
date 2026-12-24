@@ -246,7 +246,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
                 'Telegram did not return the acknowledged photo.',
               );
             if (photoCaptionMatches(confirmed, expected, false)) {
-              Logger.log(
+              Logger.warn(
                 `Premium emoji confirmed on post ${params.postId}: caption of message ${params.messageIds[0]} is unchanged`,
                 TelegramManagedPostPremiumEmojiRepairService.name,
               );
@@ -276,7 +276,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
         )
           await edit();
         if (params.skipDelayedConfirmation) {
-          Logger.log(
+          Logger.warn(
             `Premium emoji restored by edit on post ${params.postId}`,
             TelegramManagedPostPremiumEmojiRepairService.name,
           );
@@ -299,7 +299,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           }
           if (!lost.length && !changed.length) {
             await reportEdit();
-            Logger.log(
+            Logger.warn(
               `Premium emoji confirmed on post ${params.postId} after edit: message ${targets.map(({ messageId }) => messageId).join(', ')}`,
               TelegramManagedPostPremiumEmojiRepairService.name,
             );
