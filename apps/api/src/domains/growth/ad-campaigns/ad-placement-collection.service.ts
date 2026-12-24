@@ -4,7 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { TelegramUserAccountStatus } from '@prisma/client';
-import type { AdPlacementCheckResult } from '@telegram-system/shared';
+import type {
+  AdPlacementCheckResult,
+  CrossPromotionPlacementPost,
+} from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '../../../telegram/shared/mtproto/telegram-mtproto.client';
 import { placementLinkKey } from '../../../telegram/shared/mtproto/telegram-placement-link-reader';
@@ -27,6 +30,24 @@ function channelReference(value: string | null | undefined) {
     .replace(/^@/, '')
     .replace(/\/+$/, '');
   return /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(username) ? { username } : null;
+}
+
+/** Partner-side channels; `partnerChannelIds` is filled only on old plans. */
+function partnerChannelIds(plan: {
+  partnerChannelIds: string[];
+  publicationPost: unknown;
+}) {
+  const post = (plan.publicationPost ?? {}) as CrossPromotionPlacementPost;
+  const placements = [
+    ...(post.partnerPlacements ?? []),
+    ...(post.partnerPublications ?? []).flatMap((item) => item.placements),
+  ];
+  return [
+    ...new Set([
+      ...plan.partnerChannelIds,
+      ...placements.map((placement) => placement.telegramChannelId),
+    ]),
+  ];
 }
 
 /**
@@ -116,6 +137,7 @@ export class AdPlacementCollectionService {
         targets: true,
         partnerTelegramUsername: true,
         partnerChannelIds: true,
+        publicationPost: true,
         advertiser: { select: { telegramUsername: true } },
       },
     });
@@ -129,7 +151,7 @@ export class AdPlacementCollectionService {
         select: { url: true },
       }),
       this.prisma.telegramChannel.findMany({
-        where: { workspaceId, id: { in: plan.partnerChannelIds } },
+        where: { workspaceId, id: { in: partnerChannelIds(plan) } },
         select: { username: true, telegramChatId: true },
       }),
     ]);

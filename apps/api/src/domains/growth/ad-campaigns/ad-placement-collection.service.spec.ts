@@ -211,4 +211,28 @@ describe('AdPlacementCollectionService', () => {
       expect.objectContaining({ crossPromotionPlanId: 'p', source: 'SEARCH' }),
     );
   });
+
+  it('reads the partner channels a new plan keeps in its placements', async () => {
+    const { service, prisma } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValue({
+      scheduledAt: new Date('2026-12-08T10:00:00.000Z'),
+      createdAt: new Date('2026-12-09T00:00:00.000Z'),
+      targets: [{ inviteLinkId: 'l1' }],
+      partnerTelegramUsername: null,
+      advertiser: null,
+      partnerChannelIds: [],
+      publicationPost: {
+        partnerPlacements: [{ telegramChannelId: 'side-a' }],
+        partnerPublications: [
+          { placements: [{ telegramChannelId: 'side-b' }] },
+        ],
+      },
+    });
+    await service.checkPlan('w', 'p');
+    expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workspaceId: 'w', id: { in: ['side-a', 'side-b'] } },
+      }),
+    );
+  });
 });
