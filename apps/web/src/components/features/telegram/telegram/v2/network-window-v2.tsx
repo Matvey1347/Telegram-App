@@ -8,7 +8,6 @@ import { ChannelRowV2 } from "./channel-card-v2";
 import { ActionRow } from "./channel-parts";
 import { ChannelWindowV2, type ChannelWindowActions } from "./channel-window-v2";
 import styles from "./channels-v2.module.css";
-import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { NetworkFiguresV2 } from "./network-figures-v2";
 import { type ChannelText, useChannelText } from "./use-channel-text";
 
@@ -60,7 +59,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
   const text = useChannelText();
   const { t, num, subscribers } = text;
   const [channelId, setChannelId] = useState<string>();
-  const [open, setOpen] = useState<"figures" | "delete">();
+  const [open, setOpen] = useState<"figures">();
   const byId = new Map(channels?.map((channel) => [channel.id, channel]));
   const channel = channelId ? byId.get(channelId) : undefined;
   const members = network.channels.map((channel) => channel.id).join();
@@ -79,15 +78,11 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
         {network.canEdit && candidates ? (
           <MembersEditor key={`${members}/${network.excludedTelegramChannelIds?.join()}`} network={network} candidates={candidates} text={text} onSave={onSave} saving={saving} />
         ) : null}
-        {network.canDelete ? <Button variant="secondary" className={styles.remove} onClick={() => setOpen("delete")}><span data-tone="bad">{t("Удалить сеть", "Delete network")}</span></Button> : null}
+        {network.canDelete ? <Button variant="secondary" className={styles.remove} onClick={() => onDelete(network)}><span data-tone="bad">{t("Удалить сеть", "Delete network")}</span></Button> : null}
         <ActionRow title={t("Название, цифры и описание", "Name, figures and description")} caption={t("расход, окупаемость, цены, сколько ушло", "spend, payback, prices, people lost")} onClick={() => setOpen("figures")} />
       </div>
       {channel ? <ChannelWindowV2 key={channel.id} channel={channel} {...channelActions} onClose={() => setChannelId(undefined)} /> : null}
       {open === "figures" ? <NetworkFiguresV2 network={network} text={text} onEdit={network.canEdit ? () => onEdit(network) : undefined} onClose={() => setOpen(undefined)} /> : null}
-      {open === "delete" ? (
-        <ConfirmDeleteV2 title={t(`Удалить сеть «${network.name}»?`, `Delete the network “${network.name}”?`)} note={t("Каналы останутся, удалится только сеть.", "The channels stay; only the network is deleted.")}
-          text={text} onKeep={() => setOpen(undefined)} onDelete={() => onDelete(network)} />
-      ) : null}
     </Modal>
   );
 }

@@ -94,13 +94,13 @@ it("hides editing and deleting without the permission", () => {
   expect(screen.queryByRole("button", { name: "Delete network" })).toBeNull();
 });
 
-it("asks before deleting and keeps the figures, sources, charts and page of the old card", async () => {
+it("leaves the delete question to the screen and keeps the figures, sources, charts and page of the old card", async () => {
   const net = network("1", channels.slice(0, 2));
   show([net], "1");
   await click(/^Channel 1.*in 30 days/);
   expect(screen.getByText("window of Channel 1")).toBeInTheDocument();
   await click("Delete network");
-  await userEvent.click(within(screen.getByRole("dialog", { name: /Delete the network/ })).getByRole("button", { name: "Delete" }));
+  // The screen's delete window is the only question; this one must not ask first.
   expect(actions.onDelete).toHaveBeenCalledWith(net);
   await click(/^Name, figures/);
   const figures = text(screen.getAllByRole("dialog").at(-1)!);

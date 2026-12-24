@@ -9,7 +9,6 @@ import { ChannelOverviewV2 } from "./channel-overview-v2";
 import { autopilotSay, ChannelAvatarV2 } from "./channel-parts";
 import { ChannelSettingsV2 } from "./channel-settings-v2";
 import styles from "./channels-v2.module.css";
-import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { useChannelText } from "./use-channel-text";
 
 export type ChannelWindowActions = Omit<TelegramChannelCatalogCardProps, "channel">;
@@ -19,7 +18,6 @@ export function ChannelWindowV2({ channel, onClose, ...actions }: TelegramChanne
   const text = useChannelText();
   const { t, num, subscribers } = text;
   const [tab, setTab] = useState<"main" | "numbers" | "settings">("main");
-  const [deleting, setDeleting] = useState(false);
   const figures = channelFigures(channel);
   const stats = channel.sourceHealth?.syncIncludeChannelStats;
   const { onDelete } = actions;
@@ -35,7 +33,7 @@ export function ChannelWindowV2({ channel, onClose, ...actions }: TelegramChanne
         <div className={styles.head}>
           <ChannelAvatarV2 channel={channel} large />
           <div>
-            <b>{num(figures.subscribers)} {subscribers(figures.subscribers)}</b>
+            <b>{figures.subscribers == null ? t("подписчики: нет данных", "subscribers: no data") : `${num(figures.subscribers)} ${subscribers(figures.subscribers)}`}</b>
             <small>{state}</small>
             {stats?.isStale && stats.autoSyncEnabled ? <small data-tone="low">{t("данные устарели", "data is out of date")}</small> : null}
           </div>
@@ -45,15 +43,10 @@ export function ChannelWindowV2({ channel, onClose, ...actions }: TelegramChanne
           { value: "numbers", label: t("Цифры", "Numbers") },
           { value: "settings", label: t("Настройки", "Settings") },
         ]} />
-        {tab === "main" ? <ChannelOverviewV2 channel={channel} figures={figures} text={text} actions={actions} onDelete={onDelete ? () => setDeleting(true) : undefined} />
+        {tab === "main" ? <ChannelOverviewV2 channel={channel} figures={figures} text={text} actions={actions} onDelete={onDelete ? () => onDelete(channel) : undefined} />
           : tab === "numbers" ? <ChannelNumbersV2 channel={channel} figures={figures} text={text} />
           : <ChannelSettingsV2 channel={channel} figures={figures} text={text} currencySettings={actions.currencySettings} />}
       </div>
-      {deleting && onDelete ? (
-        <ConfirmDeleteV2 title={t(`Удалить канал «${channel.title}»?`, `Delete the channel “${channel.title}”?`)}
-          note={t("Вместе с ним удалятся его кампании, промо, пригласительные ссылки и статистика.", "Its campaigns, promos, invite links and stats are deleted with it.")}
-          text={text} onKeep={() => setDeleting(false)} onDelete={() => onDelete(channel)} />
-      ) : null}
     </Modal>
   );
 }
