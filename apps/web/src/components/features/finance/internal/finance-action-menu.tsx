@@ -15,15 +15,19 @@ export function FinanceActionMenu({
   destructive = true,
 }: {
   label: string;
-  onEdit: () => void;
+  /** Omitted handlers hide the action (member lacks the permission). */
+  onEdit?: () => void;
   onDelete?: () => void;
   destructiveActionLabel?: string;
   destructiveActionIcon?: LucideIcon;
   destructive?: boolean;
 }) {
+  if (!onEdit && !onDelete) return null;
   return (
     <TelegramCardActionsMenu label={`Actions for ${label}`}>
-      <TelegramCardMenuAction label="Edit" icon={<Pencil size={16} />} onClick={onEdit} />
+      {onEdit ? (
+        <TelegramCardMenuAction label="Edit" icon={<Pencil size={16} />} onClick={onEdit} />
+      ) : null}
       {onDelete ? (
         <TelegramCardMenuAction
           danger={destructive}

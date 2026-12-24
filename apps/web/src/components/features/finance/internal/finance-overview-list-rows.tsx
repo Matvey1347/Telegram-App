@@ -12,8 +12,8 @@ import { LinkedAdSaleDateSummary, linkedAdSaleEditable } from "./linked-ad-sale-
 
 export function FinanceTransactionRow({
   transaction,
-  onEdit = () => undefined,
-  onDelete = () => undefined,
+  onEdit,
+  onDelete,
   readOnly = false,
   timezone,
 }: {
@@ -98,7 +98,7 @@ export function FinanceTransactionRow({
           className="absolute right-3 top-3 sm:static"
         >
           {linkedPayment ? (
-            <Button type="button" variant="secondary" className="!h-10 !w-10 !p-0"
+            onEdit && <Button type="button" variant="secondary" className="!h-10 !w-10 !p-0"
               aria-label={canEditLinked ? "Edit transaction" : "View transaction details"} onClick={onEdit}>
               {canEditLinked ? <Pencil aria-hidden /> : <Eye aria-hidden />}
             </Button>
@@ -115,8 +115,8 @@ export function FinanceTransferRow({
   onDelete,
 }: {
   transfer: Transfer;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }) {
   return (
     <div

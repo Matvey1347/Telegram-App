@@ -6,8 +6,9 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { transactionsApi, transfersApi } from "@/lib/api";
 import { InternalFinanceOverview } from "../internal-finance-overview";
 
-vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD" } }) }));
+const session = vi.hoisted(() => ({ design: "v2", access: { isOwner: true, permissionKeys: [] as string[] } }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: session.design } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD", access: session.access } }) }));
 vi.mock("@/hooks/use-create-request", () => ({ useCreateRequest: vi.fn() }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", () => {
@@ -17,7 +18,8 @@ vi.mock("@/lib/api", () => {
   const transfer = { id: "transfer", fromAccount: archived, toAccount: account, fromAccountId: "old",
     toAccountId: "bank", fromCurrency: "USD", toCurrency: "USD", fromAmount: 100, toAmount: 100,
     date: "2026-01-03", description: "Move funds" };
-  const payment = { saleId: "a b", saleTitle: "Sale invoice", kind: "payment", status: "ACTIVE", paidAt: "2026-01-03" };
+  const payment = { saleId: "a b", saleTitle: "Sale invoice", kind: "payment", status: "ACTIVE", paidAt: "2026-01-03",
+    allocations: [] };
   const receipts = [payment, { ...payment, saleTitle: "Void invoice", status: "VOIDED" },
     { ...payment, saleTitle: "Refund", kind: "reversal", status: "VOIDED", paidAt: "2026-01-01" },
     { ...payment, saleTitle: "Mismatch", paidAt: "2026-01-02" }];
@@ -41,6 +43,8 @@ vi.mock("@/lib/api", () => {
 });
 
 afterEach(() => {
+  session.design = "v2";
+  session.access = { isOwner: true, permissionKeys: [] };
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
@@ -98,4 +102,43 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Delete operation" }));
   await waitFor(() => expect(transactionsApi.remove).toHaveBeenCalledWith(type));
+});
+
+const investor = () => { session.access = { isOwner: false, permissionKeys: ["finance.view"] }; };
+
+it("shows a view-only member balances and operations without any money action", async () => {
+  investor();
+  openMoney();
+  fireEvent.click(await screen.findByText("Bank"));
+  expect(screen.queryByRole("button", { name: "Record money" })).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByText("Manual income"));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Edit$|Delete operation|Payment details/ })).not.toBeInTheDocument();
+});
+
+it.each(["transfers", "manage", "categories"])("shows a view-only member no actions in %s", async hash => {
+  investor();
+  openMoney(hash);
+  await screen.findAllByText(hash === "transfers" ? /Archived → Bank/ : hash === "manage" ? "Bank" : "expense");
+  expect(screen.queryByRole("button", { name: /Actions for|^New |Record money/ })).not.toBeInTheDocument();
+  if (hash === "transfers") {
+    fireEvent.click(screen.getByText(/Archived → Bank/));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  }
+});
+
+it("shows a view-only member no write actions on the classic finance page", async () => {
+  investor();
+  session.design = "classic";
+  openMoney();
+  await screen.findByText("Manual income");
+  expect(screen.queryByRole("button", { name: /Actions for|Create|Edit transaction|View transaction details/ })).not.toBeInTheDocument();
+});
+
+it("keeps the classic actions for a member who may write", async () => {
+  session.design = "classic";
+  openMoney();
+  await screen.findByText("Manual income");
+  expect(screen.getAllByRole("button", { name: /Create/ })).toHaveLength(4);
+  expect(screen.getAllByRole("button", { name: /Actions for/ }).length).toBeGreaterThan(0);
 });

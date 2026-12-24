@@ -11,7 +11,7 @@ import styles from "./money.module.css";
 
 export function Manage({ model: m, categories }: { model: FinanceOverview; categories: boolean }) {
   const ru = useOptionalI18n()?.locale === "ru";
-  const { currentCategories, categoryPage, setCategoryPage, accounts, accountScope, accountPage, setAccountPage } = m;
+  const { can, currentCategories, categoryPage, setCategoryPage, accounts, accountScope, accountPage, setAccountPage } = m;
   const archived = accountScope === "archived";
   const query = categories ? currentCategories : accounts;
   const scopeNames = ru ? ["Все", "Мои", "Системные", "Архив"] : ["All", "Mine", "System", "Archived"];
@@ -25,15 +25,15 @@ export function Manage({ model: m, categories }: { model: FinanceOverview; categ
         options={([ "all", "mine", "system", "archived" ] as const).map((value, i) => ({ value, label: scopeNames[i] }))}
         onChange={scope => { m.setAccountScope(scope); setAccountPage({ ...accountPage, page: 1 }); }} />
         <BalanceHero scope={accountScope} /></>}
-    {(categories || !archived) && <Button className="w-full" onClick={() => m.setEditor(categories ? { kind: "category" } : { kind: "account" })}>
+    {(categories ? can.canManageCategories : !archived && can.canCreate) && <Button className="w-full" onClick={() => m.setEditor(categories ? { kind: "category" } : { kind: "account" })}>
       <Plus size={18} />{categories ? (ru ? "Новая категория" : "New category") : (ru ? "Новый счёт" : "New account")}
     </Button>}
     {query.error ? <p role="alert">{ru ? "Ошибка загрузки" : "Could not load list"}</p> :
       query.isLoading || query.isPlaceholderData ? <p role="status">…</p> :
       <div>{categories ? m.pagedCategories.map(item => <div key={item.id} className={styles.row}>
         <IconAvatar label={item.name} icon={item.iconPresentation} /><span className="flex-1">{item.name}</span>
-        <FinanceActionMenu label={item.name} onEdit={() => m.setEditor({ kind: "category", item })}
-          onDelete={item.isSystem ? undefined : () => m.setDeleting({ kind: "category", item })} />
+        <FinanceActionMenu label={item.name} onEdit={can.canManageCategories ? () => m.setEditor({ kind: "category", item }) : undefined}
+          onDelete={item.isSystem || !can.canManageCategories ? undefined : () => m.setDeleting({ kind: "category", item })} />
       </div>) : accounts.data?.items.map(item => {
         const money = item.displayBalance ?? nativeBalance(item);
         return <div key={item.id} className={styles.row}>
@@ -41,8 +41,8 @@ export function Manage({ model: m, categories }: { model: FinanceOverview; categ
           <span className="flex-1">{accountDisplayName(item)}
             <small className={styles.caption}>{item.transactionStats?.count ?? 0} {ru ? "операций" : "transactions"}</small></span>
           {money && <span><Amount money={money} /></span>}
-          <FinanceActionMenu label={item.name} onEdit={() => m.setEditor({ kind: "account", item })}
-            onDelete={() => (archived ? m.restoreAccount : m.archiveAccount).mutate(item.id)}
+          <FinanceActionMenu label={item.name} onEdit={can.canEdit ? () => m.setEditor({ kind: "account", item }) : undefined}
+            onDelete={can.canEdit ? () => (archived ? m.restoreAccount : m.archiveAccount).mutate(item.id) : undefined}
             destructiveActionIcon={archived ? ArchiveRestore : Archive} destructive={false}
             destructiveActionLabel={archived ? (ru ? "Восстановить" : "Restore") : (ru ? "В архив" : "Archive")} />
         </div>;

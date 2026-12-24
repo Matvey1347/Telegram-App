@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { financePermissions } from "./finance-permissions";
 import { Money } from "./v2/money";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
@@ -93,9 +94,10 @@ function useFinanceOverview(v2: boolean) {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
   const [editor, setEditor] = useState<FinanceEditor>(null);
-  useCreateRequest(["expense", "income", "transfer"], (kind) =>
-    setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" }),
-  );
+  const can = financePermissions(workspace?.access);
+  useCreateRequest(["expense", "income", "transfer"], (kind) => {
+    if (can.canCreate) setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" });
+  });
   const [deleting, setDeleting] = useState<Exclude<FinanceEditor, null> | null>(null);
   const [accountScope, setAccountScope] = useState<AccountScope>(v2 ? "all" : "mine");
   const [accountPage, setAccountPage] = useState<PageState>({
@@ -390,7 +392,7 @@ function useFinanceOverview(v2: boolean) {
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
     transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
     setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
-    settings, editor, deleting, remove, transactionMembers, saving, submit,
+    settings, editor, deleting, remove, transactionMembers, saving, submit, can,
   };
 }
 
@@ -438,6 +440,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
     transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
     setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
   } = model;
+  const { can } = model;
   return (
     <>
       <PageHeader
@@ -467,7 +470,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
               : "Account balances and their equivalents"
           }
           create={
-            accountScope === "archived"
+            accountScope === "archived" || !can.canCreate
               ? undefined
               : () => setEditor({ kind: "account" })
           }
@@ -542,13 +545,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                           <AccountPreview account={account} />
                           <FinanceActionMenu
                             label={account.name}
-                            onEdit={() =>
-                              setEditor({ kind: "account", item: account })
+                            onEdit={can.canEdit ? () =>
+                              setEditor({ kind: "account", item: account }) : undefined
                             }
-                            onDelete={() => {
+                            onDelete={can.canEdit ? () => {
                               if (archived) restoreAccount.mutate(account.id);
                               else archiveAccount.mutate(account.id);
-                            }}
+                            } : undefined}
                             destructiveActionLabel={
                               archived ? "Restore" : "Archive"
                             }
@@ -582,7 +585,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
           id="transactions"
           title="Transactions"
           hint="Filter and sort by cash movement date. Linked ad sales show advertising revenue dates separately."
-          create={() => setEditor({ kind: "transaction" })}
+          create={can.canCreate ? () => setEditor({ kind: "transaction" }) : undefined}
           query={transactions}
           skeleton={
             <TransactionRowsSkeleton
@@ -609,8 +612,8 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                 key={t.id}
                 transaction={t}
                 timezone={timezone}
-                onEdit={() => setEditor({ kind: "transaction", item: t })}
-                onDelete={() => setDeleting({ kind: "transaction", item: t })}
+                onEdit={can.canEdit ? () => setEditor({ kind: "transaction", item: t }) : undefined}
+                onDelete={can.canDelete ? () => setDeleting({ kind: "transaction", item: t }) : undefined}
               />
             ))}
           </div>
@@ -622,7 +625,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
           id="categories"
           title="Categories"
           hint="Create and edit here"
-          create={() => setEditor({ kind: "category" })}
+          create={can.canManageCategories ? () => setEditor({ kind: "category" }) : undefined}
           query={currentCategories}
           skeleton={<CategoryCardsSkeleton count={categoryPage.pageSize} />}
           toolbar={
@@ -668,9 +671,9 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                 </div>
                 <FinanceActionMenu
                   label={c.name}
-                  onEdit={() => setEditor({ kind: "category", item: c })}
+                  onEdit={can.canManageCategories ? () => setEditor({ kind: "category", item: c }) : undefined}
                   onDelete={
-                    c.isSystem
+                    c.isSystem || !can.canManageCategories
                       ? undefined
                       : () => setDeleting({ kind: "category", item: c })
                   }
@@ -683,7 +686,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
           id="transfers"
           title="Transfers"
           hint="Browse all transfers page by page"
-          create={() => setEditor({ kind: "transfer" })}
+          create={can.canCreate ? () => setEditor({ kind: "transfer" }) : undefined}
           query={transfers}
           skeleton={
             <TransferRowsSkeleton
@@ -706,8 +709,8 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
               <FinanceTransferRow
                 key={t.id}
                 transfer={t}
-                onEdit={() => setEditor({ kind: "transfer", item: t })}
-                onDelete={() => setDeleting({ kind: "transfer", item: t })}
+                onEdit={can.canEdit ? () => setEditor({ kind: "transfer", item: t }) : undefined}
+                onDelete={can.canDelete ? () => setDeleting({ kind: "transfer", item: t }) : undefined}
               />
             ))}
           </div>

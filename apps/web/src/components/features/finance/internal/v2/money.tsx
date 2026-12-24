@@ -24,7 +24,7 @@ export function Money({ model }: { model: FinanceOverview }) {
   const hash = useSyncExternalStore(subscribe, section, () => "accounts");
   const [cash, setCash] = useState(false);
   const [filters, setFilters] = useState(false);
-  const { accounts, setEditor, accountScope, setAccountScope, accountPage, setAccountPage } = model;
+  const { can, accounts, setEditor, accountScope, setAccountScope, accountPage, setAccountPage } = model;
   const ledger = hash === "transactions" || hash === "transfers";
   const manage = hash === "manage" || hash === "categories";
   useEffect(() => {
@@ -48,7 +48,7 @@ export function Money({ model }: { model: FinanceOverview }) {
     <PageHeader title={title} menu={{ label: ru ? "Ещё" : "More", children: <>
       {ledger && <CardMenuAction label={ru ? "Фильтры" : "Filters"} icon={<ListFilter size={18} />}
         onClick={() => setFilters(!filters)} />}
-      <CardMenuAction label={actions[2][1]} icon={<ArrowLeftRight size={18} />} onClick={() => setEditor({ kind: "transfer" })} />
+      {can.canCreate && <CardMenuAction label={actions[2][1]} icon={<ArrowLeftRight size={18} />} onClick={() => setEditor({ kind: "transfer" })} />}
       <CardMenuAction label={ru ? "Все переводы" : "All transfers"} icon={<ArrowLeftRight size={18} />} onClick={() => switchTo("transfers")} />
       <CardMenuAction label={ru ? "Счета и итоги" : "Accounts and totals"} icon={<Landmark size={18} />} onClick={() => switchTo("manage")} />
       <CardMenuAction label={ru ? "Категории" : "Categories"} icon={<Tags size={18} />} onClick={() => switchTo("categories")} />
@@ -59,14 +59,14 @@ export function Money({ model }: { model: FinanceOverview }) {
       { id: "analytics", label: names[2], active: false, href: "/analytics" },
     ]} />
     {!ledger && !manage && <BalanceHero scope="all" />}
-    {!manage && <Button className="w-full !min-h-[50px]" onClick={() => setCash(true)}><Plus size={20} />{record}</Button>}
+    {!manage && can.canCreate && <Button className="w-full !min-h-[50px]" onClick={() => setCash(true)}><Plus size={20} />{record}</Button>}
     {ledger ? <Ledger model={model} transfers={hash === "transfers"} filters={filters} /> :
       manage ? <Manage model={model} categories={hash === "categories"} /> : <>
         <h2 className="mt-[22px] text-lg font-semibold">{names[0]}</h2>
         {accounts.error ? <p role="alert">{ru ? "Не удалось загрузить счета" : "Could not load accounts"}</p> :
           accounts.isLoading || accounts.isPlaceholderData || accountScope !== "all" ? <p role="status">…</p> :
-          !accounts.data?.items.length ? <Button variant="secondary" onClick={() => setEditor({ kind: "account" })}>
-            <Plus size={18} />{ru ? "Новый счёт" : "New account"}</Button> :
+          !accounts.data?.items.length ? (can.canCreate ? <Button variant="secondary" onClick={() => setEditor({ kind: "account" })}>
+            <Plus size={18} />{ru ? "Новый счёт" : "New account"}</Button> : <p>{ru ? "Пока пусто" : "No results"}</p>) :
           <AccountList items={accounts.data.items} complete={accounts.data.pagination.totalPages <= 1}
             onOpen={account => { model.transactionFilters.setSearch("");
               model.transactionFilters.setType("all");

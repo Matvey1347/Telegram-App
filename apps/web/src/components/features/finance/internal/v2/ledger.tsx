@@ -61,7 +61,7 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
       !query.data?.items.length ? <p className="mt-4">{ru ? "Таких операций нет" : "No matching operations"}</p> :
       transfers ? m.transfers.data?.items.map(item => <div key={item.id} className={styles.row}>
         <Direction kind="transfer" />
-        <button className="min-w-0 flex-1 text-left" onClick={() => m.setEditor({ kind: "transfer", item })}>
+        <button className="min-w-0 flex-1 text-left" disabled={!m.can.canEdit} onClick={() => m.setEditor({ kind: "transfer", item })}>
           {item.fromAccount?.name} → {item.toAccount?.name}
           <span className={styles.caption}>{formatDate(item.date, ru ? "ru" : "en", m.timezone)} {item.description}</span>
         </button>
@@ -69,8 +69,8 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
           <Amount money={item.displayWithdrawal ?? { currency: item.fromCurrency, amount: String(-item.fromAmount) }} />
           <span className="block text-emerald-300"><Amount money={item.displayReceipt ?? { currency: item.toCurrency, amount: String(item.toAmount) }} /></span>
         </span>
-        <FinanceActionMenu label={item.description || "transfer"} onEdit={() => m.setEditor({ kind: "transfer", item })}
-          onDelete={() => m.setDeleting({ kind: "transfer", item })} />
+        <FinanceActionMenu label={item.description || "transfer"} onEdit={m.can.canEdit ? () => m.setEditor({ kind: "transfer", item }) : undefined}
+          onDelete={m.can.canDelete ? () => m.setDeleting({ kind: "transfer", item }) : undefined} />
       </div>) : <>
         <Flow rows={rows} partial={query.data.pagination.totalPages > 1} />
         {rows.map(item => {
@@ -94,7 +94,7 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
           return <div key={item.id} className={styles.row}>
             {linked ? <>
               <Link className="flex min-w-0 flex-1 items-center gap-3" href={linkedAdSaleHref(linked)}>{content}</Link>
-              <button className="grid size-11 place-items-center" aria-label={ru ? "Детали оплаты" : "Payment details"} onClick={edit}><Info size={18} /></button>
+              {m.can.canEdit && <button className="grid size-11 place-items-center" aria-label={ru ? "Детали оплаты" : "Payment details"} onClick={edit}><Info size={18} /></button>}
             </> : <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setDetail(item)}>{content}</button>}
           </div>;
         })}
@@ -106,11 +106,11 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
         <p className="text-sm text-neutral-500">{[formatDate(detail.date, ru ? "ru" : "en", m.timezone),
           detail.account?.name, detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(" · ")}</p>
       </div>
-      <button className={styles.row} onClick={() => { m.setEditor({ kind: "transaction", item: detail }); setDetail(undefined); }}>
-        {ru ? "Изменить" : "Edit"}</button>
-      <button className={styles.row + " text-rose-300"} onClick={() => {
+      {m.can.canEdit && <button className={styles.row} onClick={() => { m.setEditor({ kind: "transaction", item: detail }); setDetail(undefined); }}>
+        {ru ? "Изменить" : "Edit"}</button>}
+      {m.can.canDelete && <button className={styles.row + " text-rose-300"} onClick={() => {
         m.setDeleting({ kind: "transaction", item: detail }); setDetail(undefined);
-      }}>{ru ? "Удалить операцию" : "Delete operation"}</button>
+      }}>{ru ? "Удалить операцию" : "Delete operation"}</button>}
     </Modal>}
     {query.data && <FinancePagination data={query.data.pagination} loading={query.isFetching}
       state={transfers ? m.transferPage : m.transactionPage} setState={transfers ? m.setTransferPage : m.setTransactionPage} />}
