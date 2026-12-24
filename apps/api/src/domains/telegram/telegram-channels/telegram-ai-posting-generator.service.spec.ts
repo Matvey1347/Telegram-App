@@ -357,7 +357,7 @@ describe('TelegramAiPostingGeneratorService', () => {
       title: topic, imageSearchQuery, imageUrl: 'https://media.example/desk.jpg',
     }));
     expect(result.generated[0].text).toContain('👍 — Спокійний ритм');
-    expect(result.generated[0].text).toContain('💬 — Більше змін');
+    expect(result.generated[0].text).toContain('❤️ — Більше змін');
     // Rules that repeat between posts lead the prompt so they can be served from cache.
     const prompt = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_TEXT')![0].input as string;
     expect(prompt.indexOf('Write imageSearchQuery')).toBeGreaterThan(-1);
@@ -428,7 +428,7 @@ describe('TelegramAiPostingGeneratorService', () => {
       .map(([event]) => event.publicationIndex).sort((a, b) => a - b)).toEqual(topics.map((_, index) => index));
     expect(result.generated.map(({ topic }) => topic)).toEqual(topics);
     expect(result.generated[9].text).toContain('👍 — Save it');
-    expect(result.generated[9].text).toContain('💬 — Share it');
+    expect(result.generated[9].text).toContain('❤️ — Share it');
     expect(result.generated[0].text).toContain('👍 — Save it');
     expect(result.generated[0].text).not.toContain('images.example');
     expect(prisma.telegramAiPostingTestRun.create).toHaveBeenCalledTimes(1);

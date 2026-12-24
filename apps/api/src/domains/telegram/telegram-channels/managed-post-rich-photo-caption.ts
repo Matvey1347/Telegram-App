@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import { parseTelegramCustomEmojiTokens } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
 import { requiresNativeTelegramRichMessage } from '@api/telegram/shared/markup/telegram-markup';
@@ -44,9 +45,16 @@ export function richPhotoCaptionRepair(input: {
         text: input.text,
       },
     });
-    if (!unchanged) return;
+    if (!unchanged) {
+      Logger.log(
+        `Premium emoji repair skipped on post ${input.postId}: the post was edited since delivery`,
+        'TelegramRichPhotoCaptionRepair',
+      );
+      return;
+    }
     await input.repair.restoreCustomEmojiAfterBotDelivery({
       ...input.target,
+      postId: input.postId,
       text: input.text,
       imageCount: 1,
       publishMode: 'MEDIA_WITH_CAPTION',
@@ -54,13 +62,14 @@ export function richPhotoCaptionRepair(input: {
       replacementPhotoUrl: input.photoUrl,
       followupHtmlParts: [],
       textHtmlParts: [],
-    });
-    await input.prisma.telegramManagedPost.updateMany({
-      where: { id: input.postId, publishMode: 'RICH_MESSAGE' },
-      data: {
-        publishMode: 'MEDIA_WITH_CAPTION',
-        captionLengthMaxUsed: PREMIUM_CAPTION_LIMIT,
-      },
+      onEdited: () =>
+        input.prisma.telegramManagedPost.updateMany({
+          where: { id: input.postId, publishMode: 'RICH_MESSAGE' },
+          data: {
+            publishMode: 'MEDIA_WITH_CAPTION',
+            captionLengthMaxUsed: PREMIUM_CAPTION_LIMIT,
+          },
+        }),
     });
   };
 }

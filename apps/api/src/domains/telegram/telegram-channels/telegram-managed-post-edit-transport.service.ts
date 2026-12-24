@@ -5,6 +5,7 @@ import {
   TelegramSourceType,
 } from '@prisma/client';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import {
   normalizeTelegramPostButtonRows,
@@ -18,6 +19,10 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import {
+  isBotEditRefusal,
+  senderEditRefusal,
+} from './telegram-managed-post-edit-refusal';
+import {
   BotMessageEntity,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_TEXT_MESSAGE_LIMIT,
@@ -25,6 +30,17 @@ import {
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
+
+type TelegramEditPatch = {
+  sourceId: string;
+  sourceType: TelegramSourceType;
+  telegramMessageIds?: string[];
+  telegramScheduledMessageIds?: string[];
+  telegramMessageUrls?: string[];
+  publishMode: string;
+  lastTelegramSyncedAt: Date;
+  lastTelegramSyncNote: string | null;
+};
 
 @Injectable()
 export class TelegramManagedPostEditTransportService {
@@ -38,37 +54,40 @@ export class TelegramManagedPostEditTransportService {
     private readonly telegramManagedPostPremiumEmojiRepairService: TelegramManagedPostPremiumEmojiRepairService,
   ) {}
 
-  public async editManagedPostTextInTelegram(params: {
-    workspaceId: string;
-    channelId: string;
-    post: {
-      id: string;
-      status: TelegramManagedPostStatus;
-      text: string | null;
-      imageUrls: string[];
-      mediaItems?: Prisma.JsonValue;
-      publishMode: string | null;
-      sourceId: string | null;
-      sourceType: TelegramSourceType | null;
-      scheduledAt: Date | null;
-      telegramScheduledMessageIds: string[];
-      telegramMessageIds: string[];
-      telegramMessageUrls: string[];
-      buttonRows?: Prisma.JsonValue | null;
-    };
-    channel: {
-      id: string;
+  public async editManagedPostTextInTelegram(
+    params: {
       workspaceId: string;
-      username: string | null;
-      telegramChatId: string | null;
-      inviteLink?: string | null;
-      telegramAccessHash?: string | null;
-    };
-    nextText: string;
-    buttonRows: unknown;
-    nextMediaItems?: ReturnType<typeof normalizeTelegramPostMediaItems>;
-    inPlaceOnly?: boolean;
-  }) {
+      channelId: string;
+      post: {
+        id: string;
+        status: TelegramManagedPostStatus;
+        text: string | null;
+        imageUrls: string[];
+        mediaItems?: Prisma.JsonValue;
+        publishMode: string | null;
+        sourceId: string | null;
+        sourceType: TelegramSourceType | null;
+        scheduledAt: Date | null;
+        telegramScheduledMessageIds: string[];
+        telegramMessageIds: string[];
+        telegramMessageUrls: string[];
+        buttonRows?: Prisma.JsonValue | null;
+      };
+      channel: {
+        id: string;
+        workspaceId: string;
+        username: string | null;
+        telegramChatId: string | null;
+        inviteLink?: string | null;
+        telegramAccessHash?: string | null;
+      };
+      nextText: string;
+      buttonRows: unknown;
+      nextMediaItems?: ReturnType<typeof normalizeTelegramPostMediaItems>;
+      inPlaceOnly?: boolean;
+    },
+    refused?: { sourceId: string; error: TelegramBotApiError },
+  ): Promise<TelegramEditPatch | null> {
     const { workspaceId, channelId, post, channel, nextText } = params;
     const buttonRows = normalizeTelegramPostButtonRows(params.buttonRows);
     if (
@@ -103,9 +122,16 @@ export class TelegramManagedPostEditTransportService {
       workspaceId,
       channelId,
     );
+    // The bot Telegram has just refused is not picked again, whatever its
+    // stored rights say: it may still post and yet be unable to edit.
+    const candidates = sources.filter(
+      (item) =>
+        item.sourceType !== TelegramSourceType.BOT ||
+        item.sourceId !== refused?.sourceId,
+    );
     const recordedSource =
       post.sourceId && post.sourceType
-        ? sources.find(
+        ? candidates.find(
             (item) =>
               item.sourceId === post.sourceId &&
               item.sourceType === post.sourceType &&
@@ -127,7 +153,7 @@ export class TelegramManagedPostEditTransportService {
       post.sourceId &&
       post.sourceType === TelegramSourceType.BOT &&
       !recordedSource
-        ? sources
+        ? candidates
             .filter(
               (item) =>
                 item.sourceType === TelegramSourceType.BOT &&
@@ -138,18 +164,19 @@ export class TelegramManagedPostEditTransportService {
         : undefined;
     const source = post.sourceId
       ? (recordedSource ?? otherBot)
-      : (sources.find(
+      : (candidates.find(
           (item) =>
             item.sourceType === TelegramSourceType.MTPROTO &&
             item.permissions.canEditMessages,
         ) ??
-        sources.find(
+        candidates.find(
           (item) =>
             item.sourceType === TelegramSourceType.BOT &&
             (item.permissions.canEditMessages ||
-              item.permissions.canPostMessages),
+              (!refused && item.permissions.canPostMessages)),
         ));
     if (!source) {
+      if (refused) throw senderEditRefusal(refused.error, false);
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
         'No connected Telegram source has permission to edit this post.',
@@ -522,6 +549,22 @@ export class TelegramManagedPostEditTransportService {
           });
         }
       }
+      if (!otherBot && !(useStoredRichMessage && rendered.richHtml)) {
+        try {
+          await this.botApiClient.editMessageReplyMarkup(
+            token,
+            markupBody(buttonRows),
+          );
+        } catch (error) {
+          const description = error instanceof Error ? error.message : '';
+          if (
+            !this.telegramChannelsSupportService.isBotMessageNotModified(
+              description,
+            )
+          )
+            throw error;
+        }
+      }
     } catch (error) {
       if (otherBot) {
         try {
@@ -541,14 +584,24 @@ export class TelegramManagedPostEditTransportService {
           )
             throw this.otherBotRefusal(description, true);
         }
+      } else if (isBotEditRefusal(error)) {
+        // The stored rights may be stale: ask Telegram, then let the source
+        // choice run once more so another bot can take the edit.
+        if (!refused)
+          await this.telegramChannelAccessService.refreshBotSenderRights(
+            workspaceId,
+            source.sourceId,
+            channel,
+          );
+        if (updatedCount > 0) throw senderEditRefusal(error, true);
+        if (refused) throw senderEditRefusal(error, false);
+        return this.editManagedPostTextInTelegram(params, {
+          sourceId: source.sourceId,
+          error,
+        });
       }
       throw error;
     }
-    if (!otherBot && !(useStoredRichMessage && rendered.richHtml))
-      await this.botApiClient.editMessageReplyMarkup(
-        token,
-        markupBody(buttonRows),
-      );
     // The Bot API can accept the fallback character yet drop its custom-emoji
     // document entity while editing a bot-owned message.  Restore entities via
     // an eligible Premium editor after the keyboard update, just as delivery
@@ -559,6 +612,7 @@ export class TelegramManagedPostEditTransportService {
         {
           text: resolvedText,
           workspaceId,
+          postId: post.id,
           channelId,
           channel,
           sources,
@@ -568,6 +622,7 @@ export class TelegramManagedPostEditTransportService {
           captionHtml: rendered.captionHtml,
           followupHtmlParts: rendered.followupHtmlParts,
           textHtmlParts: rendered.textHtmlParts,
+          skipDelayedConfirmation: true,
         },
       );
 

@@ -1,3 +1,4 @@
+import { AgentRuntimeService } from '../agents/agent-runtime.service';
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { Injectable } from '@nestjs/common';
 import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
@@ -14,26 +15,28 @@ export class ScheduledTaskDomainDueResolverService {
   constructor(private readonly moduleRef: ModuleRef) {}
 
   async nextDueAt(taskKey: string): Promise<Date | null | undefined> {
+    if (taskKey === 'agents.run_due')
+      return this.moduleRef.get(AgentRuntimeService, { strict: false }).nextDueAt();
     if (taskKey === 'telegram.ai_posting.autopilot') {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
       return autopilot.nextDueAt();
     }
     if (taskKey === 'telegram.managed_posts.overdue_alert') {
-      // The rights pre-check shares this maintenance lane, never a publication one.
-      const [alerts, precheck] = await Promise.all([
-        this.moduleRef.resolve(TelegramOverduePostAlertService, undefined, {
-          strict: false,
-        }),
-        this.moduleRef.resolve(
-          TelegramPublisherRightsPrecheckService,
-          undefined,
-          { strict: false },
-        ),
-      ]);
-      const due = (await Promise.all([alerts.nextDueAt(), precheck.nextDueAt()]))
-        .filter((value): value is Date => value instanceof Date)
-        .sort((left, right) => left.getTime() - right.getTime());
-      return due[0] ?? null;
+      const alerts = await this.moduleRef.resolve(
+        TelegramOverduePostAlertService,
+        undefined,
+        { strict: false },
+      );
+      return alerts.nextDueAt();
+    }
+    if (taskKey === 'telegram.managed_posts.rights_precheck') {
+      // Its own maintenance lane: an overdue report must never hold it back.
+      const precheck = await this.moduleRef.resolve(
+        TelegramPublisherRightsPrecheckService,
+        undefined,
+        { strict: false },
+      );
+      return precheck.nextDueAt();
     }
     if (taskKey === 'telegram.channel_reminders.due') {
       // The coverage reminder and the daily publication check share this lane.

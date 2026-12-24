@@ -311,7 +311,7 @@ function TrackingChart({
             type="number"
             domain={["dataMin", "dataMax"]}
             minTickGap={30}
-            tick={{ fill: "#a3a3a3", fontSize: 12 }}
+            tick={{ fill: "var(--nx-chart-axis, #a3a3a3)", fontSize: 12 }}
             tickFormatter={(value: number) =>
               sameDay ? time.format(value) : formatDate(value, locale, timezone)
             }
@@ -319,7 +319,7 @@ function TrackingChart({
           <YAxis
             allowDecimals={false}
             width={54}
-            tick={{ fill: "#a3a3a3", fontSize: 12 }}
+            tick={{ fill: "var(--nx-chart-axis, #a3a3a3)", fontSize: 12 }}
             tickFormatter={(value: number) => axisCount.format(value)}
           />
           <Tooltip
@@ -328,17 +328,17 @@ function TrackingChart({
             }
             formatter={(value) => count.format(Number(value))}
             contentStyle={{
-              background: "#171717",
-              borderColor: "#404040",
+              background: "var(--nx-chart-tip, #171717)",
+              borderColor: "var(--nx-chart-tip-line, #404040)",
               borderRadius: 8,
-              color: "#f5f5f5",
+              color: "var(--nx-chart-tip-ink, #f5f5f5)",
             }}
           />
           <Line
             dataKey="views"
             name={name}
             type="stepAfter"
-            stroke="#38bdf8"
+            stroke="var(--nx-chart-sky, #38bdf8)"
             strokeWidth={2}
             dot={series.length === 1}
             isAnimationActive={false}

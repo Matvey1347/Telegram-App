@@ -412,8 +412,9 @@ describe('isPublicationDueKey', () => {
     'mutual_promotion.lifecycle',
     'telegram.managed_posts.reconcile_due',
     'telegram.managed_posts.organic_bot_report',
-    // Hosts the bot-rights pre-check: it must never hold a send.
     'telegram.managed_posts.overdue_alert',
+    // The bot-rights pre-check must never hold a send.
+    'telegram.managed_posts.rights_precheck',
     'telegram_ad_sales.due_deletions',
   ])('%s is maintenance', (key) => {
     expect(isPublicationDueKey(key)).toBe(false);

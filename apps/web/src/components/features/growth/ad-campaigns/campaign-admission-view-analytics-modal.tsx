@@ -184,32 +184,32 @@ export function CampaignAdmissionViewAnalyticsModal({
                 <div className="h-72 rounded border border-slate-800 bg-black/20 p-3">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={chartData}>
-                      <CartesianGrid stroke="#1f2937" strokeDasharray="3 3" />
+                      <CartesianGrid stroke="var(--nx-chart-grid, #1f2937)" strokeDasharray="3 3" />
                       <XAxis
                         dataKey="collectedAt"
-                        stroke="#94a3b8"
+                        stroke="var(--nx-chart-axis, #94a3b8)"
                         fontSize={12}
                       />
-                      <YAxis stroke="#94a3b8" fontSize={12} />
+                      <YAxis stroke="var(--nx-chart-axis, #94a3b8)" fontSize={12} />
                       <Tooltip
                         contentStyle={{
-                          background: "#020617",
-                          border: "1px solid #334155",
-                          color: "#e2e8f0",
+                          background: "var(--nx-chart-tip, #020617)",
+                          border: "1px solid var(--nx-chart-tip-line, #334155)",
+                          color: "var(--nx-chart-tip-ink, #e2e8f0)",
                         }}
                       />
-                      <Bar dataKey="incremental" fill="#64748b" />
+                      <Bar dataKey="incremental" fill="var(--nx-chart-gray, #64748b)" />
                       <Line
                         type="monotone"
                         dataKey="avgViews"
-                        stroke="#38bdf8"
+                        stroke="var(--nx-chart-sky, #38bdf8)"
                         strokeWidth={2}
                         dot={false}
                       />
                       <Line
                         type="monotone"
                         dataKey="uplift"
-                        stroke="#34d399"
+                        stroke="var(--nx-chart-green, #34d399)"
                         strokeWidth={2}
                         dot={false}
                       />

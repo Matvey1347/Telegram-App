@@ -1,22 +1,13 @@
+import {
+  isSafeTelegramHref,
+  TELEGRAM_FORMATTED_HTML_ATTRIBUTES,
+} from "@telegram-system/shared";
+
 /**
  * Allowlist sanitizer for Telegram-formatted HTML (stored XSS guard).
  * String tokenizer, so it behaves the same on server and client.
  */
-const ALLOWED_ATTRIBUTES: Record<string, readonly string[]> = {
-  a: ["href"],
-  b: [],
-  i: [],
-  u: [],
-  s: [],
-  code: ["class"],
-  pre: ["language", "lang"],
-  blockquote: ["expandable"],
-  span: ["class"],
-  "tg-spoiler": [],
-  "tg-emoji": ["emoji-id"],
-};
 const DROP_WITH_CONTENT = new Set(["script", "style", "iframe", "object", "template", "noscript"]);
-const SAFE_HREF = /^(?:https?|tg):/i;
 const SPAN_CLASSES = new Set(["tg-spoiler", "spoiler"]);
 const TAG_RE =
   /<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s"'<>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=`]+))?)*)\s*\/?>/g;
@@ -25,19 +16,9 @@ const ATTR_RE = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+))
 const escapeAttr = (value: string) =>
   value.replace(/&(?!(?:\w+|#\d+|#x[0-9a-f]+);)/gi, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const fromCode = (code: number) =>
-  code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
-
-const decodeEntities = (value: string) =>
-  value
-    .replace(/&#x([0-9a-f]+);?/gi, (_m, h: string) => fromCode(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_m, d: string) => fromCode(parseInt(d, 10)))
-    .replace(/&(?:colon|Tab|NewLine);/gi, "");
-
 function safeValue(name: string, tag: string, raw: string): string | null {
   if (name === "href") {
-    const decoded = decodeEntities(raw).replace(/[\u0000-\u0020\u007f-\u009f]/g, "");
-    return SAFE_HREF.test(decoded) ? raw : null;
+    return isSafeTelegramHref(raw) ? raw : null;
   }
   if (name === "class" && tag === "span") {
     return raw.split(/\s+/).every((c) => SPAN_CLASSES.has(c)) && raw.trim() ? raw : null;
@@ -68,8 +49,8 @@ export function sanitizeTelegramHtml(html: string): string {
       skipUntil = name;
       continue;
     }
-    if (!Object.hasOwn(ALLOWED_ATTRIBUTES, name)) continue;
-    const allowed = ALLOWED_ATTRIBUTES[name];
+    if (!Object.hasOwn(TELEGRAM_FORMATTED_HTML_ATTRIBUTES, name)) continue;
+    const allowed = TELEGRAM_FORMATTED_HTML_ATTRIBUTES[name];
     if (closing) {
       out += `</${name}>`;
       continue;

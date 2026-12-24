@@ -73,11 +73,11 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   const pricing: DealPricing | undefined = !changed || invalid ? undefined : leads
     ? { dealKind: "LEADS", unitPrice: price, count: summary.quantity, expectedAmount }
     : { dealKind: "PLACEMENT", expectedAmount };
-  const paid = (sale.payments ?? []).filter(p => p.status !== "VOIDED");
-  const receiptChanges = pricing?.dealKind === "LEADS" && Number(summary.total) !== expectedAmount &&
-    paid.length === 1 && Number(paid[0].amount) === expectedAmount;
+  const received = (sale.payments ?? []).filter(p => p.status !== "VOIDED")
+    .reduce((sum, p) => sum + Math.round(Number(p.amount) * 100), 0) / 100;
   return {
-    pricing, leads, receiptChanges,
+    pricing, leads,
+    received: leads && !summary.invalid ? received : 0,
     total: leads && !summary.invalid ? summary.total : null,
     error: invalid ? i18n?.t("adSale.invalidPricing") ?? "Enter a positive price and whole lead count." : "",
     conflict: i18n?.t("adSale.separatePricing") ?? "Save payment or placement price edits separately.",
@@ -104,10 +104,11 @@ export function DealKindSwitch({ draft, onChange, disabled }: FieldProps) {
 }
 
 /** Price per lead and lead count; replaces «Sale origin» while the deal is a leads deal. */
-export function DealLeadFields({ draft, onChange, disabled, total, currency, receiptChanges }: FieldProps & {
+export function DealLeadFields({ draft, onChange, disabled, total, currency, received }: FieldProps & {
   total: string | null;
   currency: string;
-  receiptChanges: boolean;
+  /** Money already received for the deal; repricing never changes it. */
+  received: number;
 }) {
   const i18n = useOptionalI18n();
   const price = i18n?.t("adSale.pricePerLead") ?? "Price per lead";
@@ -127,9 +128,14 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
       <output className="block break-words text-right text-sm font-semibold tabular-nums text-neutral-100">
         {total ? `${total} ${currency}` : "—"}
       </output>
-      {receiptChanges && <p className="text-sm text-amber-300" role="status">
-        {i18n?.t("adSale.receiptChanges") ?? "Payment amount will change when you save."}
-      </p>}
+      {received > 0 && total && Number(total) !== received && (
+        <p data-testid="lead-balance" className="break-words text-right text-sm text-amber-300">
+          {Number(total) > received
+            ? (i18n?.t("adSale.unpaidBalance", { received: `${received.toFixed(2)} ${currency}`, outstanding: `${(Number(total) - received).toFixed(2)} ${currency}` })
+              ?? `Received ${received.toFixed(2)} ${currency}, not paid ${(Number(total) - received).toFixed(2)} ${currency}`)
+            : (i18n?.t("adSale.belowReceived") ?? "Less than already received: edit the payment first.")}
+        </p>
+      )}
     </div>
   );
 }

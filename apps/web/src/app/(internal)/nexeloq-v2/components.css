@@ -1,0 +1,71 @@
+html[data-design="v2"] :where(.nx-btn, .nx-field, .nx-tabs button, .nx-chips button, .nx-option, .nx-more, .nx-undo button, .nx-head button, .nx-field + button) { min-width: 44px; min-height: 44px; border-radius: 12px; }
+html[data-design="v2"] :where(.nx-btn, .nx-select, .nx-option, .nx-chips button, .nx-tabs button) { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 15px; font-weight: 560; }
+html[data-design="v2"] :where(.nx-btn, .nx-field, .nx-tabs button, .nx-chips button, .nx-option, .nx-head button):disabled { opacity: .5; }
+html[data-design="v2"] :where(.nx-btn, .nx-field, .nx-tabs button, .nx-chips button, .nx-option, .nx-head button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+html[data-design="v2"] .nx-btn { min-height: 50px; justify-content: center; color: #fff; background: var(--action); font-weight: 640; }
+html[data-design="v2"] .nx-btn[data-variant="primary"] { box-shadow: 0 2px 6px #0f5a3626; }
+html[data-design="v2"] .nx-btn[data-variant="primary"]:enabled:hover { background: #136a40; }
+html[data-design="v2"] .nx-btn[data-variant="primary"]:enabled:active { background: #0f5a36; }
+html[data-design="v2"] .nx-btn[data-variant="secondary"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--nx-ink); }
+html[data-design="v2"] .nx-btn[data-variant="danger"] { background: var(--color-rose-600); }
+html[data-design="v2"] .nx-field { width: 100%; padding: 12px; font-size: 16px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
+html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
+html[data-design="v2"] .nx-more svg { rotate: 90deg; }
+html[data-design="v2"] .nx-tabs { display: flex; overflow: auto; border-bottom: 1px solid var(--nx-line); }
+html[data-design="v2"] .nx-tabs button { white-space: nowrap; border-radius: 0; color: var(--text-muted); }
+html[data-design="v2"] .nx-tabs [aria-pressed="true"] { color: var(--nx-ink); box-shadow: inset 0 -2px; }
+html[data-design="v2"] .nx-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+html[data-design="v2"] .nx-chips button { border: 1px solid var(--nx-line); }
+html[data-design="v2"] :is(.nx-chips [aria-pressed="true"], .nx-option[aria-selected="true"]) { color: var(--color-blue-300); background: var(--color-blue-950); border-color: var(--focus); }
+html[data-design="v2"] .nx-layer[open] { position: fixed; inset: var(--modal-top, 0) 0 auto; margin: 0; padding: 0; border: 0; width: 100%; max-width: none; height: var(--modal-vh, 100dvh); max-height: none; display: flex; align-items: end; justify-content: center; color: var(--nx-ink); background: transparent; }
+html[data-design="v2"] .nx-layer::backdrop { background: #07190f66; }
+html[data-design="v2"] .nx-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 92%; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 12px 48px #07190f26; }
+html[data-design="v2"] .nx-sheet[data-tall="true"] { height: 92%; }
+html[data-design="v2"] .nx-head { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
+html[data-design="v2"] .nx-head button { color: var(--color-blue-300); font-size: 15px; }
+html[data-design="v2"] .nx-head h2 { font-size: 18px; font-weight: 640; overflow-wrap: anywhere; }
+html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
+html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; min-width: 0; }
+html[data-design="v2"] .nx-option { width: 100%; text-align: left; padding-inline: 12px; overflow-wrap: anywhere; }
+html[data-design="v2"] .nx-option:hover { background: var(--color-neutral-950); }
+html[data-design="v2"] :where(.nx-option, .nx-select) > svg { margin-left: auto; flex: none; }
+html[data-design="v2"] .nx-option small { display: block; color: var(--text-muted); }
+html[data-design="v2"] .nx-layer[data-menu] input { position: sticky; top: 0; }
+html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: var(--nx-ink); color: var(--surface); border-radius: 16px; }
+html[data-design="v2"] .nx-undo button { font-weight: 700; }
+/* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
+@media (max-width: 767px) {
+  html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
+  /* min-width wins over the size classes of the modal without !important. */
+  html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+  html[data-design="v2"] [data-app-modal] button:not([role="switch"], :has(> .rounded-full.bg-white)),
+  html[data-design="v2"] [data-app-modal] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]), select) { min-height: 44px; }
+  /* A switch keeps its 36 x 20 shape and widens only its touch zone. */
+  html[data-design="v2"] [data-app-modal] [role="switch"]:not(.absolute) { position: relative; }
+  html[data-design="v2"] [data-app-modal] [role="switch"]::after { content: ""; position: absolute; inset: -13px -5px; }
+  /* Width only for icon buttons: a wider minimum would break grids of small buttons. */
+  html[data-design="v2"] [data-app-modal] button:has(> svg:only-child),
+  html[data-design="v2"] [data-app-modal] [role="dialog"] button { min-width: 44px; }
+  /* The date popup is 300 px by default: too narrow for seven 44 px days, so it takes the bottom of the visible screen, above the keyboard. */
+  html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px calc(100% - var(--modal-top, 0px) - var(--modal-vh, 100dvh) + 8px) !important; width: auto !important; max-height: calc(var(--modal-vh, 100dvh) - 16px) !important; }
+}
+@media (min-width: 768px) {
+  html[data-design="v2"] .nx-btn { min-height: 46px; }
+  html[data-design="v2"] .nx-layer[open] { align-items: center; }
+  html[data-design="v2"] .nx-sheet { max-width: 560px; max-height: 80%; border-radius: 22px; padding: 16px 24px 24px; }
+  html[data-design="v2"] .nx-layer[data-menu]::backdrop { background: transparent; }
+  html[data-design="v2"] .nx-layer[data-menu] .nx-head { display: none; }
+  html[data-design="v2"] .nx-layer[data-menu] .nx-sheet { padding: 8px; border-radius: 16px; border: 1px solid var(--nx-line); max-width: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { transition: translate 260ms cubic-bezier(.23,1,.32,1), opacity 260ms; }
+  html[data-design="v2"] .nx-undo { transition: translate 220ms cubic-bezier(.23,1,.32,1); }
+  html[data-design="v2"] .nx-btn { transition: background 160ms cubic-bezier(.23,1,.32,1); }
+  @starting-style {
+    html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 100%; opacity: 0; }
+    html[data-design="v2"] .nx-undo { translate: 0 150%; }
+    @media (min-width: 768px) {
+      html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 12px; }
+    }
+  }
+}

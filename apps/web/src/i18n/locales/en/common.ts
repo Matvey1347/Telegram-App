@@ -2,12 +2,15 @@ import type { TranslationCatalog } from "@/i18n/types";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
+import agents from "./agents";
 
 const common = {
+  ...agents,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
-  "adSale.receiptChanges": "Payment amount will change when you save.",
+  "adSale.belowReceived": "Less than already received: edit the payment first.",
+  "adSale.unpaidBalance": "Received {received}, not paid {outstanding}",
   "adSale.dealKind": "Deal type",
   "adSale.placement": "Placement",
   "adSale.leadCount": "Lead count",
@@ -22,7 +25,7 @@ const common = {
   "adSale.paidDate": "Payment date",
   "adSale.paidDateDefault": "Default: now",
   "adSale.paidBefore": "Paid before",
-  "adSale.topUpHint": "Leads you enter are added to the deal; earlier receipts stay unchanged.",
+  "adSale.topUpHint": "Leads are added to a paid deal and replace the planned count of an unpaid one. Earlier receipts stay unchanged.",
   "adSale.paidTime": "Time",
   "adSale.paidTimeInvalid": "Enter time as HH:MM",
   "adSale.pricePerLead": "Price per lead",
@@ -32,6 +35,9 @@ const common = {
   "adSale.paymentHint": "One receipt per selected deal.",
   "adSale.leads": "Leads",
   "adSale.notPaid": "Not paid",
+  "adSale.statsLeads": "Leads",
+  "adSale.statsLeadDeals": "Lead deals",
+  "adSale.statsAdPlacements": "Ad placements",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
@@ -506,6 +512,10 @@ const common = {
     "The bot that sent this post is unavailable, and another bot could not edit it. Text and buttons are unchanged: restore the sending bot's rights or republish the post.",
   "telegramPosts.errors.otherBotEditPartial":
     "Telegram updated part of the post through another bot, but the edit was not completed. The text or buttons in Telegram may now differ from this app: restore the sending bot's rights or republish the post.",
+  "telegramPosts.errors.editRefused":
+    "Telegram refused to edit the post. It keeps its previous text and buttons: check the bot's rights in the channel and try again.",
+  "telegramPosts.errors.editPartial":
+    "Telegram updated part of the post, but refused the rest of the edit. The text or buttons in Telegram may now differ from this app: check the bot's rights and save again.",
   "telegramPosts.errors.telegramReferenceMissing":
     "The Telegram message reference is missing.",
   "telegramPosts.errors.plannerRangeInvalid":

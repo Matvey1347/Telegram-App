@@ -437,6 +437,30 @@ describe('buildAdSalesAnalyticsSummary leads deals', () => {
     });
   });
 
+  it('does not count cancelled or missed work as leads or advertising', () => {
+    const result = buildAdSalesAnalyticsSummary({
+      dataset: {
+        placements: [
+          placement('gone', { id: 'a', dealKind: 'LEADS', leadCount: 7, status: 'CANCELLED' }),
+          placement('missed', { id: 'b', dealKind: 'PLACEMENT' }, { status: 'MISSED' }),
+          placement('live', { id: 'c', dealKind: 'LEADS', leadCount: 3 }),
+        ],
+        channels: [{ id: 'channel-1', title: 'One' }],
+      } as never,
+      previousRevenue: decimal(0),
+      nextSevenDays: [],
+      from,
+      to,
+      timezone: 'UTC',
+    });
+
+    expect(result).toMatchObject({
+      leadDealsCount: 1,
+      leadsCount: 3,
+      adPlacementsCount: 0,
+    });
+  });
+
   it('reports zero leads for a workspace without leads deals', () => {
     const result = buildAdSalesAnalyticsSummary({
       dataset: {

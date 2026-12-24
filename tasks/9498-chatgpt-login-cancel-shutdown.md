@@ -3,7 +3,7 @@ id: 9498
 title: "Вход в ChatGPT: старт во время отмены и остановки сервера"
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 9498
 depends: [9497]
 links: ""
@@ -16,3 +16,5 @@ estimate: 1
 - Вход, прошедший проверку доступа после начала остановки сервера, запускал CLI, которого никто не ждал.
 
 Приёмка: регрессии в `chatgpt-subscription.spec.ts` на оба случая.
+
+проверено: 2026-12-23, версия 234442ed2950a64faf310bbaafb814f666504d0a, дымовая проверка: api/web/groshly health 200 с этой версией, она содержит 77387cc6c (#1830), www.nexeloq.com и groshly.nexeloq.com открываются; данные на проде не создавались.

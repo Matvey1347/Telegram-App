@@ -2,6 +2,7 @@ import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analyti
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+import { TelegramAiPostingAutopilotRetentionService } from './telegram-ai-posting-autopilot-retention.service';
 import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-autopilot.controller';
 import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
@@ -31,6 +32,7 @@ import { TelegramChannelRemindersDueService } from './telegram-channel-reminders
 import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
 import { TelegramOrganicBotPublicationReportService } from './telegram-organic-bot-publication-report.service';
 import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
+import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
@@ -221,6 +223,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingGeneratorService,
     TelegramAiPostingBackgroundRunService,
     TelegramAiPostingAutopilotService,
+    TelegramAiPostingAutopilotRetentionService,
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
     TelegramAiPostingAnalyticsService,
@@ -239,6 +242,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramOverduePostAlertService,
     TelegramOrganicBotPublicationReportService,
     TelegramPublisherRightsPrecheckService,
+    TelegramPublisherRightsPrecheckState,
     TelegramChannelPublicationCheckDueService,
     TelegramPublicationSchedulesService,
     TelegramContentHypothesesService,
@@ -357,6 +361,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchPublicationRunnerService,
   ],
   exports: [
+    TelegramAiPostingContentModelService,
     TelegramInviteMembershipService,
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,

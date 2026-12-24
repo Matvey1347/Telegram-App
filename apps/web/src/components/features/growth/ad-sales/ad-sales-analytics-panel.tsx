@@ -250,31 +250,31 @@ export function AdSalesAnalyticsPanel({
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={revenueSeries}>
-                  <CartesianGrid stroke="#262626" />
-                  <XAxis dataKey="date" stroke="#737373" />
-                  <YAxis stroke="#737373" />
+                  <CartesianGrid stroke="var(--nx-chart-grid, #262626)" />
+                  <XAxis dataKey="date" stroke="var(--nx-chart-axis, #737373)" />
+                  <YAxis stroke="var(--nx-chart-axis, #737373)" />
                   <Tooltip
-                    contentStyle={{ background: "#0b1220", borderColor: "#334155" }}
-                    labelStyle={{ color: "#e2e8f0" }}
+                    contentStyle={{ background: "var(--nx-chart-tip, #0b1220)", borderColor: "var(--nx-chart-tip-line, #334155)" }}
+                    labelStyle={{ color: "var(--nx-chart-tip-ink, #e2e8f0)" }}
                     formatter={(value) => tableMoney(typeof value === "number" ? value : null, revenueCurrency)}
                   />
                   <Area
                     type="monotone"
                     dataKey="agreed"
-                    stroke="#2563eb"
-                    fill="#2563eb33"
+                    stroke="var(--nx-chart-blue, #2563eb)"
+                    fill="var(--nx-chart-blue-fill, #2563eb33)"
                   />
                   <Area
                     type="monotone"
                     dataKey="paid"
-                    stroke="#10b981"
-                    fill="#10b98133"
+                    stroke="var(--nx-chart-green, #10b981)"
+                    fill="var(--nx-chart-green-fill, #10b98133)"
                   />
                   <Area
                     type="monotone"
                     dataKey="outstanding"
-                    stroke="#f97316"
-                    fill="#f9731633"
+                    stroke="var(--nx-chart-orange, #f97316)"
+                    fill="var(--nx-chart-orange-fill, #f9731633)"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -304,20 +304,20 @@ export function AdSalesAnalyticsPanel({
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={inventorySeries}>
-                    <CartesianGrid stroke="#262626" />
-                    <XAxis dataKey="date" stroke="#737373" />
-                    <YAxis stroke="#737373" />
+                    <CartesianGrid stroke="var(--nx-chart-grid, #262626)" />
+                    <XAxis dataKey="date" stroke="var(--nx-chart-axis, #737373)" />
+                    <YAxis stroke="var(--nx-chart-axis, #737373)" />
                     <Tooltip />
                     <Line
                       type="monotone"
                       dataKey="bookingFillRate"
-                      stroke="#2563eb"
+                      stroke="var(--nx-chart-blue, #2563eb)"
                       strokeWidth={2}
                     />
                     <Line
                       type="monotone"
                       dataKey="publishedFillRate"
-                      stroke="#10b981"
+                      stroke="var(--nx-chart-green, #10b981)"
                       strokeWidth={2}
                     />
                   </LineChart>

@@ -59,7 +59,7 @@ export function MutualPromotionParticipantAttribution({
       <AttributionMetric
         icon={<UserRound size={14} className="text-sky-300" />}
         label="Requests"
-        value={<Count value={stats.requestedCount} />}
+        value={<Count value={stats.funnel?.requests ?? null} />}
         detail={
           stats.requestPrice != null && stats.currency ? (
             <>

@@ -19,7 +19,14 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
   const requestedCount = ownRequested == null ? null : ownRequested + botShare;
   const attributedCount = joinedCount == null || requestedCount == null ? null : joinedCount + requestedCount;
   const costAmount = Number(campaign.price || 0);
-  const funnelInput = { cost: costAmount, views: campaign.sourcePostViews ?? null, requests: requestedCount, subscribers: retainedAfterAdmission({ estimatedActive: null, joined: joinedCount }) };
+  const linkFunnels = await campaignLinkFunnels(prisma, campaign, links, windows);
+  // Bot requests have no invite link; without their own row the rows would not add up to the panel.
+  if (linkFunnels.length && botShare > 0) {
+    linkFunnels.push({ inviteLinkId: 'bot-share', name: 'Bot requests (reach share)', requests: botShare, subscribers: null, retention7d: null,
+      bottleneck: detectFunnelBottleneck({ cost: null, views: null, requests: botShare, subscribers: null, retention7d: null }, { withoutViews: true }) });
+  }
+  const subscribers = retainedAfterAdmission({ estimatedActive: null, joined: joinedCount });
+  const funnelInput = { cost: costAmount, views: campaign.sourcePostViews ?? null, requests: totalApplications(requestedCount, subscribers), subscribers };
   return {
     hasInviteWindows: windows.length > 0,
     analytics: { joinedCount, requestedCount, attributedCount, leftCount: null, netGrowth: null, costAmount, currency: campaign.currency,
@@ -27,8 +34,8 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
       costPerNetSubscriber: null,
       funnel: buildCampaignFunnel(funnelInput),
       creativeVerdict: evaluateCreativePerformance(funnelInput),
-      bottleneck: detectFunnelBottleneck({ ...funnelInput, requests: totalApplications(requestedCount, funnelInput.subscribers), retention7d: retentionShare(campaign.retention7d) }),
-      linkFunnels: await campaignLinkFunnels(prisma, campaign, links, windows),
+      bottleneck: detectFunnelBottleneck({ ...funnelInput, retention7d: retentionShare(campaign.retention7d) }),
+      linkFunnels,
       attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
   };
 }
