@@ -17,7 +17,17 @@ async function settledBox(dialog) {
 /** Visible tap targets inside the window that are smaller than 44 px. Switches and checkboxes keep their shape. */
 const smallTargets = (dialog) => dialog.evaluate((node) => [...node.querySelectorAll(
   'button:not([role="switch"], :has(> .rounded-full.bg-white)), input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea',
-)].filter((item) => item.getClientRects().length && item.getBoundingClientRect().height < 43.5)
+)].filter((item) => item.getClientRects().length && item.getBoundingClientRect().height < 43.5).filter((item) => {
+  // A control in a labelled box is as big as the box, if a tap on the edge of the box reaches it.
+  const box = item.closest('.nx-box');
+  if (!box) return true;
+  box.scrollIntoView({ block: 'center' });
+  const { x, y, width, height } = box.getBoundingClientRect();
+  return height < 43.5 || [4, height - 4].some((shift) => {
+    const hit = document.elementFromPoint(x + width / 2, y + shift);
+    return !hit || !(item.contains(hit) || hit.closest('label')?.contains(item));
+  });
+})
   .map((item) => (item.getAttribute('aria-label') || item.textContent || item.getAttribute('placeholder') || item.tagName).trim().slice(0, 40)));
 
 /** A switch keeps its small shape; its touch zone still reaches 44 px. */
@@ -56,19 +66,21 @@ async function checkCalendar(page, dialog, viewport) {
   await days.nth(15).click();
 }
 
-async function check(page, open, label, { calendar = false } = {}) {
-  const dialog = page.locator('[data-app-modal]');
+/** `sheet`: a window of the new design, a native <dialog> with the sheet inside; the others are the shared modal. */
+async function check(page, open, label, { calendar = false, sheet = false, close: closeName = sheet ? 'Cancel' : 'Close' } = {}) {
+  const dialog = page.locator(sheet ? 'dialog[open] > .nx-sheet' : '[data-app-modal]');
   for (const viewport of [PHONE, DESKTOP]) {
     const where = label + ' at ' + viewport.width + ' px';
     await page.setViewportSize(viewport);
     await open();
     await dialog.waitFor({ timeout: 60000 });
+    await dialog.evaluate((node) => node.querySelectorAll('details').forEach((fold) => { fold.open = true; }));
     const box = await settledBox(dialog);
     if (viewport === PHONE) {
       assert.ok(Math.abs(box.x) < 1 && Math.abs(box.width - viewport.width) < 1, where + ': full width, got ' + JSON.stringify(box));
       assert.ok(Math.abs(box.y + box.height - viewport.height) < 1, where + ': stands on the bottom edge, got ' + JSON.stringify(box));
       assert.deepEqual(await smallTargets(dialog), [], where + ': tap targets under 44 px');
-      const close = await dialog.getByRole('button', { name: 'Close' }).first().boundingBox();
+      const close = await dialog.getByRole('button', { name: closeName }).first().boundingBox();
       assert.ok(close.width >= 43.5, where + ': close is 44 px wide');
       assert.deepEqual(await missedSwitches(dialog), [], where + ': switches with a touch zone under 44 px');
     } else {
@@ -77,7 +89,9 @@ async function check(page, open, label, { calendar = false } = {}) {
     }
     await eventually(() => dialog.evaluate((node) => node.contains(document.activeElement)), Boolean, where + ': focus inside');
     await page.keyboard.press('Shift+Tab');
-    assert.ok(await dialog.evaluate((node) => node.contains(document.activeElement)), where + ': focus stays inside');
+    // A native dialog hands focus to the browser between its last and first control, never to the page behind.
+    assert.ok(await dialog.evaluate((node, native) => node.contains(document.activeElement) || (native && document.activeElement === document.body), sheet),
+      where + ': focus stays inside');
     if (calendar) await checkCalendar(page, dialog, viewport);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
@@ -86,10 +100,11 @@ async function check(page, open, label, { calendar = false } = {}) {
 
 module.exports = {
   slug: 'v2-modal-sheet',
-  name: 'New design: "New sale" and a confirmation come from the bottom on a phone and stand in the centre on desktop',
+  name: 'New design: "New sale", an expense and a confirmation come from the bottom on a phone and stand in the centre on desktop',
   async run({ page, db, workspaceId, marker }) {
     await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
-    await check(page, () => page.goto(ORIGIN + '/ad-sales/sales?create-new=sale'), 'New sale', { calendar: true });
+    await check(page, () => page.goto(ORIGIN + '/ad-sales/sales?create-new=sale'), 'New sale', { sheet: true });
+    await check(page, () => page.goto(ORIGIN + '/finance?create-new=expense'), 'New expense', { calendar: true, close: 'Cancel' });
 
     // The member is not part of the workspace cascade: remove the user row afterwards.
     const user = await db.user.create({ data: { email: marker + '-member@example.test', name: marker + ' member', passwordHash: 'synthetic' } });

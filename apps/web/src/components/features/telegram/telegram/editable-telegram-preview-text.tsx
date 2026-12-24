@@ -24,6 +24,7 @@ import { normalizeTelegramFormattedHtml } from "./telegram-formatted-html";
 import { useI18n } from "@/providers/i18n-provider";
 import {
   handlePreviewContentClick,
+  TELEGRAM_PREVIEW_TEXT_CLASS,
   previewHtml,
   useTelegramCustomEmojiLottie,
   type PreviewLabels,
@@ -460,7 +461,7 @@ export function EditableTelegramPreviewText({
         aria-multiline="true"
         tabIndex={0}
         suppressContentEditableWarning
-        className="telegram-preview-text whitespace-pre-wrap break-words text-[14px] leading-[1.3] text-[#f5f5f5] outline-none"
+        className={`${TELEGRAM_PREVIEW_TEXT_CLASS} outline-none`}
         onClick={(event) => {
           handlePreviewContentClick(event);
           tableEditor.handleClick(event);

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 
 type UpdateSearchParams = (params: URLSearchParams) => void;
 const ROUTE_TAB_STORAGE_EVENT = "telegram-system:route-tab-storage";
@@ -45,7 +46,7 @@ export function usePersistedRouteTab<T extends string>({
   impliedValue?: T | null;
 }) {
   const { replace } = useRouter();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const searchString = searchParams.toString();
   const routeValue = searchParams.get(param);

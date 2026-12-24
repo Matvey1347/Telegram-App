@@ -23,6 +23,8 @@ export type SalePlacementDraft = {
   telegramPostId?: string | null;
   managedPostDraft?: PlacementManagedPostDraft | null;
   inviteLinkUrl?: string;
+  /** v2 window only: the written post while a published one or "later" is chosen. Never sent. */
+  writtenPost?: { draft: PlacementManagedPostDraft; separate: boolean };
 };
 
 export type PublishedPostOption = {

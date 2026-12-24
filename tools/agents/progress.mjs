@@ -12,7 +12,7 @@ import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
-import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, saveSnapshot } from "./snapshot.mjs";
+import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -240,9 +240,11 @@ export function readPublication(dir) {
 
 // The snapshot the site shows: the email reads the same JSON, so counts and spend
 // cannot differ from the site. Null when nothing was ever published.
+const snapshotFile = (at) => `${at.replaceAll(":", "-")}.json`;
+
 export function readPublishedSnapshot(publication, snapDir = SNAP_DIR) {
   if (!publication?.publishedAt) return null;
-  try { return JSON.parse(readFileSync(join(snapDir, `${publication.publishedAt.replaceAll(":", "-")}.json`), "utf8")); } catch { return null; }
+  try { return JSON.parse(readFileSync(join(snapDir, snapshotFile(publication.publishedAt)), "utf8")); } catch { return null; }
 }
 
 function recordPublication(dir, state) {
@@ -270,6 +272,10 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
     return pending.reason;
   }
   recordPublication(dir, { publishedAt: latest?.at, publishedMainCommit: mainCommit });
+  if (latest) {
+    pruneSnapshots(SNAP_DIR, [latest.file]);
+    buildSite(); // the previous snapshot also leaves site/data
+  }
   console.error(`site deployed: ${SITE_URL}`);
   return "published";
 }
@@ -301,29 +307,53 @@ export function siteSignature({ tasks, spend, merges = [] }) {
   ]);
 }
 
+// Atomic single-flight lock ("wx" fails if the file exists). A lock older than 10
+// minutes is left by a dead process. Replacing it takes a second "wx" guard and
+// re-checks the age under it, so nobody removes a lock another caller just created.
+export function acquireLock(lock) {
+  const create = (file) => {
+    try { writeFileSync(file, String(process.pid), { flag: "wx" }); return true; }
+    catch (e) { if (e.code === "EEXIST") return false; throw e; }
+  };
+  const isStale = (file) => Date.now() - statSync(file).mtimeMs >= 10 * 60_000;
+  if (create(lock)) return true;
+  const guard = `${lock}.takeover`;
+  try {
+    if (!create(guard)) {
+      if (isStale(guard)) unlinkSync(guard); // the next call takes over
+      return false;
+    }
+    try {
+      if (!isStale(lock)) return false;
+      unlinkSync(lock);
+      return create(lock);
+    } finally { unlinkSync(guard); }
+  } catch { return false; }
+}
+
 // Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
-// Called by delegate.mjs after each launch and by the coordinator after each
-// executor report, so the site follows the work instead of a 4-hour timer.
-// Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
-export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true, snapshot = null, sha = null } = {}) {
+// Called by delegate.mjs, the coordinator and the watcher. The published snapshot is
+// saved at most once per hour (owner decision, task 114); a failed publication retries
+// after 15 minutes, local builds keep a 15-minute gap. --force only skips the
+// "unchanged" check. Single-flight, so bursts cost one deploy.
+export function publishNow({ tasks = null, minGapMs, force = false, deploy = true, snapshot = null, sha = null } = {}) {
   if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
   const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
-  // A merge into main is an event: refresh within 5 minutes, otherwise keep the 15-minute gap.
   const shaStamp = join(dir, "site-last-main-sha");
   sha ??= mainSha();
   const mainMoved = !!sha && (!existsSync(shaStamp) || readFileSync(shaStamp, "utf8") !== sha);
-  const previous = readPublication(dir);
-  const gap = force || (deploy && mainMoved)
-    ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
-  const attempt = join(dir, "site-last-attempt");
-  const stamps = deploy ? [stamp, attempt] : [stamp];
-  if (gap > 0 && stamps.some((file) => existsSync(file) && Date.now() - statSync(file).mtimeMs < gap)) return "throttled";
-  if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
-  writeFileSync(lock, String(process.pid));
+  if (!acquireLock(lock)) return "busy";
   try {
+    // Read under the lock: a finished publication must not be seen as older than it is.
+    const previous = readPublication(dir);
+    const attempt = join(dir, "site-last-attempt");
+    const gapOf = (usual) => minGapMs ?? usual * 60_000;
+    const recent = (file, gap) => gap > 0 && existsSync(file) && Date.now() - statSync(file).mtimeMs < gap;
+    // A pending failure is paced by its last attempt only, also inside the hour.
+    if ((!(deploy && previous.pending) && recent(stamp, gapOf(deploy ? 60 : 15))) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
     if (!snapshot) {
       tasks ??= loadMainTasks(sha || TASKS_REF());
       const state = collect({ tasks, config: readConfig() });
@@ -344,7 +374,8 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     const sigFile = join(dir, "site-last-signature");
     const keepPending = deploy && previous.pending?.signature === sig && previous.pending.mainCommit === sha;
     if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) return "unchanged";
-    if (!keepPending) saveSnapshot(snap, deploy ? SNAP_DIR : LOCAL_SNAP_DIR);
+    const keep = deploy && previous.publishedAt ? [snapshotFile(previous.publishedAt)] : [];
+    if (!keepPending) saveSnapshot(snap, deploy ? SNAP_DIR : LOCAL_SNAP_DIR, { keep });
     if (deploy) writeFileSync(attempt, snap.at);
     const result = publish({ dir, deploy, signature: sig, mainCommit: sha });
     if (result === "published" || result === "built") writeFileSync(stamp, snap.at);

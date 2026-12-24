@@ -36,10 +36,12 @@ import {
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
-  matchAutopilotPostcardSlots,
+  loadAutopilotPostcardStock,
   postcardRecoveryPlan,
   postcardSlotDaypart,
 } from './telegram-ai-posting-postcard-slots';
+
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
@@ -242,7 +244,9 @@ export class TelegramAiPostingAutopilotChannelService {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
-      const stockAssignments = async () => {
+      const retryBrokenLinks = stockOnly && autopilotScheduleViaBot;
+      const slotDay = (slot: (typeof slots)[number]) => localDay(slot.scheduledAt, slot.timezone);
+      const loadStock = async () => {
         const fresh = freshIds.slice(0, limit);
         const select = { id: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
         const freshRows = fresh.length
@@ -260,43 +264,56 @@ export class TelegramAiPostingAutopilotChannelService {
         const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => ({
           id, vote: draftIsEmojiVote(modelUsageById.get(id)),
         }));
-        return assignDraftsToSlots(queue, availableSlots, (slot) => localDay(slot.scheduledAt, slot.timezone), voteDays);
+        return (slot: (typeof slots)[number]) =>
+          assignDraftsToSlots(queue.filter(({ id }) => !used.has(id)), [slot], slotDay, voteDays)[0]?.draft;
       };
-      const assignments = postcardAutopilot
-        ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
-        : await stockAssignments();
-      for (const { draft, slot } of assignments) {
-        if (!(await lease())) {
-          stopped = true;
-          break;
-        }
-        attemptedSlots.add(slot.scheduledAt);
-        used.add(draft);
-        try {
-          await noteScheduleAttempt(this.prisma, runId, draft);
-          const scheduled = await this.publication.scheduleManagedPost(
-            userId,
-            telegramChannelId,
-            draft,
-            {
-              scheduledAt: slot.scheduledAt,
-              publicationSlotId: slot.slotId,
-              longTextMode: 'CAPTION_THEN_TEXT',
-            },
-            undefined,
-            autopilotScheduleViaBot,
-          );
-          occupied.add(slot.scheduledAt);
-          summary.scheduleMode =
-            summary.scheduleMode === 'NO_SCHEDULE' ||
-            summary.scheduleMode === scheduled.scheduleMode
-              ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
-              : 'MIXED';
-          summary.scheduled++;
-        } catch (error) {
-          summary.errors.push(classifyAutopilotError(error));
-          summary.schedulingErrorCount++;
-          break;
+      const nextDraft = postcardAutopilot
+        ? await loadAutopilotPostcardStock(this.prisma, draftWhere, used)
+        : await loadStock();
+      let rejected = 0;
+      for (const slot of availableSlots) {
+        const dayHadVote = voteDays.has(slotDay(slot));
+        for (let draft = nextDraft(slot); draft; draft = nextDraft(slot)) {
+          if (!(await lease())) {
+            stopped = true;
+            return;
+          }
+          attemptedSlots.add(slot.scheduledAt);
+          used.add(draft);
+          try {
+            await noteScheduleAttempt(this.prisma, runId, draft);
+            const scheduled = await this.publication.scheduleManagedPost(
+              userId,
+              telegramChannelId,
+              draft,
+              {
+                scheduledAt: slot.scheduledAt,
+                publicationSlotId: slot.slotId,
+                longTextMode: 'CAPTION_THEN_TEXT',
+              },
+              undefined,
+              autopilotScheduleViaBot,
+            );
+            occupied.add(slot.scheduledAt);
+            summary.scheduleMode =
+              summary.scheduleMode === 'NO_SCHEDULE' ||
+              summary.scheduleMode === scheduled.scheduleMode
+                ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
+                : 'MIXED';
+            summary.scheduled++;
+            break;
+          } catch (error) {
+            if (retryBrokenLinks && error instanceof UnresolvedManagedPostLinksError) {
+              // Nothing was written: the draft stays in stock and its vote does not count for the day.
+              if (!dayHadVote) voteDays.delete(slotDay(slot));
+              rejected++;
+              if (rejected >= MAX_SCHEDULE_PER_RUN) return;
+              continue;
+            }
+            summary.errors.push(classifyAutopilotError(error));
+            summary.schedulingErrorCount++;
+            return;
+          }
         }
       }
     };
