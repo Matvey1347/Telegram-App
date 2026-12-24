@@ -267,6 +267,7 @@ function TelegramChannelsContent() {
           onAdd={addV2}
           onSyncAll={() => setWorkspaceSyncOpen(true)}
           onExport={channels?.length ? () => setExportOpen(true) : undefined}
+          onConnectAccount={canConnectAccount ? () => setMtprotoCreateOpen(true) : undefined}
         />
       ) : <>
       <PageHeader

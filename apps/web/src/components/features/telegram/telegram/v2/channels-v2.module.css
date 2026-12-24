@@ -1,7 +1,12 @@
 /* Channels and networks of the v2 design, ported from the prototype. Used only by v2/*. */
 .page { max-width: 1100px; margin-inline: auto; }
 .page :global(.nx-more) { background: color-mix(in srgb, var(--color-neutral-800) 60%, transparent); color: var(--nx-ink); }
-.cta { width: 100%; margin-bottom: 14px; }
+.page [data-v2-section-tabs] { margin: 10px 0 16px; }
+.page [data-v2-section-tabs] nav { gap: 4px; }
+.page [data-v2-section-tabs] nav > * { padding-inline: 12px; font-size: 14px; font-weight: 530; }
+.page [data-v2-section-tabs] nav > [aria-current] { font-weight: 600; }
+.page [data-v2-section-tabs] nav > *::after { margin-inline: 10px; }
+.cta { width: 100%; margin-bottom: 14px; font-weight: 600; }
 .page [data-tone="good"], .sheet [data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="bad"], .sheet [data-tone="bad"] { color: var(--color-rose-300); }
 .page [data-tone="low"], .sheet [data-tone="low"] { color: var(--color-amber-300); }
@@ -19,7 +24,8 @@
 .top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .top > svg, .row > svg { flex: none; color: var(--color-neutral-600); }
 .avatar { flex: none; font-size: 14px; font-weight: 660; }
-.avatar > div { width: 40px; height: 40px; border: 0; }
+.avatar > div { width: 40px; height: 40px; border: 0; border-radius: 12px; }
+.letters { display: grid; place-items: center; width: 100%; height: 100%; background: hsl(var(--h) 45% 32%); color: #fff; }
 .avatar[data-large="true"] { font-size: 20px; }
 .avatar[data-large="true"] > div { width: 64px; height: 64px; }
 .grow { flex: 1; min-width: 0; }
@@ -38,8 +44,8 @@
 .prices small, .prices b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prices b { color: var(--nx-ink); font-size: 14px; font-weight: 680; font-variant-numeric: tabular-nums; }
 
-.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 0; border-bottom: 1px solid var(--nx-line); text-align: left; }
-.row:last-child { border-bottom: 0; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--nx-line); text-align: left; }
+.row:not(:has(+ .row)) { border-bottom: 0; }
 .line { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 22px; }
 .line > :first-child { flex: 1; min-width: 0; }
 .line > b { color: var(--nx-ink); font-size: 15px; font-weight: 640; font-variant-numeric: tabular-nums; }
@@ -55,8 +61,8 @@
 .mosaic[data-three="true"] > :first-child { grid-row: span 2; }
 .mosaic b { display: grid; place-items: center; border-radius: 4px; background: var(--color-neutral-800); color: var(--nx-ink); font-size: 11px; font-weight: 640; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 1px 14px; }
-.choices button { min-height: 44px; padding: 8px 16px; border-radius: 14px; box-shadow: 0 0 0 1px var(--nx-line); color: var(--nx-ink); font-size: 14px; font-weight: 550; text-align: left; }
-.choices button[aria-pressed="true"] { background: color-mix(in srgb, var(--color-blue-500) 14%, transparent); box-shadow: 0 0 0 1.5px var(--color-blue-500); color: var(--color-blue-300); }
+.choices button { min-height: 44px; padding: 6px 15px; border: 1px solid var(--nx-line); border-radius: 12px; color: var(--nx-ink); font-size: 14px; font-weight: 550; text-align: left; }
+.choices button[aria-pressed="true"] { border-color: var(--focus); background: var(--color-blue-950); color: var(--color-blue-300); }
 .remove { width: 100%; margin: 14px 0; }
 .facts:not([data-wrap]) > span + span::before, .facts[data-wrap] > span:not(:last-child)::after { content: "·"; margin: 0 6px; color: var(--color-neutral-500); }
 :is(.card, .row, .link, .choices button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -64,7 +70,13 @@
 .head { display: flex; align-items: center; gap: 14px; margin: 4px 0 12px; }
 .head b { display: block; color: var(--nx-ink); font-size: 15px; font-weight: 640; }
 .caption, .head small { display: block; color: var(--color-neutral-500); font-size: 13px; font-weight: 450; }
-.sheet > :global(.nx-tabs) { margin-bottom: 16px; }
+.sheet > :global(.nx-tabs) { gap: 4px; margin-bottom: 16px; }
+.sheet > :global(.nx-tabs) button { position: relative; padding-inline: 12px; font-size: 14px; font-weight: 530; }
+.sheet > :global(.nx-tabs) [aria-pressed="true"] { box-shadow: none !important; font-weight: 600; }
+.sheet > :global(.nx-tabs) [aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 10px 0; height: 2px; background: var(--nx-ink); }
+.sheet > :global(.nx-chips) button { padding: 6px 15px; font-size: 14px; font-weight: 530; }
+.sheet > :global(.nx-chips) [aria-pressed="true"], .choices button[aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); }
+.actions { margin-top: 14px; }
 .sheet .prices { margin-top: 0; }
 .heading { margin: 22px 0 6px; color: var(--nx-ink); font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
 .block { margin: 6px 1px 14px; padding: 10px 16px; border-radius: 18px; box-shadow: 0 0 0 1px var(--nx-line); }

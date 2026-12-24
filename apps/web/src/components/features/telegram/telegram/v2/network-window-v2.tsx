@@ -9,6 +9,7 @@ import { ActionRow } from "./channel-parts";
 import { ChannelWindowV2, type ChannelWindowActions } from "./channel-window-v2";
 import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
+import { networkName } from "./network-name";
 import { NetworkFiguresV2 } from "./network-figures-v2";
 import { type ChannelText, useChannelText } from "./use-channel-text";
 
@@ -65,7 +66,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
   const channel = channelId ? byId.get(channelId) : undefined;
   const members = network.channels.map((channel) => channel.id).join();
   return (
-    <Modal open title={network.name} closeLabel={t("Закрыть", "Close")} onClose={onClose}>
+    <Modal open title={networkName(network, text)} closeLabel={t("Закрыть", "Close")} onClose={onClose}>
       <div className={styles.sheet}>
         {network.description ? <p className={styles.note}>{network.description}</p> : null}
         <h3 className={styles.heading}>{t("Каналы сети", "Network channels")}</h3>

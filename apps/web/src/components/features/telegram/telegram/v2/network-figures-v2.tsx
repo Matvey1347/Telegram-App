@@ -10,6 +10,7 @@ import { ChannelDynamicsSkeleton } from "../channel-dynamics-skeleton";
 import { TelegramDynamicsModal } from "../telegram-dynamics-modal";
 import { paybackOf, pricesOf } from "./channel-figures";
 import { ActionRow, Block, Fact, PaybackBar, PriceGrid } from "./channel-parts";
+import { networkName } from "./network-name";
 import styles from "./channels-v2.module.css";
 import { TrafficBlockV2 } from "./traffic-block-v2";
 import type { ChannelText } from "./use-channel-text";
@@ -21,7 +22,8 @@ const HistoryPanel = dynamic(() => import("../telegram-performance-history-panel
 export function NetworkFiguresV2({ network, text, onEdit, onClose }: { network: TelegramChannelNetwork; text: ChannelText; onEdit?: () => void; onClose: () => void }) {
   const { t, num, money } = text;
   const [open, setOpen] = useState<"sources" | "charts">();
-  const { id, name, summary } = network;
+  const { id, summary } = network;
+  const name = networkName(network, text);
   const economics = summary.assetEconomics;
   const pricing = economics?.formatPricing;
   const currency = economics?.currency || summary.currency || "USD";

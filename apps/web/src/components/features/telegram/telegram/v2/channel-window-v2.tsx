@@ -27,7 +27,7 @@ export function ChannelWindowV2({ channel, onClose, ...actions }: TelegramChanne
     channel.archivedAt ? t("в архиве", "archived") : "",
     figures.owned ? "" : t("внешний канал", "external channel"),
     figures.owned && !figures.botMissing && channel.preview?.systemBotConnection ? t("бот подключён", "bot connected") : "",
-    autopilotSay(figures, text),
+    autopilotSay(figures, text, true),
   ].filter(Boolean).join(", ");
   return (
     <Modal open title={channel.title} closeLabel={t("Закрыть", "Close")} onClose={onClose}>

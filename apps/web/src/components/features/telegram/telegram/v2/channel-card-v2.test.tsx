@@ -1,3 +1,4 @@
+import "@/components/ui/v2/dialog-test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -91,14 +92,26 @@ it("ranks payback by its exact value and rounds it only on the screen", () => {
 describe("ChannelsHeadV2", () => {
   const head = { tab: "channels" as const, onTab: vi.fn(), lifecycle: "active" as const, onLifecycle: vi.fn(), archivedCount: 3, sort: "subscribers" as const, onSort: vi.fn(), onSyncAll: vi.fn() };
 
-  it("keeps sync, archive and export under the menu and hides adding without the permission", async () => {
-    render(<ChannelsHeadV2 {...head} onExport={vi.fn()} />);
+  it("keeps sorting, sync, archive, export and accounts in the window and hides adding without the permission", async () => {
+    const onConnectAccount = vi.fn();
+    const view = render(<ChannelsHeadV2 {...head} onExport={vi.fn()} onConnectAccount={onConnectAccount} />);
     expect(screen.queryByRole("button", { name: "Add channel" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menuitem", { name: "Sync all channels" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Export channels" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Show archive (3)" }));
+    const open = () => userEvent.click(screen.getByRole("button", { name: "More" }));
+    await open();
+    expect(screen.getByRole("button", { name: "Sync all channels" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Export channels/ })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: /^Show archive\s*3$/ }));
     expect(head.onLifecycle).toHaveBeenCalledWith("archive");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Connect a Telegram account" }));
+    expect(onConnectAccount).toHaveBeenCalledOnce();
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Payback" }));
+    expect(head.onSort).toHaveBeenCalledWith("payback");
+    view.rerender(<ChannelsHeadV2 {...head} sort="payback" />);
+    await userEvent.click(screen.getByRole("button", { name: "first: payback" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers");
   });
 
   it("shows the archive as a filter that can be cleared", async () => {

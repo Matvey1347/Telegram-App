@@ -54,7 +54,7 @@ export function ChannelRowV2({ channel, onOpen }: Props) {
         </span>
         <span className={styles.line}>
           <Meter payback={payback} label={t("Окупаемость", "Payback")} />
-          <small>{paidBackSay(payback, text)}</small>
+          <small>{paidBackSay(payback, text, true)}</small>
         </span>
       </span>
     </button>

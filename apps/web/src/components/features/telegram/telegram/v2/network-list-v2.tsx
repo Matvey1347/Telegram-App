@@ -10,6 +10,7 @@ import { ChannelAvatarV2, Meter, MonthChange, paidBackSay } from "./channel-part
 import type { ChannelWindowActions } from "./channel-window-v2";
 import styles from "./channels-v2.module.css";
 import { type NetworkActions, type NetworkCandidate, NetworkWindowV2 } from "./network-window-v2";
+import { networkName } from "./network-name";
 import { periodSay } from "./traffic-block-v2";
 import { useChannelText } from "./use-channel-text";
 
@@ -38,7 +39,7 @@ function NetworkRowV2({ network, onOpen }: { network: TelegramChannelNetwork; on
         <span className={styles.line}>
           <span className={styles.name}>
             {network.iconPresentation ? <IconAvatar decorative icon={network.iconPresentation} size="xs" bordered={false} className={styles.emoji} /> : null}
-            {network.name}
+            {networkName(network, text)}
           </span>
           <b>{num(summary.totalSubscribers)}</b>
         </span>

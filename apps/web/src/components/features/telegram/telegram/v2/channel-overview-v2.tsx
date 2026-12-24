@@ -10,6 +10,7 @@ import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-ur
 import { ExternalChannelAdAnalysis } from "../external-channel-ad-analysis";
 import type { ChannelFigures } from "./channel-figures";
 import { ActionRow, Block, contentSay, Fact, PaybackBar, PriceGrid } from "./channel-parts";
+import { FreeTimeFact } from "./channel-live-facts";
 import type { ChannelWindowActions } from "./channel-window-v2";
 import styles from "./channels-v2.module.css";
 import type { ChannelText } from "./use-channel-text";
@@ -22,7 +23,7 @@ export function ChannelOverviewV2({ channel, figures, text, actions, onDelete }:
   /** Asks first; left out when the member may not delete. */
   onDelete?: () => void;
 }) {
-  const { t, num, day } = text;
+  const { t, num } = text;
   const access = useAuth().workspace?.access;
   const { owned } = figures;
   const archived = Boolean(channel.archivedAt);
@@ -38,7 +39,7 @@ export function ChannelOverviewV2({ channel, figures, text, actions, onDelete }:
       {figures.prices.length ? <><h3 className={styles.heading}>{t("Цены за рекламу", "Ad prices")}</h3><PriceGrid figures={figures} text={text} /></> : null}
       {owned ? (
         <Block title={t("Сегодня", "Today")}>
-          {free ? <Fact label={t("Ближайший свободный день", "Next free day")}>{day(`${free}T12:00:00`)}</Fact> : null}
+          {free ? <FreeTimeFact channelId={channel.id} date={free} text={text} /> : null}
           <Fact label={t("Обычные посты", "Regular posts")} tone={figures.contentLow ? "low" : undefined}>{contentSay(figures, text)}</Fact>
           <Fact label={t("Черновиков", "Drafts")}>{num(figures.drafts)}</Fact>
           <Fact label={t("Ждут вступления", "Waiting to join")}>{figures.pending == null ? t("нет данных", "no data") : num(figures.pending)}</Fact>

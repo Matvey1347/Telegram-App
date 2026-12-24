@@ -1,19 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
+import { nameHue } from "@/components/features/operations/dashboard/v2/name-avatar";
 import { TelegramEntityAvatar } from "../telegram-entity-avatar";
 import { type ChannelFigures, type Payback, PRICE_SAMPLE } from "./channel-figures";
 import styles from "./channels-v2.module.css";
 import type { ChannelText } from "./use-channel-text";
 
-/** The real photo, or two letters until there is one. The name is always written next to it. */
+/** The real photo, or letters on the colour of the name until there is one. The name is always written next to it. */
 export function ChannelAvatarV2({ channel, large }: { channel: { title: string; photoUrl?: string | null }; large?: boolean }) {
   const letters = channel.title.match(/[\p{L}\p{N}]+/gu)?.slice(0, 2).map((word) => word[0].toUpperCase()).join("");
   return (
-    <span aria-hidden className={styles.avatar} data-large={large}>
-      <TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt="" size="md" fallback={letters} />
+    <span aria-hidden className={styles.avatar} data-large={large} style={{ "--h": nameHue(channel.title) } as CSSProperties}>
+      <TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt="" size="md" fallback={<span className={styles.letters}>{letters}</span>} />
     </span>
   );
 }
@@ -28,9 +29,9 @@ export function Meter({ payback, label }: { payback: Payback; label: string }) {
   );
 }
 
-/** The short form of the payback for one-line rows. */
-export const paidBackSay = (payback: Payback, { t, num }: ChannelText) =>
-  payback.state === "percent" ? t(`окупилось ${num(payback.percent)}%`, `${num(payback.percent)}% paid back`)
+/** The short form of the payback for one-line rows; `done` is said of one channel that has paid back. */
+export const paidBackSay = (payback: Payback, { t, num }: ChannelText, done = false) =>
+  payback.state === "percent" ? t(done && payback.percent >= 100 ? `окупился, ${num(payback.percent)}%` : `окупилось ${num(payback.percent)}%`, `${num(payback.percent)}% paid back`)
     : payback.state === "none" ? t("вложений не было", "nothing invested") : t("нет данных", "no data");
 
 export function PaybackBar({ payback, currency, text }: { payback: Payback; currency: string; text: ChannelText }) {
@@ -82,16 +83,17 @@ export function MonthChange({ month, text }: { month: ChannelFigures["month"]; t
 }
 
 export function contentSay({ contentUntil }: ChannelFigures, { t, day }: ChannelText) {
-  if (!contentUntil) return t("контента нет", "no content");
+  if (!contentUntil) return t("постов нет", "no content");
   const over = Date.parse(contentUntil) < Date.now();
-  return `${over ? t("контент кончился", "content ran out") : t("контент до", "content until")} ${day(contentUntil)}`;
+  return `${over ? t("посты кончились", "content ran out") : t("посты до", "content until")} ${day(contentUntil)}`;
 }
 
-export const autopilotSay = ({ autopilot, botMissing }: ChannelFigures, { t }: ChannelText) =>
+/** Short on a card; `full` words where there is room. */
+export const autopilotSay = ({ autopilot, botMissing }: ChannelFigures, { t }: ChannelText, full = false) =>
   botMissing ? t("бот не подключён", "bot not connected")
-    : autopilot === "ON" ? t("автопилот вкл", "autopilot on")
+    : autopilot === "ON" ? t(full ? "автопилот включён" : "автопилот вкл", "autopilot on")
     : autopilot === "REVIEW" ? t("автопилот на проверке", "autopilot in review")
-    : autopilot === "OFF" ? t("автопилот выкл", "autopilot off") : "";
+    : autopilot === "OFF" ? t(full ? "автопилот выключен" : "автопилот выкл", "autopilot off") : "";
 
 export type Tone = "good" | "bad" | "low" | undefined;
 export const toneOf = (value: number | null | undefined): Tone => (!value ? undefined : value > 0 ? "good" : "bad");

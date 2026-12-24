@@ -79,8 +79,9 @@ it("offers the network candidates, not what the Channels tab happens to list", a
 });
 
 it("stores excluded channels for the system network and cannot delete it", async () => {
-  const net = network("all", channels.slice(0, 5), { isSystem: true, canDelete: false, excludedTelegramChannelIds: ["6"] });
+  const net = network("all", channels.slice(0, 5), { name: "All", isSystem: true, canDelete: false, excludedTelegramChannelIds: ["6"] });
   show([net], "all");
+  expect(screen.getByRole("dialog", { name: "All channels" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Channel 6" })).toHaveAttribute("aria-pressed", "false");
   await click("Channel 1");
   await click("Save channels");

@@ -1,13 +1,16 @@
 import "@/components/ui/v2/dialog-test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Modal } from "@/components/ui/modal";
+import { telegramAdSalesApi } from "@/lib/api";
+import { telegramPublicationSchedulesApi } from "@/lib/features/telegram/api-instance";
 import { testChannel } from "./channel-fixture";
 import { ChannelWindowV2 } from "./channel-window-v2";
 
 const session = vi.hoisted(() => ({ role: "OWNER" }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { timezone: "Europe/Kyiv", access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
 vi.mock("@/lib/features/workspace/workspace-can", () => ({ workspaceCan: (access: { role: string }) => access.role === "OWNER" }));
 vi.mock("../channel-settings-modal", () => ({
   ChannelSettingsModal: ({ initialTab, onClose }: { initialTab: string; onClose: () => void }) => <Modal open title={`settings ${initialTab}`} onClose={onClose}>form</Modal>,
@@ -19,7 +22,7 @@ vi.mock("../external-channel-ad-analysis", () => ({ ExternalChannelAdAnalysis: (
 const actions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn(), onArchive: vi.fn(), onRestore: vi.fn(), onDelete: vi.fn(), onRefreshPublicData: vi.fn() };
 const onClose = vi.fn();
 const show = (channel = testChannel("1"), props: Partial<typeof actions> = actions) => {
-  render(<ChannelWindowV2 channel={channel} onClose={onClose} onSync={actions.onSync} onEditAnalysis={actions.onEditAnalysis} onDeleteAnalysis={actions.onDeleteAnalysis} {...props} />);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ChannelWindowV2 channel={channel} onClose={onClose} onSync={actions.onSync} onEditAnalysis={actions.onEditAnalysis} onDeleteAnalysis={actions.onDeleteAnalysis} {...props} /></QueryClientProvider>);
   return screen.getAllByRole("dialog", { hidden: true })[0];
 };
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
@@ -112,11 +115,35 @@ it("shows no dates for links without a period and no window cost as a lifetime o
 it("opens each group of settings on its own part; Escape closes only that window", async () => {
   show();
   await tab("Settings");
-  for (const [name, part] of [["Publishing", "bot"], ["Prices and economics", "economics"], ["Appearance and links", "appearance"], ["Sync", "sources"], ["Slots", "schedule"]]) {
+  for (const [name, part] of [["Publishing", "bot"], ["Prices", "economics"], ["Economics", "economics"], ["Appearance and links", "appearance"], ["Sync", "sources"], ["Slots", "schedule"]]) {
     await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
     expect(await screen.findByText(`settings ${part}`)).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByText(`settings ${part}`)).toBeNull();
   }
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("names the next free time of the day from the list, and the day alone when it is unknown", async () => {
+  const slot = (scheduledAt: string, state: string) => ({ channelId: "1", scheduledAt, state });
+  const availability = vi.spyOn(telegramAdSalesApi, "availability").mockResolvedValue({ slots: [
+    slot("2090-01-10T16:30:00.000Z", "AVAILABLE"), slot("2090-01-10T08:00:00.000Z", "SOLD"), slot("2090-01-10T10:00:00.000Z", "AVAILABLE"),
+  ] } as never);
+  const channel = testChannel("1", {}, { bookingSchedule: { nextAvailableDate: "2090-01-10" } });
+  const sheet = show(channel);
+  expect(text(sheet)).toMatch(/Next free dayJan 10/);
+  expect(await screen.findByText("Next free time")).toBeInTheDocument();
+  expect(text(sheet)).toMatch(/Next free timeJan 10 2090, 12:00/);
+  // The whole day of the workspace, not of UTC.
+  expect(availability).toHaveBeenCalledWith({ from: "2090-01-09T22:00:00.000Z", to: "2090-01-10T22:00:00.000Z", channelIds: ["1"] });
+});
+
+it("lists the prices and the chosen times of the schedule in the settings", async () => {
+  const slots = [["a", "18:30"], ["b", "10:00"], ["c", "12:00"]].map(([id, time]) => ({ id, time, isActive: true }));
+  vi.spyOn(telegramPublicationSchedulesApi, "getAssignment").mockResolvedValue({
+    selectionMode: "SUBSET", selectedSlotIds: ["a", "b"], schedule: { name: "Usual day", slots } } as never);
+  show(testChannel("1", {}, { hasPublicationSchedule: true }));
+  await tab("Settings");
+  expect(await screen.findByRole("button", { name: /Usual day: 10:00, 18:30$/ })).toBeInTheDocument();
+  expect(text(screen.getByRole("button", { name: /^Prices/ }))).toBe("Prices120 ₴, 150.50 ₴, 175 ₴");
 });
