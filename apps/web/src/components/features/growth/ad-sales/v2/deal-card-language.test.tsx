@@ -35,8 +35,8 @@ function wrap(node: React.ReactNode, design: "classic" | "v2") {
     </I18nProvider></AppearanceProvider>,
   );
 }
-const openCard = (design: "classic" | "v2") => wrap(<SaleDetailsModal
-  open sale={deal} onClose={vi.fn()} accounts={[{ id: "usd", name: "Карта", currency: "USD", isActive: true }] as unknown as Account[]}
+const openCard = (design: "classic" | "v2", sale = deal) => wrap(<SaleDetailsModal
+  open sale={sale} onClose={vi.fn()} accounts={[{ id: "usd", name: "Карта", currency: "USD", isActive: true }] as unknown as Account[]}
   channels={[{ id: "c", title: "Канал" }] as unknown as TelegramChannel[]} productsByChannelId={{ c: [] }} settings={undefined} rates={undefined}
   onSave={vi.fn(async () => undefined)} onAction={vi.fn(async () => undefined)} onDeletePayment={vi.fn(async () => undefined)} onCreatePayment={vi.fn(async () => undefined)}
   onChangeCurrency={vi.fn(async () => undefined)} systemBotConnected
@@ -51,9 +51,9 @@ const latin = () => screen.getAllByRole("dialog", { hidden: true }).flatMap((dia
 
 describe("deal card language", () => {
   it("shows no English in the Russian v2 card, its payment, client and placement parts", () => {
-    openCard("v2");
+    const { unmount } = openCard("v2");
     expect(screen.getByRole("heading", { name: "Сделка" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Записать остаток/ })).toBeInTheDocument();
+    expect(screen.getByText("получено")).toBeInTheDocument();
     expect(latin()).toEqual([]);
     const edit = (card: string) => fireEvent.click(screen.getByRole("button", { name: `Изменить: ${card}` }));
     edit("Оплата");
@@ -65,10 +65,6 @@ describe("deal card language", () => {
     expect(latin()).toEqual([]);
     fireEvent.click(within(screen.getAllByRole("dialog")[1]).getByRole("button", { name: "Назад" }));
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
-    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Записать остаток/ }));
-    expect(screen.getByRole("heading", { name: "Новая оплата" })).toBeInTheDocument();
-    expect(latin()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
     edit("Когда");
     fireEvent.click(screen.getByRole("button", { name: "Дата, время или формат для всех" }));
@@ -89,6 +85,11 @@ describe("deal card language", () => {
       expect(latin().filter((word) => !/^(MP|WebM|GIF|https|me)$/.test(word))).toEqual([]);
     }
     expect(screen.getByRole("button", { name: "Получить из бота" })).toBeInTheDocument();
+    expect(latin()).toEqual([]);
+    unmount();
+    openCard("v2", { ...deal, totalPaidAmount: "0", outstandingAmount: "20", payments: [] } as unknown as TelegramAdSale);
+    fireEvent.click(screen.getByRole("button", { name: "Записать оплату" }));
+    expect(screen.getByRole("heading", { name: "Новая оплата" })).toBeInTheDocument();
     expect(latin()).toEqual([]);
   });
 

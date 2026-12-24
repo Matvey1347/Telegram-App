@@ -5,7 +5,7 @@ import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepFold, StepGroup, StepHint, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
+import { sumMoneyAmounts, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
@@ -14,7 +14,8 @@ import { resolvePaymentTime } from "../payment-time";
 import type { RegisterPaymentPayload } from "../register-payment-form";
 import { useDealCurrencyChange } from "../use-deal-currency-change";
 import { useRegisterPayment } from "../use-register-payment";
-import type { DealView } from "./deal-card-window";
+import { outstandingAmount } from "./deal-figures";
+import type { DealView } from "./deal-view";
 import { PaymentFields } from "./payment-fields";
 import { placementDateText } from "./placement-rows";
 import { activePlacements } from "./sales-list-model";
@@ -93,24 +94,25 @@ export function PaymentView({ overview, payment, dirty }: { overview: DealOvervi
   </>;
 }
 
-/** «Новая оплата»: the first one, the remainder, or one more part. */
+/** «Новая оплата»: it closes a regular deal; a deal paid per lead may get several. */
 export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewProps; onSubmit: (payload: RegisterPaymentPayload) => Promise<void> }) {
   const { t } = useDealText();
   const format = useDealMoney();
   const { sale, paymentTimezone = "UTC" } = overview;
   const currency = sale.settlementCurrency;
   const form = useRegisterPayment({ sale, accounts: overview.accounts, defaultCurrency: currency, paymentTimezone, onSubmit });
-  const outstanding = toNumber(sale.outstandingAmount);
+  const leads = sale.dealKind === "LEADS", received = toNumber(sale.totalPaidAmount);
+  const left = (paid: number) => outstandingAmount({ leads, total: toNumber(sale.totalAgreedAmount), received: paid });
+  const after = left(sumMoneyAmounts([received, form.amount]));
   const covered = form.allocation.allocations.length;
   return <>
-    {outstanding > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
-      total: format(sale.totalAgreedAmount, currency), received: format(sale.totalPaidAmount, currency), left: format(outstanding, currency) })}</p>}
+    {leads && left(received) > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
+      total: format(sale.totalAgreedAmount, currency), received: format(received, currency), left: format(left(received), currency) })}</p>}
     {!form.preferredAccount && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.noAccount", { currency })}</p>}
     <PaymentFields payment={form.payment} accounts={form.matchingAccounts} timezone={paymentTimezone} onChange={form.change} />
     {form.amount > 0 && <div className="mb-4 rounded-2xl border border-neutral-800 px-4 py-3 text-[15px]">
       {covered > 0 && <p>{t(covered === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: covered })}</p>}
-      {outstanding > 0 && <p>{form.amount < outstanding
-        ? t("dealCard.pay.after", { amount: format(outstanding - form.amount, currency) }) : t("dealCard.pay.afterPaid")}</p>}
+      {left(received) > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}
       {form.allocation.unallocatedAmount !== "0" && <p className="text-[13px] text-neutral-500">
         {t("dealCard.payment.unallocated", { amount: `${form.allocation.unallocatedAmount} ${form.payment.currency}` })}</p>}
     </div>}

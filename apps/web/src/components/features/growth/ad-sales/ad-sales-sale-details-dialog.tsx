@@ -168,7 +168,7 @@ export function AdSalesSaleDetailsDialog({
             ? {
                 advertiserId: null,
                 advertiserName:
-                  draft.buyerContact.replace(/^@/, "") || draft.advertiserName || "Advertiser",
+                  draft.buyerContact.replace(/^@/, "") || draft.advertiserName || (v2 ? "Direct sale" : "Advertiser"),
                 advertiserContact: draft.buyerContact || null,
                 advertiserTelegram: draft.buyerContact.startsWith("@")
                   ? draft.buyerContact
@@ -310,11 +310,7 @@ export function AdSalesSaleDetailsDialog({
           if (placementId) {
             const channelIds = sale.placements.map((item) => item.telegramChannelId);
             try {
-              // Cancelling only marks the placement, so its scheduled post leaves Telegram first:
-              // when that fails the placement stays as it was.
-              if (placement.managedPostId) {
-                await telegramChannelsApi.deleteManagedPost(placement.telegramChannelId, placement.managedPostId, true);
-              }
+              // The server takes the waiting post off itself, once it has checked rights and payments.
               await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {}, true);
               pushToast(t("dealCard.placement.cancelled"), "success");
             } catch (error) {

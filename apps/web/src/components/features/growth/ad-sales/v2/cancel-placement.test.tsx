@@ -11,12 +11,11 @@ let act: React.ComponentProps<typeof SaleDetailsModal>["onAction"];
 vi.mock("../ad-sales-sale-details-modal", () => ({ SaleDetailsModal: ({ onAction }: { onAction: typeof act }) => { act = onAction; return null; } }));
 
 const sale = { id: "sale", placements: [{ id: "p", telegramChannelId: "c", managedPostId: "post" }] } as unknown as TelegramAdSale;
-const calls: string[] = [];
 const refresh = vi.fn(async () => undefined);
 beforeEach(() => {
-  calls.length = 0; refresh.mockClear(); vi.restoreAllMocks();
-  vi.spyOn(telegramChannelsApi, "deleteManagedPost").mockImplementation(async (channel, post) => { calls.push(`delete ${channel}/${post}`); return {} as never; });
-  vi.spyOn(telegramAdSalesApi, "cancelPlacement").mockImplementation(async (id, placement) => { calls.push(`cancel ${id}/${placement}`); return {} as never; });
+  refresh.mockClear(); vi.restoreAllMocks();
+  vi.spyOn(telegramChannelsApi, "deleteManagedPost").mockResolvedValue({} as never);
+  vi.spyOn(telegramAdSalesApi, "cancelPlacement").mockResolvedValue({} as never);
   const noop = vi.fn();
   render(<ToastProvider><AdSalesSaleDetailsDialog selectedSale={sale} selectedSaleId="sale" setSelectedSaleId={noop} accounts={[]} channels={[]} productsByChannelId={{}}
     settings={undefined} rates={undefined} queryClient={new QueryClient()} setPostEditorPlacement={noop} setPostTitle={noop} setPostText={noop} setPostImages={noop}
@@ -24,16 +23,17 @@ beforeEach(() => {
 });
 
 describe("cancelling one placement", () => {
-  it("takes the scheduled post off first, then cancels the placement", async () => {
+  it("is one request: the server checks rights and payments before it takes the post off", async () => {
     await act(sale, "cancel", sale.placements[0]);
-    expect(calls).toEqual(["delete c/post", "cancel sale/p"]);
+    expect(telegramAdSalesApi.cancelPlacement).toHaveBeenCalledExactlyOnceWith("sale", "p", {}, true);
+    expect(telegramChannelsApi.deleteManagedPost).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it("leaves the placement alone when Telegram did not give the post back", async () => {
-    vi.mocked(telegramChannelsApi.deleteManagedPost).mockRejectedValueOnce(new Error("Telegram is busy"));
+  it("leaves the post alone when the server refuses a paid placement", async () => {
+    vi.mocked(telegramAdSalesApi.cancelPlacement).mockRejectedValueOnce(new Error("Paid placement cannot be cancelled"));
     await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow();
-    expect(calls).toEqual([]);
+    expect(telegramChannelsApi.deleteManagedPost).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
   });
 });

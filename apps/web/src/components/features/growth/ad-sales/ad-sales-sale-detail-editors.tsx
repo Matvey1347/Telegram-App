@@ -102,7 +102,7 @@ export type PlacementEditorProps = {
   onSave: (
     draft?: PlacementManagedPostDraft,
     attachment?: { telegramPostUrl?: string; telegramPostId?: string },
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   saving: boolean;
   error: string;
   workspaceId?: string | null;
@@ -455,7 +455,7 @@ export function SaveFooter({
 }: {
   error: string;
   saving: boolean;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<boolean | void>;
   onDeletePublications?: () => Promise<void>;
   deletingPublications?: boolean;
 }) {

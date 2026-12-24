@@ -6,6 +6,7 @@ import { MemberSelect } from "@/components/features/workspace/member-select";
 import { Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepField, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useI18n } from "@/providers/i18n-provider";
 import { canonicalTelegramUsername, dedupeAdvertisersByTelegramIdentity } from "../../crm/crm-client-field";
 import { adSaleOriginOptions } from "../ad-sale-origin";
@@ -25,9 +26,9 @@ export function DealClientStep(props: DealOverviewProps) {
     return () => window.clearTimeout(timer);
   }, [typed]);
   const searching = !selectedAdvertiserId && typed.length >= 2;
-  const found = useQuery({ queryKey: ["telegram-ad-sales", "deal-clients", query], queryFn: () => onSearchAdvertisers!(query),
+  const found = useQuery({ queryKey: telegramAdSalesKeys.clientSearch(query), queryFn: () => onSearchAdvertisers!(query),
     enabled: Boolean(onSearchAdvertisers) && searching && query.length >= 2, staleTime: 30_000 });
-  const recent = useQuery({ queryKey: ["telegram-ad-sales", "recent-buyers"],
+  const recent = useQuery({ queryKey: telegramAdSalesKeys.recentBuyers(),
     queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }), staleTime: 60_000 });
   const clients = searching ? dedupeAdvertisersByTelegramIdentity(found.data ?? []).slice(0, 6) : recentBuyers(recent.data?.items ?? []);
   const pick = props.onSelectAdvertiser;

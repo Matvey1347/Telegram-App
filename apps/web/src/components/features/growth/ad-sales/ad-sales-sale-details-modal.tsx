@@ -24,7 +24,8 @@ import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { DealCardLoading, DealCardWindow, type DealView } from "./v2/deal-card-window";
+import { DealCardLoading, DealCardWindow } from "./v2/deal-card-window";
+import type { DealView } from "./v2/deal-view";
 
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
@@ -333,10 +334,10 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         payment.paidTime !== channelLocalTime(original.paidAt, paymentTimezone) ||
         payment.notes !== (original.notes ?? "");
   };
+  const clientChanged = selectedAdvertiserId !== sale.advertiserId || buyerContact !== savedBuyer(sale);
   // Only the v2 card asks: it shows «Save» on the first screen once something typed waits for it.
   const dirty = v2 && (freeDeal || Boolean(pricing.pricing || pricing.error) || origin !== sale.origin ||
-    sellerMemberId !== (sale.sellerMemberId ?? sale.assignedMemberId ?? "") || selectedAdvertiserId !== sale.advertiserId ||
-    buyerContact !== savedBuyer(sale) || placements.some(placementChanged) || payments.some(paymentChanged));
+    sellerMemberId !== (sale.sellerMemberId ?? sale.assignedMemberId ?? "") || clientChanged || placements.some(placementChanged) || payments.some(paymentChanged));
 
   const picked = pickedClient && pickedClient.id === selectedAdvertiserId && pickedClient.id !== sale.advertiserId ? pickedClient : null;
   // The v2 client step takes a username without "@", as the sale window does.
@@ -344,7 +345,13 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
 
   // The v2 card stays open after an action and shows the fresh deal, which would drop what was typed.
   const requireNoDraft = () => { if (dirty) throw new Error(t("dealCard.error.unsaved")); };
+  /** The shared post is written past the deal's own save, so the v2 card checks the same things here. */
+  const requireFreshDeal = () => {
+    if (v2 && stale) throw new Error(t("dealCard.error.staleSave"));
+    requireNoDraft();
+  };
 
+  /** Resolves to false when nothing was saved, so that the screen keeps what it holds. */
   const save = async (
     placementId?: string | string[],
     managedPostDraft?: PlacementManagedPostDraft,
@@ -455,11 +462,14 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           };
         }),
       }), { successMessage: t("dealCard.saved") });
-      if (result.status === "success") finish();
+      if (result.status !== "success") return false;
+      finish();
+      return true;
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : t("dealCard.error.save"),
       );
+      return false;
     }
   };
 
@@ -486,7 +496,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         currency={currency} total={pricing.total} received={pricing.received} />
     ) : null,
     pricingTotal: pricing.total,
+    leadDraft: pricing.leads ? priceDraft : undefined,
     selectedAdvertiserId,
+    clientChanged,
     selectedClient: v2 && picked ? picked : sale.advertiserId
       ? {
           id: sale.advertiserId,
@@ -505,7 +517,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     onSelectAdvertiser: (advertiser) => {
       setPickedClient(advertiser);
       setSelectedAdvertiserId(advertiser?.id ?? null);
-      if (advertiser) {
+      // The deal's own client chosen again is no change: the contact is the stored one.
+      if (v2 && advertiser && advertiser.id === sale.advertiserId) setBuyerContact(savedBuyer(sale));
+      else if (advertiser) {
         setBuyerContact(
           advertiser.telegramUsername ??
             advertiser.email ??
@@ -523,7 +537,12 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     onSellerMember: setSellerMemberId,
     onBuyerContact: setBuyerContact,
     onPlacement: setSelectedId,
-    onSharedPost: props.onUpdateSharedPost ? () => setSharedPostOpen(true) : undefined,
+    onSharedPost: props.onUpdateSharedPost
+      ? () => {
+          if (dirty) setError(t("dealCard.error.unsaved"));
+          else setSharedPostOpen(true);
+        }
+      : undefined,
     productsByChannelId: props.productsByChannelId,
     onApplyAll: applyChangesToAllPlacements,
     drafts: placements,
@@ -581,14 +600,15 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       onSave={async (nextDraft) => {
         const update = props.onUpdateSharedPost;
         if (!update) throw new Error(t("dealCard.error.sharedUnavailable"));
+        requireFreshDeal();
         const result = await run(() => update(sale, nextDraft), { successMessage: t("dealCard.sharedPostSaved") });
         if (result.status === "success") finish();
       }}
-      onRecreateViaBot={() =>
-        props.onRecreateSharedPostViaBot
-          ? props.onRecreateSharedPostViaBot(sale)
-          : Promise.reject(new Error(t("dealCard.error.recreateUnavailable")))
-      }
+      onRecreateViaBot={async () => {
+        if (!props.onRecreateSharedPostViaBot) throw new Error(t("dealCard.error.recreateUnavailable"));
+        requireFreshDeal();
+        await props.onRecreateSharedPostViaBot(sale);
+      }}
     />
   ) : null;
   const placementEditor: PlacementEditorProps | null = placement && draft ? {
@@ -635,7 +655,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       sharedPost={sharedPostEditor}
       placement={placementEditor}
       bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }}
-      onSavePost={(placementIds, postDraft) => save(placementIds, postDraft)}
+      onSavePost={async (placementIds, postDraft) => { await save(placementIds, postDraft); }}
       onSaveAll={async (changes) => {
         const drafts = applyChangesToAllPlacements(changes);
         if (drafts) await save(undefined, undefined, undefined, drafts);

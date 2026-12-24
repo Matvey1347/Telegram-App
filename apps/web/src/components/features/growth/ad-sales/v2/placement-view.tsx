@@ -7,6 +7,7 @@ import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Select, StatusPill } from "@/components/ui/v2/primitives";
 import { Chip, StepAvatar, StepChoice, StepField, StepFold, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
+import { sumMoneyAmounts } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
 import { PostMetrics } from "../ad-sale-post-metrics";
@@ -15,9 +16,10 @@ import { PlacementPostComposer } from "../placement-post/placement-post-composer
 import { hasPlacementPostContent } from "../placement-post/placement-post-content";
 import { usePlacementPost } from "../use-placement-post";
 import { AskWindow } from "./ask-window";
-import type { DealPart } from "./deal-card-window";
+import type { DealPart } from "./deal-view";
 import type { BusyTime } from "./placement-overlap";
-import { placementDateText, useMinuteClock, withDraftTime } from "./placement-rows";
+import { withDraftTime } from "./placement-draft";
+import { placementDateText, useMinuteClock } from "./placement-rows";
 import { canCancelPlacement, placementStage, stageTone } from "./placement-stage";
 import { placementStateText } from "./sales-list-model";
 import { useDealMoney } from "./use-deal-money";
@@ -31,7 +33,7 @@ export function OverlapWarning({ overlap, channel, timezone, onMove }: { overlap
   return <div role="status" className="mb-3 flex items-center gap-3 rounded-2xl bg-amber-950 px-3.5 py-2.5 text-[13px] text-amber-300">
     <TriangleAlert size={18} aria-hidden className="shrink-0" />
     <p className="min-w-0 flex-1 wrap-anywhere"><b className="block text-[15px] font-[600]">{t("dealCard.placement.overlap")}</b>
-      {t("dealCard.placement.overlapWith", { channel, time: placementDateText(overlap.at, timezone, locale), title: overlap.title })}</p>
+      {t("dealCard.placement.overlapWith", { channel, time: placementDateText(overlap.at, timezone, locale), title: overlap.own ? t("dealCard.placement.overlapOwn") : overlap.title })}</p>
     {onMove && <button type="button" onClick={onMove} className="min-h-11 shrink-0 text-[15px] font-[600]">{t("dealCard.placement.move")}</button>}
   </div>;
 }
@@ -48,7 +50,8 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
   const stage = placementStage(placement);
   const paid = (sale.payments ?? []).some((payment) => payment.status !== "VOIDED" &&
     payment.allocations?.some((allocation) => allocation.telegramAdSalePlacementId === placement.id));
-  const left = Number(draft.agreedPrice) - Number(placement.paidAllocatedAmount || 0);
+  // A payment closes a regular deal, so only a deal paid per lead still waits for a part of the price.
+  const left = sale.dealKind === "LEADS" ? sumMoneyAmounts([draft.agreedPrice, -Number(placement.paidAllocatedAmount || 0)]) : 0;
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
 
   const choose = (next: Source) => {

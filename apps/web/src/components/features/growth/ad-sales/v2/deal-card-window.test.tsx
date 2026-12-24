@@ -60,12 +60,25 @@ describe("v2 deal window", () => {
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
-  it("records only the remainder of a partly paid deal, next to the payment it already has", async () => {
+  it("treats one recorded payment as the whole payment of a regular deal", () => {
     render(card(paid));
-    fireEvent.click(button(/^Record the remaining .*6/));
-    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("6");
+    expect(screen.getByText("Received", { selector: ".rounded-full" })).toBeInTheDocument();
+    expect(screen.queryByText("Left to receive")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Record/ })).toBeNull();
+    edit("Payment");
+    expect(screen.queryByRole("button", { name: /payment$/i })).toBeNull();
+    fireEvent.click(button(/^Telegram channel/));
+    expect(screen.queryByText("Left to receive")).toBeNull();
+  });
+
+  it("keeps taking parts of the money for a leads deal", async () => {
+    const leads = { ...paid, dealKind: "LEADS", leadUnitPrice: "5", leadCount: 2 } as TelegramAdSale;
+    render(card(leads));
+    expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent(/Received4 USDLeft to receive6 USD/);
     fireEvent.click(button("Record payment"));
-    await waitFor(() => expect(props.onCreatePayment).toHaveBeenCalledWith(paid, expect.objectContaining({
+    expect(screen.getByText("Deal 10 USD, received 4 USD, left 6 USD")).toBeInTheDocument();
+    fireEvent.click(button("Record payment"));
+    await waitFor(() => expect(props.onCreatePayment).toHaveBeenCalledWith(leads, expect.objectContaining({
       amount: 6, allocations: [{ placementId: "p", amount: 6 }],
     })));
   });
@@ -104,8 +117,13 @@ describe("v2 deal window", () => {
   });
 
   it("sends an unpaid leads deal to «Leads paid», unless something typed would be lost", () => {
-    const leads = { ...deal, status: "RESERVED", dealKind: "LEADS", leadUnitPrice: "5", leadCount: 2 } as TelegramAdSale;
+    // The server marks a new leads deal as having no money until it is paid.
+    const leads = { ...deal, status: "RESERVED", dealKind: "LEADS", leadUnitPrice: null, leadCount: null, totalAgreedAmount: "0", outstandingAmount: "0", financeSkipped: true,
+      placements: [{ ...deal.placements[0], agreedPrice: "0" }] } as unknown as TelegramAdSale;
     render(card(leads, { onPayLeads: vi.fn() }));
+    expect(screen.getByText("Not paid")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent("no price set");
+    expect(screen.queryByText("Free")).toBeNull();
     fireEvent.click(button("Leads paid"));
     expect(props.onPayLeads).toHaveBeenCalledOnce();
     edit("Client");
@@ -123,7 +141,7 @@ describe("v2 deal window", () => {
     expect(review("Where")).toHaveTextContent("City");
     expect(review("Where")).not.toHaveTextContent("Dropped");
     expect(review("When")).toHaveTextContent("Fri 1 Mar 10:00");
-    expect(review("Payment")).toHaveTextContent(/Amount10 USDReceived4 USDLeft to receive6 USDAccount.*Card/);
+    expect(review("Payment")).toHaveTextContent(/Amount10 USDReceived4 USDAccount.*Card/);
     expect(review("Post")).toHaveTextContent("No post");
     expect(button("Add: Post")).toBeInTheDocument();
   });

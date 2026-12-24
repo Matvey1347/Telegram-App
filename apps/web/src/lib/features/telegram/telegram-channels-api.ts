@@ -696,11 +696,10 @@ export function createTelegramChannelsApi({
               payload,
             )
           ).data,
-    deleteManagedPost: async (channelId: string, postId: string, silent = false) =>
+    deleteManagedPost: async (channelId: string, postId: string) =>
       (
         await api.delete<TelegramManagedPost>(
           `/telegram-channels/${channelId}/managed-posts/${postId}`,
-          silent ? silentFeedbackConfig : undefined,
         )
       ).data,
     deleteManagedPosts: async (

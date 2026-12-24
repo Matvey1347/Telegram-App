@@ -1,7 +1,12 @@
 import type { TelegramAdSale, TelegramDashboardCalendar } from "@telegram-system/shared";
 
-export type BusyTime = { channelId: string; at: number; until: number; title: string };
-const MINUTE = 60_000;
+/** `own` is another placement of the same deal: it has no title of its own. */
+export type BusyTime = { channelId: string; at: number; until: number; title: string; own?: boolean };
+/** A placement of the deal at the time and with the format typed in the card. */
+export type DealTime = { id: string; channelId: string; at: number; topMinutes: number | null; ahead: boolean };
+const MINUTE = 60_000, DAY = 86_400_000;
+/** The calendar answers for at most 62 days at once. */
+const MAX_WINDOW = 60 * DAY;
 
 /** What else goes out in these channels: other deals' ads with their time on top, and single posts. */
 export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements" | "publications">, sale: TelegramAdSale): BusyTime[] {
@@ -17,6 +22,21 @@ export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements"
       return { channelId: item.channelId, at, until: at, title: item.title };
     }),
   ];
+}
+
+/** The deal's other placements: two of them in one channel can take each other's time on top. */
+export const ownTimes = (times: DealTime[], exceptId: string): BusyTime[] => times.filter((item) => item.id !== exceptId)
+  .map((item) => ({ channelId: item.channelId, at: item.at, until: item.at + (item.topMinutes ?? 0) * MINUTE, title: "", own: true }));
+
+/** The days around these moments, in as many reads as they need. Whole days, so typing a time does not ask the server again. */
+export function calendarWindows(moments: number[]) {
+  const windows: Array<{ from: number; to: number }> = [];
+  for (const day of [...new Set(moments.map((at) => Math.floor(at / DAY) * DAY))].sort((a, b) => a - b)) {
+    const last = windows.at(-1), to = day + 3 * DAY;
+    if (last && to - last.from <= MAX_WINDOW) last.to = to;
+    else windows.push({ from: day - 2 * DAY, to });
+  }
+  return windows.map(({ from, to }) => ({ from: new Date(from).toISOString(), to: new Date(to).toISOString() }));
 }
 
 /** The first thing that shares the time on top with this placement. */

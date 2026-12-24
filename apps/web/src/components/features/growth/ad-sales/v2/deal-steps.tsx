@@ -8,7 +8,7 @@ import { sharesOnePost } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { placementsAhead } from "./apply-all-view";
 import { placementsWithoutPost, type DealBot } from "./deal-bot-post-view";
-import type { DealPart, DealView } from "./deal-card-window";
+import type { DealPart, DealView } from "./deal-view";
 import { PaymentRows } from "./payment-views";
 import { PlacementRows } from "./placement-rows";
 import { ViewFooter } from "./view-footer";
@@ -27,7 +27,7 @@ export function PlacementsStep({ overview, part, bot, onView }: {
     {free > 1 && <StepRow avatar={<StepIcon Icon={Send} tone="sky" />} title={t("dealCard.bot.addShared")} onClick={() => onView("bot-post")} />}
     {part === "post" && onSharedPost && sharesOnePost(sale) && <StepRow avatar={<StepIcon Icon={FileText} tone="sky" />}
       title={t("dealCard.all.sharedRow")} caption={t("dealCard.all.sharedRowHint")} onClick={onSharedPost} />}
-    <PlacementRows sale={sale} drafts={overview.drafts} channels={overview.channels}
+    <PlacementRows sale={sale} drafts={overview.drafts} freeDeal={overview.freeDeal} channels={overview.channels}
       productsByChannelId={overview.productsByChannelId} onPlacement={overview.onPlacement} />
   </>;
 }
@@ -45,7 +45,7 @@ export function MoneyStep({ overview, dirty, onView, onNewPayment }: {
     {onNewPayment && <div className="mb-5"><StepRow avatar={<StepIcon Icon={Plus} tone="green" />}
       title={t(received ? "dealCard.pay.another" : "dealCard.pay.record")} onClick={onNewPayment} /></div>}
     {sale.placements.length > 0 && <StepGroup title={t("dealCard.summary.prices")}>
-      <PlacementRows sale={sale} drafts={overview.drafts} channels={overview.channels}
+      <PlacementRows sale={sale} drafts={overview.drafts} freeDeal={overview.freeDeal} channels={overview.channels}
         productsByChannelId={overview.productsByChannelId} onPlacement={overview.onPlacement} />
     </StepGroup>}
     {overview.onFreeDeal && <StepSwitch label={t("dealCard.finance.free")} checked={overview.freeDeal ?? false} onChange={overview.onFreeDeal}

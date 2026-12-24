@@ -34,12 +34,13 @@ describe("SalesListV2", () => {
     const onCreateSale = vi.fn();
     wrap(<SalesListV2 {...listProps} onOpenSale={onOpenSale} onCreateSale={onCreateSale} sales={[
       sale("a", "Ann", "2026-03-01", "10", "0"), sale("b", "Bob", "2026-03-02", "0", "10"),
-      sale("c", "Cat", "2026-03-05", "4", "6"), sale("d", "Dan", "2026-02-20", "0", "10"),
+      { ...sale("c", "Cat", "2026-03-05", "4", "6"), dealKind: "PLACEMENT" }, sale("d", "Dan", "2026-02-20", "0", "10"),
     ]} />);
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Today", "Upcoming", "Past"]);
     expect(screen.getAllByRole("button", { name: /^Open deal/ }).map((b) => b.textContent)).toEqual(["Bob", "Cat", "Ann", "Dan"]);
-    expect(screen.getByText("Received")).toBeInTheDocument();
-    expect(screen.getByText("Partially received")).toBeInTheDocument();
+    // One payment closes a regular deal, so a smaller sum is not «partially received».
+    expect(screen.getAllByText("Received")).toHaveLength(2);
+    expect(screen.queryByText("Partially received")).toBeNull();
     expect(screen.getAllByText("Not paid")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Sold an ad" }));
     expect(onCreateSale).toHaveBeenCalled();
