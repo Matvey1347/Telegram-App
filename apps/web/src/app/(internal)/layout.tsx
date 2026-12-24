@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { AppProvider } from "@/providers/app-provider";
 import { APP_LOCALE_COOKIE, normalizeAppLocale } from "@/i18n/types";
 import { appearanceScript } from "@/lib/appearance";
-import { NEW_DESIGN_HEADER } from "@/lib/new-design-url";
 import { serverAppearance } from "@/lib/server-appearance";
 import "./nexeloq-v2.css";
 import "./nexeloq-v2/charts.css";
@@ -18,10 +17,8 @@ const GREEN_ICONS: Metadata["icons"] = {
 
 /** The new design has the green icon, classic the blue one. An app installed from the new design starts in it. */
 export async function generateMetadata(): Promise<Metadata> {
-  const cookieStore = await cookies();
-  const newDesign = (await headers()).has(NEW_DESIGN_HEADER);
-  const { design } = resolveAppearance(cookieStore.get(APPEARANCE_COOKIE)?.value, cookieStore.get(DESIGN_OVERRIDE_COOKIE)?.value);
-  return newDesign || design === "v2" ? { manifest: "/new.webmanifest", icons: GREEN_ICONS } : {};
+  const { shown } = await serverAppearance();
+  return shown.design === "v2" ? { manifest: "/new.webmanifest", icons: GREEN_ICONS } : {};
 }
 
 export default async function InternalLayout({ children }: { children: React.ReactNode }) {
