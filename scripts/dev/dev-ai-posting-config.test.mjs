@@ -116,13 +116,13 @@ test("every env file the API, Prisma or Next may load is covered by blanking", (
   for (const file of [".env", "apps/api/.env", "apps/web/.env.local", "apps/web/.env.development.local"]) assert.ok(ENV_FILE_CANDIDATES.includes(file), file);
 });
 
-test("the JWT secret survives launcher restarts while bot encryption stays fresh", () => {
+test("the local secrets survive launcher restarts, so sign-ins and saved connections stay", () => {
   const file = join(mkdtempSync(join(tmpdir(), "nexeloq-secrets-")), "secrets.json");
   const first = persistedLocalSecrets(file);
   const second = persistedLocalSecrets(file);
   assert.equal(second.jwt, first.jwt);
   assert.ok(first.jwt.length >= 32);
-  assert.notEqual(second.botEncryption, first.botEncryption);
+  assert.equal(second.botEncryption, first.botEncryption);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).jwt, first.jwt);
   assert.equal(statSync(file).mode & 0o777, 0o600);
 });

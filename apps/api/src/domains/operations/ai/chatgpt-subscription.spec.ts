@@ -190,6 +190,18 @@ ${scenario}`);
     expect(spawned).not.toHaveBeenCalled();
   });
 
+  it('shares the developer user only for the local database outside production', () => {
+    const resolve = (env: Record<string, string>) => {
+      const values: Record<string, string> = { DATABASE_ENV: 'local', NODE_ENV: 'development', CODEX_LOCAL_HOME: '/tmp/codex-local', ...env };
+      const getuid = jest.spyOn(process as { getuid: () => number }, 'getuid').mockReturnValue(1000);
+      new AiDeploymentConfig({ get: (key: string) => values[key] } as never);
+      getuid.mockRestore();
+      return codexHost.localHome;
+    };
+    expect([resolve({}), resolve({ DATABASE_ENV: 'production' }), resolve({ NODE_ENV: 'production' }), resolve({ CODEX_LOCAL_HOME: '' })])
+      .toEqual(['/tmp/codex-local', null, null, null]);
+  });
+
   it('requires root on a real server', () => {
     const getuid = jest.spyOn(process, 'getuid');
     expect([0, 1000].map((uid) => { getuid.mockReturnValue(uid); return host.isolated(); })).toEqual([true, false]);

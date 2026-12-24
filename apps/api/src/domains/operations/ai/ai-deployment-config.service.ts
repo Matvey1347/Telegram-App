@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { codexHost } from './codex-cli';
 
 /** Internal AI execution settings. Finance reads the same server key and applies its own subscription policy. */
 @Injectable()
@@ -25,6 +26,12 @@ export class AiDeploymentConfig {
     this.apiKey =
       config.get<string>('INTERNAL_AI_OPENAI_API_KEY')?.trim() || undefined;
     this.configured = Boolean(this.apiKey);
+    codexHost.localHome =
+      config.get<string>('DATABASE_ENV') === 'local' &&
+      runtimeEnvironment !== 'production' &&
+      process.getuid?.() !== 0
+        ? config.get<string>('CODEX_LOCAL_HOME') || null
+        : null;
   }
   key() {
     return this.apiKey;

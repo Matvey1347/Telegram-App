@@ -146,27 +146,27 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
   const read = () => {
     try {
       // A secret file readable by anyone but the owner is treated as leaked and replaced.
-      if ((statSync(file).mode & 0o077) !== 0) return "";
-      const jwt = JSON.parse(readFileSync(file, "utf8")).jwt;
-      return typeof jwt === "string" && jwt.length >= 32 ? jwt : "";
+      if ((statSync(file).mode & 0o077) !== 0) return null;
+      const stored = JSON.parse(readFileSync(file, "utf8"));
+      const long = (value) => typeof value === "string" && value.length >= 32;
+      return long(stored.jwt) && long(stored.botEncryption) ? stored : null;
     } catch {
-      return "";
+      return null;
     }
   };
-  let jwt = read();
-  if (!jwt) {
-    const candidate = randomBytes(32).toString("base64url");
-    mkdirSync(dirname(file), { recursive: true });
-    try {
-      rmSync(file, { force: true });
-      // Exclusive create: of two launchers started together only one wins, and both then read the winner's secret.
-      writeFileSync(file, JSON.stringify({ jwt: candidate }), { mode: 0o600, flag: "wx" });
-    } catch {
-      // Lost the race to another launcher.
-    }
-    jwt = read() || candidate;
+  const stored = read();
+  if (stored) return { jwt: stored.jwt, botEncryption: stored.botEncryption };
+  const candidate = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") };
+  mkdirSync(dirname(file), { recursive: true });
+  try {
+    rmSync(file, { force: true });
+    // Exclusive create: of two launchers started together only one wins, and both then read the winner's secrets.
+    writeFileSync(file, JSON.stringify(candidate), { mode: 0o600, flag: "wx" });
+  } catch {
+    // Lost the race to another launcher.
   }
-  return { jwt, botEncryption: randomBytes(32).toString("base64") };
+  const saved = read() ?? candidate;
+  return { jwt: saved.jwt, botEncryption: saved.botEncryption };
 }
 
 /**
@@ -212,6 +212,8 @@ export function aiPostingEnvironment({
       PORT: String(ports.api),
       API_PORT: String(ports.api),
       API_PUBLIC_URL: apiOrigin,
+      // Lets the ChatGPT subscription run on this machine without root.
+      CODEX_LOCAL_HOME: join(previewHome(), "codex"),
       FRONTEND_URL: webOrigin,
       NEXT_PUBLIC_API_URL: `${apiOrigin}/api`,
       JWT_SECRET: secrets.jwt,
