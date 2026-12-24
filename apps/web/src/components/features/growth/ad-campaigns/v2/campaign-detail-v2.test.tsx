@@ -14,6 +14,7 @@ vi.mock("../ad-campaign-detail-panels", () => ({
 }));
 vi.mock("../ad-campaign-funnel-insights", () => ({ AdCampaignFunnelInsights: () => null }));
 vi.mock("../ad-campaign-retention-panel", () => ({ RetentionPanel: () => null }));
+vi.mock("../ad-campaign-placements-panel", () => ({ PlacementsPanel: () => <p>Placements block</p> }));
 
 describe("v2 campaign page", () => {
   it("says when there is no exchange rate and prints a dash without a subscriber", () => {

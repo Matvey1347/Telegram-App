@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { CalendarDays, History, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
@@ -17,10 +17,10 @@ import { useI18n } from "@/providers/i18n-provider";
 import { canOpenNavigationPath } from "../navigation-model";
 import { useAppShellState } from "../use-app-shell-state";
 import { BottomBar } from "./bottom-bar";
-import { createActionsFor } from "./create-actions";
+import { createMenuFor } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
 import { NavigationV2 } from "./navigation-v2";
-import { RegionalPreferences } from "./regional-preferences";
+import { ThemeChoice } from "./theme-choice";
 import { useSlidePanel } from "./use-slide-panel";
 import styles from "./app-shell-v2.module.css";
 
@@ -41,11 +41,17 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
     effectiveFeatureIds: activeWorkspace?.access?.featureIds,
     effectivePermissionKeys: activeWorkspace?.access?.permissionKeys,
   };
-  const createActions = createActionsFor(activeWorkspace?.access);
+  const createActions = createMenuFor(activeWorkspace?.access);
   const openCreate = createActions.length ? () => setCreateOpen(true) : undefined;
   const refresh = () => void shell.handleGlobalRefresh();
   const accountName = currentAccount?.name || currentAccount?.email || t("navigation.user");
   const collapseLabel = t(sidebarCollapsed ? "navigation.expandMenu" : "navigation.collapseMenu");
+
+  const avatar = (
+    <IconAvatar icon={currentAccount?.avatarPresentation} label={accountName} bordered={false} size="md" className="!rounded-full shrink-0" />
+  );
+  const accountPage = pathname === "/account" ? "page" as const : undefined;
+  const preferences = <LanguageSwitcher label={t("navigation.preferences")}><ThemeChoice /></LanguageSwitcher>;
 
   return (
     <FinanceDisplayProvider
@@ -92,7 +98,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
           <NavigationV2 pathname={pathname} workspaceId={activeWorkspace?.id} access={access} />
           <div className={styles.sidebarFoot}>
             <div className={styles.phoneOnly}>
-              <RegionalPreferences />
+              <div className={styles.regional}>{preferences}</div>
               <button type="button" className={styles.footRow} disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
                 <RefreshCw size={20} strokeWidth={1.8} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
                 {t("navigation.refreshData")}
@@ -100,8 +106,8 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
               <OldDesignLink pathname={pathname} />
             </div>
             <div className={styles.profile}>
-              <Link href="/account" aria-label={t("navigation.myProfile")} aria-current={pathname === "/account" ? "page" : undefined}>
-                <IconAvatar icon={currentAccount?.avatarPresentation} label={accountName} bordered={false} size="md" className="!rounded-full shrink-0" />
+              <Link href="/account" aria-label={t("navigation.myProfile")} aria-current={accountPage}>
+                {avatar}
                 <span className={styles.profileText}>
                   <b>{currentAccount?.name || t("navigation.myProfile")}</b>
                   <small>{currentAccount?.email || t("navigation.accountSettings")}</small>
@@ -122,7 +128,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
             <Link href="/" className={`${styles.brand} ${styles.phoneOnly}`}><SystemBrandLogo compact /></Link>
             <div className={styles.tools}>
               <div className={styles.desktopOnly}>
-                <LanguageSwitcher />
+                {preferences}
                 <button type="button" className={styles.iconButton} disabled={refreshing} aria-busy={refreshing}
                   aria-label={t("navigation.refreshData")} title={t("navigation.refreshData")} onClick={refresh}>
                   <RefreshCw size={20} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
@@ -137,6 +143,8 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
               <GlobalSearchButton />
               <NotificationCenter workspaceId={activeWorkspaceId} compact
                 enabled={shell.canViewNotifications && publicWebEnvironment.liveMode !== "operator"} />
+              <Link href="/account" className={`${styles.iconButton} ${styles.account}`} aria-label={`${t("navigation.myProfile")}: ${accountName}`}
+                title={accountName} aria-current={accountPage}>{avatar}</Link>
             </div>
           </header>
           <main className={styles.main} data-crm-inbox={pathname === "/ad-sales/inbox" || undefined}>

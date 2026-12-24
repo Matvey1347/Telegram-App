@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirectKeepingDesign } from "@/lib/redirect-keeping-design";
 
-export default function CurrenciesRedirect() {
-  redirect("/finance");
+export default async function CurrenciesRedirect() {
+  await redirectKeepingDesign("/finance");
 }

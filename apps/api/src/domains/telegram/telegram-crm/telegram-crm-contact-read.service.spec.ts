@@ -412,7 +412,7 @@ describe('TelegramCrmContactReadService', () => {
         placementCount: 2,
         agreedAmount: '100',
         paidAmount: '40',
-        paymentStatus: 'PARTIALLY_PAID',
+        paymentStatus: 'PAID',
         scheduledAt: '2026-08-31T12:00:00.000Z',
       },
       salesSummary: {

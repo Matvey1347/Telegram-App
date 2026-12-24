@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { Appearance } from "@/lib/appearance";
 import { AppShell } from "../app-shell";
 
-const mocks = vi.hoisted(() => ({ appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "" }));
-vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useSearchParams: () => new URLSearchParams(mocks.search) }));
+const mocks = vi.hoisted(() => ({ choose: vi.fn(), appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "" }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.search) }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: mocks.appearance as Appearance }) }));
 vi.mock("@/providers/i18n-provider", () => {
   const i18n = { locale: "en", setLocale: vi.fn(), t: (key: string) => key };
@@ -18,6 +18,7 @@ vi.mock("../use-workspace-switch", () => ({
   useWorkspaceSwitch: () => ({ workspaces: [], selectedWorkspaceId: "", activeWorkspaceId: "", switchWorkspace: vi.fn() }),
 }));
 vi.mock("@/components/layout/use-system-bot-workspace-sync", () => ({ useSystemBotWorkspaceSync: vi.fn() }));
+vi.mock("../use-appearance-preference", () => ({ useAccountAppearanceSync: vi.fn(), useAppearancePreference: () => ({ choose: mocks.choose, pending: false }) }));
 vi.mock("@/hooks/use-last-page-memory", () => ({ useLastPageMemory: vi.fn() }));
 vi.mock("@/providers/finance-display-provider", () => ({
   FinanceDisplayProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -52,6 +53,23 @@ describe("AppShell designs", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.body.style.overflow).toBe("");
     expect(trigger).toHaveFocus();
+  });
+
+  it("keeps the theme inside the currency and language popover", () => {
+    mount("v2");
+    fireEvent.click(screen.getAllByRole("button", { name: /^navigation\.preferences/ })[0]);
+    const popover = screen.getByRole("dialog", { name: "navigation.preferences" });
+    expect(within(popover).getByRole("group", { name: "navigation.language" })).toBeVisible();
+    const theme = within(popover).getByRole("group", { name: "navigation.theme" });
+    expect(within(theme).getByRole("button", { pressed: true })).toHaveTextContent("navigation.theme.light");
+    fireEvent.click(within(theme).getByRole("button", { name: "navigation.theme.dark" }));
+    expect(mocks.choose).toHaveBeenCalledWith({ design: "v2", theme: "dark" });
+  });
+
+  it("shows the signed-in account in the bar and at the bottom of the menu", () => {
+    const { container } = mount("v2");
+    for (const place of ["header", "[data-v2-sidebar]"])
+      expect(container.querySelector(`${place} a[href="/account"]`)).not.toBeNull();
   });
 
   it("opens the same page with its parameters in the old design", () => {

@@ -135,6 +135,18 @@ const messageGroups = [
     ],
   },
   {
+    id: "publicationCheck",
+    title: "Сверка публикаций",
+    messages: [
+      {
+        field: "publicationCheckDestination",
+        preview: "publicationCheck",
+        title: "Ежедневная сверка публикаций",
+        options: confirmationOptions,
+      },
+    ],
+  },
+  {
     id: "autopilot",
     title: "AI Posting",
     messages: [
@@ -173,13 +185,17 @@ export function PublicationNotificationSettings({
   workspaceId,
   botUsername,
   accountName,
+  draftState,
 }: {
   workspaceId: string;
   botUsername?: string | null;
   accountName?: string | null;
+  /** Lets the caller keep unsaved changes while this form is unmounted. */
+  draftState?: [Settings | null, (draft: Settings | null) => void];
 }) {
   const client = useQueryClient();
-  const [draft, setDraft] = useState<Settings | null>(null);
+  const ownDraft = useState<Settings | null>(null);
+  const [draft, setDraft] = draftState ?? ownDraft;
   const [previewOpen, setPreviewOpen] = useState<
     false | "all" | keyof PublicationNotificationPreview
   >(false);
@@ -222,6 +238,7 @@ export function PublicationNotificationSettings({
       autopilotErrorDestination: persisted.autopilotErrorDestination,
       scheduledConfirmationDestination: persisted.scheduledConfirmationDestination ?? "TELEGRAM_PRIVATE",
       publishedConfirmationDestination: persisted.publishedConfirmationDestination ?? "TELEGRAM_PRIVATE",
+      publicationCheckDestination: persisted.publicationCheckDestination ?? "TELEGRAM_GROUP",
     });
 
   return (
@@ -291,6 +308,11 @@ export function PublicationNotificationSettings({
                   </Button>
                 </div>
               ))}
+              {id === "publicationCheck" && (
+                <p className="text-sm text-neutral-400">
+                  Раз в день в 09:00: сколько запланированных на вчера постов вышло в каждом канале. Каналы, где вышло не всё, идут первыми.
+                </p>
+              )}
               {id === "coverage" && (
                 <>
                   <ToggleRow

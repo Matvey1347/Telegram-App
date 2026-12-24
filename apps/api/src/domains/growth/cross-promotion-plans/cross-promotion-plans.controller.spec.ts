@@ -68,7 +68,6 @@ describe('CrossPromotionPlansController', () => {
       'PATCH :id/details',
       'PATCH :id/draft',
       'PATCH :id/publications/:publicationId/channels/:channelId/schedule',
-      'PATCH :id/publications/:publicationId/telegram',
       'PATCH :id/publications/:publicationId/times',
       'POST :id/added-placements',
       'POST :id/merge',
@@ -81,7 +80,11 @@ describe('CrossPromotionPlansController', () => {
   it('leaves open only admission and routes that touch neither placements nor posts', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
+      // Retired: answers 410 and touches nothing.
+      'PATCH :id/publications/:publicationId/telegram',
       'PATCH :id/title',
+      // Admission of a job: refused by the job layer while the plan is held.
+      'POST :id/publication-update-jobs',
       'POST :id/publish-now-jobs',
       // Retired: answers 410 and touches nothing.
       'POST :id/publish-now-stream',
