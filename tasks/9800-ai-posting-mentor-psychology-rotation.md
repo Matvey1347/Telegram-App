@@ -1,5 +1,5 @@
 ---
-id: 9473
+id: 9800
 title: AI Posting: профиль «Ментор» и ритм каналов о психологии
 project: nexeloq
 stage: 3
