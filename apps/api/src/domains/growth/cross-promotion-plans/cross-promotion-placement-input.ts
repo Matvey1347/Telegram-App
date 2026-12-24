@@ -1,4 +1,5 @@
 import type { CrossPromotionSchedulingProgress } from '@telegram-system/shared';
+import { badRequest } from '../../../common/http/structured-http-error';
 import type { CreateTelegramManagedPostDto } from '../../telegram/telegram-channels/dto';
 import type {
   CrossPromotionChannelPlacementInput,
@@ -50,6 +51,19 @@ export function publisherScheduleTimes(dto: CreateCrossPromotionPlanDto) {
   return publisherPublications(dto)
     .flatMap((publication) => publication.placements)
     .map((placement) => Date.parse(placement.scheduledAt ?? dto.scheduledAt));
+}
+
+/** Removing the old post in Telegram takes seconds; the new time must outlast it. */
+export const REPLACEMENT_LEAD_MS = 60_000;
+
+export function assertFuturePublisherTimes(times: number[], leadMs = 0) {
+  const earliest = Date.now() + leadMs;
+  if (times.some((time) => !Number.isFinite(time) || time <= earliest)) {
+    throw badRequest(
+      'TELEGRAM_POST_SCHEDULE_IN_PAST',
+      'Every publishing post must be scheduled in the future',
+    );
+  }
 }
 
 export function withImmediatePublisherTimes(
