@@ -9,6 +9,8 @@ import { accountKeys } from "@/lib/query-keys";
 import { AppearanceProvider, useAppearance } from "@/providers/appearance-provider";
 import { useAccountAppearanceSync, useAppearancePreference } from "./use-appearance-preference";
 
+const pathname = vi.hoisted(() => ({ current: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
 vi.mock("@/lib/api", () => ({ accountApi: { updateAppearance: vi.fn() } }));
 const save = vi.mocked(accountApi.updateAppearance);
 
@@ -36,6 +38,18 @@ describe("appearance saved in the account", () => {
     document.cookie = `${APPEARANCE_COOKIE}=; Path=/; Max-Age=0`;
     document.cookie = `${DESIGN_OVERRIDE_COOKIE}=; Path=/; Max-Age=0`;
     save.mockReset();
+    pathname.current = "/";
+  });
+
+  it("on /new/... saves the theme and leaves the design of plain addresses alone", async () => {
+    pathname.current = "/new/account";
+    save.mockImplementation(async (appearance) => ({ appearance }));
+    const view = mount(null);
+    expect(view.result.current.appearance).toEqual({ design: "v2", theme: "light" });
+    act(() => view.result.current.choose({ design: "v2", theme: "dark" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("classic.dark"));
+    expect(view.result.current.appearance).toEqual({ design: "v2", theme: "dark" });
+    expect(document.cookie).toContain(`${APPEARANCE_COOKIE}=classic.dark`);
   });
 
   it("applies the account choice on a browser that never made one", () => {
