@@ -25,6 +25,8 @@ import {
   telegramAccountKeys,
 } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { SettingRows } from "@/components/ui/v2/setting-rows";
 import { AppearanceSettings } from "./appearance-settings";
 import { localizedAccountError } from "@/lib/features/workspace/account-error";
 
@@ -61,6 +63,7 @@ const accountTitle = (account: ProfileTelegramAccount) =>
 
 export function AccountWorkspace() {
   const { t } = useI18n();
+  const isV2 = useIsV2();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<AccountTab>("profile");
   const [identityMode, setIdentityMode] = useState<IdentityMode>("username");
@@ -152,13 +155,81 @@ export function AccountWorkspace() {
     onError: setPasswordError,
   });
 
+  // Hoisted: both designs render the same forms. account.data is set wherever they are called.
+  function renderProfile() {
+    return account.data ? (
+      <ProfileForm
+        data={account.data}
+        form={profileForm}
+        avatarIconId={avatarIconId}
+        setAvatarIconId={setAvatarIconId}
+        identityMode={identityMode}
+        setIdentityMode={setIdentityMode}
+        accounts={availableAccounts}
+        accountsLoading={telegramAccounts.isLoading}
+        accountsError={telegramAccounts.isError}
+        retryAccounts={() => void telegramAccounts.refetch()}
+        selectedAccount={selectedAccount}
+        selectedAccountId={selectedAccountId}
+        error={
+          profileError
+            ? localizedAccountError(
+                profileError,
+                t,
+                "account.errors.updateProfile",
+              )
+            : ""
+        }
+        pending={updateProfile.isPending}
+        onSubmit={(values) =>
+          updateProfile.mutate({
+            name: values.name,
+            email: values.email,
+            avatarIconId,
+            telegramUsername:
+              identityMode === "username"
+                ? values.telegramUsername.trim() || null
+                : null,
+            telegramUserAccountIds:
+              identityMode === "account" && selectedAccountId
+                ? [selectedAccountId]
+                : [],
+          })
+        }
+      />
+    ) : null;
+  }
+  function renderPassword() {
+    return (
+      <PasswordForm
+        form={passwordForm}
+        error={
+          passwordError
+            ? localizedAccountError(
+                passwordError,
+                t,
+                "account.errors.updatePassword",
+              )
+            : ""
+        }
+        pending={updatePassword.isPending}
+        onSubmit={(values) =>
+          updatePassword.mutate({
+            currentPassword: values.currentPassword,
+            newPassword: values.newPassword,
+          })
+        }
+      />
+    );
+  }
+
   return (
     <AppShell>
       <PageHeader
         title={t("account.page.title")}
         subtitle={t("account.page.subtitle")}
       />
-      <div
+      {isV2 ? null : <div
         className="mb-4 inline-flex w-full rounded-xl border border-neutral-800 bg-neutral-900/60 p-1 sm:w-auto"
         role="tablist"
         aria-label={t("account.sections")}
@@ -175,7 +246,7 @@ export function AccountWorkspace() {
           icon={<KeyRound size={16} />}
           label={t("account.tabs.password")}
         />
-      </div>
+      </div>}
       {account.isError && !account.data ? (
         <Card className="max-w-3xl space-y-3">
           <ErrorState text={t("account.errors.loadProfile")} />
@@ -185,69 +256,23 @@ export function AccountWorkspace() {
         </Card>
       ) : account.isLoading || !account.data ? (
         <LoadingState />
-      ) : tab === "profile" ? (
+      ) : isV2 ? (
         <>
-          <ProfileForm
-            data={account.data}
-            form={profileForm}
-            avatarIconId={avatarIconId}
-            setAvatarIconId={setAvatarIconId}
-            identityMode={identityMode}
-            setIdentityMode={setIdentityMode}
-            accounts={availableAccounts}
-            accountsLoading={telegramAccounts.isLoading}
-            accountsError={telegramAccounts.isError}
-            retryAccounts={() => void telegramAccounts.refetch()}
-            selectedAccount={selectedAccount}
-            selectedAccountId={selectedAccountId}
-            error={
-              profileError
-                ? localizedAccountError(
-                    profileError,
-                    t,
-                    "account.errors.updateProfile",
-                  )
-                : ""
-            }
-            pending={updateProfile.isPending}
-            onSubmit={(values) =>
-              updateProfile.mutate({
-                name: values.name,
-                email: values.email,
-                avatarIconId,
-                telegramUsername:
-                  identityMode === "username"
-                    ? values.telegramUsername.trim() || null
-                    : null,
-                telegramUserAccountIds:
-                  identityMode === "account" && selectedAccountId
-                    ? [selectedAccountId]
-                    : [],
-              })
-            }
+          <SettingRows
+            rows={[
+              { id: "profile", title: t("account.tabs.profile"), caption: account.data.email, content: renderProfile() },
+              { id: "password", title: t("account.tabs.password"), content: renderPassword() },
+            ]}
           />
           <AppearanceSettings />
         </>
+      ) : tab === "profile" ? (
+        <>
+          {renderProfile()}
+          <AppearanceSettings />
+        </>
       ) : (
-        <PasswordForm
-          form={passwordForm}
-          error={
-            passwordError
-              ? localizedAccountError(
-                  passwordError,
-                  t,
-                  "account.errors.updatePassword",
-                )
-              : ""
-          }
-          pending={updatePassword.isPending}
-          onSubmit={(values) =>
-            updatePassword.mutate({
-              currentPassword: values.currentPassword,
-              newPassword: values.newPassword,
-            })
-          }
-        />
+        renderPassword()
       )}
     </AppShell>
   );
