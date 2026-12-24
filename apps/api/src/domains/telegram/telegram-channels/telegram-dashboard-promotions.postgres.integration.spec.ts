@@ -107,6 +107,7 @@ integration('VPs on the day board in PostgreSQL', () => {
             workspaceId,
             telegramChannelId: channel.id,
             avgViewsAdjusted,
+            postsWindow: 30,
             collectedAt: new Date(Date.now() + hours * 3600000),
           },
         });
