@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { contextLine, coordinatorContext, COORDINATOR_CONTEXT_LIMIT, handoffBlock, overLimitCoordinators } from "./coordinator-context.mjs";
+import { contextLine, coordinatorContext, COORDINATOR_CONTEXT_LIMIT, handoffBlock, overLimitCoordinators, withoutCaller } from "./coordinator-context.mjs";
 import { classifyCwd } from "./usage-collect.mjs";
 
 const now = Date.parse("2026-12-14T12:00:00Z");
@@ -85,7 +85,7 @@ test("delegated T3 sub-agents are not coordinators", () => {
 });
 
 // A home directory with one Claude and one Codex session of the given size.
-function fakeHome(t, { context, cwd = coord }) {
+function fakeHome(t, { context, cwd = coord, prompt = "" }) {
   const home = mkdtempSync(join(tmpdir(), "handoff-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const at = new Date().toISOString();
@@ -93,8 +93,11 @@ function fakeHome(t, { context, cwd = coord }) {
   const codex = join(home, ".codex", "sessions", "2026", "12", "14");
   mkdirSync(claude, { recursive: true });
   mkdirSync(codex, { recursive: true });
-  writeFileSync(join(claude, "s1.jsonl"), JSON.stringify({ type: "assistant", cwd, timestamp: at,
-    message: { id: "1", model: "claude-sonnet-4-6", usage: { input_tokens: context, output_tokens: 1 } } }));
+  writeFileSync(join(claude, "s1.jsonl"), [
+    JSON.stringify({ type: "user", cwd, message: { content: prompt } }),
+    JSON.stringify({ type: "assistant", cwd, timestamp: at,
+      message: { id: "1", model: "claude-sonnet-4-6", usage: { input_tokens: context, output_tokens: 1 } } }),
+  ].join("\n"));
   writeFileSync(join(codex, "rollout-2026-12-14T11-00-00-x1.jsonl"), [
     JSON.stringify({ type: "session_meta", timestamp: at, payload: { cwd } }),
     JSON.stringify({ type: "event_msg", timestamp: at, payload: { info: {
@@ -119,6 +122,19 @@ test("review, quick and critical launches, small coordinators, executors and unk
   assert.equal(handoffBlock({ tier: "standard", env: { CLAUDE_CODE_SESSION_ID: "missing" }, home: big }), null);
   assert.equal(handoffBlock({ tier: "standard", env, home: fakeHome(t, { context: COORDINATOR_CONTEXT_LIMIT }) }), null);
   assert.equal(handoffBlock({ tier: "standard", env, home: fakeHome(t, { context: 300_000, cwd: worker }) }), null);
+});
+
+test("a launcher that passes on its own env drops the caller ids", (t) => {
+  const env = { CLAUDE_CODE_SESSION_ID: "s1", CODEX_THREAD_ID: "x1", PATH: "/bin" };
+  const passed = withoutCaller(env);
+  assert.deepEqual(passed, { PATH: "/bin" });
+  assert.equal(handoffBlock({ tier: "standard", env: passed, home: fakeHome(t, { context: 300_000 }) }), null);
+});
+
+test("a delegated sub-agent in the shared checkout is not held", (t) => {
+  const prompt = "Act as the research sub-agent for this task.";
+  const home = fakeHome(t, { context: 300_000, prompt });
+  assert.equal(handoffBlock({ tier: "standard", env: { CLAUDE_CODE_SESSION_ID: "s1" }, home }), null);
 });
 
 test("delegate run refuses an oversized coordinator before touching T3", (t) => {

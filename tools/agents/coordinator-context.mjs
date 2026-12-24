@@ -4,7 +4,7 @@
 // to start executors from it until then. Never runs in production.
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { claudeSessions, classifyCwd, codexSessions } from "./usage-collect.mjs";
+import { claudeSessions, classifyCwd, codexSessions, DELEGATED_PROMPT } from "./usage-collect.mjs";
 
 export const COORDINATOR_CONTEXT_LIMIT = 100_000; // tokens in the last prompt
 const DAY_MS = 24 * 3600 * 1000;
@@ -39,6 +39,14 @@ export function coordinatorContext({ projectsDir, sessionsDir = join(homedir(), 
   return { over, line: contextLine(over, limit) };
 }
 
+const CALLER_ENV = ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"];
+
+// The dispatcher's launches belong to no session, even when an oversized
+// coordinator started it by hand.
+export function withoutCaller(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !CALLER_ENV.includes(key)));
+}
+
 // The session running this command, found by the id Codex or Claude Code puts
 // into its shell environment (a nested Codex inherits the Claude one).
 function callerSession(env, home) {
@@ -59,7 +67,9 @@ function callerSession(env, home) {
 export function handoffBlock({ tier, env = process.env, home = homedir(), limit = COORDINATOR_CONTEXT_LIMIT }) {
   if (!HELD_TIERS.has(tier)) return null;
   const session = callerSession(env, home);
-  const [over] = session ? overLimitCoordinators([session], { limit, activeMs: Infinity }) : [];
+  // A T3 delegation is not a coordinator, even in the shared checkout.
+  if (!session || DELEGATED_PROMPT.test(session.prompt)) return null;
+  const [over] = overLimitCoordinators([session], { limit, activeMs: Infinity });
   if (!over) return null;
   return `Контекст координатора ${Math.round(over.context / 1000)}k > ${Math.round(limit / 1000)}k: из этого треда исполнители не запускаются. `
     + "Перепиши docs/agents/COORDINATOR_HANDOFF.md по скиллу handoff, создай новый тред (t3_thread_launch) и запусти из него. "

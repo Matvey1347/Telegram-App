@@ -348,7 +348,8 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
 // An anonymous `t3-<id>` thread is development, not coordination, when its
 // first prompt is an executor brief ("Ты исполнитель … ЗАДАЧА:\n#N",
 // "Задача владельца …") or a T3 delegation ("Act as the review sub-agent").
-const EXECUTOR_PROMPT = /Ты исполнитель|Act as the [a-z]+ sub-agent|Задача владельца/;
+export const DELEGATED_PROMPT = /Act as the [a-z]+ sub-agent/;
+const EXECUTOR_PROMPT = new RegExp(`Ты исполнитель|Задача владельца|${DELEGATED_PROMPT.source}`);
 function executorPrompt(prompt, taskIds) {
   if (!prompt || !EXECUTOR_PROMPT.test(prompt)) return null;
   const n = /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
