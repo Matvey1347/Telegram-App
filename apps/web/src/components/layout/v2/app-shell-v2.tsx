@@ -17,7 +17,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { canOpenNavigationPath } from "../navigation-model";
 import { useAppShellState } from "../use-app-shell-state";
 import { BottomBar } from "./bottom-bar";
-import { createActionsFor } from "./create-actions";
+import { createMenuFor } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
 import { NavigationV2 } from "./navigation-v2";
 import { RegionalPreferences } from "./regional-preferences";
@@ -41,7 +41,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
     effectiveFeatureIds: activeWorkspace?.access?.featureIds,
     effectivePermissionKeys: activeWorkspace?.access?.permissionKeys,
   };
-  const createActions = createActionsFor(activeWorkspace?.access);
+  const createActions = createMenuFor(activeWorkspace?.access);
   const openCreate = createActions.length ? () => setCreateOpen(true) : undefined;
   const refresh = () => void shell.handleGlobalRefresh();
   const accountName = currentAccount?.name || currentAccount?.email || t("navigation.user");
