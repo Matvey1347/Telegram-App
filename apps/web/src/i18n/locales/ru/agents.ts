@@ -65,6 +65,13 @@ const agents = {
   "agents.planNote": "Пока вы не согласитесь, ничего не запускается.",
   "agents.planFailed": "Не получилось: агент выключен или уже работает, либо пункт уже решён. План обновлён.",
   "agents.planAdd": "Добавить в план",
+  "agents.agentsTitle": "Агенты",
+  "agents.autopilots": "Каналы на автопилоте",
+  "agents.noAutopilots": "Ни на одном канале автопилот не включён.",
+  "agents.last": "Последний запуск",
+  "agents.lastNone": "ещё не было",
+  "agents.error": "Последний запуск не получился",
+  "agents.manual": "Запустить вручную",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default agents;

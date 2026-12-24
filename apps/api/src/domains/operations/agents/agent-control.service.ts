@@ -9,6 +9,7 @@ import type {
   AgentReport,
   AgentRunView,
   AgentsOverview,
+  AutopilotView,
 } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -40,9 +41,10 @@ export class AgentControlService {
   ): Promise<AgentsOverview> {
     const now = new Date();
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()));
-    const states = await this.prisma.agentState.findMany({
-      where: { workspaceId },
-    });
+    const [states, autopilots] = await Promise.all([
+      this.prisma.agentState.findMany({ where: { workspaceId } }),
+      this.autopilots(workspaceId, now),
+    ]);
     const agents = await Promise.all(
       this.registry
         .all()
@@ -111,7 +113,42 @@ export class AgentControlService {
           };
         }),
     );
-    return { canManage: viewer.canManage, stopped: isStopped(states), agents };
+    return {
+      canManage: viewer.canManage,
+      stopped: isStopped(states),
+      agents,
+      autopilots,
+    };
+  }
+
+  private async autopilots(
+    workspaceId: string,
+    now: Date,
+  ): Promise<AutopilotView[]> {
+    const rows = await this.prisma.telegramAiPostingSettings.findMany({
+      where: {
+        workspaceId,
+        autopilotEnabled: true,
+        telegramChannel: { isActive: true },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        telegramChannelId: true,
+        autopilotLeaseExpiresAt: true,
+        autopilotLastStatus: true,
+        autopilotLastRunAt: true,
+        autopilotNextRunAt: true,
+        telegramChannel: { select: { title: true } },
+      },
+    });
+    return rows.map((row) => ({
+      channelId: row.telegramChannelId,
+      title: row.telegramChannel.title,
+      running: (row.autopilotLeaseExpiresAt ?? now) > now,
+      failed: row.autopilotLastStatus === 'FAILED',
+      lastRunAt: row.autopilotLastRunAt?.toISOString() ?? null,
+      nextRunAt: row.autopilotNextRunAt?.toISOString() ?? null,
+    }));
   }
 
   async setEnabled(
