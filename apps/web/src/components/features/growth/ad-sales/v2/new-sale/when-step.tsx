@@ -17,14 +17,14 @@ import { useFreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
-export function WhenStep({ sale, channels, timezone, timeTouchedRef, timePendingRef, onEdit }: {
+export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePending, onEdit }: {
   sale: NewSale;
   channels: TelegramChannel[];
   timezone: string;
   /** Set once a time was chosen, restored or came with the slot: it is never replaced by a suggestion. */
   timeTouchedRef: RefObject<boolean>;
-  /** Set while no time was chosen and it is not known yet which ones are free. */
-  timePendingRef: RefObject<boolean>;
+  /** No time was chosen and it is not known yet which ones are free. */
+  onTimePending: (pending: boolean) => void;
   /** The user changed an answer here; a suggested time does not count. */
   onEdit: () => void;
 }) {
@@ -41,10 +41,8 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, timePending
   const today = channelLocalDateKey(new Date(), timezone);
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
   const { free, ready, pending, failed } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates, timezone });
-  useEffect(() => {
-    timePendingRef.current = pending && !timeTouchedRef.current;
-    return () => { timePendingRef.current = false; };
-  });
+  useEffect(() => onTimePending(pending && !timeTouchedRef.current));
+  useEffect(() => () => onTimePending(false), [onTimePending]);
 
   const setTime = (time: string, date?: string) => sale.setPlacements(current =>
     current.map(item => !date || item.date === date ? { ...item, time } : item));

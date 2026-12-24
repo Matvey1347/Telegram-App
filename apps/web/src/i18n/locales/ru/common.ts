@@ -639,6 +639,12 @@ const common = {
     "Не удалось убрать старые посты из Telegram. Повторите попытку.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "Страница устарела. Обновите её и повторите.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateFailed":
+    "Telegram не принял изменение поста партнёра ни в одном канале.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateRefused":
+    "Пост партнёра нельзя обновить: изменилось его время или посты. Откройте ВП и повторите.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
+    "ВП изменилась после запуска этого обновления, поэтому старый текст не применён. Откройте её и обновите пост заново.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;

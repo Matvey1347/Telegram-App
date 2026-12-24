@@ -45,8 +45,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [startAt, setStartAt] = useState<SaleStepId>();
   // Answers given over a preselected slot; what the window fills in itself does not count.
   const [edited, setEdited] = useState(false);
+  const [timePending, setTimePending] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), timePendingRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -146,7 +147,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
       step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef}
-        timePendingRef={timePendingRef} onEdit={onEdit} />, { validate: () => timePendingRef.current ? t("newSale.slotsLoading") : problem("when") }),
+        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => timePending ? t("newSale.slotsLoading") : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}

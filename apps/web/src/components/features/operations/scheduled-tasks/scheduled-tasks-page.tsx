@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { Button, PageHeader } from "@/components/ui/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/lib/api";
 import { scheduledTaskKeys } from "@/lib/query-keys";
 import { TaskGroup } from "./scheduled-task-group";
+import { ScheduledTasksHeaderV2, ScheduledTasksV2 } from "./v2/scheduled-tasks-v2";
 
 const EditTaskModal = dynamic(
   () =>
@@ -27,6 +29,7 @@ const HistoryModal = dynamic(
 );
 
 export function ScheduledTasksPage() {
+  const v2 = useIsV2();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<ScheduledTaskView | null>(null);
   const [historyTask, setHistoryTask] = useState<ScheduledTaskView | null>(
@@ -75,19 +78,18 @@ export function ScheduledTasksPage() {
     (task) => task.scope === "SYSTEM_MAINTENANCE",
   );
 
+  const refresh = () =>
+    void queryClient.invalidateQueries({ queryKey: scheduledTaskKeys.root });
+
   return (
     <AppShell>
-      <PageHeader
+      {v2 ? <ScheduledTasksHeaderV2 onRefresh={refresh} /> : <PageHeader
         title="Scheduled Tasks"
         subtitle="Workspace automations and protected platform maintenance jobs."
         action={
           <Button
             variant="secondary"
-            onClick={() =>
-              void queryClient.invalidateQueries({
-                queryKey: scheduledTaskKeys.root,
-              })
-            }
+            onClick={refresh}
           >
             <span className="inline-flex items-center gap-2">
               <RefreshCw size={16} />
@@ -95,7 +97,7 @@ export function ScheduledTasksPage() {
             </span>
           </Button>
         }
-      />
+      />}
       <QueryContentState
         isLoading={tasksQuery.isLoading}
         isError={tasksQuery.isError}
@@ -104,7 +106,15 @@ export function ScheduledTasksPage() {
         errorText="Failed to load scheduled tasks."
         emptyText="No scheduled tasks are available for this workspace."
       >
-        <>
+        {v2 ? (
+          <ScheduledTasksV2
+            tasks={tasks}
+            runningTaskKey={runMutation.isPending ? runMutation.variables : undefined}
+            onRun={(task) => runMutation.mutate(task.key)}
+            onEdit={setEditing}
+            onHistory={setHistoryTask}
+          />
+        ) : <>
           {workspaceTasks.length ? (
             <TaskSection
               title="Workspace Operations"
@@ -125,7 +135,7 @@ export function ScheduledTasksPage() {
               onHistory={setHistoryTask}
             />
           ) : null}
-        </>
+        </>}
       </QueryContentState>
       {editing ? (
         <EditTaskModal

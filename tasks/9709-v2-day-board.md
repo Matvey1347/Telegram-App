@@ -3,7 +3,7 @@ id: 9709
 title: "Новый дизайн: доска дня"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 10
 depends: [9708]
 links:

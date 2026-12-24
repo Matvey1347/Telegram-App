@@ -1,8 +1,8 @@
-// Development-only: keeps one JSON snapshot of progress and spend per digest
-// run on the owner's Mac and builds the static history site from them.
+// Development-only: keeps the newest JSON snapshot of progress and spend on the
+// owner's Mac and builds the static progress site from it.
 // The site is published to the private Railway host (progress.nexeloq.com);
 // nothing here touches the Nexeloq or Groshly apps.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { costActions, costFlags } from "./cost-ratio.mjs";
@@ -49,12 +49,21 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], fileCo
   };
 }
 
-export function saveSnapshot(snap, dir = SNAP_DIR) {
+// Only the newest snapshot is stored, so storage does not grow. `keep` protects the
+// published one the digest reads while a newer snapshot still waits for publication.
+export function pruneSnapshots(dir, keep) {
+  if (!existsSync(dir)) return;
+  for (const f of readdirSync(dir))
+    if (f.endsWith(".json") && !keep.includes(f)) unlinkSync(join(dir, f));
+}
+
+export function saveSnapshot(snap, dir = SNAP_DIR, { keep = [] } = {}) {
   mkdirSync(dir, { recursive: true });
   const name = `${snap.at.replaceAll(":", "-")}.json`;
   const temp = join(dir, `${name}.${process.pid}.tmp`);
   writeFileSync(temp, `${JSON.stringify(snap)}\n`, { mode: 0o600 });
   renameSync(temp, join(dir, name));
+  pruneSnapshots(dir, [name, ...keep]);
   return name;
 }
 
@@ -64,7 +73,7 @@ const summary = (s) => {
   return { done: count("done"), accepting: count("accepting"), in_progress: count("in_progress"), queued: count("queued"), total: s.tasks.length, usd: Math.round(usd) };
 };
 
-// Static site: index.html + brand icons + data/index.json + one file per snapshot.
+// Static site: index.html + brand icons + data/index.json + one file per stored snapshot.
 export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   const data = join(out, "data");
   mkdirSync(data, { recursive: true });
@@ -76,6 +85,7 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
     index.push({ file: f, at: snap.at, ...summary(snap) });
   }
   index.sort((a, b) => a.at.localeCompare(b.at));
+  pruneSnapshots(data, files);
   writeFileSync(join(data, "index.json"), JSON.stringify(index));
   copyFileSync(join(HERE, "progress-site", "index.html"), join(out, "index.html"));
   mkdirSync(join(out, "brand"), { recursive: true });

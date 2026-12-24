@@ -52,6 +52,22 @@ export function chosenFormat({ topMinutes, feedHours, permanent }: DashboardAdPl
   return `${top}/${permanent ? "∞" : feedHours ?? "?"}`;
 }
 
+/** The same two facts for a small board cell: ["1/24", "→30м"]; "→?" when the time on top is unknown. */
+export function shortFormat(ad: DashboardAdPlacement, ru: boolean) {
+  const [h, m] = ru ? ["ч", "м"] : ["h", "m"];
+  const short = (minutes: number) => {
+    const total = Math.max(0, Math.round(minutes));
+    return total < 60 ? `${total}${m}` : `${Math.floor(total / 60)}${h}${total % 60 || ""}`;
+  };
+  const top = ad.topMinutes == null ? "?" : ad.topMinutes % 60 ? short(ad.topMinutes) : String(ad.topMinutes / 60);
+  const actual = ad.actualTopMinutes ?? ad.projectedTopMinutes;
+  const verified = ad.violation !== null && actual != null;
+  return [
+    chosenFormat(ad, ru) && `${top}/${ad.permanent ? "∞" : ad.feedHours ?? "?"}`,
+    `→${verified ? short(actual) : "?"}`,
+  ] as const;
+}
+
 export type FormatCheck = { state: "ok" | "bad" | "unknown"; text: string };
 
 /** What the ad really gets. Only a check the server confirmed is "ok"; anything unproven says so. */

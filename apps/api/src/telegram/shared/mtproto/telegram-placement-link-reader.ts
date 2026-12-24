@@ -16,6 +16,8 @@ const CALL_MS = 7_000;
 export type TelegramPlacementChannelPosts = {
   status: 'CHECKED' | 'PARTIAL' | 'UNAVAILABLE' | 'SKIPPED';
   channelTgId: string | null;
+  channelTitle?: string;
+  channelUsername?: string;
   matches: Array<{ messageId: number; messageDate: Date }>;
 };
 
@@ -123,6 +125,9 @@ export function readTelegramPlacementPosts(
             'Telegram placement channel lookup',
           );
           result.channelTgId = `-100${String(entity.id)}`;
+          if ('title' in entity) result.channelTitle = entity.title;
+          if ('username' in entity && entity.username)
+            result.channelUsername = entity.username;
           result.status = 'PARTIAL';
           let offsetId = 0;
           while (pages < MAX_PAGES && !(pages && spent())) {

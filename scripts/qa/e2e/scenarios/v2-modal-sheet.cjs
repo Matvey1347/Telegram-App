@@ -67,20 +67,20 @@ async function checkCalendar(page, dialog, viewport) {
 }
 
 /** `sheet`: a window of the new design, a native <dialog> with the sheet inside; the others are the shared modal. */
-async function check(page, open, label, { calendar = false, sheet = false } = {}) {
+async function check(page, open, label, { calendar = false, sheet = false, close: closeName = sheet ? 'Cancel' : 'Close' } = {}) {
   const dialog = page.locator(sheet ? 'dialog[open] > .nx-sheet' : '[data-app-modal]');
   for (const viewport of [PHONE, DESKTOP]) {
     const where = label + ' at ' + viewport.width + ' px';
     await page.setViewportSize(viewport);
     await open();
     await dialog.waitFor({ timeout: 60000 });
-    if (sheet) await dialog.evaluate((node) => node.querySelectorAll('details').forEach((fold) => { fold.open = true; }));
+    await dialog.evaluate((node) => node.querySelectorAll('details').forEach((fold) => { fold.open = true; }));
     const box = await settledBox(dialog);
     if (viewport === PHONE) {
       assert.ok(Math.abs(box.x) < 1 && Math.abs(box.width - viewport.width) < 1, where + ': full width, got ' + JSON.stringify(box));
       assert.ok(Math.abs(box.y + box.height - viewport.height) < 1, where + ': stands on the bottom edge, got ' + JSON.stringify(box));
       assert.deepEqual(await smallTargets(dialog), [], where + ': tap targets under 44 px');
-      const close = await dialog.getByRole('button', { name: sheet ? 'Cancel' : 'Close' }).first().boundingBox();
+      const close = await dialog.getByRole('button', { name: closeName }).first().boundingBox();
       assert.ok(close.width >= 43.5, where + ': close is 44 px wide');
       assert.deepEqual(await missedSwitches(dialog), [], where + ': switches with a touch zone under 44 px');
     } else {
@@ -104,7 +104,7 @@ module.exports = {
   async run({ page, db, workspaceId, marker }) {
     await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
     await check(page, () => page.goto(ORIGIN + '/ad-sales/sales?create-new=sale'), 'New sale', { sheet: true });
-    await check(page, () => page.goto(ORIGIN + '/finance?create-new=expense'), 'New expense', { calendar: true });
+    await check(page, () => page.goto(ORIGIN + '/finance?create-new=expense'), 'New expense', { calendar: true, close: 'Cancel' });
 
     // The member is not part of the workspace cascade: remove the user row afterwards.
     const user = await db.user.create({ data: { email: marker + '-member@example.test', name: marker + ' member', passwordHash: 'synthetic' } });

@@ -15,7 +15,7 @@ const slot = (time: string, state = "AVAILABLE", date = day, kind = "AD") => ({ 
 const day = "2099-06-15", products = [{ id: "p1", name: "1/24" }];
 const placement = (channelId: string) => ({ key: `placement:${channelId}:${day}`, channelId, date: day, time: "12:00", timezone: "UTC", productId: "p1" }) as SalePlacementDraft;
 const channels = [{ id: "c1", title: "City" }, { id: "c2", title: "News" }] as never;
-const onEdit = vi.fn(), timePendingRef = { current: false };
+const onEdit = vi.fn(), onTimePending = vi.fn();
 const times = () => screen.getByTestId("times").textContent;
 const turn = () => fireEvent.click(screen.getByText("turn"));
 
@@ -28,7 +28,7 @@ function Steps({ timeTouchedRef, date = day }: { timeTouchedRef: { current: bool
     <output data-testid="times">{items.map(item => item.time).join()}</output>
     <button onClick={() => setStep(step === "when" ? "settings" : "when")}>turn</button>
     {step === "when" ? <WhenStep sale={sale} channels={channels} timezone="UTC" timeTouchedRef={timeTouchedRef}
-      timePendingRef={timePendingRef} onEdit={onEdit} />
+      onTimePending={onTimePending} onEdit={onEdit} />
       : <PlacementSettings sale={sale} channels={channels} prices={false} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />}
   </>;
 }
@@ -79,13 +79,13 @@ it("offers and chooses no time until it is known which ones are taken", async ()
   expect(chips()).toEqual(["Own time"]);
   expect(screen.queryByLabelText("Own time")).toBeNull();
   expect(screen.getByRole("region", { name: "Time, UTC" })).toHaveTextContent("Checking which times are free");
-  expect(timePendingRef.current).toBe(true);
+  expect(onTimePending).toHaveBeenLastCalledWith(true);
   // A place sold without a post comes as taken, whoever asks.
   const slots = [slot("14:00"), slot("18:00", "OCCUPIED")];
   answer({ c1: slots, c2: slots });
   await vi.waitFor(() => expect(times()).toBe("14:00,14:00"));
   expect(chips()).toEqual(["14:00", "Own time"]);
-  expect(timePendingRef.current).toBe(false);
+  expect(onTimePending).toHaveBeenLastCalledWith(false);
 });
 
 it("says that the free times could not be checked and takes one typed by hand", async () => {

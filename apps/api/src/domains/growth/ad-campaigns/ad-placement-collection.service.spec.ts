@@ -48,7 +48,7 @@ function setup(campaign: Record<string, unknown> | null = {}) {
   const access = {
     accountCredentials: jest.fn(() => ({ apiId: '1' })),
   };
-  const observations = { record: jest.fn() };
+  const observations = { record: jest.fn(), refreshChannel: jest.fn() };
   const service = new AdPlacementCollectionService(
     prisma as never,
     mtproto as never,
@@ -75,8 +75,16 @@ describe('AdPlacementCollectionService', () => {
       adCampaignId: 'c',
       source: 'SEARCH',
       observedChannelTgId: '-10042',
+      observedChannelTitle: null,
+      observedChannelUsername: null,
       observedMessageId: 5,
       messageDate,
+    });
+    // Also for posts that were not read again: a dropped username must not
+    // keep pointing at whoever takes it next.
+    expect(observations.refreshChannel).toHaveBeenCalledWith('w', '-10042', {
+      observedChannelTitle: null,
+      observedChannelUsername: null,
     });
     expect(prisma.telegramInviteLink.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'link', workspaceId: 'w' } }),

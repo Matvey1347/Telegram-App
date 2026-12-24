@@ -138,6 +138,7 @@ it("sends exactly what the classic window sends for the same answers", async () 
   await next("Back");
   expect(await screen.findByRole("checkbox", { name: /City/ })).toBeChecked();
   await next();
+  await timesKnown();
   await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
   await next();
@@ -153,6 +154,7 @@ it("records a leads deal without money and a sale in someone else's channel with
   await user.click(button("Leads"));
   await next();
   await question("When and for how long?");
+  await timesKnown();
   await next();
   await question("How much per lead?");
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
@@ -305,7 +307,8 @@ const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", cr
   advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
 const openSaved = async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Saved drafts/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  // The seller filled in by the window may already have made a local draft: the saved ones come last.
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
   await question("When and for how long?");
 };
 const toPost = async () => {

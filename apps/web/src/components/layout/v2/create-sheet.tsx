@@ -8,16 +8,20 @@ import { useSlidePanel } from "./use-slide-panel";
 import styles from "./create-sheet.module.css";
 
 /** "＋" menu: slides up from the bottom on phones, opens centred on desktop. */
-export function CreateSheet({ open, actions, onClose }: { open: boolean; actions: readonly CreateAction[]; onClose: () => void }) {
+export function CreateSheet({ open, actions, onClose, id = "v2-create", title, caption }: {
+  open: boolean; actions: readonly CreateAction[]; onClose: () => void; id?: string; title?: string; caption?: string;
+}) {
   const { t } = useI18n();
+  const heading = title ?? t("navigation.create");
   const panelRef = useSlidePanel<HTMLDivElement>(open, onClose);
   return (
     <div className={styles.layer} data-open={open} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={panelRef} id="v2-create" role={open ? "dialog" : undefined} aria-modal={open || undefined} aria-label={t("navigation.create")} tabIndex={-1} className={styles.sheet}>
+      <div ref={panelRef} id={id} role={open ? "dialog" : undefined} aria-modal={open || undefined} aria-label={heading} tabIndex={-1} className={styles.sheet}>
         <div className={styles.head}>
           <button type="button" onClick={onClose}>{t("navigation.create.close")}</button>
-          <b>{t("navigation.create")}</b>
+          <b>{heading}</b>
         </div>
+        {caption && <p className={styles.caption}>{caption}</p>}
         {actions.map(({ kind, label, Icon, tone, href }) => (
           <Link key={kind} href={href} prefetch={false} className={styles.row} onClick={onClose}>
             <span className={styles.icon} data-tone={tone}><Icon size={20} strokeWidth={1.8} aria-hidden="true" /></span>
