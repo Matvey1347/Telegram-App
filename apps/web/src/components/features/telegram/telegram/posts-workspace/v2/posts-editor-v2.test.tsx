@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TelegramManagedPostEditor } from "../telegram-managed-post-editor";
@@ -49,5 +51,12 @@ describe("posts editor v2", () => {
     const { container } = render(<TelegramPostsEditorV2 model={model} />);
     const order = [...container.querySelectorAll("[data-testid]")].map((node) => node.getAttribute("data-testid"));
     expect(order).toEqual(["list", "editor", "preview"]);
+  });
+
+  it("keeps every style rule inside the v2 design", () => {
+    const css = readFileSync(resolve(__dirname, "posts-editor-v2.module.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((match) => match[1].trim());
+    expect(selectors.length).toBeGreaterThan(5);
+    for (const selector of selectors) expect(selector).toMatch(/^:global\(html\[data-design="v2"\]\) /);
   });
 });
