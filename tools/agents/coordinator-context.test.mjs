@@ -142,7 +142,8 @@ test("delegate run refuses an oversized coordinator before touching T3", (t) => 
   const script = fileURLToPath(new URL("./delegate.mjs", import.meta.url));
   const r = spawnSync(process.execPath, [script, "run", "--branch", "r1-x", "--title", "R1", "do it"], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, HOME: home, T3CODE_HOME: join(home, "no-t3"), CLAUDE_CODE_SESSION_ID: "s1" },
+    // Node stands in for the t3 CLI, which CI does not have.
+    env: { HOME: home, T3CODE_CLI_PATH: process.execPath, T3CODE_HOME: join(home, "no-t3"), CLAUDE_CODE_SESSION_ID: "s1" },
   });
   assert.equal(r.status, 77, r.stderr);
   assert.match(r.stderr, /COORDINATOR_HANDOFF/);
