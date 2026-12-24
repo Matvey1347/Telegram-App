@@ -8,12 +8,12 @@
 .days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }
 .empty { padding: 20px 0; color: var(--color-neutral-500); font-size: 13px; }
 
-.grid { position: relative; display: grid; grid-template-columns: 40px repeat(var(--n), minmax(44px, 1fr)); gap: 4px; margin: 0 -2px; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; }
-.grid[data-mode="all"] { grid-template-columns: 40px repeat(var(--n), minmax(52px, 1fr)); }
+.grid { position: relative; display: grid; grid-template-columns: 44px repeat(var(--n), minmax(44px, 1fr)); gap: 4px; margin: 0 -2px; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; }
+.grid[data-mode="all"] { grid-template-columns: 44px repeat(var(--n), minmax(52px, 1fr)); }
 .time { color: var(--color-neutral-500); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
 .corner, .who { position: sticky; left: -2px; z-index: 1; background: var(--nx-paper); }
 .corner, .who { box-shadow: -2px 0 0 var(--nx-paper), 4px 0 0 var(--nx-paper); }
-.who { display: block; width: 40px; padding: 5px 2px; }
+.who { display: block; width: 44px; padding: 5px 4px; }
 .who > span { width: 36px; height: 36px; }
 .cell { display: flex; flex-direction: column; gap: 4px; }
 .entry { position: relative; display: grid; place-content: center; justify-items: center; width: 100%; min-height: 46px; padding: 3px 1px; overflow: hidden; border-radius: 10px; color: var(--color-neutral-300); font-size: 12px; font-weight: 660; line-height: 1.15; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }

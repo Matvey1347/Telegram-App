@@ -45,7 +45,11 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   }
   const placeOf = (item: DayItem) => {
     if (mode === "all") return item.at;
-    if (mode === "ads") return item.ad?.scheduledAt ?? item.scheduledAt ?? item.at;
+    if (mode === "ads") {
+      // A delay within the day keeps the slot; past midnight the entry stands on the day it really came out.
+      const planned = item.ad?.scheduledAt ?? item.scheduledAt ?? item.at;
+      return channelLocalDateKey(planned, timezone) === channelLocalDateKey(item.at, timezone) ? planned : item.at;
+    }
     if (item.ad && weekSlots.has(Date.parse(item.ad.scheduledAt))) return item.ad.scheduledAt;
     return (item.managedPostId && reservations.get(item.managedPostId)) || item.at;
   };
