@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
-import { applicationLogMinimumLevel } from '@api/domains/operations/application-logs/application-logger.service';
+import {
+  applicationLogMinimumLevel,
+  consoleLogLevels,
+} from '@api/domains/operations/application-logs/application-logger.service';
 import { Api } from 'telegram';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
@@ -107,13 +110,10 @@ describe('Premium emoji confirmation after bot delivery', () => {
 
     // Info lines are dropped on production (default minimum level: warn).
     expect(log).not.toHaveBeenCalled();
-    const order = ['debug', 'info', 'warn', 'error'];
-    const minimum = applicationLogMinimumLevel({
-      NODE_ENV: 'production',
-    } as NodeJS.ProcessEnv);
-    expect(order.indexOf('warn')).toBeGreaterThanOrEqual(
-      order.indexOf(minimum),
-    );
+    const production = { NODE_ENV: 'production' } as NodeJS.ProcessEnv;
+    expect(consoleLogLevels(production)).toContain('warn');
+    expect(consoleLogLevels(production)).not.toContain('log');
+    expect(applicationLogMinimumLevel(production)).toBe('warn');
     expect(logged(warn)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
