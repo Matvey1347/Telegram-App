@@ -5,6 +5,7 @@ import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-tex
 import {
   couldBeCaptionlessAlbumItem,
   NATIVE_SCHEDULE_MISSING,
+  NATIVE_SCHEDULE_MISSING_GRACE_MS,
   nativePostContentMatch,
 } from './telegram-managed-post-rescheduler-repair';
 
@@ -22,22 +23,58 @@ export type NativeScheduleEvidence = {
   }>;
 };
 
-/** The whole scheduled queue of one account, or null when it cannot be read. */
-export type LoadSenderQueue = (
-  sourceId: string,
-) => Promise<Array<{ id: string }> | null>;
+export type SenderQueue = Array<{
+  id: string;
+  text: string;
+  hasMedia: boolean;
+}>;
 
 /**
- * Finalize only after a bounded history read and the original sender's ID lookup.
- * Each account sees only its own queue, so when another account read the
- * channel, the sender's queue is asked for last, once everything else agrees.
+ * The scheduled queues of the accounts whose native posts are overdue, by
+ * account; an unreadable queue is left out. Read them before the channel
+ * history: a post leaves its queue only by going out, so whatever leaves
+ * between the two reads is still seen in the history.
+ */
+export async function loadOverdueSenderQueues(
+  posts: TelegramManagedPost[],
+  now: Date,
+  load: (sourceId: string) => Promise<SenderQueue>,
+) {
+  const senders = new Set(
+    posts.flatMap((post) =>
+      post.status === 'SCHEDULED' &&
+      post.scheduleMode !== 'LOCAL' &&
+      post.sourceType === 'MTPROTO' &&
+      post.sourceId &&
+      post.telegramScheduledMessageIds.length &&
+      post.scheduledAt &&
+      now.getTime() - post.scheduledAt.getTime() >=
+        NATIVE_SCHEDULE_MISSING_GRACE_MS
+        ? [post.sourceId]
+        : [],
+    ),
+  );
+  const queues = new Map<string, SenderQueue>();
+  await Promise.all(
+    [...senders].map(async (sourceId) => {
+      const queue = await load(sourceId).catch(() => null);
+      if (queue) queues.set(sourceId, queue);
+    }),
+  );
+  return queues;
+}
+
+/**
+ * Finalize only after a bounded history read and the original sender's queue.
+ * Each account sees only its own queue: the ID lookup of the account that read
+ * the channel says nothing about a post another account scheduled.
  */
 export async function markMissedNativeSchedule(
   prisma: PrismaService,
   post: TelegramManagedPost,
   remote: Partial<NativeScheduleEvidence>,
   checkedAt: Date,
-  loadSenderQueue?: LoadSenderQueue,
+  senderQueues?: ReadonlyMap<string, SenderQueue>,
 ) {
   const sameSender = post.sourceId === remote.senderId;
   if (
@@ -48,7 +85,9 @@ export async function markMissedNativeSchedule(
     !remote.senderId ||
     !post.scheduledAt ||
     !post.telegramScheduledMessageIds.length ||
-    (sameSender ? !remote.scheduledLookupComplete : !loadSenderQueue) ||
+    (sameSender
+      ? !remote.scheduledLookupComplete || !remote.scheduled
+      : !senderQueues?.has(post.sourceId)) ||
     !remote.recentPublishedComplete ||
     !remote.recentPublished
   )
@@ -73,11 +112,16 @@ export async function markMissedNativeSchedule(
   )
     return false;
 
-  const queue = sameSender
-    ? remote.scheduled
-    : await loadSenderQueue!(post.sourceId);
+  const queue = senderQueues?.get(post.sourceId) ?? [];
   const scheduledIds = new Set(post.telegramScheduledMessageIds);
-  if (!queue || queue.some(({ id }) => scheduledIds.has(id))) return false;
+  if (
+    [...queue, ...(sameSender ? remote.scheduled! : [])].some(({ id }) =>
+      scheduledIds.has(id),
+    ) ||
+    // Rescheduled in Telegram itself, the post waits there under another ID.
+    queue.some(matchesContent)
+  )
+    return false;
 
   const result = await prisma.telegramManagedPost.updateMany({
     where: {

@@ -78,6 +78,7 @@ function reconcileOverdue(params: {
   movedOrClaimed?: boolean;
   preserveUnresolved?: boolean;
   loadSenderQueue?: jest.Mock;
+  loadRemote?: jest.Mock;
 }) {
   const updateMany = jest.fn().mockImplementation(({ where, data }) =>
     Promise.resolve({
@@ -133,7 +134,7 @@ function reconcileOverdue(params: {
     workspaceId: 'workspace',
     explicit: params.explicit,
     preserveUnresolved: params.preserveUnresolved,
-    loadRemote: jest.fn().mockResolvedValue({
+    loadRemote: (params.loadRemote ?? jest.fn()).mockResolvedValue({
       published: [],
       recentPublished: params.recentPublished,
       ...params.evidence,
@@ -315,10 +316,14 @@ describe('overdue scheduled post identity', () => {
       },
     );
 
+    const queued = (id: string, text: string) =>
+      Promise.resolve([{ id, text, hasMedia: true }]);
+
     // The channel is read by its best account; the post was scheduled by another.
     it.each([
-      ['no longer has it', () => Promise.resolve([{ id: '7' }]), 'FAILED'],
-      ['still has it', () => Promise.resolve([{ id: '41' }]), undefined],
+      ['no longer has it', () => queued('7', 'Another post'), 'FAILED'],
+      ['still has it', () => queued('41', 'Edited there'), undefined],
+      ['has it under another ID', () => queued('52', caption), undefined],
       [
         'cannot be read',
         () => Promise.reject(new Error('not connected')),
@@ -328,6 +333,7 @@ describe('overdue scheduled post identity', () => {
       'settles a post of another account only when that queue %s',
       async (_label, queue, status) => {
         const loadSenderQueue = jest.fn().mockImplementation(queue);
+        const loadRemote = jest.fn();
         const { run, lastWrite } = reconcileOverdue({
           post: {
             ...overduePost,
@@ -342,8 +348,14 @@ describe('overdue scheduled post identity', () => {
             senderId: 'channel-owner',
           },
           loadSenderQueue,
+          loadRemote,
         });
         await run;
+        // The queue comes first: a post published between the two reads is
+        // still in the history, so it can never look missing.
+        expect(loadSenderQueue.mock.invocationCallOrder[0]).toBeLessThan(
+          loadRemote.mock.invocationCallOrder[0],
+        );
         expect(loadSenderQueue).toHaveBeenCalledWith(
           expect.objectContaining({ telegramChatId: '-1000000000001' }),
           'sender',
