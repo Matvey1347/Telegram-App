@@ -342,3 +342,13 @@ it.each([["an older draft without a currency", undefined, "does not say in which
     await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
     expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentCurrency: "EUR", leadUnitPrice: 1.2, leadCount: 20 });
   });
+
+it("leads the paid join requests from the leads tab to their own window", async () => {
+  const { props } = renderSale();
+  await screen.findByRole("region", { name: "Recent buyers" });
+  expect(screen.queryByRole("button", { name: /^Leads paid/ })).toBeNull();
+  fireEvent.click(screen.getByText("Leads", { selector: "button" }));
+  fireEvent.click(button(/^Leads paid/));
+  expect(props.onClose).toHaveBeenCalled();
+  expect(push).toHaveBeenCalledWith("/ad-sales/sales?create-new=pay-leads");
+});

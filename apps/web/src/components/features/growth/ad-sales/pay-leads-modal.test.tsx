@@ -56,7 +56,7 @@ describe("PayLeadsModal", () => {
       });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByText("Cid");
@@ -73,7 +73,7 @@ describe("PayLeadsModal", () => {
     });
     const view = () => (
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>
     );
     const first = render(view());
@@ -98,7 +98,7 @@ describe("PayLeadsModal", () => {
     const onClose = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={onClose} />
+        <PayLeadsModal channels={[]} onClose={onClose} />
       </QueryClientProvider>,
     );
     await screen.findByText("Ann");
@@ -132,7 +132,7 @@ describe("PayLeadsModal", () => {
     render(
       <I18nProvider initialLocale="ru">
         <QueryClientProvider client={new QueryClient()}>
-          <PayLeadsModal onClose={vi.fn()} />
+          <PayLeadsModal channels={[]} onClose={vi.fn()} />
         </QueryClientProvider>
       </I18nProvider>,
     );
@@ -157,7 +157,7 @@ describe("PayLeadsModal", () => {
     api.listSalesPage.mockResolvedValue({ items: [], pagination: { hasNextPage: false } });
     const view = render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     expect(await screen.findByRole("button", { name: "Account" })).toBeTruthy();
@@ -173,7 +173,7 @@ describe("PayLeadsModal", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByText("Ann");
@@ -195,7 +195,7 @@ describe("PayLeadsModal", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByText("Ann");
@@ -216,7 +216,7 @@ describe("PayLeadsModal", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByText("Nick");
@@ -237,7 +237,7 @@ describe("PayLeadsModal", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal onClose={vi.fn()} />
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByText("Ann");

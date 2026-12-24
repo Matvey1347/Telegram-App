@@ -159,6 +159,16 @@ const newSale = {
   "newSale.problem.account": "Выберите счёт.",
   "newSale.problem.paidAt": "Проверьте дату и время оплаты.",
   "newSale.problem.link": "В посте осталось место для ссылки. Замените ссылки в посте.",
+  "newSale.pay.open": "сразу по нескольким сделкам",
+  "newSale.pay.note": "Одна цена на всех. Отметь, кто оплатил, и впиши, сколько заявок. Остальные сделки не трогаем.",
+  "newSale.pay.agreed": "договор на {count}",
+  "newSale.pay.unpaid": "Не оплачены",
+  "newSale.pay.paid": "Оплачены раньше",
+  "newSale.pay.paidHint": "Новые заявки добавятся к прежним. Старые поступления не меняются.",
+  "newSale.pay.where": "На какой счёт",
+  "newSale.pay.total": "Итого",
+  "newSale.pay.submit": "Записать оплату заявок",
+  "newSale.pay.crm": "Перейти в CRM",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default newSale;

@@ -157,6 +157,16 @@ const newSale = {
   "newSale.problem.account": "Choose an account.",
   "newSale.problem.paidAt": "Check the payment date and time.",
   "newSale.problem.link": "The post still has a place for the link. Replace the links in the post.",
+  "newSale.pay.open": "several deals at once",
+  "newSale.pay.note": "One price for everyone. Tick who paid and enter how many leads. The other deals stay as they are.",
+  "newSale.pay.agreed": "agreed on {count}",
+  "newSale.pay.unpaid": "Not paid",
+  "newSale.pay.paid": "Paid before",
+  "newSale.pay.paidHint": "New leads are added to the earlier ones. Earlier receipts do not change.",
+  "newSale.pay.where": "To which account",
+  "newSale.pay.total": "Total",
+  "newSale.pay.submit": "Record leads payment",
+  "newSale.pay.crm": "Go to CRM",
 } as const;
 
 export default newSale;

@@ -1,11 +1,12 @@
 "use client";
 
+import { Wallet } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramAdSaleOrigin, TelegramAdvertiser } from "@telegram-system/shared";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
-import { StepAvatar, StepField, StepFold, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
+import { StepAvatar, StepField, StepFold, StepGroup, StepHint, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact, canonicalTelegramUsername, dedupeAdvertisersByTelegramIdentity } from "../../../crm/crm-client-field";
@@ -18,13 +19,15 @@ export function recentBuyers(clients: TelegramAdvertiser[]) {
     .sort((a, b) => (b.lastPurchaseAt ?? "").localeCompare(a.lastPurchaseAt ?? "")).slice(0, 6);
 }
 
-export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, member }: {
+export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, onPayLeads, member }: {
   sale: NewSale;
   next: () => void;
   onSearch: (query: string) => Promise<TelegramAdvertiser[]>;
   originTouchedRef: RefObject<boolean>;
   /** Opens the mutual promotion window; absent when the user may not create one. */
   onMutual?: () => void;
+  /** Opens «Оплатили заявки» instead of a new deal. */
+  onPayLeads: () => void;
   /** Name of the chosen seller. */
   member?: string;
 }) {
@@ -84,6 +87,7 @@ export function WhoStep({ sale, next, onSearch, originTouchedRef, onMutual, memb
           if (value === "leads") sale.setExternalSale(false);
         }} />
     </div>
+    {leads && <div className="mb-3"><StepRow avatar={<StepIcon Icon={Wallet} tone="green" />} title={t("adSale.payLeads")} caption={t("newSale.pay.open")} onClick={onPayLeads} /></div>}
     <StepField label={t("newSale.client")} hint={hint}>
       <input value={known?.displayName ?? contact} placeholder={t(externalSale ? "newSale.clientAnyPlaceholder" : "newSale.clientPlaceholder")}
         autoComplete="off" onChange={event => {
