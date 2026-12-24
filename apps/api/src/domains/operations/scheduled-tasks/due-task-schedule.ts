@@ -214,14 +214,6 @@ export class DueTaskSchedule {
         return this.nextLocalPublicationDueAt(db);
       case 'telegram.managed_posts.reconcile_due':
         return this.nextManagedPostDueAt(now, db);
-      case 'telegram.managed_posts.organic_bot_report': {
-        const next = await db.telegramManagedPost.findFirst({
-          where: { organicBotPublicationReportDueAt: { not: null } },
-          orderBy: { organicBotPublicationReportDueAt: 'asc' },
-          select: { organicBotPublicationReportDueAt: true },
-        });
-        return next?.organicBotPublicationReportDueAt ?? null;
-      }
       case 'telegram_ad_sales.due_deletions':
         return this.nextAdDeletionDueAt(now, db);
       case 'operations.notifications.publish_due':

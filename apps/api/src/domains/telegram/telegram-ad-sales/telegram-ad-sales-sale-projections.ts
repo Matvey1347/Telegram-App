@@ -8,6 +8,7 @@ import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { hydrateManagedTelegramPosts } from './telegram-ad-sales-managed-post-metrics';
 import type { paymentInclude } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
+import { settleSale } from './domain/sale-settlement';
 
 export function mapPlacement(_operations: unknown, placement: any) {
   const hasLifecyclePolicy = placement.isPermanentSnapshot || placement.deleteAfterHoursSnapshot != null;
@@ -235,17 +236,6 @@ export function includeSaleRelations(_operations: unknown) {
   };
 }
 
-export function paymentStatusFromTotals(
-  _operations: unknown,
-  totalPaid: Prisma.Decimal,
-  totalAgreed: Prisma.Decimal,
-) {
-  if (totalPaid.eq(0)) return 'UNPAID';
-  if (totalPaid.lt(totalAgreed)) return 'PARTIALLY_PAID';
-  if (totalPaid.eq(totalAgreed)) return 'PAID';
-  return 'OVERPAID';
-}
-
 export function appendPlacementFinancials(_operations: unknown, placement: any) {
   const paidAllocatedAmount = exactSum((placement.paymentAllocations ?? [])
     .filter((allocation: any) => allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED)
@@ -268,7 +258,7 @@ export function appendPlacementFinancials(_operations: unknown, placement: any) 
 }
 
 export function buildSaleSummary(
-  operations: Pick<TelegramAdSalesOperations, 'appendPlacementFinancials' | 'paymentStatusFromTotals'>,
+  operations: Pick<TelegramAdSalesOperations, 'appendPlacementFinancials'>,
   sale: any,
 ) {
   const placements = (sale.placements ?? []).map((placement: any) =>
@@ -297,12 +287,11 @@ export function buildSaleSummary(
     (sum: Prisma.Decimal, payment: any) => sum.add(decimal(payment.amountInPrimaryCurrency)),
     decimal(0),
   );
-  const outstandingAmount = totalPaidAmount.gte(totalAgreedAmount)
-    ? decimal(0)
-    : totalAgreedAmount.sub(totalPaidAmount);
-  const overpaidAmount = totalPaidAmount.gt(totalAgreedAmount)
-    ? totalPaidAmount.sub(totalAgreedAmount)
-    : decimal(0);
+  const settlement = settleSale({
+    dealKind: sale.dealKind,
+    paid: totalPaidAmount,
+    agreed: totalAgreedAmount,
+  });
 
   const channelBreakdown = placements.map((placement: any) => ({
     placementId: placement.id,
@@ -326,9 +315,9 @@ export function buildSaleSummary(
       totalRecommendedAmount: decimalToString(totalRecommendedAmount),
       totalMinimumAmount: decimalToString(totalMinimumAmount),
       totalPaidAmount: decimalToString(totalPaidAmount),
-      outstandingAmount: decimalToString(outstandingAmount),
-      overpaidAmount: decimalToString(overpaidAmount),
-      paymentStatus: operations.paymentStatusFromTotals(totalPaidAmount, totalAgreedAmount),
+      outstandingAmount: decimalToString(settlement.outstanding),
+      overpaidAmount: decimalToString(settlement.overpaid),
+      paymentStatus: settlement.status,
       totalAmountInPrimaryCurrency: decimalToString(totalAmountInPrimaryCurrency),
       channelBreakdown,
     },

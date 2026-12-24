@@ -30,6 +30,8 @@ export const EPHEMERAL_CREDENTIAL_TABLES = [
   "OperationsPushSubscription",
   "FinanceBrowserLoginChallenge",
   "SystemBotLinkToken",
+  // Leases of running AI subscription calls; the random placeholder does not fit their VARCHAR(36) token.
+  "AiSubscriptionLease",
 ];
 
 /** Tables whose rows are logs of real traffic (raw Telegram updates, run history): data is not copied. */

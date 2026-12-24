@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import {

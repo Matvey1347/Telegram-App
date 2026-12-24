@@ -1,9 +1,10 @@
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, type SetStateAction } from "react";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 
 /** The deal open on the sales page. A link with `?saleId=` opens it also while the page is already on the screen. */
 export function useSelectedSale() {
-  const router = useRouter(), pathname = usePathname(), params = useSearchParams().toString();
+  const router = useRouter(), pathname = useAppPathname(), params = useSearchParams().toString();
   const requested = new URLSearchParams(params).get("saleId")?.trim() || null;
   const [selected, setSelected] = useState(requested), [seen, setSeen] = useState(requested);
   if (requested !== seen) {

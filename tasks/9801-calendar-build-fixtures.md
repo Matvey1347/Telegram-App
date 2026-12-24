@@ -3,7 +3,7 @@ id: 9801
 title: Восстановить сборку Nexeloq после обновления типов календаря
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: agent
 links: issue #2067

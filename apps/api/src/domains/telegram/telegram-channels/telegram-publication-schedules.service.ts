@@ -561,13 +561,20 @@ export class TelegramPublicationSchedulesService {
           : [];
       }),
     );
+    // A place can be sold before its post exists. Only the fact is read: no client, no price.
+    // Content slots keep counting posts alone, so the autopilot plans exactly as before.
+    const hasAdSlots = [...slotsByChannel.values()].some((slots) =>
+      slots.some((slot) => slot.kind === 'AD'),
+    );
     const placements =
-      includeSales && slotIds.length
+      (mode === 'reservations' && hasAdSlots) ||
+      (includeSales && slotIds.length)
         ? await this.prisma.telegramAdSalePlacement.findMany({
             where: {
               workspaceId,
               telegramChannelId: { in: channelIds },
               status: { in: ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES },
+              deletedAt: null,
               scheduledAt: { gte: from, lt: to },
             },
             select: { telegramChannelId: true, scheduledAt: true },
@@ -614,7 +621,8 @@ export class TelegramPublicationSchedulesService {
       const rows: TelegramPublicationSlotOccurrence[] = [];
       for (const slot of slotsByChannel.get(channelId) ?? []) {
         for (const scheduledAt of timesBySlot.get(slot.id) ?? []) {
-          const reservation = occupied.get(`${channelId}:${scheduledAt}`);
+          const place = `${channelId}:${scheduledAt}` as const;
+          const reservation = occupied.get(place);
           rows.push({
             slotId: slot.id,
             scheduledAt,
@@ -623,16 +631,16 @@ export class TelegramPublicationSchedulesService {
             isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
             time: publicationScheduleTimeForDisplay(slot.time),
             timezone,
-            state: reservation
-              ? 'OCCUPIED'
-              : Date.parse(scheduledAt) <= now
-                ? 'PAST'
-                : 'AVAILABLE',
+            state:
+              reservation ||
+              (mode === 'reservations' && slot.kind === 'AD' && sold.has(place))
+                ? 'OCCUPIED'
+                : Date.parse(scheduledAt) <= now
+                  ? 'PAST'
+                  : 'AVAILABLE',
             postId: reservation?.id ?? null,
             postTitle: reservation?.title ?? null,
-            ...(sold.has(`${channelId}:${scheduledAt}`)
-              ? { adSold: true }
-              : {}),
+            ...(includeSales && sold.has(place) ? { adSold: true } : {}),
           });
         }
       }
