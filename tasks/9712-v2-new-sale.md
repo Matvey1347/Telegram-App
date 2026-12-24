@@ -3,10 +3,10 @@ id: 9712
 title: "Новый дизайн: «Продажа рекламы» по шагам"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 13
 depends: [9707, 9711]
-links:
+links: "#2039, #2040, #2042, #2043, #2044, #2045"
 origin: owner
 estimate: 5
 ---

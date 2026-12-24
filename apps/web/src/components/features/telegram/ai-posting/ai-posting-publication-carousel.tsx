@@ -144,7 +144,7 @@ export function AiPostingPublicationCarousel({
   });
 
   if (!slots.length) return null;
-  const navigation = navigationCount > 1 && (
+  const navigation = (
     <div className="flex items-center justify-between gap-2">
       <Button variant="secondary" aria-label="Предыдущая публикация" disabled={navigationIndex === 0}
         onClick={() => setNavigationIndex(navigationIndex - 1)}>

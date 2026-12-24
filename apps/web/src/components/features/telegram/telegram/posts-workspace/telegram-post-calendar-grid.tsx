@@ -144,6 +144,7 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
                 const publishedCount = items.filter(
                   (item) => item.status === "PUBLISHED",
                 ).length;
+                const failedCount = items.length - scheduledCount - publishedCount;
                 const adItems = adCalendarItemsByDay.get(dateKey) || [];
                 const adReservedCount = adItems.filter(
                   (item) => item.existingPlacement?.status === "RESERVED",
@@ -196,6 +197,11 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
                             {t("telegram.posts.calendar.publishedShort", {
                               count: publishedCount,
                             })}
+                          </div>
+                        ) : null}
+                        {failedCount ? (
+                          <div className="whitespace-nowrap text-[9px] font-medium text-red-300 sm:text-[10px]">
+                            {t("telegram.posts.calendar.failedShort", { count: failedCount })}
                           </div>
                         ) : null}
                         {showAdSalesOverlay && adReservedCount ? (

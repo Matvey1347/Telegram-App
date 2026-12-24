@@ -6,7 +6,7 @@ import type {
   AiTokenUsage,
 } from '@telegram-system/shared';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
-import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
+import { AI_IMAGE_DEFECT_MODEL, AI_IMAGE_DEFECT_PROMPT_VERSION, AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
 import { aiRecord, parseUsage } from './ai-pricing';
 
 export type AiProviderDispatch = <T>(send: () => Promise<T>) => Promise<T | null>;
@@ -108,9 +108,12 @@ export class AiProvider {
           256 * 1024
       )
         return empty('INPUT_TOO_LARGE');
+      const defectReview = config.category === 'TELEGRAM_POSTING_REVIEW' &&
+        config.promptVersion === AI_IMAGE_DEFECT_PROMPT_VERSION;
       if (
         image &&
         !(
+          (defectReview && config.modelId === AI_IMAGE_DEFECT_MODEL) ||
           (config.category === 'LEAD_AD_CLASSIFICATION' &&
             config.modelId === 'gpt-5.4-mini-2026-03-17') ||
           ((config.category === 'TELEGRAM_POSTING_PLAN' || config.category === 'TELEGRAM_POSTING_REVIEW') &&
@@ -190,7 +193,8 @@ export class AiProvider {
         service_tier: 'default',
         tools: [],
         truncation: 'disabled',
-        reasoning: { effort: 'none' },
+        // Counting limbs needs some reasoning; every other call stays without it.
+        reasoning: { effort: defectReview ? 'low' : 'none' },
         text: {
           format: {
             type: 'json_schema',

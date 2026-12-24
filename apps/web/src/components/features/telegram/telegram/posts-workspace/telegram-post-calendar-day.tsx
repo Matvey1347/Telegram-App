@@ -2,7 +2,7 @@
 
 import { wantsNewTab } from "../managed-post-identity";
 
-import { Card, Input, Button } from "@/components/ui/primitives";
+import { Card, Input, Button, StatusPill } from "@/components/ui/primitives";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { localTimeKey } from "@/lib/features/telegram/telegram-calendar-scheduler";
 import {
@@ -114,7 +114,7 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
         {selectedCalendarItems.length ? (
           selectedCalendarItems.map((item) => (
             <button
-              key={`${item.id}:${item.status}:${item.status === "SCHEDULED" ? item.scheduledAt : item.publishedAt}`}
+              key={`${item.id}:${item.status}:${item.status === "PUBLISHED" ? item.publishedAt : item.scheduledAt}`}
               type="button"
               onClick={(event) => {
                 if (wantsNewTab(event)) {
@@ -131,10 +131,8 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
                 }
                 changePostView("editor");
                 const post = posts.data?.find((entry) => entry.id === item.id);
-                if (post) {
-                  selectPost(post);
-                  onPostSelect(post.id);
-                }
+                if (post) selectPost(post);
+                onPostSelect(item.id);
               }}
               className="w-full rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 text-left transition hover:border-blue-700"
             >
@@ -169,16 +167,17 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
                         </div>
                         <ManagedPostTelegramIdentityIndicator post={item} />
                       </div>
-                      <div className="mt-1 text-xs text-neutral-400">
-                        {item.status === "SCHEDULED"
-                          ? t("telegram.posts.editor.scheduled")
-                          : t("telegram.posts.editor.published")}{" "}
-                        ·{" "}
-                        {timeLabel(
-                          item.status === "SCHEDULED"
-                            ? item.scheduledAt
-                            : item.publishedAt,
-                        )}
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400">
+                        <span>
+                          {t(item.status === "PUBLISHED"
+                            ? "telegram.posts.editor.published"
+                            : item.status === "FAILED"
+                              ? "telegram.posts.calendar.failed"
+                              : "telegram.posts.editor.scheduled")}
+                          {" · "}
+                          {timeLabel(item.status === "PUBLISHED" ? item.publishedAt : item.scheduledAt)}
+                        </span>
+                        <StatusPill value={t(`telegram.posts.calendar.transport.${item.deliveryTransport ?? "UNKNOWN"}`)} />
                       </div>
                       {matchedSlot ? (
                         <div className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-700/40 bg-emerald-950/30 px-2 py-1 text-[11px] text-emerald-200">
