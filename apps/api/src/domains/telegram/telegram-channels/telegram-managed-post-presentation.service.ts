@@ -1,3 +1,4 @@
+import { fitsTelegramRichHtmlLimits } from '@api/telegram/shared/markup/telegram-rich-html-limits';
 import { Injectable } from '@nestjs/common';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import {
@@ -13,6 +14,7 @@ import {
   TelegramPostRenderingLimits,
 } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
+import { telegramPostsBadRequest } from './telegram-posts.errors';
 import {
   normalizeTelegramPostMediaItems,
   type TelegramPostMediaItem,
@@ -46,6 +48,7 @@ export class TelegramManagedPostPresentationService {
       messageLengthMax: TELEGRAM_TEXT_MESSAGE_LIMIT,
     },
     longTextMode: 'IMAGES_THEN_TEXT' | 'CAPTION_THEN_TEXT' = 'IMAGES_THEN_TEXT',
+    forceRichMessage = false,
   ): ManagedPostPublishRender {
     const mediaItems =
       mediaInput.length && typeof mediaInput[0] === 'string'
@@ -57,12 +60,16 @@ export class TelegramManagedPostPresentationService {
     const mediaCount = mediaItems.length;
     const html = telegramMarkupToHtml(text);
     const richHtml =
-      requiresNativeTelegramRichMessage(text) &&
+      (forceRichMessage || requiresNativeTelegramRichMessage(text)) &&
       mediaItems.every((item) => item.kind === 'PHOTO')
         ? [
             ...imageUrls.map(
               (url) =>
-                `<img src="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"/>`,
+                `<img src="${url
+                  .replace(/&/g, '&amp;')
+                  .replace(/"/g, '&quot;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')}"/>`,
             ),
             telegramMarkupToRichHtml(text),
           ].join('\n')
@@ -114,6 +121,21 @@ export class TelegramManagedPostPresentationService {
       textHtmlParts,
       publishMode,
     };
+  }
+
+  public assertRichPhotoLayout(text: string, photo: TelegramPostMediaItem) {
+    const { richHtml } = this.renderManagedPostText(
+      text,
+      [photo],
+      undefined,
+      undefined,
+      true,
+    );
+    if (!richHtml || !fitsTelegramRichHtmlLimits(richHtml))
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_NOT_EDITABLE',
+        'This caption exceeds Telegram Rich Message formatting limits.',
+      );
   }
 
   public sameImageUrls(left: string[], right: string[]) {

@@ -7,13 +7,68 @@ import {
   publicationScheduleLocalDateParts,
 } from './telegram-publication-schedule-times';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { budgetPeriods } from '../../operations/ai/ai-pricing';
 import { editorialDraftWhere } from './telegram-managed-draft-editorial';
 
 export const AUTOPILOT_LEASE_MS = 60 * 60_000;
 export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
-export const AUTOPILOT_STOCK_CAP = 150;
+export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
+/** Owner 23.12: a channel may keep a smaller reserve than the default, e.g. 100. */
+export const MIN_AUTOPILOT_STOCK_TARGET = 100;
+export const MAX_AUTOPILOT_STOCK_TARGET = 250;
+
+export function isAutopilotStockTarget(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_AUTOPILOT_STOCK_TARGET &&
+    value <= MAX_AUTOPILOT_STOCK_TARGET
+  );
+}
+
+export function readAutopilotStockTarget(configuration: unknown): number {
+  const target =
+    configuration && typeof configuration === 'object'
+      ? (configuration as { autopilotStockTarget?: unknown })
+          .autopilotStockTarget
+      : undefined;
+  return isAutopilotStockTarget(target)
+    ? target
+    : DEFAULT_AUTOPILOT_STOCK_TARGET;
+}
+
+export function readAutopilotCoverageDays(configuration: unknown): number {
+  const value =
+    configuration && typeof configuration === 'object'
+      ? (configuration as { autopilotCoverageDays?: unknown }).autopilotCoverageDays
+      : undefined;
+  return typeof value === 'number' && Number.isInteger(value) &&
+    value >= AUTOPILOT_COVERAGE_DAYS && value <= 30
+    ? value
+    : AUTOPILOT_COVERAGE_DAYS;
+}
+
+export function usesAutopilotStockOnly(configuration: unknown): boolean {
+  return configuration !== null &&
+    typeof configuration === 'object' &&
+    !Array.isArray(configuration) &&
+    (configuration as { autopilotStockOnly?: unknown }).autopilotStockOnly === true;
+}
+
+export function usesAutopilotBotApi(configuration: unknown): boolean {
+  return configuration !== null &&
+    typeof configuration === 'object' &&
+    !Array.isArray(configuration) &&
+    (configuration as { autopilotScheduleViaBot?: unknown }).autopilotScheduleViaBot === true;
+}
+
+export function effectiveAutopilotCoverageDays(configuration: unknown): number {
+  return usesAutopilotBotApi(configuration)
+    ? readAutopilotCoverageDays(configuration)
+    : AUTOPILOT_COVERAGE_DAYS;
+}
 
 /**
  * Hysteresis: once generation tops a channel up to its target, it is not run
@@ -82,8 +137,6 @@ export async function readAutopilotCadence(
     weeklySlotsMin: minimumPerDay * 7,
     weeklySlotsMax: maximumPerDay * 7,
     plannedPerDay,
-    // Every channel with content slots is stocked to the cap in one top-up.
-    targetReadyDrafts: plannedPerDay > 0 ? AUTOPILOT_STOCK_CAP : 0,
   };
 }
 
@@ -131,9 +184,7 @@ export async function automaticPostingAiAvailable(
         enabled: true,
         automaticEnabled: true,
         aiPostingUnlimited: true,
-        dailyBudget: true,
         monthlyBudget: true,
-        maxRequestCost: true,
       },
     }),
     prisma.aiCategoryConfig.findMany({
@@ -143,28 +194,87 @@ export async function automaticPostingAiAvailable(
         enabled: true,
         automaticEnabled: true,
       },
-      select: { dailyBudget: true, monthlyBudget: true },
+      select: { category: true },
     }),
   ]);
-  return Boolean(
-    workspace?.enabled &&
-    workspace.automaticEnabled &&
-    configured.length === categories.length &&
-    (workspace.aiPostingUnlimited ||
-      (workspace.dailyBudget?.gt(0) &&
-        workspace.monthlyBudget?.gt(0) &&
-        workspace.maxRequestCost?.gt(0) &&
-        configured.every(
-          (category) =>
-            category.dailyBudget?.gt(0) && category.monthlyBudget?.gt(0),
-        ))),
+  if (
+    !workspace?.enabled ||
+    !workspace.automaticEnabled ||
+    configured.length !== categories.length
+  )
+    return false;
+  return (
+    (workspace.monthlyBudget
+      ? workspace.monthlyBudget.gt(0)
+      : workspace.aiPostingUnlimited) ||
+    (await postsOnSubscription(prisma, workspaceId))
   );
+}
+
+/** Texts written on the ChatGPT subscription cost no API money, so the money limit cannot stop them. */
+export async function postsOnSubscription(
+  prisma: PrismaService,
+  workspaceId: string,
+  now = new Date(),
+) {
+  const connection = await prisma.aiProviderConnection.findUnique({
+    where: { workspaceId_kind: { workspaceId, kind: 'CHATGPT' } },
+    select: { enabled: true, useForText: true, limitedUntil: true },
+  });
+  return Boolean(
+    connection?.enabled &&
+    connection.useForText &&
+    (!connection.limitedUntil || connection.limitedUntil <= now),
+  );
+}
+
+/** The month is already spent, so no paid generation can start until it ends or the limit is raised. */
+export async function monthlyAiLimitReached(
+  prisma: PrismaService,
+  workspaceId: string,
+  now = new Date(),
+) {
+  const workspace = await prisma.aiWorkspaceConfig.findUnique({
+    where: { workspaceId },
+    select: { monthlyBudget: true },
+  });
+  if (!workspace?.monthlyBudget) return false;
+  const month = budgetPeriods(now).find(({ period }) => period === 'MONTH')!;
+  const bucket = await prisma.aiBudgetPeriod.findUnique({
+    where: {
+      workspaceId_scope_period_periodStart: {
+        workspaceId,
+        scope: 'WORKSPACE',
+        period: month.period,
+        periodStart: month.periodStart,
+      },
+    },
+    select: { spent: true, reserved: true },
+  });
+  return workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0);
+}
+
+export const isAutopilotDraftsSince = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}T/.test(value) &&
+  !Number.isNaN(Date.parse(value));
+
+/**
+ * A channel may keep drafts written to previous settings without letting the
+ * autopilot use them: only drafts made since this moment count and get scheduled.
+ */
+function readAutopilotDraftsSince(configuration: unknown): Date | undefined {
+  const value = (configuration as { autopilotDraftsSince?: unknown } | null | undefined)
+    ?.autopilotDraftsSince;
+  return isAutopilotDraftsSince(value) ? new Date(value) : undefined;
 }
 
 export function autopilotReadyDraftWhere(
   scope: ChannelScope,
   expiration: Date,
+  configuration?: unknown,
 ) {
+  const draftsSince = readAutopilotDraftsSince(configuration);
   return {
     ...editorialDraftWhere(scope),
     text: { not: null },
@@ -183,6 +293,7 @@ export function autopilotReadyDraftWhere(
           { createdAt: { gte: expiration } },
         ],
       },
+      ...(draftsSince ? [{ createdAt: { gte: draftsSince } }] : []),
     ],
   } satisfies import('@prisma/client').Prisma.TelegramManagedPostWhereInput;
 }

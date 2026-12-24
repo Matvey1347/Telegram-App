@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import {
   CalendarCheck2,
+  CircleCheck,
   Eye,
   FilePenLine,
   UserCheck,
@@ -34,7 +35,7 @@ function money(value: unknown, currency: string, digits = 0) {
   return `${formatted} ${currency}`;
 }
 
-function compactMoney(value: unknown, currency: string) {
+export function compactMoney(value: unknown, currency: string) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || Math.abs(parsed) < 10_000) {
     return money(value, currency);
@@ -130,6 +131,22 @@ export function ChannelEconomicsSummary({
     channel.preview?.bookingSchedule,
   );
   const draftTotal = channel.preview?.bookingSchedule?.draftTotal ?? 0;
+  const aiPosting = channel.preview?.bookingSchedule?.aiPosting;
+  const autopilotStatus = aiPosting?.autopilot === "ON"
+    ? i18n?.t("channelResources.autopilotOn") ?? "Autopilot on"
+    : aiPosting?.autopilot === "REVIEW"
+      ? i18n?.t("channelResources.autopilotReview") ?? "Autopilot review mode"
+      : i18n?.t("channelResources.autopilotOff") ?? "Autopilot off";
+  const transports = aiPosting?.scheduledTransports;
+  const transport = [
+    transports?.BOT ? "Bot API" : null,
+    transports?.MTPROTO ? "MTProto" : null,
+    transports?.UNKNOWN ? i18n?.t("channelResources.unknownTransport") ?? "unknown" : null,
+  ].filter(Boolean).join(" + ");
+  const queueStatus = transport
+    ? i18n?.t("channelResources.scheduledVia", { transport }) ?? `Content scheduled via ${transport}`
+    : i18n?.t("channelResources.emptyQueue") ?? "No content scheduled";
+
 
   const operationalStatus = (
     <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-neutral-400">
@@ -144,6 +161,23 @@ export function ChannelEconomicsSummary({
         <FilePenLine size={14} className="text-sky-300" aria-label="Drafts" />
         <strong className="font-semibold text-white">{draftTotal}</strong>
       </span>
+      {aiPosting ? (
+        <>
+          <span className="inline-flex items-center gap-1">
+            {aiPosting.autopilot === "ON" ? <CircleCheck size={14} className="text-emerald-400" aria-hidden /> : null}
+            {autopilotStatus}
+          </span>
+          <span>{queueStatus}</span>
+          {aiPosting.autopilot === "ON" ? (
+            <span>
+              {aiPosting.newAutopilotPostsRequireBot
+                ? i18n?.t("channelResources.botNewPosts") ?? "Bot API for new Autopilot posts"
+                : i18n?.t("channelResources.mtprotoNewPosts") ?? "MTProto preferred for new Autopilot posts"}
+            </span>
+          ) : null}
+        </>
+      ) : null}
+
     </span>
   );
 
@@ -307,6 +341,11 @@ function positiveAmount(value: unknown) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/** Money put into a channel: purchase price plus ad spend; missing or negative parts count as zero. */
+export function channelSpend(purchasePrice: unknown, adSpend: unknown) {
+  return positiveAmount(purchasePrice) + positiveAmount(adSpend);
+}
+
 function SpendMetric({
   purchasePrice,
   adSpend,
@@ -320,7 +359,7 @@ function SpendMetric({
 }) {
   const purchaseAmount = positiveAmount(purchasePrice);
   const adSpendAmount = positiveAmount(adSpend);
-  const total = purchaseAmount + adSpendAmount;
+  const total = channelSpend(purchasePrice, adSpend);
 
   if (total === 0) {
     return <Metric label={<ExpenseLabel compact={compact} />} value="—" tone="text-rose-300" compact={compact} />;
@@ -377,7 +416,7 @@ function ExpenseLabel({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function FormatPrice({
+export function FormatPrice({
   label,
   pricing,
   currency,

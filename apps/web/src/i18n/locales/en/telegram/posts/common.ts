@@ -1,6 +1,11 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "telegram.posts.autopilotReport.previous": "Previous post",
+  "telegram.posts.autopilotReport.next": "Next post",
+  "telegram.posts.autopilotReport.position": "Post {index} of {count}",
+  "telegram.posts.autopilotReport.title": "Posts from the Autopilot run",
+  "telegram.posts.autopilotReport.unavailable": "Posts from this run are unavailable.",
   "telegram.posts.title": "Telegram posts",
   "telegram.posts.subtitle":
     "Create drafts, publish now, or schedule directly in Telegram",
@@ -12,6 +17,8 @@ const messages = {
   "telegram.posts.newPost": "New post",
   "telegram.posts.newGroup": "New group",
   "telegram.posts.noChannels": "No Telegram channels with publishing access",
+  "telegram.posts.slotChannelUnavailable":
+    "Posts can't be created in the channel this time was chosen for. Pick another channel.",
   "telegram.posts.hypotheses": "Content hypotheses",
   "telegram.posts.hypotheses.subtitle":
     "Track theories and compare their post performance.",
@@ -333,6 +340,9 @@ const messages = {
     "Save this link before checking its Telegram ID.",
   "telegram.posts.telegramLink.checking": "Checking…",
   "telegram.posts.telegramLink.check": "Check Telegram ID",
+  "telegram.posts.telegramLink.checkQueue": "Check Telegram queue",
+  "telegram.posts.telegramLink.queueChecked":
+    "Telegram checked: nothing is waiting for this post. It can be scheduled again.",
   "telegram.posts.telegramLink.save": "Save link",
   "telegram.posts.telegramLink.remove": "Remove link",
 } as const satisfies TranslationCatalog;

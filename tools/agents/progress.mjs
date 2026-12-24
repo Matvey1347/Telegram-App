@@ -212,17 +212,9 @@ export function renderDigest({ tasks, usage = [], state = null, activity, histor
   return renderOwnerDigest({ tasks, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
-const MARK_START = "<!-- tasks:table:start -->";
-const MARK_END = "<!-- tasks:table:end -->";
 export function roadmapTable(tasks) {
   const rows = tasks.map((t) => `| ${t.id} | ${PROJECTS[t.project]} | ${t.stage} | ${t.title} | ${STATUSES[t.status].label} | ${t.links || "—"} | ${t.depends.length ? t.depends.join(", ") : "—"} |`);
-  return [MARK_START, "| # | Проект | Этап | Задача | Статус | Issue / PR | Зависит от |", "|---|---|---|---|---|---|---|", ...rows, MARK_END].join("\n");
-}
-export function syncRoadmap(text, tasks) {
-  const a = text.indexOf(MARK_START);
-  const b = text.indexOf(MARK_END);
-  if (a < 0 || b < 0) throw new Error("docs/ROADMAP.md: table markers not found");
-  return text.slice(0, a) + roadmapTable(tasks) + text.slice(b + MARK_END.length);
+  return ["| # | Проект | Этап | Задача | Статус | Issue / PR | Зависит от |", "|---|---|---|---|---|---|---|", ...rows].join("\n");
 }
 
 function args(argv) {
@@ -440,14 +432,11 @@ async function main([cmd, ...rest]) {
     saveUsageState(state);
     console.log(JSON.stringify(state, null, 2));
   } else if (cmd === "roadmap") {
-    const file = join(ROOT, "docs", "ROADMAP.md");
-    const text = readFileSync(file, "utf8");
-    const next = syncRoadmap(text, loadTasks());
-    if (o.check && next !== text) {
-      console.error("docs/ROADMAP.md is out of date: node tools/agents/progress.mjs roadmap");
-      process.exit(1);
-    }
-    if (!o.check) writeFileSync(file, next);
+    // The table is not committed (every status PR conflicted on it). Loading the tasks
+    // validates them for CI; the table is printed only on request.
+    const tasks = loadTasks();
+    if (o.print) console.log(roadmapTable(tasks));
+    else console.log(`${tasks.length} tasks are valid; the table is not stored in docs/ROADMAP.md, use --print`);
   } else if (cmd === "log") {
     if (!PROVIDERS.includes(o.provider) || o.task === undefined) throw new Error("log needs --task and --provider claude|codex");
     writeRecord({ kind: "spend", at, task: Number(o.task), provider: o.provider, role: o.role ?? "impl", model: o.model, weeklyPct: num(o.weekly), fiveHourPct: num(o["five-hour"]), minutes: num(o.minutes), source: o.source ?? "manual", note: o.note });
@@ -507,8 +496,6 @@ async function main([cmd, ...rest]) {
     const task = o.create ? proposeSavingTask(tasks, state) : null;
     if (task) {
       writeFileSync(join(ROOT, "tasks", task.file), task.text);
-      const road = join(ROOT, "docs", "ROADMAP.md");
-      writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
   } else if (cmd === "context") {
@@ -532,7 +519,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | health [--no-collect] | cost [--create] [--no-collect] | plan-evidence --task N[,M] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] [--print] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | health [--no-collect] | cost [--create] [--no-collect] | plan-evidence --task N[,M] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 

@@ -120,6 +120,7 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
       criticalDraftThreshold: 10,
       readyDrafts: 3,
       generated: 2,
+      errorCount: 2,
       scheduled: 3,
       scheduledInWindow: 8,
       scheduledThrough: '2026-12-03T17:00:00Z',
@@ -144,16 +145,35 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
       title: 'Editorial',
       metadata: { scheduled: 3 },
     });
-    expect(report.body).toContain('Черновики · +2');
+    expect(report.body).toContain('Сохранено черновиков · 2');
     expect(report.metadata.telegramHtml).toContain(
       '<a href="https://t.me/editorial_channel">Editorial</a>',
     );
     expect(report.metadata.telegramHtml).toContain('<blockquote expandable>');
-    for (const line of ['Расходы · $0.01', 'Ошибки · $0.01 · 1']) {
+    for (const line of ['Расходы · $0.01', 'Ошибок · 2 · AI недоступен', 'Расходы на неудачные попытки · $0.01']) {
       expect(report.body).toContain(line);
       expect(report.metadata.telegramHtml).toContain(line);
     }
     expect(report.body).toContain('есть неподтверждённые расходы');
+  });
+
+  it('passes the origin of a scheduling failure to single and combined reports', async () => {
+    const { service, notify } = setup();
+    const result = {
+      ...scheduledSummary, generated: 0, scheduled: 0, readyDrafts: 153, coverageDays: 1,
+      scheduleMode: 'NO_SCHEDULE', errors: ['PUBLICATION_FAILED'], errorCount: 1, schedulingErrorCount: 1,
+    };
+    await service.emitRunSummary('ws', 'channel', 'run', result);
+    await service.emitCombinedRunSummary('ws', [
+      { channelId: 'a', runId: 'run-a', result },
+      { channelId: 'b', runId: 'run-b', result: scheduledSummary },
+    ]);
+    const line = 'Ошибок планирования · 1 · не удалось поставить пост в расписание';
+    expect(notify).toHaveBeenCalledTimes(2);
+    for (const [report] of notify.mock.calls as [DeliveredReport][]) {
+      expect(report.body.split('\n')).toContain(line);
+      expect(report.metadata.telegramHtml).toContain(line);
+    }
   });
 
   it('records notification errors without leaking the raw exception', async () => {
@@ -202,13 +222,13 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
     };
 
     it('links "Posts" to the service in a browser for an HTTPS address', async () => {
-      expect(await html('https://app.example')).toContain('<a href="https://app.example/telegram-posts?channelId=channel">Посты</a>');
+      expect(await html('https://app.example')).toContain('<a href="https://app.example/telegram-posts/channel/ai-posting?autopilotRunId=run">Посты</a>');
     });
 
     it('adds no link for plain HTTP outside localhost or without any address, but allows a local stand', async () => {
       expect(await html('http://app.example')).not.toContain('Посты');
       expect(await html()).not.toContain('Посты');
-      expect(await html('http://localhost:3310')).toContain('http://localhost:3310/telegram-posts?channelId=channel');
+      expect(await html('http://localhost:3310')).toContain('http://localhost:3310/telegram-posts/channel/ai-posting?autopilotRunId=run');
     });
   });
 });

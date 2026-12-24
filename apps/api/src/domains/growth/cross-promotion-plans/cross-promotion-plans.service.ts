@@ -35,7 +35,8 @@ import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
-import { renamePlansLinks } from './cross-promotion-placement-binding';
+import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
+import { cancelledUnsent } from './cross-promotion-placement-mappers';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -54,6 +55,7 @@ const json = <T>(value: unknown, fallback: T): T =>
 @Injectable()
 export class CrossPromotionPlansService {
   private readonly placements: CrossPromotionPlanPlacementStore;
+  private readonly history: CrossPromotionPlanHistoryService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -67,6 +69,7 @@ export class CrossPromotionPlansService {
       readService,
       publicationPostResolver,
     );
+    this.history = new CrossPromotionPlanHistoryService(prisma, readService);
   }
 
   async refreshInviteLinkData(userId: string, id: string) {
@@ -419,178 +422,9 @@ export class CrossPromotionPlansService {
     return this.workspace(userId).then((ws) => this.placements.releaseAddition(ws, id, claim));
   }
 
-  /**
-   * A direct exchange is one commercial agreement even when its two sides
-   * publish a different number of posts.  Older records represented every
-   * extra post as another plan.  Merge their immutable history rather than
-   * scheduling, deleting, or re-sending anything to Telegram.
-   */
   async mergeHistorical(userId: string, id: string, sourcePlanId: string) {
     const workspaceId = await this.workspace(userId);
-    if (!sourcePlanId || sourcePlanId === id) {
-      throw new BadRequestException('Choose a different promotion to combine');
-    }
-    const [target, source] = await Promise.all(
-      [id, sourcePlanId].map((planId) =>
-        this.prisma.crossPromotionPlan.findFirst({
-          where: { id: planId, workspaceId },
-        }),
-      ),
-    );
-    if (!target || !source) {
-      throw new NotFoundException('Cross-promotion plan not found');
-    }
-    const now = Date.now();
-    if (
-      target.kind !== 'DIRECT_MUTUAL' ||
-      source.kind !== 'DIRECT_MUTUAL' ||
-      target.status === 'CANCELLED' ||
-      source.status === 'CANCELLED' ||
-      target.scheduledAt.getTime() > now ||
-      source.scheduledAt.getTime() > now ||
-      !target.advertiserId ||
-      target.advertiserId !== source.advertiserId
-    ) {
-      throw new BadRequestException(
-        'Only historical direct exchanges with the same CRM partner can be combined',
-      );
-    }
-
-    const targetPost = target.publicationPost as CrossPromotionPlacementPost;
-    const sourcePost = source.publicationPost as CrossPromotionPlacementPost;
-    const publicationItems = (
-      planId: string,
-      post: CrossPromotionPlacementPost,
-      side: 'publisherPublications' | 'partnerPublications',
-      placements: 'publisherPlacements' | 'partnerPlacements',
-    ) => {
-      const items = post[side];
-      if (items?.length) {
-        return items.map((item, index) => ({
-          ...item,
-          id: `${planId}:${item.id || index + 1}`,
-        }));
-      }
-      const fallbackPost =
-        side === 'publisherPublications' ? post : post.partnerPublicationPost;
-      const fallbackPlacements = post[placements] ?? [];
-      return fallbackPost && fallbackPlacements.length
-        ? [
-            {
-              id: `${planId}:${side}:1`,
-              post: fallbackPost,
-              placements: fallbackPlacements,
-            },
-          ]
-        : [];
-    };
-    const targetPublisher = publicationItems(
-      target.id,
-      targetPost,
-      'publisherPublications',
-      'publisherPlacements',
-    );
-    const sourcePublisher = publicationItems(
-      source.id,
-      sourcePost,
-      'publisherPublications',
-      'publisherPlacements',
-    );
-    const targetPartner = publicationItems(
-      target.id,
-      targetPost,
-      'partnerPublications',
-      'partnerPlacements',
-    );
-    const sourcePartner = publicationItems(
-      source.id,
-      sourcePost,
-      'partnerPublications',
-      'partnerPlacements',
-    );
-    const [targetPlacements, sourcePlacements] = renamePlansLinks([
-      target,
-      source,
-    ]);
-    const uniqueBy = <T>(items: T[], key: (item: T) => string) => [
-      ...new Map(items.map((item) => [key(item), item])).values(),
-    ];
-    const combinedPost: CrossPromotionPlacementPost = {
-      ...targetPost,
-      publisherPublications: [...targetPublisher, ...sourcePublisher],
-      partnerPublications: [...targetPartner, ...sourcePartner],
-      publisherPlacements: [...targetPublisher, ...sourcePublisher].flatMap(
-        (item) => item.placements,
-      ),
-      partnerPlacements: [...targetPartner, ...sourcePartner].flatMap(
-        (item) => item.placements,
-      ),
-    };
-    const combinedTargets = uniqueBy(
-      [
-        ...json<CrossPromotionTargetInput[]>(target.targets, []),
-        ...json<CrossPromotionTargetInput[]>(source.targets, []),
-      ],
-      (item) =>
-        `${item.telegramChannelId}:${item.promoId ?? ''}:${item.inviteLinkId}`,
-    );
-    const combinedPlacements = uniqueBy(
-      [...targetPlacements, ...sourcePlacements],
-      (item) => item.managedPostId,
-    );
-    const combinedBaselines = uniqueBy(
-      [
-        ...json<CounterBaseline[]>(target.baselineTargetCounters, []),
-        ...json<CounterBaseline[]>(source.baselineTargetCounters, []),
-      ],
-      (item) => item.inviteLinkId,
-    );
-    const combinedSubscribers = uniqueBy(
-      [
-        ...json<SubscriberBaseline[]>(target.baselinePublisherSubscribers, []),
-        ...json<SubscriberBaseline[]>(source.baselinePublisherSubscribers, []),
-      ],
-      (item) => item.telegramChannelId,
-    );
-    const ends = [target.trackingEndsAt, source.trackingEndsAt].filter(
-      (value): value is Date => Boolean(value),
-    );
-    const merged = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.crossPromotionPlan.update({
-        where: { id: target.id },
-        data: {
-          publisherChannelIds: normalizePlanIds([
-            ...target.publisherChannelIds,
-            ...source.publisherChannelIds,
-          ]),
-          partnerChannelIds: normalizePlanIds([
-            ...target.partnerChannelIds,
-            ...source.partnerChannelIds,
-          ]),
-          targets: combinedTargets,
-          publicationPost: combinedPost,
-          placementPostIds: combinedPlacements,
-          baselineTargetCounters: combinedBaselines,
-          baselinePublisherSubscribers: combinedSubscribers,
-          scheduledAt: new Date(
-            Math.min(
-              target.scheduledAt.getTime(),
-              source.scheduledAt.getTime(),
-            ),
-          ),
-          trackingEndsAt: ends.length
-            ? new Date(Math.max(...ends.map((value) => value.getTime())))
-            : null,
-          status: 'COMPLETED',
-          nextDueAt: null,
-          lastError: null,
-        },
-      });
-      // No managed post is deleted: its id is now owned by the merged plan.
-      await tx.crossPromotionPlan.delete({ where: { id: source.id } });
-      return row;
-    });
-    return this.readService.shape(workspaceId, merged);
+    return this.history.mergeHistorical(workspaceId, id, sourcePlanId);
   }
 
   async rename(userId: string, id: string, title: string) {
@@ -721,11 +555,13 @@ export class CrossPromotionPlansService {
         scheduleMode: true,
         scheduledAt: true,
         telegramMessageIds: true,
+        telegramRemoteStatus: true,
       },
     });
     return {
       workspaceId,
       remotePostIds: remotePosts.map((post) => post.id),
+      cancelledPostIds: remotePosts.filter(cancelledUnsent).map(({ id }) => id),
       overdueNativePosts: remotePosts
         .filter(
           (post) =>

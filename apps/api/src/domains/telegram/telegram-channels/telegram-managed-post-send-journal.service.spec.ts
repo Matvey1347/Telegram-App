@@ -250,3 +250,55 @@ describe('Managed post durable send journal', () => {
     expect(hash).not.toContain('private');
   });
 });
+
+describe('Managed post failures before the first send', () => {
+  const notSent = () =>
+    Object.assign(new Error('media download failed'), {
+      explicitRejected: true,
+      notSent: true,
+      errorCode: 408,
+    });
+
+  function retrySetup(attemptCount: number) {
+    const context = setup();
+    const update =
+      context.prisma.telegramManagedPostSendOperation.updateMany.getMockImplementation()!;
+    context.prisma.telegramManagedPostSendOperation.updateMany.mockImplementation(
+      async (args) => {
+        const min = args.where.attemptCount?.gte;
+        if (min && attemptCount < min) return { count: 0 };
+        return update(args);
+      },
+    );
+    return context;
+  }
+
+  it('retries without a delay and sends once, without duplicating an accepted retry', async () => {
+    const { service, input, current } = retrySetup(1);
+    const call = jest
+      .fn()
+      .mockRejectedValueOnce(notSent())
+      .mockResolvedValue(['123']);
+    const run = () =>
+      service.runOperation(input, call, (ids: string[]) => ids);
+
+    await expect(run()).rejects.toThrow('media download failed');
+    expect(current()).toMatchObject({ status: 'REJECTED', errorCode: 408 });
+    expect(current().retryAt.getTime()).toBeLessThanOrEqual(Date.now());
+    await expect(run()).resolves.toEqual(['123']);
+    await expect(run()).resolves.toEqual(['123']);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks a failure that keeps repeating', async () => {
+    const { service, input, current } = retrySetup(5);
+    await expect(
+      service.runOperation(
+        input,
+        () => Promise.reject(notSent()),
+        () => [],
+      ),
+    ).rejects.toThrow('media download failed');
+    expect(current()).toMatchObject({ status: 'BLOCKED', retryAt: null });
+  });
+});

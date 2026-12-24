@@ -1,3 +1,4 @@
+import { CHANNEL_AVATAR_EMOJI_ALT } from '@api/telegram/shared/emoji/channel-avatar-emoji-alt';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { TelegramCustomEmojiPackSummary } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -93,7 +94,7 @@ export class ChannelAvatarEmojiDocumentsService {
       pack.emojis.push({
         id: `channel-avatar:${asset.hash}`,
         documentId: asset.customEmojiId,
-        alt: presentation.value,
+        alt: CHANNEL_AVATAR_EMOJI_ALT,
         mimeType: 'image/png',
         kind: 'STATIC',
         isFree: false,

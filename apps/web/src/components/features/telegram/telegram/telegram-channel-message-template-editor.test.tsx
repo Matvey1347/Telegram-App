@@ -100,6 +100,39 @@ describe("TelegramChannelMessageTemplateEditor", () => {
     );
   });
 
+  it("shows the price currency on the target total and keeps it in the draft", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const onDraftChange = vi.fn();
+    render(
+      <QueryClientProvider client={client}>
+        <TelegramChannelMessageTemplateEditor
+          channels={[]}
+          networks={[]}
+          onDraftChange={onDraftChange}
+          onClearDraft={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: "Prices" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Offer settings" }));
+    const total = screen.getByText("Target total (optional)").parentElement!.querySelector("input")!;
+    expect(total.nextElementSibling?.textContent).toBe("UAH");
+    await userEvent.type(total, "1500");
+
+    await waitFor(() =>
+      expect(onDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ targetTotal: "1500" }),
+        }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("stores the selected calculation through the inferred body token", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

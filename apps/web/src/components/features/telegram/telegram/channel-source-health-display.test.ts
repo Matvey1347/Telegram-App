@@ -11,6 +11,12 @@ describe("source collection health", () => {
     errorCode: null,
   };
 
+  it("explains partial invite visibility without reporting an outage", () => {
+    const health = { ...base, status: "error" as const, errorCode: "INVITE_LINKS_PARTIAL" };
+    expect(sourceHealthDescription(health, false)).toMatch(/only some invite links/i);
+    expect(sourceHealthDescription(health, true)).toMatch(/только часть ссылок/i);
+  });
+
   it("does not report missing history as healthy", () => {
     expect(sourceHealthDescription(undefined, false)).toMatch(
       /no data.*status unknown/i,

@@ -4,7 +4,7 @@ title: formattedHtml: серверная валидация поля (frontend-0
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: done
 order: 367
 depends: [366]
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01
@@ -36,3 +36,11 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Проверка прода 2026-12-23: возврат в работу
+
+проверено: 2026-12-23, версия 15b8cb148eb25c35b3bdfeb02ee415b731b062d8 (содержит ae1cd4b41; api, www, groshly). Workspace Test, Test Agent, маркер ZZ-367-20261223: промо с допустимым formattedHtml сохранено байт в байт; img, script, javascript: (в т.ч. через entity), onclick, style и строка 48 001 символ отклонены (400) на create и update, сохранённый текст не изменился; DTO bot-ad и ad-sale отклоняют img; главная и /login отвечают 200; промо cmxzx4w6q00270cpbd6modkz3 удалено, записей с маркером нет.
+
+**Баг:** сервер отклоняет (400) допустимое форматирование Telegram `<del>`, `<ins>`, `<strike>`, хотя `apps/api/src/telegram/shared/markup/telegram-markup.ts` сам читает `del`/`strike` как зачёркивание. Нужно: добавить три тега в `TELEGRAM_FORMATTED_HTML_ATTRIBUTES` (`packages/shared/src/telegram-formatted-html.ts`) без атрибутов и регрессионный тест; проверить, что превью и публикация их отображают.
+
+проверено: 2026-12-23 12:08 UTC, версия 383500fc22acf9b40dc7329b5a5847bdd85b9afd (содержит 70d4bd46a). Workspace Test, Test Agent, маркер ZZ-367-20261223: промо с del/ins/strike создано и обновлено, сохранено байт в байт; del с cite, ins со style, strike с onclick, img, script, javascript: через entity и неизвестный тег отклонены (400) на create и update, DTO bot-ad тоже отклоняет; превью промо показывает зачёркивание и подчёркивание; размещение из промо только с formattedHtml (временный тестовый бот) опубликовано в «Test 2», в Telegram entities strikethrough, underline, strikethrough, text_link без литеральных тегов. Удалено: сообщения 442 и 443, пост cmy0370lz00fj0cr3uc91xm50, бот cmy036vkr00fd0cr3csd4xmx4 (с промо cmy036yhv00fg0cr3xbs0p5hi и ссылкой a859e437-1bbe-4d40-b9ac-ec81aee8b403), промо cmy034r1z00ee0cr3p81iu2yd; отсутствие проверено. MTProto-преобразование ins/strike на проде отдельно не проверялось (покрыто тестами).

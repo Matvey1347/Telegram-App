@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Money } from "./v2/money";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
@@ -38,7 +41,7 @@ import {
   ErrorState,
   PageHeader,
 } from "@/components/ui/primitives";
-import { Pagination } from "@/components/ui/pagination";
+import { clientPage, FinancePagination } from "./finance-pagination";
 import { useFinanceEditorSubmit } from "./use-finance-editor-submit";
 import { patchFinanceAccountCache } from "@/lib/features/finance/account-cache";
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
@@ -82,7 +85,7 @@ import {
 
 type PageState = FinancePageState;
 
-export function InternalFinanceOverview() {
+function useFinanceOverview(v2: boolean) {
   const qc = useQueryClient();
   const { workspace } = useAuth();
   const displayCurrency = useFinanceDisplay().currency ?? workspace?.primaryCurrency;
@@ -90,11 +93,14 @@ export function InternalFinanceOverview() {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
   const [editor, setEditor] = useState<FinanceEditor>(null);
+  useCreateRequest(["expense", "income", "transfer"], (kind) =>
+    setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" }),
+  );
   const [deleting, setDeleting] = useState<Exclude<FinanceEditor, null> | null>(null);
-  const [accountScope, setAccountScope] = useState<AccountScope>("mine");
+  const [accountScope, setAccountScope] = useState<AccountScope>(v2 ? "all" : "mine");
   const [accountPage, setAccountPage] = useState<PageState>({
     page: 1,
-    pageSize: 10,
+    pageSize: v2 ? 100 : 10,
   });
   const [transactionPage, setTransactionPage] = useState<PageState>({
     page: 1,
@@ -289,9 +295,33 @@ export function InternalFinanceOverview() {
       }
     },
   });
+  const transferKey = useRef<string | null>(null);
+  // A different editor session is a different operation: never reuse the key.
+  useEffect(() => {
+    transferKey.current = null;
+  }, [editor]);
   const { submit, pending: saving } = useFinanceEditorSubmit({
     client: qc,
-    save: (target, value) => save.mutateAsync({ target, value }),
+    save: async (target, value) => {
+      // One key per new transfer: a resubmit after a lost response reuses it,
+      // so the server returns the first result instead of moving money twice.
+      if (target.kind !== "transfer" || target.item)
+        return save.mutateAsync({ target, value });
+      transferKey.current ??= crypto.randomUUID();
+      try {
+        const saved = await save.mutateAsync({
+          target,
+          value: { ...(value as object), idempotencyKey: transferKey.current },
+        });
+        transferKey.current = null;
+        return saved;
+      } catch (error) {
+        // A rejected request created nothing; the next attempt may differ.
+        const status = (error as { response?: { status?: number } }).response?.status;
+        if (status && status < 500) transferKey.current = null;
+        throw error;
+      }
+    },
     setEditor,
   });
   const remove = useMutation({
@@ -355,6 +385,59 @@ export function InternalFinanceOverview() {
     [accounts.data?.items],
   );
 
+  return {
+    accounts, accountScope, setAccountScope, accountPage, setAccountPage, accountGroups, archiveAccount, restoreAccount,
+    transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
+    transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
+    setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
+    settings, editor, deleting, remove, transactionMembers, saving, submit,
+  };
+}
+
+export type FinanceOverview = ReturnType<typeof useFinanceOverview>;
+
+export function InternalFinanceOverview() {
+  const v2 = useIsV2();
+  const model = useFinanceOverview(v2);
+  const { editor, timezone, saving, categoryType, settings, allAccounts, accounts, categories, transactionMembers,
+    setEditor, submit, deleting, setDeleting, remove } = model;
+  return (
+    <>
+      {v2 ? <Money model={model} /> : <ClassicOverview model={model} />}
+      <FinanceOverviewEditors
+        v2={v2}
+        editor={editor}
+        timezone={timezone}
+        saving={saving}
+        categoryType={categoryType}
+        currencies={settings.data?.supportedCurrencies ?? ["USD"]}
+        accounts={allAccounts.data ?? accounts.data?.items ?? []}
+        categories={categories}
+        members={transactionMembers.data ?? []}
+        onClose={() => setEditor(null)}
+        onSubmit={(target, value) => void submit(target, value)}
+      />
+      <ConfirmDeleteModal
+        open={!!deleting}
+        entityName={
+          deleting?.item && "name" in deleting.item
+            ? String(deleting.item.name)
+            : deleting?.kind || ""
+        }
+        onClose={() => setDeleting(null)}
+        onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
+      />
+    </>
+  );
+}
+
+function ClassicOverview({ model }: { model: FinanceOverview }) {
+  const {
+    accounts, accountScope, setAccountScope, accountPage, setAccountPage, accountGroups, archiveAccount, restoreAccount,
+    transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
+    transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
+    setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
+  } = model;
   return (
     <>
       <PageHeader
@@ -630,28 +713,6 @@ export function InternalFinanceOverview() {
           </div>
         </Section>
       </div>
-      <FinanceOverviewEditors
-        editor={editor}
-        timezone={timezone}
-        saving={saving}
-        categoryType={categoryType}
-        currencies={settings.data?.supportedCurrencies ?? ["USD"]}
-        accounts={allAccounts.data ?? accounts.data?.items ?? []}
-        categories={categories}
-        members={transactionMembers.data ?? []}
-        onClose={() => setEditor(null)}
-        onSubmit={(target, value) => void submit(target, value)}
-      />
-      <ConfirmDeleteModal
-        open={!!deleting}
-        entityName={
-          deleting?.item && "name" in deleting.item
-            ? String(deleting.item.name)
-            : deleting?.kind || ""
-        }
-        onClose={() => setDeleting(null)}
-        onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
-      />
     </>
   );
 }
@@ -710,48 +771,5 @@ function Section({
       )}
       {footer}
     </section>
-  );
-}
-
-type PageMeta = {
-  totalItems: number;
-  totalPages: number;
-  hasNextPage: boolean;
-  hasPreviousPage: boolean;
-};
-
-function clientPage(totalItems: number, state: PageState): PageMeta {
-  const totalPages = Math.max(1, Math.ceil(totalItems / state.pageSize));
-  return {
-    totalItems,
-    totalPages,
-    hasNextPage: state.page < totalPages,
-    hasPreviousPage: state.page > 1,
-  };
-}
-
-function FinancePagination({
-  data,
-  state,
-  setState,
-  loading,
-}: {
-  data: PageMeta;
-  state: PageState;
-  setState: (update: (value: PageState) => PageState) => void;
-  loading: boolean;
-}) {
-  return (
-    <Pagination
-      page={state.page}
-      pageSize={state.pageSize}
-      totalItems={data.totalItems}
-      totalPages={data.totalPages}
-      hasNextPage={data.hasNextPage}
-      hasPreviousPage={data.hasPreviousPage}
-      loading={loading}
-      onPageChange={(page) => setState((value) => ({ ...value, page }))}
-      onPageSizeChange={(pageSize) => setState(() => ({ page: 1, pageSize }))}
-    />
   );
 }

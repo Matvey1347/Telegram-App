@@ -7,11 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
 import { AI_POSTING_BACKGROUND_RUN_FILTER, AI_POSTING_STALE_RUN_MS, readTelegramAiPostingRunProgress, recoverInterruptedAiPostingRun, serializeTelegramAiPostingRunProgress } from './telegram-ai-posting-progress';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiGateway } from '../../operations/ai/ai-gateway';
+import { regenerateTestRunText } from './telegram-ai-posting-test-run-regenerate-text';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramAiPostingImageService } from './telegram-ai-posting-image.service';
@@ -19,25 +19,19 @@ import { saveRejectedTelegramAiPostingImage } from './telegram-ai-posting-image-
 import { resolveEditorialDraftClassification } from './telegram-managed-draft-editorial';
 import { telegramHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
 import {
-  applyTelegramAiPostingTestRunFormatting,
-  preserveTelegramAiPostingReferences,
-} from './telegram-ai-posting-test-run-format';
-import {
-  parseTelegramAiPostingJson,
   telegramAiPostingOperationFromError,
 } from './telegram-ai-posting-test-run-errors';
 import {
   decodeAiPostingRunPublications,
   encodeAiPostingRunPublications,
 } from './telegram-ai-posting-run-data';
-import { resolveTelegramAiPostingLanguage, telegramAiPostingLanguageName } from './telegram-ai-posting-language';
+import { telegramAiPostingLanguageName } from './telegram-ai-posting-language';
+import { telegramAiPostingEditorialStep } from './telegram-ai-posting-editorial-selection';
 import { readTelegramAiPostingVisualDirection } from './telegram-ai-posting-visual-direction';
-import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
 import {
   clearTelegramAiPostingMediaFailure,
   resolveTelegramAiPostingMediaPreference,
 } from './telegram-ai-posting-media-preferences';
-
 import {
   addKnownCost,
   writeTelegramAiPostingTestRun,
@@ -201,235 +195,10 @@ export class TelegramAiPostingTestRunService {
     if ((action === 'approve' || action === 'save') && (!item.imageUrl || (item.mediaReadiness && item.mediaReadiness !== 'READY')))
       throw new ConflictException('AI_POSTING_IMAGE_REQUIRED');
     if (action === 'regenerate-text') {
-      const settings = await this.prisma.telegramAiPostingSettings.findFirst({
-        where: { workspaceId, telegramChannelId: channelId },
-        select: {
-          configuration: true,
-          aiDailyBudget: true,
-          aiMonthlyBudget: true,
-        },
-      });
-      if (!settings)
-        throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
-      const config = settings.configuration as Record<string, any>;
-      const language = (await resolveTelegramAiPostingLanguage(this.prisma, {
-        workspaceId, channelId, configuredLanguage: config.language,
-      })) || 'English';
-      const runs = run.operations as unknown as Run[];
-      const textAttempt =
-        item.operations.filter((operation) => operation.stage === 'text')
-          .length + 1;
-      const prompt = `Return the complete revised publication as structured fields title, text and imagePrompt. The title and text must be nonempty. Rewrite this Telegram publication according to the user's current channel rules. The reader-facing title and text must be exclusively in ${language}. ${publicationEmojiInstruction(config)} Topic: ${item.topic}. Rules: ${JSON.stringify(config).slice(0, 8000)}. User feedback: ${value?.slice(0, 1000) ?? 'Improve clarity and distinctiveness'}. Existing text: ${item.text}`;
-      const result = await this.gateway.execute({
-        userId,
-        workspaceId,
-        category: 'TELEGRAM_POSTING_TEXT',
-        revisionDraft: true,
-        operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
-        mode: 'MANUAL',
-        input: prompt,
-        businessObjectId: channelId,
-        aiPosting: {
-          channelId,
-          testRunId: run.id,
-          publicationIndex: index,
-          attempt: textAttempt,
-          postingMode: 'TEST',
-          dailyBudget: null,
-          monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
-        },
-      });
-      const operation: Run = {
-        stage: 'text',
-        attempt: textAttempt,
-        operationId: result.operation.operationId,
-        category: result.operation.category,
-        model: result.operation.model,
-        status: result.operation.status,
-        actualCost: result.operation.actualCost,
-        pricingStatus: result.operation.pricingStatus,
-        inputTokens: result.operation.inputTokens,
-        outputTokens: result.operation.outputTokens,
-      };
-      runs.push(operation);
-      if (
-        result.operation.status !== 'SUCCEEDED' ||
-        !result.result ||
-        typeof result.result !== 'object'
-      ) {
-        item.operations.push(operation);
-        await writeTelegramAiPostingTestRun(
-          this.prisma,
-          run.id,
-          workspaceId,
-          expectedVersion,
-          publications,
-          runs,
-          'PARTIAL',
-          sourceDiagnostics,
-        );
-        throw new BadGatewayException('AI_POSTING_TEXT_REGENERATION_FAILED');
-      }
-      const rewritten =
-        'text' in result.result
-          ? (result.result as {
-              title?: unknown;
-              text?: unknown;
-              imagePrompt?: unknown;
-            })
-          : parseTelegramAiPostingJson(
-              (result.result as { reply?: string }).reply ?? '',
-            );
-      if (
-        !rewritten ||
-        typeof rewritten.title !== 'string' ||
-        typeof rewritten.text !== 'string' ||
-        !rewritten.text.trim()
-      ) {
-        item.operations.push(operation);
-        await writeTelegramAiPostingTestRun(
-          this.prisma,
-          run.id,
-          workspaceId,
-          expectedVersion,
-          publications,
-          runs,
-          'PARTIAL',
-          sourceDiagnostics,
-        );
-        throw new BadGatewayException('AI_POSTING_TEXT_REGENERATION_INVALID');
-      }
-      item.title = rewritten.title.trim();
-      item.text = applyTelegramAiPostingTestRunFormatting(
-        preserveTelegramAiPostingReferences(
-          rewritten.text,
-          item.text,
-          config,
-          value,
-        ),
-        config,
+      return regenerateTestRunText(
+        { prisma: this.prisma, gateway: this.gateway },
+        { userId, workspaceId, channelId, index, expectedVersion, value, textLimit, run, item, publications, sourceDiagnostics },
       );
-      if (item.text.length > textLimit)
-        throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
-      if (typeof rewritten.imagePrompt === 'string')
-        item.imagePrompt = rewritten.imagePrompt;
-      item.status = 'PENDING';
-      item.rejectionReason = null;
-      const reviewAttempt =
-        item.operations.filter((operation) => operation.stage === 'review')
-          .length + 1;
-      const reviewResult = await this.gateway.execute({
-        userId,
-        workspaceId,
-        category: 'TELEGRAM_POSTING_REVIEW',
-        operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
-        mode: 'MANUAL',
-        input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${item.text}`,
-        businessObjectId: channelId,
-        aiPosting: {
-          channelId,
-          testRunId: run.id,
-          publicationIndex: index,
-          attempt: reviewAttempt,
-          postingMode: 'TEST',
-          dailyBudget: null,
-          monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
-        },
-      });
-      const reviewOperation: Run = {
-        stage: 'review',
-        attempt: reviewAttempt,
-        operationId: reviewResult.operation.operationId,
-        category: reviewResult.operation.category,
-        model: reviewResult.operation.model,
-        status: reviewResult.operation.status,
-        actualCost: reviewResult.operation.actualCost,
-        pricingStatus: reviewResult.operation.pricingStatus,
-        inputTokens: reviewResult.operation.inputTokens,
-        outputTokens: reviewResult.operation.outputTokens,
-      };
-      runs.push(reviewOperation);
-      if (
-        reviewResult.operation.status !== 'SUCCEEDED' ||
-        !reviewResult.result ||
-        typeof reviewResult.result !== 'object'
-      ) {
-        item.operations.push(operation, reviewOperation);
-        await writeTelegramAiPostingTestRun(
-          this.prisma,
-          run.id,
-          workspaceId,
-          expectedVersion,
-          publications,
-          runs,
-          'PARTIAL',
-          sourceDiagnostics,
-        );
-        throw new BadGatewayException('AI_POSTING_REVIEW_REGENERATION_FAILED');
-      }
-      const verdict = parseTelegramAiPostingJson(
-        (reviewResult.result as { reply?: string }).reply ?? '',
-      );
-      if (!verdict || verdict.approved !== true) {
-        item.operations.push(operation, reviewOperation);
-        await writeTelegramAiPostingTestRun(
-          this.prisma,
-          run.id,
-          workspaceId,
-          expectedVersion,
-          publications,
-          runs,
-          'PARTIAL',
-          sourceDiagnostics,
-        );
-        throw new BadGatewayException(
-          'AI_POSTING_REVIEW_REGENERATION_REJECTED',
-        );
-      }
-      item.operations.push(operation, reviewOperation);
-      item.status = 'PENDING';
-      item.costs.text = addKnownCost(
-        item.costs.text,
-        result.operation.actualCost,
-        result.operation.pricingStatus,
-      );
-      item.costs.review = addKnownCost(
-        item.costs.review,
-        reviewResult.operation.actualCost,
-        reviewResult.operation.pricingStatus,
-      );
-      await writeTelegramAiPostingTestRun(
-        this.prisma,
-        run.id,
-        workspaceId,
-        expectedVersion,
-        publications,
-        runs,
-        (Array.isArray(run.failures) && run.failures.length) ||
-          publications.some(
-            (post) =>
-              (post.mediaReadiness ?? (post.imageUrl ? 'READY' : 'MISSING')) !==
-              'READY',
-          )
-          ? 'PARTIAL'
-          : 'COMPLETED',
-        sourceDiagnostics,
-      );
-      return {
-        ...run,
-        status:
-          (Array.isArray(run.failures) && run.failures.length) ||
-          publications.some(
-            (post) =>
-              (post.mediaReadiness ?? (post.imageUrl ? 'READY' : 'MISSING')) !==
-              'READY',
-          )
-            ? 'PARTIAL'
-            : 'COMPLETED',
-        version: expectedVersion + 1,
-        publications,
-        sourceDiagnostics,
-      };
     }
     if (action === 'regenerate-image') {
       const settings = await this.prisma.telegramAiPostingSettings.findFirst({
@@ -448,6 +217,9 @@ export class TelegramAiPostingTestRunService {
       if (!settings)
         throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
       const config = settings.configuration as Record<string, unknown>;
+      const lengthId = item.editorialMetadata?.length?.id;
+      const visualStep = lengthId ? telegramAiPostingEditorialStep(config, index, lengthId) : undefined;
+      const configuredVisualDirection = readTelegramAiPostingVisualDirection(visualStep?.visualDirection);
       const priorAvoidances = Array.isArray(config.imageAvoidances)
         ? config.imageAvoidances.filter(
             (value): value is string =>
@@ -505,7 +277,9 @@ export class TelegramAiPostingTestRunService {
           fallbackToGeneration: true,
           usePhotoDirectory: false,
           referenceImageUrls: preference?.references ?? [],
-          visualDirection: typeof value === 'string' && value.trim() ? undefined : readTelegramAiPostingVisualDirection(item.visualDirection),
+          visualDirection: configuredVisualDirection ??
+            (typeof value === 'string' && value.trim() ? undefined : readTelegramAiPostingVisualDirection(item.visualDirection)),
+          requireVisualConnection: Boolean(configuredVisualDirection),
           preferencePurpose: preference?.purpose,
           visualPreference: preference?.description || preference?.name,
           generationDescription: preference?.generationDescription,
@@ -539,7 +313,7 @@ export class TelegramAiPostingTestRunService {
             attempt: Math.max(0, ...item.operations
               .filter((operation) => operation.stage === 'image')
               .map((operation) => operation.attempt)) + 1,
-            postingMode: 'TEST',
+            postingMode: 'MANUAL',
             dailyBudget: null,
             monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
           },
@@ -611,6 +385,7 @@ export class TelegramAiPostingTestRunService {
       }
       if (preference)
         item.mediaPreference = { id: preference.id, name: preference.name };
+      if (item.imageUrl !== resolved.image.url) delete item.cardWish;
       item.imageUrl = resolved.image.url;
       item.imageSourceId = resolved.image.sourceId;
       item.imageFingerprint = resolved.image.fingerprint ?? null;
@@ -738,14 +513,14 @@ export class TelegramAiPostingTestRunService {
             telegramChannelId: channelId,
             managedPostId: post.id,
             settingsVersion: run.settingsVersion,
-            attempts: item.operations.filter((op) => op.stage !== 'planning')
-              .length,
+            attempts: item.operations.filter((op) => op.stage !== 'planning').length,
             ideaSources: item.ideaSources as Prisma.InputJsonArray,
             modelUsage: {
               operations: item.operations,
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
+              ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl, cardCaption: post.text } : {}),
             },
             planningCost: costs.planning,
             textCost: costs.text,

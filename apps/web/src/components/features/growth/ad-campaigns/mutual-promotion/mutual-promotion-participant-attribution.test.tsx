@@ -5,12 +5,13 @@ import { MutualPromotionParticipantAttribution } from "./mutual-promotion-partic
 
 const base = {
   acquiredCount: 12,
-  requestedCount: 5,
+  // Pending-only window delta; applications (pending + approved) are funnel.requests.
+  requestedCount: 2,
   retainedCount: 4,
   subscriberPrice: null,
   requestPrice: null,
   currency: null,
-  funnel: { requestsToSubscribers: 0.8 },
+  funnel: { requests: 5, requestsToSubscribers: 0.8 },
 } as unknown as MutualPromotionFolderParticipantStats;
 
 describe("MutualPromotionParticipantAttribution funnel", () => {
@@ -22,7 +23,7 @@ describe("MutualPromotionParticipantAttribution funnel", () => {
   });
 
   it("shows dashes when data is missing", () => {
-    const stats = { ...base, requestedCount: null, retainedCount: null, funnel: { requestsToSubscribers: null } } as unknown as MutualPromotionFolderParticipantStats;
+    const stats = { ...base, requestedCount: null, retainedCount: null, funnel: { requests: null, requestsToSubscribers: null } } as unknown as MutualPromotionFolderParticipantStats;
     render(<MutualPromotionParticipantAttribution role="PAID" stats={stats} />);
     expect(screen.getByText("Requests").nextSibling?.textContent).toBe("—");
     expect(screen.getByText("Subscribers retained").nextSibling?.textContent).toBe("—");

@@ -1,5 +1,7 @@
 import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
-import { TelegramClient } from 'telegram';
+import { Api, TelegramClient } from 'telegram';
+import { returnBigInt } from 'telegram/Helpers';
+import { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { TelegramCrmMtprotoAdapter } from './telegram-crm-mtproto.adapter';
 import {
   createTelegramMtprotoSession,
@@ -33,6 +35,8 @@ function fakeClient() {
       this.handlers = this.handlers.filter((value) => value !== handler);
     },
     getMessages: jest.fn().mockResolvedValue([{ id: 1 }]),
+    invoke: jest.fn(),
+    getMe: jest.fn(),
   };
   // Match GramJS: onError is setter-only, so reading it cannot notify CRM.
   let errorHandler: ((error: Error) => Promise<void>) | undefined;
@@ -70,6 +74,41 @@ describe('MTProto factory shared physical connection', () => {
     expect(physical.handlers).toEqual([handler]);
     await closeTelegramMtprotoSession(crm);
     expect(physical.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the pooled session before creating an isolated client with no request retries', async () => {
+    const pooled = fakeClient();
+    const isolated = fakeClient();
+    const construct = jest.mocked(TelegramClient);
+    construct
+      .mockImplementationOnce(() => pooled as never)
+      .mockImplementationOnce(() => isolated as never);
+    const credentials = config('conversion-single-request');
+    const crm = await createTelegramMtprotoSession(credentials);
+    const cancellation = createTelegramMtprotoSession(
+      credentials,
+      undefined,
+      true,
+    );
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(isolated.connect).not.toHaveBeenCalled();
+    } finally {
+      await closeTelegramMtprotoSession(crm);
+    }
+    const client = await cancellation;
+    try {
+      expect(client).not.toBe(crm);
+      expect(construct).toHaveBeenLastCalledWith(
+        expect.anything(),
+        123,
+        'hash',
+        expect.objectContaining({ requestRetries: 1 }),
+      );
+      expect(pooled.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      await closeTelegramMtprotoSession(client);
+    }
   });
 
   it('notifies CRM once on borrower abort, permits detach, and waits for destruction before reconnecting', async () => {
@@ -197,6 +236,180 @@ describe('MTProto factory shared physical connection', () => {
     expect(late.destroy).toHaveBeenCalledTimes(2);
     expect(next.connect).toHaveBeenCalledTimes(1);
     await closeTelegramMtprotoSession(client);
+  });
+
+  it('hands off the idle CRM session after confirmed close and resumes CRM after the isolated operation', async () => {
+    const pooled = fakeClient();
+    const isolated = fakeClient();
+    const resumed = fakeClient();
+    const unrelated = fakeClient();
+    const closing = deferred<void>();
+    pooled.destroy.mockReturnValue(closing.promise);
+    const construct = jest.mocked(TelegramClient);
+    construct
+      .mockImplementationOnce(() => pooled as never)
+      .mockImplementationOnce(() => unrelated as never)
+      .mockImplementationOnce(() => isolated as never)
+      .mockImplementationOnce(() => resumed as never);
+
+    const credentials = config('operator-handoff');
+    const adapter = new TelegramCrmMtprotoAdapter();
+    const crm = await adapter.open(credentials);
+    const other = await createTelegramMtprotoSession(
+      config('unrelated-handoff'),
+    );
+    const reconnect = deferred<Awaited<ReturnType<typeof adapter.open>>>();
+    const suspended = jest.fn(async (error: Error) => {
+      detach();
+      await crm.close();
+      await (error as Error & { finished?: Promise<void> }).finished;
+      reconnect.resolve(await adapter.open(credentials));
+    });
+    const detach = crm.onUpdate(jest.fn(), suspended, () => true);
+
+    const channelId = returnBigInt(42);
+    const peer = new Api.InputPeerChannel({
+      channelId,
+      accessHash: returnBigInt(1),
+    });
+    const telegram = new TelegramMtprotoClient();
+    jest
+      .spyOn(telegram, 'resolveStoredChannel')
+      .mockResolvedValue({ peer, channel: { isCreator: true } } as never);
+    isolated.getMe.mockResolvedValue(
+      new Api.User({ id: returnBigInt(41), self: true }),
+    );
+    const deleteStarted = deferred<void>();
+    const acknowledgement = deferred<Api.UpdateShort>();
+    isolated.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.DeleteScheduledMessages) {
+        expect(request.id).toEqual([812]);
+        deleteStarted.resolve();
+        return acknowledgement.promise;
+      }
+      return Promise.resolve({ messages: [] });
+    });
+    const ack = new Api.UpdateShort({
+      date: 1,
+      update: new Api.UpdateDeleteScheduledMessages({
+        peer: new Api.PeerChannel({ channelId }),
+        messages: [812],
+      }),
+    });
+    const recordDeletionAck = jest.fn().mockResolvedValue(undefined);
+    const pending = telegram.deleteScheduledPost({
+      ...credentials,
+      channel: { telegramChatId: '42' },
+      messageIds: ['812'],
+      scheduleAt: new Date(Date.now() + 60_000),
+      verifyBeforeDelete: jest.fn(),
+      operatorWithdrawal: {
+        telegramUserId: '41',
+        markDispatching: jest.fn().mockResolvedValue(undefined),
+        recordNotDispatched: jest.fn(),
+        recordDeletionAck,
+      },
+    });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(suspended).toHaveBeenCalledTimes(1);
+      expect(pooled.destroy).toHaveBeenCalledTimes(1);
+      expect(isolated.connect).not.toHaveBeenCalled();
+      await expect(other.getMessages('channel', { limit: 1 })).resolves.toEqual(
+        [{ id: 1 }],
+      );
+      expect(unrelated.destroy).not.toHaveBeenCalled();
+
+      closing.resolve();
+      await Promise.race([deleteStarted.promise, pending]);
+      expect(construct).toHaveBeenLastCalledWith(
+        expect.anything(),
+        123,
+        'hash',
+        expect.objectContaining({ requestRetries: 1 }),
+      );
+      expect(resumed.connect).not.toHaveBeenCalled();
+      acknowledgement.resolve(ack);
+      await pending;
+      const deletes = isolated.invoke.mock.calls.filter(
+        ([request]) => request instanceof Api.messages.DeleteScheduledMessages,
+      );
+      expect(deletes).toHaveLength(1);
+      expect(recordDeletionAck).toHaveBeenCalledTimes(1);
+      const nextCrm = await reconnect.promise;
+      expect(resumed.connect).toHaveBeenCalledTimes(1);
+      await nextCrm.close();
+    } finally {
+      closing.resolve();
+      acknowledgement.resolve(ack);
+      await pending.catch(() => undefined);
+      detach();
+      await crm.close();
+      await closeTelegramMtprotoSession(other);
+    }
+  });
+
+  it('does not start an isolated operator client after unconfirmed CRM transport shutdown', async () => {
+    const pooled = fakeClient();
+    pooled.destroy.mockRejectedValue(new Error('synthetic close failure'));
+    const construct = jest
+      .mocked(TelegramClient)
+      .mockImplementation(() => pooled as never);
+    const credentials = config('operator-unconfirmed-shutdown');
+    const crm = await new TelegramCrmMtprotoAdapter().open(credentials);
+    const detach = crm.onUpdate(jest.fn(), jest.fn(), () => true);
+    try {
+      await expect(
+        createTelegramMtprotoSession(
+          credentials,
+          AbortSignal.timeout(100),
+          true,
+          'operator-withdrawal',
+        ),
+      ).rejects.toThrow('shutdown could not be confirmed');
+      expect(pooled.connect).toHaveBeenCalledTimes(1);
+    } finally {
+      detach();
+      await crm.close().catch(() => undefined);
+    }
+  });
+
+  it('leaves a CRM request and any additional shared borrower alone', async () => {
+    const pooled = fakeClient();
+    const pendingRpc = deferred<unknown>();
+    const state = { pts: 1, qts: 0, date: 1, seq: 1 };
+    jest.mocked(TelegramClient).mockImplementation(() => pooled as never);
+    const credentials = config('operator-busy-crm');
+    const crm = await new TelegramCrmMtprotoAdapter().open(credentials);
+    const invalidated = jest.fn();
+    const canYield = jest.fn().mockReturnValue(false);
+    const detach = crm.onUpdate(jest.fn(), invalidated, canYield);
+    const read = await createTelegramMtprotoSession(credentials);
+    const tryHandoff = () =>
+      createTelegramMtprotoSession(
+        credentials,
+        AbortSignal.timeout(100),
+        true,
+        'operator-withdrawal',
+      );
+    try {
+      await expect(tryHandoff()).rejects.toThrow('in use');
+      await closeTelegramMtprotoSession(read);
+      await expect(tryHandoff()).rejects.toThrow('in use');
+      canYield.mockReturnValue(true);
+      pooled.invoke.mockReturnValueOnce(pendingRpc.promise);
+      const active = crm.getState();
+      await expect(tryHandoff()).rejects.toThrow('in use');
+      pendingRpc.resolve(state);
+      await active;
+      expect(invalidated).not.toHaveBeenCalled();
+      expect(pooled.destroy).not.toHaveBeenCalled();
+    } finally {
+      pendingRpc.resolve(state);
+      detach();
+      await closeTelegramMtprotoSession(read);
+      await crm.close();
+    }
   });
 
   it('does not release or replace a physical session after unconfirmed shutdown', async () => {

@@ -4,6 +4,7 @@ import { validateSync } from 'class-validator';
 import {
   CreateTelegramManagedPostDto,
   ImportTelegramChannelsBatchDto,
+  ScheduleTelegramManagedPostDto,
   SyncNowDto,
   TelegramChannelListQueryDto,
   TelegramChannelInviteLinksQueryDto,
@@ -245,4 +246,23 @@ describe('TelegramChannelPerformanceHistoryQueryDto', () => {
     );
     expect(validateSync(unsupported)).not.toEqual([]);
   });
+});
+
+it('recognizes the explicit Bot-only schedule request and requires a revision with an offset', () => {
+  const dto = (input: Partial<ScheduleTelegramManagedPostDto>) =>
+    plainToInstance(ScheduleTelegramManagedPostDto, {
+      scheduledAt: '2027-01-10T09:10:00+02:00',
+      publicationSlotId: 'content-slot',
+      ...input,
+    });
+  const errors = (input: Partial<ScheduleTelegramManagedPostDto>) =>
+    validateSync(dto(input), { whitelist: true, forbidNonWhitelisted: true });
+
+  expect(errors({})).toEqual([]);
+  expect(
+    errors({ botOnly: true, expectedUpdatedAt: '2026-12-21T17:15:00Z' }),
+  ).toEqual([]);
+  expect(errors({ botOnly: true })).toEqual([
+    expect.objectContaining({ property: 'expectedUpdatedAt' }),
+  ]);
 });

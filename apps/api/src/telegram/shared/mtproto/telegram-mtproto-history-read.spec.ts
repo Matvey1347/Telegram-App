@@ -1,4 +1,5 @@
 import { Api } from 'telegram';
+import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { readTelegramHistoryFromCutoff } from './telegram-history-cutoff';
 
@@ -33,6 +34,20 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('treats a link preview as text and a photo as media in scheduled and channel reads', async () => {
+    const { client, remote } = transport();
+    const messages = [
+      { ...recent(4), media: { className: 'MessageMediaWebPage' } },
+      { ...recent(5), media: { className: 'MessageMediaPhoto' } },
+    ];
+    remote.invoke.mockResolvedValue({ messages });
+    remote.getMessages.mockResolvedValue(messages);
+    const scheduled = await client.getScheduledHistory(credentials);
+    const channel = await client.getChannelPostsMetrics(credentials);
+    expect(scheduled.map((message) => message.hasMedia)).toEqual([false, true]);
+    expect(channel.map((message) => message.hasMedia)).toEqual([false, true]);
+  });
+
   it('marks a history crossing the requested cutoff complete', async () => {
     const { client, remote } = transport();
     remote.getMessages.mockResolvedValue([recent(4), old]);
@@ -121,6 +136,120 @@ describe('Telegram history completeness transport', () => {
     await expect(client.getScheduledHistory({ ...credentials, requirePostingAccess: true }))
       .rejects.toThrow('posting rights');
     expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes scheduled photos and link targets with the same visible caption', async () => {
+    const { client, remote } = transport();
+    remote.getInputEntity.mockResolvedValue(
+      new Api.InputPeerChannel({
+        channelId: returnBigInt(123),
+        accessHash: returnBigInt(1),
+      }),
+    );
+    async function read(
+      photoId: number,
+      url: string,
+      fileReference: number,
+      livePhoto = false,
+    ) {
+      remote.invoke.mockResolvedValue({
+        messages: [
+          new Api.Message({
+            id: 17,
+            peerId: new Api.PeerChannel({ channelId: returnBigInt(123) }),
+            date: 1_800_000_000,
+            message: 'Link',
+            entities: [
+              new Api.MessageEntityTextUrl({ offset: 0, length: 4, url }),
+            ],
+            media: new Api.MessageMediaPhoto({
+              livePhoto,
+              photo: new Api.Photo({
+                id: returnBigInt(photoId),
+                accessHash: returnBigInt(1),
+                fileReference: Buffer.from([fileReference]),
+                date: 1_800_000_000,
+                dcId: 1,
+                sizes: [],
+              }),
+            }),
+          }),
+        ],
+      });
+      const [message] = await client.getScheduledHistory({
+        ...credentials,
+        cancellationIdentityForIds: ['17'],
+      });
+      return message;
+    }
+    const original = await read(321, 'https://example.invalid/original', 1);
+    expect(original.cancellationIdentity).toMatch(/^[a-f0-9]{64}$/);
+    expect(
+      (await read(321, 'https://example.invalid/original', 2))
+        .cancellationIdentity,
+    ).toBe(original.cancellationIdentity);
+    expect(
+      (await read(322, 'https://example.invalid/original', 1))
+        .cancellationIdentity,
+    ).not.toBe(original.cancellationIdentity);
+    expect(
+      (await read(321, 'https://example.invalid/changed', 1))
+        .cancellationIdentity,
+    ).not.toBe(original.cancellationIdentity);
+    expect(
+      (await read(321, 'https://example.invalid/original', 1, true))
+        .cancellationIdentity,
+    ).toBeUndefined();
+  });
+
+  it('rechecks the original on the deleting connection after local fencing', async () => {
+    const { client, remote } = transport();
+    const channelId = returnBigInt(123);
+    const original = new Api.Message({
+      id: 17,
+      peerId: new Api.PeerChannel({ channelId }),
+      date: 1_800_000_000,
+      message: 'Link',
+      entities: [new Api.MessageEntityTextUrl({
+        offset: 0, length: 4, url: 'https://example.invalid/original',
+      })],
+    });
+    let remoteMessage = original;
+    remote.getInputEntity.mockResolvedValue(
+      new Api.InputPeerChannel({ channelId, accessHash: returnBigInt(1) }),
+    );
+    remote.invoke.mockImplementation((request: unknown) =>
+      request instanceof Api.messages.GetScheduledHistory
+        ? Promise.resolve({ messages: [remoteMessage] })
+        : Promise.reject(new Error('Deletion unexpectedly dispatched')),
+    );
+    const options = { ...credentials, cancellationIdentityForIds: ['17'] };
+    const [prior] = await client.getScheduledHistory(options);
+    expect(prior.cancellationIdentity).toBeDefined();
+    remote.invoke.mockClear();
+    const deletion = {
+      ...credentials,
+      messageIds: ['17'],
+      scheduleAt: new Date(Date.now() + 300_000),
+      beforeDelete: async () => {
+        remoteMessage = new Api.Message({
+          id: original.id,
+          peerId: new Api.PeerChannel({ channelId }),
+          date: 1_800_000_000,
+          message: original.message,
+          entities: [new Api.MessageEntityTextUrl({
+            offset: 0, length: 4, url: 'https://example.invalid/edited',
+          })],
+        });
+      },
+      verifyBeforeDelete: (messages: { cancellationIdentity?: string }[]) => {
+        if (messages[0]?.cancellationIdentity !== prior.cancellationIdentity)
+          throw new Error('Original changed after preflight');
+      },
+    };
+    await expect(client.deleteScheduledPost(deletion)).rejects.toThrow('Original changed after preflight');
+    expect(remote.invoke).toHaveBeenCalledTimes(1);
+    expect(remote.invoke).toHaveBeenCalledWith(expect.any(Api.messages.GetScheduledHistory));
   });
 
   it('accepts an explicitly empty complete scheduled queue', async () => {

@@ -263,20 +263,36 @@ export async function telegramAiPostingGlassEmblem(
     const offsetY = framed
       ? clamp(Math.round(framed.centreY - zoomed / 2), 0, height - zoomed)
       : 0;
+    // Leave room between the face and the rim, then extend the photo to cover the disc.
+    const discSize = look === 'badge' ? Math.max(1, Math.round(glassSize * 0.84)) : glassSize;
     let disc = sharp(data, { raw: { width, height, channels: 4 } })
       .extract({ left: offsetX, top: offsetY, width: zoomed, height: zoomed })
-      .resize(glassSize, glassSize, { kernel: 'lanczos3' });
-    // A photo avatar would look washed out under the glass: lift its colours a little.
-    if (photoLike)
+      .resize(discSize, discSize, { kernel: 'lanczos3' });
+    if (discSize < glassSize) {
+      const remaining = glassSize - discSize;
+      const left = Math.floor(remaining / 2);
+      const top = Math.round(remaining / 2);
+      disc = disc.extend({
+        left,
+        right: remaining - left,
+        top,
+        bottom: remaining - top,
+        extendWith: 'copy',
+      });
+    }
+    // A photo avatar would look washed out under the glass: lift its colours a little in auto mode.
+    if (photoLike && look !== 'badge')
       disc = disc
         .modulate({ brightness: 1.06, saturation: 1.12 })
         .linear(1.06, -6);
     const png = await disc.png().toBuffer();
+    // Let the lens show through the full-disc avatar without fading the glass rim.
+    const discOpacity = look === 'badge' ? 0.57 : photoLike ? 0.95 : 1;
     return {
       png: await sharp(png)
         .composite([
           {
-            input: telegramAiPostingCircleSvg(glassSize, photoLike ? 0.95 : 1),
+            input: telegramAiPostingCircleSvg(glassSize, discOpacity),
             blend: 'dest-in',
           },
         ])

@@ -4,7 +4,7 @@ title: Данные постов: дубли telegramMessageIds и HTML-сущн
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 15
 depends: [86]
 links: issue #321; PR #108, #126 (Railway Nexeloq API 2a1afdd1); #113 закрыт
@@ -27,3 +27,7 @@ estimate: 3
 ### Приёмка — 2026-12-20
 
 Версия деплоя 2026-12-20 16:30 UTC: api, www и groshly health = 9cddd5fc16885cb88495f2ecc705901e21231f0c; www и groshly открываются (HTTP 200). Локально (одноразовая PostgreSQL 17 вне репо, схема через db push плюс CHECK из миграций, после прогона остановлена и удалена): telegram-managed-post-reconciliation, identity-overdue, update-managed-post (57 тестов) зелёные; `unclaimedMatch` в managed-post-identity-match.ts отказывает при `bySlot`, если в окне слота есть другой не-DRAFT пост, и пропускает занятые сообщения; декодирование `&#x27;` при правке покрыто update-managed-post.spec. Согласованная правка прод-данных выполнена 2026-12-14 (9 отвязок, 9 текстов, 54 пары оставлены по решению координатора). Данные на проде не изменялись и не создавались.
+
+## Приёмка — 2026-12-22 (дожим старых задач)
+
+Прод, Test 2. Пост с апострофами (cmxz7br4o000y0cmy5rwx8vdh, сообщение 389) опубликован, отредактирован через API, verify-telegram-id = VERIFIED; текст, прочитанный из Telegram, содержит обычные апострофы без &#x27;. Пост и сообщение удалены. Дедупликация проверена локально 20.12; починка данных старых &#x27; покрыта спеком (на проде такой фикстуры нет).

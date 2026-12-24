@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -29,11 +29,16 @@ test("accepts backlog tasks", () => {
   assert.equal(parseTask(task({ status: "backlog" })).status, "backlog");
 });
 
-test("repository tasks load and the roadmap table is in sync", () => {
-  const tasks = loadTasks();
-  assert.ok(tasks.some((t) => t.project === "groshly"));
-  const roadmap = readFileSync(new URL("../../docs/ROADMAP.md", import.meta.url), "utf8");
-  assert.equal(syncRoadmap(roadmap, tasks), roadmap);
+test("repository tasks load", () => {
+  assert.ok(loadTasks().some((t) => t.project === "groshly"));
+});
+
+test("the roadmap command never rewrites docs/ROADMAP.md, so status PRs cannot conflict on it", () => {
+  const file = new URL("../../docs/ROADMAP.md", import.meta.url);
+  const before = readFileSync(file, "utf8");
+  for (const flag of [[], ["--check"], ["--print"]])
+    execFileSync(process.execPath, [new URL("./progress.mjs", import.meta.url).pathname, "roadmap", ...flag], { stdio: "pipe" });
+  assert.equal(readFileSync(file, "utf8"), before);
 });
 
 test("digest counts per project and per stage", () => {
@@ -163,9 +168,20 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const publisher = join(dir, "fake-host.mjs");
   writeFileSync(publisher, `if (process.env.TEST_HOST_FAIL === "1") { console.error("host down"); process.exit(1); }
 `);
-  const main = spawnSync("git", ["rev-parse", "--verify", "origin/main"], { encoding: "utf8" });
-  const sha = (main.status === 0 ? main.stdout : execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(repo, "tasks"));
+  for (const [i, status] of ["done", "accepting", "in_progress", "queued"].entries()) {
+    writeFileSync(join(repo, "tasks", `${i + 1}-task.md`), task({ id: i + 1, status }));
+  }
+  git("add", "tasks");
+  git("commit", "-q", "-m", "fixture");
+  const sha = git("rev-parse", "HEAD").trim();
+  const env = { ...process.env, GIT_OBJECT_DIRECTORY: join(repo, ".git", "objects"), HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = (args, limit = "0") => {
     const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_HOST_FAIL: limit } });
     assert.equal(result.status, 0, result.stderr);
@@ -177,7 +193,7 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const previous = "2026-01-01T00:00:00.000Z";
   const oldMain = "previous-main";
   const statuses = ["done", "accepting", "in_progress", "queued"];
-  const expected = loadMainTasks(sha);
+  const expected = loadMainTasks(sha, repo);
   writeFileSync(file("site-publication.json"), JSON.stringify({ publishedAt: previous }));
   writeFileSync(file("site-last-main-sha"), oldMain);
 

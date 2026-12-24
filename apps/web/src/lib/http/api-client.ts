@@ -149,10 +149,16 @@ function defaultErrorMessage(error: unknown) {
   return message;
 }
 
+const AI_LIMIT_MESSAGES: Record<string, string> = {
+  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
+  AI_BUDGET_EXHAUSTED: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
+};
+
 function errorFeedback(error: unknown, fallback?: string) {
   const structured = extractStructuredApiError(error);
+  const raw = structured?.message?.trim();
   const message =
-    structured?.message?.trim() || fallback || defaultErrorMessage(error);
+    (raw && (AI_LIMIT_MESSAGES[raw] ?? raw)) || fallback || defaultErrorMessage(error);
   const details =
     typeof structured?.details === "string" ? structured.details : undefined;
   const code =
@@ -198,7 +204,10 @@ api.interceptors.request.use(async (config) => {
   config.headers["X-Correlation-Id"] = correlationId;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
-    if (workspaceId && !config.headers.has("X-Workspace-Id")) config.headers["X-Workspace-Id"] = workspaceId;
+    if (workspaceId && !config.headers.has("X-Workspace-Id")) {
+      config.headers["X-Workspace-Id"] = workspaceId;
+      (config as typeof config & { selectedWorkspace?: boolean }).selectedWorkspace = true;
+    }
   }
   if (
     String(config.method || "get").toLowerCase() === "get" &&
@@ -343,9 +352,10 @@ function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
 } {
   if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
   const config = error.config as
-    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean })
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean })
     | undefined;
-  if (!config || config.__workspaceRetried) return false;
+  // A request made for one workspace must not be answered from another one.
+  if (!config?.selectedWorkspace || config.__workspaceRetried) return false;
   if (error.response?.status !== 403) return false;
   const message = (error.response.data as { message?: unknown } | undefined)?.message;
   if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {

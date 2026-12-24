@@ -4,7 +4,7 @@ title: Публикация: осиротевшая часть нативног�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 375
 depends: []
 links: задача 356; аудит 2026-12-20: telegram-publication H3
@@ -28,3 +28,5 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, регрессионный тест обязателен.
+
+проверено: 2026-12-22 UTC, версия 0254f3efbaf6ffc0982bc0707cb318c95b593290 (содержит PR #1151, d566c652b), health api и web совпадают; регрессионные тесты telegram-mtproto-publish-post.spec.ts 23/23 зелёные (первая часть отменяется из расписания при сбое следующей, неподтверждённая очистка сообщает ID, при отмене accepted ID передаются вызывающему); записей на проде нет

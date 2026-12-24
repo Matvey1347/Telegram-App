@@ -960,6 +960,7 @@ model User {
   name                                      String
   editorShortcuts                           Json?
   locale                                    String                                @default("en")
+  appearance                                String?
   profileAvatarIconId                       String?
   telegramUsername                          String?
   profileTelegramUserAccountId              String?                               @unique
@@ -1194,6 +1195,7 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   aiConfiguration AiWorkspaceConfig?
+  aiProviderConnections AiProviderConnection[]
   aiCategories AiCategoryConfig[]
   aiOperations AiOperation[]
   crmAiDrafts TelegramCrmAiDraft[]
@@ -1205,6 +1207,10 @@ model Workspace {
   aiBudgetPeriods AiBudgetPeriod[]
   agentAutonomies AgentAutonomy[]
   agentDecisions AgentDecision[]
+  agentStates AgentState[]
+  agentRuns AgentRun[]
+  agentChanges AgentChange[]
+  agentMessages AgentMessage[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -1713,6 +1719,8 @@ model Transfer {
   description          String?
   createdByUserId      String?
   assignedMemberId     String?
+  idempotencyKey       String?   @db.VarChar(128)
+  idempotencyHash      String?   @db.VarChar(64)
   deletedAt            DateTime?
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1724,6 +1732,7 @@ model Transfer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceId, deletedAt])
 }
@@ -1787,6 +1796,8 @@ model TelegramChannel {
   /// Last read by the daily invite-link discovery: the durable cursor that lets
   /// a pass continue in batches across restarts.
   inviteDiscoveryCheckedAt     DateTime?
+  /// Last additional reader considered during bounded owner discovery.
+  inviteOwnerProbeAfterId      String?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
@@ -1843,6 +1854,7 @@ model TelegramChannel {
   dataSources                   TelegramChannelDataSource[]
   posts                         TelegramPost[]
   managedPosts                  TelegramManagedPost[]
+  managedPostLegacyWithdrawals  TelegramManagedPostLegacyWithdrawal[]
   managedPostRevisions          TelegramManagedPostRevision[]
   postPlannerFormats            TelegramPostPlannerFormat[]
   postPlannerSlots              TelegramPostPlannerSlot[]
@@ -2763,7 +2775,6 @@ model TelegramAdInventoryDailySnapshot {
   @@unique([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_key")
   @@index([workspaceId, date], map: "tg_ad_inv_daily_ws_date_idx")
   @@index([telegramChannelId, date], map: "tg_ad_inv_daily_channel_date_idx")
-  @@index([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_idx")
   @@index([date, eligibleSlots], map: "tg_ad_inv_daily_date_eligible_idx")
   @@index([date, bookedSlots], map: "tg_ad_inv_daily_date_booked_idx")
 }
@@ -6432,6 +6443,8 @@ model TelegramManagedPost {
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?
   messageLengthMaxUsed         Int?
+  /// Links the prepared Rich photo to its original scheduling identity.
+  richSchedulePhotoIdentity    Json?
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
@@ -6479,6 +6492,7 @@ model TelegramManagedPost {
   plannerSlot             TelegramPostPlannerSlot?               @relation(fields: [plannerSlotId], references: [id], onDelete: SetNull)
   scheduleAdmission       TelegramManagedPostScheduleAdmission?
   nativeRecovery          TelegramManagedPostNativeRecovery?
+  legacyWithdrawal        TelegramManagedPostLegacyWithdrawal?
   sendOperations          TelegramManagedPostSendOperation[]
   revisions               TelegramManagedPostRevision[]
   adSalePlacements        TelegramAdSalePlacement[]              @relation("TelegramAdPlacementManagedPost")
@@ -6544,10 +6558,26 @@ model TelegramManagedPostScheduleAdmission {
   scheduledAt DateTime
   payloadHash String
   createdAt   DateTime @default(now())
+  sourceId    String?
+  /// The slot a manual request asked for, while it is still in flight.
+  publicationSlotId String?
 
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
 
   @@unique([workspaceId, channelId, scheduledAt, payloadHash], map: "TelegramManagedPostScheduleAdmission_identity_key")
+}
+
+model TelegramManagedPostLegacyWithdrawal {
+  postId        String  @id
+  managedPostId String? @unique
+  channelId     String
+  owner         String
+  evidence      Json
+
+  post    TelegramManagedPost? @relation(fields: [managedPostId], references: [id], onDelete: SetNull)
+  channel TelegramChannel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
 }
 
 model TelegramManagedPostNativeRecovery {
@@ -6963,6 +6993,40 @@ model AiWorkspaceConfig {
   warningPercent Int @default(80)
   updatedAt DateTime @updatedAt
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// A workspace's own AI account for the internal gateway. AiProviderConfig belongs to Groshly.
+model AiProviderConnection {
+  id String @id @default(cuid())
+  workspaceId String
+  kind String @db.VarChar(20)
+  secretEncrypted String @db.Text
+  secretIv String
+  secretAuthTag String
+  /// Safe to show: the key ending or a masked account name.
+  hint String @db.VarChar(100)
+  enabled Boolean @default(true)
+  lastError String? @db.VarChar(64)
+  lastCheckedAt DateTime?
+  /// ChatGPT subscription only: which posting work it does and what happens when it cannot.
+  useForText Boolean @default(true)
+  useForImages Boolean @default(true)
+  fallbackToApi Boolean @default(true)
+  limitedUntil DateTime?
+  /// Hash of the ChatGPT account: one CLI run at a time even if several workspaces use it.
+  accountKey String? @db.VarChar(64)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, kind])
+}
+
+/// One CLI run at a time per ChatGPT account, across workspaces, processes and sign-ins.
+/// The row exists only while a run holds the account.
+model AiSubscriptionLease {
+  account String @id @db.VarChar(64)
+  token String @db.VarChar(36)
+  until DateTime
 }
 
 model AiCategoryConfig {
@@ -7661,6 +7725,82 @@ model DashboardTheoryTest {
 }
 
 /// Autonomy level (L0 observe, L1 advise, L2 confirm, L3 act within budget) per agent.
+/// One row per workspace and agent; agentKey "*" with enabled=false stops every agent of the workspace.
+model AgentState {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  enabled Boolean @default(false)
+  nextRunAt DateTime?
+  leaseOwner String? @db.VarChar(64)
+  leaseExpiresAt DateTime?
+  updatedByUserId String?
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, agentKey])
+  @@index([nextRunAt])
+}
+model AgentRun {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  /// What the run is about, for example a channel id; empty for the whole workspace.
+  subjectKey String @default("") @db.VarChar(64)
+  trigger String @db.VarChar(16)
+  dryRun Boolean @default(false)
+  status String @db.VarChar(16)
+  errorCode String? @db.VarChar(120)
+  title String @default("") @db.VarChar(200)
+  report Json?
+  cost Decimal @default(0) @db.Decimal(24, 12)
+  createdAt DateTime @default(now())
+  startedAt DateTime?
+  completedAt DateTime?
+  reportedAt DateTime?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  changes AgentChange[]
+  @@index([workspaceId, agentKey, createdAt])
+  @@index([workspaceId, agentKey, subjectKey, createdAt])
+}
+/// A conversation of the owner with an agent. "facts" are the numbers an answer rests on.
+model AgentMessage {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  author String @db.VarChar(8)
+  userId String?
+  text String @db.VarChar(4000)
+  facts Json?
+  proposal Json?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, createdAt])
+}
+/// A change an agent made by itself: what it was, what it became, why, and how the check ended.
+model AgentChange {
+  id String @id @default(cuid())
+  workspaceId String
+  runId String
+  agentKey String @db.VarChar(64)
+  subjectKey String @default("") @db.VarChar(64)
+  kind String @db.VarChar(40)
+  title String @db.VarChar(200)
+  reason String @db.VarChar(2000)
+  evidence Json?
+  before Json?
+  after Json?
+  /// TESTING, KEPT, REVERTED
+  status String @db.VarChar(16)
+  outcome String? @db.VarChar(1000)
+  settingsVersion Int?
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  revertedByUserId String?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, subjectKey, createdAt])
+  @@index([runId])
+}
 model AgentAutonomy {
   id String @id @default(cuid())
   workspaceId String

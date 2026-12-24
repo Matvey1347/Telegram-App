@@ -12,13 +12,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
+import { withoutCaller } from "./coordinator-context.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
 const STAGE1_RESERVE_MAX = 12; // fewer ready stage-1 builds than this: stages 2+ may use the free slots
-export const LIMITS = { total: 24, verify: 8, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
+export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
 // Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
 // non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
 // critical work keep the Codex-first routing.
@@ -41,14 +42,16 @@ export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =
 // Owner 2026-12-20: Codex limits are much bigger than Claude's; only every
 // fourth non-critical first launch prefers Claude, a first retry stays on
 // Codex (stronger tier, see tierFor), the second retry goes to Claude.
-export const preferFor = (index, critical, attempts = 0) => (attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
+// Owner 2026-12-22: the Claude weekly limit is doubled and resets by 25.12, so use it up first.
+export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
+export const preferFor = (index, critical, attempts = 0, now = Date.now()) => (now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
   finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него. Если открытых PR нет, но критерии приёмки не закрыты (в tasks/ и ROADMAP остались срезы), НЕ завершайся с отчётом «остались срезы»: возьми следующий непокрытый срез (ветка от свежего main, TDD, один PR до ~300 строк), доведи до зелёного CI и слияния; повторяй срез за срезом, пока критерии не выполнены, и тогда ставь status: accepting (дымовую проверку после деплоя делает проверяющий и закрывает как done; прод-приёмка по сценарию только для классов из ENGINEERING_RULES.md#acceptance-local-first). Заканчивать без PR можно только если нужен ответ владельца, и тогда назови вопрос одной строкой.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
-const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций: слоты UTC :10 в 07, 08, 10, 11, 15, 16, 18, свободно с xx:40 до следующего слота минус 30 минут; проверь select now() и не вливай в окне, жди), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
+const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций: слоты UTC :10 в 07, 08, 10, 11, 15, 16, 18, свободно с xx:40 до следующего слота минус 30 минут; проверь select now() и не вливай в окне, жди), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
 
 // Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
 // a prefix such as t3/), or a title starting with R<id>/V<id>.
@@ -71,13 +74,17 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
   // A task out of attempts rests for exhaustedRetryMs and then gets a fresh try, so one bad
   // stretch (broken executor, blocked preflight) cannot freeze it forever.
-  const cool = (id) => now - last(id) < backoffMs(tries(id), limits) ||
-    (tries(id) >= limits.maxAttempts && now - last(id) < limits.exhaustedRetryMs);
+  const resting = (at, n) => now - at < backoffMs(n, limits) || (n >= limits.maxAttempts && now - at < limits.exhaustedRetryMs);
+  const cool = (id) => resting(last(id), tries(id));
+  // Verification counts only its own attempts: build and finish runs must not park a
+  // task that has just reached accepting.
+  const verifyFree = (t) => !liveIds.has(t.id) &&
+    !resting(state[`verify:${t.id}`] ?? 0, state[`n:verify:${t.id}`] ?? (state[`verify:${t.id}`] ? 1 : 0));
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
   const free = (t) => !liveIds.has(t.id) && !cool(t.id);
   const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
-    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && free(t)),
+    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && verifyFree(t)),
     finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free(t)),
     build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free(t)),
   };
@@ -106,7 +113,7 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   return { launch: out, reason: "ok", live: used };
 }
 
-const SMOKE_PREFACE = "Ты только проверяющий: код не правь. Задача не из классов обязательной прод-приёмки и уже принята локально. Сделай только дымовую проверку: версия деплоя из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health) содержит коммит PR (git merge-base --is-ancestor <коммит PR> <SHA деплоя>) и приложение открывается. Данные на проде не создавай; общие инструкции выше про тестовые данные и preflight на прод к этой задаче не относятся. Если проверка прошла, поставь status: done и пересобери roadmap; если нет, верни в in_progress с описанием.";
+const SMOKE_PREFACE = "Ты только проверяющий: код не правь. Задача не из классов обязательной прод-приёмки и уже принята локально. Сделай только дымовую проверку: версия деплоя из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health) содержит коммит PR (git merge-base --is-ancestor <коммит PR> <SHA деплоя>) и приложение открывается. Данные на проде не создавай; общие инструкции выше про тестовые данные и preflight на прод к этой задаче не относятся. Если проверка прошла, поставь status: done; если нет, верни в in_progress с описанием.";
 
 const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попытка остановилась без PR или результата. «Невозможно» и «нужен ответ» здесь почти всегда неверно. Задача переписана: сначала git status/log и открытые PR по задаче, потом одним непрерывным ходом доведи до PR и зелёного CI; блокер обходи (локальная приёмка и тестовый пользователь НЕ блокеры PR, приёмку сделает верификатор). Не пиши план вместо работы.";
 export function brief(lane, task, sha, attempts = 0) {
@@ -116,7 +123,7 @@ export function brief(lane, task, sha, attempts = 0) {
 }
 
 function sh(cmd, args, opts = {}) {
-  const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
+  const env = { ...withoutCaller(process.env), PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
   return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", maxBuffer: 64 << 20, ...opts });
 }
 

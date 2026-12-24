@@ -13,6 +13,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { managedPostNotFound } from './telegram-posts.errors';
 import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
+import { releaseUnconfirmedScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 
 const IDENTITY_RECONCILIATION_TIMEOUT_MS = 45_000;
 
@@ -352,6 +353,17 @@ export class TelegramManagedPostReconciliationService {
       explicit: true,
       preserveUnresolved,
     });
+    // A check before deletion must not change scheduling state.
+    const scheduleAdmissionReleased = preserveUnresolved
+      ? undefined
+      : await releaseUnconfirmedScheduleAdmission({
+          prisma: this.prisma,
+          mtproto: this.mtprotoClient,
+          access: this.telegramChannelAccessService,
+          workspaceId,
+          channelId,
+          postId,
+        });
     this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
       userId,
       workspaceId,
@@ -365,7 +377,7 @@ export class TelegramManagedPostReconciliationService {
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
         [updated],
       );
-    return hydrated;
+    return { ...hydrated, scheduleAdmissionReleased };
   }
 
   async verifyManagedPostTelegramIds(userId: string, channelId: string) {

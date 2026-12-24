@@ -21,6 +21,9 @@ describe('AdCampaignsController authorization', () => {
     const observations = {
       listForCampaign: jest.fn().mockResolvedValue({ items: [] }),
     };
+    const placementCollection = {
+      check: jest.fn().mockResolvedValue({ channels: [] }),
+    };
     const authorization = {
       require: jest.fn((_u: string, key: string) => {
         if (!granted.includes(key)) throw new ForbiddenException();
@@ -36,9 +39,33 @@ describe('AdCampaignsController authorization', () => {
       authorization as never,
       {} as never,
       observations as never,
+      {} as never,
+      placementCollection as never,
     );
-    return { controller, service, inviteWindows, stream, observations };
+    return {
+      controller,
+      service,
+      inviteWindows,
+      stream,
+      observations,
+      placementCollection,
+    };
   };
+
+  it('lets only an editor start a placement check, in the authorized workspace', async () => {
+    const viewer = setup(['advertising.view']);
+    await expect(
+      viewer.controller.checkPlacements(user, 'c', {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(viewer.placementCollection.check).not.toHaveBeenCalled();
+    const editor = setup(['advertising.editAny']);
+    await editor.controller.checkPlacements(user, 'c', { channels: ['@one'] });
+    expect(editor.placementCollection.check).toHaveBeenCalledWith(
+      'current',
+      'c',
+      ['@one'],
+    );
+  });
 
   it('requires advertising.view and reads observations in the authorized workspace', async () => {
     const denied = setup([]);

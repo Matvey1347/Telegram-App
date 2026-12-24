@@ -49,7 +49,7 @@ export function AdSaleLeadFields({
         disabled={disabled}
         total={summary.invalid ? null : summary.total}
         currency={currency}
-        receiptChanges={false}
+        received={0}
       />
     </div>
   );

@@ -1,0 +1,47 @@
+/* Menu of the v2 shell. Spec: docs/design-system/nexeloq-v2/SPEC.md, section 4. */
+.nav { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+.group { margin-top: 14px; }
+
+.groupHead {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 32px;
+  padding: 0 12px 0 10px; border-radius: 10px; cursor: pointer;
+  color: var(--color-neutral-500); font-size: 12px; font-weight: 570; text-align: left;
+}
+
+.row { display: flex; align-items: center; margin: 2px 0; border-radius: 10px; color: var(--color-neutral-300); transition: background-color 150ms, color 150ms; }
+.row[data-active="true"] { background: var(--color-blue-950); color: var(--color-blue-300); font-weight: 620; }
+.link { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 14px; }
+.link svg { flex: none; }
+.label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; color: var(--color-neutral-500); cursor: pointer; }
+
+.toggle svg, .groupHead svg { transition: transform 220ms cubic-bezier(.23, 1, .32, 1); }
+.toggle[aria-expanded="false"] svg, .groupHead[aria-expanded="false"] svg { transform: rotate(-90deg); }
+
+.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 240ms cubic-bezier(.23, 1, .32, 1), opacity 160ms ease; }
+.collapse[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.collapse > div { min-height: 0; overflow: hidden; }
+
+.subLink { position: relative; display: flex; align-items: center; min-height: 44px; margin-left: 21px; padding: 0 12px 0 23px; border-left: 1px solid var(--nx-line); color: var(--color-neutral-400); font-size: 14px; }
+.subLink[aria-current="page"] { color: var(--nx-ink); font-weight: 620; }
+.subLink[aria-current="page"]::before { content: ""; position: absolute; left: -1px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: var(--color-blue-500); }
+
+.link:focus-visible, .subLink:focus-visible, .toggle:focus-visible, .groupHead:focus-visible { outline: 2px solid var(--color-blue-500); outline-offset: -2px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .row:not([data-active="true"]):hover { background: color-mix(in srgb, var(--color-neutral-800) 55%, transparent); }
+  .subLink:hover, .groupHead:hover { color: var(--nx-ink); }
+}
+@media (min-width: 1024px) {
+  .link, .toggle { min-height: 40px; height: 40px; }
+  .subLink { min-height: 36px; }
+  .subLink[aria-current="page"]::before { top: 8px; bottom: 8px; }
+}
+/* Collapsed to an icon rail (desktop); hovering or tabbing into it slides the full menu back out. */
+@media (min-width: 1024px) {
+  :global(html[data-nexeloq-sidebar-collapsed="true"] [data-v2-sidebar]:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible)))) :is(.label, .toggle, .groupHead, .subLink) { display: none; }
+  :global(html[data-nexeloq-sidebar-collapsed="true"] [data-v2-sidebar]:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible)))) .nav { scrollbar-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row, .collapse, .toggle svg, .groupHead svg { transition: none; }
+}

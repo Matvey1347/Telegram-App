@@ -4,7 +4,7 @@ title: Зависимости разработки: critical-группы (secur
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: done
 order: 353
 depends: [351]
 links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-02
@@ -32,3 +32,9 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Прогресс
+
+- Срез 1: handlebars 4.7.10 и vite 7.3.8 через pnpm overrides (4 GHSA critical закрыты; dev critical 6 -> 2, prod critical 0, prod-выборка не расширилась).
+- Срез 2: vitest 4 во всех трёх воркспейсах удаляет уязвимый tinypool; полный audit: critical 2 → 0, production-граф не изменился. После деплоя проверяющий подтверждает smoke и закрывает задачу.
+- 2026-12-22, дымовая проверка прода: PASS. Деплой API/web a76d70ed и Groshly 9aa75d05 содержат 8eb9027e (срез 1) и 9aa75d05 (срез 2); nexeloq.com, /login и groshly.nexeloq.com отвечают 200. Данные не создавались.

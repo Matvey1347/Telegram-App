@@ -4,12 +4,13 @@ title: Проводки и счета: запрет переноса между 
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 333
 depends: [331]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04
 estimate: 3
 ---
+проверено: 2026-12-22 UTC, версия API/web 8cdd58e348c612703552b1d34eb882f52fbe9fbd (содержит c64e8bfb6 из #1252), Groshly dcce89fbe7f27dfa6834fa033b063f70ba5e4905 (тоже содержит); /api/health и /health отвечают ok, nexeloq.com и groshly.nexeloq.com открываются (200). Код в задаче уже влит до старта, тестовые данные на проде не создавались (дымовая проверка по сценарию приёмки); переносы USD→PLN и создание счёта без участника на проде не воспроизводились, покрыты регрессиями transactions-exchange-rate.spec.ts и accounts.service.spec.ts.
 
 # Проводки и счета: запрет переноса между валютами и потери начальной суммы (backend-02, backend-04)
 
@@ -40,3 +41,5 @@ estimate: 3
 ## Итог
 
 Уже влито до старта задачи в #1252 (c64e8bfb6): `transactions.service.ts` отклоняет перенос проводки на счёт другой валюты, `validateOpeningBalance` вызывается и при создании, и при обновлении счёта. Регрессионные тесты есть в `transactions-exchange-rate.spec.ts` (USD→PLN отказ, USD→USD успех) и `accounts.service.spec.ts` (отрицательная сумма и сумма без участника). Затронутые тесты зелёные (jest --maxWorkers=2). Нового кода нет.
+
+проверено: 2026-12-21 UTC, версия 0bd68fe46 (api, www; groshly 78f2d515): c64e8bfb6 (#1252) входит в оба деплоя (git merge-base --is-ancestor), в деплоенном коде accounts.service.ts вызывает validateOpeningBalance при создании (стр. 288) и обновлении (стр. 435), transactions.service.ts отклоняет перенос на счёт другой валюты (стр. 449), регрессии в transactions-exchange-rate.spec.ts (USD→PLN отказ) на месте; www.nexeloq.com и groshly.nexeloq.com отвечают 200. Записей на проде не создавалось, чистить нечего.

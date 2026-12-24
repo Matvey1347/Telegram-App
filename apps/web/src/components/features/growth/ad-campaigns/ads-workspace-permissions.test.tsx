@@ -2,12 +2,12 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const state = vi.hoisted(() => ({ access: undefined as unknown }));
+const state = vi.hoisted(() => ({ access: undefined as unknown, promoId: "", promo: null as unknown }));
 
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: state.access } }),
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.promoId ? { promoId: state.promoId } : {}) }));
 vi.mock("@/providers/i18n-provider", () => ({
   useI18n: () => ({ t: (key: string) => key, locale: "en" }),
   useOptionalI18n: () => null,
@@ -34,10 +34,11 @@ vi.mock("./use-ad-campaign-mutations", () => ({
 vi.mock("./use-campaign-invite-link-refresh", () => ({
   useCampaignInviteLinkRefresh: () => ({ refreshingCampaignId: null, progress: null, refreshInviteLinks: vi.fn() }),
 }));
-vi.mock("./use-promo-deep-link", () => ({ usePromoDeepLink: () => ({ data: null }) }));
+vi.mock("./use-promo-deep-link", () => ({ usePromoDeepLink: () => ({ data: state.promo }) }));
+vi.mock("./promo-form-modal", () => ({ PromoFormModal: ({ open }: { open: boolean }) => open ? <div>Promo editor open</div> : null }));
 vi.mock("./ads-channel-scope-filter", () => ({ useAdsChannelScopeState: () => ({}) }));
 vi.mock("./ads-filters-panel", () => ({ AdsFiltersPanel: () => null }));
-vi.mock("./ads-filter-presentation", () => ({ AdsFilterSurface: () => null, useAdsFilterPresentation: vi.fn() }));
+vi.mock("@/components/ui/filter-presentation", () => ({ FilterSurface: () => null, useFilterPresentation: vi.fn() }));
 vi.mock("./ads-header-actions", () => ({ AdsHeaderActions: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./campaigns-table", () => ({
   AdCampaignsTable: (props: { onEdit?: unknown; onDelete?: unknown }) => (
@@ -50,16 +51,18 @@ vi.mock("./campaigns-table", () => ({
 
 import { AdCampaignsPage } from "./ads-workspace";
 
-const renderPage = () =>
+const renderPage = (topSection: "campaigns" | "promo" = "campaigns") =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AdCampaignsPage sectionTabs={null} topSection="campaigns" filtersOpen={false} filterPresentation={{} as never} />
+      <AdCampaignsPage sectionTabs={null} topSection={topSection} filtersOpen={false} filterPresentation={{} as never} />
     </QueryClientProvider>,
   );
 
 describe("AdCampaignsPage write permissions", () => {
   beforeEach(() => {
     state.access = undefined;
+    state.promoId = "";
+    state.promo = null;
   });
 
   it("investor sees no create, edit or delete controls", () => {
@@ -76,5 +79,23 @@ describe("AdCampaignsPage write permissions", () => {
     expect(screen.getByRole("button", { name: /campaign/i })).toBeTruthy();
     expect(screen.getByText("edit-on")).toBeTruthy();
     expect(screen.getByText("delete-on")).toBeTruthy();
+  });
+
+  it("keeps creation and deep-linked editor hidden for an investor", () => {
+    state.access = { isOwner: false, permissionKeys: ["advertising.view"] };
+    state.promoId = "p1";
+    state.promo = { id: "p1", title: "Promo" };
+    renderPage("promo");
+    expect(screen.queryByRole("button", { name: /create_promo/i })).toBeNull();
+    expect(screen.queryByText("Promo editor open")).toBeNull();
+  });
+
+  it("opens a deep-linked promo for an editor without granting creation", () => {
+    state.access = { isOwner: false, permissionKeys: ["advertising.editAny"] };
+    state.promoId = "p1";
+    state.promo = { id: "p1", title: "Promo" };
+    renderPage("promo");
+    expect(screen.queryByRole("button", { name: /create_promo/i })).toBeNull();
+    expect(screen.getByText("Promo editor open")).toBeTruthy();
   });
 });

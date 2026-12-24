@@ -1,3 +1,4 @@
+import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { resolveImportedEditorial } from './telegram-unified-import-editorial';
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -18,6 +19,7 @@ import { stripLegacyGroupedPostTitlePrefix } from './post-groups.helpers';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
   botApiConversionWhere,
+  pendingBotApiConversion,
   preflightBotApiConversion,
 } from './managed-post-bot-api-conversion';
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
@@ -32,6 +34,11 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
+import {
+  managedPostScheduleAdmissionHttpError,
+  releaseManagedPostSchedule,
+  reserveOrganicQueuedPhotoEdit,
+} from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import {
   managedDraftEditWhere,
@@ -263,25 +270,26 @@ export class TelegramManagedPostHistoryService {
       channelId,
       postIds: [postId],
     });
-    const explicitConversion = dto.convertNativeScheduleToBotApi === true;
+    const recoversConversion = dto.recoverNativeScheduleToBotApi === true;
+    const explicitConversion =
+      recoversConversion || dto.convertNativeScheduleToBotApi === true;
+    const conversionFields = recoversConversion
+      ? ['recoverNativeScheduleToBotApi']
+      : ['convertNativeScheduleToBotApi', 'text', 'imageUrls', 'mediaItems'];
     if (
       explicitConversion &&
       (options ||
         dto.draftPrecondition ||
         Object.entries(dto).some(
           ([key, value]) =>
-            value !== undefined &&
-            ![
-              'convertNativeScheduleToBotApi',
-              'text',
-              'imageUrls',
-              'mediaItems',
-            ].includes(key),
+            value !== undefined && !conversionFields.includes(key),
         ))
     )
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOT_EDITABLE',
-        'Bot API conversion only accepts an optional replacement caption and media.',
+        recoversConversion
+          ? 'Bot API conversion recovery requires a standalone request.'
+          : 'Bot API conversion only accepts an optional replacement caption and media.',
       );
     const conversionWhere = explicitConversion
       ? botApiConversionWhere(workspaceId, channelId)
@@ -292,6 +300,10 @@ export class TelegramManagedPostHistoryService {
       where: { ...postWhere, ...editableDraft, ...conversionWhere },
     });
     if (!post) {
+      if (recoversConversion)
+        throw new ConflictException(
+          'No eligible pending Bot API conversion can be recovered.',
+        );
       if (explicitConversion)
         throw telegramPostsBadRequest(
           'TELEGRAM_POST_NOT_EDITABLE',
@@ -310,7 +322,11 @@ export class TelegramManagedPostHistoryService {
       }
       throw managedPostNotFound();
     }
+    const recovery = recoversConversion
+      ? pendingBotApiConversion(post)
+      : undefined;
     if (
+      !recovery &&
       post.deliveryClaimOwner &&
       !post.deliveryClaimOwner.startsWith('native-cancel-acked:')
     )
@@ -348,7 +364,7 @@ export class TelegramManagedPostHistoryService {
       dto.buttonRows === undefined
         ? normalizeTelegramPostButtonRows(post.buttonRows)
         : normalizeTelegramPostButtonRows(dto.buttonRows);
-    const nextMedia =
+    let nextMedia =
       dto.imageUrls === undefined && dto.mediaItems === undefined
         ? undefined
         : this.telegramManagedPostMediaStorageService.persistMediaUrls(
@@ -385,40 +401,55 @@ export class TelegramManagedPostHistoryService {
         workspaceId,
         channelId,
       );
-      localBotSource = explicitConversion
+      const conversion = explicitConversion
         ? await preflightBotApiConversion(
             post,
             channel,
-            sources,
+            recovery
+              ? sources.filter(
+                  (source) => source.sourceId === recovery.target.sourceId,
+                )
+              : sources,
             this.telegramChannelAccessService,
             this.telegramManagedPostPresentationService,
             {
-              text: dto.text ?? undefined,
-              media: nextMedia?.mediaItems,
+              text: recovery?.target.text ?? dto.text ?? undefined,
+              media: recovery?.target.mediaItems ?? nextMedia?.mediaItems,
+              savedIntent: recovery?.target,
             },
           )
-        : sources.find(
-            (source) =>
-              source.sourceType === TelegramSourceType.BOT &&
-              source.permissions.canPostMessages,
-          );
+        : undefined;
+      localBotSource =
+        conversion?.source ??
+        sources.find(
+          (source) =>
+            source.sourceType === TelegramSourceType.BOT &&
+            source.permissions.canPostMessages,
+        );
       if (!localBotSource) {
         throw telegramPostsBadRequest(
           'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
           'Publishing inline buttons requires a workspace bot with posting permission for this channel.',
         );
       }
-      if (explicitConversion) {
+      if (conversion) {
+        const richMedia =
+          conversion.richPhoto &&
+          (await this.telegramManagedPostMediaStorageService.prepareRichPhoto(
+            conversion.richPhoto,
+          ));
         const acknowledged =
           await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
             workspaceId,
             { ...post, telegramChannel: channel },
             conversionWhere,
             {
-              target: {
+              recoverFrom: recovery,
+              target: recovery?.target ?? {
                 sourceId: localBotSource.sourceId,
                 ...(dto.text != null && { text: dto.text }),
                 ...nextMedia,
+                ...(richMedia && { ...richMedia, publishMode: 'RICH_MESSAGE' }),
               },
               recordRevision: () =>
                 this.telegramManagedPostRevisionStore.createManagedPostRevision(
@@ -461,6 +492,74 @@ export class TelegramManagedPostHistoryService {
       storedText.includes('&#x27;')
         ? requestedText.replaceAll('&#x27;', "'")
         : requestedText;
+    const currentMedia = normalizeTelegramPostMediaItems(
+      post.mediaItems,
+      post.imageUrls,
+    );
+    const editsPayload =
+      dto.text !== undefined || dto.buttonRows !== undefined || Boolean(nextMedia);
+    const queuedAt =
+      post.status === TelegramManagedPostStatus.SCHEDULED &&
+      post.scheduleMode === 'LOCAL'
+        ? post.scheduledAt
+        : null;
+    const retryableRich =
+      post.status === TelegramManagedPostStatus.FAILED &&
+      post.scheduleMode === 'LOCAL' &&
+      post.botOnlySchedule &&
+      post.publishMode === 'RICH_MESSAGE';
+    const editingRichPhoto =
+      post.publishMode === 'RICH_MESSAGE' &&
+      post.sourceType === TelegramSourceType.BOT &&
+      currentMedia.length === 1 &&
+      currentMedia[0].kind === 'PHOTO' &&
+      editsPayload &&
+      (post.status === TelegramManagedPostStatus.PUBLISHED ||
+        (post.botOnlySchedule && (queuedAt !== null || retryableRich)));
+    const protectRichJournal =
+      editsPayload &&
+      (retryableRich || (editingRichPhoto && queuedAt !== null));
+    if (
+      protectRichJournal &&
+      (post.telegramMessageIds.length ||
+        (await this.prisma.telegramManagedPostSendOperation.count({
+          where: { postId, workspaceId, channelId },
+        })))
+    )
+      throw new ConflictException(
+        'A send operation has already been recorded. Reconcile this Rich post before editing its content.',
+      );
+    let richSchedulePhotoIdentity:
+      | { originalUrl: string; preparedUrl: string }
+      | undefined;
+    if (editingRichPhoto) {
+      const media = nextMedia?.mediaItems ?? currentMedia;
+      const [photo] = media;
+      if (media.length !== 1 || photo.kind !== 'PHOTO')
+        throw telegramPostsBadRequest(
+          'TELEGRAM_POST_NOT_EDITABLE',
+          'A Rich photo post must keep exactly one photo.',
+        );
+      const presentation = this.telegramManagedPostPresentationService;
+      const resolved = await presentation.resolveInternalPostLinksForPublish(
+        workspaceId,
+        post.id,
+        nextText,
+        queuedAt ??
+          (retryableRich ? (post.scheduledAt ?? undefined) : undefined),
+      );
+      presentation.assertRichPhotoLayout(resolved, photo);
+      if (photo.url !== currentMedia[0].url) {
+        nextMedia =
+          await this.telegramManagedPostMediaStorageService.prepareRichPhoto(
+            photo,
+          );
+        richSchedulePhotoIdentity = {
+          originalUrl: photo.url,
+          preparedUrl: nextMedia.mediaItems[0].url,
+        };
+      }
+    }
     const canEditRemoteTelegramText =
       (post.status === TelegramManagedPostStatus.PUBLISHED &&
         post.telegramRemoteStatus ===
@@ -485,21 +584,37 @@ export class TelegramManagedPostHistoryService {
           })
         : null;
     const telegramEdit = channel
-        ? await this.telegramManagedPostEditTransportService.editManagedPostTextInTelegram(
-            {
-              workspaceId,
-              channelId,
-              post,
-              channel,
-              nextText,
-              buttonRows:
-                dto.buttonRows === undefined ? post.buttonRows : dto.buttonRows,
-              inPlaceOnly: dto.inPlaceOnly,
-              nextMediaItems: nextMedia?.mediaItems,
-            },
-          )
-        : null;
+      ? await this.telegramManagedPostEditTransportService.editManagedPostTextInTelegram(
+          {
+            workspaceId,
+            channelId,
+            post,
+            channel,
+            nextText,
+            buttonRows:
+              dto.buttonRows === undefined ? post.buttonRows : dto.buttonRows,
+            inPlaceOnly: editingRichPhoto || dto.inPlaceOnly,
+            nextMediaItems: nextMedia?.mediaItems,
+          },
+        )
+      : null;
     const update = this.prisma.$transaction(async (tx) => {
+      const reserved =
+        queuedAt &&
+        editsPayload &&
+        (await reserveOrganicQueuedPhotoEdit(
+          tx,
+          {
+            ...post,
+            text: nextText,
+            imageUrls: nextMedia?.imageUrls ?? post.imageUrls,
+            mediaItems: nextMedia?.mediaItems ?? post.mediaItems,
+            buttonRows: nextButtonRows,
+            richSchedulePhotoIdentity:
+              richSchedulePhotoIdentity ?? post.richSchedulePhotoIdentity,
+          },
+          queuedAt,
+        ));
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
         post,
@@ -514,16 +629,19 @@ export class TelegramManagedPostHistoryService {
             options.editorial,
           )
         : undefined;
-      return tx.telegramManagedPost.update({
+      const saved = await tx.telegramManagedPost.update({
         where: {
           status: post.status,
           deliveryClaimOwner: cancellation ?? null,
           scheduledAt: post.scheduledAt,
+          ...((protectRichJournal || reserved) && {
+            sendOperations: { none: {} },
+          }),
+          ...editableDraft,
+          ...postWhere,
           ...(!cancellation || editableDraft
             ? { updatedAt: post.updatedAt }
             : {}),
-          ...editableDraft,
-          ...postWhere,
         },
         data: {
           ...editorial,
@@ -539,6 +657,7 @@ export class TelegramManagedPostHistoryService {
               : undefined,
           imageUrls: nextMedia?.imageUrls,
           mediaItems: nextMedia?.mediaItems,
+          richSchedulePhotoIdentity,
           buttonRows: dto.buttonRows === undefined ? undefined : nextButtonRows,
           ...(cancellation && {
             deliveryClaimOwner: null,
@@ -592,17 +711,23 @@ export class TelegramManagedPostHistoryService {
         },
         include: this.managedPostInclude,
       });
+      if (reserved) await releaseManagedPostSchedule(tx, postId);
+      return saved;
     });
     const updatedPost = await update.catch((error: unknown) => {
+      const admissionError = managedPostScheduleAdmissionHttpError(error);
+      if (admissionError) throw admissionError;
       if (
-        editableDraft &&
+        (editableDraft || protectRichJournal || (queuedAt && editsPayload)) &&
         typeof error === 'object' &&
         error &&
         'code' in error &&
         error.code === 'P2025'
       ) {
         throw new ConflictException(
-          'Draft changed while saving. Reload the editor.',
+          !editableDraft
+            ? 'The post or its delivery changed while saving. Reload the editor.'
+            : 'Draft changed while saving. Reload the editor.',
         );
       }
       throw error;

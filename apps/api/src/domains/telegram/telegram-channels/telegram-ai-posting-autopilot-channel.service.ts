@@ -4,28 +4,53 @@ import { Prisma } from '@prisma/client';
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import {
+  telegramAiPostingGenerationErrorCode,
+  telegramAiPostingGenerationFailures,
+} from './telegram-ai-posting-generation-outcome';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { assignDraftsToSlots, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
+import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
+import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
-  AUTOPILOT_COVERAGE_DAYS,
+  effectiveAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
   AUTOPILOT_REFILL_DAYS,
   autopilotRestartThreshold,
+  readAutopilotStockTarget,
+  usesAutopilotBotApi,
+  usesAutopilotStockOnly,
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
   autopilotContentSlots,
   automaticPostingAiAvailable,
+  monthlyAiLimitReached,
+  postsOnSubscription,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
+import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
+import {
+  matchAutopilotPostcardSlots,
+  postcardRecoveryPlan,
+  postcardSlotDaypart,
+} from './telegram-ai-posting-postcard-slots';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
 /** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
 const BATCH_ATTEMPT_FACTOR = 2;
+/** The request rate limit passes in a minute: its slot must not wait for the usual error retry. */
+const RATE_LIMITED_RETRY_HOURS = 0.25;
+/** A top-up that is saving drafts continues at once; its report waits for the full reserve. */
+const TOP_UP_RETRY_HOURS = 0.25;
+/** Rejected drafts are ordinary: only this many batches in a row with nothing saved end a run. */
+const MAX_EMPTY_BATCHES = 3;
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -51,7 +76,7 @@ export class TelegramAiPostingAutopilotChannelService {
       autopilotEnabled: true,
       autopilotLeaseOwner: leaseOwner,
     };
-    const lease = () =>
+    const lease = (includeConfiguration = false) =>
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
           ...leaseWhere,
@@ -64,9 +89,10 @@ export class TelegramAiPostingAutopilotChannelService {
           draftExpirationDays: true,
           autopilotLastSummary: true,
           autopilotLeaseExpiresAt: true,
+          configuration: includeConfiguration,
         },
       });
-    const settings = await lease();
+    const settings = await lease(true);
     let reviewDrafts: Parameters<typeof readAutopilotRunCosts>[4];
     const summary = {
       status: 'STOPPED',
@@ -85,6 +111,9 @@ export class TelegramAiPostingAutopilotChannelService {
       scheduleMode: 'NO_SCHEDULE',
       nextCheckHours: 24,
       errors: [] as string[],
+      errorCount: 0,
+      schedulingErrorCount: 0,
+      reportPostIds: [] as string[],
       costs: {} as Record<string, string>,
       unknownCosts: 0,
       spheres: [] as string[],
@@ -104,32 +133,31 @@ export class TelegramAiPostingAutopilotChannelService {
       readAutopilotCadence(this.prisma, scope),
       this.prisma.telegramChannel.findFirst({
         where: { id: telegramChannelId, workspaceId, isActive: true },
-        select: {
-          title: true,
-          aiPostingSettings: { select: { configuration: true } },
-        },
+        select: { title: true },
       }),
     ]);
     summary.channelTitle = channel?.title ?? '';
-    const configuration = channel?.aiPostingSettings?.configuration;
-    const autopilotScheduleViaBot =
-      configuration !== null &&
-      typeof configuration === 'object' &&
-      !Array.isArray(configuration) &&
-      configuration.autopilotScheduleViaBot === true;
+    const autopilotScheduleViaBot = usesAutopilotBotApi(settings.configuration);
+    const stockOnly = usesAutopilotStockOnly(settings.configuration);
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
       summary.errors.push('PUBLICATION_PLAN_REQUIRED');
+      summary.errorCount = 1;
       return summary;
     }
+    const targetReadyDrafts = readAutopilotStockTarget(settings.configuration);
+    const coverageDays = effectiveAutopilotCoverageDays(settings.configuration);
+    summary.targetCoverageDays = coverageDays;
     const userId = actor.userId;
     await this.authorization.require(userId, 'posts.manage');
     await this.authorization.require(userId, 'operations.executeAi');
     const reviewOnly = settings.mode === 'REVIEW';
+    const postcardAutopilot = !reviewOnly && Boolean(telegramAiPostingPostcardProfile(channel?.title));
     const draftWhere = autopilotReadyDraftWhere(
       scope,
       new Date(+now - settings.draftExpirationDays * DAY_MS),
+      settings.configuration,
     );
     const previous = settings.autopilotLastSummary;
     const pendingThrough =
@@ -140,7 +168,7 @@ export class TelegramAiPostingAutopilotChannelService {
         ? Date.parse(previous.refillThrough)
         : 0;
     const threshold = +now + AUTOPILOT_REFILL_DAYS * DAY_MS;
-    const horizon = +now + AUTOPILOT_COVERAGE_DAYS * DAY_MS;
+    const horizon = +now + coverageDays * DAY_MS;
     const through =
       pendingThrough >= threshold && pendingThrough <= horizon
         ? pendingThrough
@@ -150,7 +178,8 @@ export class TelegramAiPostingAutopilotChannelService {
       from: now.toISOString(),
       to: new Date(through).toISOString(),
     });
-    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? []);
+    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
+      .filter(({ scheduledAt }) => !postcardAutopilot || postcardSlotDaypart(scheduledAt));
     const occupied = new Set(
       content
         .filter((slot) => slot.state === 'OCCUPIED')
@@ -171,32 +200,80 @@ export class TelegramAiPostingAutopilotChannelService {
     );
 
     let stopped = false;
+    let additionalFailures = 0;
+    let rateLimited = false;
+    let slotsBusy = false;
+    const noteRateLimit = (codes: string[]) => {
+      rateLimited ||= codes.includes(AI_RATE_LIMITED);
+      slotsBusy ||= codes.includes('AI_CAPACITY_EXHAUSTED');
+    };
     const used = new Set<string>();
+    const freshIds: string[] = [];
     const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
+    const localDay = (scheduledAt: string, timezone: string) => {
+      const { year, month, day } = publicationScheduleLocalDateParts(
+        new Date(scheduledAt),
+        publicationScheduleLocalDateFormatter(timezone),
+      );
+      return `${year}-${month}-${day}`;
+    };
+    // One vote per local day across the whole run, counting votes already scheduled there.
+    const voteDays = new Set<string>();
+    const channelTimezone = content[0]?.timezone;
+    // Postcard channels pick slots by daypart and never schedule reaction votes.
+    if (channelTimezone && !postcardAutopilot) {
+      // A slot's whole local day counts: earlier today (already published) through the end of the last day.
+      const scheduledPosts = await this.prisma.telegramManagedPost.findMany({
+        where: {
+          workspaceId: scope.workspaceId,
+          telegramChannelId: scope.telegramChannelId,
+          status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+          scheduledAt: { gte: new Date(+now - DAY_MS), lt: new Date(through + DAY_MS) },
+          aiPostingGeneration: { isNot: null },
+        },
+        select: { scheduledAt: true, aiPostingGeneration: { select: { modelUsage: true } } },
+      });
+      for (const post of scheduledPosts)
+        if (post.scheduledAt && draftIsEmojiVote(post.aiPostingGeneration?.modelUsage))
+          voteDays.add(localDay(post.scheduledAt.toISOString(), channelTimezone));
+    }
     const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
-      const fresh = freshIds.slice(0, limit);
-      const existing = fresh.length < limit
-        ? await this.prisma.telegramManagedPost.findMany({
-            where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            select: { id: true },
-            take: limit - fresh.length,
-          })
-        : [];
-      const drafts = [...fresh, ...existing.map(({ id }) => id)];
-      for (const [index, draft] of drafts.entries()) {
+      const stockAssignments = async () => {
+        const fresh = freshIds.slice(0, limit);
+        const select = { id: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
+        const freshRows = fresh.length
+          ? await this.prisma.telegramManagedPost.findMany({ where: { id: { in: fresh } }, select })
+          : [];
+        // Every stock draft is read: a vote skipped for its day must not leave a slot empty.
+        const stock = await this.prisma.telegramManagedPost.findMany({
+          where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select,
+        });
+        const modelUsageById = new Map(
+          [...freshRows, ...stock].map((row) => [row.id, row.aiPostingGeneration?.modelUsage]),
+        );
+        const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => ({
+          id, vote: draftIsEmojiVote(modelUsageById.get(id)),
+        }));
+        return assignDraftsToSlots(queue, availableSlots, (slot) => localDay(slot.scheduledAt, slot.timezone), voteDays);
+      };
+      const assignments = postcardAutopilot
+        ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
+        : await stockAssignments();
+      for (const { draft, slot } of assignments) {
         if (!(await lease())) {
           stopped = true;
           break;
         }
-        const slot = availableSlots[index];
         attemptedSlots.add(slot.scheduledAt);
         used.add(draft);
         try {
+          await noteScheduleAttempt(this.prisma, runId, draft);
           const scheduled = await this.publication.scheduleManagedPost(
             userId,
             telegramChannelId,
@@ -218,22 +295,33 @@ export class TelegramAiPostingAutopilotChannelService {
           summary.scheduled++;
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
+          summary.schedulingErrorCount++;
           break;
         }
       }
     };
 
-    const resumeTopUp =
+    if (postcardAutopilot) await fill(slots);
+    const postcardGaps = postcardAutopilot
+      ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt))
+      : [];
+    const scheduledBeforeRecovery = summary.scheduled;
+    const recoveryPlan = stockOnly ? [] : postcardRecoveryPlan(settings.configuration, postcardGaps);
+    const interrupted =
       !!previous &&
       typeof previous === 'object' &&
       !Array.isArray(previous) &&
-      previous.topUpPending === true &&
-      readyBefore < cadence.targetReadyDrafts + slots.length;
-    const batchRequest = reviewOnly ? 0 : readAutopilotBatchRequest(previous);
-    const needsRefill =
-      batchRequest > 0 ||
+      previous.topUpPending === true;
+    const resumeTopUp =
+      interrupted &&
+      readyBefore < targetReadyDrafts + slots.length;
+    const batchRequest = reviewOnly || stockOnly ? 0 : readAutopilotBatchRequest(previous);
+    const needsStockRefill = !stockOnly && (
       resumeTopUp ||
-      readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
+      readyBefore < autopilotRestartThreshold(targetReadyDrafts) + slots.length
+    );
+    const needsRefill = batchRequest > 0 ||
+      (postcardGaps.length ? recoveryPlan.length > 0 : needsStockRefill);
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
     const consumeBatchRequest = async () => {
       const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
@@ -244,41 +332,56 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!consumed.count) stopped = true;
       return consumed.count > 0;
     };
-    const canGenerate = needsRefill &&
+    /** Saved before the first paid call: a stopped run or a killed process never writes its summary. */
+    const markTopUpPending = () => this.prisma.telegramAiPostingSettings.updateMany({
+      where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
+      data: { autopilotLastSummary: { ...(previous as Prisma.JsonObject | null), topUpPending: true } },
+    });
+    // At the limit no slot waits for new drafts: ready ones take them all at once,
+    // even while the ChatGPT subscription can still write more.
+    const monthSpent = needsRefill && await monthlyAiLimitReached(this.prisma, workspaceId, now);
+    const limitReached = monthSpent && !(await postsOnSubscription(this.prisma, workspaceId, now));
+    const canGenerate = needsRefill && !limitReached && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
     // Keep capacity for fresh posts without waiting on AI to secure all slots.
-    const freshSlotTarget = canGenerate && slots.length > 1
+    const freshSlotTarget = !postcardAutopilot && canGenerate && !monthSpent && slots.length > 1
       ? Math.min(Math.floor(slots.length / 2), MAX_TELEGRAM_AI_POSTING_BATCH_SIZE)
       : 0;
     const reservedSlots = new Set(Array.from({ length: freshSlotTarget }, (_, index) =>
       slots[Math.floor((index + 0.5) * slots.length / freshSlotTarget)].scheduledAt));
-    await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
+    if (!postcardAutopilot) await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
     const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
     const stockAfterScheduling = readyBefore - summary.scheduled;
     // A batch request ignores the stock cap and aims at N fresh drafts; rejected attempts are replaced
     // until N are saved or the attempt budget (twice N) is spent.
     const requested = batchRequest > 0
       ? batchRequest * BATCH_ATTEMPT_FACTOR
-      : needsRefill
-        ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
-        : 0;
+      : postcardGaps.length
+        ? recoveryPlan.reduce((total, target) => total + target.count, 0)
+        : needsStockRefill
+          ? Math.max(0, targetReadyDrafts - stockAfterScheduling + remaining.length)
+          : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
-        summary.errors.push('AI_AUTOMATIC_DISABLED');
+        summary.errors.push(limitReached ? 'AI_BUDGET_OR_QUOTA' : 'AI_AUTOMATIC_DISABLED');
       } else {
-        const freshIds: string[] = [];
+        if (batchRequest === 0) await markTopUpPending();
         try {
           await this.stage(runId, 'GENERATE_DRAFTS', {
             requested: amount,
-            stockTarget: cadence.targetReadyDrafts,
+            stockTarget: targetReadyDrafts,
           });
+          const targets = (batchRequest === 0 ? recoveryPlan : []).values();
+          let emptyBatches = 0;
+          // An owner batch keeps its own rule: the first wholly empty batch ends it.
+          const emptyLimit = batchRequest > 0 ? 1 : MAX_EMPTY_BATCHES;
           // A failed draft still consumes a slot in this refill's generation budget.
           for (let attempted = 0; attempted < amount; ) {
-            const current = await lease();
-            if (!current) {
+            const current = await lease(true);
+            if (!current || usesAutopilotStockOnly(current.configuration)) {
               stopped = true;
               break;
             }
@@ -296,14 +399,37 @@ export class TelegramAiPostingAutopilotChannelService {
             }
             const missing = batchRequest > 0 ? batchRequest - freshIds.length : amount - attempted;
             if (missing <= 0) break;
-            const count = Math.min(
+            const target = targets.next().value;
+            const count = target?.count ?? Math.min(
               MAX_TELEGRAM_AI_POSTING_BATCH_SIZE,
               amount - attempted,
               missing,
             );
             attempted += count;
             const readyBeforeBatch = freshIds.length;
-            const generated = await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+            let generated: Awaited<ReturnType<TelegramAiPostingGeneratorService['generate']>>;
+            try {
+              generated = target
+                ? await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
+                  undefined, undefined, undefined, undefined, target.rubricIds)
+                : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+            } catch (error) {
+              const code = telegramAiPostingGenerationErrorCode(error);
+              if ((!target && batchRequest > 0) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
+                  code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
+              noteRateLimit(telegramAiPostingGenerationFailures(error).map(({ code }) => String(code)));
+              const failures = telegramAiPostingGenerationFailures(error)
+                .map(({ code }) => classifyAutopilotError(new Error(code)));
+              summary.errors.push(classifyAutopilotError(error), ...failures);
+              if (failures.includes('AI_BUDGET_OR_QUOTA') ||
+                  (target && failures.includes('AI_API_UNAVAILABLE')) ||
+                  (!target && ++emptyBatches >= emptyLimit))
+                break;
+              continue;
+            }
+            noteRateLimit(generated.failures.map(({ code }) => code));
+            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
+            summary.errors.push(...failures);
             if (reviewOnly) reviewDrafts = {
               testRunId: generated.runId,
               indices: generated.generated.flatMap((item) =>
@@ -351,14 +477,18 @@ export class TelegramAiPostingAutopilotChannelService {
                 workspaceId,
                 generated.runId,
               );
-            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
-            summary.errors.push(...failures);
             if (stopped || reviewOnly || failures.includes('AI_BUDGET_OR_QUOTA') ||
-                freshIds.length === readyBeforeBatch)
+                (target && failures.includes('AI_API_UNAVAILABLE')))
               break;
+            emptyBatches = freshIds.length === readyBeforeBatch ? emptyBatches + 1 : 0;
+            if (!target && emptyBatches >= emptyLimit) break;
           }
         } catch (error) {
+          noteRateLimit([telegramAiPostingGenerationErrorCode(error),
+            ...telegramAiPostingGenerationFailures(error).map(({ code }) => String(code))]);
           summary.errors.push(classifyAutopilotError(error));
+          // A wholly failed batch throws with its per-item failures in the response.
+          additionalFailures = Math.max(0, telegramAiPostingGenerationFailures(error).length - 1);
         }
         if (!stopped && !summary.errors.includes('SLOT_CONFLICT')) {
           const freshSlots = remaining.filter((slot) => reservedSlots.has(slot.scheduledAt)).slice(0, freshIds.length);
@@ -378,14 +508,16 @@ export class TelegramAiPostingAutopilotChannelService {
           0,
           Math.floor((Date.parse(firstGap.scheduledAt) - +now) / DAY_MS),
         )
-      : AUTOPILOT_COVERAGE_DAYS;
+      : coverageDays;
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
+    const errorCount = summary.errors.length + additionalFailures;
     summary.errors = [...new Set(summary.errors)];
+    // A paused ("stock only") or owner-batch run does not attempt the top-up, so it must not forget it.
     summary.topUpPending =
-      needsRefill && batchRequest === 0 &&
-      (stopped || summary.errors.length > 0) &&
-      summary.readyDrafts < cadence.targetReadyDrafts;
+      ((needsRefill && batchRequest === 0 && (stopped || summary.errors.length > 0)) ||
+        (interrupted && (stockOnly || batchRequest > 0))) &&
+      summary.readyDrafts < targetReadyDrafts;
     summary.status = stopped
       ? 'STOPPED'
       : summary.errors.length
@@ -393,17 +525,34 @@ export class TelegramAiPostingAutopilotChannelService {
         : summary.coverageDays < AUTOPILOT_REFILL_DAYS
           ? 'CRITICAL_COVERAGE'
           : 'COMPLETED';
-    summary.nextCheckHours = summary.errors.length
+    const stalledPostcardRecovery = postcardGaps.length > 0 && batchRequest === 0 &&
+      summary.scheduled === scheduledBeforeRecovery;
+    // Busy AI slots free up in minutes too, but must not make a real budget
+    // stop look transient to the report.
+    summary.nextCheckHours = rateLimited ||
+      (slotsBusy && !summary.errors.includes('AI_BUDGET_OR_QUOTA'))
+      ? RATE_LIMITED_RETRY_HOURS
+      : stalledPostcardRecovery
+      ? 24
+      : summary.topUpPending && summary.generated > 0 && !postcardGaps.length &&
+          !summary.errors.includes('AI_BUDGET_OR_QUOTA')
+      ? TOP_UP_RETRY_HOURS
+      : summary.errors.length
       ? 6
       : !reviewOnly &&
-          (summary.readyDrafts < autopilotRestartThreshold(cadence.targetReadyDrafts) ||
-            summary.topUpPending ||
+          ((!stockOnly && summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts)) ||
+            (!stockOnly && summary.topUpPending) ||
             summary.refillThrough !== null)
         ? 2
         : 24;
     summary.spheres = [...new Set(summary.spheres)];
     summary.rubrics = [...new Set(summary.rubrics)];
-    return { ...summary, ...await readAutopilotRunCosts(this.prisma, workspaceId, telegramChannelId, runId, reviewDrafts) };
+    return {
+      ...summary,
+      errorCount,
+      reportPostIds: freshIds,
+      ...await readAutopilotRunCosts(this.prisma, workspaceId, telegramChannelId, runId, reviewDrafts),
+    };
   }
 
   private async stage(
