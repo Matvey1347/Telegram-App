@@ -4089,6 +4089,8 @@ model WorkspaceJob {
   subjectId         String?
   subjectTitle      String?   @db.VarChar(200)
   payload           Json?
+  /// Outcome of each step, written once with the final status.
+  result            Json?
   phase             String    @db.VarChar(40)
   progressCompleted Int       @default(0)
   progressTotal     Int
