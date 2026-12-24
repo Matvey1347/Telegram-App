@@ -1,13 +1,17 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
+
+// The whole window is walked through: on a loaded machine a step may take longer than the default second.
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
@@ -358,7 +362,10 @@ it.each([["an older draft without a currency", undefined, "does not say in which
     await next("Back");
     await user.click(await screen.findByRole("checkbox", { name: /City/ }));
     await user.click(screen.getByRole("checkbox", { name: /News/ }));
-    await next(); await next();
+    await next(); await timesKnown();
+    // Another channel instead of the first one: its day is full, so its time is asked again.
+    fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+    await next();
     await question("How much per lead?");
     await next();
     expect(screen.getByRole("alert")).toHaveTextContent(message);
@@ -485,7 +492,7 @@ it.each([
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0].scheduledAt).toBe("2026-06-15T12:00:00.000Z");
 });
 
-it("does not record a day without free places that was chosen while editing the review and left by Back", async () => {
+it.each([["after", true], ["before", false]])("does not record a day without free places that was chosen while editing the review and left by Back %s the answer about free times", async (_name, wait) => {
   const { props } = renderSale({ initialChannelId: "channel-1" });
   await atPrice();
   await next(); await next();
@@ -494,12 +501,71 @@ it("does not record a day without free places that was chosen while editing the 
   await question("When and for how long?");
   // Tomorrow has no places at all.
   fireEvent.click(button(/16/));
-  await timesKnown();
+  if (wait) await timesKnown();
   await next("Back");
   await question("Review");
   await next("Record the sale");
   await question("When and for how long?");
+  // The reason follows what is known by now.
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("no common free slot"));
+  expect(screen.getByRole("region", { name: "Time, UTC" })).toHaveTextContent("no common free slot");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});
+
+it("needs a time for every day that has no free place, not only for one of them", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00")] });
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await next();
+  await question("When and for how long?");
+  fireEvent.click(button(/16/));
+  await timesKnown();
+  fireEvent.click(screen.getByText("Different by day"));
+  fireEvent.click(screen.getByRole("switch", { name: "Own time for each day" }));
+  fireEvent.change(screen.getByLabelText("Own time: 2026-06-15"), { target: { value: "09:30" } });
+  await next();
   expect(screen.getByRole("alert")).toHaveTextContent("no common free slot");
+  expect(screen.getByLabelText("Own time: 2026-06-15")).toHaveValue("09:30");
+  expect(screen.getByLabelText("Own time: 2026-06-16")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Own time: 2026-06-16"), { target: { value: "12:00" } });
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("200"));
+  await next(); await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => item.scheduledAt)).toEqual(["2026-06-15T09:30:00.000Z", "2026-06-16T12:00:00.000Z"]);
+});
+
+it("still has no time in a draft that was left before one was chosen", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00")] });
+  const first = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  first.unmount();
+  renderSale();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?");
+  await timesKnown();
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("No free slots that day");
+  expect(screen.getByLabelText("Own time")).toHaveValue("");
+});
+
+it("checks the suggested time again for a channel added from the review", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1" });
+  await atPrice();
+  await next(); await next();
+  await question("Review");
+  expect(screen.getByText(/Today 18:00/)).toBeVisible();
+  fireEvent.click(button("Edit In which channels?"));
+  await question("In which channels?");
+  await user.click(await screen.findByRole("checkbox", { name: /News/ }));
+  await next("Done");
+  await question("Review");
+  await waitFor(() => expect(button("Record the sale")).toBeEnabled());
+  await next("Record the sale");
+  // 18:00 is sold in the second channel.
+  await question("When and for how long?");
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
   expect(props.onSubmit).not.toHaveBeenCalled();
 });
 

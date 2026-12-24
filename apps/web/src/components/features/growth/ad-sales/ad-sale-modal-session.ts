@@ -16,6 +16,7 @@ import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
+import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import {
   hasMeaningfulAdSaleDraft,
   normalizeAdSaleModalDraft,
@@ -62,7 +63,7 @@ export function useAdSaleModalSession(
     workspaceTimezone,
     initialChannelId,
     initialScheduledAt,
-    initialTime = "12:00",
+    initialTime,
     initialInventoryOpportunityKey,
     initialAdvertiser,
     sessionOpen,
@@ -127,7 +128,8 @@ export function useAdSaleModalSession(
             channelId: initialChannelId,
             product: productsByChannelId[initialChannelId]?.[0],
             date: initialDate,
-            time: initialTime,
+            ...inheritedPlacementTime({ current: [], channelId: initialChannelId, date: initialDate, byDay: false,
+              slot: { channelId: initialChannelId, date: initialDate, time: initialTime } }),
             timezone: workspaceTimezone,
             inventoryOpportunityKey: initialInventoryOpportunityKey ?? null,
           }),
