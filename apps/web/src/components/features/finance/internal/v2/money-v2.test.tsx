@@ -113,6 +113,16 @@ describe("v2 Money", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /Card → Cash/ })).not.toBeInTheDocument());
   });
 
+  it("treats a search of spaces as no filter", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Operations" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Search and filters" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "   " } });
+    expect(screen.queryByRole("button", { name: "Filtered" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/they are hidden/)).not.toBeInTheDocument();
+  });
+
   it("records income, expense and transfer in the existing forms", async () => {
     show();
     for (const [name, target] of [

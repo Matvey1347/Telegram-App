@@ -51,7 +51,7 @@ export function MoneyV2() {
   });
   const { setEditor } = editors;
   const categories = editors.categoryList.data ?? [];
-  const filtered = Object.entries(filters).some(([key, value]) => value && value !== NO_FILTERS[key as keyof typeof NO_FILTERS]);
+  const filtered = Object.entries(filters).some(([key, value]) => value.trim() && value !== NO_FILTERS[key as keyof typeof NO_FILTERS]);
   const record = (target: Parameters<typeof setEditor>[0]) => {
     setRecording(false);
     setEditor(target);
