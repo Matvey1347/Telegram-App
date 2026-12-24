@@ -11,7 +11,6 @@ import { dashboardKeys } from "@/lib/query-keys";
 import { useAuth } from "@/hooks/use-auth";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { DayBoard } from "./day-board";
-import { DaySchedule } from "./day-schedule";
 import { DayTodos } from "./day-todos";
 import { TodayHero } from "./today-hero";
 import styles from "./today-v2.module.css";
@@ -47,10 +46,7 @@ export function TodayV2() {
         ) : calendar.loading ? (
           <Skeleton className={styles.calendarSkeleton} />
         ) : <DayBoard calendar={calendar} onOpenSale={setSaleId} />}
-        <div>
-          <DayTodos calendar={calendar} onOpenSale={setSaleId} />
-          {!calendar.failed && !calendar.loading && <DaySchedule calendar={calendar} onOpenSale={setSaleId} />}
-        </div>
+        <DayTodos calendar={calendar} onOpenSale={setSaleId} />
       </div>
       {saleId && (
         <SaleEditor

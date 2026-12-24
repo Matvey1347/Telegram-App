@@ -21,7 +21,9 @@ export function useDayCalendar() {
   const today = boardDays(timezone, now)[0];
   const days = useMemo(() => boardDays("UTC", new Date(`${today}T12:00:00Z`)), [today]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
-  const { query: channelsQuery, channels, saleableChannels } = useAdSalesChannels(true);
+  const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
+  // Nobody sells a place in a test channel, so the board neither shows nor counts it.
+  const channels = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
   const channelIds = useMemo(() => channels.map((channel) => channel.id), [channels]);
   const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
   const items = useMemo(() => (calendar.data ? calendarItems(calendar.data) : []), [calendar.data]);

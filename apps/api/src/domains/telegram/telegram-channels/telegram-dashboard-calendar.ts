@@ -182,6 +182,7 @@ export async function readDashboardCalendar(
       channelId,
       title: kind === 'AD' && !canReadSales ? '' : post.title,
       at,
+      scheduledAt: post.scheduledAt?.toISOString() ?? null,
       kind,
       managedPostId: post.id,
       status: post.publishedAt

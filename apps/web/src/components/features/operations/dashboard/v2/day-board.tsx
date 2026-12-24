@@ -9,11 +9,11 @@ import { CreateSheet } from "@/components/layout/v2/create-sheet";
 import type { CreateSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { WeekSlots } from "./week-slots";
 import { buildBoard, type BoardMode } from "./day-board-model";
 import { chosenFormat, dayLabel, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
-import { postHref } from "./day-schedule";
 import { initials, NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
@@ -22,6 +22,9 @@ import type { DayCalendar } from "./use-day-calendar";
 const FIRST_CHANNELS = 20;
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
+
+const postHref = ({ channelId, managedPostId }: DayItem) =>
+  managedPostId ? buildTelegramPostsUrl({ channelId, postId: managedPostId, postView: "editor" }) : null;
 
 /** Channels × slots of one day. Starts with ad slots only; one button shows every publication. */
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
@@ -62,7 +65,9 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const freeText = ru
     ? `${board.free} ${{ one: "место", few: "места", many: "мест", other: "места", zero: "мест", two: "места" }[new Intl.PluralRules("ru").select(board.free)]}`
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
-  const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
+  const broken = board.rows.some(({ cells }) => cells.some((cell) => [...cell.items, ...cell.off].some(({ ad }) => ad?.violation)));
+  const hasOff = board.rows.some(({ cells }) => cells.some((cell) => cell.off.length > 0));
+  const offText = ru ? "вне расписания" : "outside the schedule";
   const rows = showAll ? board.rows : board.rows.slice(0, FIRST_CHANNELS);
 
   const create = (slot: CreateSlot) => {
@@ -70,18 +75,18 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     setPlace(slot);
     setPlaceOpen(true);
   };
-  const entry = (item: DayItem, channel: string, covers?: boolean) => {
+  const entry = (item: DayItem, channel: string, covers?: boolean, off = false) => {
     const { ad, kind } = item;
     const check = ad && formatCheck(ad, ru);
     const time = channelLocalTime(item.at, timezone);
     const name = { AD: ru ? "Реклама" : "Ad", VP: ru ? "ВП" : "VP", CONTENT: ru ? "пост" : "post" }[kind];
     const paid = ad?.paid == null ? null : ad.paid ? (ru ? "оплачено" : "paid") : (ru ? "ждёт оплату" : "unpaid");
     const noPost = ad?.hasPost === false;
-    const label = [channel, time, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, covers && (ru ? "перекрывает топ рекламы" : "covers ad"), noPost && (ru ? "поста ещё нет" : "no post yet")].filter(Boolean).join(", ");
+    const label = [channel, time, off && offText, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, covers && (ru ? "перекрывает топ рекламы" : "covers ad"), noPost && (ru ? "поста ещё нет" : "no post yet")].filter(Boolean).join(", ");
     const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-    const props = { className: styles.entry, "data-tone": tone, "data-bad": covers || check?.state === "bad", "data-no-post": noPost, "aria-label": label, title: label };
+    const props = { className: styles.entry, "data-tone": tone, "data-bad": covers || check?.state === "bad", "data-no-post": noPost, "data-off": off || undefined, "aria-label": label, title: label };
     const content = <>
-      {mode === "all" && covers === undefined && <small>{time}</small>}
+      {(off || (mode === "all" && covers === undefined)) && <small>{time}</small>}
       <b>{kind === "AD" && covers !== undefined ? (ru ? "Рекл." : "Ad") : kind === "AD" && item.title ? initials(item.title) : name}</b>
       {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
     </>;
@@ -108,12 +113,12 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       {board.columns.length > 0 && (
         <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
           <span className={styles.corner} />
-          {board.columns.map((time, index) => <span key={time} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{time}</span>)}
+          {board.columns.map((time, index) => <span key={time} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{time || offText}</span>)}
           {rows.map(({ channelId, cells }) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             return [
               <Link key={channelId} href={`/telegram/channels/${channelId}`} prefetch={false} className={styles.who} aria-label={channel.title} title={channel.title}>
-                <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
+                <NameAvatar name={channel.title} photoUrl={channel.photoUrl} />
               </Link>,
               ...cells.map((cell, index) => (
                 <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}>
@@ -131,7 +136,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                   })}
                   {!cell.items.length && !cell.free.length && (cell.taken
                     ? <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>
-                    : cell.past && <span aria-hidden className={styles.past} />)}
+                    : cell.past && !cell.off.length && <span aria-hidden className={styles.past} />)}
+                  {cell.off.map((item) => entry(item, channel.title, undefined, true))}
                 </div>
               )),
             ];
@@ -149,6 +155,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <span><i data-tone="vp" />{ru ? "ВП" : "VP"}</span>
         {mode === "all" && <span><i data-tone="post" />{ru ? "пост" : "post"}</span>}
         <span><i data-no-post="true" />{ru ? "поста ещё нет" : "no post yet"}</span>
+        {hasOff && <span><i data-off="true" />{offText}</span>}
         {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>
       {week && channels.length > 0 && createPortal(

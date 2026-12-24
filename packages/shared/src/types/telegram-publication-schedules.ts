@@ -131,6 +131,8 @@ export type DashboardPublication = {
   kind: "AD" | "CONTENT" | "VP";
   status: "SCHEDULED" | "PUBLISHING" | "PUBLISHED";
   at: string;
+  /** The planned time of a managed post; it stays when the post comes out a little later. */
+  scheduledAt?: string | null;
   /** The post this app manages; null for a message known only from Telegram history. */
   managedPostId: string | null;
 };

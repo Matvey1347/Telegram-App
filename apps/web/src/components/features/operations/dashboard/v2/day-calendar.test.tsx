@@ -1,9 +1,17 @@
 import type { DashboardAdPlacement, DashboardPublication } from "@telegram-system/shared";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
-import { DaySchedule } from "./day-schedule";
-import type { DayCalendar } from "./use-day-calendar";
+import { useDayCalendar } from "./use-day-calendar";
+
+const read = vi.hoisted(() => vi.fn(() => ({})));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws" } }) }));
+vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
+vi.mock("@/lib/features/telegram/use-dashboard-calendar", () => ({ useDashboardCalendar: read }));
+vi.mock("@/components/features/growth/ad-sales/use-ad-sales-channels", () => {
+  const channels = [{ id: "city", title: "City" }, { id: "lab", title: "Lab", isTest: true }, { id: "sea", title: "Test drive", isTest: false }];
+  return { useAdSalesChannels: () => ({ query: {}, channels, saleableChannels: channels }) };
+});
 
 const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => ({
   id: "ad-1", channelId: "city", adSaleId: "sale-1", title: "Anna Kim", scheduledAt: "2026-12-22T08:00:00.000Z",
@@ -56,33 +64,8 @@ describe("day calendar", () => {
   });
 });
 
-describe("today's schedule", () => {
-  const show = (placements: DashboardAdPlacement[], publications: DashboardPublication[] = []) => {
-    const onOpenSale = vi.fn();
-    render(<DaySchedule onOpenSale={onOpenSale} calendar={{
-      timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }],
-      items: calendarItems({ placements, publications }),
-    } as unknown as DayCalendar} />);
-    return onOpenSale;
-  };
-
-  it("opens the deal from an ad and the post from a publication, and leaves tomorrow out", () => {
-    const onOpenSale = show(
-      [ad({ actualTopMinutes: 30, violation: true, reason: "TOP_SHORT", paid: false, hasPost: false })],
-      [publication({}), publication({ id: "next", title: "Tomorrow", at: "2026-12-23T09:00:00.000Z" })],
-    );
-    const row = screen.getByRole("button", { name: /08:00.*Anna Kim.*City · 1\/24.*on top 30 min instead of 1 h.*no post yet.*unpaid/ });
-    expect(screen.getByText("on top 30 min instead of 1 h")).toHaveAttribute("data-check", "bad");
-    fireEvent.click(row);
-    expect(onOpenSale).toHaveBeenCalledWith("sale-1");
-    expect(screen.getByRole("link", { name: /Morning/ })).toHaveAttribute("href", expect.stringContaining("post-1"));
-    expect(screen.queryByText(/Tomorrow/)).not.toBeInTheDocument();
-  });
-
-  it("does not offer a hidden deal or a post this app does not manage", () => {
-    show([ad({ title: "", paid: null, reason: "UNSYNCED" })], [publication({ managedPostId: null })]);
-    expect(screen.getByText("time on top unknown: no fresh data")).toHaveAttribute("data-check", "unknown");
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
-  });
+it("leaves channels marked as test ones out of the board, whatever their name is", () => {
+  const { result } = renderHook(() => useDayCalendar());
+  expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea"]);
+  expect(read).toHaveBeenCalledWith("ws", ["city", "sea"], expect.anything());
 });

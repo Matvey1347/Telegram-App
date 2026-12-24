@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { DashboardAdPlacement, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
+import type { DashboardAdPlacement, DashboardPublication, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DayBoard } from "./day-board";
@@ -18,8 +18,8 @@ const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => (
   topMinutes: 60, feedHours: 24, permanent: false, plannedDeleteAt: null, deletedAt: null,
   actualTopMinutes: 30, projectedTopMinutes: null, violation: true, reason: "TOP_SHORT", paid: true, hasPost: true, ...over,
 });
-const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT") =>
-  ({ id, channelId: "city", title: id, kind, status: "SCHEDULED" as const, at: at(time), managedPostId: id });
+const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT"): DashboardPublication =>
+  ({ id, channelId: "city", title: id, kind, status: "SCHEDULED", at: at(time), managedPostId: id });
 
 function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")]) {
   const onOpenSale = vi.fn();
@@ -31,20 +31,78 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
   } as unknown as DayCalendar} /></QueryClientProvider>);
   return onOpenSale;
 }
-const columns = () => screen.getAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
+const columns = () => screen.queryAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
 
 beforeEach(() => Object.assign(access, { isOwner: true, permissionKeys: [] }));
 
 describe("day board", () => {
   it("starts with ad slots only and shows every publication of the day on a tap", () => {
     show();
-    expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:30"]);
+    expect(columns()).toEqual(["08:00", "10:00", "12:00", "18:30"]);
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:00"]);
     expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toHaveAttribute("href", "/telegram-posts/city/editor?postId=morning");
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
+  });
+
+  it("shows deals outside the schedule in their channel's row without new columns or a hidden free slot", () => {
+    show({}, [
+      ad(),
+      ad({ id: "off", title: "Oleg Berg", adSaleId: "sale-2", scheduledAt: at("13:17"), publishedAt: null, violation: null, paid: false, hasPost: false }),
+      ad({ id: "early", title: "Ira Lum", scheduledAt: at("06:40"), publishedAt: null, violation: null }),
+    ], [post("swap", "15:05", "VP")]);
+    expect(columns()).toEqual(["08:00", "10:00", "12:00", "18:30"]);
+    expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
+    const deal = screen.getByRole("button", { name: /^City, 13:17, outside the schedule, Ad Oleg Berg.*unpaid, no post yet$/ });
+    expect(deal).toHaveTextContent("13:17");
+    expect(deal).toHaveAttribute("data-tone", "waiting");
+    expect(deal).toHaveAttribute("data-off", "true");
+    // Under the last slot before it, next to the place that is still free there.
+    const cell = deal.parentElement!;
+    expect(within(cell).getByRole("button", { name: "City, 12:00: free" })).toBeEnabled();
+    expect(within(cell).getByRole("link", { name: "City, 15:05, outside the schedule, VP swap" })).toHaveAttribute("data-tone", "vp");
+    expect(screen.getByRole("button", { name: /06:40, outside the schedule/ }).parentElement).toBe(screen.getByRole("heading").closest("section")!.querySelectorAll("a + div")[0]);
+    expect(screen.getByRole("button", { name: /10:04, Ad Anna Kim/ })).not.toHaveAttribute("data-off", "true");
+    expect(screen.getByText("outside the schedule", { selector: "p span" })).toBeInTheDocument();
+  });
+
+  // Times are stored in UTC and the schedule is in Kyiv: ads at 10:10, 14:10 and 18:10, content in between.
+  it.each([
+    ["ten minutes before a content slot", "10:00", "12:00", "10:10"],
+    ["with no slot near", "13:00", "15:00", "14:10"],
+    ["exactly on a content slot", "11:10", "13:10", "10:10"],
+  ])("shows a deal %s with its own time, never as a deal of an ad slot", (_, utc, kyiv, under) => {
+    const adSlots = [slot("08:10"), slot("12:10"), slot("16:10")];
+    show({ timezone: "Europe/Kyiv", now: new Date(at("06:00")), slots: { city: adSlots } },
+      [ad({ scheduledAt: at(utc), publishedAt: null, violation: null })], [post("content", "10:10"), post("lunch", "11:10")]);
+    expect(columns()).toEqual(["10:10", "14:10", "18:10"]);
+    expect(screen.getByRole("heading", { name: "Free: 3 slots" })).toBeInTheDocument();
+    const deal = screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, outside the schedule, Ad Anna Kim`) });
+    expect(within(deal).getByText(kyiv)).toBeVisible();
+    expect(deal).toHaveAttribute("data-off", "true");
+    expect(within(deal.parentElement!).getByRole("button", { name: `City, ${under}: free` })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+    expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toHaveTextContent(kyiv);
+  });
+
+  it("keeps a VP in the slot it was planned for when it came out a little later", () => {
+    show({ slots: { city: [slot("10:00", "PAST"), slot("18:30")] } }, [], [{ ...post("swap", "10:03", "VP"), scheduledAt: at("10:00") }]);
+    expect(screen.getByRole("link", { name: "City, 10:03, VP swap" })).not.toHaveAttribute("data-off", "true");
+  });
+
+  it("shows a deal of a channel without a schedule", () => {
+    show({ slots: {} }, [ad()], [post("swap", "15:00", "VP")]);
+    expect(columns()).toEqual([]);
+    expect(screen.getByRole("button", { name: /10:04, outside the schedule, Ad Anna Kim/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /15:00, outside the schedule, VP swap/ })).toBeVisible();
+  });
+
+  it("does not offer a hidden deal or a post this app does not manage", () => {
+    show({}, [ad({ title: "", paid: null })], [{ ...post("swap", "15:00", "VP"), managedPostId: null }]);
+    expect(screen.getByRole("img", { name: /^City, 10:04, Ad, 1\/24/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /VP swap/ })).toBeInTheDocument();
   });
 
   it("marks a broken format, keeps the ad in the slot it was sold for and opens its deal", () => {

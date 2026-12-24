@@ -1802,8 +1802,8 @@ model TelegramChannel {
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
   archivedAt                   DateTime?
-  /// Keeps sandbox/test channels out of the production channel catalog without archiving them.
-  /// Retired: no code reads or writes this flag (task 165); kept until a later drop-column migration.
+  /// A sandbox channel nobody sells places in. Read only by the free-slot board of the v2 "Today"
+  /// (task 9821); every other screen shows the channel as usual (task 165). No screen writes it.
   isTest                       Boolean                        @default(false)
   /// Controls automatic analytics/background synchronization only. Manual operations remain available.
   autoSyncEnabled              Boolean                        @default(true)

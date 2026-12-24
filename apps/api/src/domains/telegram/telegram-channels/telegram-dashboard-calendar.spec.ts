@@ -195,6 +195,7 @@ it('counts albums once, excludes the ad mirror and forecasts VP separately', asy
     range,
   });
   expect(result.publications.map((p) => p.kind)).toEqual(['AD', 'VP']);
+  expect(result.publications[1].scheduledAt).toBe(next.toISOString());
   expect(result.placements[0]).toMatchObject({
     actualTopMinutes: null,
     projectedTopMinutes: 30,
