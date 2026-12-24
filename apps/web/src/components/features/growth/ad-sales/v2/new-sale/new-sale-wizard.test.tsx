@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
+import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
@@ -276,3 +277,63 @@ it.each([
   expect(props.onClose).not.toHaveBeenCalled();
   expect(await screen.findByRole("button", { name: "Continue editing" })).toBeInTheDocument();
 });
+
+const savedPlacement = (channelId: string, productId: string, text?: string) => createPlacementDraft({ channelId, date: "2026-06-16", time: "14:00", timezone: "UTC",
+  product: Object.values(products).flat().find(item => item.id === productId) as never, managedPostDraft: text ? { title: text, text, imageUrls: [], buttonRows: [] } : null });
+const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", createdAt: "2026-06-14T10:00:00Z", updatedAt: "2026-06-14T10:00:00Z", payload: {
+  advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
+const openSaved = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: /Saved drafts/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?");
+};
+const toPost = async () => {
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  await next();
+  await question("Where is the post?");
+};
+
+it("records both written posts after the sale was left on an unpicked published post and reopened", async () => {
+  const first = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
+    placements: [savedPlacement("channel-1", "a-24", "First ad"), savedPlacement("channel-2", "b-24", "Second ad")] }) });
+  await openSaved();
+  await toPost();
+  fireEvent.click(screen.getByRole("radio", { name: /Choose a published/ }));
+  first.unmount();
+
+  const { props } = renderSale();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?");
+  await toPost();
+  expect(screen.getByRole("radio", { name: /Choose a published/ })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  await next();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.channelId, item.managedPostDraft?.text])).toEqual([["channel-1", "First ad"], ["channel-2", "Second ad"]]);
+});
+
+it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in UAH, but the chosen channels sell in EUR"]])(
+  "does not record the lead price of %s in another currency", async (_name, leadCurrency, message) => {
+    const user = userEvent.setup();
+    const mixed = { ...products, "channel-2": [{ ...product("b-24", "1/24", "300"), currency: "EUR" }] };
+    api.listProductsByChannels.mockResolvedValue(mixed);
+    const { props } = renderSale({ productsByChannelId: mixed as never, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency,
+      selectedChannelIds: ["channel-1"], postMode: "none", placements: [savedPlacement("channel-1", "a-24")] }),
+      accounts: [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, { id: "account-2", name: "Cash", currency: "EUR", isActive: true }] as never });
+    await openSaved();
+    await next("Back");
+    await user.click(await screen.findByRole("checkbox", { name: /City/ }));
+    await user.click(screen.getByRole("checkbox", { name: /News/ }));
+    await next(); await next();
+    await question("How much per lead?");
+    await next();
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("heading", { name: "How much per lead?" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "1.2" } });
+    await next(); await next();
+    await next("Record the sale");
+    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+    expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentCurrency: "EUR", leadUnitPrice: 1.2, leadCount: 20 });
+  });

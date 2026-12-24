@@ -95,7 +95,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const problem = (id: SaleStepId) => {
     const key = saleProblem(sale, id);
     if (key === "newSale.problem.quote") return sale.quotePreview.errors[0];
-    if (key === "newSale.problem.leadCurrency") return t(key, { from: sale.leadPricing.currency ?? "", to: sale.paymentCurrency });
+    if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: sale.leadPricing.currency ?? "", to: sale.paymentCurrency });
     return key && t(key);
   };
   const submit = async () => {
