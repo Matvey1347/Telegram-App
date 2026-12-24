@@ -46,7 +46,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   useEffect(() => {
     const grid = gridRef.current;
     const column = grid?.querySelector<HTMLElement>("[data-start]");
-    if (grid) grid.scrollLeft = column ? column.offsetLeft - 46 : 0;
+    if (grid) grid.scrollLeft = column ? column.offsetLeft - 50 : 0;
   }, [current, day, mode]);
 
   const actions = createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));

@@ -92,6 +92,24 @@ describe("day board", () => {
     expect(screen.getByRole("link", { name: "City, 10:03, VP swap" })).not.toHaveAttribute("data-off", "true");
   });
 
+  // 21:59 UTC on the 21st is 23:59 in Kyiv; 22:03 UTC is already the 22nd there.
+  it.each([
+    ["VP", [], [{ ...post("late", "00:00", "VP"), at: at("22:03", 21), scheduledAt: at("21:59", 21) }], /^City, 00:03, .*VP late/],
+    ["ad", [ad({ scheduledAt: at("21:59", 21), publishedAt: at("22:03", 21) })], [], /^City, 00:03, .*Ad Anna Kim/],
+  ])("shows a %s planned before midnight on the day it really came out, once", (_, placements, publications, name) => {
+    const slots = { city: [slot("21:59", "OCCUPIED", 21), slot("08:10")] };
+    const board = (today: string) => {
+      cleanup();
+      show({ timezone: "Europe/Kyiv", now: new Date(at("06:00")), days: [today, "2026-12-23"], slots }, placements, publications);
+      return screen.queryAllByLabelText(name).length;
+    };
+    expect(board("2026-12-21")).toBe(0);
+    expect(board("2026-12-22")).toBe(1);
+    expect(columns()).toEqual(["10:10"]);
+    fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
+    expect(screen.queryByLabelText(name)).toBeNull();
+  });
+
   it("shows a deal of a channel without a schedule", () => {
     show({ slots: {} }, [ad()], [post("swap", "15:00", "VP")]);
     expect(columns()).toEqual([]);
