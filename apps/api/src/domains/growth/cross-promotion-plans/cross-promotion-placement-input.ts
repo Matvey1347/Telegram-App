@@ -1,4 +1,5 @@
 import type { CrossPromotionSchedulingProgress } from '@telegram-system/shared';
+import { BadRequestException } from '@nestjs/common';
 import type { CreateTelegramManagedPostDto } from '../../telegram/telegram-channels/dto';
 import type {
   CrossPromotionChannelPlacementInput,
@@ -50,6 +51,14 @@ export function publisherScheduleTimes(dto: CreateCrossPromotionPlanDto) {
   return publisherPublications(dto)
     .flatMap((publication) => publication.placements)
     .map((placement) => Date.parse(placement.scheduledAt ?? dto.scheduledAt));
+}
+
+export function assertFuturePublisherTimes(times: number[]) {
+  if (times.some((time) => !Number.isFinite(time) || time <= Date.now())) {
+    throw new BadRequestException(
+      'Every publishing post must be scheduled in the future',
+    );
+  }
 }
 
 export function withImmediatePublisherTimes(

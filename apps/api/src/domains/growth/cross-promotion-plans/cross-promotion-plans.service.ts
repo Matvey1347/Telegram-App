@@ -33,7 +33,7 @@ import {
 } from './cross-promotion-plan-input';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
-import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
+import { CrossPromotionPlanPlacementStore, type ReschedulingClaim } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
 import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
 import { cancelledUnsent } from './cross-promotion-placement-mappers';
@@ -314,6 +314,7 @@ export class CrossPromotionPlansService {
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
     status: 'SCHEDULED' | 'ACTIVE',
+    claimToken: string,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.replacePublicationChannelPlacement(
@@ -324,6 +325,7 @@ export class CrossPromotionPlansService {
       dto,
       replacement,
       status,
+      claimToken,
     );
   }
 
@@ -447,11 +449,15 @@ export class CrossPromotionPlansService {
     return this.readService.shape(workspaceId, row);
   }
 
+  claimChannelRescheduling(userId: string, id: string) {
+    return this.workspace(userId).then((ws) => this.placements.claimChannelRescheduling(ws, id));
+  }
+
   async markRescheduling(
     userId: string,
     id: string,
     lastError: string | null,
-    claim?: { revision: number; cleanupPending?: boolean },
+    claim?: ReschedulingClaim,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.markRescheduling(workspaceId, id, lastError, claim);

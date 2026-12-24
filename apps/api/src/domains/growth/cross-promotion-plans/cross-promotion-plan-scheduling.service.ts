@@ -12,6 +12,7 @@ import { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import {
+  assertFuturePublisherTimes,
   managedPostPayload,
   publisherPublications,
   withImmediatePublisherTimes,
@@ -33,6 +34,11 @@ const removalUnconfirmed = () =>
     message:
       'Telegram could not confirm removal. The promotion was kept; please try again.',
   });
+
+const planTaken = (error: unknown) =>
+  error instanceof HttpException &&
+  (error.getResponse() as { code?: unknown }).code ===
+    'CROSS_PROMOTION_PLAN_CHANGED';
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
@@ -525,7 +531,8 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
-    await this.plans.claimRescheduling(userId, id);
+    assertFuturePublisherTimes([Date.parse(nextPlacement.scheduledAt)]);
+    const token = await this.plans.claimChannelRescheduling(userId, id);
     try {
       await this.telegramChannels.scheduleManagedPost(
         userId,
@@ -541,6 +548,7 @@ export class CrossPromotionPlanSchedulingService {
         dto,
         previous,
         'SCHEDULED',
+        token,
       );
     } catch (error) {
       await this.plans
@@ -548,6 +556,7 @@ export class CrossPromotionPlanSchedulingService {
           userId,
           id,
           error instanceof Error ? error.message : 'Rescheduling failed',
+          { token },
         )
         .catch(() => undefined);
       throw error;
@@ -576,7 +585,9 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
-    await this.plans.claimRescheduling(userId, id);
+    assertFuturePublisherTimes([Date.parse(nextPlacement.scheduledAt)]);
+    const token = await this.plans.claimChannelRescheduling(userId, id);
+    let created: ScheduledPost | undefined;
     try {
       const context = await this.plans.removalContext(userId, id);
       const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
@@ -612,6 +623,12 @@ export class CrossPromotionPlanSchedulingService {
         managedPostPayload(dto, publication.post, nextPlacement),
         { groupId: group.id },
       );
+      created = {
+        telegramChannelId: channelId,
+        managedPostId: post.id,
+        postGroupId: group.id,
+        publicationId,
+      };
       await this.telegramChannels.scheduleManagedPost(
         userId,
         channelId,
@@ -626,20 +643,21 @@ export class CrossPromotionPlanSchedulingService {
         publicationId,
         channelId,
         dto,
-        {
-          telegramChannelId: channelId,
-          managedPostId: post.id,
-          postGroupId: group.id,
-          publicationId,
-        },
+        created,
         'SCHEDULED',
+        token,
       );
     } catch (error) {
+      // Somebody else holds the plan, or it is gone: nothing links the new
+      // post, so it would go out beside the one the new owner schedules.
+      if (created && planTaken(error))
+        await rollbackPlacements(this.telegramChannels, userId, [created]);
       await this.plans
         .markRescheduling(
           userId,
           id,
           error instanceof Error ? error.message : 'Rescheduling failed',
+          { token },
         )
         .catch(() => undefined);
       throw error;

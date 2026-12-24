@@ -35,6 +35,12 @@ import {
 
 export { acceptedStatuses };
 
+/** Who holds a plan in RESCHEDULING: a job by revision, a channel change by token. */
+export type ReschedulingClaim = (
+  | { revision: number; token?: undefined }
+  | { token: string; revision?: undefined }
+) & { cleanupPending?: boolean };
+
 export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementReadStore {
   constructor(
     prisma: PrismaService,
@@ -322,17 +328,47 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     return count === 1;
   }
 
+  /**
+   * Takes the plan to move or replace the post of one channel. The writes that
+   * end this work check the returned token, not the revision: a new title or a
+   * merged CRM contact changes the revision, but not who holds the plan.
+   */
+  async claimChannelRescheduling(workspaceId: string, id: string) {
+    const claimToken = randomUUID();
+    const { count } = await this.prisma.crossPromotionPlan.updateMany({
+      where: {
+        id,
+        workspaceId,
+        status: { in: ['DRAFT', 'SCHEDULED', 'ACTIVE'] },
+      },
+      data: {
+        status: 'RESCHEDULING',
+        claimType: 'RESCHEDULING',
+        claimToken,
+        claimPreviousStatus: null,
+        scheduledBotConfirmationSentAt: null,
+        lastError: null,
+      },
+    });
+    if (!count) throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
+    return claimToken;
+  }
+
   async markRescheduling(
     workspaceId: string,
     id: string,
     lastError: string | null,
-    claim?: { revision: number; cleanupPending?: boolean },
+    claim?: ReschedulingClaim,
   ) {
     const updated = await this.prisma.crossPromotionPlan.updateMany({
       where: {
         id,
         workspaceId,
-        ...(claim && { status: 'RESCHEDULING', revision: claim.revision }),
+        ...(claim && {
+          status: 'RESCHEDULING',
+          revision: claim.revision,
+          claimToken: claim.token,
+        }),
       },
       data: {
         status: claim?.cleanupPending ? 'RESCHEDULING' : 'DRAFT',
@@ -399,12 +435,19 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
     status: 'SCHEDULED' | 'ACTIVE',
+    claimToken: string,
   ) {
+    const held = {
+      id,
+      workspaceId,
+      status: 'RESCHEDULING' as const,
+      claimToken,
+    };
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, status: { not: 'CANCELLED' } },
+      where: held,
       select: { placementPostIds: true, publicationPost: true },
     });
-    if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    if (!row) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
     const data = channelReplacement(
       row,
       publicationId,
@@ -412,14 +455,15 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
       dto,
       replacement,
     );
-    const updated = await this.prisma.crossPromotionPlan.update({
-      where: { id },
+    const [updated] = await this.prisma.crossPromotionPlan.updateManyAndReturn({
+      where: held,
       data: {
         ...data,
         status,
         lastError: null,
       },
     });
+    if (!updated) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
   }
