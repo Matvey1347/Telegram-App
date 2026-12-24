@@ -960,7 +960,7 @@ it("checks the time and records the sale once for two presses", async () => {
   schedule.occurrencesByChannels.mockResolvedValue(today("14:00"));
   const { props } = renderSale({ initialChannelId: "channel-1" });
   await toReview();
-  let answer = (_: unknown) => {};
+  let answer: (value: unknown) => void = () => undefined;
   schedule.occurrencesByChannels.mockClear().mockReturnValue(new Promise(resolve => { answer = resolve; }));
   await next("Record the sale");
   fireEvent.click(button(/Record the sale/));
