@@ -19,7 +19,7 @@ const target = (channelId: string, scheduledAt: string) =>
 
 export type TelegramAdSaleCheckoutAdmission = {
   sale: TelegramAdSale;
-  /** `null`: no post is left for a job to make. */
+  /** `null`: the sale is older than the kept jobs. */
   job: WorkspaceJobAdmission['job'] | null;
   replayed: boolean;
 };
@@ -94,7 +94,6 @@ export class TelegramAdSalesCheckoutAdmissionService {
     ) {
       return { sale, job: null, replayed: true };
     }
-    if (!drafted.length) return { sale, job: null, replayed: false };
     const placements = new Map(
       sale.placements.map((item) => [
         target(item.telegramChannelId, item.scheduledAt),
@@ -115,12 +114,15 @@ export class TelegramAdSalesCheckoutAdmissionService {
         title: sale.title || sale.advertiserName,
       },
       payload: { drafts } as unknown as Prisma.InputJsonValue,
-      // A post and its scheduling for every placement with a draft.
+      // A post and its scheduling for every placement with a draft. A sale
+      // without any still gets its job: it keeps the request's fingerprint.
       total: drafted.length * 2,
-      phase: 'CREATING_POSTS',
-      deadlineAt: new Date(
-        Math.min(...drafted.map((item) => Date.parse(item.scheduledAt))),
-      ),
+      phase: drafted.length ? 'CREATING_POSTS' : 'SAVING',
+      deadlineAt: drafted.length
+        ? new Date(
+            Math.min(...drafted.map((item) => Date.parse(item.scheduledAt))),
+          )
+        : null,
     });
     return { ...admission, sale };
   }

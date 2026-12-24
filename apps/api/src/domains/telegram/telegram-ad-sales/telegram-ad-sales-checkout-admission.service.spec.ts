@@ -157,16 +157,24 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
     expect(jobs.admit).not.toHaveBeenCalled();
   });
 
-  it('starts no job for a sale without posts', async () => {
+  it('keeps the request of a sale without posts too, so its key cannot add them', async () => {
     const { service, jobs } = setup();
     const placements = [
       { telegramChannelId: 'c3', scheduledAt: '2026-12-24T13:00:00Z' },
     ];
 
-    await expect(
-      service.admit('u1', checkoutDto({ placements }), KEY),
-    ).resolves.toMatchObject({ job: null, replayed: false });
-    expect(jobs.admit).not.toHaveBeenCalled();
+    await service.admit('u1', checkoutDto({ placements }), KEY);
+
+    // The job holds the fingerprint: the same key with posts is then refused.
+    expect(jobs.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fingerprint: expect.objectContaining({ placements }),
+        payload: { drafts: {} },
+        total: 0,
+        phase: 'SAVING',
+        deadlineAt: null,
+      }),
+    );
   });
 
   it('refuses drafts above the job limit before anything is saved', async () => {
