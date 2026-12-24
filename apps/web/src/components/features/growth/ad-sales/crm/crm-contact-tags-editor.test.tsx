@@ -39,7 +39,7 @@ it("creates and assigns a custom tag with its color and icon, then removes it in
   const save = vi.spyOn(telegramCrmApi, "setContactTags").mockResolvedValueOnce([legacy, custom]).mockResolvedValueOnce([legacy]);
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><CrmTagCreationProvider><CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [legacy] }} /></CrmTagCreationProvider></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: "Добавить тег" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add tag" }));
   fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Follow-up" } });
   fireEvent.click(screen.getByRole("button", { name: "Выбрать эмодзи" }));
   fireEvent.click(screen.getByRole("button", { name: "Создать тег" }));

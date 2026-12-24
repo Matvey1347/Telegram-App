@@ -1,4 +1,5 @@
 import type { TranslationCatalog } from "@/i18n/types";
+import crmClients from "./crm-clients";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
 import money from "./money";
@@ -173,6 +174,7 @@ const common = {
   "aiSection.title": "AI",
   "aiSection.sections": "AI sections",
   "aiSection.spending": "Spending",
+  "aiSection.limits": "Limits",
   "aiUsage.ai_usage_permission_is_required_for_this_workspace": "AI usage permission is required for this workspace.",
   "aiUsage.workspace_access_could_not_be_loaded": "Workspace access could not be loaded.",
   "aiUsage.copy.83": "Usage could not be loaded. Check the date range and retry.",
@@ -191,6 +193,7 @@ const common = {
   "common.filters": "Filters",
   "common.hide_filters": "Hide filters",
   "aiSection.agents": "Agents",
+  ...crmClients,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
