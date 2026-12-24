@@ -36,6 +36,9 @@ describe("Telegram query key contracts", () => {
     expect(telegramPublicationScheduleKeys.calendar("schedule-1", range)).toEqual([
       "telegram-publication-schedules", "calendar", "schedule-1", range,
     ]);
+    expect(telegramPublicationScheduleKeys.dashboard("workspace", ids, range)).toEqual([
+      ...telegramPublicationScheduleKeys.calendarRoot(), "dashboard", "workspace", ["channel-a", "channel-b"], range,
+    ]);
     expect(ids).toEqual(["channel-b", "channel-a"]);
     expect(telegramPublicationScheduleKeys.calendar("schedule-1", range, "workspace-1")).toEqual([
       "telegram-publication-schedules", "calendar", "schedule-1", range, "workspace-1",

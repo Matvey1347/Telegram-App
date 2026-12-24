@@ -55,14 +55,14 @@ export function MutualPromotionAttributionChart({
                   month: "2-digit",
                 }).format(new Date(Number(value)))
               }
-              tick={{ fill: "#737373", fontSize: 10 }}
+              tick={{ fill: "var(--nx-chart-axis, #737373)", fontSize: 10 }}
               tickLine={false}
               axisLine={false}
               minTickGap={24}
             />
             <YAxis
               allowDecimals={false}
-              tick={{ fill: "#737373", fontSize: 10 }}
+              tick={{ fill: "var(--nx-chart-axis, #737373)", fontSize: 10 }}
               tickLine={false}
               axisLine={false}
               width={30}
@@ -70,8 +70,8 @@ export function MutualPromotionAttributionChart({
             <Tooltip
               labelFormatter={(value) => formatDateTime(Number(value))}
               contentStyle={{
-                background: "#0a0a0a",
-                border: "1px solid #404040",
+                background: "var(--nx-chart-tip, #0a0a0a)",
+                border: "1px solid var(--nx-chart-tip-line, #404040)",
                 borderRadius: 8,
                 fontSize: 12,
               }}
@@ -80,7 +80,7 @@ export function MutualPromotionAttributionChart({
               type="monotone"
               dataKey="joinedCount"
               name="Joined"
-              stroke="#60a5fa"
+              stroke="var(--nx-chart-blue, #60a5fa)"
               strokeWidth={2}
               dot={false}
               isAnimationActive={false}
@@ -89,7 +89,7 @@ export function MutualPromotionAttributionChart({
               type="monotone"
               dataKey="acquiredCount"
               name="Joined + requests"
-              stroke="#6ee7b7"
+              stroke="var(--nx-chart-green, #6ee7b7)"
               strokeWidth={2}
               dot={false}
               isAnimationActive={false}
@@ -99,7 +99,7 @@ export function MutualPromotionAttributionChart({
                 type="monotone"
                 dataKey="unsubscribedCount"
                 name="Estimated unsubscribes ≈"
-                stroke="#fda4af"
+                stroke="var(--nx-chart-rose, #fda4af)"
                 strokeWidth={2}
                 dot={false}
                 isAnimationActive={false}

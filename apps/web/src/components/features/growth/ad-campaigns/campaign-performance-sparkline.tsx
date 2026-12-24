@@ -15,7 +15,7 @@ export function CampaignPerformanceSparkline({
         <Line
           type="monotone"
           dataKey="value"
-          stroke="#34d399"
+          stroke="var(--nx-chart-green, #34d399)"
           strokeWidth={2}
           dot={false}
           isAnimationActive={false}

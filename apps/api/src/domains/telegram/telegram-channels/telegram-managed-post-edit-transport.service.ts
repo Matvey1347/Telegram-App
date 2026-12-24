@@ -612,6 +612,7 @@ export class TelegramManagedPostEditTransportService {
         {
           text: resolvedText,
           workspaceId,
+          postId: post.id,
           channelId,
           channel,
           sources,
@@ -621,6 +622,7 @@ export class TelegramManagedPostEditTransportService {
           captionHtml: rendered.captionHtml,
           followupHtmlParts: rendered.followupHtmlParts,
           textHtmlParts: rendered.textHtmlParts,
+          skipDelayedConfirmation: true,
         },
       );
 

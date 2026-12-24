@@ -30,6 +30,7 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
@@ -77,6 +78,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
+  useCreateRequest(["sale"], () => setAdSaleModalOpen(true));
   const initialAdvertiser = useCrmDealDeepLink(
     searchParams,
     setAdSaleModalOpen,

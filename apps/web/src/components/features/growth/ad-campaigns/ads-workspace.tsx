@@ -20,6 +20,7 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
 import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAppToast } from "@/providers/toast-provider";
@@ -62,6 +63,7 @@ export function AdCampaignsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const { workspace: authWorkspace } = useAuth();
   const canCreateCampaign = workspaceCan(authWorkspace?.access, "advertising.create");
+  useCreateRequest(["purchase"], () => setCreateOpen(true), canCreateCampaign);
   const canEditCampaign = workspaceCan(authWorkspace?.access, "advertising.editAny");
   const canDeleteCampaign = workspaceCan(authWorkspace?.access, "advertising.deleteAny");
   const [editing, setEditing] = useState<any | null>(null);

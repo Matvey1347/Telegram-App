@@ -21,9 +21,11 @@ import {
   parseTelegramAiPostingDraft,
   parseTelegramAiPostingJson,
 } from './telegram-ai-posting-json';
+import { formatTelegramAiPostingVote } from './telegram-ai-posting-vote-format';
 import { telegramAiPostingLanguageName } from './telegram-ai-posting-language';
 import { telegramAiPostingMediaPreferences, type TelegramAiPostingMediaRunState } from './telegram-ai-posting-media-preferences';
 import {
+  emojiVoteRubric,
   isPlainReactionsRubric,
   plainReactionsInstruction,
   publicationEmoji,
@@ -38,7 +40,6 @@ const normalize = (value: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const emojiVoteRubric = /(?:дві\s+реакції|две\s+реакции|two\s+(?:emoji\s+)?reactions|обираєте\s+наступну\s+тему)/iu;
 
 function normalizeVoteOptions(text: string) {
   const option = new RegExp(
@@ -395,7 +396,7 @@ export async function generateTelegramAiPostingDraft(
       );
       if (options.every(Boolean) && normalize(options[0]) !== normalize(options[1])) {
         authoredText = authoredText.replace(/(?:\n\s*)+[^\n]+ — [^\n]+\n[^\n]+ — [^\n]+$/u, '').trimEnd();
-        voteSuffix = `\n\n👍 — ${options[0]}\n\n💬 — ${options[1]}`;
+        voteSuffix = `\n\n👍 — ${options[0]}\n❤️ — ${options[1]}`;
         authoredText += voteSuffix;
       }
     }
@@ -407,7 +408,8 @@ export async function generateTelegramAiPostingDraft(
     }
     const title = authoredPublicationText(value.title, false) || input.topic;
     const articleTitle = boldHeading && !plainReactions ? title : undefined;
-    const renderCaption = (text: string) => {
+    const renderCaption = (source: string) => {
+      const text = requiresEmojiVote ? formatTelegramAiPostingVote(source, true) : source;
       if (plainReactions) return renderTelegramAiPostingText(text, renderConfig);
       return postcardProfile === 'loved'
         ? renderTelegramAiPostingText(lovedPostcardCaption(text, sphere?.emoji), renderConfig)

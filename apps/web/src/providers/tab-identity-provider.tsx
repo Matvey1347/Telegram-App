@@ -22,6 +22,7 @@ import {
   type TabIdentityOverride,
 } from "@/lib/tab-identity";
 import { SYSTEM_BRAND, systemBrandForHost } from "@/lib/app-brand";
+import { useAppearance } from "./appearance-provider";
 
 type TabIdentityEntry = {
   order: number;
@@ -242,11 +243,13 @@ export function TabIdentityProvider({ children }: PropsWithChildren) {
   const isApplyingRef = useRef(false);
   const [entriesSnapshot, setEntriesSnapshot] = useState<TabIdentityEntry[]>([]);
   const [resolvedIconUrls, setResolvedIconUrls] = useState<Record<string, string | null>>({});
-  const hostFavicon = useSyncExternalStore(
+  const { appearance } = useAppearance();
+  const classicFavicon = useSyncExternalStore(
     () => () => undefined,
     () => systemBrandForHost(window.location.hostname).favicon,
     () => SYSTEM_BRAND.productionFavicon,
   );
+  const hostFavicon = appearance.design === "v2" ? SYSTEM_BRAND.v2Mark : classicFavicon;
 
   const routeIdentity = useMemo(
     () => resolveRouteTabIdentity({ pathname, searchParams }),

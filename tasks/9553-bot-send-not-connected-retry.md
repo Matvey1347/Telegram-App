@@ -3,7 +3,7 @@ id: 9553
 title: Пост не застревает, если до Bot API не удалось подключиться
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 1
 depends: []
 links: прод 23.12.2026, пост «Жіноча сила» 09:10 (Киев)
@@ -23,3 +23,9 @@ estimate: 2
 ## Регрессионный тест
 
 Ошибка соединения в `sendPhoto` даёт `notSent`; `ECONNRESET` и таймаут ответа — нет.
+
+проверено: 2026-12-23 09:26 UTC, версия 391a667c1f (API health; #1910 и #1912 в деплое, `c102f4bc1` тоже). Preflight пройден.
+В Test (Test Agent) пост `ZZ-9553-2026-12-23` с кнопкой в «Test 2» отправлен через Bot API: `PUBLISHED`,
+сообщение 441. Сообщение удалено в Telegram системным ботом, строка поста удалена через приложение (GET даёт 404).
+Отказ соединения на проде вызвать нельзя: повторы и `UNKNOWN` проверены локально на том же коде
+(`telegram-bot-send-failure`, `telegram-operator-send.service`, `telegram-managed-post-send-journal.service` — прошли).

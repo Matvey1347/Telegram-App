@@ -218,7 +218,7 @@ function serializeNode(node: Node): string {
   if (tag === "em" || tag === "i") {
     return `__${serializeChildren(element)}__`;
   }
-  if (tag === "u") {
+  if (tag === "u" || tag === "ins") {
     return `++${serializeChildren(element)}++`;
   }
   if (tag === "s" || tag === "strike" || tag === "del") {

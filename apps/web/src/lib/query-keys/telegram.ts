@@ -206,6 +206,8 @@ export const telegramPublicationScheduleKeys = {
     ] as const,
   calendarRoot: () =>
     [...telegramPublicationScheduleKeys.all(), "calendar"] as const,
+  dashboard: (workspaceId: string, ids: string[], range: { from: string; to: string }) =>
+    [...telegramPublicationScheduleKeys.calendarRoot(), "dashboard", workspaceId, [...ids].sort(), range] as const,
   calendar: (
     scheduleId: string,
     range: { from: string; to: string; displayCurrency?: string },

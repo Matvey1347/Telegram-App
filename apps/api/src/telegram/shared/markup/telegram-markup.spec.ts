@@ -314,6 +314,30 @@ describe('telegramMarkupToHtml', () => {
     ).toBe('<b>visible</b> <spoiler>secret</spoiler>');
   });
 
+  it('keeps ins and strike formatting through GramJS parsing', () => {
+    const html = '<ins>a</ins> <strike>b</strike> <del>c</del>';
+    const [text, entities] = HTMLParser.parse(telegramHtmlToMtprotoHtml(html));
+
+    expect(text).toBe('a b c');
+    expect(entities.map((entity) => entity.className)).toEqual([
+      'MessageEntityUnderline',
+      'MessageEntityStrike',
+      'MessageEntityStrike',
+    ]);
+    expect(telegramHtmlToManagedMarkup(html)).toBe('++a++ ~~b~~ ~~c~~');
+  });
+
+  it('keeps ins and strike written with whitespace inside the tag', () => {
+    const [, entities] = HTMLParser.parse(
+      telegramHtmlToMtprotoHtml('<ins >a</ins > <strike\n>b</strike >'),
+    );
+
+    expect(entities.map((entity) => entity.className)).toEqual([
+      'MessageEntityUnderline',
+      'MessageEntityStrike',
+    ]);
+  });
+
   it('lets GramJS parse spoilers as MTProto spoiler entities', () => {
     const [text, entities] = HTMLParser.parse(
       telegramHtmlToMtprotoHtml('<tg-spoiler>hidden text</tg-spoiler>'),

@@ -22,6 +22,7 @@ import {
   TelegramPublicationScheduleAssignmentInputDto,
   TelegramPublicationScheduleInputDto,
 } from './telegram-publication-schedules.dto';
+import { dashboardReadAccess } from '../../operations/dashboard/dashboard-surface';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
@@ -34,6 +35,26 @@ export class TelegramPublicationSchedulesController {
   ) {}
   @Get() list(@CurrentUser() user: JwtUser) {
     return this.service.list(user.sub);
+  }
+  @Get('dashboard-calendar')
+  async dashboardCalendar(
+    @CurrentUser() user: JwtUser,
+    @Query() query: TelegramPublicationBatchOccurrenceQueryDto,
+  ) {
+    const context = await this.authorization.require(
+      user.sub,
+      'dashboard.view',
+    );
+    const access = dashboardReadAccess(
+      context.featureIds,
+      context.permissionKeys,
+      context.isOwner,
+    );
+    return this.service.dashboardCalendar(
+      user.sub,
+      query,
+      access.sales === true,
+    );
   }
   @Get('calendar') calendar(
     @CurrentUser() user: JwtUser,
