@@ -21,6 +21,7 @@ import {
   currentAdSalesProduct,
 } from './telegram-ad-sales-format-aliases';
 import { valueAdSalesAvailability } from './telegram-ad-sales-availability-display-money';
+import { settleSale } from './domain/sale-settlement';
 
 type HydratablePlacement = {
   telegramChannelId: string;
@@ -235,7 +236,11 @@ export class TelegramAdSalesAvailabilityReader {
             status: sale.status,
             dealKind: sale.dealKind,
             financeSkipped: sale.financeSkipped && sale.payments.length === 0,
-            paymentStatus: paymentStatus(totalPaid, totalAgreed),
+            paymentStatus: settleSale({
+              dealKind: sale.dealKind,
+              paid: totalPaid,
+              agreed: totalAgreed,
+            }).status,
             saleAgreedAmount: totalAgreed,
             saleReceivedAmount: totalPaid,
             saleReceivedCurrency: latestPayment?.currency,
@@ -343,11 +348,4 @@ export class TelegramAdSalesAvailabilityReader {
     }
     return calendar;
   }
-}
-
-function paymentStatus(totalPaid: Prisma.Decimal, totalAgreed: Prisma.Decimal) {
-  if (totalPaid.eq(0)) return 'UNPAID' as const;
-  if (totalPaid.lt(totalAgreed)) return 'PARTIALLY_PAID' as const;
-  if (totalPaid.eq(totalAgreed)) return 'PAID' as const;
-  return 'OVERPAID' as const;
 }

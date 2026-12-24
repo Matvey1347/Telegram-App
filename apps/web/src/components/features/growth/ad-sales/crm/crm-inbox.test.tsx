@@ -276,8 +276,8 @@ describe("CrmInbox", () => {
     await userEvent.click(checkbox);
     await waitFor(() => expect(checkbox).not.toBeChecked());
     expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", []);
-    await userEvent.click(screen.getByRole("menuitem", { name: "Переместить в статус" }));
-    const menu = screen.getByRole("menu", { name: "Переместить в статус" });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move to status" }));
+    const menu = screen.getByRole("menu", { name: "Move to status" });
     await userEvent.click(within(menu).getByRole("menuitem", { name: "VIP" }));
     await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VIP" }));
     expect(menu).toBeVisible();
@@ -500,7 +500,7 @@ describe("CrmInbox", () => {
     expect(row).not.toHaveTextContent(/VIP|Без статуса/);
     fireEvent.contextMenu(row);
     expect(screen.getByRole("menuitem", { name: "Вернуть из архива" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Переместить в статус" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Move to status" })).not.toBeInTheDocument();
   });
 
   it("previews a chat through the context action without opening the conversation", async () => {

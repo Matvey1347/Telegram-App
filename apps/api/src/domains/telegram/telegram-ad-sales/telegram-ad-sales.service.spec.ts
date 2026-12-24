@@ -3560,17 +3560,18 @@ describe('TelegramAdSalesService', () => {
 
     expect(result.paidRevenue).toBe('100');
     expect(result.currency).toBe('USD');
-    expect(result.accountsReceivable).toBe('50');
+    // One payment settles a placement deal, even a smaller one (#9846).
+    expect(result.accountsReceivable).toBe('0');
     expect(result.revenuePreviousMonth).toBe('75');
     expect(JSON.parse(JSON.stringify(result))).toMatchObject({
       paidRevenue: '100',
-      accountsReceivable: '50',
+      accountsReceivable: '0',
       revenuePreviousMonth: '75',
       currency: 'USD',
     });
     expect(result.monthOverMonthChangePercent).toBe(100);
     expect(result.bestChannelByRevenue?.channelId).toBe('channel-1');
-    expect(result.paymentOverdueCount).toBe(1);
+    expect(result.paymentOverdueCount).toBe(0);
     expect(datasetSpy).toHaveBeenCalledWith(
       expect.objectContaining({ networkId: 'network-1' }),
     );
