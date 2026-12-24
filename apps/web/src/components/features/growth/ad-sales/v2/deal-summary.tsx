@@ -27,6 +27,7 @@ import { PaymentStatus } from "./payment-status";
 import { draftProduct, withDraftTime } from "./placement-draft";
 import { useMinuteClock } from "./placement-rows";
 import { OverlapWarning } from "./placement-view";
+import { placementStage } from "./placement-stage";
 import { activePlacements, placementStateText } from "./sales-list-model";
 import { useDealMoney } from "./use-deal-money";
 import type { DealOverlaps } from "./use-deal-overlaps";
@@ -74,6 +75,8 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
 
   const sold = [...new Set(shown.map((placement) => placement.telegramChannelId))].map((id) => channels.get(id) ?? { id, title: d("dealCard.channelFallback"), photoUrl: null });
   const titles = sold.map((channel) => channel.title);
+  // Several placements do not list their states, but one that did not go out is always told.
+  const missed = active.filter((placement) => placementStage(placement) === "missed").length;
   const formatOf = (placement: typeof shown[number]) => {
     const draft = drafts.find((item) => item.id === placement.id);
     const product = draftProduct(placement, draft, props.productsByChannelId);
@@ -131,7 +134,8 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ]} />
       <ReviewCard title={t("newSale.card.when")} action={edit} onOpen={opens("when")} rows={[
         [t("newSale.outings"), outings.length > 4 ? withIcon(CalendarClock, counted(i18n, "placements", shown.length)) : lines(outings.map((item) => withIcon(CalendarClock, item, item)))],
-        ...(active.length === 1 ? [[d("dealCard.summary.now"), placementStateText(shown[0], now, ru)] as const] : []),
+        ...(active.length === 1 ? [[d("dealCard.summary.now"), placementStateText(shown[0], now, ru)] as const]
+          : missed ? [[d("dealCard.summary.now"), `${d("dealCard.placements.missed")}: ${missed}`] as const] : []),
       ]} />
     </>}
     <ReviewCard title={t("newSale.card.price")} action={edit} onOpen={opens("price")} rows={[

@@ -97,3 +97,9 @@ it("shows the linked post as before, and nothing about a post to a member who ca
   open();
   expect(screen.queryByRole("region", { name: "Пост" })).toBeNull();
 });
+
+it("still tells that one of several placements did not go out", () => {
+  open("ru", { ...deal, placements: [placement, { ...placement, id: "q", status: "MISSED" }] } as unknown as TelegramAdSale);
+  expect(review("Когда")).toHaveTextContent(/Сейчас\s*не вышло: 1/);
+  expect(review("Где")).not.toHaveTextContent(/забронировано|не вышло/);
+});
