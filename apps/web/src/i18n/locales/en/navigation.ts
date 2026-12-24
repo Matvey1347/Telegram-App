@@ -56,6 +56,8 @@ const navigation = {
   "navigation.subPages": "pages of the section",
   "navigation.collapseMenu": "Collapse menu",
   "navigation.expandMenu": "Expand menu",
+  "navigation.sub.today": "Today",
+  "navigation.sub.analytics": "Analytics",
   "navigation.sub.channels": "Channels",
   "navigation.sub.networks": "Networks",
   "navigation.sub.accounts": "Telegram accounts",

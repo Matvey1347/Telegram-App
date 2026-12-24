@@ -12,7 +12,7 @@ const ad = {
   id: 'ad',
   telegramChannelId: 'a',
   telegramAdSaleId: 'sale',
-  sale: { title: 'Sale' },
+  sale: { title: 'Sale', financeSkipped: false, placements: [], payments: [] },
   scheduledAt: start,
   publishedAt: start,
   topDurationMinutesSnapshot: 60,
@@ -376,7 +376,10 @@ it('requires dashboard access and protects sale names on every surface', async (
     read({ permissions: ['adSales.sales.view'] }),
   ).rejects.toMatchObject({ status: 403 });
   const ads = [
-    { ...ad, sale: { title: null, advertiserName: 'Private advertiser' } },
+    {
+      ...ad,
+      sale: { ...ad.sale, title: null, advertiserName: 'Private advertiser' },
+    },
   ];
   expect((await read({ ads })).placements[0].title).toBe('Private advertiser');
   for (const rows of [[ad], ads]) {
@@ -447,3 +450,46 @@ it.each([
     );
   },
 );
+
+it('tells a paid, part-paid, free and unpaid deal apart and hides it without sales access', async () => {
+  const deal = (id: string, payments: number[], financeSkipped = false) => ({
+    ...ad,
+    id,
+    managedPostId: id === 'paid' ? 'post' : null,
+    scheduledAt: after(400),
+    publishedAt: null,
+    sale: {
+      title: id,
+      financeSkipped,
+      placements: [{ agreedPrice: 60 }, { agreedPrice: 40.5 }],
+      payments: payments.map((amount) => ({ amount })),
+    },
+  });
+  const ads = [
+    deal('paid', [60, 40.5]),
+    deal('part', [100]),
+    deal('free', [], true),
+    deal('unpaid', []),
+  ];
+  const wide = { ...query, to: '2026-03-31T00:00:00+02:00' };
+  const { placements } = await read({ ads, range: wide });
+  expect(
+    Object.fromEntries(placements.map((p) => [p.id, [p.paid, p.hasPost]])),
+  ).toEqual({
+    paid: [true, true],
+    part: [false, false],
+    free: [true, false],
+    unpaid: [false, false],
+  });
+  const hidden = await read({
+    ads,
+    range: wide,
+    permissions: ['dashboard.view'],
+  });
+  expect(hidden.placements.map((p) => p.paid)).toEqual([
+    null,
+    null,
+    null,
+    null,
+  ]);
+});

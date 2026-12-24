@@ -137,6 +137,33 @@ describe('TelegramAiPostingImageService', () => {
     ]);
   });
 
+  it('rejects a matching form without a connection to the post and keeps the relevant retry', async () => {
+    const verdict = (candidateObservation: string, candidateConnection?: string) => ({
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { reply: JSON.stringify({ candidateIndex: 1, candidateObservation, candidateForm: 'abstract', candidateConnection }) },
+    });
+    gateway.execute
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(verdict('A collage around a door hinge'))
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(verdict(
+        'Two interrupted strokes that rejoin',
+        'The break and reconnection depict returning to a conversation after a pause.',
+      ));
+
+    const result = await service.resolve({
+      ...request('ai'),
+      publicationText: 'May we return to the conversation?',
+      visualDirection: 'abstract',
+      requireVisualConnection: true,
+    });
+
+    expect(result.readiness).toBe('READY');
+    expect(gateway.execute).toHaveBeenCalledTimes(4);
+    expect(gateway.execute.mock.calls[1][0].input).toContain('candidateConnection');
+    expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
+  });
+
   it('rechecks the same artwork after an unreadable review and stores it with a typeset greeting', async () => {
     gateway.execute.mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
       .mockResolvedValueOnce({

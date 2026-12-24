@@ -61,7 +61,7 @@ export function advertiserAvatarUrl(sale: TelegramAdSaleListItem) {
   return username ? `https://t.me/i/userpic/320/${username}.jpg` : null;
 }
 
-function paymentLabel(sale: TelegramAdSaleListItem) {
+export function paymentLabel(sale: TelegramAdSaleListItem) {
   if (sale.financeSkipped) return "Free";
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);
@@ -94,6 +94,8 @@ export function SalesTab(props: {
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
   onPayLeads?: () => void;
+  /** The v2 list opens the new-sale flow from itself; the classic page has it in the header. */
+  onCreateSale?: () => void;
   embedded?: boolean;
 }) {
   const i18n = useOptionalI18n();

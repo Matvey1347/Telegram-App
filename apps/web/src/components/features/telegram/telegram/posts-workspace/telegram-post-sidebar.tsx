@@ -138,7 +138,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
           })}
         </span>
       </div>
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
+      <div data-post-status-tabs className="mb-3 grid grid-cols-3 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
         {(
           [
             {
@@ -175,6 +175,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
             type="button"
             title={label}
             aria-label={label}
+            aria-pressed={statusTab === value}
             onClick={() => changeStatusTab(value)}
             className={`relative flex h-9 items-center justify-center rounded-md transition ${
               statusTab === value
@@ -371,6 +372,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                         return (
                           <div
                             key={post.id}
+                            data-post-row
                             role="button"
                             tabIndex={0}
                             onClick={(event) => {

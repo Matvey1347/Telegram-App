@@ -126,6 +126,9 @@ export function resolveRouteTabIdentity({
   if (pathname === "/") {
     return { title: pageTitle("Dashboard"), emoji: "📊", color: "#0f766e" };
   }
+  if (pathname === "/analytics") {
+    return { title: pageTitle("Analytics"), emoji: "📊", color: "#0f766e" };
+  }
   if (pathname === "/finance") {
     return {
       title: pageTitle("Finance"),

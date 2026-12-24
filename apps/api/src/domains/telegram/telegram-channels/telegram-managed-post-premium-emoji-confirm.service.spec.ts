@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
+import { ApplicationLoggerService } from '@api/domains/operations/application-logs/application-logger.service';
 import { Api } from 'telegram';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
@@ -95,10 +96,44 @@ describe('Premium emoji confirmation after bot delivery', () => {
     );
     expect(logged(warn)).toEqual([
       expect.stringContaining('lost on post post-1'),
-    ]);
-    expect(logged(log)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
+  });
+
+  it('keeps the confirmation through the production application logger', async () => {
+    const previousEnv = process.env.NODE_ENV;
+    const previousLevel = process.env.APP_LOG_MIN_LEVEL;
+    process.env.NODE_ENV = 'production';
+    delete process.env.APP_LOG_MIN_LEVEL;
+    // Route the static Nest Logger through the real production logger.
+    log.mockRestore();
+    warn.mockRestore();
+    const writer = { enqueue: jest.fn() };
+    const requestContext = { get: jest.fn().mockReturnValue(null) };
+    Logger.overrideLogger(
+      new ApplicationLoggerService(writer as never, requestContext as never),
+    );
+    try {
+      const { service } = setup();
+
+      await service.restoreCustomEmojiAfterBotDelivery(params);
+    } finally {
+      Logger.overrideLogger(false);
+      if (previousEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousEnv;
+      if (previousLevel === undefined) delete process.env.APP_LOG_MIN_LEVEL;
+      else process.env.APP_LOG_MIN_LEVEL = previousLevel;
+    }
+
+    expect(writer.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        message: expect.stringContaining('confirmed on post post-1'),
+      }),
+    );
+    expect(writer.enqueue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info' }),
+    );
   });
 
   it('logs a confirmed text post without a second edit', async () => {
@@ -108,7 +143,7 @@ describe('Premium emoji confirmation after bot delivery', () => {
 
     expect(wait).toHaveBeenCalledTimes(1);
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
-    expect(logged(log)).toEqual([
+    expect(logged(warn)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
   });
@@ -148,7 +183,7 @@ describe('Premium emoji confirmation after bot delivery', () => {
 
     expect(wait).not.toHaveBeenCalled();
     expect(mtprotoClient.getPublishedPhotoCaption).not.toHaveBeenCalled();
-    expect(logged(log)).toEqual([expect.stringContaining('post post-1')]);
+    expect(logged(warn)).toEqual([expect.stringContaining('post post-1')]);
   });
 
   it('accepts an album edit, which touches only its captioned message', async () => {
@@ -238,7 +273,7 @@ describe('Premium emoji confirmation after bot delivery', () => {
     await service.restoreCustomEmojiAfterBotDelivery(twoEditors);
 
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
-    expect(logged(log)).toEqual([
+    expect(logged(warn)).toEqual([
       expect.stringContaining('confirmed on post post-1'),
     ]);
   });

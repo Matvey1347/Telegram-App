@@ -1,29 +1,21 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
-import { CalendarDays, ExternalLink } from "lucide-react";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { CrmClientField } from "@/components/features/growth/crm/crm-client-field";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { adSaleOriginOptions } from "./ad-sale-origin";
-import { allowedSaleActions, type SaleActionKey } from "./sale-status-actions";
-import { CustomSelect, FormField, IconButton, Skeleton } from "@/components/ui/primitives";
+import type { SaleActionKey } from "./sale-status-actions";
+import { CustomSelect, FormField, Skeleton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
-import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
-import { PlacementCountdown } from "./placement-countdown";
-import { isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
-import { formatDateTime } from "@/lib/date-format";
-import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
-import { AdSalePostMetrics, PostMetrics } from "./ad-sale-post-metrics";
+import { AdSalePostMetrics } from "./ad-sale-post-metrics";
 import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 import { DealFinanceTransaction, type DealCurrencyChange } from "./deal-finance-transaction";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
-import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
+import { DealPlacements, useDeletePublications } from "./deal-placements";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function DealDetailsSkeleton() {
@@ -92,7 +84,7 @@ export function DealDetailsSkeleton() {
   );
 }
 
-export function DealOverview(props: {
+export type DealOverviewProps = {
   sale: TelegramAdSale;
   origin: TelegramAdSale["origin"];
   sellerMemberId: string;
@@ -130,13 +122,15 @@ export function DealOverview(props: {
   onSave: () => Promise<void>;
   saving: boolean;
   error: string;
-}) {
+};
+
+export function DealOverview(props: DealOverviewProps) {
   const dealValue = props.sale.displayAgreedAmount ?? {
     amount: props.sale.totalAgreedAmount ?? "0",
     currency: props.sale.settlementCurrency,
   };
   const i18n = useOptionalI18n();
-  const [deletingPublications, setDeletingPublications] = useState(false);
+  const publications = useDeletePublications(props.sale, props.onAction);
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
@@ -201,130 +195,8 @@ export function DealOverview(props: {
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>
         </div>
-        <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
-          {props.sale.placements.map((placement) => {
-            const draft = props.drafts.find((item) => item.id === placement.id);
-            const linked = hasLinkedPlacementPost(placement);
-            const product = draft?.telegramAdProductId !== placement.telegramAdProductId
-              ? props.productsByChannelId[placement.telegramChannelId]?.find((item) => item.id === draft?.telegramAdProductId)
-              : undefined;
-            const scheduledAt = draft && isValidZonedDateTimeInput(draft.date, draft.time)
-              ? zonedDateTimeToUtc(draft.date, draft.time, draft.timezone).toISOString()
-              : placement.scheduledAt;
-            const p = { ...placement, scheduledAt };
-            const format = product?.name ?? placementFormatLabel(p);
-            // Only the phase is read here; it does not depend on the current time.
-            const phase = linked ? placementTimer(p, 0)?.phase : undefined;
-            return (
-            <div
-              key={p.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => props.onPlacement(p.id)}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  props.onPlacement(p.id);
-                }
-              }}
-              className="min-w-0 cursor-pointer rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5 text-left transition hover:border-neutral-700"
-            >
-              <div className="flex min-w-0 items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2 truncate font-medium text-white">
-                    <TelegramEntityAvatar
-                      imageUrl={
-                        props.channels.get(p.telegramChannelId)?.photoUrl
-                      }
-                      kind="channel"
-                      alt={
-                        props.channels.get(p.telegramChannelId)?.title ??
-                        "Telegram channel"
-                      }
-                      size="sm"
-                    />
-                    <span className="truncate">
-                      {props.channels.get(p.telegramChannelId)?.title ??
-                        "Telegram channel"}
-                    </span>
-                  </div>
-                </div>
-                <IconButton
-                  type="button"
-                  aria-label={`Edit placement ${props.channels.get(p.telegramChannelId)?.title ?? "Telegram channel"}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    props.onPlacement(p.id);
-                  }}
-                />
-              </div>
-              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 break-words text-xs">
-                <span className="inline-flex items-center gap-1.5 text-neutral-500">
-                  <CalendarDays size={13} className="shrink-0" aria-hidden="true" />
-                  {placementRunWindow(p) ??
-                    `Scheduled ${formatDateTime(p.scheduledAt, undefined, p.timezone)}`}
-                </span>
-                {format ? <span className="text-neutral-400">Format {format}</span> : null}
-                {linked ? <PlacementCountdown placement={p} /> : null}
-              </div>
-              {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
-                      <span className="text-emerald-400">Post published</span>
-                    ) : null}
-                    {p.managedPostId ||
-                    p.telegramPostUrl ||
-                    p.managedPost?.telegramMessageUrls[0] ? (
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                        {p.managedPostId ? (
-                          <a
-                            href={buildTelegramPostsUrl({
-                              channelId: p.telegramChannelId,
-                              postId: p.managedPostId,
-                              postView: "editor",
-                            })}
-                            onClick={(event) => event.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
-                          >
-                            Open in system <ExternalLink size={12} />
-                          </a>
-                        ) : null}
-                        {phase !== "complete" &&
-                        (p.telegramPostUrl ??
-                          p.managedPost?.telegramMessageUrls[0]) ? (
-                          <a
-                            href={
-                              p.telegramPostUrl ??
-                              p.managedPost?.telegramMessageUrls[0]
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(event) => event.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
-                          >
-                            Open in Telegram <ExternalLink size={12} />
-                          </a>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                  {p.telegramPost ? (
-                    <PostMetrics
-                      className="mt-1"
-                      views={p.telegramPost.viewsCount}
-                      reactions={p.telegramPost.reactionsCount}
-                      forwards={p.telegramPost.forwardsCount}
-                      comments={p.telegramPost.commentsCount}
-                    />
-                  ) : null}
-                </div>
-                <AdSalePlacementValue sale={props.sale} placement={p} />
-              </div> : null}
-            </div>
-          ); })}
-        </div>
+        <DealPlacements sale={props.sale} drafts={props.drafts} channels={props.channels}
+          productsByChannelId={props.productsByChannelId} onPlacement={props.onPlacement} />
       </section>
       <DealFinanceTransaction
         sale={props.sale}
@@ -346,19 +218,8 @@ export function DealOverview(props: {
         error={props.error}
         saving={props.saving}
         onSave={props.onSave}
-        deletingPublications={deletingPublications}
-        onDeletePublications={
-          allowedSaleActions(props.sale).includes("delete-publications")
-            ? async () => {
-                setDeletingPublications(true);
-                try {
-                  await props.onAction("delete-publications");
-                } finally {
-                  setDeletingPublications(false);
-                }
-              }
-            : undefined
-        }
+        deletingPublications={publications.deleting}
+        onDeletePublications={publications.remove}
       />
     </div>
   );

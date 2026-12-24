@@ -17,6 +17,8 @@ const messages = {
   "telegram.posts.newPost": "New post",
   "telegram.posts.newGroup": "New group",
   "telegram.posts.noChannels": "No Telegram channels with publishing access",
+  "telegram.posts.slotChannelUnavailable":
+    "Posts can't be created in the channel this time was chosen for. Pick another channel.",
   "telegram.posts.hypotheses": "Content hypotheses",
   "telegram.posts.hypotheses.subtitle":
     "Track theories and compare their post performance.",

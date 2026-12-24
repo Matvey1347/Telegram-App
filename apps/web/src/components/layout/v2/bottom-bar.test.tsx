@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BottomBar, bottomBarItems } from "./bottom-bar";
-import { createActionsFor } from "./create-actions";
+import { createActionsFor, createHrefForSlot } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
 
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -49,6 +49,15 @@ describe("＋ actions", () => {
   it("offers nothing to a member who may manage or edit but not create", () => {
     expect(kinds(false, "adSales.sales.manage")).toEqual([]);
     expect(kinds(false, "adSales.sales.editAny", "advertising.editAny", "posts.manage", "posts.editAny", "posts.schedule", "finance.editAny", "finance.executeTransactions")).toEqual([]);
+  });
+
+  it("carries a channel and a time to the window, and opens a post under that channel", () => {
+    const slot = { channelId: "city", at: "2026-12-22T10:00:00.000Z" };
+    const href = (kind: string) => createHrefForSlot(createActionsFor({ isOwner: true, permissionKeys: [] }).find((action) => action.kind === kind)!, slot);
+    const query = "create-channel=city&create-at=2026-12-22T10%3A00%3A00.000Z";
+    expect(href("sale")).toBe(`/ad-sales/sales?create-new=sale&${query}`);
+    expect(href("mutual-promotion")).toBe(`/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion&${query}`);
+    expect(href("post")).toBe(`/telegram-posts/city/editor?${query}&create-new=post`);
   });
 
   it("links to the page that owns the window and closes on Escape", () => {
