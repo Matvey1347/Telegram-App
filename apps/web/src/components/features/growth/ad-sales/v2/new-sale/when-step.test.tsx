@@ -79,13 +79,13 @@ it("offers and chooses no time until it is known which ones are taken", async ()
   expect(chips()).toEqual(["Own time"]);
   expect(screen.queryByLabelText("Own time")).toBeNull();
   expect(screen.getByRole("region", { name: "Time, UTC" })).toHaveTextContent("Checking which times are free");
-  expect(onTimePending).toHaveBeenLastCalledWith(true);
+  expect(onTimePending).toHaveBeenLastCalledWith("newSale.slotsLoading");
   // A place sold without a post comes as taken, whoever asks.
   const slots = [slot("14:00"), slot("18:00", "OCCUPIED")];
   answer({ c1: slots, c2: slots });
   await vi.waitFor(() => expect(times()).toBe("14:00,14:00"));
   expect(chips()).toEqual(["14:00", "Own time"]);
-  expect(onTimePending).toHaveBeenLastCalledWith(false);
+  expect(onTimePending).toHaveBeenLastCalledWith(null);
 });
 
 it("says that the free times could not be checked and takes one typed by hand", async () => {
