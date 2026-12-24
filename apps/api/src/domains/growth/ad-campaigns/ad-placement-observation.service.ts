@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 import type {
@@ -73,10 +74,11 @@ export class AdPlacementObservationService {
       });
     }
     // SQL inequality skips NULL, so both sides of a nullable column are listed.
-    const changed = Object.entries(names).flatMap(([field, value]) =>
-      value === null
-        ? [{ [field]: { not: null } }]
-        : [{ [field]: null }, { [field]: { not: value } }],
+    const changed = Object.entries(names).flatMap(
+      ([field, value]): Prisma.AdPlacementObservationWhereInput[] =>
+        value === null
+          ? [{ [field]: { not: null } }]
+          : [{ [field]: null }, { [field]: { not: value } }],
     );
     await this.prisma.adPlacementObservation.updateMany({
       where: { workspaceId, observedChannelTgId, OR: changed },
