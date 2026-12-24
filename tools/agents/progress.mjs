@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, refreshCheckout, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
@@ -245,6 +245,12 @@ const snapshotFile = (at) => `${at.replaceAll(":", "-")}.json`;
 export function readPublishedSnapshot(publication, snapDir = SNAP_DIR) {
   if (!publication?.publishedAt) return null;
   try { return JSON.parse(readFileSync(join(snapDir, snapshotFile(publication.publishedAt)), "utf8")); } catch { return null; }
+}
+
+// Last checkout update of the watcher, read by the owner; a stale checkout is never silent.
+function recordCheckout(dir, result) {
+  const state = { ...result, at: new Date().toISOString() };
+  writeFileSync(join(dir, "checkout-status.json"), JSON.stringify(state), { mode: 0o600 });
 }
 
 function recordPublication(dir, state) {
@@ -485,6 +491,11 @@ async function main([cmd, ...rest]) {
     const tick = () => {
       try {
         if (!deploy) { console.error(`site: ${publishNow({ deploy })}`); return; }
+        // The watcher's own checkout must follow origin/main, or it keeps publishing old code.
+        // A failed update is recorded (stderr goes to /dev/null under launchd), not dropped.
+        const checkout = refreshCheckout(ROOT);
+        recordCheckout(dir, checkout);
+        if (!checkout.ok) console.error(`checkout: ${checkout.reason}`);
         const sha = mainSha();
         const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
         console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ sha }) })}`);

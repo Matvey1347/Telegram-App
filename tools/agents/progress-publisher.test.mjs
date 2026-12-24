@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+import { isPublisherCheckout, launchdPlist, refreshCheckout, watchTick } from "./progress-publisher.mjs";
 
 const cli = fileURLToPath(new URL("./progress.mjs", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -90,4 +90,49 @@ test("progress host publisher pushes the newest snapshots, never throws and skip
   assert.equal(calls[0].secret, "s3cret");
   const failing = progressHostPublisher({ env: { PROGRESS_PUBLISH_SECRET: "x" }, run: () => { throw Object.assign(new Error("boom"), { stderr: "publish failed: HTTP 502\nstack" }); } });
   assert.equal(failing("/site"), "host-failed: publish failed: HTTP 502");
+});
+
+test("refreshCheckout fast-forwards a clean checkout, and reports a dirty or unreachable one", (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "nexeloq-refresh-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = ["-c", "user.email=t@t", "-c", "user.name=t"];
+  const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...id, ...a], { stdio: "pipe", encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "--bare", join(dir, "origin.git")]);
+  execFileSync("git", ["-C", join(dir, "origin.git"), "symbolic-ref", "HEAD", "refs/heads/main"]);
+  execFileSync("git", ["init", "-q", join(dir, "seed")]);
+  git(join(dir, "seed"), "commit", "-q", "--allow-empty", "-m", "one");
+  git(join(dir, "seed"), "branch", "-M", "main");
+  git(join(dir, "seed"), "remote", "add", "origin", join(dir, "origin.git"));
+  git(join(dir, "seed"), "push", "-q", "origin", "main");
+  execFileSync("git", ["clone", "-q", "-b", "main", join(dir, "origin.git"), join(dir, "pub")]);
+  git(join(dir, "seed"), "commit", "-q", "--allow-empty", "-m", "two");
+  git(join(dir, "seed"), "push", "-q", "origin", "main");
+  const newSha = git(join(dir, "seed"), "rev-parse", "HEAD");
+
+  const pub = join(dir, "pub");
+  const moved = refreshCheckout(pub);
+  assert.equal(moved.ok, true);
+  assert.equal(moved.moved, true);
+  assert.equal(git(pub, "rev-parse", "HEAD"), newSha);
+  assert.equal(refreshCheckout(pub).moved, false);
+
+  writeFileSync(join(dir, "seed", "extra.txt"), "x");
+  git(join(dir, "seed"), "add", "extra.txt");
+  git(join(dir, "seed"), "commit", "-q", "-m", "three");
+  git(join(dir, "seed"), "push", "-q", "origin", "main");
+  const latest = git(join(dir, "seed"), "rev-parse", "HEAD");
+  writeFileSync(join(pub, "local.txt"), "dirty");
+  writeFileSync(join(pub, "README-tracked.txt"), "x");
+  git(pub, "add", "README-tracked.txt");
+  git(pub, "commit", "-q", "-m", "local");
+  const dirtyBefore = git(pub, "rev-parse", "HEAD");
+  const diverged = refreshCheckout(pub);
+  assert.equal(diverged.ok, false);
+  assert.match(diverged.reason, /update/);
+  assert.equal(git(pub, "rev-parse", "HEAD"), dirtyBefore);
+  assert.notEqual(dirtyBefore, latest);
+
+  const unreachable = refreshCheckout(join(dir, "missing"));
+  assert.equal(unreachable.ok, false);
+  assert.match(unreachable.reason, /^fetch:/);
 });

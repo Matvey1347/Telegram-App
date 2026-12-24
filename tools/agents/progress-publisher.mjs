@@ -21,6 +21,23 @@ export function isPublisherCheckout(root, env = process.env) {
   } catch { return false; }
 }
 
+const firstLine = (e) => String(e.stderr ?? e.message).split("\n")[0].slice(0, 160);
+
+// The watcher runs from a checkout that nothing else updates, so it fast-forwards
+// origin/main itself. A dirty tree or a diverged branch is never touched: the result
+// says why, and the caller records it so the stale checkout is visible.
+export function refreshCheckout(root, { ref = "origin/main" } = {}) {
+  const run = (args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 }).trim();
+  try { run(["fetch", "--quiet", "origin", "main"]); } catch (e) { return { ok: false, reason: `fetch: ${firstLine(e)}` }; }
+  try {
+    const target = run(["rev-parse", ref]);
+    if (run(["rev-parse", "HEAD"]) === target) return { ok: true, sha: target, moved: false };
+    if (run(["status", "--porcelain", "--untracked-files=no"]) !== "") return { ok: false, reason: "dirty: uncommitted changes, update skipped" };
+    run(["merge", "--ff-only", "--quiet", ref]);
+    return { ok: true, sha: target, moved: true };
+  } catch (e) { return { ok: false, reason: `update: ${firstLine(e)}` }; }
+}
+
 // One watcher tick. The ref poll is the only work when nothing moved: no collection, no deploy.
 // New SHAs coalesce (publish always uses the latest); pending (failed/capped) is retried.
 export function watchTick({ sha, handledSha, pending, publish }) {
