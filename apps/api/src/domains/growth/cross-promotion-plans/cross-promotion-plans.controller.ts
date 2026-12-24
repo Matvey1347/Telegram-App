@@ -127,6 +127,26 @@ export class CrossPromotionPlansController {
     return this.admission.publishNow(user.sub, id, dto, key);
   }
 
+  /** Starts the job that edits a partner post in place in every channel. */
+  @Post(':id/publications/:publicationId/telegram-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublicationUpdate(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('publicationId') publicationId: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.updatePublication(
+      user.sub,
+      id,
+      publicationId,
+      dto,
+      key,
+    );
+  }
+
   @Post('drafts')
   @VpPermission('advertising.create')
   saveDraft(

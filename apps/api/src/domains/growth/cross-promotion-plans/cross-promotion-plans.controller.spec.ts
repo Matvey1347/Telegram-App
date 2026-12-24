@@ -82,6 +82,8 @@ describe('CrossPromotionPlansController', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
+      // Admission of a job: refused by the job layer while the plan is held.
+      'POST :id/publications/:publicationId/telegram-jobs',
       'POST :id/publish-now-jobs',
       // Retired: answers 410 and touches nothing.
       'POST :id/publish-now-stream',

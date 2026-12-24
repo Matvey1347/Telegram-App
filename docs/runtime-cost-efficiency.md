@@ -81,12 +81,6 @@ traffic and database wakeups. Production CPU, RAM, and latency were not measured
 
 ## Background job standard
 
-Partner-post edit observations (R27, first slice) add no worker, timer or
-query on an idle system. A future admitted job writes one STARTED row per
-edited channel and one update after a confirmed response; retries read the
-same row without another Telegram mutation. Rows cascade with job retention.
-No observation is created until the later job route is connected.
-
 Every job documents why it is background rather than event-driven, its minimum
 frequency, empty-run DB query count, `nextDueAt` source, restart recovery,
 idempotency, duplicate-worker protection, 100/1000-entity behavior, automatic

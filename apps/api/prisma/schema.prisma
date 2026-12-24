@@ -4106,28 +4106,10 @@ model WorkspaceJob {
   expiresAt         DateTime?
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  crossPromotionEditObservations CrossPromotionEditObservation[]
 
   @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, actorUserId, acknowledgedAt, createdAt], map: "WorkspaceJob_actor_unacknowledged_idx")
   @@index([expiresAt])
-}
-
-/// A durable observation of one partner-post edit; retained only with its job.
-model CrossPromotionEditObservation {
-  jobId         String
-  workspaceId   String
-  publicationId String
-  channelId     String
-  postId        String
-  intent        String   @db.VarChar(200)
-  status        String   @db.VarChar(16)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  job WorkspaceJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
-
-  @@id([jobId, publicationId, channelId])
 }
 
 model ApplicationLog {

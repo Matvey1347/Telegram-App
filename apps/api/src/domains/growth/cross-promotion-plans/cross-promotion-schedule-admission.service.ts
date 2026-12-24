@@ -9,6 +9,7 @@ import { stableJson } from '../../operations/workspace-jobs/workspace-job-finger
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { withImmediatePublisherTimes } from './cross-promotion-placement-input';
+import { preparePublicationUpdate } from './cross-promotion-publication-update';
 import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
@@ -155,6 +156,64 @@ export class CrossPromotionScheduleAdmissionService {
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
     return this.replace(PUBLISH_NOW_KIND, userId, id, dto, idempotencyKey);
+  }
+
+  /**
+   * Starts the job that edits a partner post in place in every channel. The
+   * new content lives in the job until every channel has it.
+   */
+  async updatePublication(
+    userId: string,
+    id: string,
+    publicationId: string,
+    requested: CreateCrossPromotionPlanDto,
+    idempotencyKey: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const dto = JSON.parse(
+      JSON.stringify(requested),
+    ) as CreateCrossPromotionPlanDto;
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: 'cross_promotion.update_publication',
+      idempotencyKey,
+      fingerprint: { planId: id, publicationId, dto },
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    const { placements } = await preparePublicationUpdate(
+      {
+        placements: () => this.plans.placementsForReschedule(userId, id),
+        schedule: () =>
+          this.plans.publicationScheduleForUpdate(userId, id, publicationId),
+        posts: () =>
+          this.plans.managedPostsForPublicationUpdate(
+            userId,
+            id,
+            publicationId,
+          ),
+      },
+      dto,
+      publicationId,
+    );
+    const channelIds = new Set(
+      placements.map((placement) => placement.telegramChannelId),
+    );
+    return this.jobs.admit({
+      ...request,
+      subject: { type: SUBJECT, id, title: dto.title },
+      payload: { publicationId, dto } as unknown as Prisma.InputJsonValue,
+      total: placements.length,
+      phase: 'VALIDATING',
+      deadlineAt: this.nearest(
+        crossPromotionScheduleSteps(dto).filter(
+          (step) =>
+            step.publicationId === publicationId &&
+            channelIds.has(step.channelId),
+        ),
+      ),
+    });
   }
 
   private async replace(
