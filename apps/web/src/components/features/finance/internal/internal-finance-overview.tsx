@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Money } from "./v2/money";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
@@ -395,12 +397,13 @@ function useFinanceOverview(v2: boolean) {
 export type FinanceOverview = ReturnType<typeof useFinanceOverview>;
 
 export function InternalFinanceOverview() {
-  const model = useFinanceOverview(false);
+  const v2 = useIsV2();
+  const model = useFinanceOverview(v2);
   const { editor, timezone, saving, categoryType, settings, allAccounts, accounts, categories, transactionMembers,
     setEditor, submit, deleting, setDeleting, remove } = model;
   return (
     <>
-      <ClassicOverview model={model} />
+      {v2 ? <Money model={model} /> : <ClassicOverview model={model} />}
       <FinanceOverviewEditors
         editor={editor}
         timezone={timezone}
