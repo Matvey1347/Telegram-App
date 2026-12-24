@@ -11,7 +11,7 @@ const sections = [
   '/', '/analytics', '/finance', '/accounts', '/transactions', '/transfers', '/categories', '/currencies',
   '/telegram-channels', '/telegram-channel-networks', '/publication-calendar', '/telegram-posts', '/ai-posting',
   '/telegram-bots', '/telegram-bots/global-config', '/telegram-user-accounts', '/system-bot/connect',
-  '/ad-sales', '/ad-sales/leads', '/ad-campaigns', '/ad-campaigns/mutual-promotion', '/ad-sources', '/promos', '/advertising-channels',
+  '/ad-sales', '/ad-sales/inbox', '/ad-sales/leads', '/ad-campaigns', '/ad-campaigns/mutual-promotion', '/ad-sources', '/promos', '/advertising-channels',
   '/ai', '/ai/agents', '/ai/limits', '/ai/settings', '/ai/usage', '/scheduled-tasks', '/trash',
   '/settings', '/settings/assets', '/settings/ai-usage', '/settings/notifications', '/workspace-members', '/roles', '/account',
 ].map((path) => ({ path }));
