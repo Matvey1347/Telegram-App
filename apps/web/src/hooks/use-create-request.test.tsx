@@ -19,8 +19,23 @@ describe("useCreateRequest", () => {
     const open = vi.fn();
     const { rerender } = renderHook(() => useCreateRequest(["expense", "income"], open));
     rerender();
-    expect(open).toHaveBeenCalledExactlyOnceWith("income");
+    expect(open).toHaveBeenCalledExactlyOnceWith("income", null);
     expect(state.replace).toHaveBeenCalledExactlyOnceWith("/finance?tab=all", { scroll: false });
+  });
+
+  it("passes a whole slot to the window and drops it from the address", () => {
+    state.search = "tab=all&create-new=income&create-channel=city&create-at=2026-12-22T10%3A00%3A00.000Z";
+    const open = vi.fn();
+    renderHook(() => useCreateRequest(["income"], open));
+    expect(open).toHaveBeenCalledExactlyOnceWith("income", { channelId: "city", at: "2026-12-22T10:00:00.000Z" });
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith("/finance?tab=all", { scroll: false });
+  });
+
+  it.each(["create-channel=city", "create-at=2026-12-22", "create-channel=city&create-at=soon"])("ignores half a slot: %s", (slot) => {
+    state.search = `create-new=income&${slot}`;
+    const open = vi.fn();
+    renderHook(() => useCreateRequest(["income"], open));
+    expect(open).toHaveBeenCalledExactlyOnceWith("income", null);
   });
 
   it("waits until the page is ready and ignores requests of other pages", () => {

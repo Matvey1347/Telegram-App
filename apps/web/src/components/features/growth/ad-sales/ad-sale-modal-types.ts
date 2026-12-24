@@ -78,7 +78,10 @@ export type AdSaleModalProps = {
   }>;
   busy?: boolean;
   initialChannelId?: string | null;
+  /** Only its date part is used, as a workspace-local day. */
   initialScheduledAt?: string | null;
+  /** Workspace-local "HH:mm" of the first placement. */
+  initialTime?: string;
   initialInventoryOpportunityKey?: string | null;
   initialAdvertiser?: TelegramAdvertiser | null;
   headerAction?: ReactNode;

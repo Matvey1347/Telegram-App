@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
@@ -439,6 +440,12 @@ async function main() {
   if (!opts.message) {
     console.error("Task text is required (argument or --task-file).");
     process.exit(64);
+  }
+  // An oversized coordinator thread hands off instead of starting executors (#119).
+  const handoff = opts.dryRun ? null : handoffBlock({ tier: opts.tier });
+  if (handoff) {
+    console.error(handoff);
+    process.exit(77);
   }
   if (!existsSync(join(T3_HOME, "userdata"))) {
     console.error(`T3 Code data not found in ${T3_HOME}. Open T3 Code once.`);
