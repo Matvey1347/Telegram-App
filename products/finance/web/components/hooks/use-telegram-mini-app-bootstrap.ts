@@ -43,9 +43,11 @@ function hasTelegramLaunchSignal(location: Location) {
 }
 
 function telegramInitDataFromLocation(location: Location) {
+  // Telegram writes the current launch data to the fragment, so it wins over a
+  // stale query parameter left in a saved or shared link.
   const sources = [
-    new URLSearchParams(location.search),
     new URLSearchParams(location.hash.replace(/^#/, "")),
+    new URLSearchParams(location.search),
   ];
   for (const params of sources) {
     const initData = params.get("tgWebAppData")?.trim();

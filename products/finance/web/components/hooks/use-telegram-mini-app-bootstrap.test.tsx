@@ -109,6 +109,20 @@ describe("useTelegramMiniAppBootstrap", () => {
     expect(result.current).toEqual({ status: "ready", initData });
   });
 
+  it("prefers the launch data of the fragment over a stale query parameter", async () => {
+    const current = "query_id=current&auth_date=200&hash=new";
+    window.history.replaceState(
+      {},
+      "",
+      `/finance/bot?tgWebAppData=${encodeURIComponent("query_id=stale&auth_date=100&hash=old")}#tgWebAppData=${encodeURIComponent(current)}`,
+    );
+    const { result } = renderHook(() => useTelegramMiniAppBootstrap());
+
+    await waitFor(() =>
+      expect(result.current).toEqual({ status: "ready", initData: current }),
+    );
+  });
+
   it("keeps an SDK-loaded ordinary browser in browser mode", async () => {
     window.Telegram = { WebApp: { initData: "   " } };
 
