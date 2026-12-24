@@ -103,6 +103,7 @@ function TelegramChannelsContent() {
     storageKey: TELEGRAM_TAB_STORAGE_KEY,
     allowedValues: TELEGRAM_CHANNEL_TAB_OPTIONS.all,
     defaultValue: "channels",
+    impliedValue: v2 && searchParams.has("lifecycle") ? "channels" : null,
   });
   // The new design has no archive: an old link to it shows the active channels.
   const lifecycleTab = v2 ? "active" : parseChannelLifecycleTab(searchParams.get("lifecycle"));

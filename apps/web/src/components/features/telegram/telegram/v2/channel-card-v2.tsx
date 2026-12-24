@@ -19,7 +19,7 @@ export function ChannelCardV2({ channel, onOpen }: Props) {
         <ChannelAvatarV2 channel={channel} />
         <span className={styles.grow}>
           <b className={styles.name}>{channel.title}</b>
-          <small>{text.num(figures.subscribers)}{figures.month ? <>, <MonthChange month={figures.month} text={text} /></> : null}</small>
+          <small>{text.count(figures.subscribers)}{figures.month ? <>, <MonthChange month={figures.month} text={text} /></> : null}</small>
         </span>
         <ChevronRight size={18} aria-hidden />
       </span>
@@ -36,7 +36,7 @@ export function ChannelCardV2({ channel, onOpen }: Props) {
 /** The same channel as one line: the brief view, and the channels of a network. */
 export function ChannelRowV2({ channel, onOpen }: Props) {
   const text = useChannelText();
-  const { t, num, money } = text;
+  const { t, count, money } = text;
   const figures = channelFigures(channel);
   const { payback } = figures;
   const day = figures.prices.find((price) => price.key === "h24");
@@ -45,7 +45,7 @@ export function ChannelRowV2({ channel, onOpen }: Props) {
     <button type="button" className={styles.row} onClick={() => onOpen(channel)}>
       <ChannelAvatarV2 channel={channel} />
       <span className={styles.grow}>
-        <span className={styles.line}><span className={styles.name}>{channel.title}</span><b>{num(figures.subscribers)}</b></span>
+        <span className={styles.line}><span className={styles.name}>{channel.title}</span><b>{count(figures.subscribers)}</b></span>
         <span className={styles.facts}>
           <MonthChange month={figures.month} text={text} />
           {figures.contentLow ? content : null}

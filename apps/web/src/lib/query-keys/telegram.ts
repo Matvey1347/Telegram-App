@@ -124,11 +124,14 @@ export const telegramAiPostingKeys = {
 export const telegramChannelNetworkKeys = {
   trafficAttribution: (networkId: string) =>
     ["telegram-channel-network-traffic-attribution", networkId] as const,
+  /** Every range of one network's history. */
+  performanceHistories: (networkId: string) =>
+    ["telegram-channel-network-performance-history", networkId] as const,
   performanceHistory: (
     networkId: string,
     range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
   ) =>
-    ["telegram-channel-network-performance-history", networkId, range] as const,
+    [...telegramChannelNetworkKeys.performanceHistories(networkId), range] as const,
 };
 
 export const telegramPostKeys = {
