@@ -23,6 +23,8 @@ export type AiExecutionRequest = {
   /** Text classification or judgement: runs on the cheap model. */
   simple?: boolean;
   postcardReview?: boolean;
+  /** Anatomy and artifact inspection of one picture, on a stronger vision model. */
+  imageDefectReview?: boolean;
   postingImageSearch?: { domain?: string };
   postingImageSize?: '1024x1024' | '1024x1536' | '1536x1024';
   /** Restricts this experimental manual media batch to one approved source. */
@@ -61,6 +63,7 @@ export const operationFingerprint = (request: AiExecutionRequest) =>
         request.revisionDraft === true,
         ...(request.postingDraft ? [TELEGRAM_POSTING_DRAFT_SCHEMA_ID] : []),
         ...(request.postcardReview ? [TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID] : []),
+        ...(request.imageDefectReview ? ['image-defect-review'] : []),
         ...(request.postingImageSize ? [request.postingImageSize] : []),
         ...(request.postingReview ? [TELEGRAM_POSTING_REVIEW_SCHEMA_ID] : []),
         ...(request.postingImageSearch ? [AI_POSTING_SEARCH_PROMPT_VERSION, request.postingImageSearch.domain ?? null] : []),
