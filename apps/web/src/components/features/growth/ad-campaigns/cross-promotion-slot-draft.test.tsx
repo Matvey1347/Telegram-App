@@ -98,6 +98,21 @@ describe("a new promotion opened from a calendar slot", () => {
     expect(view.result.current.meaningful).toBe(true);
   });
 
+  it.each([["first", "second"], ["second", "first"]])("keeps the person's second row when the %s link loads before the %s", async (order) => {
+    const view = openState();
+    await waitFor(() => expect(view.result.current.publisherIds).toEqual(["a"]));
+    const row = { telegramChannelId: "a", promoId: "", inviteLinkId: "" };
+    act(() => view.result.current.applyDefault("targets", [], [row]));
+    act(() => view.result.current.setTargets([row, { ...row, telegramChannelId: "b" }]));
+    for (const index of order === "first" ? [0, 1] : [1, 0]) {
+      const { targets } = view.result.current;
+      act(() => view.result.current.applyDefault("targets", targets,
+        targets.map((target, at) => at === index ? { ...target, inviteLinkId: `l-${target.telegramChannelId}` } : target)));
+    }
+    await waitFor(() => expect(stored()[0]?.form.targets).toEqual([{ ...row, inviteLinkId: "l-a" }, { telegramChannelId: "b", promoId: "", inviteLinkId: "l-b" }]));
+    expect(view.result.current.meaningful).toBe(true);
+  });
+
   it.each(["classic", "v2"])("does not remove or change an existing %s draft, also an old empty one", async (look) => {
     design.v2 = look === "v2";
     localStorage.setItem(key("DIRECT_MUTUAL"), oldSlotDraft);

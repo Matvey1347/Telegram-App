@@ -1,7 +1,7 @@
 "use client";
 
 import type { CreateSlot } from "@/hooks/use-create-request";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
   CrossPromotionPlacementPost,
@@ -94,7 +94,11 @@ export function useCrossPromotionDraftState({
     staleTime: 60_000,
   });
   const timezone = meQuery.data?.workspace.timezone || "Europe/Warsaw";
-  const [openedWith, setOpenedWith] = useState<CrossPromotionModalDraft["openedWith"]>();
+  // `filled` is what the window last wrote by itself into a field nobody had changed.
+  const [{ openedWith }, setOpened] = useState<{
+    openedWith?: CrossPromotionModalDraft["openedWith"];
+    filled: Partial<CrossPromotionDefaults>;
+  }>({ filled: {} });
   const restoreDraft = useCallback(
     (
       draft: CrossPromotionModalDraft,
@@ -121,7 +125,7 @@ export function useCrossPromotionDraftState({
       setOutboundMode(draft.outboundMode ?? "PROMO");
       setOutboundPost(draft.outboundPost ?? emptyPost());
       setImportedChannels(draft.importedChannels);
-      setOpenedWith(draft.openedWith);
+      setOpened(({ filled }) => ({ openedWith: draft.openedWith, filled }));
       setError("");
     },
     [],
@@ -282,17 +286,22 @@ export function useCrossPromotionDraftState({
     [draftValue, openedWith],
   );
   const meaningful = hasMeaningfulCrossPromotionDraft(storedValue);
-  const filledByWindow = useRef<Partial<CrossPromotionDefaults>>({});
   /**
-   * A value the window fills in by itself. Over an untouched field it becomes part of what the window opened with.
-   * "Untouched" also covers the window's own earlier write, which can run before the form is restored.
+   * A value the window fills in by itself. Over a field nobody changed it becomes part of what the window opened with.
+   * That also covers the window's own earlier write, which can run before the form is restored. A field with the
+   * person's edit is neither of these, so nothing written over it later counts as the window's.
    */
   const applyDefault = <K extends keyof CrossPromotionDefaults>(field: K, before: CrossPromotionDefaults[K], after: CrossPromotionDefaults[K]) => {
-    const earlier = filledByWindow.current[field];
-    filledByWindow.current[field] = after;
-    setOpenedWith((current) => current && (sameCrossPromotionDraftValue(before, current[field]) || sameCrossPromotionDraftValue(before, earlier))
-      ? { ...current, [field]: after }
-      : current);
+    setOpened((current) => {
+      const untouched = !current.openedWith
+        || sameCrossPromotionDraftValue(before, current.openedWith[field])
+        || sameCrossPromotionDraftValue(before, current.filled[field]);
+      if (!untouched) return current;
+      return {
+        openedWith: current.openedWith && { ...current.openedWith, [field]: after },
+        filled: { ...current.filled, [field]: after },
+      };
+    });
     const setters: { [Field in keyof CrossPromotionDefaults]: (value: CrossPromotionDefaults[Field]) => void } = {
       targets: setTargets, publisherSettings: setPublisherSettings, additionalPublisherPosts: setAdditionalPublisherPosts,
     };
