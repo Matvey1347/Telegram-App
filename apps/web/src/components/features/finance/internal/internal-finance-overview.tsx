@@ -405,6 +405,7 @@ export function InternalFinanceOverview() {
     <>
       {v2 ? <Money model={model} /> : <ClassicOverview model={model} />}
       <FinanceOverviewEditors
+        v2={v2}
         editor={editor}
         timezone={timezone}
         saving={saving}

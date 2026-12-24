@@ -1,7 +1,8 @@
+import { useState } from "react";
 import Link from "next/link";
 import { Info } from "lucide-react";
 import { DateRangeInput } from "@/components/ui/primitives";
-import { SegmentedControl } from "@/components/ui/v2/primitives";
+import { Modal, SegmentedControl } from "@/components/ui/v2/primitives";
 import type { Transaction } from "@/lib/api";
 import { formatDate } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -30,13 +31,17 @@ function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
 
 export function Ledger({ model: m, transfers, filters }: { model: FinanceOverview; transfers: boolean; filters: boolean }) {
   const ru = useOptionalI18n()?.locale === "ru";
+  const [detail, setDetail] = useState<Transaction>();
   const { transactionFilters: f, transactions, period, accounts, allAccounts } = m;
   const query = transfers ? m.transfers : transactions;
   const active = period.from || period.to || (!transfers && (f.accountId || f.categoryId || f.type !== "all" || f.search));
+  const account = accounts.data?.items.find(a => a.id === f.accountId);
+  const accountOnly = account && !filters && !transfers && !period.from && !period.to && !f.categoryId && f.type === "all" && !f.search;
   const rows = transactions.data?.items ?? [];
   return <>
     {transfers && <h2 className="mt-4 text-lg font-semibold">{ru ? "Переводы между счетами" : "Transfers between accounts"}</h2>}
-    {(filters || active) && <div className="my-3 space-y-3">
+    {accountOnly ? <button className="mt-3 min-h-11 rounded-xl bg-blue-950 px-3 text-blue-300"
+      onClick={() => f.setAccountId("")}>{account.name} ×</button> : (filters || active) && <div className="my-3 space-y-3">
       <DateRangeInput {...period} onChange={value => {
         m.setPeriod(value);
         m.setTransactionPage(page => ({ ...page, page: 1 }));
@@ -58,7 +63,7 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
         <Direction kind="transfer" />
         <button className="min-w-0 flex-1 text-left" onClick={() => m.setEditor({ kind: "transfer", item })}>
           {item.fromAccount?.name} → {item.toAccount?.name}
-          <span className={styles.caption}>{formatDate(item.date, undefined, m.timezone)} {item.description}</span>
+          <span className={styles.caption}>{formatDate(item.date, ru ? "ru" : "en", m.timezone)} {item.description}</span>
         </button>
         <span className="max-w-[35%] text-right">
           <Amount money={item.displayWithdrawal ?? { currency: item.fromCurrency, amount: String(-item.fromAmount) }} />
@@ -72,10 +77,11 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
           const linked = item.adSalePayment;
           const edit = () => m.setEditor({ kind: "transaction", item });
           const label = linked?.saleTitle || item.description || item.categoryRef?.name || item.category;
+          const category = item.categoryRef?.name ?? item.category;
           const content = <><Direction kind={item.type} />
             <span className="min-w-0 flex-1">{label}
-              <span className={styles.caption}>{[formatDate(item.date, undefined, m.timezone), item.account?.name,
-                item.description && (item.categoryRef?.name ?? item.category)].filter(Boolean).join(" · ")}</span></span>
+              <span className={styles.caption}>{[formatDate(item.date, ru ? "ru" : "en", m.timezone), item.account?.name,
+                category !== label && category].filter(Boolean).join(" · ")}</span></span>
             <span className={item.type === "income" ? "text-emerald-300" : ""}>
               {item.type === "income" ? "+" : "−"}<Amount money={shown(item)} />
               {shown(item).currency !== item.currency && <small className="block text-neutral-500">
@@ -85,13 +91,23 @@ export function Ledger({ model: m, transfers, filters }: { model: FinanceOvervie
             {linked ? <>
               <Link className="flex min-w-0 flex-1 items-center gap-3" href={linkedAdSaleHref(linked)}>{content}</Link>
               <button className="grid size-11 place-items-center" aria-label={ru ? "Детали оплаты" : "Payment details"} onClick={edit}><Info size={18} /></button>
-            </> : <>
-              <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={edit}>{content}</button>
-              <FinanceActionMenu label={label} onEdit={edit} onDelete={() => m.setDeleting({ kind: "transaction", item })} />
-            </>}
+            </> : <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setDetail(item)}>{content}</button>}
           </div>;
         })}
       </>}
+    {detail && <Modal open onClose={() => setDetail(undefined)} title={ru ? "Операция" : "Operation"}>
+      <div className="text-center">
+        <strong className="text-4xl">{detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
+        <p>{detail.description || detail.category}</p>
+        <p className="text-sm text-neutral-500">{[formatDate(detail.date, ru ? "ru" : "en", m.timezone),
+          detail.account?.name, detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(" · ")}</p>
+      </div>
+      <button className={styles.row} onClick={() => { m.setEditor({ kind: "transaction", item: detail }); setDetail(undefined); }}>
+        {ru ? "Изменить" : "Edit"}</button>
+      <button className={styles.row + " text-rose-300"} onClick={() => {
+        m.setDeleting({ kind: "transaction", item: detail }); setDetail(undefined);
+      }}>{ru ? "Удалить операцию" : "Delete operation"}</button>
+    </Modal>}
     {query.data && <FinancePagination data={query.data.pagination} loading={query.isFetching}
       state={transfers ? m.transferPage : m.transactionPage} setState={transfers ? m.setTransferPage : m.setTransactionPage} />}
   </>;
