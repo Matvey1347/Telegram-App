@@ -21,6 +21,7 @@ export function useTelegramChannelsWorkspaceReads({
   lifecycleTab,
   networkFormOpen,
   editingNetwork,
+  networkOpen = false,
   messageTemplatesOpen,
   exportOpen,
 }: {
@@ -28,11 +29,13 @@ export function useTelegramChannelsWorkspaceReads({
   lifecycleTab: ChannelLifecycleTab;
   networkFormOpen: boolean;
   editingNetwork: TelegramChannelNetwork | null;
+  /** A v2 network window lists its channels with their figures. */
+  networkOpen?: boolean;
   messageTemplatesOpen: boolean;
   exportOpen: boolean;
 }) {
   const displayCurrency = useFinanceValuationCurrency();
-  const channelCurrency = tab === "channels" ? displayCurrency : undefined;
+  const channelCurrency = tab === "channels" || networkOpen ? displayCurrency : undefined;
   const networkCurrency = tab === "networks" ? displayCurrency : undefined;
   const {
     data: channelsResponse,
@@ -57,6 +60,7 @@ export function useTelegramChannelsWorkspaceReads({
       tab === "channels" ||
       networkFormOpen ||
       Boolean(editingNetwork) ||
+      networkOpen ||
       messageTemplatesOpen,
   });
   // Older hot caches can contain the legacy array shape under this key.

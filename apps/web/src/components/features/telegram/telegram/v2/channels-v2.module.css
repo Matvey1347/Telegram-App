@@ -46,8 +46,20 @@
 .line .meter { margin: 0; }
 .line small { flex: none; min-width: 112px; color: var(--color-neutral-500); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .facts { display: flex; flex-wrap: wrap; height: 22px; overflow: hidden; color: var(--color-neutral-500); font-size: 13px; line-height: 22px; }
-.facts > span + span::before { content: "·"; margin: 0 6px; color: var(--color-neutral-500); }
-:is(.card, .row, .link):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.facts[data-wrap] { height: auto; }
+.line small[data-auto] { align-self: flex-start; min-width: 0; line-height: 22px; }
+.emoji { display: inline-block; width: auto; height: auto; margin-right: 6px; background: none; vertical-align: -3px; }
+.mosaic { display: grid; flex: none; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 2px; width: 40px; height: 40px; overflow: hidden; border-radius: 12px; font-size: 9px; }
+.mosaic .avatar { overflow: hidden; font-size: inherit; }
+.mosaic .avatar > div { width: 100%; height: 100%; border-radius: 4px; }
+.mosaic[data-three="true"] > :first-child { grid-row: span 2; }
+.mosaic b { display: grid; place-items: center; border-radius: 4px; background: var(--color-neutral-800); color: var(--nx-ink); font-size: 11px; font-weight: 640; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 1px 14px; }
+.choices button { min-height: 44px; padding: 8px 16px; border-radius: 14px; box-shadow: 0 0 0 1px var(--nx-line); color: var(--nx-ink); font-size: 14px; font-weight: 550; text-align: left; }
+.choices button[aria-pressed="true"] { background: color-mix(in srgb, var(--color-blue-500) 14%, transparent); box-shadow: 0 0 0 1.5px var(--color-blue-500); color: var(--color-blue-300); }
+.remove { width: 100%; margin: 14px 0; }
+.facts:not([data-wrap]) > span + span::before, .facts[data-wrap] > span:not(:last-child)::after { content: "·"; margin: 0 6px; color: var(--color-neutral-500); }
+:is(.card, .row, .link, .choices button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .head { display: flex; align-items: center; gap: 14px; margin: 4px 0 12px; }
 .head b { display: block; color: var(--nx-ink); font-size: 15px; font-weight: 640; }

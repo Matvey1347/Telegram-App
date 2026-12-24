@@ -28,6 +28,11 @@ export function Meter({ payback, label }: { payback: Payback; label: string }) {
   );
 }
 
+/** The short form of the payback for one-line rows. */
+export const paidBackSay = (payback: Payback, { t, num }: ChannelText) =>
+  payback.state === "percent" ? t(`окупилось ${num(payback.percent)}%`, `${num(payback.percent)}% paid back`)
+    : payback.state === "none" ? t("вложений не было", "nothing invested") : t("нет данных", "no data");
+
 export function PaybackBar({ payback, currency, text }: { payback: Payback; currency: string; text: ChannelText }) {
   const { t, money, num, plural } = text;
   const known = payback.state === "percent";

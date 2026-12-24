@@ -34,6 +34,15 @@ const FORMATS = [["h24", "1/24"], ["h48", "2/48"], ["h72", "3/72"], ["permanent"
 /** The API prices a format from this many mature posts; the classic card shows the same counter. */
 export const PRICE_SAMPLE = 3;
 
+export type FormatPricing = NonNullable<NonNullable<TelegramChannelNetwork["summary"]["assetEconomics"]>["formatPricing"]>;
+
+export const pricesOf = (pricing?: FormatPricing | null) => FORMATS.flatMap(([key, label]) => {
+  const format = pricing?.[key];
+  return format
+    ? [{ key, label, price: format.estimatedPrice || null, views: format.expectedViews, posts: Math.min(PRICE_SAMPLE, format.postsSampleCount) }]
+    : [];
+});
+
 /** Everything a channel card, row and window show, from the list response alone. */
 export function channelFigures(channel: TelegramChannel) {
   const preview = channel.preview;
@@ -53,12 +62,7 @@ export function channelFigures(channel: TelegramChannel) {
     conversionUnavailable: Boolean(economics?.conversionUnavailable),
     rateMissing: Boolean(economics?.rateNote || pricing?.rateNote),
     priceCurrency: pricing?.currency || currency,
-    prices: FORMATS.flatMap(([key, label]) => {
-      const format = pricing?.[key];
-      return format
-        ? [{ key, label, price: format.estimatedPrice || null, views: format.expectedViews, posts: Math.min(PRICE_SAMPLE, format.postsSampleCount) }]
-        : [];
-    }),
+    prices: pricesOf(pricing),
     contentUntil: schedule?.lastScheduledAt ?? null,
     contentLow: getChannelContentHorizonIndicator(schedule).daysAhead <= 7,
     botMissing: owned && Boolean(connection && !connection.connected),

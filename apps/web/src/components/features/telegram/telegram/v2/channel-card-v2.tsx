@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import type { TelegramChannel } from "@/lib/api";
 import { channelFigures } from "./channel-figures";
-import { autopilotSay, ChannelAvatarV2, contentSay, Meter, MonthChange, PaybackBar, PriceGrid } from "./channel-parts";
+import { autopilotSay, ChannelAvatarV2, contentSay, Meter, MonthChange, paidBackSay, PaybackBar, PriceGrid } from "./channel-parts";
 import styles from "./channels-v2.module.css";
 import { useChannelText } from "./use-channel-text";
 
@@ -54,10 +54,7 @@ export function ChannelRowV2({ channel, onOpen }: Props) {
         </span>
         <span className={styles.line}>
           <Meter payback={payback} label={t("Окупаемость", "Payback")} />
-          <small>
-            {payback.state === "percent" ? t(`окупилось ${num(payback.percent)}%`, `${num(payback.percent)}% paid back`)
-              : payback.state === "none" ? t("вложений не было", "nothing invested") : t("нет данных", "no data")}
-          </small>
+          <small>{paidBackSay(payback, text)}</small>
         </span>
       </span>
     </button>

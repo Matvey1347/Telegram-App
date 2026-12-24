@@ -61,6 +61,7 @@ import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-works
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 import type { ChannelSort } from "./v2/channel-figures";
 import { ChannelListV2 } from "./v2/channel-list-v2";
+import { NetworkListV2 } from "./v2/network-list-v2";
 import { ChannelsHeadV2 } from "./v2/channels-head-v2";
 import v2Styles from "./v2/channels-v2.module.css";
 
@@ -107,6 +108,7 @@ function TelegramChannelsContent() {
   const [deleting, setDeleting] = useState<TelegramChannel | null>(null);
 
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
+  const [openNetworkId, setOpenNetworkId] = useState<string>();
   const [editingNetwork, setEditingNetwork] =
     useState<TelegramChannelNetwork | null>(null);
   const [deletingNetwork, setDeletingNetwork] =
@@ -150,6 +152,7 @@ function TelegramChannelsContent() {
     lifecycleTab,
     networkFormOpen,
     editingNetwork,
+    networkOpen: v2 && Boolean(openNetworkId),
     messageTemplatesOpen: false,
     exportOpen,
   });
@@ -337,6 +340,23 @@ function TelegramChannelsContent() {
             <EmptyState text={emptyText} />
           ) : null}
         </>
+      ) : tab === "networks" && v2 ? (
+        <NetworkListV2
+          networks={networks}
+          loading={networksLoading}
+          failed={Boolean(networksError)}
+          openId={openNetworkId}
+          onOpen={setOpenNetworkId}
+          channels={channels}
+          channelActions={cardActions}
+          onEdit={(network) => {
+            setEditingNetwork(network);
+            setNetworkFormOpen(true);
+          }}
+          onDelete={setDeletingNetwork}
+          onSave={(network, payload) => updateNetworkMutation.mutate({ id: network.id, payload })}
+          saving={updateNetworkMutation.isPending}
+        />
       ) : tab === "networks" ? (
         <TelegramNetworksSection
           networks={networks}
