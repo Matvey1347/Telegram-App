@@ -1,0 +1,225 @@
+import "@/components/ui/v2/dialog-test";
+import type { ComponentProps } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AppearanceProvider } from "@/providers/appearance-provider";
+import { renderWithI18n } from "@/test/render-with-i18n";
+import { AdSaleModal } from "../../ad-sale-modal";
+
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+vi.mock("@/lib/api", async original => ({
+  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api,
+  workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
+  workspacesApi: { list: async () => [{ id: "workspace-1", access: { isOwner: true, permissionKeys: [] } }] },
+}));
+
+type Props = ComponentProps<typeof AdSaleModal>;
+const buyer = (id: string, name: string, lastPurchaseAt: string | null) =>
+  ({ id, displayName: name, telegramUsername: `@${id}`, totalSalesCount: lastPurchaseAt ? 2 : 0, lastPurchaseAt });
+const product = (id: string, name: string, price: string) =>
+  ({ id, name, currency: "UAH", defaultPricingMode: "CPM", defaultCpm: "100", minimumPrice: price, estimatedViews: 100, estimatedPrice: price });
+const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "2/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
+
+function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2") {
+  const props: Props = {
+    open: true, onClose: vi.fn(),
+    accounts: [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, { id: "account-2", name: "Cash", currency: "UAH", isActive: true }] as never,
+    channels: [{ id: "channel-1", title: "City", currentSubscribersCount: 1200 }, { id: "channel-2", title: "News", currentSubscribersCount: 800 }] as never,
+    networks: [{ id: "network-1", name: "Local", channels: [{ id: "channel-1" }, { id: "channel-2" }] }] as never,
+    productsByChannelId: products as never, defaultCurrency: "UAH", workspaceTimezone: "UTC",
+    onLoadPublishedPosts: vi.fn().mockResolvedValue([{ id: "post-1", title: "Old ad", publishedAt: "2026-06-15T09:30:00.000Z" }]),
+    onRequestQuotePreview: vi.fn(async (requests: { requestId: string; telegramAdProductId?: string }[]) => ({ items: requests.map(request => {
+      const price = Object.values(products).flat().find(item => item.id === request.telegramAdProductId)?.estimatedPrice ?? "100";
+      return { requestId: request.requestId, quote: { expectedViews: 100, targetCpm: "100", recommendedPrice: price, minimumPrice: price, warnings: [] } };
+    }) })) as never,
+    onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = renderWithI18n(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><QueryClientProvider client={client}><AdSaleModal {...props} /></QueryClientProvider></AppearanceProvider>);
+  return { ...view, props };
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** The window ignores a second tap for 350 ms after a new question. */
+async function next(name: string | RegExp = /^Next/) {
+  vi.advanceTimersByTime(400);
+  fireEvent.click(button(name));
+}
+const question = (name: string) => screen.findByRole("heading", { name });
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  localStorage.setItem("selected-workspace-id", "workspace-1");
+  vi.useFakeTimers({ toFake: ["Date", "performance"] });
+  vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
+  api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
+  api.listProductsByChannels.mockResolvedValue(products);
+  api.availability.mockResolvedValue({ slots: ["channel-1", "channel-2"].flatMap(channelId => [
+    { channelId, state: "AVAILABLE", scheduledAt: "2026-06-15T14:00:00.000Z" }, { channelId, state: channelId === "channel-1" ? "AVAILABLE" : "SOLD", scheduledAt: "2026-06-15T18:00:00.000Z" }]) });
+});
+afterEach(() => { vi.useRealTimers(); });
+
+it("sells to a recent buyer: network, common free time, amount, account, and shows it all before saving", async () => {
+  const user = userEvent.setup(), { props } = renderSale();
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  expect(within(recent).getAllByRole("button").map(row => row.textContent)).toEqual([expect.stringContaining("Latest"), expect.stringContaining("Older"), expect.stringContaining("Newbie")]);
+  await waitFor(() => expect(button("Sam")).toBeInTheDocument());
+  await user.click(within(recent).getByRole("button", { name: /Latest/ }));
+  await question("In which channels?");
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel");
+  await user.click(button(/^Local/));
+  await next("Next: 2 channels");
+  await question("When and for how long?");
+  // 18:00 is sold in one of the channels, so only 14:00 is offered and chosen.
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+  expect(screen.queryByRole("button", { name: "18:00" })).toBeNull();
+  await next();
+  await question("How much is it?");
+  const amount = screen.getByRole("textbox", { name: "Amount" });
+  await waitFor(() => expect(amount).toHaveValue("400"));
+  fireEvent.change(amount, { target: { value: "380" } });
+  await user.click(button("Account"));
+  await user.click(await screen.findByRole("option", { name: /Cash/ }));
+  await next();
+  await question("Where is the post?");
+  expect(screen.getAllByRole("radio").map(item => item.textContent)[0]).toContain("From the bot");
+  await next();
+  await question("Review");
+  expect(screen.getByText("Local (2)")).toBeVisible();
+  expect(screen.getByText("Today 14:00 · 1/24")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({
+    advertiserId: "latest", advertiserTelegram: "@latest", createAdvertiser: false, origin: "REPEAT", assignedMemberId: "member-1", financeSkipped: false,
+    accountId: "account-2", paymentAmount: 380, paymentCurrency: "UAH", priceAllocation: { mode: "PROPORTIONAL_BY_AUDIENCE", totalAmount: 380 },
+    placements: [{ channelId: "channel-1", productId: "a-24", scheduledAt: "2026-06-15T14:00:00.000Z", agreedPrice: 95, managedPostDraft: null },
+      { channelId: "channel-2", productId: "b-24", scheduledAt: "2026-06-15T14:00:00.000Z", agreedPrice: 285 }],
+  });
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+});
+
+it("sends exactly what the classic window sends for the same answers", async () => {
+  api.availability.mockResolvedValue({ slots: [] });
+  const seed = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" };
+  const classic = renderSale(seed, "classic");
+  fireEvent.change(screen.getByLabelText("Telegram username"), { target: { value: "@newclient" } });
+  await waitFor(() => expect(button("Create sale")).toBeEnabled());
+  await waitFor(() => expect(button("Sam")).toBeInTheDocument());
+  fireEvent.click(button("Create sale"));
+  await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
+  classic.unmount();
+  localStorage.clear();
+  localStorage.setItem("selected-workspace-id", "workspace-1");
+
+  const { props } = renderSale(seed);
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await waitFor(() => expect(button("Sam")).toBeInTheDocument());
+  await next();
+  // The channel came with the slot: its question is passed, but "Back" opens it.
+  await question("When and for how long?");
+  await next("Back");
+  expect(await screen.findByRole("checkbox", { name: /City/ })).toBeChecked();
+  await next();
+  await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual(vi.mocked(classic.props.onSubmit).mock.calls[0][0]);
+});
+
+it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
+  const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
+  await user.click(button("Leads"));
+  await next();
+  await question("How much per lead?");
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("positive price and a whole number");
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
+  await next();
+  await question("When and for how long?");
+  await next();
+  await question("Where is the post?");
+  await next();
+  await next("Record the sale");
+  await waitFor(() => expect(leads.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(leads.props.onSubmit).mock.calls[0][0]).toMatchObject({ dealKind: "LEADS", leadUnitPrice: 5, leadCount: 20, financeSkipped: true, advertiserName: "Direct sale" });
+  leads.unmount();
+
+  const external = renderSale();
+  await user.click(button("Someone else’s channel"));
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "client@example.com" } });
+  await next();
+  fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+  await next();
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "125,50" } });
+  await next();
+  await next("Record the sale");
+  await waitFor(() => expect(external.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(external.props.onSubmit).mock.calls[0][0]).toMatchObject({ externalChannelOwner: "@publisher", advertiserContact: "client@example.com", paymentAmount: 125.5, placements: [] });
+});
+
+it("finds an existing client by a typed @username instead of creating a duplicate", async () => {
+  const onSearchAdvertisers = vi.fn().mockResolvedValue([buyer("regular", "Regular", "2026-06-01")]);
+  renderSale({ onSearchAdvertisers });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@Regular" } });
+  await waitFor(() => expect(screen.getByRole("textbox", { name: /Client/ })).toHaveValue("Regular"));
+  expect(screen.getByText(/Bought before: 2 deals/)).toBeVisible();
+});
+
+it("sends only the post that is on the screen: a linked post replaces the written one", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" });
+  await next(); await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next();
+  await user.click(screen.getByRole("radio", { name: /Paste a link/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/5" } });
+  await user.click(button("Attach the post"));
+  expect(await screen.findByText("Attached: Old ad")).toBeVisible();
+  await next();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: "post-1", managedPostDraft: null, scheduledAt: "2026-06-15T09:30:00.000Z" })]);
+});
+
+it("keeps the answers and the reason after a refused sale, and saves the draft on exit", async () => {
+  const user = userEvent.setup();
+  const onSubmit = vi.fn().mockRejectedValue(new Error("The slot is taken")), onSaveDraft = vi.fn().mockResolvedValue("draft-1");
+  const { props } = renderSale({ initialChannelId: "channel-1", onSubmit, onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next(); await next();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await next(); await next();
+  await next("Record the sale");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The slot is taken");
+  expect(button("Try again")).toBeEnabled();
+  await user.click(button("Cancel"));
+  await user.click(button("Save draft"));
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect(onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({ advertiserContact: "@newclient" }), undefined);
+});
+
+it("continues a saved draft from the first open question and opens mutual promotion", async () => {
+  const user = userEvent.setup();
+  const first = renderSale({ onSaveDraft: vi.fn() });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("In which channels?");
+  first.unmount();
+  const { props } = renderSale();
+  await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("In which channels?");
+  await next("Back");
+  await user.click(button("Mutual promo"));
+  expect(push).toHaveBeenCalledWith("/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion");
+  expect(props.onClose).toHaveBeenCalled();
+});
