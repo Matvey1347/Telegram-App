@@ -86,12 +86,12 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
       {seller}
     </div>}
     {!search.searching && recent.isPending && <StepHint>{t("common.loading")}</StepHint>}
-    {clients.length > 0 && <StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
+    {clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}
         mark="radio" checked={client.id === selectedAdvertiserId}
         title={client.displayName} caption={[client.telegramUsername, client.totalSalesCount > 0 && counted(i18n, "deals", client.totalSalesCount)].filter(Boolean).join(" · ")}
         onClick={() => search.pick(client)} />)}
-    </StepGroup>}
+    </StepGroup></div>}
     {search.failed && <StepHint>{t("newSale.searchError")}</StepHint>}
   </>;
 }

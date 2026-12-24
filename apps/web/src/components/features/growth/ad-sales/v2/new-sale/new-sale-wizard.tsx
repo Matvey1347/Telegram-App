@@ -23,7 +23,7 @@ import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import { counted } from "./shared";
 import { useClientSearch } from "./use-client-search";
-import { useFreeTimes, useSuggestedTime } from "./use-free-times";
+import { DAYS_AHEAD, useFreeTimes, useSuggestedTime } from "./use-free-times";
 import { WhenStep } from "./when-step";
 import { WhereStep } from "./where-step";
 import { WhoStep } from "./who-step";
@@ -64,7 +64,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser, frozen: sending });
   const suggests = open && !sale.externalSale && !sale.pendingDrafts.length;
-  const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: [...new Set(sale.placementDates.filter(Boolean))].sort(), timezone, enabled: suggests });
+  const days = [...new Set(sale.placementDates.filter(Boolean))].sort();
+  const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: days, timezone, enabled: suggests });
   useSuggestedTime({ sale, times, timeTouchedRef, dayTouchedRef, enabled: suggests });
   // The seller is the current user until another one, or nobody, is chosen by hand.
   const { assignedMemberId, setAssignedMemberId } = sale;
@@ -121,6 +122,11 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: sale.leadPricing.currency ?? "", to: sale.paymentCurrency });
     return key && t(key);
   };
+  /** Why no free time could be suggested, while nobody has chosen one. */
+  const timeMissing = () => {
+    const status = times.status(days);
+    return days.length && status && !timeTouchedRef.current && (times.pending || sale.placements.some(item => !item.time)) ? t(status, { days: DAYS_AHEAD }) : undefined;
+  };
   const submit = async () => {
     if (creating.current || isAdSaleCheckoutUncertain()) return false;
     creating.current = true;
@@ -164,7 +170,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
       step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} times={times} timeTouchedRef={timeTouchedRef}
-        dayTouchedRef={dayTouchedRef} onEdit={onEdit} />, { validate: () => times.pending && !timeTouchedRef.current ? t("newSale.slotsLoading") : problem("when") }),
+        dayTouchedRef={dayTouchedRef} onEdit={onEdit} />, { validate: () => timeMissing() ?? problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
@@ -176,7 +182,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}
     dirty={dirty} onClose={close} startAt={startAt} onSubmit={submit} submitLabel={t(sale.submissionError && !uncertain ? "newSale.retry" : "newSale.submit")}
-    submitDisabled={uncertain || !sale.financeSkipped && !sale.externalSale && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
+    submitDisabled={uncertain || !sale.financeSkipped && !sale.externalSale && !saleProblem(sale, "when") && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
     loading={busy} allowCloseWhileLoading={Boolean(background?.pending)}
     readOnlyReason={background?.workspaceId && selectedWorkspace() !== background.workspaceId ? t("newSale.otherWorkspace") : undefined}
     onSaveDraft={props.onSaveDraft && (async () => { await props.onSaveDraft?.(sale.currentDraft, savedDraftId); })}

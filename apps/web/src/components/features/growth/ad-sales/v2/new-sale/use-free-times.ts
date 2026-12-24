@@ -1,10 +1,10 @@
-import { useQueries } from "@tanstack/react-query";
-import { useEffect, type RefObject } from "react";
+import { useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useEffect, type RefObject } from "react";
 import type { TelegramPublicationSlotOccurrencesByChannel } from "@telegram-system/shared";
+import type { TranslationKey } from "@/i18n/catalog";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
-import { commonAdSlotOptionsForDates } from "../../../common-ad-slot-options";
 import { shiftDay, type NewSale } from "./shared";
 
 /** Limits of the schedule reads; a bigger selection simply has no hints. */
@@ -12,37 +12,63 @@ const MAX_CHANNELS = 100, MAX_DAYS = 31;
 /** How many days ahead the nearest free slot is looked for; read in one request. */
 export const DAYS_AHEAD = 14;
 
-const hasPassed = (at: string) => Date.parse(at) <= Date.now();
+type Slot = { at: number; free: Map<string, boolean> };
+
+/** Advertising slots by day and time. Counted once per answer: a network has thousands of them, too many for every key press. */
+function slotsByDay(answers: (TelegramPublicationSlotOccurrencesByChannel | undefined)[], timezone: string) {
+  const days = new Map<string, Map<string, Slot>>(), places = new Map<string, [string, string]>();
+  const place = (at: string) => places.get(at) ?? places.set(at, [channelLocalDateKey(at, timezone), channelLocalTime(at, timezone)]).get(at)!;
+  for (const answer of answers) for (const [channel, items] of Object.entries(answer ?? {})) for (const item of items) {
+    if (item.kind !== "AD") continue;
+    const [date, time] = place(item.scheduledAt);
+    const day = days.get(date) ?? days.set(date, new Map()).get(date)!;
+    const slot = day.get(time) ?? day.set(time, { at: Date.parse(item.scheduledAt), free: new Map() }).get(time)!;
+    slot.free.set(channel, item.state === "AVAILABLE" && slot.free.get(channel) !== false);
+  }
+  return days;
+}
 
 export type FreeTimes = ReturnType<typeof useFreeTimes>;
 
 /** Advertising slots of the channels' publication schedules, free in every chosen channel. */
-export function useFreeTimes({ channelIds, dates, timezone, enabled = true }:
-  { channelIds: string[]; dates: string[]; timezone: string; enabled?: boolean }) {
+export function useFreeTimes({ channelIds, dates, timezone, enabled }:
+  { channelIds: string[]; dates: string[]; timezone: string; enabled: boolean }) {
   const ids = [...channelIds].sort();
   const today = channelLocalDateKey(new Date(), timezone), end = shiftDay(today, DAYS_AHEAD);
   const further = dates.filter(date => date < today || date >= end);
   const fits = enabled && ids.length > 0 && ids.length <= MAX_CHANNELS && further.length <= MAX_DAYS;
   const spans = [{ from: today, to: end }, ...further.map(date => ({ from: date, to: shiftDay(date, 1) }))];
-  const reads = useQueries({ queries: (fits ? spans : []).map(span => {
+  const combine = useCallback((reads: UseQueryResult<TelegramPublicationSlotOccurrencesByChannel>[]) => ({
+    slots: slotsByDay(reads.map(read => read.data), timezone), known: reads.map(read => read.isSuccess),
+    pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError),
+  }), [timezone]);
+  const { slots, known, pending, failed } = useQueries({ combine, queries: (fits ? spans : []).map(span => {
     const range = { from: zonedDateTimeToUtc(span.from, "00:00", timezone).toISOString(), to: zonedDateTimeToUtc(span.to, "00:00", timezone).toISOString() };
     return { queryKey: keys.occurrencesByChannels(ids, range), queryFn: () => telegramPublicationSchedulesApi.occurrencesByChannels(ids, range), staleTime: 60_000 };
   }) });
-  const slots: TelegramPublicationSlotOccurrencesByChannel = {};
-  for (const { data } of reads) {
-    for (const [id, items] of Object.entries(data ?? {})) (slots[id] ??= []).push(...items.map(item => ({
-      ...item, timezone, time: channelLocalTime(item.scheduledAt, timezone),
-      // The answer may be a minute old: a time that has passed since then is not free.
-      state: item.state === "AVAILABLE" && hasPassed(item.scheduledAt) ? "PAST" as const : item.state,
-    })));
-  }
+  const freeOn = (date: string) => known[further.indexOf(date) + 1]
+    // The answer may be a minute old: a time that has passed since then is not free.
+    ? [...slots.get(date) ?? []].filter(([, slot]) => slot.at > Date.now() && ids.every(id => slot.free.get(id))).map(([time]) => time).sort() : [];
   /** Free on every one of the given days; nothing until it is known what is taken on them. */
-  const free = (days: string[]) => days.every(day => reads[further.indexOf(day) + 1]?.isSuccess)
-    ? commonAdSlotOptionsForDates(ids, days, slots).map(({ time }) => time) : [];
-  const nearest = Array.from({ length: DAYS_AHEAD }, (_, days) => shiftDay(today, days))
-    .flatMap(date => free([date]).slice(0, 1).map(time => ({ date, time })))[0];
-  return { today, free, nearest, ready: reads.length > 0 && reads.every(read => read.isSuccess),
-    pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError) };
+  const free = (days: string[]) => {
+    const [first = [], ...rest] = days.map(freeOn);
+    return first.filter(time => rest.every(times => times.includes(time)));
+  };
+  let nearest: { date: string; time: string } | undefined;
+  for (let day = 0; day < DAYS_AHEAD && !nearest; day++) {
+    const date = shiftDay(today, day), [time] = freeOn(date);
+    if (time) nearest = { date, time };
+  }
+  /** What to say about the slots of these days. */
+  const status = (days: string[]): TranslationKey | undefined => {
+    if (pending) return "newSale.slotsLoading";
+    if (failed) return "newSale.slotsFailed";
+    if (!known.length) return undefined;
+    if (free(days).length) return ids.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots";
+    if (!nearest) return ids.length > 1 ? "newSale.noNearCommonSlots" : "newSale.noNearSlots";
+    return ids.length > 1 || days.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots";
+  };
+  return { today, free, nearest, status, pending };
 }
 
 /**

@@ -38,7 +38,7 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouch
   const formatOf = (date?: string) => shared(on(date).map(item => productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? ""));
   const [timesByDay, setTimesByDay] = useState(() => dates.length > 1 && !timeOf());
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
-  const { today, free, nearest, ready, pending, failed } = freeTimes;
+  const { today, free, status, pending } = freeTimes;
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
 
   const setTime = (time: string, date?: string) => sale.setPlacements(current =>
@@ -56,9 +56,9 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, timeTouch
   };
 
   const times = (date?: string) => {
-    const list = free(date ? [date] : dates), value = timeOf(date), own = ownTime || !pending && !list.includes(value);
+    const days = date ? [date] : dates, list = free(days), key = status(days), value = timeOf(date), own = ownTime || !pending && !list.includes(value);
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
-      hint={pending ? t("newSale.slotsLoading") : failed ? t("newSale.slotsFailed") : !ready ? undefined : !nearest && !list.length ? t("newSale.noNearSlots", { days: DAYS_AHEAD }) : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
+      hint={key && t(key, { days: DAYS_AHEAD })}>
       <div className="nx-chips">
         {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}>{own && value ? value : t("newSale.ownTime")}</Chip>
