@@ -36,7 +36,7 @@ export function normalizeAdSaleModalDraft(
   if (!Array.isArray(draft.placements)) return null;
   const placements = draft.placements.map((placement) => ({
     ...placement,
-    time: normalizeDraftTime(placement.time),
+    ...restoredTime(placement),
     inviteLinkUrl: placement.inviteLinkUrl ?? "",
   }));
   return {
@@ -77,12 +77,18 @@ export function normalizeAdSaleModalDraft(
   };
 }
 
+/** A half-typed time comes back as the default one, and then nobody has chosen it. */
+function restoredTime({ time, autoTime }: SalePlacementDraft): Pick<SalePlacementDraft, "time" | "autoTime"> {
+  const valid = normalizeDraftTime(time);
+  return valid ? { time: valid, ...(autoTime ? { autoTime } : {}) } : { time: "12:00", autoTime: { time: "12:00", free: false } };
+}
+
 function normalizeDraftTime(value: string | null | undefined) {
   const match = String(value ?? "").match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) return "12:00";
+  if (!match) return null;
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
-  if (hours > 23 || minutes > 59) return "12:00";
+  if (hours > 23 || minutes > 59) return null;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
