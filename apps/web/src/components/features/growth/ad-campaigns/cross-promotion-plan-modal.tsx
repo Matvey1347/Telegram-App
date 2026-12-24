@@ -44,7 +44,6 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
 import { canSaveCrossPromotionDraft } from "./cross-promotion-plan-actions";
 import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
-import { hasMeaningfulCrossPromotionDraft } from "./cross-promotion-plan-draft";
 import type { PromotionKind } from "./cross-promotion-create-steps";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
@@ -675,7 +674,7 @@ export function CrossPromotionPlanModal({
         form={wizardForm}
         plan={initial}
         drafts={drafts}
-        meaningful={hasMeaningfulCrossPromotionDraft(draftValue)}
+        meaningful={state.meaningful}
         timezone={timezone}
         loading={loading || (!initial && !drafts.currentDraft)}
         channels={ownChannels}

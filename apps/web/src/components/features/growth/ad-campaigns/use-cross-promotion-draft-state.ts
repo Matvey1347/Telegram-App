@@ -1,7 +1,7 @@
 "use client";
 
 import type { CreateSlot } from "@/hooks/use-create-request";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
   CrossPromotionPlacementPost,
@@ -27,12 +27,15 @@ import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
   hasMeaningfulCrossPromotionDraft,
+  sameCrossPromotionDraftValue,
   normalizeCrossPromotionModalDraft,
   placementSettingsFromStored,
   type CrossPromotionModalDraft,
   type AdditionalCrossPromotionPublisherPost,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
+
+type CrossPromotionDefaults = Required<Pick<CrossPromotionModalDraft, "targets" | "publisherSettings" | "additionalPublisherPosts">>;
 
 const emptySettings = (): CrossPromotionPlacementSettingsValue => ({
   formatIds: {},
@@ -91,6 +94,7 @@ export function useCrossPromotionDraftState({
     staleTime: 60_000,
   });
   const timezone = meQuery.data?.workspace.timezone || "Europe/Warsaw";
+  const [openedWith, setOpenedWith] = useState<CrossPromotionModalDraft["openedWith"]>();
   const restoreDraft = useCallback(
     (
       draft: CrossPromotionModalDraft,
@@ -117,6 +121,7 @@ export function useCrossPromotionDraftState({
       setOutboundMode(draft.outboundMode ?? "PROMO");
       setOutboundPost(draft.outboundPost ?? emptyPost());
       setImportedChannels(draft.importedChannels);
+      setOpenedWith(draft.openedWith);
       setError("");
     },
     [],
@@ -272,9 +277,30 @@ export function useCrossPromotionDraftState({
       additionalPublisherPosts,
     ],
   );
+  const storedValue = useMemo(
+    () => (openedWith ? { ...draftValue, openedWith } : draftValue),
+    [draftValue, openedWith],
+  );
+  const meaningful = hasMeaningfulCrossPromotionDraft(storedValue);
+  const filledByWindow = useRef<Partial<CrossPromotionDefaults>>({});
+  /**
+   * A value the window fills in by itself. Over an untouched field it becomes part of what the window opened with.
+   * "Untouched" also covers the window's own earlier write, which can run before the form is restored.
+   */
+  const applyDefault = <K extends keyof CrossPromotionDefaults>(field: K, before: CrossPromotionDefaults[K], after: CrossPromotionDefaults[K]) => {
+    const earlier = filledByWindow.current[field];
+    filledByWindow.current[field] = after;
+    setOpenedWith((current) => current && (sameCrossPromotionDraftValue(before, current[field]) || sameCrossPromotionDraftValue(before, earlier))
+      ? { ...current, [field]: after }
+      : current);
+    const setters: { [Field in keyof CrossPromotionDefaults]: (value: CrossPromotionDefaults[Field]) => void } = {
+      targets: setTargets, publisherSettings: setPublisherSettings, additionalPublisherPosts: setAdditionalPublisherPosts,
+    };
+    setters[field](after);
+  };
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
     const instant = slot ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
-    return {
+    const empty: CrossPromotionModalDraft = {
       iconId: null,
       title: "",
       publisherMode: "channels",
@@ -296,6 +322,7 @@ export function useCrossPromotionDraftState({
       outboundPost: emptyPost(),
       importedChannels: [],
     };
+    return slot ? { ...empty, openedWith: empty } : empty;
   }, [slot, timezone]);
   const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
@@ -305,7 +332,7 @@ export function useCrossPromotionDraftState({
     initialDraftId,
     open: open && !meQuery.isLoading,
     enabled: !initial,
-    value: draftValue,
+    value: storedValue,
     preview: { title: title || "Untitled placement", icon: iconPresentation },
     createInitialValue: emptyDraft,
     normalize: normalizeCrossPromotionModalDraft,
@@ -359,6 +386,8 @@ export function useCrossPromotionDraftState({
     setError,
     timezone,
     draftValue,
+    meaningful,
+    applyDefault,
     drafts,
   };
 }

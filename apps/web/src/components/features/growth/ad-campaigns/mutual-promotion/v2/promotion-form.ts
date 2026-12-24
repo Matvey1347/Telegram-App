@@ -42,6 +42,11 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     kind,
     exits,
     setExits,
+    /** Formats the window picks by itself; see `applyDefault`. */
+    fillDefaults: (next: Exits) => {
+      state.applyDefault("publisherSettings", exits.publisherSettings, next.publisherSettings);
+      state.applyDefault("additionalPublisherPosts", exits.additionalPublisherPosts, next.additionalPublisherPosts);
+    },
     contact: state.partnerContact,
     advertiserId: state.partnerAdvertiserId,
     username: state.partnerTelegram,
