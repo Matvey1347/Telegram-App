@@ -158,7 +158,7 @@ export class TelegramCrmContactReadService {
       loadCrmActiveDealTotals(
         this.prisma,
         access.workspaceId,
-        rows.flatMap((row) => (row.sales[0] ? [row.sales[0].id] : [])),
+        rows.flatMap((row) => row.sales.slice(0, 1)),
       ),
       loadCrmContactSalesSummaries(
         this.prisma,

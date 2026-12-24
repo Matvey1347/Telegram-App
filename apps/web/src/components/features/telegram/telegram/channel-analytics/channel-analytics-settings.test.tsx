@@ -51,7 +51,13 @@ async function openPage(design: "v2" | "classic", permissionKeys: string[]) {
   await screen.findByRole("heading", { name: "Channel 7" });
   return change;
 }
-const settings = () => screen.queryByRole("button", { name: "Settings" });
+/** The new design keeps the settings in the menu of the page, the classic one has a button. */
+async function findSettings(design: "v2" | "classic") {
+  if (design === "classic") return screen.queryByRole("button", { name: "Settings" });
+  await userEvent.click(screen.getByRole("button", { name: "Channel actions" }));
+  await screen.findByRole("menuitem", { name: /^(Last sync|Sync status)/ });
+  return screen.queryByRole("menuitem", { name: "Settings" });
+}
 
 it("has no settings behind «Channel page» of the menu for a member who may not edit channels", async () => {
   const { unmount } = show("v2", ["channels.view"], <ChannelMenuV2 channel={channel} onOpen={vi.fn()} onSync={vi.fn()} onEditAnalysis={vi.fn()} onDeleteAnalysis={vi.fn()} />);
@@ -60,19 +66,19 @@ it("has no settings behind «Channel page» of the menu for a member who may not
   expect(screen.getByRole("menuitem", { name: "Channel page" })).toHaveAttribute("href", "/telegram/channels/7");
   unmount();
   await openPage("v2", ["channels.view"]);
-  expect(settings()).toBeNull();
+  expect(await findSettings("v2")).toBeNull();
   expect(screen.getByRole("button", { name: "Sync" })).toBeInTheDocument();
 });
 
 it.each([["v2", ["channels.view", "channels.editAny"]], ["classic", ["channels.view"]]] as const)("opens the settings from the page: %s design, %j", async (design, keys) => {
   await openPage(design, [...keys]);
-  await userEvent.click(settings()!);
+  await userEvent.click((await findSettings(design))!);
   expect(await screen.findByText("settings window of 7")).toBeInTheDocument();
 });
 
 it("closes the open settings when the right to edit is taken away, and does not bring them back with it", async () => {
   const change = await openPage("v2", ["channels.view", "channels.editAny"]);
-  await userEvent.click(settings()!);
+  await userEvent.click((await findSettings("v2"))!);
   await screen.findByText(/settings window/);
   for (const keys of [["channels.view"], ["channels.view", "channels.editAny"]]) {
     change(keys, <TelegramChannelAnalyticsScreen id="7" />);
@@ -88,7 +94,7 @@ it("does not carry the changes of one channel over to another", async () => {
   };
   // Both channels are loaded already, so the page does not go through its empty state.
   await visit("8");
-  await userEvent.click(settings()!);
+  await userEvent.click((await findSettings("v2"))!);
   await screen.findByText("settings window of 8");
   await visit("7");
   expect(screen.queryByText("settings window of 8")).toBeNull();

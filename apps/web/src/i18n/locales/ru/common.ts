@@ -1,6 +1,8 @@
 import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
+import crmClients from "./crm-clients";
 import en from "@/i18n/locales/en/common";
+import money from "./money";
 import agents from "./agents";
 import newSale from "./new-sale";
 
@@ -46,6 +48,7 @@ const common = {
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
   "adSale.differentSale": "Начать другую сделку",
 
+  ...money,
   "copilot.extra_0": "Прекратить ожидание",
   "copilot.extra_1": "Генерация может продолжаться с расходами. Откройте Copilot заново, чтобы восстановить результат. Автоматического повтора нет.",
   "copilot.extra_2": "Загрузить ещё продукты",
@@ -168,6 +171,7 @@ const common = {
   "aiSection.title": "AI",
   "aiSection.sections": "Разделы AI",
   "aiSection.spending": "Расходы",
+  "aiSection.limits": "Лимиты",
   "aiUsage.ai_usage_permission_is_required_for_this_workspace": "Для просмотра нужны права на использование AI.",
   "aiUsage.workspace_access_could_not_be_loaded": "Не удалось загрузить права рабочего пространства.",
   "aiUsage.copy.83": "Не удалось загрузить расходы. Проверьте период и повторите.",
@@ -184,6 +188,7 @@ const common = {
   "aiSection.limit_reached": "Лимит достигнут: новая генерация остановлена, готовые посты публикуются.",
   "aiSection.limit_scope": "Финансовый бот и подписка ChatGPT в лимит не входят.",
   "aiSection.agents": "Агенты",
+  ...crmClients,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",

@@ -7,7 +7,8 @@ import { ChevronDown } from "lucide-react";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { CRM_REMEMBERED_TABS, CRM_REMEMBERED_TAB_SCOPE, crmTabPath } from "@/lib/features/growth/crm-remembered-tab";
 import { useI18n } from "@/providers/i18n-provider";
-import { routeIsActive, visibleNavigation, type NavigationAccess, type NavigationItem } from "../navigation-model";
+import type { NavigationAccess, NavigationItem } from "../navigation-model";
+import { sectionIsActive, sectionsV2 } from "./sections-v2";
 import { activeSubPage, ADS_SECTION_IDS, SECTION_ENTRY, subPagesFor } from "./sub-pages";
 import { useOpenSections } from "./use-open-sections";
 import styles from "./navigation-v2.module.css";
@@ -44,11 +45,11 @@ export function NavigationV2({ pathname, workspaceId, access }: {
     allowedValues: CRM_REMEMBERED_TABS,
     defaultValue: "contacts",
   });
-  const { primary, groups } = visibleNavigation(access);
+  const { primary, groups } = sectionsV2(access);
 
   const renderItem = (item: NavigationItem) => {
     const Icon = item.icon;
-    const active = routeIsActive(pathname, item.href);
+    const active = sectionIsActive(pathname, item.href);
     const subPages = subPagesFor(item.href, access);
     const current = active ? activeSubPage(item.href, pathname, params, adsSection) : null;
     const open = isOpen(item.href, active);
