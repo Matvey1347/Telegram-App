@@ -231,8 +231,9 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
           failed: refused.length,
         });
       }
+      // No checkpoint: it guards remote calls. A cancel stops further edits,
+      // but what Telegram already has is always recorded.
       if (refused.length === refusedBefore) {
-        await checkpoint();
         await store.replacePublicationPlacements(
           workspaceId,
           planId,

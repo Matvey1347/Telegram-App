@@ -295,17 +295,18 @@ describe('CrossPromotionPublicationUpdateJob', () => {
     expect(posts.updateManagedPost).not.toHaveBeenCalled();
   });
 
-  it('does not save the plan after a cancel during the last edit', async () => {
+  it('records the edits already made when cancelled during the last one', async () => {
     const { run, ports, context } = setup();
     context.checkpoint
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(undefined)
       .mockRejectedValue(new WorkspaceJobStop('cancel'));
 
-    await expect(run()).rejects.toBeInstanceOf(WorkspaceJobStop);
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
 
     expect(ports.posts.updateManagedPost).toHaveBeenCalledTimes(2);
-    expect(ports.store.replacePublicationPlacements).not.toHaveBeenCalled();
+    // Telegram already has the new copy: the plan must say so.
+    expect(ports.store.replacePublicationPlacements).toHaveBeenCalledTimes(1);
   });
 
   it('lets only a member who may publish this promotion manage its job', async () => {
