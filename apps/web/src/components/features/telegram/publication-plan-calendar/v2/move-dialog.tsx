@@ -44,7 +44,7 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
     queries:Array.from({length:Math.ceil(ids.length/20)},(_,i)=>ids.slice(20*i,20*i+20)).map(group=>({
       queryKey:dashboard ? keys.dashboard(workspace?.id??"",group,range) : keys.occurrencesByChannels(group,range),
       queryFn:async ()=>dashboard ? api.dashboardCalendar(group,range) : {
-        adSlotsByChannel:await api.occurrencesByChannels(group,range),publications:[],placements:[],
+        adSlotsByChannel:await api.occurrencesByChannels(group,range),publications:[],placements:[],carriedTops:[],
       },
       staleTime:60_000,
     })),

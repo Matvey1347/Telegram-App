@@ -39,6 +39,13 @@ describe("Ad Sale draft normalization", () => {
     });
   });
 
+  it("keeps the currency of a lead price and the written posts put aside", () => {
+    const writtenPost = { draft: { text: "ad" }, separate: true };
+    const normalized = normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5", leadCurrency: "EUR", placements: [{ time: "09:05", writtenPost }] });
+    expect(normalized).toMatchObject({ leadPrice: "5", leadCurrency: "EUR", placements: [{ writtenPost }] });
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5" })?.leadCurrency).toBe("");
+  });
+
   it("does not treat prop-derived seed values as user changes", () => {
     const seeded = {
       ...baseDraft,

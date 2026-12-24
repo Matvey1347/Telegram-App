@@ -161,6 +161,9 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_SCHEDULE_FAILED",
   "CROSS_PROMOTION_CLEANUP_FAILED",
   "CROSS_PROMOTION_STREAM_RETIRED",
+  "CROSS_PROMOTION_PUBLICATION_UPDATE_FAILED",
+  "CROSS_PROMOTION_PUBLICATION_UPDATE_REFUSED",
+  "CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -258,6 +261,12 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionCleanupFailed",
   CROSS_PROMOTION_STREAM_RETIRED:
     "telegramPosts.errors.crossPromotionStreamRetired",
+  CROSS_PROMOTION_PUBLICATION_UPDATE_FAILED:
+    "telegramPosts.errors.crossPromotionPublicationUpdateFailed",
+  CROSS_PROMOTION_PUBLICATION_UPDATE_REFUSED:
+    "telegramPosts.errors.crossPromotionPublicationUpdateRefused",
+  CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED:
+    "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,

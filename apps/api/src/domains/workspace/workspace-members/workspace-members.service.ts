@@ -13,12 +13,15 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { hasWorkspacePermission } from '@telegram-system/shared';
+import { WorkspaceAuthorizationService } from '../workspace-authorization/workspace-authorization.service';
 import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto } from './dto';
 import { toWorkspaceMemberResponse } from './workspace-member-response';
 import {
   aggregateInvestmentsByMember,
+  buildInvestmentSummary,
+  investmentCurrencyDisplay,
   visibleInvestmentTotal,
-  type MemberInvestmentTotals,
 } from './workspace-member-investment-aggregation';
 import { findWorkspaceMemberInvestmentTransactions } from './workspace-member-investments-read';
 import {
@@ -78,6 +81,7 @@ export class WorkspaceMembersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly authorization: WorkspaceAuthorizationService,
     private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(
       prisma,
     ),
@@ -218,49 +222,6 @@ export class WorkspaceMembersService {
     });
   }
 
-  private investmentCurrencyDisplay(totals?: {
-    byCurrency: Map<string, { amount: number; primary: number }>;
-  }) {
-    if (!totals) return null;
-    return (
-      [...totals.byCurrency.entries()]
-        .sort(
-          ([leftCurrency, left], [rightCurrency, right]) =>
-            Math.abs(right.primary) - Math.abs(left.primary) ||
-            leftCurrency.localeCompare(rightCurrency),
-        )
-        .map(([currency, value]) => ({ currency, amount: value.amount }))[0] ??
-      null
-    );
-  }
-
-  private buildInvestmentSummary(
-    memberId: string,
-    isHidden: boolean,
-    byMember: Map<string, MemberInvestmentTotals>,
-    workspaceTotal: number,
-  ) {
-    if (isHidden) {
-      return {
-        isInvestor: false,
-        totalInvestedPrimary: 0,
-        investmentSharePercent: 0,
-        investmentsCount: 0,
-      };
-    }
-    const totals = byMember.get(memberId);
-    const display = this.investmentCurrencyDisplay(totals);
-    return {
-      isInvestor: (totals?.total ?? 0) > 0,
-      totalInvestedPrimary: totals?.total ?? 0,
-      displayCurrency: display?.currency ?? null,
-      totalInvestedDisplay: display?.amount ?? null,
-      investmentSharePercent:
-        workspaceTotal > 0 ? ((totals?.total ?? 0) / workspaceTotal) * 100 : 0,
-      investmentsCount: totals?.count ?? 0,
-    };
-  }
-
   private async assertAvatarIcon(
     workspaceId: string,
     targetUserId: string,
@@ -280,19 +241,22 @@ export class WorkspaceMembersService {
     if (!icon) throw new NotFoundException('Avatar image not found');
   }
 
+  /** Everyone sees the members; the invested amounts need finance.view. */
   async list(userId: string) {
-    const membership =
-      await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
+    // One context: the permission and the listed workspace can never differ.
+    const context = await this.authorization.context(userId);
+    const { workspaceId } = context;
+    const canViewFinance = hasWorkspacePermission(context, 'finance.view');
     const [rows, investments] = await Promise.all([
       this.prisma.workspaceMember.findMany({
-        where: { workspaceId: membership.workspaceId },
+        where: { workspaceId },
         include: this.memberInclude,
         orderBy: { createdAt: 'asc' },
       }),
-      this.investmentTransactions(membership.workspaceId),
+      canViewFinance ? this.investmentTransactions(workspaceId) : undefined,
     ]);
 
-    const byMember = aggregateInvestmentsByMember(investments);
+    const byMember = aggregateInvestmentsByMember(investments ?? []);
     const visibleMemberIds = new Set(
       rows.filter((row) => !row.isHidden).map((row) => row.id),
     );
@@ -300,12 +264,14 @@ export class WorkspaceMembersService {
 
     return rows.map((row) => ({
       ...toWorkspaceMemberResponse(row, userId),
-      investmentSummary: this.buildInvestmentSummary(
-        row.id,
-        Boolean(row.isHidden),
-        byMember,
-        workspaceTotal,
-      ),
+      ...(canViewFinance && {
+        investmentSummary: buildInvestmentSummary(
+          row.id,
+          Boolean(row.isHidden),
+          byMember,
+          workspaceTotal,
+        ),
+      }),
     }));
   }
 
@@ -321,6 +287,7 @@ export class WorkspaceMembersService {
     return rows.map((row) => toWorkspaceMemberResponse(row, userId));
   }
 
+  /** Owners read anyone's transactions, every other member only their own. */
   async memberInvestments(
     userId: string,
     memberId: string,
@@ -352,12 +319,14 @@ export class WorkspaceMembersService {
   }
 
   async investmentsSummary(userId: string) {
-    const membership =
-      await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
+    const { workspaceId } = await this.authorization.require(
+      userId,
+      'finance.view',
+    );
     const [investments, members] = await Promise.all([
-      this.investmentTransactions(membership.workspaceId),
+      this.investmentTransactions(workspaceId),
       this.prisma.workspaceMember.findMany({
-        where: { workspaceId: membership.workspaceId },
+        where: { workspaceId },
         include: { user: { select: { id: true, name: true, email: true } } },
       }),
     ]);
@@ -375,10 +344,8 @@ export class WorkspaceMembersService {
         return {
           member,
           totalInvestedPrimary: item.total,
-          displayCurrency:
-            this.investmentCurrencyDisplay(item)?.currency ?? null,
-          totalInvestedDisplay:
-            this.investmentCurrencyDisplay(item)?.amount ?? null,
+          displayCurrency: investmentCurrencyDisplay(item)?.currency ?? null,
+          totalInvestedDisplay: investmentCurrencyDisplay(item)?.amount ?? null,
           investmentsCount: item.count,
           investmentSharePercent: total > 0 ? (item.total / total) * 100 : 0,
         };

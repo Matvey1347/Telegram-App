@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { DisplayMoney } from "@telegram-system/shared";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";

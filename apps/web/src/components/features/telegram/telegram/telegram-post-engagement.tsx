@@ -24,7 +24,7 @@ export function TelegramPostEngagement({
   return (
     <div
       aria-label={t("telegram.posts.editorComponents.engagement.label")}
-      className="space-y-2 rounded-xl border border-[#324557] bg-[#17212b]/95 p-3 text-[#d7e3ec] shadow-md"
+      className="telegram-preview-panel space-y-2 rounded-xl p-3"
     >
       {metrics.map((metric, metricIndex) => {
         const counts = [
@@ -46,34 +46,36 @@ export function TelegramPostEngagement({
         return (
           <div key={metric.telegramPostId} className="space-y-2">
             {metrics.length > 1 ? (
-              <p className="text-[11px] font-medium uppercase tracking-wide text-[#7f91a4]">
+              <p data-muted className="text-[11px] font-medium uppercase tracking-wide">
                 {t("telegram.posts.editorComponents.engagement.message", { number: metricIndex + 1, id: metric.telegramMessageId })}
               </p>
             ) : null}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2">
               {counts.map(({ label, value, icon: Icon }) => (
                 <div
                   key={label}
                   aria-label={label}
                   title={label}
-                  className="flex min-w-0 items-center gap-2 rounded-lg bg-[#101c27] px-2.5 py-2"
+                  data-chip
+                  className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2"
                 >
                   <Icon
                     size={14}
                     aria-hidden="true"
-                    className="shrink-0 text-[#7f91a4]"
+                    data-muted
+                    className="shrink-0"
                   />
-                  <div className="text-sm font-semibold tabular-nums text-white">
+                  <div className="text-sm font-semibold tabular-nums">
                     {formatTelegramEngagementCount(value, locale)}
                   </div>
                 </div>
               ))}
             </div>
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#9fb2c3]">
+            <div data-muted className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
               {rates.map(({ label, value }) => (
                 <span key={label}>
                   {label}:{" "}
-                  <strong className="font-medium text-[#d7e3ec]">
+                  <strong className="font-semibold">
                     {formatTelegramEngagementRate(value)}
                   </strong>
                 </span>
@@ -87,7 +89,8 @@ export function TelegramPostEngagement({
                 {metric.reactions.map((reaction) => (
                   <span
                     key={reaction.reaction}
-                    className="rounded-full border border-[#3a5063] bg-[#223243] px-2 py-0.5 text-xs tabular-nums text-white"
+                    data-chip
+                    className="rounded-full px-2 py-0.5 text-xs tabular-nums"
                   >
                     {reaction.reaction}{" "}
                     {formatTelegramEngagementCount(reaction.count, locale)}

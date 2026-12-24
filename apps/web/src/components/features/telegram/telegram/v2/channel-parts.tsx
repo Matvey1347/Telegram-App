@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { TelegramEntityAvatar } from "../telegram-entity-avatar";
