@@ -15,7 +15,7 @@ import { publicWebOrigin } from '@api/config/deployment-config';
 
 const COMMAND_DESCRIPTIONS: Record<FinanceChatLocale, string[]> = {
   en: [
-    'Open Finance',
+    'Open Groshly',
     'Add an expense',
     'Add income',
     'Recent transactions',
@@ -30,7 +30,7 @@ const COMMAND_DESCRIPTIONS: Record<FinanceChatLocale, string[]> = {
     'Help',
   ],
   uk: [
-    'Відкрити Finance',
+    'Відкрити Groshly',
     'Додати витрату',
     'Додати дохід',
     'Останні операції',
@@ -45,7 +45,7 @@ const COMMAND_DESCRIPTIONS: Record<FinanceChatLocale, string[]> = {
     'Допомога',
   ],
   ru: [
-    'Открыть Finance',
+    'Открыть Groshly',
     'Добавить расход',
     'Добавить доход',
     'Последние операции',
