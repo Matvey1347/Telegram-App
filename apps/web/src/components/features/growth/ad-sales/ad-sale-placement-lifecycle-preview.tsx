@@ -15,6 +15,8 @@ import { countdownDeadline, useCountdownNow } from "./placement-countdown";
 
 type Placement = TelegramAdSaleListItem["placements"][number];
 
+const PUBLISHED_CONFIRMATION_MS = 3_000;
+
 function groupedByWindow(placements: Placement[]) {
   return [
     ...placements
@@ -101,7 +103,8 @@ function Status({
     transitionTick,
   );
   const justPublished =
-    observedPublishedAt != null && now - observedPublishedAt < 3_000;
+    observedPublishedAt != null &&
+    now - observedPublishedAt < PUBLISHED_CONFIRMATION_MS;
   if (justPublished)
     return (
       <p className="mt-0.5 text-xs font-medium text-emerald-300">
@@ -163,19 +166,25 @@ export function AdSalePlacementLifecyclePreview({
       previousPublishedRef.current.set(placement.id, published);
     }
     if (!Object.keys(newlyObserved).length) return;
-    const startTimeout = window.setTimeout(() => {
-      setObservedPublished((current) => ({ ...current, ...newlyObserved }));
-      setTransitionTick(Date.now());
-    }, 0);
-    const endTimeout = window.setTimeout(
-      () => setTransitionTick(Date.now()),
-      3_000,
+    // Not cancelled by a refresh: the previous-state map already moved on, so a
+    // cancelled update would lose the confirmation.
+    window.queueMicrotask(() =>
+      setObservedPublished((current) => ({ ...current, ...newlyObserved })),
     );
-    return () => {
-      window.clearTimeout(startTimeout);
-      window.clearTimeout(endTimeout);
-    };
   }, [placements, publicationSignature]);
+  // Depends only on the observations, so a refresh of placements during the
+  // confirmation does not cancel its expiry.
+  useEffect(() => {
+    const timeouts = Object.values(observedPublished)
+      .map((observedAt) => observedAt + PUBLISHED_CONFIRMATION_MS)
+      .map((expiresAt) =>
+        window.setTimeout(
+          () => setTransitionTick((tick) => Math.max(tick, expiresAt)),
+          Math.max(0, expiresAt - Date.now()),
+        ),
+      );
+    return () => timeouts.forEach((timeout) => window.clearTimeout(timeout));
+  }, [observedPublished]);
   const sameChannel =
     placements.length > 1 &&
     placements.every(
