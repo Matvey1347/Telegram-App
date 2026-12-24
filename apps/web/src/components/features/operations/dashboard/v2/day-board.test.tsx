@@ -171,6 +171,13 @@ describe("day board", () => {
       expect(columns()).toEqual(["12:00", "12:00", "18:00"]);
       expect(screen.getByRole("button", { name: /^CITY, NEWS, CARDS, 12:00/ }).closest("div")).toHaveStyle({ gridRow: "2 / span 3" });
       expect(screen.queryByText("taken")).toBeNull();
+      cleanup();
+      // Another client's ad of the same minute joins that column instead of the slot before it.
+      show({ channels: channels as never, slots: { city: [slot("10:00")] } },
+        [deal("city"), deal("news"), deal("cards", { id: "other", adSaleId: "sale-2", partner: { name: "Oleg", username: null, photoUrl: null } })], []);
+      expect(columns()).toEqual(["12:00"]);
+      const block = screen.getByRole("button", { name: /^CITY, NEWS, 12:00/ }).closest("div")!;
+      expect(screen.getByRole("button", { name: /Ad Oleg/ }).closest("div")!.style.gridColumn).toBe(block.style.gridColumn);
     });
 
     it("stays apart where another channel stands in between, and turns red with its worst channel", () => {

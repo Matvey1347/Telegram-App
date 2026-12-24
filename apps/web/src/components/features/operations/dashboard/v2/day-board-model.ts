@@ -64,17 +64,16 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   const inSlot = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${Date.parse(slot.at)}`)));
   const isOff = (item: DayItem) => mode === "ads" && !inSlot.has(`${item.channelId} ${Date.parse(placeOf(item))}`);
   const shown = items.filter((item) => onDay(placeOf(item)) && (item.kind !== "CONTENT" || !isOff(item)));
-  const groups = new Map<string, { time: string; channels: Set<string>; own: boolean }>();
+  const channelsOf = new Map<string, Set<string>>();
   for (const item of shown) {
     const key = blockKey(item);
-    if (!key) continue;
-    const group = groups.get(key) ?? { time: channelLocalTime(placeOf(item), timezone), channels: new Set(), own: mode === "all" };
-    groups.set(key, { ...group, channels: group.channels.add(item.channelId), own: group.own || isOff(item) });
+    if (key) channelsOf.set(key, (channelsOf.get(key) ?? new Set()).add(item.channelId));
   }
-  const ownColumn = (item: DayItem) => {
-    const group = mode === "week" ? undefined : groups.get(blockKey(item) ?? "");
-    return group?.own && group.channels.size > 1 ? `${group.time} ${blockKey(item)}` : null;
-  };
+  const timeOf = (item: DayItem) => channelLocalTime(placeOf(item), timezone);
+  const ownTimes = new Set(mode === "week" ? [] : shown
+    .filter((item) => (channelsOf.get(blockKey(item) ?? "")?.size ?? 0) > 1 && (mode === "all" || isOff(item))).map(timeOf));
+  // Every deal and VP of that minute stands there, so other entries of the hour do not mix in.
+  const ownColumn = (item: DayItem) => item.kind !== "CONTENT" && ownTimes.has(timeOf(item)) ? `${timeOf(item)} +` : null;
   const itemColumn = (item: DayItem) => ownColumn(item) ?? columnOf(placeOf(item));
   const allColumns = [...new Set([
     ...channelIds.flatMap((id) => slotsOf(id).map((slot) => columnOf(slot.at))),
@@ -82,7 +81,7 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   ])].sort();
   // A day without a single slot still has one unnamed column for the deals made outside a schedule.
   if (!allColumns.length && shown.length) allColumns.push("");
-  const offColumn = (item: DayItem) => ownColumn(item) ?? allColumns.findLast((column) => column <= columnOf(placeOf(item))) ?? allColumns[0];
+  const offColumn = (item: DayItem) => ownColumn(item) ?? allColumns.findLast((column) => !column.includes("+") && column <= columnOf(placeOf(item))) ?? allColumns[0];
 
   let free = 0;
   const rows = channelIds.map((channelId) => {
