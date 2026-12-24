@@ -3,6 +3,8 @@
 import { PropsWithChildren, Suspense } from "react";
 import { ProtectedRoute } from "@/components/features/identity/auth/protected-route";
 import type { AppLocale } from "@/i18n/types";
+import type { Appearance } from "@/lib/appearance";
+import { AppearanceProvider } from "./appearance-provider";
 import { ClientErrorReporter } from "./client-error-reporter";
 import { I18nProvider } from "./i18n-provider";
 import { NotificationNavigationCoordinator } from "./notification-navigation-coordinator";
@@ -10,39 +12,56 @@ import { NotificationServiceWorkerProvider } from "./notification-service-worker
 import { QueryProvider } from "./query-provider";
 import { TabIdentityProvider } from "./tab-identity-provider";
 import { TelegramSystemBotImportConflictProvider } from "./telegram-system-bot-import-conflict-provider";
-import { ToastProvider } from "./toast-provider";
+import { ToastProvider, useAppToast } from "./toast-provider";
+import { BackgroundModalProvider } from "./background-modal-provider";
+import { WorkspaceJobsProvider } from "./workspace-jobs-provider";
+
+function BackgroundModalNotifications({ children }: PropsWithChildren) {
+  const { pushToast } = useAppToast();
+  return <BackgroundModalProvider onSuccess={(snapshot) => {
+    const submission = snapshot as { title?: string; type?: string } | undefined;
+    if (submission?.type === "vp") pushToast(`${submission.title || "Promotion"}: scheduling started.`, "success");
+  }}>{children}</BackgroundModalProvider>;
+}
 
 export function AppProvider({
   children,
   initialLocale = "en",
-}: PropsWithChildren<{ initialLocale?: AppLocale }>) {
+  initialAppearance,
+}: PropsWithChildren<{ initialLocale?: AppLocale; initialAppearance?: Appearance }>) {
   return (
+    <AppearanceProvider initialAppearance={initialAppearance}>
     <I18nProvider initialLocale={initialLocale}>
       <QueryProvider>
         <NotificationServiceWorkerProvider>
           <ToastProvider>
             <TelegramSystemBotImportConflictProvider>
-              <Suspense
-                fallback={
-                  <ClientErrorReporter>
-                    <ProtectedRoute>{children}</ProtectedRoute>
-                  </ClientErrorReporter>
-                }
-              >
-                <TabIdentityProvider>
-                  <ClientErrorReporter>
-                    <ProtectedRoute>
-                      <NotificationNavigationCoordinator>
-                        {children}
-                      </NotificationNavigationCoordinator>
-                    </ProtectedRoute>
-                  </ClientErrorReporter>
-                </TabIdentityProvider>
-              </Suspense>
+              <WorkspaceJobsProvider>
+                <BackgroundModalNotifications>
+                <Suspense
+                  fallback={
+                    <ClientErrorReporter>
+                      <ProtectedRoute>{children}</ProtectedRoute>
+                    </ClientErrorReporter>
+                  }
+                >
+                  <TabIdentityProvider>
+                    <ClientErrorReporter>
+                        <ProtectedRoute>
+                          <NotificationNavigationCoordinator>
+                            {children}
+                          </NotificationNavigationCoordinator>
+                        </ProtectedRoute>
+                    </ClientErrorReporter>
+                  </TabIdentityProvider>
+                </Suspense>
+                </BackgroundModalNotifications>
+              </WorkspaceJobsProvider>
             </TelegramSystemBotImportConflictProvider>
           </ToastProvider>
         </NotificationServiceWorkerProvider>
       </QueryProvider>
     </I18nProvider>
+    </AppearanceProvider>
   );
 }

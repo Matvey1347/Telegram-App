@@ -1,7 +1,10 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CreateCrossPromotionPlanDto } from './dto';
+
+export const RESCHEDULING_TIMEOUT_MS = 5 * 60_000;
 
 export function nextPublisherDeletionAt(post: CrossPromotionPlacementPost) {
   const placements = post.publisherPublications?.length
@@ -90,17 +93,39 @@ export function normalizePlanIds(ids: string[]) {
   return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
 }
 
+export function replacementPlanFields(dto: CreateCrossPromotionPlanDto) {
+  return {
+    advertiserId: dto.advertiserId || null,
+    kind: dto.kind,
+    title: dto.title.trim(),
+    publisherChannelIds: normalizePlanIds(dto.publisherChannelIds),
+    targets: dto.targets as unknown as Prisma.InputJsonValue,
+    publicationPost: dto.publicationPost,
+    scheduledAt: new Date(dto.scheduledAt),
+    trackingEndsAt: dto.trackingEndsAt ? new Date(dto.trackingEndsAt) : null,
+  };
+}
+
+/** A channel-less promo is a free creative and fits any promoted channel. */
+export function promoFitsChannel(
+  promo: { telegramChannelId: string | null } | undefined,
+  telegramChannelId: string,
+) {
+  return Boolean(
+    promo &&
+    (promo.telegramChannelId === null ||
+      promo.telegramChannelId === telegramChannelId),
+  );
+}
+
 export async function validatePlanInput(
   prisma: PrismaService,
   workspaceId: string,
   dto: CreateCrossPromotionPlanDto,
 ) {
   const publisherChannelIds = normalizePlanIds(dto.publisherChannelIds);
-  const partnerChannelIds = normalizePlanIds(dto.partnerChannelIds);
   if (!publisherChannelIds.length)
     throw new BadRequestException('Select at least one publishing channel');
-  if (partnerChannelIds.length && !dto.targets.length)
-    throw new BadRequestException('Select at least one promoted channel');
   if (dto.advertiserId) {
     const advertiser = await prisma.telegramAdvertiser.findFirst({
       where: { id: dto.advertiserId, workspaceId },
@@ -114,7 +139,6 @@ export async function validatePlanInput(
   );
   const allChannelIds = normalizePlanIds([
     ...publisherChannelIds,
-    ...partnerChannelIds,
     ...targetChannelIds,
   ]);
   const channels = await prisma.telegramChannel.findMany({
@@ -172,16 +196,27 @@ export async function validatePlanInput(
   for (const target of dto.targets) {
     if (
       target.promoId &&
-      promoById.get(target.promoId)?.telegramChannelId !==
-        target.telegramChannelId
+      !promoFitsChannel(promoById.get(target.promoId), target.telegramChannelId)
     )
       throw new BadRequestException(
         'Every promo must belong to its promoted channel',
       );
-    if (!target.promoId && dto.kind === 'OWN_CHANNELS' && dto.publicationPost.partnerPostSource !== 'CUSTOM')
-      throw new BadRequestException('Every own-channel target needs a promo or a custom post');
-    if (target.publisherChannelId && (dto.kind !== 'OWN_CHANNELS' || !publisherChannelIds.includes(target.publisherChannelId)))
-      throw new BadRequestException('Every unique invite link must use a selected publishing channel');
+    if (
+      !target.promoId &&
+      dto.kind === 'OWN_CHANNELS' &&
+      dto.publicationPost.partnerPostSource !== 'CUSTOM'
+    )
+      throw new BadRequestException(
+        'Every own-channel target needs a promo or a custom post',
+      );
+    if (
+      target.publisherChannelId &&
+      (dto.kind !== 'OWN_CHANNELS' ||
+        !publisherChannelIds.includes(target.publisherChannelId))
+    )
+      throw new BadRequestException(
+        'Every unique invite link must use a selected publishing channel',
+      );
     if (
       linkById.get(target.inviteLinkId)?.telegramChannelId !==
       target.telegramChannelId
@@ -220,20 +255,5 @@ export async function validatePlanInput(
     throw new BadRequestException(
       'Every publisher publication must use a selected channel and valid slot',
     );
-  const configuredPost = publicationPost;
-  const partnerPost = configuredPost.partnerPublicationPost;
-  if (
-    dto.kind === 'DIRECT_MUTUAL' &&
-    partnerChannelIds.length &&
-    dto.targets.some((target) => !target.promoId) &&
-    !hasPostContent(partnerPost) &&
-    !configuredPost.partnerPublications?.every(
-      (publication) =>
-        publication.id &&
-        publication.placements.length &&
-        hasPostContent(publication.post),
-    )
-  )
-    throw new BadRequestException('Partner publication post is empty');
-  return { publisherChannelIds, partnerChannelIds, links };
+  return { publisherChannelIds, links };
 }

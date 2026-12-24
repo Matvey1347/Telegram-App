@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   Prisma,
   TelegramManagedPostIdVerificationStatus,
@@ -437,9 +437,16 @@ export class TelegramManagedPostRevisionStore {
     post: ManagedPostRevisionSource,
     reason: string,
     actorUserId?: string | null,
+    requirePersistence = false,
   ) {
+    const unavailable = () => {
+      if (requirePersistence)
+        throw new ConflictException(
+          'The original schedule could not be recorded in a post revision.',
+        );
+    };
     const storageAvailable = await this.hasManagedPostRevisionStorage(client);
-    if (!storageAvailable) return;
+    if (!storageAvailable) return unavailable();
     const actorMemberId = await this.resolveActorMemberId(
       client,
       post.workspaceId,
@@ -453,13 +460,13 @@ export class TelegramManagedPostRevisionStore {
       } catch (error) {
         if (this.isManagedPostRevisionTableMissing(error)) {
           this.managedPostRevisionStorageState = 'missing';
-          return;
+          return unavailable();
         }
         throw error;
       }
     } else {
       const inserted = await this.insertManagedPostRevisionRaw(client, data);
-      if (!inserted) return;
+      if (!inserted) return unavailable();
     }
     await this.deleteExpiredManagedPostRevisions(client, post.id);
   }

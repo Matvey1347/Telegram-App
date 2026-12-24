@@ -1,5 +1,6 @@
 "use client";
 
+import { createSlotParams, readSlot, useCreateRequest } from "@/hooks/use-create-request";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -23,6 +24,7 @@ import {
   type PostViewMode,
   lastSelectedTelegramPostsChannelKey,
 } from "./telegram-post-workspace-model";
+import { AutopilotReportDrafts } from "./autopilot-report-drafts";
 import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
 export function TelegramPostsPageClient({
@@ -42,6 +44,7 @@ export function TelegramPostsPageClient({
   const routeChannelIdValue = routeChannelId?.trim() || "";
   const channelId = routeChannelIdValue || searchParams.get("channelId") || "";
   const postId = searchParams.get("postId") || "";
+  const autopilotRunId = searchParams.get("autopilotRunId");
   const requestedView = routePostView ?? parseTelegramPostsView(searchParams.get("postView"));
   const currentRoutePostView: PostViewMode =
     requestedView === "calendar" ? "calendar" : requestedView === "editor" || (!requestedView && postId) ? "editor" : "ai-posting";
@@ -69,20 +72,21 @@ export function TelegramPostsPageClient({
     queryKey: telegramChannelKeys.select({
       canPostMessagesOnly: true,
       owned: true,
-      includeTest: true,
     }),
     queryFn: () =>
       telegramChannelsApi.select({
         canPostMessagesOnly: true,
         owned: true,
-        includeTest: true,
       }),
   });
   const availableChannels = useMemo(() => channels.data ?? [], [channels.data]);
   const channel = availableChannels.find((item) => item.id === channelId);
+  const slot = readSlot(searchParams);
+  // A time chosen for one channel must never open another channel's editor.
+  const slotRejected = Boolean(slot && availableChannels.length && (!channel || slot.channelId !== channelId));
 
   useEffect(() => {
-    if (typeof window === "undefined" || !availableChannels.length) return;
+    if (typeof window === "undefined" || !availableChannels.length || slotRejected) return;
     const params = new URLSearchParams(searchParams.toString());
     const savedChannelId = window.localStorage.getItem(
       lastSelectedTelegramPostsChannelKey,
@@ -104,6 +108,7 @@ export function TelegramPostsPageClient({
         return;
       }
 
+      if (autopilotRunId !== null) return;
       const fallbackChannelId = savedChannelStillAvailable
         ? savedChannelId
         : availableChannels[0]?.id;
@@ -119,6 +124,7 @@ export function TelegramPostsPageClient({
       return;
     }
 
+    if (autopilotRunId !== null) return;
     const fallbackChannelId = savedChannelStillAvailable
       ? savedChannelId
       : availableChannels[0]?.id;
@@ -133,13 +139,26 @@ export function TelegramPostsPageClient({
     );
   }, [
     availableChannels,
+    autopilotRunId,
     channelId,
     currentRoutePostView,
     legacyRedirectUrl,
     postId,
     router,
     searchParams,
+    slotRejected,
   ]);
+
+  const startNewPost = () => {
+    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor" }));
+    setNewPostToken((value) => value + 1);
+  };
+  // Wait for the channel route: `/telegram-posts` first redirects to the last used channel.
+  useCreateRequest(["post"], (_, slot) => {
+    if (!slot) return startNewPost();
+    // The slot stays in the address: Next remounts this page when its query changes, which would drop state.
+    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor", extraParams: createSlotParams(slot) }));
+  }, Boolean(routeChannelIdValue && channel && !slotRejected));
 
   const navigateToChannel = (nextChannelId: string) => {
     if (typeof window !== "undefined") {
@@ -166,22 +185,37 @@ export function TelegramPostsPageClient({
 
   return (
     <AppShell>
-      <TelegramPostsHeaderWorkflows
-        channel={channel}
-        channels={availableChannels}
-        importMode={importMode}
-        importTranslationsReady={importTranslationsReady}
-        onChannelChange={navigateToChannel}
-        onImportModeChange={setImportMode}
-      />
-      {channels.isLoading || (!channel && availableChannels.length > 0) ? <LoadingState /> : null}
+      {autopilotRunId === null ? (
+        <TelegramPostsHeaderWorkflows
+          channel={channel}
+          channels={availableChannels}
+          importMode={importMode}
+          importTranslationsReady={importTranslationsReady}
+          onChannelChange={navigateToChannel}
+          onImportModeChange={setImportMode}
+        />
+      ) : null}
+      {channels.isLoading || (autopilotRunId === null && !channel && !slotRejected && availableChannels.length > 0) ? <LoadingState /> : null}
       {channels.isError ? (
         <EmptyState text={t("common.error.generic")} />
       ) : null}
-      {!channels.isLoading && !channels.error && !availableChannels.length ? (
+      {autopilotRunId !== null && !channel && !channels.isLoading && !channels.isError ? (
+        <EmptyState text={t("telegram.posts.autopilotReport.unavailable")} />
+      ) : null}
+      {autopilotRunId === null && !channels.isLoading && !channels.error && !availableChannels.length ? (
         <EmptyState text={t("telegram.posts.noChannels")} />
       ) : null}
-      {channel ? (
+      {autopilotRunId === null && slotRejected ? (
+        <EmptyState text={t("telegram.posts.slotChannelUnavailable")} />
+      ) : null}
+      {channel && autopilotRunId !== null ? (
+        <AutopilotReportDrafts
+          key={JSON.stringify([channel.id, autopilotRunId])}
+          channel={channel}
+          runId={autopilotRunId}
+        />
+      ) : null}
+      {channel && autopilotRunId === null && !slotRejected ? (
         <div>
           <TelegramPostWorkspace
             key={channel.id}
@@ -194,20 +228,13 @@ export function TelegramPostsPageClient({
             channelPublishingCapabilities={channel.publishingCapabilities}
             workspaceTimezone={workspaceTimezone}
             newPostToken={newPostToken}
+            newPostAt={slot?.at ?? null}
             importMode={importMode}
             onImportModeChange={setImportMode}
             initialPostId={postId}
             initialPostView={currentRoutePostView}
             channels={availableChannels}
-            onRequestNewPost={() => {
-              router.replace(
-                buildTelegramPostsUrl({
-                  channelId: channel.id,
-                  postView: "editor",
-                }),
-              );
-              setNewPostToken((value) => value + 1);
-            }}
+            onRequestNewPost={startNewPost}
             onPostSelect={(selectedPostId) => {
               router.replace(
                 buildTelegramPostsUrl({

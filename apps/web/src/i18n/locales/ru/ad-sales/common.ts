@@ -1,6 +1,24 @@
 import type en from "@/i18n/locales/en/ad-sales/common";
 
 const messages = {
+  "adTracking.title": "Отслеживание кампании",
+  "adTracking.back": "Назад к сделке",
+  "adTracking.views": "Просмотры",
+  "adTracking.published": "Вышедшие размещения",
+  "adTracking.coverage": "Есть просмотры у {measured} из {published} публикаций",
+  "adTracking.timeline": "Динамика просмотров",
+  "adTracking.series": "Ряд на графике",
+  "adTracking.campaign": "Вся кампания",
+  "adTracking.noTimeline": "Истории просмотров пока нет.",
+  "adTracking.channels": "Каналы",
+  "adTracking.creatives": "Креативы",
+  "adTracking.placements": "Публикации",
+  "adTracking.noPlacements": "Публикаций пока нет.",
+  "adTracking.noCreatives": "Нет данных о креативах.",
+  "adTracking.telegram": "Открыть в Telegram",
+  "adTracking.media": "Медиа",
+  "adTracking.final": "Финал",
+  "adTracking.error": "Не удалось загрузить отчёт по кампании.",
   "ads.campaign": "Кампания",
   "ads.performance": "Результаты",
   "ads.actions": "Действия",
@@ -10,6 +28,7 @@ const messages = {
   "ads.joined": "Подписались",
   "ads.pending": "Заявки",
   "ads.peak": "Пик",
+  "ads.exchangeRateUnavailable": "Курс недоступен",
   "ads.drop_from_peak": "Снижение от пика",
   "ads.kpi_hit": "KPI достигнут",
   "ads.kpi_ok": "KPI допустимый",
@@ -31,11 +50,11 @@ const messages = {
   "ads.kpi_range_or_enough_cpa_data_is_missing":
     "Не задан диапазон KPI или недостаточно данных.",
 
-  "ads.filters": "Фильтры",
   "ads.direct_exchange": "Прямой обмен",
   "ads.vp_peak_requests": "Пик заявок",
   "ads.vp_joined_via_link": "Вступили по ссылке",
   "ads.promotion_posts_kept": "Посты остаются опубликованными",
+  "ads.vp_addition_interrupted": "Добавление партнёрского поста прервалось. Пост мог уйти в Telegram. Требуется сверка с Telegram; повтор недоступен до сверки.",
   "ads.promotion_type": "Тип продвижения",
   "ads.promotion_mutual_title": "Взаимопиар",
   "ads.promotion_mutual_help": "Обмен рекламой с другим каналом или партнёром.",
@@ -53,7 +72,10 @@ const messages = {
   "ads.status_deleting": "Завершение",
   "ads.status_cancelled": "Отменено",
   "ads.no_active_promotions": "Нет активных продвижений.",
-  "ads.hide_filters": "Скрыть фильтры",
+  "ads.excluded": "Исключена",
+  "ads.more": "Ещё",
+  "ads.table_view": "Таблица",
+  "ads.rows_view": "Строками",
   "ads.section_campaigns": "Рекламные кампании",
   "ads.section_hypotheses": "Гипотезы",
   "ads.section_promo": "Промо",
@@ -469,6 +491,13 @@ const messages = {
   "crm.settings.save_error": "Не удалось сохранить источники CRM.",
   "crm.settings.sync_error":
     "Не удалось синхронизировать переписки. Можно безопасно повторить попытку.",
+  "ads.promo_link_label": "Новая ссылка",
+  "ads.promo_link_placeholder": "https://t.me/+invite",
+  "ads.promo_link_replace": "Заменить ссылку",
+  "ads.promo_link_undo": "Отменить",
+  "ads.promo_link_invalid": "Введите корректную ссылку http или https.",
+  "ads.promo_link_none": "В посте нет ссылок для замены.",
+  "ads.promo_link_replaced": "Заменено ссылок: {count}. Все ссылки поста теперь ведут на новую.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default messages;

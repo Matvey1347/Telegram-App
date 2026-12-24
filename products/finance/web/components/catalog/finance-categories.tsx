@@ -19,6 +19,7 @@ import {
   Modal,
   Select,
 } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { IconAvatar } from "@consumer-finance/web/components/ui/finance-icon-avatar";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -27,6 +28,7 @@ import { financeCategoriesCopy } from "@consumer-finance/web/components/i18n/cat
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
 import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-picker";
+import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 import {
   categoryDescendantIds,
   FinanceCategoryTree,
@@ -209,6 +211,7 @@ function CategoryEditor({
   onSaved: (item: ConsumerFinanceCategory) => void;
 }) {
   const t = financeCategoriesCopy(locale);
+  const { pushToast } = useFinanceFeedback();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(editing?.name ?? "");
   const [type, setType] = useState<ConsumerFinanceTransactionType>(
@@ -218,11 +221,13 @@ function CategoryEditor({
   const [necessity, setNecessity] = useState<ConsumerFinanceExpenseNecessity>(
     editing?.necessity ?? "DISCRETIONARY",
   );
-  const [iconSource, setIconSource] = useState<string | null>(
-    editing?.iconPresentation.type === "image"
-      ? `image:${editing.iconPresentation.url}`
-      : (editing?.iconPresentation.value ?? "🏷️"),
-  );
+  const [iconSource, setIconSource] = useAutoEmoji<string | null>(name, {
+    auto: !editing,
+    initial:
+      editing?.iconPresentation.type === "image"
+        ? `image:${editing.iconPresentation.url}`
+        : (editing?.iconPresentation.value ?? "🏷️"),
+  });
   const mutation = useMutation({
     mutationFn: () =>
       editing
@@ -245,7 +250,10 @@ function CategoryEditor({
       setOpen(false);
       setName("");
       setParentId("");
+      setIconSource(undefined); // next create suggests an icon again
+      pushToast(t.savedToast, "success");
     },
+    onError: () => pushToast(t.categorySaveError, "error"),
   });
   const descendants = editing
     ? categoryDescendantIds(categories, editing.id)
@@ -266,7 +274,18 @@ function CategoryEditor({
           setOpen(false);
           onClose();
         }}
+        loading={mutation.isPending}
         title={editing ? t.editCategory : t.addCategory}
+        footer={
+          <Button
+            className="w-full"
+            loading={mutation.isPending}
+            disabled={!name.trim() || mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
+            {mutation.isPending ? t.saving : t.save}
+          </Button>
+        }
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -338,18 +357,6 @@ function CategoryEditor({
                 ))}
             </Select>
           </FormField>
-          <Button
-            className="w-full sm:col-span-2"
-            disabled={!name.trim() || mutation.isPending}
-            onClick={() => mutation.mutate()}
-          >
-            {mutation.isPending ? t.saving : t.save}
-          </Button>
-          {mutation.isError ? (
-            <p className="text-sm text-rose-300 sm:col-span-2">
-              {t.categorySaveError}
-            </p>
-          ) : null}
         </div>
       </Modal>
     </>

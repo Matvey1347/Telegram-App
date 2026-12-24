@@ -2,13 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ErrorState, Button, FormField, Modal, Select } from "@/components/ui/primitives";
+import {
+  ErrorState,
+  Button,
+  FormField,
+  Modal,
+  Select,
+} from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
+import { useAppToast } from "@/providers/toast-provider";
 import { telegramChannelKeys } from "@/lib/query-keys";
-
-type Result = Awaited<
-  ReturnType<typeof telegramChannelsApi.refreshInactiveInviteLinks>
->;
+import { telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 
 export function TelegramInviteLinkMaintenanceModal({
   channelId,
@@ -23,7 +27,7 @@ export function TelegramInviteLinkMaintenanceModal({
 }) {
   const client = useQueryClient();
   const [selectedAccountId, setSelectedAccountId] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
+  const { pushToast } = useAppToast();
   const sources = useQuery({
     queryKey: [...telegramChannelKeys.sources(), channelId],
     queryFn: () => telegramChannelsApi.sources(channelId),
@@ -53,8 +57,15 @@ export function TelegramInviteLinkMaintenanceModal({
     mutationFn: () =>
       telegramChannelsApi.refreshInactiveInviteLinks(channelId, accountId),
     onSuccess: async (next) => {
-      setResult(next);
       onAssignments(next.assignments);
+      pushToast(
+        `Checked ${next.checkedLinks} links · recreated ${next.replacedLinks}${
+          next.unavailableLinks
+            ? ` · ${next.unavailableLinks} could not be verified`
+            : ""
+        }`,
+        next.unavailableLinks ? "info" : "success",
+      );
       await Promise.all([
         client.invalidateQueries({
           queryKey: telegramChannelKeys.inviteLinks(channelId),
@@ -64,7 +75,9 @@ export function TelegramInviteLinkMaintenanceModal({
         }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
+        client.invalidateQueries({ queryKey: telegramMessageTemplateKeys.all }),
       ]);
+      onClose();
     },
   });
 
@@ -74,6 +87,7 @@ export function TelegramInviteLinkMaintenanceModal({
       onClose={onClose}
       title="Refresh inactive invite links"
       size="sm"
+      loading={refresh.isPending}
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -81,15 +95,11 @@ export function TelegramInviteLinkMaintenanceModal({
           </Button>
           <Button
             type="button"
-            disabled={
-              !accountId ||
-              !accounts.length ||
-              refresh.isPending ||
-              sources.isLoading
-            }
+            loading={refresh.isPending}
+            disabled={!accountId || !accounts.length || sources.isLoading}
             onClick={() => refresh.mutate()}
           >
-            {refresh.isPending ? "Checking links…" : "Check and refresh"}
+            Check and refresh
           </Button>
         </div>
       }
@@ -102,7 +112,10 @@ export function TelegramInviteLinkMaintenanceModal({
           a join request.
         </p>
         {sources.isError ? (
-          <ErrorState text="Could not load connected accounts." onRetry={() => void sources.refetch()} />
+          <ErrorState
+            text="Could not load connected accounts."
+            onRetry={() => void sources.refetch()}
+          />
         ) : null}
         {!sources.isLoading && !sources.isError && !accounts.length ? (
           <p className="text-sm text-amber-300">
@@ -117,40 +130,16 @@ export function TelegramInviteLinkMaintenanceModal({
               onChange={(event) => setSelectedAccountId(event.target.value)}
             >
               {accounts.map((account) => (
-                <option key={account.sourceId} value={account.sourceId}>
+                <option
+                  key={account.sourceId}
+                  value={account.sourceId}
+                  data-icon-fallback={account.displayName}
+                >
                   {account.displayName}
                 </option>
               ))}
             </Select>
           </FormField>
-        ) : null}
-        {refresh.isError ? (
-          <p role="alert" className="text-sm text-rose-300">
-            Could not refresh the links. Check the account permissions and try
-            again.
-          </p>
-        ) : null}
-        {result ? (
-          <div
-            role="status"
-            className="rounded-lg border border-neutral-800 bg-neutral-950/60 p-3 text-sm"
-          >
-            <p className="font-medium text-neutral-100">
-              Checked {result.checkedLinks} links · recreated{" "}
-              {result.replacedLinks}
-            </p>
-            {result.unavailableLinks ? (
-              <p className="mt-1 text-amber-300">
-                {result.unavailableLinks} could not be verified and were left
-                unchanged.
-              </p>
-            ) : null}
-            {!result.replacedLinks && !result.unavailableLinks ? (
-              <p className="mt-1 text-neutral-400">
-                All assigned links are active.
-              </p>
-            ) : null}
-          </div>
         ) : null}
       </div>
     </Modal>

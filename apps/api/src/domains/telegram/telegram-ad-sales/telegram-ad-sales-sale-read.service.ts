@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  DisplayMoney,
   TelegramAdSaleListItem,
   TelegramAdSaleListPlacement,
 } from '@telegram-system/shared';
@@ -9,10 +10,12 @@ import {
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { TelegramAdSalesQueryDto } from './dto';
 import { buildTelegramAdSaleListWhere } from './telegram-ad-sales-sale-list-query';
@@ -43,6 +46,7 @@ const SALE_LIST_SELECT = {
   nextActionAt: true,
   settlementCurrency: true,
   reservedUntil: true,
+  dealKind: true,
   financeSkipped: true,
   sourceTaskId: true,
   sourceAdvertiserActivityId: true,
@@ -183,6 +187,7 @@ type SaleListRow = Prisma.TelegramAdSaleGetPayload<{
 }>;
 type SaleListPlacement = SaleListRow['placements'][number];
 type PaymentRow = {
+  id: string;
   telegramAdSaleId: string;
   amount: Prisma.Decimal;
   amountInPrimaryCurrency: Prisma.Decimal;
@@ -203,6 +208,7 @@ export class TelegramAdSalesSaleReadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly conversion: CurrencyConversionService,
     private readonly authorization: WorkspaceAuthorizationService = adSalesAuthorizationTestFallback(
       workspaceService,
     ),
@@ -246,6 +252,7 @@ export class TelegramAdSalesSaleReadService {
       ? await this.prisma.telegramAdSalePayment.findMany({
           where: { workspaceId, telegramAdSaleId: { in: saleIds } },
           select: {
+            id: true,
             telegramAdSaleId: true,
             amount: true,
             amountInPrimaryCurrency: true,
@@ -255,7 +262,14 @@ export class TelegramAdSalesSaleReadService {
           },
         })
       : [];
-    const managedMetrics = await this.managedPostMetrics(workspaceId, sales);
+    const display = query.displayCurrency;
+    const [managedMetrics, valuedPayments] = await Promise.all([
+      this.managedPostMetrics(workspaceId, sales),
+      display ? valueDatedMoney(this.conversion, workspaceId, display,
+        payments.filter((payment) => payment.status !== TelegramAdSalePaymentStatus.VOIDED)
+          .map(({ id, amount, currency, paidAt }) => ({ id, amount: amount.toString(), currency, date: paidAt })),
+      ) : undefined,
+    ]);
     const paymentsBySale = new Map<string, PaymentRow[]>();
     for (const payment of payments) {
       const current = paymentsBySale.get(payment.telegramAdSaleId) ?? [];
@@ -263,9 +277,19 @@ export class TelegramAdSalesSaleReadService {
       paymentsBySale.set(payment.telegramAdSaleId, current);
     }
     return createPaginatedResponse(
-      sales.map((sale) =>
-        this.mapSale(sale, paymentsBySale.get(sale.id) ?? [], managedMetrics),
-      ),
+      sales.map((sale) => {
+        const payments = paymentsBySale.get(sale.id) ?? [];
+        const row = this.mapSale(sale, payments, managedMetrics);
+        if (!display || !valuedPayments) return row;
+        const received = sumDisplayMoney(payments.flatMap<DisplayMoney>(({ id }) => {
+          const value = valuedPayments.get(id);
+          return value ? [value] : [];
+        }));
+        return {
+          ...row,
+          displayReceived: received.length ? received : [{ amount: '0', currency: display }],
+        };
+      }),
       totalItems,
       pagination,
     );
@@ -369,6 +393,7 @@ export class TelegramAdSalesSaleReadService {
       nextActionAt: sale.nextActionAt?.toISOString() ?? null,
       settlementCurrency: sale.settlementCurrency,
       reservedUntil: sale.reservedUntil?.toISOString() ?? null,
+      dealKind: sale.dealKind,
       financeSkipped: sale.financeSkipped && activePayments.length === 0,
       sourceTaskId: sale.sourceTaskId,
       sourceAdvertiserActivityId: sale.sourceAdvertiserActivityId,
@@ -448,12 +473,14 @@ export class TelegramAdSalesSaleReadService {
         )
         .find(Boolean) ??
       null;
-    const paid = placement.paymentAllocations
-      .filter(
-        (allocation) =>
-          allocation.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
-      )
-      .reduce((sum, allocation) => sum.add(allocation.amount), decimal(0));
+    const paid = exactSum(
+      placement.paymentAllocations
+        .filter(
+          (allocation) =>
+            allocation.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
+        )
+        .map((allocation) => allocation.amount),
+    );
     const unpaid = placement.agreedPrice.sub(paid);
     const underpricing = placement.minimumPrice.gt(placement.agreedPrice)
       ? placement.minimumPrice.sub(placement.agreedPrice)

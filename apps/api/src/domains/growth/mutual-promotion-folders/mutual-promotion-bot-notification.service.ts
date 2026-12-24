@@ -3,6 +3,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramSystemBotNotificationsService } from '../../telegram/telegram-system-bot/telegram-system-bot-notifications.service';
 import { renderPublicationConfirmation } from '../../telegram/telegram-system-bot/telegram-system-bot-publication-confirmation';
 import { publicationNotificationChannelSelect } from '../../operations/notifications/publication-notification-message';
+import { sendWithScheduledConfirmationClaim } from '../../telegram/telegram-system-bot/scheduled-confirmation-claim';
 
 @Injectable()
 export class MutualPromotionBotNotificationService {
@@ -27,18 +28,21 @@ export class MutualPromotionBotNotificationService {
     ) {
       return;
     }
-    const delivery = await this.notifications.sendToWorkspaceUser({
-      workspaceId: folder.workspaceId,
-      userId: folder.createdByUserId,
-      text: this.render(folder, 'scheduled'),
-      publicationState: 'scheduled',
-      parseMode: 'HTML',
-    });
-    if (delivery.status !== 'SENT') return;
-    await this.prisma.mutualPromotionFolder.updateMany({
-      where: { id: folder.id, scheduledBotConfirmationSentAt: null },
-      data: { scheduledBotConfirmationSentAt: new Date() },
-    });
+    const text = this.render(folder, 'scheduled');
+    await sendWithScheduledConfirmationClaim(
+      async (at) => (await this.prisma.mutualPromotionFolder.updateMany({
+        where: { id: folder.id, scheduledBotConfirmationSentAt: null },
+        data: { scheduledBotConfirmationSentAt: at },
+      })).count === 1,
+      (at) => this.prisma.mutualPromotionFolder.updateMany({
+        where: { id: folder.id, scheduledBotConfirmationSentAt: at },
+        data: { scheduledBotConfirmationSentAt: null },
+      }),
+      () => this.notifications.sendToWorkspaceUser({
+        workspaceId: folder.workspaceId, userId: folder.createdByUserId,
+        text, publicationState: 'scheduled', parseMode: 'HTML',
+      }),
+    );
   }
 
   async sendPublishedOnce(folderPostId: string) {

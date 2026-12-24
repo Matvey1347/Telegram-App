@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { inviteLinkDiscoveryEnabled } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
 import type { ScheduledTaskDefinition } from './scheduled-task.types';
 
@@ -8,6 +9,18 @@ export class ScheduledTaskRegistryService {
 
   definitions(): ScheduledTaskDefinition[] {
     return [
+      {
+        key: 'agents.run_due',
+        name: 'AI agents',
+        description: 'Runs enabled workspace agents when they are due or requested.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 60, timezone: 'Europe/Warsaw' },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute: this.executor.executors['agents.run_due'],
+      },
       {
         key: 'telegram.ai_posting.autopilot',
         name: 'AI Posting Autopilot',
@@ -56,6 +69,58 @@ export class ScheduledTaskRegistryService {
           this.executor.executors['telegram.managed_posts.reconcile_due'],
       },
       {
+        key: 'telegram.managed_posts.organic_bot_report',
+        name: 'Organic Bot API publication notifications',
+        description:
+          'Sends confirmed publication notifications to linked workspace groups.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 5,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute: this.executor.executors['telegram.managed_posts.organic_bot_report'],
+      },
+      {
+        key: 'telegram.managed_posts.overdue_alert',
+        name: 'Overdue publication report',
+        description:
+          'Wakes only when a post is due to be reported; reports from stored states, no polling.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 5,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute: this.executor.executors['telegram.managed_posts.overdue_alert'],
+      },
+      {
+        key: 'telegram.managed_posts.rights_precheck',
+        name: 'Bot rights check before publication',
+        description:
+          'Wakes only for channels with a local post due within an hour and warns when their bots cannot post.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 5,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute:
+          this.executor.executors['telegram.managed_posts.rights_precheck'],
+      },
+      {
         key: 'telegram.channels.full_sync',
         group: {
           key: 'TELEGRAM',
@@ -76,6 +141,29 @@ export class ScheduledTaskRegistryService {
         supportedFrequencies: ['DAILY'],
         notificationSupported: true,
         execute: this.executor.executors['telegram.channels.full_sync'],
+      },
+      {
+        key: 'telegram.invite_links.sync',
+        group: {
+          key: 'TELEGRAM',
+          name: 'Telegram sync',
+          description:
+            'Independent Telegram synchronization tasks and notifications.',
+        },
+        name: 'Telegram invite links sync',
+        description:
+          'Adds new Telegram invite links daily; the daily full channel sync refreshes existing links.',
+        scope: 'WORKSPACE_OPERATION',
+        defaultSchedule: {
+          frequency: 'DAILY',
+          time: '23:00',
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: true,
+        supportedFrequencies: ['DAILY', 'INTERVAL'],
+        notificationSupported: true,
+        isAvailable: inviteLinkDiscoveryEnabled,
+        execute: this.executor.executors['telegram.invite_links.sync'],
       },
       {
         key: 'telegram.post_metrics.sync',

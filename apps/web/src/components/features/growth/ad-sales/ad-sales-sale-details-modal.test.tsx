@@ -1,7 +1,19 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps, ReactElement } from "react";
+import { ToastProvider } from "@/providers/toast-provider";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
+
+// The delete-payment window reports its result through the app alert host.
+function render(ui: ReactElement) {
+  const wrap = (element: ReactElement) => <ToastProvider>{element}</ToastProvider>;
+  const view = baseRender(wrap(ui));
+  return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) };
+}
+// The API's real allocation validator (Prisma Decimal arithmetic), for the form → JSON → server contract.
+// The API's real allocation validator and Decimal (Prisma, 20 significant digits, half up).
+import { decimal, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
 
 vi.mock("@/components/icons/icon-avatar", () => ({
   IconAvatar: ({ label, icon }: { label?: string; icon?: { value?: string } }) => <span aria-label={label}>{icon?.value}</span>,
@@ -66,6 +78,17 @@ vi.mock("./ad-sale-placement-bot-actions", () => ({
 }));
 
 describe("SaleDetailsModal", () => {
+  // The date picker labels today's cell "<day> (Today)" and the placement card
+  // shows lifecycle relative to now, so these tests depend on the wall clock
+  // (the fixtures live in August 2026). Pin "now"; only Date is faked.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00.000Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("shows a deal-shaped skeleton while the requested deal is loading", () => {
     render(
       <SaleDetailsModal
@@ -115,6 +138,10 @@ describe("SaleDetailsModal", () => {
     expect(
       screen.getByText("Choose the placement you want to edit."),
     ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Campaign tracking" })).toHaveAttribute(
+      "href",
+      `/ad-sales/campaigns/${saleId}`,
+    );
     expect(
       screen.getByText("Format 2/48"),
     ).toBeTruthy();
@@ -152,6 +179,45 @@ describe("SaleDetailsModal", () => {
     expect(
       screen.getByRole("link", { name: /Open in Telegram/ }),
     ).toHaveAttribute("href", "https://t.me/example/42");
+  });
+
+  it("gives every placement its own edit button that opens that placement", async () => {
+    const user = userEvent.setup();
+    const source = sale as unknown as { placements: Array<Record<string, unknown>> };
+    const twoPlacements = {
+      ...source,
+      placements: [
+        source.placements[0],
+        { ...source.placements[0], id: "placement-2", telegramChannelId: "channel-2" },
+      ],
+    } as never;
+    render(
+      <SaleDetailsModal
+        open
+        onClose={vi.fn()}
+        sale={twoPlacements}
+        accounts={[]}
+        channels={[
+          { id: "channel-1", title: "Psychology" } as never,
+          { id: "channel-2", title: "Sleep" } as never,
+        ]}
+        productsByChannelId={{}}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const first = screen.getByRole("button", { name: "Edit placement Psychology" });
+    const second = screen.getByRole("button", { name: "Edit placement Sleep" });
+    expect((first as HTMLButtonElement).disabled).toBe(false);
+    expect((second as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(second);
+    expect(screen.getByText("Edit placement")).toBeTruthy();
+    expect(screen.getAllByText("Sleep").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Psychology")).toBeNull();
   });
 
   it("keeps placement publication actions out of the editor", async () => {
@@ -241,7 +307,9 @@ describe("SaleDetailsModal", () => {
 
   it("saves the selected publication date after finance accounts refresh", async () => {
     const user = userEvent.setup();
-    const onSave = vi.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const onSave = vi.fn().mockRejectedValueOnce(new Error("Server rejected changes"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const props = {
       open: true,
       onClose: vi.fn(),
@@ -259,8 +327,19 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getAllByRole("button", { name: /^26$/ })[0]);
 
     rerender(<SaleDetailsModal {...props} accounts={[{ id: "finance-account" } as never]} />);
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
+    const save = screen.getByRole("button", { name: "Save changes" });
+    await user.click(save);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Server rejected changes")).toBeInTheDocument();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(save);
+    expect(save).toHaveAttribute("aria-busy", "true");
+    expect(save).toBeDisabled();
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
+    finish();
+    expect(await screen.findByText("Deal changes saved.")).toBeInTheDocument();
+    expect(props.onClose).toHaveBeenCalledOnce();
     expect(onSave).toHaveBeenCalledWith(
       sale,
       expect.objectContaining({
@@ -511,14 +590,9 @@ describe("SaleDetailsModal", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete transaction" }),
     );
-    await user.type(
-      screen.getByPlaceholderText("finance transaction"),
-      "finance transaction",
-    );
+    expect(screen.queryByPlaceholderText("finance transaction")).toBeNull();
     await user.click(screen.getByLabelText("Also clear the deal value"));
-    await user.click(
-      screen.getAllByRole("button", { name: "Delete transaction" })[1],
-    );
+    await user.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
       expect(onDeletePayment).toHaveBeenCalledWith(sale, "payment-1", {
@@ -527,6 +601,38 @@ describe("SaleDetailsModal", () => {
       }),
     );
     expect(screen.getByText("No finance transaction linked")).toBeTruthy();
+  });
+
+  it("keeps the delete window open with its option, no loader and an error message when deleting the linked transaction fails", async () => {
+    const user = userEvent.setup();
+    const onDeletePayment = vi.fn().mockRejectedValue(new Error("Server said no"));
+    render(
+      <SaleDetailsModal
+        open
+        onClose={vi.fn()}
+        sale={sale}
+        accounts={[]}
+        channels={[]}
+        productsByChannelId={{}}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+        onDeletePayment={onDeletePayment}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Delete transaction" }));
+    expect(screen.queryByPlaceholderText("finance transaction")).toBeNull();
+    await user.click(screen.getByLabelText("Also clear the deal value"));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(onDeletePayment).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(await screen.findByText("Server said no")).toBeTruthy();
+    expect(screen.getByLabelText("Also clear the deal value")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
   it("creates a transaction inside the deal with automatic allocation and an idempotent retry", async () => {
@@ -717,7 +823,9 @@ describe("SaleDetailsModal", () => {
 
   it("edits one shared post and saves it for every linked placement", async () => {
     const user = userEvent.setup();
-    const onUpdateSharedPost = vi.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const onUpdateSharedPost = vi.fn().mockRejectedValueOnce(new Error("Server rejected changes"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const onClose = vi.fn();
     const source = sale as unknown as Record<string, unknown> & {
       placements: Array<Record<string, unknown>>;
@@ -763,11 +871,19 @@ describe("SaleDetailsModal", () => {
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Updated campaign");
-    await user.click(
-      screen.getByRole("button", { name: "Update in all channels" }),
-    );
-
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const save = screen.getByRole("button", { name: "Update in all channels" });
+    await user.click(save);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Server rejected changes")).toBeInTheDocument();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(save);
+    expect(save).toHaveAttribute("aria-busy", "true");
+    expect(save).toBeDisabled();
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
+    finish();
+    expect(await screen.findByText("Shared post updated.")).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledOnce();
     await waitFor(() =>
       expect(onUpdateSharedPost).toHaveBeenCalledWith(
         sharedSale,
@@ -987,10 +1103,498 @@ describe("SaleDetailsModal", () => {
     expect(screen.getByRole("link", { name: /Open in system/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Open in Telegram/ })).toBeNull();
   });
+
+  it("saves a changed amount for a three-channel deal with the allocation following the amount", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const channelIds = ["channel-1", "channel-2", "channel-3"];
+    const threeChannelSale = {
+      ...base,
+      totalAgreedAmount: "300",
+      placements: channelIds.map((telegramChannelId, index) => ({ ...base.placements[0], id: `placement-${index + 1}`, telegramChannelId, agreedPrice: "100" })),
+      payments: [{
+        ...base.payments![0],
+        amount: "300",
+        allocations: channelIds.map((_, index) => ({ id: `allocation-${index + 1}`, telegramAdSalePlacementId: `placement-${index + 1}`, amount: "100", currency: "UAH" })),
+      }],
+    } as never;
+    render(
+      <SaleDetailsModal open onClose={vi.fn()} sale={threeChannelSale} accounts={[]}
+        channels={channelIds.map((id, index) => ({ id, title: `Channel ${index + 1}` }) as never)}
+        productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amount);
+    await user.type(amount, "240");
+    // The proposed split is visible before saving, without opening the allocation panel.
+    expect(screen.getByRole("status")).toHaveTextContent(/Allocation changes to save: Channel 3 .*100.*→.*40/);
+    await user.click(screen.getByText(/Revenue allocations/));
+    expect(screen.getByLabelText(/Allocation for Channel 3/)).toHaveValue("40");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(threeChannelSale, expect.objectContaining({
+      payments: [expect.objectContaining({
+        amount: 240,
+        allocations: [
+          { placementId: "placement-1", amount: 100 },
+          { placementId: "placement-2", amount: 100 },
+          { placementId: "placement-3", amount: 40 },
+        ],
+      })],
+    })));
+    expect(screen.queryByText(/cannot exceed the received payment/)).toBeNull();
+  });
+
+  it("never saves a blank or malformed amount over a recorded payment", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const allocated = {
+      ...base,
+      payments: [{ ...base.payments![0], allocations: [{ id: "allocation-1", telegramAdSalePlacementId: "placement-1", amount: "102", currency: "UAH" }] }],
+    } as never;
+    // Unallocated and fully allocated payments alike.
+    for (const [fixture, input] of [[sale, ""], [allocated, ""], [allocated, "80,50"]] as const) {
+      const { unmount } = render(<SaleDetailsModal open onClose={vi.fn()} sale={fixture} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+      await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+      const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+      await user.clear(amount);
+      if (input) await user.type(amount, input);
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(await screen.findByText(/Enter a payment amount greater than zero/)).toBeVisible();
+      unmount();
+    }
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("re-splits several followed payments one by one so they never share a placement's capacity", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const payment = (id: string, amount: string) => ({
+      ...base.payments![0], id, amount, allocations: [{ id: `allocation-${id}`, telegramAdSalePlacementId: "placement-1", amount, currency: "UAH" }],
+    });
+    const twoPayments = {
+      ...base,
+      placements: [
+        { ...base.placements[0], agreedPrice: "100" },
+        { ...base.placements[0], id: "placement-2", telegramChannelId: "channel-2", agreedPrice: "15" },
+      ],
+      payments: [payment("payment-1", "50"), payment("payment-2", "20")],
+    } as never;
+    render(
+      <SaleDetailsModal open onClose={vi.fn()} sale={twoPayments} accounts={[]}
+        channels={[{ id: "channel-1", title: "Psychology" }, { id: "channel-2", title: "Travel" }] as never}
+        productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amounts = screen.getAllByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amounts[0]);
+    await user.type(amounts[0], "60");
+    await user.clear(amounts[1]);
+    await user.type(amounts[1], "30");
+    await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
+    const price = within(screen.getByText("Price (UAH)").closest("div")!).getByRole("textbox");
+    await user.clear(price);
+    await user.type(price, "70");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const saved = onSave.mock.calls[0][1].payments as Array<{ allocations: Array<{ placementId: string; amount: number }> }>;
+    const byPlacement = (id: string) => saved.flatMap((p) => p.allocations).filter((a) => a.placementId === id).reduce((sum, a) => sum + a.amount, 0);
+    expect(byPlacement("placement-1")).toBeLessThanOrEqual(70);
+    expect(byPlacement("placement-2")).toBeLessThanOrEqual(15);
+  });
+
+  it("re-splits a followed amount when a placement price is lowered afterwards", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const twoChannels = {
+      ...base,
+      placements: [
+        { ...base.placements[0], agreedPrice: "100" },
+        { ...base.placements[0], id: "placement-2", telegramChannelId: "channel-2", agreedPrice: "100" },
+      ],
+      payments: [{ ...base.payments![0], amount: "50", allocations: [{ id: "allocation-1", telegramAdSalePlacementId: "placement-1", amount: "50", currency: "UAH" }] }],
+    } as never;
+    render(
+      <SaleDetailsModal open onClose={vi.fn()} sale={twoChannels} accounts={[]}
+        channels={[{ id: "channel-1", title: "Psychology" }, { id: "channel-2", title: "Travel" }] as never}
+        productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amount);
+    await user.type(amount, "80");
+    await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
+    const price = within(screen.getByText("Price (UAH)").closest("div")!).getByRole("textbox");
+    await user.clear(price);
+    await user.type(price, "70");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(twoChannels, expect.objectContaining({
+      placements: [expect.objectContaining({ id: "placement-1", agreedPrice: 70 })],
+      payments: [expect.objectContaining({ amount: 80, allocations: [{ placementId: "placement-1", amount: 70 }, { placementId: "placement-2", amount: 10 }] })],
+    })));
+  });
+
+  it("blocks a manual allocation that would only fit after another payment saves, instead of saving part of the deal", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const twoPayments = {
+      ...base,
+      placements: [
+        { ...base.placements[0], agreedPrice: "100" },
+        { ...base.placements[0], id: "placement-2", telegramChannelId: "channel-2", agreedPrice: "100" },
+      ],
+      payments: [
+        { ...base.payments![0], id: "payment-1", amount: "50", allocations: [{ id: "a-1", telegramAdSalePlacementId: "placement-1", amount: "50", currency: "UAH" }] },
+        { ...base.payments![0], id: "payment-2", amount: "40", allocations: [{ id: "a-2", telegramAdSalePlacementId: "placement-2", amount: "40", currency: "UAH" }] },
+      ],
+    } as never;
+    render(
+      <SaleDetailsModal open onClose={vi.fn()} sale={twoPayments} accounts={[]}
+        channels={[{ id: "channel-1", title: "Psychology" }, { id: "channel-2", title: "Travel" }] as never}
+        productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amounts = screen.getAllByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amounts[0]);
+    await user.type(amounts[0], "90");
+    for (const summary of screen.getAllByText(/Revenue allocations/)) await user.click(summary);
+    const second = screen.getAllByLabelText(/Allocation for /).slice(2);
+    await user.clear(second[1]);
+    await user.type(second[0], "40");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/Payments together exceed the agreed price of Psychology/)).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  const twoChannelSale = (prices: [string, string], payments: Array<{ id: string; amount: string; allocations: Array<[string, string]> }>) => {
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    return {
+      ...base,
+      placements: [
+        { ...base.placements[0], agreedPrice: prices[0] },
+        { ...base.placements[0], id: "placement-2", telegramChannelId: "channel-2", agreedPrice: prices[1] },
+      ],
+      payments: payments.map(({ id, amount, allocations }) => ({
+        ...base.payments![0], id, amount,
+        allocations: allocations.map(([placementId, value], index) => ({ id: `${id}-${index}`, telegramAdSalePlacementId: placementId, amount: value, currency: "UAH" })),
+      })),
+    } as never;
+  };
+  const renderTwoChannels = (fixture: never, onSave: ReturnType<typeof vi.fn>) => render(
+    <SaleDetailsModal open onClose={vi.fn()} sale={fixture} accounts={[]}
+      channels={[{ id: "channel-1", title: "Psychology" }, { id: "channel-2", title: "Travel" }] as never}
+      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave as ComponentProps<typeof SaleDetailsModal>["onSave"]} onAction={vi.fn()} />,
+  );
+  const setPrice = async (user: ReturnType<typeof userEvent.setup>, channel: string, value: string) => {
+    await user.click(screen.getByRole("button", { name: `Edit placement ${channel}` }));
+    const price = within(screen.getByText("Price (UAH)").closest("div")!).getByRole("textbox");
+    await user.clear(price);
+    await user.type(price, value);
+  };
+
+  it("never rewrites an unchanged payment's historical shares when another channel's price is edited", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const historical = twoChannelSale(["100", "100"], [{ id: "payment-1", amount: "50", allocations: [["placement-1", "70"]] }]);
+    renderTwoChannels(historical, onSave);
+    await setPrice(user, "Travel", "80");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const saved = onSave.mock.calls[0][1] as { placements: Array<{ id: string; agreedPrice: number }>; payments: unknown[] };
+    expect(saved.placements).toEqual([expect.objectContaining({ id: "placement-2", agreedPrice: 80 })]);
+    expect(saved.payments).toEqual([]);
+  });
+
+  it("does not block a time edit on a paid legacy deal with zero prices", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    // The read model reports financeSkipped=false for paid deals even when the stored flag is true.
+    const legacy = twoChannelSale(["0", "0"], [{ id: "payment-1", amount: "10", allocations: [["placement-1", "10"]] }]);
+    renderTwoChannels(legacy, onSave);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const time = within(screen.getByText("Paid time").closest("div")!).getByRole("textbox");
+    await user.clear(time);
+    await user.type(time, "07:15");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(legacy, expect.objectContaining({
+      payments: [expect.objectContaining({ allocations: [{ placementId: "placement-1", amount: 10 }] })],
+    })));
+    expect(screen.queryByText(/exceed the agreed price/)).toBeNull();
+  });
+
+  it("allocates a raised amount against a price raised in the same edit, in either input order", async () => {
+    for (const priceFirst of [true, false]) {
+      const user = userEvent.setup();
+      const onSave = vi.fn().mockResolvedValue(undefined);
+      const fixture = twoChannelSale(["100", "100"], [{ id: "payment-1", amount: "200", allocations: [["placement-1", "100"], ["placement-2", "100"]] }]);
+      const { unmount } = renderTwoChannels(fixture, onSave);
+      const raiseAmount = async () => {
+        await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+        const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+        await user.clear(amount);
+        await user.type(amount, "250");
+      };
+      if (priceFirst) {
+        await setPrice(user, "Psychology", "150");
+        await user.click(screen.getByRole("button", { name: "Back to deal" }));
+      }
+      await raiseAmount();
+      if (!priceFirst) await setPrice(user, "Psychology", "150");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(onSave).toHaveBeenCalledWith(fixture, expect.objectContaining({
+        placements: [expect.objectContaining({ id: "placement-1", agreedPrice: 150 })],
+        payments: [expect.objectContaining({ amount: 250, allocations: [{ placementId: "placement-1", amount: 150 }, { placementId: "placement-2", amount: 100 }] })],
+      })));
+      unmount();
+    }
+  });
+
+  type Deal = import("@telegram-system/shared").TelegramAdSale;
+  type SavedPayment = { amount: number; allocations: Array<{ placementId: string; amount: number }> };
+  const uahDeal = (prices: string[], amount: string, shares: string[]) => {
+    const base = sale as unknown as Deal;
+    return {
+      ...base,
+      placements: prices.map((agreedPrice, index) => ({ ...base.placements[0], id: `placement-${index + 1}`, telegramChannelId: `channel-${index + 1}`, agreedPrice })),
+      payments: [{ ...base.payments![0], amount, allocations: shares.map((share, index) => ({ id: `a-${index}`, telegramAdSalePlacementId: `placement-${index + 1}`, amount: share, currency: "UAH" })) }],
+    } as never as Deal;
+  };
+  const renderUah = (deal: Deal, onSave: ReturnType<typeof vi.fn>) => render(
+    <SaleDetailsModal open onClose={vi.fn()} sale={deal as never} accounts={[]}
+      channels={deal.placements.map((placement, index) => ({ id: placement.telegramChannelId, title: `Channel ${index + 1}` })) as never}
+      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave as ComponentProps<typeof SaleDetailsModal>["onSave"]} onAction={vi.fn()} />,
+  );
+  /** The saved payload after JSON, checked by the API's real validator (Prisma Decimal) with the saved prices applied first. */
+  const serverAccepts = (deal: Deal, onSave: ReturnType<typeof vi.fn>) => {
+    const saved = JSON.parse(JSON.stringify(onSave.mock.calls[0][1])) as { placements: Array<{ id: string; agreedPrice: number }>; payments: SavedPayment[] };
+    const payment = saved.payments[0];
+    const placements = deal.placements.map((placement) => ({
+      id: placement.id, telegramChannelId: placement.telegramChannelId, status: placement.status, publishedAt: null,
+      agreedPrice: decimal(saved.placements.find((item) => item.id === placement.id)?.agreedPrice ?? placement.agreedPrice), currency: "UAH",
+      paymentAllocations: deal.payments!.flatMap((stored) => (stored.allocations ?? [])
+        .filter((allocation) => allocation.telegramAdSalePlacementId === placement.id)
+        .map((allocation) => ({ telegramAdSalePaymentId: stored.id, amount: decimal(allocation.amount), currency: "UAH", payment: { status: "ACTIVE" } }))),
+    }));
+    const kept = keptByServer(deal.payments!.find((stored) => stored.id === "payment-1"), payment.amount, payment.allocations);
+    validatePaymentAllocations(kept.amount, kept.allocations, placements, false, "UAH", "payment-1");
+    return payment;
+  };
+  const typeAmount = async (user: ReturnType<typeof userEvent.setup>, value: string) => {
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const input = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(input);
+    await user.type(input, value);
+  };
+
+  it("sends shares the server's Decimal validator accepts after JSON serialization", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const deal = uahDeal(["0.01", "200000", "1"], "100.5", ["0.01", "99.99", "0.5"]);
+    renderUah(deal, onSave);
+    await typeAmount(user, "100000.12350427649");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const payment = serverAccepts(deal, onSave);
+    expect(payment.amount).toBe(100000.12350427649);
+    // The changed share is cut to what a JSON number carries; the 9e-11 left over stays unallocated.
+    expect(payment.allocations).toEqual([
+      { placementId: "placement-1", amount: 0.01 },
+      { placementId: "placement-2", amount: 99999.6135042764 },
+      { placementId: "placement-3", amount: 0.5 },
+    ]);
+  });
+
+  it("shows an unallocated remainder of any size instead of rounding it to 0.00", async () => {
+    const user = userEvent.setup();
+    renderUah(uahDeal(["200000"], "100000.12350427649", ["100000.12350427"]), vi.fn());
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByText(/Revenue allocations/));
+    expect(screen.getByText("Unallocated cash: 0.00000000649 UAH.")).toBeVisible();
+  });
+
+  it("keeps stored float noise and still passes the server when the amount and a price change together", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const deal = uahDeal(["99", "1", "1", "1"], "99.03", ["99", "0.010000000000000005", "0.010000000000000005", "0.00999999999999999"]);
+    renderUah(deal, onSave);
+    await setPrice(user, "Channel 1", "100");
+    await user.click(screen.getByRole("button", { name: "Back to deal" }));
+    await typeAmount(user, "100.03");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const payment = serverAccepts(deal, onSave);
+    // Stored shares are sent as they are; the changed share takes the whole change, as the server sums exactly.
+    expect(payment.allocations).toEqual([
+      { placementId: "placement-1", amount: 100 },
+      { placementId: "placement-2", amount: 0.010000000000000005 },
+      { placementId: "placement-3", amount: 0.010000000000000005 },
+      { placementId: "placement-4", amount: 0.00999999999999999 },
+    ]);
+  });
+
+  it("blocks a share finer than the money column stores (DECIMAL(65,30)) before saving", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderUah(uahDeal(["100", "1"], "100", ["99", "0"]), onSave);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByText(/Revenue allocations/));
+    const share = screen.getByLabelText(/Allocation for Channel 2/);
+    await user.clear(share);
+    await user.type(share, "0.0000000000000000000000000000005");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Amounts can have at most 30 digits after the decimal point.")).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("never blocks a time edit on historical shares with noise digits", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    // Stored exactly; the amount and shares are resent as JSON numbers (100 and 1e-18), which the server reads as the stored Decimals.
+    const deal = uahDeal(["100", "1"], "100.000000000000000001", ["100", "0.000000000000000001"]);
+    renderUah(deal, onSave);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const time = within(screen.getByText("Paid time").closest("div")!).getByRole("textbox");
+    await user.clear(time);
+    await user.type(time, "07:15");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(serverAccepts(deal, onSave).allocations).toEqual([
+      { placementId: "placement-1", amount: 100 },
+      { placementId: "placement-2", amount: 1e-18 },
+    ]);
+  });
+
+  it("has no free switch in the deal form, only in the finance transaction editor", async () => {
+    const user = userEvent.setup();
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={vi.fn()} onAction={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Free placement" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Free" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    expect(screen.getByRole("button", { name: "Free" })).toBeVisible();
+  });
+
+  it("saves a zero payment and zero prices when the free switch of the finance transaction is on", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    expect(screen.getByText(/Payments will be set to 0/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
+      placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
+      payments: [expect.objectContaining({ amount: 0, allocations: [] })],
+      freeDeal: true,
+    })));
+    expect(screen.queryByText(/greater than zero/)).toBeNull();
+  });
+
+  it("drops the free choice when the transaction editor is closed, so Save does not zero prices", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    expect(screen.getByRole("button", { name: "Free" })).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    if (onSave.mock.calls.length) expect(onSave.mock.calls[0][1]).not.toHaveProperty("freeDeal");
+  });
+
+  it("offers the free switch for a deal without a payment and saves zero prices with no payment", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const unpaid = { ...(sale as object), payments: [] } as unknown as typeof sale;
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={unpaid} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create finance transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    expect(screen.getByText(/no payment needed/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(unpaid, expect.objectContaining({
+      placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
+      payments: [],
+      freeDeal: true,
+    })));
+    expect(screen.queryByText(/greater than zero/)).toBeNull();
+  });
+
+  it("still rejects zeroing a recorded payment when the free switch is off", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amount);
+    await user.type(amount, "0");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/Enter a payment amount greater than zero/)).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps a historical zero-amount payment editable", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const base = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const zero = { ...base, payments: [{ ...base.payments![0], amount: "0", allocations: [] }] } as never;
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={zero} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const time = within(screen.getByText("Paid time").closest("div")!).getByRole("textbox");
+    await user.clear(time);
+    await user.type(time, "07:15");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(zero, expect.objectContaining({
+      payments: [expect.objectContaining({ amount: 0, allocations: [] })],
+    })));
+  });
+
+  it("changes the whole deal to another currency only after an explicit confirmation", async () => {
+    const user = userEvent.setup();
+    const onChangeCurrency = vi.fn().mockRejectedValueOnce(new Error("This deal has 2 payments.")).mockResolvedValue(undefined);
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    const accounts = [
+      { id: "account-1", name: "Main account", currency: "UAH", isActive: true },
+      { id: "usd-account", name: "Dollar account", currency: "USD", isActive: true },
+    ] as never;
+    render(<SaleDetailsModal open onClose={onClose} sale={sale} accounts={accounts} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} onChangeCurrency={onChangeCurrency} />);
+    const pickDollarAccount = async () => {
+      await user.click(screen.getByRole("button", { name: /Main account/ }));
+      await user.click(screen.getByRole("button", { name: /Dollar account \(USD\)/ }));
+    };
+
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await pickDollarAccount();
+    expect(screen.getByText("Change the deal currency from UAH to USD? Amounts stay the same; there is no conversion.")).toBeTruthy();
+    expect(onChangeCurrency).not.toHaveBeenCalled();
+
+    // Declining keeps the payment on its account, in the deal currency.
+    await user.click(screen.getByRole("button", { name: "Keep UAH" }));
+    expect(screen.queryByText(/Change the deal currency/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Amount (UAH)" })).toBeTruthy();
+
+    // A refusal from the server is shown and the deal stays open.
+    await pickDollarAccount();
+    await user.click(screen.getByRole("button", { name: "Change currency to USD" }));
+    expect(await screen.findByText("This deal has 2 payments.")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Change currency to USD" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onChangeCurrency).toHaveBeenLastCalledWith(sale, { currency: "USD", accountId: "usd-account" });
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });
 
+const saleId = "sale-1";
 const sale = {
-  id: "sale-1",
+  id: saleId,
   advertiserName: "@astrakarmaved",
   advertiserTelegram: "@astrakarmaved",
   advertiserTelegramSnapshot: "@astrakarmaved",

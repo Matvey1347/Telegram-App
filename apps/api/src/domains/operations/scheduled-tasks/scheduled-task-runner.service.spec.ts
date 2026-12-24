@@ -78,6 +78,12 @@ describe('ScheduledTaskRunnerService', () => {
         }),
       },
     };
+    Object.assign(prisma, {
+      $transaction: jest.fn(
+        (work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) =>
+          typeof work === 'function' ? work(prisma) : Promise.all(work),
+      ),
+    });
     const locks = {
       acquire: jest.fn().mockResolvedValue(true),
       renew: jest.fn().mockResolvedValue({ count: 1 }),
@@ -245,6 +251,32 @@ describe('ScheduledTaskRunnerService', () => {
     }
   });
 
+  it('repeats an unfinished occurrence after the requested pause instead of the next slot', async () => {
+    jest.useFakeTimers().setSystemTime(claimTime);
+    try {
+      const { runner, definition, config, prisma } = setup();
+      definition.execute.mockResolvedValue({
+        summary: 'part',
+        continueAfterMs: 600_000,
+      });
+      await runner.executeScheduledOccurrence(definition, config);
+      // Run result and pause are saved in one transaction, so a restart
+      // cannot keep the result and lose the pause (the claim is the first one).
+      expect(
+        (prisma as unknown as { $transaction: jest.Mock }).$transaction,
+      ).toHaveBeenCalledTimes(2);
+      expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            nextScheduledRunAt: new Date(claimTime.getTime() + 600_000),
+          }),
+        }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('recovers an expired RUNNING occurrence without creating a duplicate run', async () => {
     const { running, ...fixture } = setup();
     fixture.prisma.scheduledTaskRun.findUnique.mockResolvedValue(running);
@@ -303,5 +335,29 @@ describe('ScheduledTaskRunnerService', () => {
         failureReason: expect.stringContaining('[REDACTED]'),
       }),
     );
+  });
+
+  it('releases the claim at once when a closed pool breaks the run', async () => {
+    const fixture = setup({
+      execute: jest
+        .fn()
+        .mockRejectedValue(new Error('Cannot use a pool after calling end')),
+    });
+    fixture.prisma.scheduledTaskRun.update.mockRejectedValue(
+      new Error('Cannot use a pool after calling end'),
+    );
+    await expect(
+      fixture.runner.executeScheduledOccurrence(
+        fixture.definition,
+        fixture.config,
+      ),
+    ).rejects.toThrow('pool');
+    expect(
+      fixture.prisma.scheduledTaskConfig.updateMany,
+    ).toHaveBeenLastCalledWith({
+      where: { id: fixture.config.id, scheduledClaimOwner: expect.any(String) },
+      data: { scheduledClaimOwner: null, scheduledClaimExpiresAt: null },
+    });
+    expect(fixture.locks.release).toHaveBeenCalled();
   });
 });

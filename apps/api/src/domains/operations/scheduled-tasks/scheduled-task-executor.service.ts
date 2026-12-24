@@ -1,6 +1,9 @@
+import { TelegramAiPostingAutopilotRetentionService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot-retention.service';
+import { AgentRuntimeService } from '../agents/agent-runtime.service';
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
+import { WorkspaceJobRetentionService } from '../workspace-jobs/workspace-job-retention.service';
 import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-discovery/lead-retention.service';
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
@@ -16,6 +19,10 @@ import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots
 import { DailyAnalyticsSyncService } from '../../telegram/telegram-sync/daily-analytics-sync.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramWorkspaceSyncTasksService } from '../../telegram/telegram-sync/telegram-workspace-sync-tasks.service';
+import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
+import { TelegramPublisherRightsPrecheckService } from '../../telegram/telegram-channels/telegram-publisher-rights-precheck.service';
+import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
+import { TelegramOrganicBotPublicationReportService } from '../../telegram/telegram-channels/telegram-organic-bot-publication-report.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import type {
   ScheduledTaskExecutionContext,
@@ -32,15 +39,23 @@ export class ScheduledTaskExecutorService {
   constructor(private readonly moduleRef: ModuleRef) {}
 
   readonly executors = {
+    'agents.run_due': async () => {
+      const result = await this.moduleRef
+        .get(AgentRuntimeService, { strict: false })
+        .processDue();
+      return { summary: `Checked ${result.agents} due agents, ran ${result.runs} times.`, skipped: result.agents === 0 };
+    },
     'telegram.ai_posting.autopilot': async () => {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
-      const result = await autopilot.processDueBatch(1);
+      const result = await autopilot.processDueBatch();
       return { summary: `Processed ${result.processed} AI Posting channels; ${result.failed} failed.`, details: result };
     },
     'telegram.managed_posts.publish_due': async () => {
       const result = await (
         await this.telegramManagedPostReconciliationService()
       ).publishDueLocallyScheduledManagedPosts();
+      // Rearm the overdue report only after a run that already was due.
+      notifyScheduledTaskDueWorkChanged('telegram.managed_posts.overdue_alert');
       if (result.published > 0) {
         notifyScheduledTaskDueWorkChanged(
           'telegram.managed_posts.reconcile_due',
@@ -89,14 +104,62 @@ export class ScheduledTaskExecutorService {
         summary: `Published ${result.localDelivery.published} locally scheduled managed posts; ${result.localDelivery.failed} failed. Checked ${result.checked} identities; verified ${result.verified}, missing ${result.missing}. Reconciled ${lifecycleResult.reconciled} ad placements, ${mutualResult.reconciled} mutual-promotion deliveries, and ${directResult.processed} direct-promotion plans. Deleted ${result.autoDeletion.deleted} posts whose lifetime elapsed.`,
       };
     },
+    'telegram.managed_posts.organic_bot_report': async () => {
+      const reports = await this.moduleRef.resolve(
+        TelegramOrganicBotPublicationReportService,
+        undefined,
+        { strict: false },
+      );
+      const { selected, sent, failed } = await reports.processDue();
+      return {
+        summary: `Selected ${selected} organic publications, sent ${sent} notifications, ${failed} failed.`,
+        skipped: selected === 0,
+      };
+    },
+    'telegram.managed_posts.overdue_alert': async () => {
+      const service = await this.moduleRef.resolve(
+        TelegramOverduePostAlertService,
+        undefined,
+        { strict: false },
+      );
+      const { checked, sent, failed } = await service.processOverdue();
+      return {
+        summary: `Checked ${checked} overdue posts; reported ${sent}, ${failed} not delivered.`,
+        skipped: checked === 0,
+      };
+    },
+    'telegram.managed_posts.rights_precheck': async () => {
+      const precheck = await this.moduleRef.resolve(
+        TelegramPublisherRightsPrecheckService,
+        undefined,
+        { strict: false },
+      );
+      const { checked, warned } = await precheck.processUpcoming();
+      return {
+        summary: `Checked bot rights of ${checked} channels, warned ${warned}.`,
+        skipped: checked === 0,
+      };
+    },
     'telegram.channels.full_sync': (context: ScheduledTaskExecutionContext) =>
       this.fullSyncService().then(async (service) => {
+        const workspaceId = this.requireWorkspace(context);
         const result = await service.syncWorkspace({
-          workspaceId: this.requireWorkspace(context),
+          workspaceId,
           actor: { type: 'SCHEDULED_TASK' },
         });
+        // The daily sync refreshes channel access; re-evaluate the tasks
+        // armed by it (such as invite-link discovery) once a day.
+        notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
         return { summary: result.summary, details: result };
       }),
+    'telegram.invite_links.sync': (context: ScheduledTaskExecutionContext) =>
+      this.moduleRef
+        .resolve(TelegramInviteLinksAutoSyncService, undefined, {
+          strict: false,
+        })
+        .then((service) =>
+          service.syncWorkspace(this.requireWorkspace(context)),
+        ),
     'telegram.post_metrics.sync': (context: ScheduledTaskExecutionContext) =>
       this.telegramWorkspaceSyncTasks().then((service) =>
         service.syncPostMetricsForWorkspace(this.requireWorkspace(context)),
@@ -234,8 +297,20 @@ export class ScheduledTaskExecutorService {
           })
         ).cleanup(),
       ]);
+      const jobs = await (
+        await this.moduleRef.resolve(WorkspaceJobRetentionService, undefined, {
+          strict: false,
+        })
+      ).cleanup();
+      const autopilotRuns = await (
+        await this.moduleRef.resolve(
+          TelegramAiPostingAutopilotRetentionService,
+          undefined,
+          { strict: false },
+        )
+      ).cleanup();
       return {
-        summary: `Deleted ${result.updateLogs} bot updates, ${result.deliveries} deliveries, ${result.scheduledTaskRuns} task runs, and ${result.systemBotUpdateLogs} system bot updates; AI retention removed ${ai.operations} operations, ${ai.daily} daily counters, and ${ai.budgetPeriods} budget periods; removed ${drafts} expired CRM AI drafts; removed ${leads.observations} lead observations and ${leads.candidates} transient candidates, ${leads.qualifications} qualifications and ${leads.drafts} candidate drafts; removed ${chatReceipts} expired chat action receipts.`,
+        summary: `Deleted ${result.updateLogs} bot updates, ${result.deliveries} deliveries, ${result.scheduledTaskRuns} task runs, ${result.systemBotUpdateLogs} system bot updates, and ${result.systemBotLinkTokens} expired system bot link tokens; AI retention removed ${ai.operations} operations, ${ai.daily} daily counters, and ${ai.budgetPeriods} budget periods; removed ${drafts} expired CRM AI drafts; removed ${leads.observations} lead observations and ${leads.candidates} transient candidates, ${leads.qualifications} qualifications and ${leads.drafts} candidate drafts; removed ${chatReceipts} expired chat action receipts; removed ${jobs.deleted} finished workspace jobs and ended ${jobs.orphaned} of unsupported kinds; removed ${autopilotRuns} expired autopilot runs.`,
       };
     },
   } satisfies Record<

@@ -23,6 +23,7 @@ import {
   validateReferenceGraph,
 } from '@consumer-finance/api/portability/finance-import-validation';
 import { validateFinanceImportLedger } from '@consumer-finance/api/portability/finance-import-ledger-validator';
+import { validateFinanceImportRefunds } from './finance-import-refund-validator';
 
 const FORMAT = 'telegram-system.consumer-finance';
 const MAX_TOTAL_ROWS = 5_000;
@@ -83,7 +84,9 @@ export function validateFinanceImportDocument(
   exactKeys(
     rawData,
     'data',
-    version === 1 ? sections : [...sections, 'debtSettlementHistory'],
+    version === 1
+      ? sections
+      : [...sections, 'debtSettlementHistory', 'debtGrowths'],
   );
   const data = Object.fromEntries(
     sections.map((section) => [
@@ -105,9 +108,21 @@ export function validateFinanceImportDocument(
           debtSettlementHistoryFields,
         )
       : [];
+  const growths =
+    version === 2
+      ? validateRows(rawData.debtGrowths, 'debtGrowths', [
+          'ref',
+          'debtRef',
+          'transactionRef',
+          'amount',
+          'debtVersion',
+          'reversedDebtVersion',
+          'createdAt',
+        ])
+      : [];
   const total = sections.reduce(
     (sum, section) => sum + data[section].length,
-    settlements.length,
+    settlements.length + growths.length,
   );
   const itemTotal = data.transactions.reduce(
     (sum, row) => sum + (Array.isArray(row.items) ? row.items.length : 0),
@@ -126,7 +141,39 @@ export function validateFinanceImportDocument(
     categoryByRef,
     transactionByRef,
   } = validateFinanceImportLedger(data);
+  const growthPairs = new Set<string>();
+  const debtRefs = refs(data, 'debts');
+  for (const [index, row] of growths.entries()) {
+    const path = `data.debtGrowths[${index}]`;
+    requireRef(row.debtRef, `${path}.debtRef`, debtRefs);
+    requireRef(
+      row.transactionRef,
+      `${path}.transactionRef`,
+      transactionRefs,
+      row.reversedDebtVersion !== undefined,
+    );
+    text(row.amount, `${path}.amount`, { max: 80 });
+    try {
+      const amount = new Prisma.Decimal(row.amount as string);
+      if (
+        !amount.isFinite() ||
+        !amount.gt(0) ||
+        !amount.eq(amount.toDecimalPlaces(30)) ||
+        amount.gte('1e35')
+      )
+        fail(`${path}.amount`, 'Expected a positive amount');
+    } catch {
+      fail(`${path}.amount`, 'Expected a positive amount');
+    }
+    instant(row.createdAt, `${path}.createdAt`);
+    if (row.transactionRef == null) continue;
+    const pair = JSON.stringify([row.debtRef, row.transactionRef]);
+    if (growthPairs.has(pair))
+      fail(path, 'Duplicate debt and transaction pair');
+    growthPairs.add(pair);
+  }
   const transferRefs = refs(data, 'transfers');
+  validateFinanceImportRefunds(data.transactions, data.debts, growths, accountByRef, transactionByRef);
   const goalRefs = refs(data, 'savingsGoals');
   const investmentRefs = refs(data, 'investments');
   const regularPaymentRefs = refs(data, 'regularPayments');
@@ -193,6 +240,7 @@ export function validateFinanceImportDocument(
     version,
     debts: data.debts,
     settlements,
+    growths,
     accountRefs,
     accountByRef,
     transactionRefs,

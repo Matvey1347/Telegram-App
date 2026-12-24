@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { TelegramSystemBotWorkflowStatus } from '@prisma/client';
 import {
   compactSystemBotInlineKeyboard,
@@ -59,13 +60,13 @@ export function renderTelegramSystemBotAdSaleCard(input: {
           inline_keyboard: [
             [
               {
-                text: '➕ Create new advertising',
+                text: `${nxIcon('add')} Create new advertising`,
                 callback_data: `${prefix}mode.new`,
               },
             ],
             [
               {
-                text: '🔗 Attach post to existing advertising',
+                text: `${nxIcon('link')} Attach post to existing advertising`,
                 callback_data: `${prefix}mode.existing`,
               },
             ],
@@ -179,7 +180,7 @@ export function renderTelegramSystemBotAdSaleCard(input: {
   return input.notice
     ? {
         ...card,
-        text: `⚠️ ${escapeSystemBotHtml(input.notice)}\n\n${card.text}`,
+        text: `${nxIcon('error')} ${escapeSystemBotHtml(input.notice)}\n\n${card.text}`,
       }
     : card;
 }
@@ -191,7 +192,7 @@ function terminalCard(
   if (workflow.status === TelegramSystemBotWorkflowStatus.COMPLETED) {
     return {
       text: [
-        '✅ Ad Sale recorded',
+        `${nxIcon('successful')} Ad Sale recorded`,
         `Sale: ${workflow.resultAdSaleId}`,
         workflow.resultManagedPostId
           ? `Post: ${workflow.resultManagedPostId}`
@@ -204,7 +205,7 @@ function terminalCard(
   }
   if (workflow.status === TelegramSystemBotWorkflowStatus.FAILED) {
     return {
-      text: `⚠️ ${escapeSystemBotHtml(workflow.lastError ?? 'Ad Sale failed.')}`,
+      text: `${nxIcon('error')} ${escapeSystemBotHtml(workflow.lastError ?? 'Ad Sale failed.')}`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
@@ -234,12 +235,12 @@ function accountCard(
       inline_keyboard: [
         ...compactSystemBotInlineKeyboard(
           (options.accounts ?? []).map((item, index) => ({
-            text: `${systemBotEmoji(item.iconPresentation, '💳')} ${item.name}${item.assignedMemberName ? ` · ${item.assignedMemberName}` : ''} (${item.currency})`,
+            text: `${systemBotEmoji(item.iconPresentation, nxIcon('costs'))} ${item.name}${item.assignedMemberName ? ` · ${item.assignedMemberName}` : ''} (${item.currency})`,
             callback_data: `${prefix}account.${index}`,
           })),
         ),
-        [{ text: '⏭ Skip finance', callback_data: `${prefix}finance.skip` }],
-        [{ text: '👤 Change member', callback_data: `${prefix}member.change` }],
+        [{ text: `${nxIcon('skip')} Skip finance`, callback_data: `${prefix}finance.skip` }],
+        [{ text: `${nxIcon('user')} Change member`, callback_data: `${prefix}member.change` }],
         navigation,
       ],
     },
@@ -258,13 +259,13 @@ function targetCard(
   );
   const channels = compactSystemBotInlineKeyboard(
     (options.channels ?? []).map((item, index) => ({
-      text: `${selected.has(item.id) ? '✓ ' : ''}${storedTelegramIconText(item.presentationIcon?.emoji, '📢')} ${item.title}`,
+      text: `${selected.has(item.id) ? '✓ ' : ''}${storedTelegramIconText(item.presentationIcon?.emoji, nxIcon('channel'))} ${item.title}`,
       callback_data: `${prefix}target.channel.${index}`,
     })),
   );
   const networks = (options.networks ?? []).map((item, index) => [
     {
-      text: `🌐 ${item.name} (${item.channelCount})`,
+      text: `${nxIcon('network')} ${item.name} (${item.channelCount})`,
       callback_data: `${prefix}target.network.${index}`,
     },
   ]);
@@ -314,7 +315,7 @@ function contentCard(
           ? [
               [
                 {
-                  text: '📚 Select existing post',
+                  text: `${nxIcon('library')} Select existing post`,
                   callback_data: `${prefix}content.existing`,
                 },
               ],
@@ -344,11 +345,11 @@ function formatCard(
           ? [
               [
                 {
-                  text: '✏️ Edit text',
+                  text: `${nxIcon('edit')} Edit text`,
                   callback_data: `${prefix}content.edit_text`,
                 },
                 {
-                  text: '🔗 Edit buttons',
+                  text: `${nxIcon('link')} Edit buttons`,
                   callback_data: `${prefix}content.edit_buttons`,
                 },
               ],
@@ -375,11 +376,11 @@ function deliveryCard(
     text: `${summary}\n\nWhat should happen with the post?`,
     reply_markup: {
       inline_keyboard: [
-        [{ text: '📝 Save draft', callback_data: `${prefix}delivery.draft` }],
+        [{ text: `${nxIcon('draft')} Save draft`, callback_data: `${prefix}delivery.draft` }],
         [
-          { text: '🕒 Schedule', callback_data: `${prefix}delivery.schedule` },
+          { text: `${nxIcon('clock')} Schedule`, callback_data: `${prefix}delivery.schedule` },
           {
-            text: '🚀 Publish now',
+            text: `${nxIcon('publish')} Publish now`,
             callback_data: `${prefix}delivery.publish`,
           },
         ],

@@ -8,6 +8,7 @@ import type {
   TelegramManagedPostCalendarItem,
 } from "@telegram-system/shared";
 import type { TelegramChannel, TelegramChannelNetwork } from "../../api";
+import { ZERO, dec, jsonSafeBelow, max, min, sent, text } from "./payment-money";
 
 export type TelegramAdCalendarView = "week" | "month" | "list";
 export type TelegramAdSalesCalendarRangeMode = "week" | "month" | "threeMonths";
@@ -98,6 +99,28 @@ export function toNumber(value: string | number | null | undefined) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * Sums money amounts without float noise (0.57 + 1.34 is 1.9100000000000001
+ * in JavaScript): the result is rounded to the finest fraction an input has.
+ */
+export function sumMoneyAmounts(values: Array<string | number | null | undefined>) {
+  let sum = 0;
+  let digits = 0;
+  for (const value of values) {
+    const amount = toNumber(value);
+    digits = Math.max(digits, fractionDigits(amount));
+    sum += amount;
+  }
+  return Number(sum.toFixed(Math.min(digits, 100)));
+}
+
+/** Fraction digits of a number, also in exponent form (1e-7 has 7). */
+function fractionDigits(value: number) {
+  const [mantissa, exponent = "0"] = String(value).toLowerCase().split("e");
+  const fraction = mantissa.split(".")[1]?.length ?? 0;
+  return Math.max(0, fraction - Number(exponent));
+}
+
 export function formatPercentValue(value: number) {
   return Math.max(0, Number(value.toFixed(2)));
 }
@@ -125,6 +148,13 @@ export function buildUnderpricingSummary(params: {
   };
 }
 
+/**
+ * Splits a new payment across unpaid placements in order, exactly as the
+ * server checks it: each share fits the placement's price next to what is
+ * already allocated there, and the shares never exceed the amount. A share is
+ * cut to the digits a JSON number carries; what is cut stays unallocated.
+ * Totals are exact decimal strings.
+ */
 export function autoAllocatePayment(params: {
   amount: number;
   placements: Array<{
@@ -134,31 +164,20 @@ export function autoAllocatePayment(params: {
   }>;
 }): {
   allocations: TelegramAdPaymentAllocationDraft[];
-  allocatedTotal: number;
-  unallocatedAmount: number;
+  allocatedTotal: string;
+  unallocatedAmount: string;
 } {
-  let remaining = Math.max(0, params.amount);
+  const amount = sent(params.amount);
+  let remaining = amount;
   const allocations: TelegramAdPaymentAllocationDraft[] = [];
   for (const placement of params.placements) {
-    const unpaid = Math.max(
-      0,
-      toNumber(placement.agreedPrice) - toNumber(placement.paidAllocatedAmount),
-    );
-    if (unpaid <= 0 || remaining <= 0) continue;
-    const amount = Math.min(unpaid, remaining);
-    allocations.push({ placementId: placement.id, amount });
-    remaining = Math.max(0, Number((remaining - amount).toFixed(2)));
+    const unpaid = max(ZERO, dec(placement.agreedPrice) - dec(placement.paidAllocatedAmount));
+    const share = jsonSafeBelow(min(unpaid, remaining));
+    if (share <= ZERO) continue;
+    allocations.push({ placementId: placement.id, amount: Number(text(share)) });
+    remaining -= share;
   }
-  const allocatedTotal = Number(
-    allocations.reduce((sum, item) => sum + item.amount, 0).toFixed(2),
-  );
-  return {
-    allocations,
-    allocatedTotal,
-    unallocatedAmount: Number(
-      Math.max(0, params.amount - allocatedTotal).toFixed(2),
-    ),
-  };
+  return { allocations, allocatedTotal: text(amount - remaining), unallocatedAmount: text(remaining) };
 }
 
 export function expandNetworkChannelIds(params: {

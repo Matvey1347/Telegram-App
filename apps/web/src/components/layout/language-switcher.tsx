@@ -1,27 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Coins, Languages } from "lucide-react";
-import { accountApi, type AccountMe } from "@/lib/api";
-import { CURRENCIES, currencyPresentation, type AccountShell } from "@telegram-system/shared";
+import { CURRENCIES, currencyPresentation } from "@telegram-system/shared";
 import { useI18n } from "@/providers/i18n-provider";
-import type { TranslationKey } from "@/i18n/catalog";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
-
-const options = [
-  { locale: "en" as const, flag: "🇬🇧", labelKey: "navigation.english" },
-  { locale: "ru" as const, flag: "🇷🇺", labelKey: "navigation.russian" },
-] as const satisfies readonly {
-  locale: "en" | "ru";
-  flag: string;
-  labelKey: TranslationKey;
-}[];
+import { LOCALE_OPTIONS, useLocalePreference } from "./use-locale-preference";
 
 export function LanguageSwitcher() {
-  const { locale, setLocale, t } = useI18n();
-  const queryClient = useQueryClient();
+  const { t } = useI18n();
+  const { locale, update } = useLocalePreference();
   const [open, setOpen] = useState(false);
   const { currency, canChoose, setCurrency } = useFinanceDisplay();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -31,32 +20,7 @@ export function LanguageSwitcher() {
   useEffect(() => {
     if (open) panel.current?.focus();
   }, [open]);
-  const patchCaches = (next: "en" | "ru") => {
-    queryClient.setQueryData<AccountMe>(["account-me"], (account) =>
-      account ? { ...account, locale: next } : account,
-    );
-    queryClient.setQueryData<AccountShell>(["account-shell"], (account) =>
-      account ? { ...account, locale: next } : account,
-    );
-    queryClient.setQueryData(["auth", "me"], (current: unknown) => {
-      if (!current || typeof current !== "object") return current;
-      const value = current as { user?: Record<string, unknown> };
-      return { ...value, user: value.user ? { ...value.user, locale: next } : value.user };
-    });
-  };
-  const update = useMutation({
-    mutationFn: async ({ next }: { next: "en" | "ru"; previous: "en" | "ru" }) => {
-      await setLocale(next);
-      return accountApi.updateLocale(next);
-    },
-    onMutate: ({ next }) => patchCaches(next),
-    onSuccess: ({ locale: savedLocale }) => patchCaches(savedLocale),
-    onError: async (_error, { previous }) => {
-      patchCaches(previous);
-      await setLocale(previous);
-    },
-  });
-  const current = options.find((option) => option.locale === locale) ?? options[0];
+  const current = LOCALE_OPTIONS.find((option) => option.locale === locale) ?? LOCALE_OPTIONS[0];
 
   const activeCurrency = currency ? currencyPresentation(currency) : undefined;
   const title = t("navigation.regionalPreferences");
@@ -109,7 +73,7 @@ export function LanguageSwitcher() {
               <span className="inline-flex items-center gap-2"><Languages size={16} aria-hidden="true" />{t("navigation.language")}</span>
             </legend>
             <div className="grid grid-cols-2 gap-2">
-              {options.map((option) => {
+              {LOCALE_OPTIONS.map((option) => {
                 const selected = option.locale === locale;
                 return (
                   <button

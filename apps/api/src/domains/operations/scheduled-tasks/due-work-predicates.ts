@@ -12,7 +12,6 @@ export const MANAGED_POST_IDENTITY_RETRY_MS = 45_000;
 // independent recovery path.
 export const MANAGED_POST_DEPENDENT_REPAIR_RETRY_MS = 5 * 60_000;
 export const MANAGED_POST_MISSING_IDENTITY_RETRY_MS = 30 * 60_000;
-export const MANAGED_POST_LOCAL_PUBLISHING_STALE_MS = 10 * 60_000;
 export const AD_DELETION_RETRY_MS = 5 * 60_000;
 
 export const MANAGED_POST_DEPENDENT_REPAIR_PENDING_NOTE =
@@ -171,3 +170,20 @@ export function adPlacementLifecycleReadyWhere(): Prisma.TelegramAdSalePlacement
     ],
   };
 }
+
+/**
+ * A move request whose next read-back is planned. Failed or being-sent posts
+ * stay included: they are looked at again in case they return to SCHEDULED.
+ * A published one is cleared by each reconcile_due run, not woken for.
+ */
+export const managedPostScheduleIntentWhere = {
+  status: {
+    in: [
+      TelegramManagedPostStatus.SCHEDULED,
+      TelegramManagedPostStatus.PUBLISHING,
+      TelegramManagedPostStatus.FAILED,
+    ],
+  },
+  scheduleTargetAt: { not: null },
+  scheduleCheckAt: { not: null },
+} satisfies Prisma.TelegramManagedPostWhereInput;

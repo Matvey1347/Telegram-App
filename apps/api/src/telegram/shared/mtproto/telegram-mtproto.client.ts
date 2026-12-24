@@ -1,3 +1,7 @@
+import {
+  readTelegramPostComments,
+  type TelegramPostCommentsRequest,
+} from './telegram-mtproto-post-comments';
 import { type TelegramPublishPostParams } from './telegram-mtproto-publish-post';
 import { type TelegramHistoryCutoff } from './telegram-history-cutoff';
 import { waitTelegramOperationWithTimeout } from './telegram-publication-deadline';
@@ -18,22 +22,41 @@ import {
   type StoredTelegramChannelReference,
   type ResolvedStoredTelegramChannel,
   type TelegramScheduledMessage,
+  type TelegramOperatorScheduledWithdrawal,
   type TelegramManagedPostHistory,
   type ResolvedTelegramCustomEmojiPack,
   type ExportedInvitePayload,
   type InviteLinksProgressCallback,
   type InviteLinkLoadedCallback,
-  type TelegramLongLike,
 } from './telegram-mtproto-client-types';
-import { TelegramMtprotoAccounts } from './telegram-mtproto-account';
+import {
+  errorSummary,
+  getErrorProperty,
+  getTelegramErrorCode,
+  isTelegramLongLike,
+  telegramLongToString,
+  toFiniteNumber,
+  toJsonSafe,
+  toTelegramDate,
+} from './telegram-mtproto-values';
+import {
+  createTelegramMtprotoAccounts,
+  createTelegramMtprotoInviteLinks,
+  createTelegramMtprotoPublicationTransport,
+} from './telegram-mtproto-client-factories';
 import { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import { TelegramMtprotoEmojiPacks } from './telegram-mtproto-emoji-packs';
 import { TelegramMtprotoChannelHistory } from './telegram-mtproto-channel-history';
 import { TelegramMtprotoBroadcastStatistics } from './telegram-mtproto-broadcast-statistics';
 import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
-import { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
-import { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
+import type { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
+import type { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
+import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
+import {
+  readTelegramPlacementPosts,
+  type TelegramPlacementReadParams,
+} from './telegram-placement-link-reader';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 export type { TelegramAccountProfile } from './telegram-mtproto-account-profile';
 export type {
@@ -53,28 +76,11 @@ export class TelegramMtprotoClient {
   private readonly telegramMetadataTimeoutMs = 10_000;
 
   public toFiniteNumber(value: unknown): number | null {
-    if (value == null) return null;
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'bigint') return Number(value);
-    if (typeof value === 'string') {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : null;
-    }
-    if (typeof value === 'object') {
-      const candidate = (value as any).value ?? (value as any).low ?? null;
-      if (candidate != null) return this.toFiniteNumber(candidate);
-    }
-    return null;
+    return toFiniteNumber(value);
   }
 
   public toTelegramDate(value: unknown): Date | null {
-    if (value instanceof Date) return value;
-    const numeric = this.toFiniteNumber(value);
-    if (numeric == null) return null;
-    // Telegram date fields are often unix seconds; detect and normalize.
-    const millis = numeric < 1_000_000_000_000 ? numeric * 1000 : numeric;
-    const date = new Date(millis);
-    return Number.isNaN(date.getTime()) ? null : date;
+    return toTelegramDate(value);
   }
 
   private normalizeChatId(value?: string | null) {
@@ -89,9 +95,7 @@ export class TelegramMtprotoClient {
 
   public toBigInt(value: unknown) {
     const normalized = this.normalizeChatId(
-      typeof value === 'string'
-        ? value
-        : this.toFiniteNumber(value)?.toString(),
+      typeof value === 'string' ? value : toFiniteNumber(value)?.toString(),
     );
     if (!normalized) return null;
     try {
@@ -101,30 +105,13 @@ export class TelegramMtprotoClient {
     }
   }
 
-  private isTelegramLongLike(value: unknown): value is TelegramLongLike {
-    if (value == null) return false;
-    if (typeof value === 'bigint') return true;
-    if (typeof value === 'number') return Number.isFinite(value);
-    if (typeof value === 'string') return value.trim().length > 0;
-    return (
-      typeof value === 'object' &&
-      typeof (value as { toString?: unknown }).toString === 'function'
-    );
-  }
-
-  private telegramLongToString(value: unknown) {
-    if (!this.isTelegramLongLike(value)) return null;
-    const rendered = value.toString().trim();
-    return rendered ? rendered : null;
-  }
-
   private entityAccessHashValue(entity: ImportableTelegramEntity) {
     const raw = (entity as { accessHash?: unknown }).accessHash;
-    return this.isTelegramLongLike(raw) ? raw : null;
+    return isTelegramLongLike(raw) ? raw : null;
   }
 
   private entityAccessHash(entity: ImportableTelegramEntity) {
-    return this.telegramLongToString(this.entityAccessHashValue(entity));
+    return telegramLongToString(this.entityAccessHashValue(entity));
   }
 
   private rememberKnownUser(
@@ -145,6 +132,8 @@ export class TelegramMtprotoClient {
   public async createClient(
     { apiId, apiHash, session }: SessionParams,
     signal?: AbortSignal,
+    singleRequestAttempt = false,
+    handoff?: 'operator-withdrawal',
   ) {
     const startedAt = this.now();
     this.logger.log(
@@ -153,6 +142,8 @@ export class TelegramMtprotoClient {
     const client = await createTelegramMtprotoSession(
       { apiId, apiHash, session },
       signal,
+      singleRequestAttempt,
+      handoff,
     );
     this.logger.log(
       `MTProto client connected in ${this.elapsed(startedAt)}: apiId=${apiId}`,
@@ -166,15 +157,12 @@ export class TelegramMtprotoClient {
 
   public readonly withTimeout = waitTelegramOperationWithTimeout;
 
-  private readonly accounts = new TelegramMtprotoAccounts({
-    closeClient: (...args) => this.closeClient(...args),
-    createClient: (...args) => this.createClient(...args),
-    profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
-    telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
-    toFiniteNumber: (...args) => this.toFiniteNumber(...args),
-    toJsonSafe: (...args) => this.toJsonSafe(...args),
+  private readonly accounts = createTelegramMtprotoAccounts(this, {
     getAccountProfileFromClient: (...args) =>
       this.getAccountProfileFromClient(...args),
+    profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
+    telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
+    toJsonSafe: (...args) => this.toJsonSafe(...args),
   });
 
   private readonly channelResolution = new TelegramMtprotoChannelResolution({
@@ -265,17 +253,14 @@ export class TelegramMtprotoClient {
     withTimeout: (...args) => this.withTimeout(...args),
   });
 
-  private readonly inviteLinks = new TelegramMtprotoInviteLinks({
+  private readonly inviteLinks = createTelegramMtprotoInviteLinks(this, {
     asImportableTelegramEntity: (...args) =>
       this.channelResolution.asImportableTelegramEntity(...args),
-    closeClient: (...args) => this.closeClient(...args),
     collectInviteLinksForAdmin: (...args) =>
       this.collectInviteLinksForAdmin(...args),
-    createClient: (...args) => this.createClient(...args),
     entityAccessHashValue: (...args) => this.entityAccessHashValue(...args),
     entityIdToString: (...args) =>
       this.channelMetadata.entityIdToString(...args),
-    getInviteAdminPhotoUrl: (...args) => this.getInviteAdminPhotoUrl(...args),
     getInviteCreatorWithDetails: (...args) =>
       this.getInviteCreatorWithDetails(...args),
     getSelfUserWithDetails: (...args) =>
@@ -294,26 +279,16 @@ export class TelegramMtprotoClient {
     rememberKnownUser: (...args) => this.rememberKnownUser(...args),
     resolveInviteAdminInputUser: (...args) =>
       this.resolveInviteAdminInputUser(...args),
-    resolveStoredChannel: (...args) => this.resolveStoredChannel(...args),
     telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
     telegramResolveTimeoutMs: this.telegramResolveTimeoutMs,
-    toBigInt: (...args) => this.toBigInt(...args),
-    toFiniteNumber: (...args) => this.toFiniteNumber(...args),
-    toTelegramDate: (...args) => this.toTelegramDate(...args),
-    withTimeout: (...args) => this.withTimeout(...args),
   });
 
   private readonly publicationTransport =
-    new TelegramMtprotoPublicationTransport({
-      closeClient: (...args) => this.closeClient(...args),
-      createClient: (...args) => this.createClient(...args),
+    createTelegramMtprotoPublicationTransport(this, {
       getChannelMessagesFromCutoff: (...args) =>
         this.getChannelMessagesFromCutoff(...args),
-      resolveStoredChannel: (...args) => this.resolveStoredChannel(...args),
       telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
       telegramResolveTimeoutMs: this.telegramResolveTimeoutMs,
-      toTelegramDate: (...args) => this.toTelegramDate(...args),
-      withTimeout: (...args) => this.withTimeout(...args),
       downloadPublishImage: (...args) => this.downloadPublishImage(...args),
       convertImageBufferWithSips: (...args) =>
         this.convertImageBufferWithSips(...args),
@@ -328,56 +303,19 @@ export class TelegramMtprotoClient {
   }
 
   private errorSummary(error: unknown) {
-    if (!error || typeof error !== 'object') {
-      return { message: String(error || 'unknown error') };
-    }
-    return {
-      name: (error as any).name || null,
-      message: (error as any).message || null,
-      errorMessage: (error as any).errorMessage || null,
-      errorCode: (error as any).errorCode || null,
-      code: (error as any).code || null,
-      seconds: this.toFiniteNumber((error as any).seconds),
-      newDc: this.toFiniteNumber((error as any).newDc),
-      stack:
-        typeof (error as any).stack === 'string' ? (error as any).stack : null,
-    };
+    return errorSummary(error);
   }
 
   private toJsonSafe(value: unknown): unknown {
-    if (
-      value == null ||
-      typeof value === 'string' ||
-      typeof value === 'boolean'
-    ) {
-      return value;
-    }
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    if (typeof value === 'bigint') return value.toString();
-    if (value instanceof Date) return value.toISOString();
-    if (Buffer.isBuffer(value)) return value.toString('base64');
-    if (Array.isArray(value)) return value.map((item) => this.toJsonSafe(item));
-    if (typeof value === 'object') {
-      const result: Record<string, unknown> = {};
-      for (const [key, item] of Object.entries(value)) {
-        if (typeof item !== 'function') result[key] = this.toJsonSafe(item);
-      }
-      return result;
-    }
-    return null;
+    return toJsonSafe(value);
   }
 
   private getErrorProperty(error: unknown, property: string) {
-    if (!error || typeof error !== 'object') return null;
-    return (error as Record<string, unknown>)[property];
+    return getErrorProperty(error, property);
   }
 
   private getTelegramErrorCode(error: unknown) {
-    return String(
-      this.getErrorProperty(error, 'errorMessage') ||
-        this.getErrorProperty(error, 'message') ||
-        'UNKNOWN_ERROR',
-    );
+    return getTelegramErrorCode(error);
   }
 
   private async profilePhotoDataUrl(
@@ -476,7 +414,7 @@ export class TelegramMtprotoClient {
       apiHash: string;
       session: string;
     },
-    options: { includeChannelPhotos?: boolean } = {},
+    options: { includeChannelPhotos?: boolean; includeProfile?: boolean } = {},
   ) {
     return this.accounts.getAdminChannelsWithProfile(params, options);
   }
@@ -588,6 +526,7 @@ export class TelegramMtprotoClient {
     onProgress?: InviteLinksProgressCallback,
     onInviteLinkLoaded?: InviteLinkLoadedCallback,
     createdFrom?: Date | null,
+    isCreator?: boolean,
   ): Promise<TelegramInviteLinksResult> {
     return this.inviteLinks.getAllChannelInviteLinksInternal(
       client,
@@ -595,6 +534,7 @@ export class TelegramMtprotoClient {
       onProgress,
       onInviteLinkLoaded,
       createdFrom,
+      isCreator,
     );
   }
 
@@ -605,11 +545,22 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
+    createdFrom?: Date | null;
   }) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
 
-  async getChannelInviteLink(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0]) {
+  async getChannelInviteMembershipEvents(
+    params: Parameters<
+      TelegramMtprotoInviteLinks['getChannelInviteMembershipEvents']
+    >[0],
+  ) {
+    return this.inviteLinks.getChannelInviteMembershipEvents(params);
+  }
+
+  async getChannelInviteLink(
+    params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0],
+  ) {
     return this.inviteLinks.getChannelInviteLink(params);
   }
 
@@ -646,6 +597,7 @@ export class TelegramMtprotoClient {
     followupHtmlParts?: string[];
     textHtmlParts?: string[];
     scheduleAt?: Date | null;
+    replacementPhotoUrl?: string;
   }) {
     return this.publicationTransport.editPostText(params);
   }
@@ -674,6 +626,12 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.downloadPublishImage(url, index);
   }
 
+  editScheduledMessagesDate(
+    params: Parameters<typeof editTelegramScheduledMessagesDate>[1],
+  ) {
+    return editTelegramScheduledMessagesDate(this, params);
+  }
+
   async deleteScheduledPost(params: {
     apiId: string;
     apiHash: string;
@@ -682,6 +640,9 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduleAt?: Date;
+    beforeDelete?: () => Promise<void>;
+    verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
+    operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
     return this.publicationTransport.deleteScheduledPost(params);
   }
@@ -697,6 +658,34 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.deletePublishedMessages(params);
   }
 
+  findPlacementPosts(params: TelegramPlacementReadParams) {
+    return readTelegramPlacementPosts(this, params);
+  }
+
+  getPublishedPhotoCaption(
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']
+    >[0],
+  ) {
+    return this.publicationTransport.getPublishedPhotoCaption(params);
+  }
+
+  searchPublishedMessages(
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['searchPublishedMessages']
+    >[0],
+  ): Promise<{ complete: boolean; messages: TelegramScheduledMessage[] }> {
+    return this.publicationTransport.searchPublishedMessages(params);
+  }
+
+  getPublishedIdentity(
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['getPublishedIdentity']
+    >[0],
+  ) {
+    return this.publicationTransport.getPublishedIdentity(params);
+  }
+
   async getManagedPostMessages(params: {
     apiId: string;
     apiHash: string;
@@ -707,6 +696,7 @@ export class TelegramMtprotoClient {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    scheduledQueueSender?: string;
   }): Promise<TelegramManagedPostHistory> {
     return this.publicationTransport.getManagedPostMessages(params);
   }
@@ -718,6 +708,8 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    expectedTelegramUserId?: string;
+    cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
@@ -749,6 +741,10 @@ export class TelegramMtprotoClient {
     return this.channelHistory.getChannelPostsMetrics(params);
   }
 
+  async readPostComments(params: TelegramPostCommentsRequest) {
+    return readTelegramPostComments(this, params);
+  }
+
   private async getChannelMessagesFromCutoff(
     client: TelegramClient,
     entity: unknown,
@@ -768,6 +764,7 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    scheduled?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }

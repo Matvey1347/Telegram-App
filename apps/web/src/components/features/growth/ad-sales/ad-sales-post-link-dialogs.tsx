@@ -2,14 +2,13 @@
 
 import type { Dispatch, SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button, FormField, Input, Modal, Select, Textarea } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { telegramAdSalesApi } from "@/lib/api";
 import {
   invalidateTelegramAdSaleReads,
   invalidateTelegramAdSalesDerivedQueries,
   reconcileTelegramAdSaleCache,
-  telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 
 type PastSlotAssignment = {
@@ -56,16 +55,90 @@ export function AdSalesPostLinkDialogs({
   setPostImages: Dispatch<SetStateAction<string>>;
   queryClient: QueryClient;
 }) {
+  const linkAction = useModalAction();
+  const postAction = useModalAction();
+  const closeLink = () => {
+    setPastSlotAssignment(null);
+    setSelectedPastPostId("");
+  };
+  const linkPost = async () => {
+    if (!pastSlotAssignment || !selectedPastPostId) return;
+    const current = pastSlotAssignment;
+    const selectedPost = current.posts.find(
+      (post) => post.id === selectedPastPostId,
+    );
+    const result = await linkAction.run(
+      async () => {
+        await telegramAdSalesApi.attachManagedPost(current.saleId, current.placementId, {
+          ...(selectedPost?.kind === "telegram"
+            ? { telegramPostId: selectedPost.id }
+            : { managedPostId: selectedPost?.id }),
+        });
+        return telegramAdSalesApi.reconcileSale(current.saleId, true);
+      },
+      { successMessage: "Post linked." },
+    );
+    if (result.status !== "success") return;
+    closeLink();
+    const updatedSale = result.value;
+    reconcileTelegramAdSaleCache(queryClient, { type: "update", sale: updatedSale });
+    await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+      availability: true,
+      analytics: true,
+      recognition: true,
+      channelSummaries: true,
+      managedPosts: true,
+      channelIds: updatedSale.placements.map((placement) => placement.telegramChannelId),
+    });
+  };
+  const createPost = async () => {
+    if (!postEditorPlacement) return;
+    const { saleId, placementId } = postEditorPlacement;
+    const result = await postAction.run(
+      () =>
+        telegramAdSalesApi.createManagedPostFromPlacement(saleId, placementId, {
+          title: postTitle,
+          text: postText,
+          imageUrls: postImages
+            .split("\n")
+            .map((value) => value.trim())
+            .filter(Boolean),
+        }),
+      { successMessage: "Post created." },
+    );
+    if (result.status !== "success") return;
+    setPostEditorPlacement(null);
+    await invalidateTelegramAdSaleReads(queryClient, { saleId, lists: true });
+    await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+      analytics: true,
+      recognition: true,
+      availability: true,
+      channelSummaries: true,
+      channelIds: [result.value.telegramChannelId],
+    });
+  };
   return (
     <>
       <Modal
         open={Boolean(pastSlotAssignment)}
-        onClose={() => {
-          setPastSlotAssignment(null);
-          setSelectedPastPostId("");
-        }}
+        loading={linkAction.pending}
+        onClose={closeLink}
         title="Link sold post"
         size="md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={closeLink}>
+              Skip for now
+            </Button>
+            <Button
+              disabled={!selectedPastPostId}
+              loading={linkAction.pending}
+              onClick={() => void linkPost()}
+            >
+              Save
+            </Button>
+          </div>
+        }
       >
         {pastSlotAssignment ? (
           <div className="space-y-4">
@@ -92,67 +165,29 @@ export function AdSalesPostLinkDialogs({
                 })}
               </Select>
             </FormField>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setPastSlotAssignment(null);
-                  setSelectedPastPostId("");
-                }}
-              >
-                Skip for now
-              </Button>
-              <Button
-                disabled={!selectedPastPostId}
-                onClick={async () => {
-                  if (!pastSlotAssignment || !selectedPastPostId) return;
-                  const current = pastSlotAssignment;
-                  const selectedPost = current.posts.find(
-                    (post) => post.id === selectedPastPostId,
-                  );
-                  setPastSlotAssignment(null);
-                  setSelectedPastPostId("");
-                  await telegramAdSalesApi.attachManagedPost(
-                    current.saleId,
-                    current.placementId,
-                    {
-                      ...(selectedPost?.kind === "telegram"
-                        ? { telegramPostId: selectedPost.id }
-                        : { managedPostId: selectedPost?.id }),
-                    },
-                  );
-                  const updatedSale = await telegramAdSalesApi.reconcileSale(
-                    current.saleId,
-                    true,
-                  );
-                  reconcileTelegramAdSaleCache(queryClient, {
-                    type: "update",
-                    sale: updatedSale,
-                  });
-                  await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-                    availability: true,
-                    analytics: true,
-                    recognition: true,
-                    channelSummaries: true,
-                    managedPosts: true,
-                    channelIds: updatedSale.placements.map(
-                      (placement) => placement.telegramChannelId,
-                    ),
-                  });
-                }}
-              >
-                Save
-              </Button>
-            </div>
           </div>
         ) : null}
       </Modal>
 
       <Modal
         open={Boolean(postEditorPlacement)}
+        loading={postAction.pending}
         onClose={() => setPostEditorPlacement(null)}
         title="Create advertising post"
         size="xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setPostEditorPlacement(null)}
+            >
+              Cancel
+            </Button>
+            <Button loading={postAction.pending} onClick={() => void createPost()}>
+              Create post
+            </Button>
+          </div>
+        }
       >
         <div className="space-y-4">
           <FormField label="Title">
@@ -176,47 +211,6 @@ export function AdSalesPostLinkDialogs({
               placeholder="One URL per line"
             />
           </FormField>
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => setPostEditorPlacement(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                if (!postEditorPlacement) return;
-                await telegramAdSalesApi.createManagedPostFromPlacement(
-                  postEditorPlacement.saleId,
-                  postEditorPlacement.placementId,
-                  {
-                    title: postTitle,
-                    text: postText,
-                    imageUrls: postImages
-                      .split("\n")
-                      .map((value) => value.trim())
-                      .filter(Boolean),
-                  },
-                );
-                const saleId = postEditorPlacement.saleId;
-                const channelIds = queryClient.getQueryData<TelegramAdSale>(telegramAdSalesKeys.detail(saleId))?.placements.filter((item) => item.id === postEditorPlacement.placementId).map((item) => item.telegramChannelId) ?? [];
-                setPostEditorPlacement(null);
-                await invalidateTelegramAdSaleReads(queryClient, {
-                  saleId,
-                  lists: true,
-                });
-                await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-                  analytics: true,
-                  recognition: true,
-                  availability: true,
-                  channelSummaries: true,
-                  channelIds,
-                });
-              }}
-            >
-              Create post
-            </Button>
-          </div>
         </div>
       </Modal>
     </>

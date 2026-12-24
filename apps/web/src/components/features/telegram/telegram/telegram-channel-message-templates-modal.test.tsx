@@ -158,7 +158,7 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     const editDraft = await screen.findByRole("button", {
       name: /Continue draft/,
     });
-    expect(editDraft).toHaveClass("border-neutral-700");
+    expect(editDraft).toHaveClass("bg-blue-600");
 
     await userEvent.click(editDraft);
     expect(
@@ -255,29 +255,20 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     ).toBeNull();
   });
 
-  it("requires the shared destructive confirmation before deleting a template", async () => {
+  it("deletes a template in one click, with no confirmation dialog", async () => {
     const user = userEvent.setup();
     mocks.remove.mockResolvedValue({ success: true });
     renderModal();
 
     const actions = await openAllChannelsActions(user);
     await user.click(actions.getByRole("menuitem", { name: "Delete All Channels" }));
-    expect(mocks.remove).not.toHaveBeenCalled();
-
-    const confirmation = screen.getByRole("dialog", {
-      name: "Confirm deletion",
-    });
-    expect(within(confirmation).queryByRole("textbox")).not.toBeInTheDocument();
-    await user.click(
-      within(confirmation).getByRole("button", { name: "Confirm deletion" }),
-    );
 
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce());
     expect(mocks.remove.mock.calls[0]?.[0]).toBe("template-1");
+    expect(screen.queryByRole("dialog", { name: "Confirm deletion" })).toBeNull();
   });
 
-  it("shows a live network scope and opens its channel list above the modal", async () => {
-    const user = userEvent.setup();
+  it("shows a network scope without its channels or the last update date", async () => {
     mocks.list.mockResolvedValue([
       { ...savedTemplate, scopeMode: "NETWORK", networkId: "network-1" },
     ]);
@@ -293,14 +284,18 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     });
 
     expect(await screen.findByText("Business network")).toBeVisible();
-    await user.click(
-      screen.getByRole("button", { name: "Show 1 template channels" }),
-    );
-    const menu = screen.getByRole("menu", {
-      name: "Show 1 template channels",
+    expect(screen.queryByRole("button", { name: /template channels/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the channel list for a template without a network and hides the update date", async () => {
+    mocks.list.mockResolvedValue([savedTemplate]);
+    renderModal({
+      channels: [{ id: "channel-1", title: "Channel One" } as TelegramChannel],
     });
-    expect(menu).toHaveClass("fixed", "z-[200]");
-    expect(menu.parentElement).toBe(document.body);
-    expect(within(menu).getByText("Channel One")).toBeVisible();
+
+    expect(await screen.findByText(savedTemplate.title ?? "")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show 1 template channels" })).toBeVisible();
+    expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
   });
 });

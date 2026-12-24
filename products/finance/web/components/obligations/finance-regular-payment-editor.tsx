@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
+import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   ConsumerFinanceRegularPayment,
@@ -19,6 +20,7 @@ import {
   Select,
   Textarea,
 } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -27,6 +29,7 @@ import { localizeFinanceCategory } from "@consumer-finance/web/components/catalo
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeRegularPaymentsCopy } from "@consumer-finance/web/components/i18n/regular-payments";
 import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-picker";
+import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
 
 export function FinanceRegularPaymentEditor({
@@ -44,6 +47,8 @@ export function FinanceRegularPaymentEditor({
   onSaved: (payment: ConsumerFinanceRegularPayment) => void;
 }) {
   const t = financeRegularPaymentsCopy(locale);
+  const { pushToast } = useFinanceFeedback();
+  const formId = useId();
   // Both references are independent and start once when this editor mounts.
   const accounts = useQuery({
     queryKey: consumerFinanceKeys.accounts(botId),
@@ -54,12 +59,17 @@ export function FinanceRegularPaymentEditor({
     queryFn: () => consumerFinanceLedgerApi.categories(botId),
   });
   const [name, setName] = useState(editing?.name ?? "");
-  const [iconSource, setIconSource] = useState<string | null>(
-    editing?.iconPresentation?.type === "image"
-      ? `image:${editing.iconPresentation.url}`
-      : (editing?.iconPresentation?.value ?? "🔁"),
-  );
+  const [iconSource, setIconSource] = useAutoEmoji<string | null>(name, {
+    auto: !editing,
+    initial:
+      editing?.iconPresentation?.type === "image"
+        ? `image:${editing.iconPresentation.url}`
+        : (editing?.iconPresentation?.value ?? "🔁"),
+  });
   const [amount, setAmount] = useState(editing?.amount ?? "");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [accountId, setAccountId] = useState(editing?.accountId ?? "");
   const [categoryId, setCategoryId] = useState(editing?.categoryId ?? "");
   const [recurrence, setRecurrence] =
@@ -94,11 +104,11 @@ export function FinanceRegularPaymentEditor({
     (account) => account.id === selectedAccountId,
   );
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: (savedAmount: string) => {
       const input = {
         name: name.trim(),
         emoji: iconSource,
-        amount,
+        amount: savedAmount,
         accountId: selectedAccountId,
         categoryId: categoryId || null,
         recurrence,
@@ -115,7 +125,11 @@ export function FinanceRegularPaymentEditor({
           )
         : consumerFinanceObligationsApi.createRegularPayment(botId, input);
     },
-    onSuccess: (saved) => onSaved(saved),
+    onSuccess: (saved) => {
+      onSaved(saved);
+      pushToast(t.saved, "success");
+    },
+    onError: () => pushToast(t.paymentSaveError, "error"),
   });
   if (accounts.isLoading || categories.isLoading)
     return <LoadingState text={t.loadingReferences} />;
@@ -134,7 +148,6 @@ export function FinanceRegularPaymentEditor({
     );
   const valid =
     !!name.trim() &&
-    Number(amount) > 0 &&
     Number.isInteger(Number(intervalCount)) &&
     Number(intervalCount) >= 1 &&
     Number(intervalCount) <= 3650 &&
@@ -145,9 +158,27 @@ export function FinanceRegularPaymentEditor({
       open
       onClose={onClose}
       closeLabel={t.close}
+      loading={save.isPending}
       title={editing ? t.editRegularPayment : t.addRegularPayment}
+      footer={
+        <Button
+          className="w-full"
+          type="submit"
+          form={formId}
+          loading={save.isPending}
+          disabled={!valid || !normalizedAmount || save.isPending}
+        >
+          {save.isPending ? t.saving : t.save}
+        </Button>
+      }
     >
-      <div className="grid grid-cols-2 gap-3">
+      <form id={formId} className="grid grid-cols-2 gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid || !normalizedAmount || save.isPending) return;
+          save.mutate(normalizedAmount);
+        }}
+      >
         <div className="col-span-2">
           <IconPicker
             botId={botId}
@@ -164,9 +195,10 @@ export function FinanceRegularPaymentEditor({
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
-        <FormField label={t.amount}>
+        <FormField label={t.amount} error={amountError}>
           <Input
             inputMode="decimal"
+            aria-invalid={!!amountError}
             suffix={selectedAccount?.currency}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
@@ -220,12 +252,11 @@ export function FinanceRegularPaymentEditor({
         <FormField label={t.intervalCount}>
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
             <Input
-              type="number"
-              min={1}
-              max={3650}
               inputMode="numeric"
               value={intervalCount}
-              onChange={(event) => setIntervalCount(event.target.value)}
+              onChange={(event) => {
+                if (/^\d*$/.test(event.target.value)) setIntervalCount(event.target.value);
+              }}
             />
             <Select
               uiLocale={locale}
@@ -256,19 +287,7 @@ export function FinanceRegularPaymentEditor({
             onChange={(event) => setNote(event.target.value)}
           />
         </FormField>
-        <Button
-          className="w-full col-span-2"
-          disabled={!valid || save.isPending}
-          onClick={() => save.mutate()}
-        >
-          {save.isPending ? t.saving : t.save}
-        </Button>
-        {save.isError ? (
-          <div className="col-span-2">
-            <ErrorState text={t.paymentSaveError} />
-          </div>
-        ) : null}
-      </div>
+      </form>
     </Modal>
   );
 }

@@ -8,6 +8,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { MANAGED_POST_IDENTITY_RETRY_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
+import { placementSlot } from './cross-promotion-placement-binding';
 
 type Placement = {
   telegramChannelId: string;
@@ -84,6 +85,8 @@ export class CrossPromotionPlanLifecycleService {
               telegramRemoteStatus: true,
               telegramChannelId: true,
               publishedAt: true,
+              scheduledAt: true,
+              deliveryNextAttemptAt: true,
               telegramMessageUrls: true,
               telegramIdLastCheckedAt: true,
             },
@@ -155,21 +158,62 @@ export class CrossPromotionPlanLifecycleService {
         },
       );
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
+      // A post with no record cannot be deleted by us or retried: the plan
+      // names it for a manual check and finishes without it.
+      const missingNote = await this.missingPostsNote(
+        plan.workspaceId,
+        stored.filter(
+          (placement) =>
+            !managedPosts.some((item) => item.id === placement.managedPostId),
+        ),
+      );
+      let hasDueMissingPost = false;
+      // Wake for a due post that has not gone out yet but still will: at
+      // its own time, then every minute until it is out and deleted.
+      const awaiting: number[] = [];
       const dueIds = stored
         .filter((placement) => {
-          const config = configured.find(
-            (item) =>
-              item.telegramChannelId === placement.telegramChannelId &&
-              (!placement.publicationId ||
-                item.publicationId === placement.publicationId),
+          // Bound by name, never guessed; unbound posts are kept.
+          const config = placementSlot(configured, placement, stored);
+          if (!config) return false;
+          // A missing deleteAt is the persistent "no auto-delete" contract:
+          // never deleted, but still awaited until it is out.
+          const isDue =
+            Boolean(config.deleteAt) &&
+            Date.parse(config.deleteAt!) <= now.getTime();
+          if (config.deleteAt && !isDue) return false;
+          const managedPost = managedPosts.find(
+            (item) => item.id === placement.managedPostId,
           );
-          // A missing deleteAt is the persistent "no auto-delete" contract.
-          return Boolean(
-            config?.deleteAt && Date.parse(config.deleteAt) <= now.getTime(),
-          );
+          // Never handed to deletion before it is out: a deadline must not
+          // cancel a post before its release.
+          if (!managedPost) {
+            // With no record left at all there is nothing to wake for.
+            hasDueMissingPost ||=
+              isDue ||
+              (!managedPosts.length &&
+                Date.parse(config.scheduledAt) <= now.getTime());
+            return false;
+          }
+          if (managedPost.status === 'PUBLISHED') return isDue;
+          if (
+            ['SCHEDULED', 'PUBLISHING'].includes(managedPost.status) ||
+            (managedPost.status === 'FAILED' &&
+              managedPost.deliveryNextAttemptAt)
+          )
+            awaiting.push(
+              Math.max(
+                now.getTime() + 60_000,
+                managedPost.scheduledAt?.getTime() ?? 0,
+              ),
+            );
+          return false;
         })
         .map((placement) => placement.managedPostId);
-      if (!dueIds.length) {
+      const awaitingAt = awaiting.length
+        ? new Date(Math.min(...awaiting))
+        : null;
+      if (!dueIds.length && (!hasDueMissingPost || awaitingAt)) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
           .filter(
@@ -203,17 +247,20 @@ export class CrossPromotionPlanLifecycleService {
             nextDueAt: earliestDate(
               lifecycleDueAt,
               pendingPublicationConfirmationAt,
+              awaitingAt,
             ),
-            lastError: null,
+            lastError: missingNote,
           },
         });
         continue;
       }
-      const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
-        workspaceId: plan.workspaceId,
-        managedPostIds: dueIds,
-      });
-      if (deletion.failed) {
+      const deletion = dueIds.length
+        ? await this.remoteDeletion.deletePublishedManagedPosts({
+            workspaceId: plan.workspaceId,
+            managedPostIds: dueIds,
+          })
+        : null;
+      if (deletion?.failed) {
         await this.prisma.crossPromotionPlan.update({
           where: { id: plan.id },
           data: {
@@ -235,19 +282,21 @@ export class CrossPromotionPlanLifecycleService {
           (timestamp) =>
             Number.isFinite(timestamp) && timestamp > now.getTime(),
         );
+      // Not completed while a post still waits to go out.
+      if (awaitingAt) future.push(awaitingAt.getTime());
       await this.prisma.crossPromotionPlan.update({
         where: { id: plan.id },
         data: future.length
           ? {
               status: 'ACTIVE',
               nextDueAt: new Date(Math.min(...future)),
-              lastError: null,
+              lastError: missingNote,
             }
           : {
               status: 'COMPLETED',
               nextDueAt: null,
               trackingEndsAt: plan.trackingEndsAt ?? now,
-              lastError: null,
+              lastError: missingNote,
             },
       });
       if (!future.length) completed += 1;
@@ -259,6 +308,22 @@ export class CrossPromotionPlanLifecycleService {
       completed,
       retried,
     };
+  }
+
+  private async missingPostsNote(workspaceId: string, missing: Placement[]) {
+    if (!missing.length) return null;
+    const channels = await this.prisma.telegramChannel.findMany({
+      where: {
+        workspaceId,
+        id: { in: missing.map((placement) => placement.telegramChannelId) },
+      },
+      select: { id: true, title: true },
+    });
+    const posts = missing.map(({ managedPostId, telegramChannelId }) => {
+      const channel = channels.find((item) => item.id === telegramChannelId);
+      return `${managedPostId} in «${channel?.title ?? telegramChannelId}»`;
+    });
+    return `Post record not found, so it was not deleted automatically: ${posts.join(', ')}. Check the channel and delete the post there if it is still published.`;
   }
 }
 

@@ -144,6 +144,47 @@ describe('shared physical Telegram session pool', () => {
     expect(h.close).toHaveBeenCalledTimes(1);
   });
 
+  it('bounds a stuck last release and reserves the session until destroy actually completes', async () => {
+    jest.useFakeTimers();
+    try {
+      const { pool, open, physical } = harness();
+      const shutdown = deferred<void>();
+      physical.destroy.mockReturnValueOnce(shutdown.promise);
+      const client = await pool.acquire('session', 'identity', open);
+      const released = jest.fn();
+      const release = pool.close(client).then(released);
+      const refused = jest.fn();
+      const replacement = pool
+        .acquire('session', 'identity', open)
+        .catch(refused);
+
+      await jest.advanceTimersByTimeAsync(4_999);
+      expect(released).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(released).toHaveBeenCalledWith(true);
+      expect(refused).toHaveBeenCalledWith(
+        expect.any(TelegramSessionCloseError),
+      );
+      await Promise.all([release, replacement]);
+      await expect(pool.acquire('session', 'identity', open)).rejects.toThrow(
+        'Telegram transport shutdown timed out',
+      );
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(physical.destroy).toHaveBeenCalledTimes(1);
+
+      shutdown.resolve();
+      await jest.advanceTimersByTimeAsync(0);
+      const next = await pool.acquire('session', 'identity', open);
+      expect(open).toHaveBeenCalledTimes(2);
+      await pool.close(next);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('can retry a cleanly failed connect and isolates unpersisted login sessions', async () => {
     const h = harness();
     h.open.mockRejectedValueOnce(new Error('connect rejected'));

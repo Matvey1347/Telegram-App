@@ -1,7 +1,9 @@
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+import { FinanceInvestmentActionModal } from "@consumer-finance/web/components/investments/finance-investment-action-modal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
-  render,
+  render as baseRender,
   screen,
   waitFor,
   within,
@@ -9,6 +11,9 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceInvestmentDetailScreen } from "@consumer-finance/web/components/investments/finance-investment-detail";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -95,6 +100,76 @@ beforeEach(() => {
     );
   api.addValuation.mockReset();
   api.archive.mockReset();
+});
+
+describe("FinanceInvestmentActionModal amounts", () => {
+  it("shows the valuation date, currency and icon and saves the selected correction", () => {
+    const onSubmit = vi.fn();
+    render(<FinanceInvestmentActionModal open action="VALUATION" investment={investment} accounts={[]} valuations={[valuation]} locale="en" pending={false} onClose={vi.fn()} onSubmit={onSubmit} />);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /not a correction/i }));
+    const option = screen.getByRole("option", { name: /2026-02-01/ });
+    expect(option).toHaveTextContent("📅");
+    expect(option).toHaveTextContent("12");
+    expect(option).toHaveTextContent("$");
+    fireEvent.click(option);
+    fireEvent.change(dialog.querySelector('input[inputmode="decimal"]')!, { target: { value: "15" } });
+    fireEvent.click(dialog.querySelector('button[type="submit"]')!);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ value: "15", correctsValuationId: "value-2" }));
+  });
+  it.each([
+    ["CONTRIBUTION", "12,5", { amount: "12.5", accountId: "cash" }],
+    ["RETURN", "12,500000000000000001", { amount: "12.500000000000000001" }],
+    ["VALUATION", "12,5", { value: "12.5" }],
+    ["VALUATION", "0", { value: "0" }],
+    ["VALUATION", "-0,00", { value: "0.00" }],
+    ["CLOSE", "12,5", { amount: "12.5", accountId: "cash" }],
+    ["CLOSE", "", { amount: undefined, accountId: undefined }],
+  ] as const)("validates %s before submitting %j", (action, input, expected) => {
+    const onSubmit = vi.fn();
+    render(
+      <FinanceInvestmentActionModal
+        open
+        action={action}
+        investment={investment}
+        accounts={[{
+          id: "cash",
+          name: "Cash",
+          type: "CASH",
+          currency: "USD",
+          openingBalance: "0",
+          balance: "20",
+          defaultCurrency: "USD",
+          iconPresentation: { type: "unicode", value: "💵" },
+        }]}
+        valuations={[]}
+        locale="en"
+        pending={false}
+        onClose={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    const amount = dialog.querySelector('input[inputmode="decimal"]')!;
+    const save = dialog.querySelector('button[type="submit"]')!;
+    const form = dialog.querySelector("form")!;
+
+    for (const invalid of ["12.", "1e3", "-12.5"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+      if (action !== "VALUATION") {
+        expect(within(dialog).getByText("Enter a positive amount with digits after any decimal separator.")).toBeInTheDocument();
+      }
+      fireEvent.submit(form);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(amount, { target: { value: input } });
+    expect(within(dialog).queryByText("Enter a positive amount with digits after any decimal separator.")).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining(expected));
+  });
 });
 
 describe("FinanceInvestmentDetailScreen histories", () => {
@@ -202,13 +277,17 @@ describe("FinanceInvestmentDetailScreen histories", () => {
     expect(amount).not.toBeNull();
     fireEvent.change(amount!, { target: { value: "12" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Valuation" }));
-    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The investment action could not be completed."),
+    ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Valuation" }));
     await waitFor(() => expect(api.addValuation).toHaveBeenCalledTimes(2));
 
     expect(api.addValuation.mock.calls[0][2].idempotencyKey).toBe(
       api.addValuation.mock.calls[1][2].idempotencyKey,
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
   });
 
   it("omits a superseded valuation from the effective trend", async () => {
@@ -251,7 +330,6 @@ describe("FinanceInvestmentDetailScreen histories", () => {
   it("invalidates portfolio totals when a closed investment is archived", async () => {
     api.get.mockResolvedValue({ ...investment, status: "CLOSED" });
     api.archive.mockResolvedValue({ ...investment, status: "ARCHIVED" });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -286,3 +364,25 @@ describe("FinanceInvestmentDetailScreen histories", () => {
     ).toBe(true);
   });
 });
+
+describe("FinanceInvestmentActionModal save UX", () => {
+  const props = {
+    open: true,
+    action: "VALUATION" as const,
+    investment,
+    accounts: [],
+    valuations: [],
+    locale: "en" as const,
+    onClose: vi.fn(),
+    onSubmit: vi.fn(),
+  };
+
+  it("shows the body loader and a disabled footer while pending, without Processing text", () => {
+    render(<FinanceInvestmentActionModal {...props} pending />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(dialog.querySelector("footer fieldset")).toBeDisabled();
+    expect(screen.queryByText(/Processing/)).toBeNull();
+  });
+});
+

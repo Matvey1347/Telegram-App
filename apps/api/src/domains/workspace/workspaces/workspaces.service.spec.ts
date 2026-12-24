@@ -64,4 +64,33 @@ describe('WorkspacesService premium emoji presentation', () => {
       telegramCustomEmojiRenderAssetUrl: 'https://cdn.example.com/alien.json',
     });
   });
+
+  it('reports the workspace member count for the client default choice', async () => {
+    const prisma = {
+      workspaceMember: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'membership-1',
+            workspaceId: 'workspace-1',
+            role: 'owner',
+            workspace: {
+              id: 'workspace-1',
+              name: 'Business',
+              timezone: 'Europe/Warsaw',
+              primaryCurrency: 'UAH',
+              secondaryCurrency: 'USD',
+              avatarIcon: null,
+              _count: { members: 3 },
+            },
+          },
+        ]),
+      },
+      telegramCustomEmoji: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new WorkspacesService(prisma as never, {} as never);
+
+    const [workspace] = await service.findAll('user-1');
+
+    expect(workspace.memberCount).toBe(3);
+  });
 });

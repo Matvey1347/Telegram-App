@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceSavingsGoal,
@@ -40,7 +41,6 @@ export function FinanceSavingsActionModal({
   accounts,
   locale,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -51,7 +51,6 @@ export function FinanceSavingsActionModal({
   accounts: ConsumerFinanceAccount[];
   locale: FinanceLocale;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (values: SavingsActionValues) => void;
 }) {
@@ -67,10 +66,19 @@ export function FinanceSavingsActionModal({
   );
   const [accountId, setAccountId] = useState(eligibleAccounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [date, setDate] = useState(todayInputValue());
   const [note, setNote] = useState("");
   const [transferId, setTransferId] = useState("");
   const [toGoalId, setToGoalId] = useState(destinations[0]?.id ?? "");
+  const formId = useId();
+  const canSubmit =
+    !pending &&
+    !!accountId &&
+    normalizedAmount !== null &&
+    (action !== "REALLOCATE" || !!toGoalId);
   const title =
     action === "ALLOCATE"
       ? t.allocate
@@ -78,14 +86,31 @@ export function FinanceSavingsActionModal({
         ? t.release
         : t.move;
   return (
-    <Modal open={open} onClose={onClose} title={`${title}: ${goal.name}`}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      loading={pending}
+      title={`${title}: ${goal.name}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="cancel" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button type="submit" form={formId} loading={pending} disabled={!canSubmit}>
+            {pending ? t.saving : title}
+          </Button>
+        </div>
+      }
+    >
       <form
+        id={formId}
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canSubmit) return;
           onSubmit({
             accountId,
-            amount,
+            amount: normalizedAmount,
             occurredAt: dateInputToIso(date),
             note: note.trim() || undefined,
             linkedTransferId: transferId.trim() || undefined,
@@ -114,9 +139,10 @@ export function FinanceSavingsActionModal({
               ))}
             </Select>
           </FormField>
-          <FormField label={t.amount} required>
+          <FormField label={t.amount} error={amountError} required>
             <Input
               inputMode="decimal"
+              aria-invalid={!!amountError}
               suffix={goal.currency}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -160,27 +186,6 @@ export function FinanceSavingsActionModal({
         {action !== "REALLOCATE" ? (
           <p className="text-xs text-neutral-500">{t.transferHelp}</p>
         ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {t.actionError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="cancel" onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button
-            type="submit"
-            disabled={
-              pending ||
-              !accountId ||
-              Number(amount) <= 0 ||
-              (action === "REALLOCATE" && !toGoalId)
-            }
-          >
-            {pending ? t.saving : title}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

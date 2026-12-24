@@ -1,5 +1,7 @@
+import type { CrossPromotionPlan } from "@telegram-system/shared";
+import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
@@ -8,8 +10,12 @@ vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
 }));
 
+function createQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+}
+
 it("numbers the mutual-promotion sections and keeps creation actions in the dialog footer", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createQueryClient();
   const onSubmit = vi.fn();
   render(
     <QueryClientProvider client={client}>
@@ -39,6 +45,363 @@ it("numbers the mutual-promotion sections and keeps creation actions in the dial
   expect(save.closest("footer")).toContainElement(schedule);
   expect(save.parentElement).toBe(schedule.parentElement);
   fireEvent.click(schedule);
-  expect(screen.getByText("Fix the highlighted fields before saving.")).toBeVisible();
+  expect(screen.getByText(/Fix the highlighted fields before saving: /)).toBeVisible();
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+const post = { title: "", text: "Partner copy", imageUrls: [], buttonRows: [] };
+const draftTitle = "Saved mutual promotion";
+const scheduledAt = "2026-12-20T12:00:00.000Z";
+const formDraft = {
+  title: draftTitle,
+  publisherIds: [],
+  post,
+  date: "2026-12-20",
+  time: "12:00",
+};
+const savedPlan = {
+  id: "saved-promotion",
+  kind: "DIRECT_MUTUAL",
+  title: draftTitle,
+  status: "DRAFT",
+  publicationPost: { ...post, formDraft },
+  scheduledAt,
+  createdAt: scheduledAt,
+  updatedAt: scheduledAt,
+  iconPresentation: null,
+  activeJob: null,
+  placementPostIds: [],
+  publisherChannelIds: [],
+  partnerChannelIds: [],
+  targets: [],
+  baselineTargetCounters: [],
+  baselinePublisherSubscribers: [],
+  targetResults: [],
+  publisherResults: [],
+  partnerResults: [],
+} satisfies Omit<CrossPromotionPlan, "publicationPost"> & {
+  publicationPost: CrossPromotionPlan["publicationPost"] & { formDraft: unknown };
+};
+
+async function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>) {
+  const client = createQueryClient();
+  const onSaveDraft = vi.fn().mockResolvedValue(undefined);
+  const onSubmit = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal
+        open
+        kind={initial.kind}
+        initial={initial}
+        mode="edit"
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onClose={onClose}
+        onSubmit={onSubmit}
+        onSaveDraft={onSaveDraft}
+        onUpdateDetails={onUpdateDetails}
+      />
+    </QueryClientProvider>,
+  );
+  // The saved draft is restored in a microtask; wait for it so clicks never race it.
+  await act(async () => {});
+  return { onSaveDraft, onSubmit, onClose };
+}
+
+it("shows an interrupted addition as read-only pending Telegram reconciliation", async () => {
+  const { onSubmit } = await renderSavedPlan({ ...savedPlan, additionInterrupted: true });
+  expect(screen.getByRole("alert")).toHaveTextContent(/may have been sent to Telegram/i);
+  expect(screen.queryByRole("button", { name: /update|activate and schedule|save draft/i })).not.toBeInTheDocument();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("saves edits to the same server draft without scheduling", async () => {
+  const { onSaveDraft, onSubmit, onClose } = await renderSavedPlan(savedPlan);
+
+  await screen.findByRole("button", { name: "Save draft" });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(onSaveDraft).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: draftTitle, post }),
+    savedPlan.id,
+  );
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it.each<[string, Partial<CrossPromotionPlan>]>([
+  ["scheduled", { status: "SCHEDULED" }],
+  ["partially placed", {
+    placementPostIds: [{ telegramChannelId: "test-channel", managedPostId: "already-placed" }],
+  }],
+  ["has an active job", {
+    activeJob: {
+      id: "schedule-job",
+      kind: "cross_promotion.schedule",
+      status: "RUNNING",
+      progress: { phase: "CREATING_POSTS", completed: 1, total: 3, failed: 0 },
+    },
+  }],
+  ["has no saved form draft", { publicationPost: post }],
+])("hides Save draft when the plan %s", async (_reason, overrides) => {
+  const { onSaveDraft, onSubmit } = await renderSavedPlan({ ...savedPlan, ...overrides });
+
+  expect(await screen.findByRole("button", { name: "Update" })).toBeVisible();
+  expect(screen.queryByLabelText("Promotion title")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Update" })).toBeVisible();
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("has no emoji picker and no promotion title field", async () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={null}
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onBack={vi.fn()}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByLabelText("Telegram username");
+  expect(screen.queryByLabelText("Promotion title")).toBeNull();
+  expect(screen.queryByText("Emoji")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add emoji" })).toBeNull();
+});
+
+it("keeps the generated title (not the link name) when a tracking link is selected", async () => {
+  const draft = {
+    ...formDraft,
+    title: "",
+    partnerTelegram: "@acme",
+    partnerIds: [],
+    targets: [{ telegramChannelId: "c1", inviteLinkId: "link-1" }],
+  };
+  const { onSaveDraft } = await renderSavedPlan({
+    ...savedPlan,
+    title: "",
+    publicationPost: { ...post, formDraft: draft },
+  } as never);
+  await screen.findByRole("button", { name: "Save draft" });
+  expect(screen.queryByText("Telegram: @acme")).toBeNull();
+  expect(screen.queryByLabelText("Promotion title")).toBeNull();
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(onSaveDraft).toHaveBeenCalled();
+  });
+  expect(onSaveDraft).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: expect.stringContaining("@acme") }),
+    savedPlan.id,
+  );
+});
+
+it("keeps the legacy icon of an edited promotion", async () => {
+  const { onSaveDraft } = await renderSavedPlan({
+    ...savedPlan,
+    publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
+  } as never);
+  await screen.findByRole("button", { name: "Save draft" });
+  // The form hydrates from the saved draft asynchronously; retry until it has.
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(onSaveDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ iconId: "legacy-icon" }),
+      savedPlan.id,
+    );
+  });
+  expect(onSaveDraft).toHaveBeenLastCalledWith(
+    expect.objectContaining({ iconId: "legacy-icon", title: draftTitle }),
+    savedPlan.id,
+  );
+});
+
+it("reopens collapsed My side and names the empty post field after a failed submit", async () => {
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={null}
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onBack={vi.fn()}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const mySide = await screen.findByRole("button", { name: /My side/ });
+  fireEvent.click(mySide);
+  expect(mySide).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(screen.getByText(/My side → Post text/)).toBeVisible();
+  await waitFor(() => expect(mySide).toHaveAttribute("aria-expanded", "true"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Post text is required.");
+  expect(screen.getByRole("button", { name: /Write manually/ })).toBeVisible();
+  expect(screen.getByRole("alert").closest("section")).toHaveClass("border-red-500/70");
+});
+
+it("with a selected channel, reopens My side and the collapsed Partner post 1 to show the empty post error", async () => {
+  const emptyPost = { ...post, text: "" };
+  const initial = {
+    ...savedPlan,
+    publicationPost: { ...emptyPost, formDraft: { ...formDraft, publisherIds: ["own-1"], post: emptyPost } },
+  } as unknown as CrossPromotionPlan;
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={initial}
+        mode="edit"
+        channels={[{ id: "own-1", title: "Own channel" } as never]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const mySide = await screen.findByRole("button", { name: /My side/ });
+  const partnerPost = await screen.findByRole("button", { name: "Toggle partner post 1" });
+  fireEvent.click(partnerPost);
+  fireEvent.click(mySide);
+  expect(mySide).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: /^(Update|Create)$/ }));
+  await waitFor(() => expect(mySide).toHaveAttribute("aria-expanded", "true"));
+  expect(screen.getByText(/My side → Post text/)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Toggle partner post 1" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Post text is required.");
+  expect(screen.getByRole("button", { name: /Write manually/ })).toBeVisible();
+});
+
+it.each(["", "Другое"])("Update keeps the stored title when formDraft.title is %j", async (formTitle) => {
+  const onUpdateDetails = vi.fn().mockResolvedValue(undefined);
+  await renderSavedPlan({
+    ...savedPlan,
+    title: "Старое",
+    status: "SCHEDULED",
+    publicationPost: { ...post, formDraft: { ...formDraft, title: formTitle } },
+  } as never, onUpdateDetails);
+  await screen.findByRole("button", { name: "Update" });
+  // The form hydrates from the saved draft asynchronously; retry until it has.
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    expect(onUpdateDetails).toHaveBeenCalled();
+  });
+  expect(onUpdateDetails).toHaveBeenCalledWith(expect.objectContaining({ title: "Старое" }));
+});
+
+// R257: the plan window stays mounted between openings, so the submit lock must
+// be released when the request settles, and must not be released while it runs.
+function renderDraftPlan(onSubmit: () => Promise<void>, hosted = false) {
+  const client = createQueryClient();
+  const props = {
+    kind: savedPlan.kind,
+    initial: {
+      ...savedPlan,
+      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" } } },
+    } as never,
+    channels: [{ id: "own-1", title: "Own channel" } as never],
+    networks: [],
+    loading: false,
+    saving: false,
+    onClose: vi.fn(),
+    onSubmit,
+    onSaveDraft: vi.fn(),
+  };
+  const tree = (open: boolean, saving = false) => (
+    <QueryClientProvider client={client}>
+      {hosted ? <BackgroundModalProvider><BackgroundModalMount id="workspace-a:vp" open={open} onClose={props.onClose}><CrossPromotionPlanModal open={open} {...props} saving={saving} /></BackgroundModalMount></BackgroundModalProvider> : <CrossPromotionPlanModal open={open} {...props} saving={saving} />}
+    </QueryClientProvider>
+  );
+  const view = render(tree(true));
+  const reopen = async () => {
+    view.rerender(tree(false));
+    view.rerender(tree(true));
+    await act(async () => {});
+  };
+  return { reopen, setSaving: () => view.rerender(tree(true, true)) };
+}
+const submitButton = () => screen.getByRole("button", { name: /^(Activate and schedule|Create|Scheduling…)$/ });
+
+it.each([["success", () => vi.fn().mockResolvedValue(undefined)], ["request error", () => vi.fn().mockRejectedValue(new Error("boom"))]])(
+  "R257: submit (%s) leaves the window usable, also after reopening",
+  async (_name, makeSubmit) => {
+    const onSubmit = makeSubmit();
+    const { reopen } = renderDraftPlan(onSubmit);
+    await act(async () => {});
+    await waitFor(() => {
+      fireEvent.click(submitButton());
+      expect(onSubmit, screen.queryByRole("alert")?.textContent ?? "").toHaveBeenCalled();
+    });
+    await act(async () => {});
+    expect(submitButton()).toBeEnabled();
+    expect(screen.queryByText("Scheduling…")).toBeNull();
+    await reopen();
+    expect(submitButton()).toBeEnabled();
+  },
+);
+
+it("R257: reopening while a submit is still running does not allow a duplicate", async () => {
+  let finish!: () => void;
+  const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const { reopen } = renderDraftPlan(onSubmit);
+  await act(async () => {});
+  await waitFor(() => {
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+  await reopen();
+  fireEvent.click(submitButton());
+  await act(async () => {});
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(submitButton()).toBeEnabled();
+});
+
+
+it("reopens a dismissed VP with the original submission after an error", async () => {
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  let reject!: (error: Error) => void;
+  const onSubmit = vi.fn().mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; })).mockResolvedValue(undefined);
+  const modal = renderDraftPlan(onSubmit, true);
+  await act(async () => {});
+  await waitFor(() => { fireEvent.click(submitButton()); expect(onSubmit).toHaveBeenCalledOnce(); });
+  modal.setSaving();
+  fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  await act(async () => reject(new Error("Schedule failed")));
+  expect(screen.getByText("Schedule failed")).toBeVisible();
+  expect(screen.getByText(/Switch back to the original workspace/)).toBeVisible();
+  expect(submitButton()).toBeDisabled();
+  expect(onSubmit).toHaveBeenCalledOnce();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  window.dispatchEvent(new Event("telegram-system:workspace-changed"));
+  await waitFor(() => expect(submitButton()).toBeEnabled());
+  fireEvent.click(submitButton());
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+  expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
+  expect(onSubmit.mock.calls[0][1]).toBe("workspace-a");
+  localStorage.removeItem("selected-workspace-id");
 });

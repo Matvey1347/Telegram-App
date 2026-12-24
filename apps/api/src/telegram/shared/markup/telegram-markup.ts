@@ -164,10 +164,8 @@ export function telegramMarkupToHtml(raw: string, rich = false) {
     // Keep that compatibility while preserving literal inline backticks.
     const normalizedRaw = source
       .replace(/\r\n?/g, '\n')
-      .replace(
-        /\\`([^`]*?)\\`/g,
-        (match, code: string) =>
-          code.includes('\n') ? `\`\`\`\n${code}\`\`\`` : match,
+      .replace(/\\`([^`]*?)\\`/g, (match, code: string) =>
+        code.includes('\n') ? `\`\`\`\n${code}\`\`\`` : match,
       );
 
     // Imported Telegram text is escaped before managed-markup delimiters are
@@ -316,7 +314,45 @@ export function telegramMarkupToHtml(raw: string, rich = false) {
 
 /** Native rich-message HTML for Bot API 10.2; standard HTML remains the MTProto fallback. */
 export function telegramMarkupToRichHtml(raw: string) {
-  return telegramMarkupToHtml(raw, true);
+  return toRichParagraphs(telegramMarkupToHtml(raw, true));
+}
+
+/**
+ * Rich HTML collapses newlines like a web page does, so text lines need
+ * explicit `<p>`/`<br>` tags or the post is published as one solid block.
+ */
+function toRichParagraphs(html: string) {
+  return html
+    .split(
+      /(<(?:pre|table|aside|blockquote|h[1-6])\b[^>]*>[\s\S]*?<\/(?:pre|table|aside|blockquote|h[1-6])>|<img\b[^>]*\/>)/,
+    )
+    .map((part, index) => {
+      if (index % 2)
+        return part.startsWith('<blockquote')
+          ? part.replace(/\n/g, '<br>')
+          : part;
+      if (!part.trim()) return part;
+      return paragraphs(part.trim())
+        .map((text) => `<p>${text.replace(/\n/g, '<br>')}</p>`)
+        .join('');
+    })
+    .join('');
+}
+
+/** Splits on blank lines, keeping formatting that spans them in one block. */
+function paragraphs(text: string) {
+  const result: string[] = [];
+  let open = 0;
+  const chunks = text.split(/\n{2,}/);
+  // Telegram caps a Rich Message at 500 blocks; `<br>` adds none.
+  if (chunks.length > 100) return [text];
+  for (const chunk of chunks) {
+    if (open > 0) result[result.length - 1] += `\n\n${chunk}`;
+    else result.push(chunk);
+    for (const [, closing] of chunk.matchAll(/<(\/?)[a-z][^<>]*>/gi))
+      open += closing ? -1 : 1;
+  }
+  return result;
 }
 
 export function requiresNativeTelegramRichMessage(raw: string) {
@@ -334,6 +370,9 @@ export function telegramHtmlToMtprotoHtml(html: string) {
       .replace(/<aside>/gi, '<blockquote>')
       .replace(/<\/aside>/gi, '</blockquote>')
       .replace(/<cite>([\s\S]*?)<\/cite>/gi, '\n<i>— $1</i>')
+      // Bot API accepts <ins> and <strike>, GramJS silently drops both.
+      .replace(/<(\/?)ins\s*>/gi, '<$1u>')
+      .replace(/<(\/?)strike\s*>/gi, '<$1s>')
       .replace(/<\/?tg-spoiler>/g, (tag) =>
         tag.startsWith('</') ? '</spoiler>' : '<spoiler>',
       )
@@ -352,6 +391,10 @@ export function telegramHtmlToGramJsAlbumHtml(html: string) {
   );
 }
 
+/**
+ * GramJS escapes apostrophes as `&#x27;`. `&amp;` is decoded last so a literal
+ * `&amp;#x27;` in a post is decoded exactly once.
+ */
 export function telegramHtmlToManagedMarkup(html: string) {
   return html
     .replace(
@@ -376,7 +419,7 @@ export function telegramHtmlToManagedMarkup(html: string) {
     )
     .replace(/<(?:strong|b)>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**')
     .replace(/<(?:em|i)>([\s\S]*?)<\/(?:em|i)>/gi, '__$1__')
-    .replace(/<u>([\s\S]*?)<\/u>/gi, '++$1++')
+    .replace(/<(?:u|ins)>([\s\S]*?)<\/(?:u|ins)>/gi, '++$1++')
     .replace(/<(?:s|del|strike)>([\s\S]*?)<\/(?:s|del|strike)>/gi, '~~$1~~')
     .replace(/<tg-spoiler>([\s\S]*?)<\/tg-spoiler>/gi, '||$1||')
     .replace(
@@ -395,5 +438,6 @@ export function telegramHtmlToManagedMarkup(html: string) {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
+    .replace(/&(?:#x27|#39|apos);/gi, "'")
     .replace(/&amp;/g, '&');
 }

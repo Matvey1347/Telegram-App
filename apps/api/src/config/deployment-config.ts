@@ -100,10 +100,34 @@ export function isLocalTelegramBotRuntime(
   return telegramBotRuntimeEnvironmentName(environment) === 'LOCAL';
 }
 
+/**
+ * Hard stop for every outbound Telegram call (Bot API and MTProto) of this
+ * process. Set only by the isolated local AI-posting launcher so that reviewing
+ * generated posts can never publish to a real channel or touch a real session.
+ */
+export function telegramTransportDisabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    nonBlank(environment.TELEGRAM_TRANSPORT_DISABLED)?.toLowerCase() === 'true'
+  );
+}
+
+/**
+ * With the transport closed, the one Bot API token named here (the local dev system bot of the AI-posting
+ * launcher) may still be used; every other token, MTProto and file download stay refused.
+ */
+export function telegramTransportAllowedBotToken(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return nonBlank(environment.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN) ?? null;
+}
+
 export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'
     | 'APP_LOG_HTTP_SUCCESS_ENABLED'
+    | 'INVITE_LINKS_DISCOVERY_ENABLED'
     | 'MEMORY_MONITOR_DETAILED_TELEMETRY'
     | 'MEMORY_MONITOR_ENABLED',
   environment: DeploymentEnvironment = process.env,

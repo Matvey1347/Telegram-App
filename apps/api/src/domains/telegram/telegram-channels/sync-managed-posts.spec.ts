@@ -53,6 +53,10 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       lastError: data.lastError ?? null,
       updatedAt: new Date(),
     }));
+    const updateMany = jest.fn(async ({ where, data }) => {
+      await update({ where: { id: where.id }, data });
+      return { count: 1 };
+    });
     const create = jest.fn().mockImplementation(async ({ data }) => ({
       id: 'imported',
       title: data.title,
@@ -102,6 +106,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       telegramManagedPost: {
         findMany,
         update,
+        updateMany,
         create,
         count: jest.fn().mockResolvedValue(0),
       },
@@ -171,24 +176,32 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       apiHash: 'hash',
       session: 'session',
     });
-    return { service, update, create, createRevision };
+    return { service, update, updateMany, create, createRevision };
   };
 
-  it('keeps a missing scheduled post pending instead of clock-promoting or drafting it', async () => {
+  const assertMissingScheduleSync = async (scheduleMode: string) => {
+    const native = scheduleMode === 'TELEGRAM_NATIVE';
     const { service, update, createRevision } = setup({
       id: 'scheduled',
       title: 'Scheduled',
       status: TelegramManagedPostStatus.SCHEDULED,
       text: 'Scheduled',
       imageUrls: [],
-      scheduledAt: new Date(),
+      scheduledAt: new Date(Date.now() + 60_000),
+      scheduleMode,
       publishedAt: null,
-      telegramScheduledMessageIds: ['10'],
+      telegramScheduledMessageIds: native ? ['10'] : [],
       telegramMessageIds: [],
       telegramMessageUrls: [],
     });
     const result = await service.syncManagedPosts('user', 'channel');
     expect(result.movedToDraft).toBe(0);
+    if (!native) {
+      expect(result).toMatchObject({ missing: 0, updated: 0 });
+      expect(update).not.toHaveBeenCalled();
+      expect(createRevision).not.toHaveBeenCalled();
+      return;
+    }
     expect(result.missing).toBe(1);
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -208,7 +221,11 @@ describe('TelegramChannelsService syncManagedPosts', () => {
         }),
       }),
     );
-  });
+  };
+  it.each(['TELEGRAM_NATIVE', 'LOCAL'])(
+    'syncs a %s post with no Telegram message',
+    assertMissingScheduleSync,
+  );
 
   it('keeps a missing published post published but marks its link broken', async () => {
     const { service, update } = setup({
@@ -532,7 +549,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'imported-scheduled' },
+        where: expect.objectContaining({ id: 'imported-scheduled' }),
         data: expect.objectContaining({
           title: 'цвуакпецуак',
           status: TelegramManagedPostStatus.SCHEDULED,

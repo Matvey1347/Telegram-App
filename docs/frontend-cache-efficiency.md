@@ -54,12 +54,41 @@ the whole loaded collection.
 The page header’s display currency preference is saved per browser user and workspace. It starts at
 the workspace accounting currency. Changing it recomputes read-only amounts
 from cached native balances and the shared latest rates. Read-only rows
-show the original amount first and its equivalent below when currencies
-differ. The Accounts total is shown in the selected currency. Account and
-transaction forms use their original currencies. The display preference
-does not send a settings mutation or refetch the ledger. Dashboard and Members
+in the transaction list show the server valuation above the original amount when
+currencies differ. The list key includes the display currency. The server values
+one page at the transaction dates with a single rate batch and marks any missing
+rate on the original amount. The Accounts total is shown in the selected currency.
+Account and transaction forms use their original currencies. The display preference
+is browser-local. Dashboard and Members
 present one currency per amount, using the selected currency throughout. Member
 salary inputs convert to the workspace accounting currency before submission.
+
+Advertising results include the selected display currency in the campaign
+page query key. The server values the page with one batch of dated rates,
+including CPA and KPI thresholds. The original amount is shown with a rate
+warning if spend cannot be valued on its date.
+
+Deal details and the publication calendar include the selected display currency
+in their read keys. Both use the deal's creation date and persisted historical
+rates for agreed prices. Calendar events reuse one rate batch for the range and
+one valuation per deal. Deal edits invalidate the cached currency variants.
+
+The deals list and CRM contact cards also key their monetary reads by display
+currency. Paid totals value active payments on their payment date in one batch
+per result page. Rates missing from a batch preserve the affected native
+subtotal and carry a warning. A raw edit response does not replace converted
+list cells; its affected currency variants are refetched.
+
+The Clients table and CRM inbox purchase history use the same dated payment
+valuation. Each purchase page and its first-page lifetime total group payments
+before loading their historical rates. A currency switch uses a separate cache
+entry for the selected contact. Payment edits invalidate the contact's currency
+variants. When a historical read exceeds its group limit, the response keeps
+the native subtotals and marks the ones that could not be valued.
+
+The dashboard headline and comparison keys include the display currency.
+The server reads stored rates for their display totals. The comparison price
+editor continues to submit the workspace accounting currency.
 
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger
@@ -78,6 +107,18 @@ remains authoritative for the same conversation and idempotency key.
 Opening the inbox alone does not import history. Scrolling
 back requests older Telegram messages when it reaches an unverified cursor.
 There is no background polling or per-channel work.
+
+## Server jobs
+
+One provider follows the signed-in user's durable server jobs
+(`docs/architecture/SERVER_JOBS.md`). It reads the list when the shell loads
+and on a return to the tab more than 30 seconds after the previous read, and
+polls a job only while that job is unfinished and the tab is visible, at the
+interval the server returns. With no unfinished job there is no request and no
+timer. Of two answers about one job the one with the later `updatedAt` stays
+in the cache. When a job ends, the provider acknowledges it and then
+invalidates only the query keys its kind names, bypassing the server response
+cache. Sections use `useWorkspaceJob` and never poll or store jobs themselves.
 
 ## Anti-patterns
 

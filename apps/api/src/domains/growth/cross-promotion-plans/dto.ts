@@ -9,6 +9,7 @@ import {
   IsString,
   MaxLength,
   ValidateNested,
+  Matches,
 } from 'class-validator';
 import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 
@@ -26,15 +27,11 @@ export class CreateCrossPromotionPlanDto {
   @IsOptional() @IsString() @MaxLength(33) partnerTelegramUsername?:
     | string
     | null;
-  @IsString() @MaxLength(160) title!: string;
+  @IsString() @Matches(/\S/, { message: 'title must not be blank' }) @MaxLength(160) title!: string;
   @IsArray()
   @ArrayMaxSize(100)
   @IsString({ each: true })
   publisherChannelIds!: string[];
-  @IsArray()
-  @ArrayMaxSize(100)
-  @IsString({ each: true })
-  partnerChannelIds!: string[];
   @IsArray()
   @ArrayMaxSize(100)
   @ValidateNested({ each: true })
@@ -59,13 +56,13 @@ export class SaveCrossPromotionPlanDraftDto {
  * boundaries immutable. Their display title remains safe to correct.
  */
 export class RenameCrossPromotionPlanDto {
-  @IsString() @MaxLength(160) title!: string;
+  @IsString() @Matches(/\S/, { message: 'title must not be blank' }) @MaxLength(160) title!: string;
 }
 
 /** Fields that do not affect an already-created Telegram publication. */
 export class UpdateCrossPromotionPlanDetailsDto {
   @IsOptional() @IsString() iconId?: string | null;
-  @IsString() @MaxLength(160) title!: string;
+  @IsString() @Matches(/\S/, { message: 'title must not be blank' }) @MaxLength(160) title!: string;
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() @MaxLength(33) partnerTelegramUsername?:
     | string
@@ -96,4 +93,12 @@ export class SaveCrossPromotionPlacementsDto {
   @Type(() => CrossPromotionPlacementDto)
   placements!: CrossPromotionPlacementDto[];
   @IsOptional() @IsString() lastError?: string | null;
+}
+
+export class MoveCrossPromotionPublicationTimesDto {
+  @IsDateString({ strict: true })
+  from!: string;
+
+  @IsDateString({ strict: true })
+  to!: string;
 }

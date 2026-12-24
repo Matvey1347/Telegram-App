@@ -7,16 +7,16 @@ import {
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
-import { PropsWithChildren, useState } from "react";
+import { PropsWithChildren, useEffect, useState } from "react";
 import {
   queryRetryDelay,
   shouldRetryQuery,
 } from "@/lib/http/development-query-retry";
 import { publicWebEnvironment } from "@/config/public-env";
+import { AUTH_TOKEN_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
 
 const PERSISTED_QUERY_KEYS = [
-  "auth",
   "account-me",
   "account-shell",
   "dashboard-summary",
@@ -125,9 +125,25 @@ const workspaceScopedQueryKeys = new Set<string>([
   "icons",
   "icon",
   "trash",
+  "workspace-jobs",
 ]);
 
 export const QUERY_PERSIST_STORAGE_KEY = "telegram-system-react-query-cache";
+
+/** Storage that refuses writes without a session, so the throttled persister
+ * cannot re-save the cache right after a 401 cleared it. */
+export function sessionGatedStorage(storage: Storage): Storage {
+  return {
+    get length() { return storage.length; },
+    clear: () => storage.clear(),
+    key: (index) => storage.key(index),
+    getItem: (key) => storage.getItem(key),
+    removeItem: (key) => storage.removeItem(key),
+    setItem: (key, value) => {
+      if (sessionHint() === "active") storage.setItem(key, value);
+    },
+  };
+}
 
 export function clearPersistedQueryCache() {
   if (typeof window === "undefined") return;
@@ -138,7 +154,11 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   const [root] = queryKey;
   if (root === "telegram-publication-schedules") {
     if (queryKey[1] === "list" || queryKey[1] === "assignment") return true;
-    if (queryKey[1] !== "calendar" || queryKey.length !== 4) return false;
+    if (
+      queryKey[1] !== "calendar" ||
+      (queryKey.length !== 4 && queryKey.length !== 5)
+    )
+      return false;
 
     // Calendar navigation can create many historical range keys. Persist only
     // month-sized windows near today; slot availability reads may span 100
@@ -304,19 +324,27 @@ export function createAppQueryClient() {
 
 export function QueryProvider({ children }: PropsWithChildren) {
   const [queryClient] = useState(createAppQueryClient);
+  useEffect(() => {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    const reset = (event: StorageEvent) => {
+      if (event.key === SESSION_HINT) window.location.reload();
+    };
+    window.addEventListener("storage", reset);
+    return () => window.removeEventListener("storage", reset);
+  }, []);
   const [persister] = useState(() =>
     typeof window === "undefined" || publicWebEnvironment.liveMode
       ? null
       : createSyncStoragePersister({
-          storage: window.localStorage,
+          storage: sessionGatedStorage(window.localStorage),
           key: QUERY_PERSIST_STORAGE_KEY,
           throttleTime: 1_000,
         }),
   );
   const [buster] = useState(() => {
     if (typeof window === "undefined") return "server";
-    // Key families changed; do not hydrate pre-v2 root/list collisions.
-    return `cache-v2:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
+    // Never restore an old authenticated identity before the cookie is verified.
+    return `cache-v3:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
   });
 
   if (!persister) {

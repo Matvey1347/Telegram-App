@@ -106,7 +106,9 @@ describe('TelegramAiPostingAnalyticsService', () => {
     expect(rejectedQuery.sql).toContain(
       'r.publication_index = o."aiPostingPublicationIndex"',
     );
-    expect(rejectedQuery.sql).toContain(`o."aiPostingMode" = 'TEST'`);
+    expect(rejectedQuery.sql).toContain(
+      `o."aiPostingMode" IN ('MANUAL', 'TEST')`,
+    );
     expect(rejectedQuery.sql).toContain(
       '"actualCost" IS NULL AND "pricingStatus" NOT IN',
     );

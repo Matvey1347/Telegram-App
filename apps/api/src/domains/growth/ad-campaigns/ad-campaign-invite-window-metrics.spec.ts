@@ -23,4 +23,16 @@ describe('campaignInviteWindowMetrics', () => {
   it('preserves an exact zero for a selected interval', () => {
     expect(campaignInviteWindowMetrics([links[0]], [{ inviteLinkId: 'one', joinedCount: 0, pendingCount: 0 }])).toEqual({ joined: 0, pending: 0 });
   });
+
+  it('never counts more joins than the link member limit (task 16)', () => {
+    const limited = [{ id: 'one', joinedCount: 627, requestedCount: 0, memberLimit: 500 }];
+    expect(campaignInviteWindowMetrics(limited, [])).toEqual({ joined: 500, pending: 0 });
+    expect(campaignInviteWindowMetrics(limited, [{ inviteLinkId: 'one', joinedCount: 627, pendingCount: 0 }])).toEqual({ joined: 500, pending: 0 });
+    expect(campaignInviteWindowMetrics(limited, [{ inviteLinkId: 'one', joinedCount: 120, pendingCount: 0 }])).toEqual({ joined: 120, pending: 0 });
+  });
+
+  it('ignores an empty or missing member limit', () => {
+    expect(campaignInviteWindowMetrics([{ id: 'a', joinedCount: 9, requestedCount: 0, memberLimit: null }, { id: 'b', joinedCount: 4, requestedCount: 0, memberLimit: 0 }], []))
+      .toEqual({ joined: 13, pending: 0 });
+  });
 });

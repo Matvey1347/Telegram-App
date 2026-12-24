@@ -28,6 +28,9 @@ and does not write to production. It will replace local-only data. Production
 credentials must be stored only in the ignored `.env` file. Never commit that
 file or the resulting database contents.
 
+Reviewing AI-generated posts locally (no Telegram traffic, separate ports and
+database): see [local-ai-posting.md](local-ai-posting.md).
+
 Schema changes are developed against the Docker database and committed as
 Prisma migrations. Production migrations run only in Railway's deployment
 pre-deploy step (`pnpm db:deploy:safe`); local commands must not target
@@ -38,6 +41,13 @@ pre-deploy step (`pnpm db:deploy:safe`); local commands must not target
 The Finance admin overview and AI Usage read terminal OpenAI receipts from
 `FinanceAiUsage`. The admin overview totals both bot runtimes for the current
 UTC month. Billing and user views continue to use their selected runtime.
+The workspace AI Usage page reads the same receipts into its totals, timeline,
+model and product views. It keeps no copy of them, so this command is the only
+Finance receipt synchronization and a repeated run cannot double a total.
+A synchronized copy has no runtime link, so the page's local/production split
+counts it as production; only a receipt still linked to a LOCAL runtime shows
+as local. A receipt keeps the status the product stored: a failed provider call
+appears under FAILED with no price, not under UNKNOWN.
 
 Run `pnpm ai:sync:finance` to compare the configured local and production
 databases, and `pnpm ai:sync:finance --execute` to synchronize their receipts.

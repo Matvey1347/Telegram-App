@@ -17,6 +17,11 @@
     "dev:all": "node scripts/dev/dev-products.mjs all",
     "dev:all:tunnel": "node scripts/dev/dev-products.mjs all --cloudflare --system-bot",
     "dev:stop": "node scripts/dev/stop-local-dev.mjs",
+    "dev:ai-posting": "node scripts/dev/dev-ai-posting.mjs",
+    "dev:ai-posting:sync": "node scripts/dev/dev-ai-posting-sync.mjs",
+    "dev:ai-posting:preview": "node scripts/dev/dev-ai-posting-preview.mjs",
+    "dev:ai-posting:preview:reset": "node scripts/dev/dev-ai-posting-preview.mjs --reset",
+    "dev:ai-posting:stop": "node scripts/dev/dev-ai-posting.mjs --stop",
     "dev:finance:tunnel": "node scripts/dev/dev-tunnel.mjs --cloudflare --finance",
     "dev:bots": "TUNNEL_TARGET_PORT=4000 node scripts/dev/dev-tunnel.mjs --cloudflare --bots",
     "dev:local-bot": "TUNNEL_TARGET_PORT=4000 node scripts/dev/dev-tunnel.mjs --cloudflare --bots",
@@ -29,11 +34,12 @@
     "lint": "pnpm --recursive lint",
     "typecheck": "pnpm --filter @telegram-system/shared typecheck && pnpm --filter api typecheck && pnpm --filter web typecheck && pnpm --filter finance-api prisma:generate && pnpm --filter finance-api typecheck && pnpm --filter @telegram-system/finance-web typecheck",
     "test": "pnpm test:api && pnpm test:web && pnpm test:finance",
-    "test:deployment": "node --test scripts/dev/*.test.mjs scripts/deployment/*.test.mjs && node scripts/deployment/check-railway-build.mjs",
+    "test:deployment": "node --test scripts/dev/*.test.mjs scripts/deployment/*.test.mjs scripts/production/*.test.mjs && node scripts/deployment/check-railway-build.mjs",
     "env:check": "node scripts/quality/check-env-profile.mjs",
     "i18n:check": "node scripts/quality/check-i18n.mjs",
-    "architecture:check": "node --test scripts/quality/architecture-policy.test.mjs && node scripts/quality/check-architecture.mjs",
-    "test:api": "pnpm --filter api exec jest --runInBand",
+    "audit:ui-shared-controls": "node scripts/quality/audit-ui-shared-controls.mjs",
+    "architecture:check": "node --test scripts/quality/architecture-policy.test.mjs scripts/quality/ui-shared-controls.test.mjs && node scripts/quality/check-architecture.mjs",
+    "test:api": "pnpm --filter api exec node ../../scripts/dev/pinned-node.mjs jest --runInBand",
     "test:web": "pnpm --filter web exec vitest run",
     "test:finance": "pnpm --filter finance-api test && pnpm --filter @telegram-system/finance-web exec vitest run",
     "check": "pnpm db:generate && pnpm architecture:check && pnpm i18n:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
@@ -54,16 +60,27 @@
     "release:check": "pnpm ai:sync:check && node scripts/quality/check-changed.mjs --release",
     "production:ads": "node scripts/production/production-ads.mjs",
     "production:recovery": "node scripts/production/production-recovery.mjs",
+    "production:acceptance-preflight": "node scripts/production/acceptance-preflight.mjs",
     "archive": "python3 scripts/build/source-archive.py",
     "avatar-emoji": "pnpm --filter api avatar-emoji",
-    "test:tooling": "node --test scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs && python3 scripts/build/source-archive.test.py"
+    "test:e2e": "node scripts/qa/e2e/stack.mjs",
+    "qa:design-compare": "node scripts/qa/design-compare/run.mjs",
+    "test:tooling": "node --test tools/agents/*.test.mjs tools/emoji/*.test.mjs scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs scripts/qa/e2e/*.test.mjs scripts/qa/design-compare/*.test.mjs && python3 scripts/build/source-archive.test.py"
   },
   "packageManager": "pnpm@9.0.0",
   "devDependencies": {
-    "next": "16.2.6",
+    "next": "16.4.6",
     "playwright-core": "^1.64.1",
+    "pngjs": "^7",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "string-width": "5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "handlebars": "^4.7.10",
+      "multer": "^2.2.0",
+      "vite": "^7.3.8"
+    }
   }
 }

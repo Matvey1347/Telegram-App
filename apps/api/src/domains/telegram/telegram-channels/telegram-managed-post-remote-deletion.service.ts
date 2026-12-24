@@ -72,10 +72,15 @@ export class TelegramManagedPostRemoteDeletionService {
     workspaceId: string;
     managedPostIds: string[];
     exactNativeSchedules?: boolean;
+    expectedVersion?: { postId: string; updatedAt: Date };
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
+    const version = input.expectedVersion;
+    const scope = version
+      ? { AND: { id: version.postId, updatedAt: version.updatedAt } }
+      : {};
     const posts = await this.prisma.telegramManagedPost.findMany({
-      where: { id: { in: ids }, workspaceId: input.workspaceId },
+      where: { id: { in: ids }, workspaceId: input.workspaceId, ...scope },
       select: {
         id: true,
         origin: true,
@@ -121,9 +126,10 @@ export class TelegramManagedPostRemoteDeletionService {
         post.telegramRemoteStatus !==
           TelegramManagedPostRemoteStatus.AUTO_DELETED,
     );
-    const nativeByChannel = groupBy(
-      nativeSchedules,
-      (post) => input.exactNativeSchedules ? JSON.stringify([post.telegramChannelId, post.sourceId]) : post.telegramChannelId,
+    const nativeByChannel = groupBy(nativeSchedules, (post) =>
+      input.exactNativeSchedules
+        ? JSON.stringify([post.telegramChannelId, post.sourceId])
+        : post.telegramChannelId,
     );
     const nativeChannelGroups = [...nativeByChannel.entries()];
     for (
@@ -137,7 +143,11 @@ export class TelegramManagedPostRemoteDeletionService {
           .map(([, channelPosts]) =>
             input.exactNativeSchedules
               ? this.deleteExactNativeSchedules(input.workspaceId, channelPosts)
-              : this.resolveNativeScheduledPosts(input.workspaceId, channelPosts[0].telegramChannelId, channelPosts),
+              : this.resolveNativeScheduledPosts(
+                  input.workspaceId,
+                  channelPosts[0].telegramChannelId,
+                  channelPosts,
+                ),
           ),
       );
       for (const resolved of outcomes) {
@@ -198,10 +208,11 @@ export class TelegramManagedPostRemoteDeletionService {
       }
     }
     if (deletedPostIds.length) {
-      await this.prisma.telegramManagedPost.updateMany({
+      const { count } = await this.prisma.telegramManagedPost.updateMany({
         where: {
           id: { in: deletedPostIds },
           workspaceId: input.workspaceId,
+          ...scope,
         },
         data: {
           status: TelegramManagedPostStatus.PUBLISHED,
@@ -212,6 +223,14 @@ export class TelegramManagedPostRemoteDeletionService {
           lastError: null,
         },
       });
+      if (version && count === 0) {
+        const result = results.find((item) => item.postId === version.postId);
+        if (result) {
+          result.success = false;
+          result.error =
+            'Managed post changed before the Telegram deletion could be recorded';
+        }
+      }
     }
     const failed = results.filter((result) => !result.success).length;
     return {
@@ -223,52 +242,92 @@ export class TelegramManagedPostRemoteDeletionService {
     };
   }
 
-  private async deleteExactNativeSchedules(workspaceId: string, posts: ManagedPostDeletionCandidate[]) {
-    const { sourceId, sourceType, telegramChannelId, telegramChannel } = posts[0];
+  private async deleteExactNativeSchedules(
+    workspaceId: string,
+    posts: ManagedPostDeletionCandidate[],
+  ) {
+    const { sourceId, sourceType, telegramChannelId, telegramChannel } =
+      posts[0];
     const results: ManagedPostRemoteDeletionResult['results'] = [];
     const deletedPostIds: string[] = [];
     const failure = (postId: string) => ({
       postId,
       success: false,
-      error: 'Telegram could not verify cancellation from the original publishing account. The promotion was kept.',
+      error:
+        'Telegram could not verify cancellation from the original publishing account. The promotion was kept.',
     });
-    if (!sourceId || sourceType !== TelegramSourceType.MTPROTO || !telegramChannel.telegramChatId) {
+    if (
+      !sourceId ||
+      sourceType !== TelegramSourceType.MTPROTO ||
+      !telegramChannel.telegramChatId
+    ) {
       return { deletedPostIds, results: posts.map(({ id }) => failure(id)) };
     }
     try {
-      const account = await this.access.connectedAccount(workspaceId, telegramChannelId, sourceId);
+      const account = await this.access.connectedAccount(
+        workspaceId,
+        telegramChannelId,
+        sourceId,
+      );
       const credentials = this.access.accountCredentials(account);
       const channel = this.access.mtprotoChannelReference(telegramChannel);
       const ids = posts.flatMap((post) => post.telegramScheduledMessageIds);
       const overlapping = await this.prisma.telegramManagedPost.findFirst({
-        where: { workspaceId, telegramChannelId, id: { notIn: posts.map(({ id }) => id) }, telegramScheduledMessageIds: { hasSome: ids } },
+        where: {
+          workspaceId,
+          telegramChannelId,
+          id: { notIn: posts.map(({ id }) => id) },
+          telegramScheduledMessageIds: { hasSome: ids },
+        },
         select: { id: true },
       });
       if (overlapping || new Set(ids).size !== ids.length) {
         return { deletedPostIds, results: posts.map(({ id }) => failure(id)) };
       }
-      const pending = await this.mtproto.getScheduledMessagesByIds({ ...credentials, channel, messageIds: ids, requireCompleteResponse: true });
+      const pending = await this.mtproto.getScheduledMessagesByIds({
+        ...credentials,
+        channel,
+        messageIds: ids,
+        requireCompleteResponse: true,
+      });
       for (const post of posts) {
         const scheduledAt = post.scheduledAt;
         if (!scheduledAt || scheduledAt.getTime() <= Date.now()) {
           results.push(failure(post.id));
           continue;
         }
-        const matched = pending.filter(({ id }) => post.telegramScheduledMessageIds.includes(id));
+        const matched = pending.filter(({ id }) =>
+          post.telegramScheduledMessageIds.includes(id),
+        );
         const scheduledSecond = Math.floor(scheduledAt.getTime() / 1000);
-        if (matched.length && (
-          !nativeScheduleContentMatches(post, matched) ||
-          matched.some(({ date }) => !date || Math.floor(Date.parse(date) / 1000) !== scheduledSecond)
-        )) {
+        if (
+          matched.length &&
+          (!nativeScheduleContentMatches(post, matched) ||
+            matched.some(
+              ({ date }) =>
+                !date ||
+                Math.floor(Date.parse(date) / 1000) !== scheduledSecond,
+            ))
+        ) {
           results.push(failure(post.id));
           continue;
         }
         const messageIds = matched.map(({ id }) => id);
         if (messageIds.length) {
           try {
-            await this.mtproto.deleteScheduledPost({ ...credentials, channel, messageIds, scheduleAt: scheduledAt });
+            await this.mtproto.deleteScheduledPost({
+              ...credentials,
+              channel,
+              messageIds,
+              scheduleAt: scheduledAt,
+            });
           } catch {
-            const remaining = await this.mtproto.getScheduledMessagesByIds({ ...credentials, channel, messageIds, requireCompleteResponse: true });
+            const remaining = await this.mtproto.getScheduledMessagesByIds({
+              ...credentials,
+              channel,
+              messageIds,
+              requireCompleteResponse: true,
+            });
             if (remaining.length || scheduledAt.getTime() <= Date.now()) {
               results.push(failure(post.id));
               continue;
@@ -280,7 +339,11 @@ export class TelegramManagedPostRemoteDeletionService {
       }
     } catch {
       const accounted = new Set(results.map(({ postId }) => postId));
-      results.push(...posts.filter(({ id }) => !accounted.has(id)).map(({ id }) => failure(id)));
+      results.push(
+        ...posts
+          .filter(({ id }) => !accounted.has(id))
+          .map(({ id }) => failure(id)),
+      );
     }
     return { deletedPostIds, results };
   }
@@ -413,7 +476,9 @@ export class TelegramManagedPostRemoteDeletionService {
     channelId: string,
     channelPosts: ManagedPostDeletionCandidate[],
   ) {
-    const sources = await this.sourceAccess.sourcesForChannel(workspaceId, channelId).catch(() => []);
+    const sources = await this.sourceAccess
+      .sourcesForChannel(workspaceId, channelId)
+      .catch(() => []);
     const bySource = groupBy(channelPosts, (post) => {
       const selected = this.selectDeletionSource(sources, post);
       return selected

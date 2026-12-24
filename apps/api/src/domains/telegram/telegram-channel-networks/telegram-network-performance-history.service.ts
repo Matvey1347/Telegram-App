@@ -12,6 +12,7 @@ const DEFAULT_RANGE: TelegramChannelPerformanceHistoryRange = '7d';
 type AudienceRow = { date: Date; subscribers: number | null };
 type PostRow = {
   date: Date;
+  telegramChannelId: string;
   averageViews: number | null;
   averageReactions: number | null;
   postsPublished: number;
@@ -76,6 +77,7 @@ export class TelegramNetworkPerformanceHistoryService {
       this.prisma.$queryRaw<PostRow[]>(Prisma.sql`
         SELECT
           DATE_TRUNC('day', post."postDate") AS "date",
+          post."telegramChannelId",
           AVG(
             GREATEST(
               0,
@@ -109,7 +111,7 @@ export class TelegramNetworkPerformanceHistoryService {
           AND post."excludeFromAnalytics" = FALSE
           AND post."postDate" >= ${queryFrom}
           AND post."postDate" <= ${now}
-        GROUP BY DATE_TRUNC('day', post."postDate")
+        GROUP BY DATE_TRUNC('day', post."postDate"), post."telegramChannelId"
         ORDER BY "date"
       `),
     ]);
@@ -134,7 +136,7 @@ function aggregatePoints(
   const audienceByDay = new Map(
     audienceRows.map((row) => [dayKey(row.date), row]),
   );
-  const postsByDay = new Map(postRows.map((row) => [dayKey(row.date), row]));
+  const postsByDay = sumChannelPostRowsByDay(postRows);
   const days = new Set<string>([...audienceByDay.keys(), ...postsByDay.keys()]);
   days.add(dayKey(from));
   days.add(dayKey(now));
@@ -160,6 +162,57 @@ function aggregatePoints(
       adsLeft: null,
     };
   });
+}
+
+type DailyPostTotals = {
+  averageViews: number | null;
+  averageReactions: number | null;
+  postsPublished: number;
+};
+
+/**
+ * Network reach is the sum of each channel's average 24h views, so it is a
+ * network total rather than a per-post figure (~1k vs 6-8k). A channel that
+ * did not post on a given day keeps its last known daily average, otherwise
+ * the total would follow posting frequency instead of reach.
+ */
+function sumChannelPostRowsByDay(postRows: PostRow[]) {
+  const rowsByDay = new Map<string, PostRow[]>();
+  for (const row of postRows) {
+    const key = dayKey(row.date);
+    rowsByDay.set(key, [...(rowsByDay.get(key) ?? []), row]);
+  }
+  const lastViews = new Map<string, number>();
+  const lastReactions = new Map<string, number>();
+  const totals = new Map<string, DailyPostTotals>();
+  for (const key of [...rowsByDay.keys()].sort()) {
+    const rows = rowsByDay.get(key) ?? [];
+    for (const row of rows) {
+      if (row.averageViews != null && Number.isFinite(Number(row.averageViews)))
+        lastViews.set(row.telegramChannelId, Number(row.averageViews));
+      if (
+        row.averageReactions != null &&
+        Number.isFinite(Number(row.averageReactions))
+      )
+        lastReactions.set(row.telegramChannelId, Number(row.averageReactions));
+    }
+    totals.set(key, {
+      averageViews: sumValues(lastViews),
+      averageReactions: sumValues(lastReactions),
+      postsPublished: rows.reduce(
+        (sum, row) => sum + Number(row.postsPublished),
+        0,
+      ),
+    });
+  }
+  return totals;
+}
+
+function sumValues(values: Map<string, number>) {
+  if (!values.size) return null;
+  let total = 0;
+  for (const value of values.values()) total += value;
+  return total;
 }
 
 function previousDayComparison(

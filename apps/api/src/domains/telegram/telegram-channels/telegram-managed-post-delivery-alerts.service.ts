@@ -19,14 +19,28 @@ export class TelegramManagedPostDeliveryAlertsService {
 
   async notify(
     post: { id: string; workspaceId: string; telegramChannelId: string },
-    state: 'UNKNOWN' | 'BLOCKED' | 'RETRY',
+    state:
+      | 'UNKNOWN'
+      | 'BLOCKED'
+      | 'RETRY'
+      | 'SENDERS_EXHAUSTED'
+      | 'RIGHTS_LOST'
+      | 'RIGHTS_PRIMARY_LOST',
   ) {
     const sourceKey = `managed-post:${post.id}:delivery:${state}`;
+    // A blocked post and a post whose senders all refused both ask the owner
+    // for action: one alert covers either, so a state change adds no second one.
+    const actionKeys =
+      state === 'BLOCKED' || state === 'SENDERS_EXHAUSTED'
+        ? ['BLOCKED', 'SENDERS_EXHAUSTED'].map(
+            (kind) => `managed-post:${post.id}:delivery:${kind}`,
+          )
+        : [sourceKey];
     if (
       await this.prisma.operationsNotification.findFirst({
         where: {
           workspaceId: post.workspaceId,
-          sourceKey,
+          sourceKey: { in: actionKeys },
           type: 'CRM_PLACEMENT_FAILURE',
         },
         select: { id: true },
@@ -59,13 +73,21 @@ export class TelegramManagedPostDeliveryAlertsService {
         priority: 'HIGH',
         sourceKey,
         copyKey: 'telegram.publication.delivery_failure',
-        title: 'Публикация требует проверки',
+        title: state.startsWith('RIGHTS_')
+          ? 'Проверьте права бота до публикации'
+          : 'Публикация требует проверки',
         body:
-          state === 'UNKNOWN'
-            ? 'Telegram не подтвердил результат отправки. Проверяем сообщение; повторная отправка без подтверждения заблокирована.'
-            : state === 'BLOCKED'
-              ? 'Telegram отклонил публикацию. Проверьте доступ к каналу и содержимое, затем повторите отправку.'
-              : 'Обработка публикации не завершена. Система выполняет безопасное восстановление.',
+          state === 'RIGHTS_LOST'
+            ? 'Ни у одного бота канала нет права публиковать, а ближайший пост скоро выйдет. Выдайте ботам права в канале заранее; без них пост уйдёт через аккаунт Telegram или не выйдет.'
+            : state === 'RIGHTS_PRIMARY_LOST'
+              ? 'Основной бот канала потерял право публиковать. Ближайший пост уйдёт через резервного бота; верните права основному.'
+              : state === 'UNKNOWN'
+                ? 'Telegram не подтвердил результат отправки. Проверяем сообщение; повторная отправка без подтверждения заблокирована.'
+                : state === 'SENDERS_EXHAUSTED'
+                  ? 'Ни один из отправителей (боты канала и аккаунт) не смог опубликовать пост: у них нет прав в канале или они отключены. Проверьте права ботов; система повторит отправку.'
+                  : state === 'BLOCKED'
+                    ? 'Telegram отклонил публикацию. Проверьте доступ к каналу и содержимое, затем повторите отправку.'
+                    : 'Обработка публикации не завершена. Система выполняет безопасное восстановление.',
         metadata: { managedPostId: post.id, state },
         requiredPermissionKey: 'channels.view',
         targetUrl: `/telegram-posts/${post.telegramChannelId}/editor?postId=${post.id}`,

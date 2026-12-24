@@ -31,6 +31,7 @@ export async function prepareFinanceDebtOriginReplacement(
       amount: true,
       occurredAt: true,
       originatedDebts: { select: { id: true }, take: 2 },
+      debtGrowths: { select: { id: true }, take: 1 },
     },
   });
   if (!origin) throw new ConflictException('Linked debt transaction is missing');
@@ -39,6 +40,8 @@ export async function prepareFinanceDebtOriginReplacement(
       throw new ConflictException('Shared expense allocation must be changed through the shared expense');
     return null;
   }
+  if (origin.debtGrowths?.length)
+    throw new ConflictException('Debt transaction has linked growth');
   if (
     (origin.purpose !== FinanceTransactionPurpose.PASS_THROUGH && origin.purpose !== FinanceTransactionPurpose.DEBT_REPAYMENT) ||
     origin.originatedDebts.length !== 1

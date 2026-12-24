@@ -3,7 +3,6 @@ import type {
   BulkActionResultItem,
   StreamEvent,
 } from "@telegram-system/shared";
-import { getAccessToken } from "../features/identity/auth";
 import { apiBaseUrl, beginApiRequest } from "./api-client";
 import { fetchApiStream } from "./production-confirmation";
 
@@ -24,6 +23,69 @@ export type StreamRequestOptions = {
   method?: "POST" | "PATCH";
   onHeartbeat?: () => void;
 };
+
+/**
+ * Error for a streamed action that failed before the stream started (non-2xx
+ * response). Carries the server's user message plus `code`, `details` and
+ * `correlationId` so feedback surfaces can show them instead of raw JSON.
+ */
+export class ApiStreamError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly details?: string;
+  readonly correlationId?: string;
+
+  constructor(
+    message: string,
+    init: {
+      status: number;
+      code?: string;
+      details?: string;
+      correlationId?: string;
+    },
+  ) {
+    super(message);
+    this.name = "ApiStreamError";
+    this.status = init.status;
+    this.code = init.code;
+    this.details = init.details;
+    this.correlationId = init.correlationId;
+  }
+}
+
+function optionalString(value: unknown) {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+async function streamHttpError(response: Response): Promise<ApiStreamError> {
+  const body = await response.text();
+  const fallback = `Request failed with status ${response.status}`;
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const value: unknown = JSON.parse(body);
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      parsed = value as Record<string, unknown>;
+    }
+  } catch {
+    parsed = null;
+  }
+  if (!parsed) {
+    return new ApiStreamError(body.trim() || fallback, {
+      status: response.status,
+    });
+  }
+  const rawMessage = parsed.message;
+  const message = Array.isArray(rawMessage)
+    ? rawMessage.join("\n")
+    : optionalString(rawMessage);
+  return new ApiStreamError(message || fallback, {
+    status: response.status,
+    code: optionalString(parsed.code),
+    details: optionalString(parsed.details),
+    correlationId: optionalString(parsed.correlationId),
+  });
+}
+
 async function streamAction<TResult, TItem = BulkActionResultItem>(
   path: string,
   payload: unknown,
@@ -36,8 +98,6 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
     Accept: "application/x-ndjson",
     "X-Correlation-Id": correlationId,
   };
-  const token = getAccessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
     if (workspaceId) headers["X-Workspace-Id"] = workspaceId;
@@ -55,20 +115,7 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
     payload,
   );
   if (!response.ok || !response.body) {
-    const body = await response.text();
-    try {
-      const parsed = JSON.parse(body) as {
-        message?: string;
-        correlationId?: string;
-      };
-      const error = new Error(
-        parsed.message || `Request failed with status ${response.status}`,
-      ) as Error & { correlationId?: string };
-      error.correlationId = parsed.correlationId;
-      throw error;
-    } catch {
-      throw new Error(body || `Request failed with status ${response.status}`);
-    }
+    throw await streamHttpError(response);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

@@ -11,8 +11,9 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
-import { MANAGED_POST_LOCAL_PUBLISHING_STALE_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { managedPostNotFound } from './telegram-posts.errors';
+import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
+import { releaseUnconfirmedScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 
 const IDENTITY_RECONCILIATION_TIMEOUT_MS = 45_000;
 
@@ -30,6 +31,8 @@ export class TelegramManagedPostReconciliationService {
     private readonly telegramManagedPostRemoteDeletionService: TelegramManagedPostRemoteDeletionService,
     @Optional()
     private readonly dispatcher?: TelegramManagedPostDeliveryDispatcherService,
+    @Optional()
+    private readonly scheduleIntents?: TelegramManagedPostScheduleIntentService,
   ) {}
 
   private readonly iconSelect = {
@@ -73,11 +76,15 @@ export class TelegramManagedPostReconciliationService {
   async reconcileAllDueManagedPosts(options?: { identityTimeoutMs?: number }) {
     // Delivery has its own task/lease: maintenance must never hold deadlines.
     const localDelivery = { considered: 0, published: 0, failed: 0 };
+    // Before identity checks, which window by the observed scheduledAt.
+    const moves = (await this.scheduleIntents?.convergeDue()) ?? 0;
     const identity = await this.reconcilePendingIdentitiesWithin(
       options?.identityTimeoutMs ?? IDENTITY_RECONCILIATION_TIMEOUT_MS,
     );
     const autoDeletion = await this.deleteDueManagedPosts();
-    return { ...identity, localDelivery, autoDeletion };
+    // After identity, which marks native posts published.
+    const clearedIntents = (await this.scheduleIntents?.clearPublished()) ?? 0;
+    return { ...identity, localDelivery, autoDeletion, moves, clearedIntents };
   }
 
   /**
@@ -184,9 +191,6 @@ export class TelegramManagedPostReconciliationService {
       return { considered: 0, published: 0, failed: 0 };
     }
     const now = new Date();
-    const stalePublishingCutoff = new Date(
-      now.getTime() - MANAGED_POST_LOCAL_PUBLISHING_STALE_MS,
-    );
     const duePosts = await this.prisma.telegramManagedPost.findMany({
       where: {
         scheduleMode: 'LOCAL',
@@ -230,6 +234,7 @@ export class TelegramManagedPostReconciliationService {
     postId?: string;
     explicit?: boolean;
     publishedOnly?: boolean;
+    preserveUnresolved?: boolean;
   }) {
     return this.identityService.reconcile({
       ...params,
@@ -317,7 +322,11 @@ export class TelegramManagedPostReconciliationService {
             (message) => [message.id, message] as const,
           ),
         );
-        return { ...remote, recentPublished: [...recentPublished.values()] };
+        return {
+          ...remote,
+          senderId: account.id,
+          recentPublished: [...recentPublished.values()],
+        };
       },
       repairDependants: (workspaceId, channelId, postId, publishedAt) =>
         this.repairScheduledPostDependants(
@@ -333,6 +342,7 @@ export class TelegramManagedPostReconciliationService {
     userId: string,
     channelId: string,
     postId: string,
+    preserveUnresolved = false,
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -341,7 +351,19 @@ export class TelegramManagedPostReconciliationService {
       channelId,
       postId,
       explicit: true,
+      preserveUnresolved,
     });
+    // A check before deletion must not change scheduling state.
+    const scheduleAdmissionReleased = preserveUnresolved
+      ? undefined
+      : await releaseUnconfirmedScheduleAdmission({
+          prisma: this.prisma,
+          mtproto: this.mtprotoClient,
+          access: this.telegramChannelAccessService,
+          workspaceId,
+          channelId,
+          postId,
+        });
     this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
       userId,
       workspaceId,
@@ -355,7 +377,7 @@ export class TelegramManagedPostReconciliationService {
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
         [updated],
       );
-    return hydrated;
+    return { ...hydrated, scheduleAdmissionReleased };
   }
 
   async verifyManagedPostTelegramIds(userId: string, channelId: string) {

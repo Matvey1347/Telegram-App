@@ -1,6 +1,12 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { telegramTransportDisabled } from '../../../config/deployment-config';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import {
   TelegramSystemBotHandlerService,
@@ -10,6 +16,7 @@ import { sanitizeOperationalError } from '../../../common/security/operational-e
 import { SYSTEM_BOT_COMMANDS } from './telegram-system-bot-menu';
 
 const SYSTEM_BOT_UPDATE_RECLAIM_AFTER_MS = 5 * 60_000;
+const MAX_SYSTEM_BOT_UPDATE_ATTEMPTS = 3;
 const SYSTEM_BOT_COMMAND_LOCALES = ['en', 'ru', 'uk', 'pl'] as const;
 const SYSTEM_BOT_PRIVATE_CHAT_SCOPE = {
   type: 'all_private_chats',
@@ -42,6 +49,10 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (telegramTransportDisabled()) {
+      this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
+      return;
+    }
     const environment = this.config.environment;
     const token = this.config.token;
     if (!environment) {
@@ -119,7 +130,9 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     const environment = this.config.environment!;
     const inFlightKey = `${environment}\u0000${updateId}`;
     if (TelegramSystemBotRuntimeService.inFlightUpdates.has(inFlightKey)) {
-      return Promise.resolve({ status: 'DUPLICATE' });
+      return Promise.reject(
+        new ServiceUnavailableException('System bot update in progress'),
+      );
     }
 
     const execution = this.processClaimedUpdate(update, environment, updateId);
@@ -168,16 +181,27 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
                 updateId,
               },
             },
-            select: { id: true, status: true, updatedAt: true },
+            select: { id: true, status: true, updatedAt: true, attempts: true },
           });
         if (!existing) throw error;
-        if (existing.status !== 'PROCESSING') return { status: 'DUPLICATE' };
+        const retryingFailed = existing.status === 'FAILED';
+        if (existing.status !== 'PROCESSING' && !retryingFailed)
+          return { status: 'DUPLICATE' };
+        if (
+          retryingFailed &&
+          existing.attempts >= MAX_SYSTEM_BOT_UPDATE_ATTEMPTS
+        )
+          return { status: 'DUPLICATE' };
         const reclaimStartedAt = new Date(Date.now());
         if (
+          !retryingFailed &&
           existing.updatedAt.getTime() >=
-          reclaimStartedAt.getTime() - SYSTEM_BOT_UPDATE_RECLAIM_AFTER_MS
+            reclaimStartedAt.getTime() - SYSTEM_BOT_UPDATE_RECLAIM_AFTER_MS
         ) {
-          return { status: 'DUPLICATE' };
+          // The first delivery is still running: 5xx makes Telegram redeliver.
+          throw new ServiceUnavailableException(
+            'System bot update in progress',
+          );
         }
         attemptStartedAt = reclaimStartedAt;
         // `updatedAt` is the attempt generation: reclaim and both terminal
@@ -186,16 +210,27 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
           await this.prisma.telegramSystemBotUpdateLog.updateMany({
             where: {
               id: existing.id,
-              status: 'PROCESSING',
+              status: existing.status,
               updatedAt: existing.updatedAt,
+              ...(retryingFailed
+                ? { attempts: { lt: MAX_SYSTEM_BOT_UPDATE_ATTEMPTS } }
+                : {}),
             },
             data: {
               processedAt: null,
               error: null,
               updatedAt: attemptStartedAt,
+              ...(retryingFailed
+                ? { status: 'PROCESSING', attempts: { increment: 1 } }
+                : {}),
             },
           });
-        if (reclaimed.count !== 1) return { status: 'DUPLICATE' };
+        if (reclaimed.count !== 1) {
+          // Another worker owns the new attempt: redeliver later.
+          throw new ServiceUnavailableException(
+            'System bot update in progress',
+          );
+        }
         logId = existing.id;
       } else {
         throw error;

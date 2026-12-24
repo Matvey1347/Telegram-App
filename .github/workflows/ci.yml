@@ -7,6 +7,13 @@ on:
       - master
   pull_request:
 
+# A new push to a PR cancels that PR's older run: agents push often and the
+# shared runner queue was spending most of its time on superseded commits.
+concurrency:
+  # main runs get a unique group (run_id), so none is ever cancelled or replaced.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   architecture-checks:
     runs-on: ubuntu-latest
@@ -15,6 +22,15 @@ jobs:
       DATABASE_URL: postgresql://postgres@127.0.0.1:5432/telegram_system_ci?schema=public
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check new migration indexes
+        if: github.event_name == 'pull_request'
+        # HEAD is the merge commit, HEAD^1 the base tip. `pull_request.base.sha`
+        # goes stale and would report migrations already merged to main.
+        run: |
+          git diff --name-only -z --diff-filter=AM HEAD^1 HEAD -- 'apps/api/prisma/migrations/*/migration.sql' | xargs -0 -r node scripts/migrations/check-indexes.mjs
+      - run: node --test scripts/migrations/check-indexes.test.mjs
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -24,6 +40,7 @@ jobs:
       - run: ARCHITECTURE_STRICT=1 pnpm architecture:check
       - run: pnpm db:generate
       - run: pnpm test:tooling
+      - run: node tools/agents/progress.mjs roadmap --check
 
   shared-checks:
     runs-on: ubuntu-latest
@@ -44,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -73,11 +90,13 @@ jobs:
       - run: pnpm db:deploy:safe
       - run: pnpm --filter api typecheck
         env:
-          # Node 20 runner hit its ~2 GiB V8 heap limit during API tsc.
-          NODE_OPTIONS: --max-old-space-size=4096
-      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
+          # API tsc can exceed 4 GiB after generating the Prisma client.
+          NODE_OPTIONS: --max-old-space-size=6144
+      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
+          MEMBER_FINANCE_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
       - name: API lint (legacy debt report)
         continue-on-error: true
         run: pnpm --filter api lint
@@ -85,11 +104,54 @@ jobs:
       - run: pnpm test:deployment
       - run: node scripts/deployment/check-railway-build.mjs api
 
+  e2e-owner-flows:
+    # Browser scenarios for the owner's key flows (docs/qa/E2E_OWNER_FLOWS.md).
+    # Pull requests only: main is already gated by the PR run.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: e2e_owner_flows
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d e2e_owner_flows"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e_owner_flows?schema=public
+      E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e_owner_flows?schema=public
+      QA_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm db:deploy:safe
+      - run: pnpm --filter api build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: pnpm --filter web build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      - run: pnpm --filter @telegram-system/finance-web build
+      - run: pnpm test:e2e
+
   prisma-baseline:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -114,14 +176,28 @@ jobs:
       - run: pnpm db:deploy:safe
       - run: pnpm --filter api exec prisma migrate status
       - run: pnpm --filter api exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Clean install resume regression
+        run: pnpm --filter api exec jest src/prisma-reconcile-baseline --maxWorkers=2
+        env:
+          BASELINE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      - run: node --test apps/api/scripts/remote-import-index.test.mjs apps/api/scripts/schema-duplicate-indexes.test.mjs
+      - name: Verify inventory daily lookup uses the unique key
+        run: psql "${DATABASE_URL%%\?*}" -At -f apps/api/scripts/check-inventory-daily-plan.sql | grep -q 'Index Only Scan using tg_ad_inv_daily_ws_channel_date_key'
+      - name: Verify index readiness
+        run: |
+          test "$(psql "${DATABASE_URL%%\?*}" -Atc "SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'public' AND (NOT i.indisvalid OR NOT i.indisready)")" = "0"
       - name: Verify unsupported partial index
         run: |
           test "$(psql "${DATABASE_URL%%\?*}" -Atc "
             SELECT count(*)
             FROM pg_index i
             JOIN pg_class t ON t.oid = i.indrelid
-            WHERE t.relname = 'TelegramManagedPost'
+            JOIN pg_namespace n ON n.oid = t.relnamespace
+            WHERE n.nspname = 'public'
+              AND t.relname = 'TelegramManagedPost'
               AND i.indisunique
+              AND i.indisvalid
+              AND i.indisready
               AND pg_get_indexdef(i.indexrelid) LIKE '%(\"workspaceId\", \"telegramChannelId\", \"remoteImportKey\")%'
               AND regexp_replace(pg_get_expr(i.indpred, i.indrelid), '[()[:space:]]', '', 'g') = '\"remoteImportKey\"ISNOTNULL'
           ")" = "1"
@@ -157,7 +233,7 @@ jobs:
       FINANCE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/finance_ci?schema=public
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

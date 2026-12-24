@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import ExcelJS from 'exceljs';
+import type { valueWorkbookCrm } from './telegram-channel-workbook-crm-money';
+import type { valueWorkbookOverview } from './telegram-channel-workbook-overview-money';
 import { TelegramChannelWorkbookDataService } from './telegram-channel-workbook-data.service';
 import { TelegramChannelWorkbookSheetWriter } from './telegram-channel-workbook-sheet.writer';
 import {
@@ -18,6 +20,8 @@ export class TelegramChannelWorkbookWriter {
   async build(
     data: WorkbookData,
     requestedSections?: TelegramChannelExportSection[],
+    crm?: Awaited<ReturnType<typeof valueWorkbookCrm>>,
+    overview?: Awaited<ReturnType<typeof valueWorkbookOverview>>,
   ) {
     const selectedSections = new Set(
       (requestedSections || TELEGRAM_CHANNEL_EXPORT_SECTIONS).filter(
@@ -106,12 +110,7 @@ export class TelegramChannelWorkbookWriter {
       ['Active subscribers window', channel.activeSubscribersWindow],
       ['Subscriber base quality', channel.subscriberBaseQuality],
       ['Data quality notes', channel.dataQualityNotes],
-      ['Target CPA from', channel.targetCpaFrom],
-      ['Target CPA to', channel.targetCpa],
-      ['Acceptable CPA from', channel.acceptableCpaFrom],
-      ['Acceptable CPA to', channel.acceptableCpa],
-      ['Stop CPA from', channel.stopCpaFrom],
-      ['Stop CPA to', channel.stopCpa],
+      ...(overview?.settings ?? []),
       ['Last public sync', channel.lastPublicSyncedAt],
       ['Created at', channel.createdAt],
       ['Updated at', channel.updatedAt],
@@ -120,7 +119,7 @@ export class TelegramChannelWorkbookWriter {
       ...Object.entries(audience).map(
         ([key, value]) => [`audience.${key}`, value] as [string, unknown],
       ),
-      ...Object.entries(financialSummary).map(
+      ...Object.entries(overview?.financial ?? financialSummary).map(
         ([key, value]) => [`finance.${key}`, value] as [string, unknown],
       ),
     ]);
@@ -325,8 +324,7 @@ export class TelegramChannelWorkbookWriter {
         { header: 'Hypotheses', key: 'hypotheses', width: 40 },
         { header: 'Price', key: 'price' },
         { header: 'Currency', key: 'currency' },
-        { header: 'Price in primary currency', key: 'priceInPrimaryCurrency' },
-        { header: 'Exchange rate to primary', key: 'exchangeRateToPrimary' },
+        { header: 'Rate note', key: 'rateNote', width: 28 },
         { header: 'Placement date', key: 'placementDate', width: 18 },
         { header: 'Started at', key: 'startedAt', width: 18 },
         { header: 'Ended at', key: 'endedAt', width: 18 },
@@ -422,11 +420,7 @@ export class TelegramChannelWorkbookWriter {
         { header: 'Type', key: 'type' },
         { header: 'Amount', key: 'amount' },
         { header: 'Currency', key: 'currency' },
-        {
-          header: 'Amount in primary currency',
-          key: 'amountInPrimaryCurrency',
-        },
-        { header: 'Exchange rate to primary', key: 'exchangeRateToPrimary' },
+        { header: 'Rate note', key: 'rateNote', width: 28 },
         { header: 'Account', key: 'accountName' },
         { header: 'Category', key: 'categoryName' },
         { header: 'Member', key: 'memberName' },
@@ -457,14 +451,14 @@ export class TelegramChannelWorkbookWriter {
         { header: 'Tags', key: 'tags', width: 36 },
         { header: 'Total sales', key: 'totalSalesCount' },
         { header: 'Completed sales', key: 'completedSalesCount' },
-        {
-          header: 'Total revenue (primary)',
-          key: 'totalRevenueInPrimaryCurrency',
-        },
+        { header: 'Total revenue', key: 'amount' },
+        { header: 'Currency', key: 'currency' },
+        { header: 'Rate note', key: 'rateNote', width: 28 },
         { header: 'Created at', key: 'createdAt', width: 22 },
       ],
       [...advertisers.values()].map((advertiser) => ({
         ...advertiser,
+        ...crm?.totals.get(advertiser.id),
         tags: advertiser.tags
           .map((assignment: any) => assignment.tag.name)
           .join(', '),
@@ -479,22 +473,19 @@ export class TelegramChannelWorkbookWriter {
         { header: 'Status', key: 'status' },
         { header: 'CRM stage', key: 'crmDealStage' },
         { header: 'Origin', key: 'origin' },
-        { header: 'Currency', key: 'settlementCurrency' },
-        { header: 'Channel amount', key: 'channelAmount' },
+        { header: 'Currency', key: 'currency' },
+        { header: 'Channel amount', key: 'amount' },
+        { header: 'Rate note', key: 'rateNote', width: 28 },
         { header: 'Expected close', key: 'expectedCloseAt', width: 22 },
         { header: 'Next action', key: 'nextActionAt', width: 22 },
         { header: 'Notes', key: 'notes', width: 60 },
         { header: 'Created at', key: 'createdAt', width: 22 },
       ],
-      adSales.map((sale: any) => ({
+      adSales.map((sale) => ({
         ...sale,
         title: sale.title || sale.advertiserName,
         advertiserName: sale.advertiser?.displayName || sale.advertiserName,
-        channelAmount: sale.placements.reduce(
-          (total: number, placement: any) =>
-            total + Number(placement.agreedPrice || 0),
-          0,
-        ),
+        ...crm?.subtotal(sale.placements.map(({ id }) => `placement:${id}`)),
       })),
     );
     this.sheets.addTableSheet(
@@ -505,17 +496,19 @@ export class TelegramChannelWorkbookWriter {
         { header: 'Client', key: 'clientName', width: 28 },
         { header: 'Scheduled at', key: 'scheduledAt', width: 22 },
         { header: 'Status', key: 'status' },
-        { header: 'Agreed price', key: 'agreedPrice' },
+        { header: 'Agreed price', key: 'amount' },
         { header: 'Currency', key: 'currency' },
+        { header: 'Rate note', key: 'rateNote', width: 28 },
         { header: 'Telegram message ID', key: 'telegramMessageId' },
         { header: 'Published at', key: 'publishedAt', width: 22 },
         { header: 'Views final', key: 'actualViewsFinal' },
         { header: 'Reactions final', key: 'actualReactionsFinal' },
         { header: 'Managed post status', key: 'managedPostStatus' },
       ],
-      adSales.flatMap((sale: any) =>
-        sale.placements.map((placement: any) => ({
+      adSales.flatMap((sale) =>
+        sale.placements.map((placement) => ({
           ...placement,
+          ...crm?.amounts.get(`placement:${placement.id}`),
           dealTitle: sale.title || sale.advertiserName,
           clientName: sale.advertiser?.displayName || sale.advertiserName,
           telegramMessageId: placement.telegramPost?.telegramMessageId,
@@ -534,24 +527,27 @@ export class TelegramChannelWorkbookWriter {
         { header: 'Amount', key: 'amount' },
         { header: 'Currency', key: 'currency' },
         { header: 'Allocated to channel', key: 'channelAllocation' },
+        { header: 'Allocation currency', key: 'allocationCurrency' },
+        { header: 'Rate note', key: 'rateNote', width: 28 },
         { header: 'Account', key: 'accountName' },
         { header: 'Transaction ID', key: 'transactionId', width: 30 },
         { header: 'Notes', key: 'notes', width: 60 },
       ],
-      adSales.flatMap((sale: any) =>
-        sale.payments.map((payment: any) => ({
+      adSales.flatMap((sale) => sale.payments.map((payment) => {
+        const amount = crm?.amounts.get(`payment:${payment.id}`);
+        const allocation = crm?.subtotal(payment.allocations.map(({ id }) => `allocation:${id}`));
+        return {
           ...payment,
+          ...amount,
           dealTitle: sale.title || sale.advertiserName,
           clientName: sale.advertiser?.displayName || sale.advertiserName,
-          channelAllocation: payment.allocations.reduce(
-            (total: number, allocation: any) =>
-              total + Number(allocation.amount || 0),
-            0,
-          ),
+          channelAllocation: allocation?.amount,
+          allocationCurrency: allocation?.currency,
+          rateNote: amount?.rateNote ?? allocation?.rateNote,
           accountName: payment.account?.name,
           transactionId: payment.transaction?.id,
-        })),
-      ),
+        };
+      })),
     );
     this.sheets.addTableSheet(
       workbook,

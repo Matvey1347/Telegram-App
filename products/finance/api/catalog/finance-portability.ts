@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import { ConflictException } from '@nestjs/common';
+import { validateFinanceImportDocument } from '@consumer-finance/api/portability/finance-import-validator';
 import type {
   ConsumerFinanceImportDocument,
   ConsumerFinanceImportDocumentV1,
@@ -34,6 +36,7 @@ export async function financeDataSnapshot(
     investmentValuations,
     debts,
     regularPayments,
+    debtGrowths,
   ] = await Promise.all([
     prisma.financeProfile.findUniqueOrThrow({
       where: { id: profileId },
@@ -72,8 +75,10 @@ export async function financeDataSnapshot(
     prisma.financeInvestmentValuation.findMany({ where: { profileId } }),
     prisma.financeDebt.findMany({ where: { profileId } }),
     prisma.financeRecurringPayment.findMany({ where: { profileId } }),
+    prisma.financeDebtGrowth.findMany({ where: { profileId } }),
   ]);
 
+  const debtIds = new Set(debts.map(({ id }) => id));
   const document: ConsumerFinanceImportDocumentV1 = {
     format: 'telegram-system.consumer-finance',
     version: 1,
@@ -125,6 +130,15 @@ export async function financeDataSnapshot(
         occurredAt: row.occurredAt.toISOString(),
         description: row.description,
         merchantDisplay: row.merchantDisplay,
+        ...(row.refundOfId && row.refundParticipant && row.refundAmountInExpenseCurrency ? {
+          refund: {
+            expenseRef: row.refundOfId,
+            participant: row.refundParticipant,
+            ...(row.refundDebtId && debtIds.has(row.refundDebtId) ? { debtRef: row.refundDebtId } : {}),
+            amountInExpenseCurrency: decimal(row.refundAmountInExpenseCurrency),
+            ...(row.refundShare ? { share: decimal(row.refundShare) } : {}),
+          },
+        } : {}),
         items: row.items.map((item) => ({
           displayName: item.displayName,
           quantity: item.quantity?.toString() ?? null,
@@ -255,6 +269,15 @@ export async function financeDataSnapshot(
         version: debts[index].version,
       })),
       debtSettlementHistory,
+      debtGrowths: debtGrowths.map((row) => ({
+        ref: row.id,
+        debtRef: row.debtId,
+        transactionRef: row.transactionId,
+        amount: decimal(row.amount),
+        ...(row.debtVersion == null ? {} : { debtVersion: row.debtVersion }),
+        ...(row.reversedDebtVersion == null ? {} : { reversedDebtVersion: row.reversedDebtVersion }),
+        createdAt: row.createdAt.toISOString(),
+      })),
     },
   };
 }
@@ -263,6 +286,16 @@ export function exportFinanceData(prisma: PrismaService, profileId: string) {
   return prisma.$transaction(
     async (tx) => {
       const document = await financeDataSnapshot(tx, profileId);
+      if (document.version === 2 && document.data.debtGrowths?.length) {
+        try {
+          validateFinanceImportDocument(document);
+        } catch (cause) {
+          throw new ConflictException(
+            'Finance debt growth cannot be exported as a restorable backup',
+            { cause },
+          );
+        }
+      }
       const counts = financeDocumentCounts(document);
       await tx.financeDataExportReceipt.create({
         data: {

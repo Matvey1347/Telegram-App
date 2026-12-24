@@ -17,6 +17,10 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import {
+  CrossPromotionPermissionGuard,
+  VpFolderPermission,
+} from '../cross-promotion-plans/cross-promotion-permission.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import {
   CreateMutualPromotionFolderDto,
@@ -24,6 +28,7 @@ import {
   ImportMutualPromotionInviteLinkDto,
   MutualPromotionExpenseDto,
   MutualPromotionFolderQueryDto,
+  MutualPromotionDisplayQueryDto,
   MutualPromotionInviteOptionsQueryDto,
   UpdateMutualPromotionFolderDto,
   UpdateMutualPromotionFolderTitleDto,
@@ -36,7 +41,7 @@ import { MutualPromotionInviteLinkEditService } from './mutual-promotion-invite-
 import { MutualPromotionInviteLinkImportService } from './mutual-promotion-invite-link-import.service';
 import { MutualPromotionReadService } from './mutual-promotion-read.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CrossPromotionPermissionGuard)
 @Controller('mutual-promotion-folders')
 export class MutualPromotionFoldersController {
   constructor(
@@ -65,6 +70,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Post('invite-link-options/import')
+  @VpFolderPermission('advertising.create')
   importInviteLink(
     @CurrentUser() user: JwtUser,
     @Body() dto: ImportMutualPromotionInviteLinkDto,
@@ -73,6 +79,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Post()
+  @VpFolderPermission('advertising.create')
   create(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateMutualPromotionFolderDto,
@@ -81,11 +88,16 @@ export class MutualPromotionFoldersController {
   }
 
   @Get(':id')
-  detail(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.reads.detail(user.sub, id);
+  detail(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: MutualPromotionDisplayQueryDto,
+  ) {
+    return this.reads.detail(user.sub, id, query.displayCurrency);
   }
 
   @Patch(':id')
+  @VpFolderPermission('advertising.editAny')
   update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -95,6 +107,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Patch(':id/title')
+  @VpFolderPermission('advertising.editAny')
   updateTitle(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -104,16 +117,19 @@ export class MutualPromotionFoldersController {
   }
 
   @Post(':id/refresh-invite-links')
+  @VpFolderPermission('advertising.editAny')
   refreshInviteLinkData(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.commands.refreshInviteLinkData(user.sub, id);
   }
 
   @Delete(':id')
+  @VpFolderPermission('advertising.deleteAny')
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.commands.remove(user.sub, id);
   }
 
   @Patch(':id/invite-links')
+  @VpFolderPermission('advertising.editAny')
   updateInviteLinks(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -123,6 +139,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Post(':id/posts')
+  @VpFolderPermission('advertising.editAny')
   addPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -132,6 +149,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Patch(':id/posts/:postId')
+  @VpFolderPermission('advertising.editAny')
   updatePost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -142,6 +160,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Delete(':id/posts/:postId')
+  @VpFolderPermission('advertising.editAny')
   removePost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -151,6 +170,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Post(':id/activate')
+  @VpFolderPermission('posts.schedule', 'advertising.editAny')
   activate(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -163,11 +183,13 @@ export class MutualPromotionFoldersController {
   }
 
   @Post(':id/cancel')
+  @VpFolderPermission('posts.schedule', 'advertising.editAny')
   cancel(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.commands.cancel(user.sub, id);
   }
 
   @Put(':id/participants/:participantId/expense')
+  @VpFolderPermission('advertising.editAny')
   upsertExpense(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,

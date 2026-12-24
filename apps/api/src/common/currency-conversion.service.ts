@@ -162,6 +162,7 @@ export class CurrencyConversionService {
   async prepareRateSource(
     workspaceId: string,
     date?: Date,
+    options: { refreshMissing?: boolean } = {},
   ): Promise<PreparedCurrencyRateSource> {
     // One latest row per directed pair bounds memory by the configured
     // currency graph rather than by the workspace's full rate history.
@@ -174,7 +175,7 @@ export class CurrencyConversionService {
       ORDER BY "baseCurrency", "targetCurrency", "date" DESC
     `);
     let source = preparedRateSource(await loadRows(), date);
-    if (!this.externalRates) return source;
+    if (!this.externalRates || options.refreshMissing === false) return source;
 
     const attemptedPairs = new Set<string>();
     const getRateMetadata = async (
@@ -251,7 +252,11 @@ export class CurrencyConversionService {
   }
 
   /** Loads all requested historical graphs in one bounded database round-trip. */
-  async prepareHistoricalRateSources(workspaceId: string, dates: Date[]) {
+  async prepareHistoricalRateSources(
+    workspaceId: string,
+    dates: Date[],
+    client: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
+  ) {
     const unique = [
       ...new Map(dates.map((date) => [date.toISOString(), date])).values(),
     ];
@@ -261,7 +266,7 @@ export class CurrencyConversionService {
     const values = Prisma.join(
       unique.map((date) => Prisma.sql`(CAST(${date} AS TIMESTAMP))`),
     );
-    const rows = await this.prisma.$queryRaw<DatedCurrencyRateRow[]>(Prisma.sql`
+    const rows = await client.$queryRaw<DatedCurrencyRateRow[]>(Prisma.sql`
       WITH requested("asOf") AS (VALUES ${values})
       SELECT
         requested."asOf",

@@ -8,7 +8,7 @@ type Channel = {
 
 type Campaign = {
   telegramChannel: Channel;
-  priceInPrimaryCurrency: unknown;
+  priceInPrimaryCurrency: number | null;
   joinedCount: number;
 };
 
@@ -32,7 +32,7 @@ export function buildDashboardChannelPerformance(input: {
       title: string;
       username?: string | null;
       photoUrl?: string | null;
-      spend: number;
+      spend: number | null;
       joined: number;
       campaigns: number;
     }
@@ -42,14 +42,16 @@ export function buildDashboardChannelPerformance(input: {
     title,
     username,
     photoUrl,
-    spend: 0,
+    spend: 0 as number | null,
     joined: 0,
     campaigns: 0,
   });
   for (const campaign of input.campaigns) {
     const channel = campaign.telegramChannel;
     const current = adByChannel.get(channel.id) ?? channelRow(channel);
-    current.spend += dec(campaign.priceInPrimaryCurrency);
+    current.spend = current.spend === null || campaign.priceInPrimaryCurrency === null
+      ? null
+      : current.spend + campaign.priceInPrimaryCurrency;
     current.joined += campaign.joinedCount;
     current.campaigns += 1;
     adByChannel.set(channel.id, current);
@@ -79,8 +81,8 @@ export function buildDashboardChannelPerformance(input: {
           ?.amountInPrimaryCurrency,
       );
       const remaining = Math.max(0, acquisitionCost - allTimeRevenue);
-      const net = revenue - channel.spend;
-      const monthlyNet = (net / input.periodDays) * 30;
+      const net = channel.spend === null ? null : revenue - channel.spend;
+      const monthlyNet = net !== null ? (net / input.periodDays) * 30 : null;
       return {
         ...channel,
         revenue,
@@ -88,10 +90,10 @@ export function buildDashboardChannelPerformance(input: {
         acquisitionCost,
         net,
         remainingToBreakEven: remaining,
-        projectedPaybackMonths: monthlyNet > 0 ? remaining / monthlyNet : null,
-        cpa: channel.joined > 0 ? channel.spend / channel.joined : null,
+        projectedPaybackMonths: monthlyNet !== null && monthlyNet > 0 ? remaining / monthlyNet : null,
+        cpa: channel.joined > 0 && channel.spend !== null ? channel.spend / channel.joined : null,
       };
     })
-    .sort((a, b) => b.net - a.net)
+    .sort((a, b) => (b.net ?? -Infinity) - (a.net ?? -Infinity))
     .slice(0, 6);
 }

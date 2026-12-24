@@ -5,17 +5,13 @@ import {
 } from "./channel-settings-completion";
 
 describe("getOverallChannelSettingsCompletion", () => {
-  it("includes the publication schedule in the same setup percentage used by cards", () => {
+  it("reaches 100% without optional Appearance fields once the schedule is complete", () => {
     const channel = {
-      presentationIconId: "icon-1",
-      shortDescription: "Short description",
-      tgStatUrl: "https://tgstat.com/channel/1",
       defaultInviteLinkId: "invite-1",
       publicInviteLinkId: "invite-public",
       botInviteLinkId: "invite-bot",
       broadcastInviteLinkId: "invite-newsletter",
       audienceTransferInviteLinkId: "invite-transfer",
-      folderDefaultInviteLinkIds: ["invite-folder"],
       mutualPromotionInviteLinkIds: ["invite-vp"],
       adBaseCpm: 100,
       targetCpa: 10,

@@ -151,9 +151,13 @@ suite('Operator publish with independent local, Railway and worker DB clients', 
 
   it('retains the cloud ACK and blocks a new request after loss of the reply', async () => {
     bridge({ loseAck: true });
+    send.mockResolvedValueOnce({ message_id: 161, date: 1797843600 });
     await expect(publish()).rejects.toThrow(/lost transport response/u);
     const [receipt] = await cloudDb.telegramManagedPostSendOperation.findMany({ where: { postId: post.id } });
-    expect(receipt).toMatchObject({ status: 'ACKED', messageIds: ['161'], sourceId });
+    expect(receipt).toMatchObject({
+      status: 'ACKED', messageIds: ['161'], sourceId,
+      telegramPublishedAt: new Date('2026-12-21T09:00:00Z'),
+    });
     const restarted = await module.resolve(ProductionOperatorPublicationService, contextId);
     const latest = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } });
     await expect(restarted.publishPost(scope.userId, post.id, latest.updatedAt.toISOString(), {}, new AbortController().signal))

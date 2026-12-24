@@ -22,6 +22,7 @@ import {
   type TabIdentityOverride,
 } from "@/lib/tab-identity";
 import { SYSTEM_BRAND, systemBrandForHost } from "@/lib/app-brand";
+import { useAppearance } from "./appearance-provider";
 
 type TabIdentityEntry = {
   order: number;
@@ -35,8 +36,10 @@ type TabIdentityContextValue = {
 
 const TabIdentityContext = createContext<TabIdentityContextValue | null>(null);
 
-const ICON_REL_SELECTOR =
-  'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]';
+// apple-touch-icon is deliberately excluded: iOS "Add to Home Screen" reads it and
+// cannot use the SVG/emoji or small favicons this provider swaps in, so it falls back
+// to a letter icon. The static PNG from the document metadata must stay untouched.
+const ICON_REL_SELECTOR = 'link[rel="icon"], link[rel="shortcut icon"]';
 const SUCCESSFUL_FAVICON_KEY_PREFIX = "tab-identity:favicon-ok:";
 const TAB_IDENTITY_CACHE_KEY_PREFIX = "tab-identity:route:";
 const faviconSupportCache = new Map<string, boolean>();
@@ -163,7 +166,6 @@ function ensureIconLinks(createdLinksRef: MutableRefObject<HTMLLinkElement[]>) {
 
   ensureRel("icon");
   ensureRel("shortcut icon");
-  ensureRel("apple-touch-icon");
 
   return links;
 }
@@ -241,11 +243,13 @@ export function TabIdentityProvider({ children }: PropsWithChildren) {
   const isApplyingRef = useRef(false);
   const [entriesSnapshot, setEntriesSnapshot] = useState<TabIdentityEntry[]>([]);
   const [resolvedIconUrls, setResolvedIconUrls] = useState<Record<string, string | null>>({});
-  const hostFavicon = useSyncExternalStore(
+  const { appearance } = useAppearance();
+  const classicFavicon = useSyncExternalStore(
     () => () => undefined,
     () => systemBrandForHost(window.location.hostname).favicon,
     () => SYSTEM_BRAND.productionFavicon,
   );
+  const hostFavicon = appearance.design === "v2" ? SYSTEM_BRAND.v2Mark : classicFavicon;
 
   const routeIdentity = useMemo(
     () => resolveRouteTabIdentity({ pathname, searchParams }),

@@ -1,0 +1,152 @@
+import {
+  DEFAULT_INTAKE_CHANNELS,
+  DEFAULT_INTAKE_SINCE,
+  INTAKE_SAMPLE,
+  matchIntakeChannels,
+  readIntakeTest,
+} from './dashboard-intake-test';
+
+const at = (h: number) => new Date(Date.UTC(2026, 11, 1, 0) + h * 3_600_000);
+
+describe('matchIntakeChannels', () => {
+  it('finds the three channels by Ukrainian, Russian and spaced spellings', () => {
+    const channels = [
+      { id: 'a', title: 'Приём дня 🔥' },
+      { id: 'b', title: 'Женская сила' },
+      { id: 'c', title: 'Фрейд зона' },
+      { id: 'x', title: 'Other' },
+    ];
+    const { matched, missing } = matchIntakeChannels(
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+    );
+    expect(matched.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(missing).toEqual([]);
+  });
+
+  it('reports channels that cannot be found', () => {
+    const { matched, missing } = matchIntakeChannels(
+      [{ id: 'a', title: 'Прийом дня' }],
+      DEFAULT_INTAKE_CHANNELS,
+    );
+    expect(matched).toHaveLength(1);
+    expect(missing).toEqual(['Жіноча сила', 'Фрейдзона']);
+  });
+});
+
+describe('readIntakeTest', () => {
+  const members = (n: number, leftAfterH: number[] = []) =>
+    Array.from({ length: Math.min(n, INTAKE_SAMPLE) }, (_, i) => ({
+      joinedAt: at(i / 100),
+      leftAt: i < leftAfterH.length ? at(leftAfterH[i]) : null,
+    }));
+  const prisma = (admitted: Record<string, number>) =>
+    ({
+      telegramInviteLinkMember: {
+        count: jest.fn(({ where }) =>
+          Promise.resolve(admitted[where.telegramChannelId]),
+        ),
+        findMany: jest.fn(({ where }) =>
+          Promise.resolve(
+            members(admitted[where.telegramChannelId], [10, 30, 100]),
+          ),
+        ),
+      },
+      telegramPost: {
+        aggregate: jest.fn(() =>
+          Promise.resolve({
+            _count: { _all: 2 },
+            _sum: { viewsCount: 1000, reactionsCount: 40 },
+          }),
+        ),
+      },
+    }) as never;
+  const channels = [
+    { id: 'a', title: 'Прийом дня' },
+    { id: 'b', title: 'Жіноча сила' },
+    { id: 'c', title: 'Фрейдзона' },
+  ];
+
+  it('starts the test when every channel reached the sample and counts windows from it', async () => {
+    const result = await readIntakeTest(
+      prisma({ a: 100, b: 200, c: 100 }),
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    expect(result.sample).toBe(100);
+    expect(result.startedAt).toBe(result.channels[0].reachedAt);
+    const first = result.channels[0];
+    expect(first.reachedAt).toBe(at(0.99).toISOString());
+    expect(first.day1).toMatchObject({
+      complete: true,
+      views: 1000,
+      reactions: 40,
+      left: 1,
+    });
+    expect(first.week).toMatchObject({ complete: true, left: 3 });
+  });
+
+  it('counts only admissions after the base date and treats NULL links as admissions', async () => {
+    const db = prisma({ a: 100, b: 100, c: 100 }) as never as {
+      telegramInviteLinkMember: { count: jest.Mock };
+    };
+    await readIntakeTest(
+      db as never,
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    expect(db.telegramInviteLinkMember.count.mock.calls[0][0].where).toEqual({
+      workspaceId: 'w',
+      telegramChannelId: 'a',
+      joinedAt: { gte: DEFAULT_INTAKE_SINCE },
+      inviteLink: {
+        OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
+      },
+    });
+    const custom = new Date('2026-12-20T00:00:00Z');
+    await readIntakeTest(
+      db as never,
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+      custom,
+    );
+    expect(
+      db.telegramInviteLinkMember.count.mock.calls.at(-1)[0].where.joinedAt,
+    ).toEqual({ gte: custom });
+  });
+
+  it('has no start and no windows while a channel is below the sample', async () => {
+    const result = await readIntakeTest(
+      prisma({ a: 100, b: 20, c: 100 }),
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    expect(result.startedAt).toBeNull();
+    expect(result.channels[1]).toMatchObject({
+      admitted: 20,
+      reachedAt: null,
+      day1: null,
+      week: null,
+    });
+  });
+
+  it('marks a window still running as incomplete', async () => {
+    const result = await readIntakeTest(
+      prisma({ a: 100, b: 100, c: 100 }),
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(20),
+    );
+    expect(result.channels[0].day1?.complete).toBe(false);
+    expect(result.channels[0].week?.complete).toBe(false);
+  });
+});

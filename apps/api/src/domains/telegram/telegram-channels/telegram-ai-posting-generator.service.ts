@@ -1,4 +1,7 @@
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
+import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
+import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
 import {
   BadGatewayException, ConflictException, Injectable,
@@ -23,6 +26,7 @@ import { generateTelegramAiPostingDraft } from './telegram-ai-posting-draft-gene
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
 import { telegramAiPostingMediaPreferences, createTelegramAiPostingMediaRunState } from './telegram-ai-posting-media-preferences';
 import { readTelegramAiPostingLearningBlock } from './telegram-ai-posting-learning-read';
+import { usesAutopilotStockOnly } from './telegram-ai-posting-autopilot-policy';
 import { createTelegramAiPostingProgress, TelegramAiPostingRunStopped, type TelegramAiPostingProgress } from './telegram-ai-posting-progress';
 
 import {
@@ -33,11 +37,13 @@ import {
   telegramAiPostingGenerationErrorReasons,
   telegramAiPostingSourceDiagnosticsFromError,
 } from './telegram-ai-posting-generation-outcome';
-import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
+import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingChronologicalUses, telegramAiPostingEditorialSelection, telegramAiPostingEditorialStep, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
 import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
   parseTelegramAiPostingTopics,
+  telegramAiPostingPlanRetryInstruction,
+  readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
 import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
@@ -46,7 +52,7 @@ import {
   settleTelegramAiPostingRetrySlot, type TelegramAiPostingRetrySlot,
 } from './telegram-ai-posting-generation-store';
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
-import { telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
+import { readTelegramAiPostingVisualDirection, telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
 import { telegramAiPostingHybridMediaMode } from './telegram-ai-posting-hybrid-media';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 const normalize = (value: string) =>
@@ -81,6 +87,7 @@ export class TelegramAiPostingGeneratorService {
     topicOverride?: string,
     retrySlot?: TelegramAiPostingRetrySlot,
     onAccepted?: (runId: string) => void,
+    recoveryRubricIds?: readonly string[],
   ) {
     if (
       !Number.isInteger(count) ||
@@ -145,6 +152,7 @@ export class TelegramAiPostingGeneratorService {
         channel,
         undefined,
         Boolean(onAccepted),
+        recoveryRubricIds,
       );
       const publications = result.generated.map((item) => ({
         ...item,
@@ -240,6 +248,7 @@ export class TelegramAiPostingGeneratorService {
     } | null,
     retrySlot?: TelegramAiPostingRetrySlot,
     background = false,
+    recoveryRubricIds?: readonly string[],
   ) {
     const assertActive = background
       ? () => assertTelegramAiPostingRunActive(this.prisma, workspaceId, testRunId)
@@ -317,6 +326,10 @@ export class TelegramAiPostingGeneratorService {
         detectTelegramAiPostingLanguage(sourceContext.history) ||
         telegramAiPostingLanguageName(sourceContext.editorialProfile.language),
     };
+    generationConfig.ending = await normalizeChannelAvatarEmojiAlt(
+      this.prisma,
+      generationConfig.ending,
+    );
     const calendar = topicOverride ? null : await this.planningContext.read(
       userId,
       workspaceId,
@@ -334,7 +347,7 @@ export class TelegramAiPostingGeneratorService {
         take: 8,
         select: { publications: true },
       })) ?? [];
-    const previousDrafts = previousRuns.flatMap((previousRun) => {
+    const previousDrafts = previousRuns.flatMap((previousRun, runIndex) => {
       const decoded = decodeAiPostingRunPublications(previousRun.publications);
       return decoded.publications.flatMap((value) => {
         if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -347,6 +360,7 @@ export class TelegramAiPostingGeneratorService {
             text: typeof post.text === 'string' ? post.text.slice(0, 500) : '',
             imageSearchQuery: typeof post.imageSearchQuery === 'string' ? post.imageSearchQuery.slice(0, 120) : '',
             editorialMetadata: post.editorialMetadata,
+            runIndex,
           },
         ];
       });
@@ -390,15 +404,30 @@ export class TelegramAiPostingGeneratorService {
       pendingCheckpoint = write.catch(() => {});
       return write;
     };
-    const execute = telegramAiPostingBatchExecutor(async (request) => {
-      if (autopilotRunId) {
-        const active = await this.prisma.telegramAiPostingSettings.findFirst({
-          where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
-          select: { id: true },
-        });
-        if (!active) throw new TelegramAiPostingRunStopped();
-      }
-      return this.gateway.execute(request);
+    const assertAutopilotCanGenerate = autopilotRunId ? async () => {
+      const active = await this.prisma.telegramAiPostingSettings.findFirst({
+        where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
+        select: { configuration: true },
+      });
+      if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
+    } : undefined;
+    const keepAlive = async () => {
+      await assertAutopilotCanGenerate?.();
+      const { count } = await this.prisma.telegramAiPostingTestRun.updateMany({
+        where: { id: testRunId, workspaceId, status: 'RUNNING' },
+        data: { updatedAt: new Date() },
+      });
+      if (!count) throw new TelegramAiPostingRunStopped();
+    };
+    const execute = telegramAiPostingBatchExecutor(async (incoming) => {
+      const request = { ...incoming, heartbeat: keepAlive };
+      if (!assertAutopilotCanGenerate)
+        return assertActive ? this.gateway.execute(request, assertActive) : this.gateway.execute(request);
+      await assertAutopilotCanGenerate();
+      return this.gateway.execute(
+        request, assertAutopilotCanGenerate,
+        (send) => dispatchOrdinaryAutopilotRequest(this.prisma, workspaceId, channelId, send),
+      );
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,
@@ -407,10 +436,12 @@ export class TelegramAiPostingGeneratorService {
     };
     const { invoke } = createTelegramAiPostingInvocation({ ...invocationContext, operations: planningOperations });
     try {
-      const recent = previousDrafts.flatMap(({ editorialMetadata }) =>
-        editorialMetadata && typeof editorialMetadata === 'object' ? [editorialMetadata] : [],
+      const recent = telegramAiPostingChronologicalUses(
+        inventory?.usage ?? [],
+        previousDrafts.flatMap(({ editorialMetadata, runIndex }) =>
+          editorialMetadata && typeof editorialMetadata === 'object' ? [{ runIndex, use: editorialMetadata }] : [],
+        ),
       );
-      recent.push(...(inventory?.usage ?? []));
       const postcardProfile = telegramAiPostingPostcardProfile(channel?.title);
       const isPostcard = Boolean(postcardProfile);
       const holidayRubric = isPostcard && Array.isArray(generationConfig.rubrics)
@@ -428,11 +459,27 @@ export class TelegramAiPostingGeneratorService {
             spheres: generationConfig.spheres?.filter(({ id }) => id !== holidayRubric.sphereId),
           }
         : generationConfig;
+      const recoveryRubrics = recoveryRubricIds && isPostcard && mode === 'AUTOMATIC'
+        ? selectionConfig.rubrics?.filter(({ id }) => recoveryRubricIds.includes(id)) ?? []
+        : [];
+      if (recoveryRubricIds && !recoveryRubrics.length)
+        throw new ConflictException('AI_POSTING_POSTCARD_RUBRIC_UNAVAILABLE');
       const postcardSpheresUsed = new Set<string>();
+      const rotationIndex = (offset: number) => mode === 'MANUAL'
+        ? retrySlot?.publicationIndex ?? offset
+        : editorialOffset + offset;
       const editorialSelections = Array.from({ length: count }, (_, offset) => {
         if (retrySlot?.editorialAssignment || retrySlot?.legacyVote)
           return restoreTelegramAiPostingEditorialSelection(generationConfig, retrySlot.editorialAssignment ?? {}, retrySlot.legacyVote);
         const index = editorialOffset + (retrySlot?.publicationIndex ?? offset);
+        if (recoveryRubrics.length) {
+          const rubric = recoveryRubrics[index % recoveryRubrics.length];
+          return restoreTelegramAiPostingEditorialSelection(generationConfig, {
+            sphereId: rubric.sphereId,
+            rubricId: rubric.id,
+            lengthId: rubric.lengthIds?.[0],
+          });
+        }
         const unusedPostcardSpheres = isPostcard
           ? selectionConfig.spheres?.filter(({ id, parentId }) => !postcardSpheresUsed.has(parentId ?? id))
           : undefined;
@@ -445,7 +492,13 @@ export class TelegramAiPostingGeneratorService {
               rubricId: holidayRubric.id,
               lengthId: holidayRubric.lengthIds?.[0],
             })
-          : telegramAiPostingEditorialSelection(currentConfig, index, index, recent, inventory?.rubricBoost);
+          : telegramAiPostingEditorialSelection(
+              currentConfig,
+              index,
+              telegramAiPostingEditorialStep(currentConfig, rotationIndex(offset)) ? rotationIndex(offset) : index,
+              recent,
+              inventory?.rubricBoost,
+            );
         const rootId = selection.parentSphere?.id ?? selection.sphere?.id;
         if (isPostcard && rootId) postcardSpheresUsed.add(rootId);
         recent.push(selection);
@@ -456,8 +509,14 @@ export class TelegramAiPostingGeneratorService {
       const rotatePostcardStyles = postcardProfile === 'loved' &&
         generationConfig.visualVariety === true && generationConfig.imageMode === 'ai';
       const postcardStyles = preferences.filter(({ purpose }) => purpose !== 'SEARCH');
+      const configuredVisualDirections = editorialSelections.map((_, index) =>
+        readTelegramAiPostingVisualDirection(telegramAiPostingEditorialStep(
+          generationConfig, rotationIndex(index), retrySlot?.editorialAssignment?.lengthId,
+        )?.visualDirection),
+      );
       const visualDirections = editorialSelections.map((_, index) =>
         retrySlot?.editorialAssignment?.visualDirection ??
+        configuredVisualDirections[index] ??
         (generationConfig.visualVariety === true && !rotatePostcardStyles ? telegramAiPostingVisualDirection(editorialOffset + (retrySlot?.publicationIndex ?? index)) : undefined),
       );
       const assignedPreferences = editorialSelections.map(({ sphere, parentSphere }, index) =>
@@ -481,7 +540,7 @@ export class TelegramAiPostingGeneratorService {
           try {
             const reply = await invoke('planning', 'TELEGRAM_POSTING_PLAN', attempt === 1
               ? prompt
-              : `${prompt}\nThe previous plan was invalid or repeated an existing topic. Use different subjects and exactly ${count} unique strings, in assignment order, with no other keys or prose.`, attempt);
+              : `${prompt}${telegramAiPostingPlanRetryInstruction(count)}`, attempt);
             const proposed = parseTelegramAiPostingTopics(reply, count);
             if (holiday) proposed[count - 1] = holiday.topic;
             const distinct = new Set(known);
@@ -492,6 +551,11 @@ export class TelegramAiPostingGeneratorService {
               distinct.add(key);
             }
             topics.push(...proposed);
+            // The planner may correct a form that cannot illustrate its topic (food is not a landscape).
+            if (!retrySlot?.editorialAssignment?.visualDirection)
+              readTelegramAiPostingPlannedForms(reply, count).forEach((form, index) => {
+                if (form && visualDirections[index] && !configuredVisualDirections[index]) visualDirections[index] = form;
+              });
             break;
           } catch (error) {
             const code = telegramAiPostingGenerationErrorCode(error);
@@ -597,6 +661,7 @@ export class TelegramAiPostingGeneratorService {
               occasionDate: holiday && offset === count - 1 ? holiday.date : undefined,
               imageMode,
               visualDirection,
+              requireVisualConnection: Boolean(configuredVisualDirections[offset]),
               visualMotif,
               assignedPreferenceId: assignedPreferences[offset]?.id,
               fallbackToGeneration: true,
@@ -611,6 +676,8 @@ export class TelegramAiPostingGeneratorService {
               watermarkX: Number(generationConfig.channelAvatarWatermarkX ?? 100),
               watermarkY: Number(generationConfig.channelAvatarWatermarkY ?? 100),
               watermarkOpacityPercent: Number(generationConfig.channelAvatarWatermarkOpacity) || 100,
+              watermarkGlass: generationConfig.channelAvatarWatermarkGlass !== false,
+              watermarkLook: normalizeTelegramAiPostingWatermarkLook(generationConfig.channelAvatarWatermarkLook),
               context: publicationContext,
               mediaRunState,
               execute,

@@ -1,6 +1,9 @@
 import { PrismaService } from '../../../prisma/prisma.service';
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+// Another instance's claim may be handed back before it expires (deploy
+// overlap), and that signal does not cross processes: look again soon.
+const FOREIGN_CLAIM_RECHECK_MS = 30_000;
 
 export class ScheduledTaskWakeTimer {
   private timer?: NodeJS.Timeout;
@@ -14,6 +17,7 @@ export class ScheduledTaskWakeTimer {
     private readonly onWake: () => Promise<void>,
     private readonly onError: (error: unknown) => void,
     private readonly excludedConfigIds: () => string[] = () => [],
+    private readonly taskKeys: () => string[] = () => [],
   ) {}
 
   destroy() {
@@ -32,10 +36,12 @@ export class ScheduledTaskWakeTimer {
     // or a concurrent refresh is still resolving a newer schedule.
     const scheduleGeneration = ++this.scheduleGeneration;
     const now = new Date();
+    const taskKeys = this.taskKeys();
     const [ready, claimed] = await Promise.all([
       this.prisma.scheduledTaskConfig.findFirst({
         where: {
           id: { notIn: this.excludedConfigIds() },
+          taskKey: { in: taskKeys },
           enabled: true,
           nextScheduledRunAt: { not: null },
           OR: [
@@ -50,6 +56,7 @@ export class ScheduledTaskWakeTimer {
       this.prisma.scheduledTaskConfig.findFirst({
         where: {
           id: { notIn: this.excludedConfigIds() },
+          taskKey: { in: taskKeys },
           enabled: true,
           nextScheduledRunAt: { not: null },
           scheduledClaimOwner: { not: null },
@@ -67,9 +74,12 @@ export class ScheduledTaskWakeTimer {
     const readyAt = ready?.nextScheduledRunAt ?? null;
     const claimedAt = claimed?.scheduledClaimExpiresAt
       ? new Date(
-          Math.max(
-            claimed.nextScheduledRunAt?.getTime() ?? 0,
-            claimed.scheduledClaimExpiresAt.getTime(),
+          Math.min(
+            Math.max(
+              claimed.nextScheduledRunAt?.getTime() ?? 0,
+              claimed.scheduledClaimExpiresAt.getTime(),
+            ),
+            now.getTime() + FOREIGN_CLAIM_RECHECK_MS,
           ),
         )
       : null;

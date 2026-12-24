@@ -1,0 +1,267 @@
+{
+  "name": "nexeloq",
+  "tones": {
+    "brand": "#3B82F6",
+    "success": "#10B981",
+    "danger": "#F43F5E",
+    "warning": "#F59E0B",
+    "neutral": "#94A3B8"
+  },
+  "glyphs": [
+    {
+      "key": "successful",
+      "fallback": "✅",
+      "tone": "success"
+    },
+    {
+      "key": "ok",
+      "fallback": "✔️",
+      "tone": "success"
+    },
+    {
+      "key": "failed",
+      "fallback": "❌",
+      "tone": "danger"
+    },
+    {
+      "key": "alert",
+      "fallback": "🔴",
+      "tone": "danger"
+    },
+    {
+      "key": "urgent",
+      "fallback": "🚨",
+      "tone": "danger"
+    },
+    {
+      "key": "error",
+      "fallback": "⚠️",
+      "tone": "warning"
+    },
+    {
+      "key": "info",
+      "fallback": "ℹ️",
+      "tone": "brand"
+    },
+    {
+      "key": "active",
+      "fallback": "🟢",
+      "tone": "success"
+    },
+    {
+      "key": "pending",
+      "fallback": "🟡",
+      "tone": "warning"
+    },
+    {
+      "key": "selected",
+      "fallback": "🔵",
+      "tone": "brand"
+    },
+    {
+      "key": "inactive",
+      "fallback": "⚪",
+      "tone": "neutral"
+    },
+    {
+      "key": "checked",
+      "fallback": "☑️",
+      "tone": "brand"
+    },
+    {
+      "key": "unchecked",
+      "fallback": "⬜",
+      "tone": "neutral"
+    },
+    {
+      "key": "draft",
+      "fallback": "📝",
+      "tone": "brand"
+    },
+    {
+      "key": "edit",
+      "fallback": "✏️",
+      "tone": "brand"
+    },
+    {
+      "key": "add",
+      "fallback": "➕",
+      "tone": "brand"
+    },
+    {
+      "key": "schedule",
+      "fallback": "📅",
+      "tone": "brand"
+    },
+    {
+      "key": "days",
+      "fallback": "🗓️",
+      "tone": "brand"
+    },
+    {
+      "key": "clock",
+      "fallback": "🕒",
+      "tone": "brand"
+    },
+    {
+      "key": "timer",
+      "fallback": "⏱️",
+      "tone": "brand"
+    },
+    {
+      "key": "stock",
+      "fallback": "📦",
+      "tone": "brand"
+    },
+    {
+      "key": "planning",
+      "fallback": "🧩",
+      "tone": "brand"
+    },
+    {
+      "key": "publish",
+      "fallback": "🚀",
+      "tone": "brand"
+    },
+    {
+      "key": "save",
+      "fallback": "💾",
+      "tone": "brand"
+    },
+    {
+      "key": "skip",
+      "fallback": "⏭️",
+      "tone": "neutral"
+    },
+    {
+      "key": "sync",
+      "fallback": "🔄",
+      "tone": "brand"
+    },
+    {
+      "key": "trash",
+      "fallback": "🗑️",
+      "tone": "danger"
+    },
+    {
+      "key": "link",
+      "fallback": "🔗",
+      "tone": "brand"
+    },
+    {
+      "key": "media",
+      "fallback": "🖼️",
+      "tone": "brand"
+    },
+    {
+      "key": "forward",
+      "fallback": "📨",
+      "tone": "brand"
+    },
+    {
+      "key": "library",
+      "fallback": "📚",
+      "tone": "brand"
+    },
+    {
+      "key": "folder",
+      "fallback": "📁",
+      "tone": "brand"
+    },
+    {
+      "key": "star",
+      "fallback": "⭐",
+      "tone": "brand"
+    },
+    {
+      "key": "channel",
+      "fallback": "📢",
+      "tone": "brand"
+    },
+    {
+      "key": "campaign",
+      "fallback": "📣",
+      "tone": "brand"
+    },
+    {
+      "key": "network",
+      "fallback": "🌐",
+      "tone": "brand"
+    },
+    {
+      "key": "workspace",
+      "fallback": "🏢",
+      "tone": "brand"
+    },
+    {
+      "key": "users",
+      "fallback": "👥",
+      "tone": "brand"
+    },
+    {
+      "key": "user",
+      "fallback": "👤",
+      "tone": "brand"
+    },
+    {
+      "key": "bot",
+      "fallback": "🤖",
+      "tone": "brand"
+    },
+    {
+      "key": "bell",
+      "fallback": "🔔",
+      "tone": "brand"
+    },
+    {
+      "key": "settings",
+      "fallback": "⚙️",
+      "tone": "brand"
+    },
+    {
+      "key": "pin",
+      "fallback": "📍",
+      "tone": "brand"
+    },
+    {
+      "key": "stats",
+      "fallback": "📊",
+      "tone": "brand"
+    },
+    {
+      "key": "growth",
+      "fallback": "📈",
+      "tone": "success"
+    },
+    {
+      "key": "decline",
+      "fallback": "📉",
+      "tone": "danger"
+    },
+    {
+      "key": "money",
+      "fallback": "💰",
+      "tone": "success"
+    },
+    {
+      "key": "costs",
+      "fallback": "💳",
+      "tone": "success"
+    },
+    {
+      "key": "currency",
+      "fallback": "💱",
+      "tone": "success"
+    },
+    {
+      "key": "total",
+      "fallback": "🧾",
+      "tone": "brand"
+    },
+    {
+      "key": "adsale",
+      "fallback": "💼",
+      "tone": "brand"
+    }
+  ]
+}

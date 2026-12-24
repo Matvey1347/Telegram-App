@@ -9,7 +9,9 @@ import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { WorkspaceRole } from '@prisma/client';
 import {
+  isAppAppearanceKey,
   normalizeAppLocale,
+  type AppAppearanceKey,
   type AppLocale,
   type EditorCommandId,
   type EditorShortcutPreferences,
@@ -94,6 +96,7 @@ export class AccountService {
         email: true,
         name: true,
         locale: true,
+        appearance: true,
         profileAvatarIcon: true,
       },
     });
@@ -105,6 +108,7 @@ export class AccountService {
       email: user.email,
       name: user.name,
       locale: normalizeAppLocale(user.locale),
+      appearance: isAppAppearanceKey(user.appearance) ? user.appearance : null,
       avatarPresentation: iconToResolvedEmoji(
         user.profileAvatarIcon ?? membership.avatarIcon,
       ),
@@ -398,6 +402,14 @@ export class AccountService {
       where: { id: userId },
       data: { locale: normalizeAppLocale(locale) },
       select: { locale: true },
+    });
+  }
+
+  async updateAppearance(userId: string, appearance: AppAppearanceKey) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { appearance },
+      select: { appearance: true },
     });
   }
 

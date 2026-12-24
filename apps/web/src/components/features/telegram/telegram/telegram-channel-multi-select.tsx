@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import type { TelegramChannelSelectOption as TelegramChannel } from "@/lib/api-types/telegram/telegram-channels";
 import { useI18n } from "@/providers/i18n-provider";
+import { OptionIcon } from "@/components/ui/select-shared";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 
 export function ChannelMultiSelect({
@@ -38,6 +39,8 @@ export function ChannelMultiSelect({
         : [...selectedIds, channelId],
     );
   };
+  const selectedChannels = channels.filter((channel) => selected.has(channel.id));
+  const showAvatars = selectedChannels.length > 1;
   const label = selectedIds.length
     ? t("telegram.posts.channels.selected", { count: selectedIds.length })
     : (emptySelectionLabel ?? t("telegram.posts.channels.all"));
@@ -47,10 +50,28 @@ export function ChannelMultiSelect({
       <button
         type="button"
         disabled={disabled}
+        aria-label={showAvatars ? label : undefined}
         onClick={() => setOpen((value) => !value)}
         className="flex w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm text-white outline-none ring-blue-500 focus:ring disabled:cursor-not-allowed disabled:opacity-50"
       >
-        <span className="min-w-0 truncate">{label}</span>
+        {showAvatars ? (
+          <span className="mr-2 flex min-w-0 items-center -space-x-1 overflow-hidden">
+            {selectedChannels.map((channel) => (
+              <span
+                key={channel.id}
+                title={channel.title}
+                className="shrink-0 rounded-md border border-neutral-600 bg-neutral-800"
+              >
+                <OptionIcon
+                  iconUrl={channel.photoUrl ?? undefined}
+                  fallback={channel.title}
+                />
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="min-w-0 truncate">{label}</span>
+        )}
         <ChevronDown
           size={16}
           className={`shrink-0 text-neutral-400 transition-transform ${

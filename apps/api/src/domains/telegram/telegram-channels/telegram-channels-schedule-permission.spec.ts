@@ -1,0 +1,249 @@
+import {
+  type ExecutionContext,
+  type INestApplication,
+  NotFoundException,
+  Scope,
+} from '@nestjs/common';
+import type { InjectionToken } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { RequestContextService } from '../../../common/request-context/request-context.service';
+import request from 'supertest';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
+import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
+import { TelegramChannelsController } from './telegram-channels.controller';
+import { TelegramChannelsService } from './telegram-channels.service';
+import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
+import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
+import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
+import { TelegramPostCalendarPlannerController } from './telegram-post-calendar-planner.controller';
+import { TelegramPostCalendarPlannerService } from './telegram-post-calendar-planner.service';
+
+const role = (keys: string[]) => ({
+  id: 'r',
+  version: 1,
+  mode: 'ALLOWLIST',
+  permissions: keys.map((permissionKey) => ({ permissionKey })),
+});
+// Membership rows read by the real WorkspaceAuthorizationService.
+const memberships = [
+  {
+    userId: 'owner',
+    workspaceId: 'ws-a',
+    role: 'owner',
+    roleDefinition: role([]),
+  },
+  {
+    userId: 'scheduler',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.schedule']),
+  },
+  {
+    userId: 'publisher',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.publish']),
+  },
+  {
+    userId: 'otherOwner',
+    workspaceId: 'ws-b',
+    role: 'owner',
+    roleDefinition: role([]),
+  },
+  // One user, different roles in two workspaces.
+  {
+    userId: 'multi',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.schedule']),
+  },
+  {
+    userId: 'multi',
+    workspaceId: 'ws-b',
+    role: 'member',
+    roleDefinition: role(['posts.publish']),
+  },
+].map((m, i) => ({ id: `m${i}`, ...m }));
+const fakePrisma = {
+  workspaceMember: {
+    findFirst: async ({ where }: any) =>
+      memberships.find(
+        (m) =>
+          m.userId === where.userId &&
+          (!where.workspaceId || m.workspaceId === where.workspaceId),
+      ) ?? null,
+  },
+};
+
+const calls: string[] = [];
+// Channels and groups belong to ws-a. The stub resolves the caller's workspace
+// through the real authorization service, like the real lookups do.
+const spy = (name: string, auth: () => WorkspaceAuthorizationService) =>
+  jest.fn(async (userId: string) => {
+    const { workspaceId } = await auth().context(userId);
+    if (workspaceId !== 'ws-a') throw new NotFoundException();
+    calls.push(name);
+    return { ok: true };
+  });
+
+describe('scheduling routes enforce workspace permissions over HTTP', () => {
+  let app: INestApplication;
+  // Request-scoped like the real authorization service they share.
+  const scoped = (
+    token: InjectionToken,
+    build: (a: WorkspaceAuthorizationService) => object,
+  ) => ({
+    provide: token,
+    scope: Scope.REQUEST,
+    inject: [WorkspaceAuthorizationService],
+    useFactory: build,
+  });
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [
+        TelegramChannelsController,
+        TelegramChannelPostGroupsController,
+        TelegramManagedPostRecoveryController,
+        TelegramPostCalendarPlannerController,
+      ],
+      providers: [
+        WorkspaceAuthorizationService,
+        RequestContextService,
+        { provide: PrismaService, useValue: fakePrisma },
+        scoped(TelegramChannelsService, (a) => ({
+          scheduleManagedPost: spy('schedule', () => a),
+          scheduleManagedPostsBatch: spy('batch', () => a),
+          schedulePostGroupSequence: spy('sequence', () => a),
+          publishPostGroup: spy('publishAll', () => a),
+        })),
+        scoped(TelegramPostCalendarPlannerService, (a) => ({
+          apply: spy('apply', () => a),
+          rerollDay: spy('reroll', () => a),
+        })),
+        scoped(TelegramManagedPostScheduledResetService, (a) => ({
+          rescheduleChannelScheduledPosts: spy('rescheduleAll', () => a),
+        })),
+        { provide: TelegramChannelGptContextExporter, useValue: {} },
+        { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
+        {
+          provide: StreamResponseService,
+          useValue: {
+            stream: async (res: any, o: any) =>
+              res.status(201).json(await o.action(() => undefined)),
+          },
+        },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (ctx: ExecutionContext) => {
+          const req = ctx.switchToHttp().getRequest();
+          req.user = { sub: req.headers['x-user'] };
+          return true;
+        },
+      })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+  afterAll(() => app.close());
+  beforeEach(() => {
+    calls.length = 0;
+  });
+
+  const routes: Array<[string, string, string]> = [
+    ['schedule', '/telegram-channels/c1/managed-posts/p1/schedule', 'schedule'],
+    [
+      'schedule-stream',
+      '/telegram-channels/c1/managed-posts/p1/schedule-stream',
+      'schedule',
+    ],
+    ['batch', '/telegram-channels/c1/managed-posts/schedule-batch', 'batch'],
+    [
+      'batch-stream',
+      '/telegram-channels/c1/managed-posts/schedule-batch-stream',
+      'batch',
+    ],
+    [
+      'sequence',
+      '/telegram-channels/post-groups/g1/schedule-sequence',
+      'sequence',
+    ],
+    [
+      'sequence-stream',
+      '/telegram-channels/post-groups/g1/schedule-sequence-stream',
+      'sequence',
+    ],
+    [
+      'reschedule-all',
+      '/telegram-channels/c1/managed-posts/reschedule-all',
+      'rescheduleAll',
+    ],
+    [
+      'reschedule-all-stream',
+      '/telegram-channels/c1/managed-posts/reschedule-all-stream',
+      'rescheduleAll',
+    ],
+    [
+      'planner-apply',
+      '/telegram-channels/c1/managed-posts/calendar-planner/apply',
+      'apply',
+    ],
+    [
+      'planner-reroll',
+      '/telegram-channels/c1/managed-posts/calendar-planner/reroll-day',
+      'reroll',
+    ],
+  ];
+  const post = (url: string, user: string, workspace?: string) =>
+    request(app.getHttpServer())
+      .post(url)
+      .set('x-user', user)
+      .set('x-workspace-id', workspace ?? '')
+      .send({});
+
+  it.each(routes)('%s: 403 without posts.schedule', async (_n, url) => {
+    await post(url, 'publisher').expect(403);
+    expect(calls).toEqual([]);
+  });
+
+  it.each(routes)('%s: owner and scheduler succeed', async (_n, url, call) => {
+    for (const user of ['owner', 'scheduler']) {
+      const res = await post(url, user);
+      expect(res.status).toBeLessThan(300);
+    }
+    expect(calls).toEqual([call, call]);
+  });
+
+  it.each(routes)('%s: other workspace owner is isolated', async (_n, url) => {
+    await post(url, 'otherOwner').expect(404);
+    expect(calls).toEqual([]);
+  });
+
+  it.each(routes)(
+    '%s: one user, different roles per workspace',
+    async (_n, url, call) => {
+      // Scheduler in ws-a, publish-only in ws-b.
+      expect((await post(url, 'multi', 'ws-a')).status).toBeLessThan(300);
+      expect(calls).toEqual([call]);
+      await post(url, 'multi', 'ws-b').expect(403);
+      // Not a member of ws-a at all.
+      await post(url, 'otherOwner', 'ws-a').expect(403);
+      expect(calls).toEqual([call]);
+    },
+  );
+
+  it('publish-all requires posts.publish', async () => {
+    const url = '/telegram-channels/post-groups/g1/publish-all';
+    await post(url, 'scheduler').expect(403);
+    expect(calls).toEqual([]);
+    const res = await post(url, 'publisher');
+    expect(res.status).toBeLessThan(300);
+    expect(calls).toEqual(['publishAll']);
+  });
+});

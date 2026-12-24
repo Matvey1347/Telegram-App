@@ -20,6 +20,11 @@ export class TelegramSystemBotConfigService {
 
   constructor(private readonly config: ConfigService) {}
 
+  /** Reader for settings that locate local object storage (never a secret). */
+  get storage() {
+    return { get: (name: string) => this.config.get<string>(name) };
+  }
+
   get environment(): 'LOCAL' | 'PRODUCTION' | null {
     const value = this.config
       .get<string>('TELEGRAM_SYSTEM_BOT_ENVIRONMENT')

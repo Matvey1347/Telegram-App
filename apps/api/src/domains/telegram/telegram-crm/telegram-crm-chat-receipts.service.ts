@@ -29,9 +29,13 @@ export class TelegramCrmChatReceipts {
   /** Existing daily maintenance; retain UNKNOWN claims until verified or account removal. */
   cleanup(now = new Date()): Promise<number> {
     const before = new Date(now.getTime() - 30 * 86400000);
+    // operationId is day-bound (CHAT_OPERATION_EXPIRED), so a client cannot retry a TEXT send after the day ends.
+    const textBefore = new Date(now.getTime() - 7 * 86400000);
     return this.prisma.$executeRaw(Prisma.sql`
       WITH expired AS (
-        SELECT id FROM "TelegramCrmChatOperation" WHERE kind <> 'TEXT' AND status <> 'UNKNOWN' AND "createdAt" < ${before}
+        SELECT id FROM "TelegramCrmChatOperation" WHERE status <> 'UNKNOWN' AND (
+          (kind <> 'TEXT' AND "createdAt" < ${before}) OR (kind = 'TEXT' AND "createdAt" < ${textBefore})
+        )
         ORDER BY "createdAt", id LIMIT 20000 FOR UPDATE SKIP LOCKED
       ) DELETE FROM "TelegramCrmChatOperation" WHERE id IN (SELECT id FROM expired)
     `);

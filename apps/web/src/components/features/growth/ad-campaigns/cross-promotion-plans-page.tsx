@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { summarizeSaveReport } from "./cross-promotion-save-report";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CreateCrossPromotionPlanPayload,
@@ -13,6 +14,9 @@ import type {
   CrossPromotionPlanKind,
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
+import { useCreateRequest, type CreateSlot } from "@/hooks/use-create-request";
+import { useAuth } from "@/hooks/use-auth";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { networkKeys, telegramChannelKeys, telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
@@ -29,17 +33,27 @@ import {
   Modal,
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
 import { PromoFormModal } from "./promo-form-modal";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
-import { shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
+import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
+import {
+  useCrossPromotionRescheduleJob,
+  useCrossPromotionPublishNowJob,
+  useCrossPromotionResumeJob,
+  useCrossPromotionScheduleJob,
+} from "./use-cross-promotion-schedule-job";
 import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
   CrossPromotionPlanStatusTabs,
+  CROSS_PROMOTION_PLAN_TABS,
   plansForCrossPromotionTab,
   type CrossPromotionPlanTab,
 } from "./cross-promotion-plan-status-tabs";
@@ -61,7 +75,18 @@ export function CrossPromotionPlansPage({
   kind: CrossPromotionPlanKind;
   sectionTabs: ReactNode;
 }) {
+  return <AppShell><CrossPromotionPlansContent kind={kind} sectionTabs={sectionTabs} /></AppShell>;
+}
+
+function CrossPromotionPlansContent({
+  kind,
+  sectionTabs,
+}: {
+  kind: CrossPromotionPlanKind;
+  sectionTabs: ReactNode;
+}) {
   const searchParams = useSearchParams();
+  const displayCurrency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
   const requestedPlanId = searchParams.get("planId");
   const openedPlanIdRef = useRef<string | null>(null);
@@ -70,7 +95,13 @@ export function CrossPromotionPlansPage({
     qc.invalidateQueries({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
     });
-  const { startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const planAction = useModalAction();
+  const deleteAction = useModalAction();
+  const scheduleJob = useCrossPromotionScheduleJob();
+  const resumeJob = useCrossPromotionResumeJob();
+  const rescheduleJob = useCrossPromotionRescheduleJob();
+  const publishNowJob = useCrossPromotionPublishNowJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -84,6 +115,14 @@ export function CrossPromotionPlansPage({
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
+  const [slot, setSlot] = useState<CreateSlot | null>(null);
+  const startCreation = (from: CreateSlot | null = null) => {
+    setSlot(from);
+    setEditingPlan(null);
+    setSelectedCreationKind("DIRECT_MUTUAL");
+    setChoosingKind(true);
+  };
+  useCreateRequest(["mutual-promotion"], (_, from) => startCreation(from));
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -101,13 +140,19 @@ export function CrossPromotionPlansPage({
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
-  const [planTab, setPlanTab] = useState<CrossPromotionPlanTab>("ACTIVE");
+  const { workspace: authWorkspace } = useAuth();
+  const [planTab, setPlanTab] = useRememberedTab({
+    scope: `ads-plans-${kind}`,
+    workspaceId: authWorkspace?.id,
+    allowedValues: CROSS_PROMOTION_PLAN_TABS,
+    defaultValue: "ACTIVE",
+  });
   const plansQuery = useQuery({
     queryKey: crossPromotionPlanKeys.combined,
     queryFn: crossPromotionPlansApi.listAll,
   });
   const folderStatus: MutualPromotionFolderListStatus = planTab === "DRAFT" ? "ACTIVE" : planTab;
-  const folderListParams = { pageSize: 12, status: folderStatus };
+  const folderListParams = { pageSize: 12, status: folderStatus, displayCurrency };
   const foldersQuery = useInfiniteQuery({
     queryKey: [...mutualPromotionFolderKeys.list(folderListParams), "feed"],
     queryFn: ({ pageParam }) => mutualPromotionFoldersApi.list({ ...folderListParams, page: pageParam }),
@@ -149,47 +194,29 @@ export function CrossPromotionPlansPage({
     queryFn: () => promosApi.get(previewPromoId!),
     enabled: Boolean(previewPromoId),
   });
+  const runPlanAction = async <T,>(action: () => Promise<T>) => {
+    const result = await planAction.run(action, { rethrow: true });
+    return (result as { status: "success"; value: T }).value;
+  };
   const saveMutation = useMutation({
-    mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
-      if (editingPlan && shouldUpdateHistoricalPromotion(editingPlan)) {
-        return crossPromotionPlansApi.updateCompleted(editingPlan.id, payload);
-      }
-      const operation = startOperation({
-        id: `cross-promotion-schedule-${Date.now()}`,
-        title: "Scheduling mutual promotion",
-        message: "Validating promotion placement…",
-        current: 0,
-        total: payload.publisherChannelIds.length + 2,
-      });
-      try {
-        const onProgress = (
-          progress: { message: string },
-          current: number,
-          total: number,
-        ) => operation.update({ message: progress.message, current, total });
-        const plan = editingPlan
-          ? await crossPromotionPlansApi.replaceAndSchedule(
-              editingPlan.id,
-              payload,
-              onProgress,
-            )
-          : await crossPromotionPlansApi.createAndSchedule(payload, onProgress);
-        operation.succeed({
-          message: `${payload.publisherChannelIds.length} Telegram post(s) scheduled.`,
-        });
-        return plan;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "The promotion could not be scheduled.",
-        });
-        throw error;
+    mutationFn: async ({ payload, workspaceId, plan }: { payload: CreateCrossPromotionPlanPayload; workspaceId?: string; plan: CrossPromotionPlan | null }) => {
+      switch (crossPromotionSavePath(plan, payload)) {
+        // A new plan is created by a server job, which no closed page stops.
+        case "SCHEDULE_NEW":
+          return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
+        // The server saves a started promotion and schedules any new future
+        // partner post in Telegram in this one call.
+        case "SAVE_STARTED":
+          return crossPromotionPlansApi.updateCompleted(plan!.id, payload);
+        // Replacing the posts of a saved plan is a server job as well.
+        case "RESCHEDULE_ALL":
+          return workspaceId ? rescheduleJob(plan!.id, payload, workspaceId) : rescheduleJob(plan!.id, payload);
       }
     },
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: async (result, { workspaceId }) => {
+      if (workspaceId && localStorage.getItem("selected-workspace-id") !== workspaceId) return;
+      const report = summarizeSaveReport(result && "saveReport" in result ? result.saveReport : undefined);
+      void Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
@@ -197,18 +224,27 @@ export function CrossPromotionPlansPage({
         qc.invalidateQueries({
           queryKey: telegramChannelKeys.trafficAttributions(),
         }),
-      ]);
+      ]).catch(() => undefined);
+      if (report.partial) {
+        // Part of the save did not reach Telegram: keep the form open with
+        // what the user entered; saving again repeats only what is still
+        // different from Telegram (the server compares with its own state).
+        pushToast(
+          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
+            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
+          "error",
+        );
+        return;
+      }
       setOpen(false);
       setEditingPlan(null);
     },
     // A stream can disconnect after the server has already persisted a
     // partial plan. Refresh it so the user can continue that exact plan
     // instead of submitting the browser draft as a duplicate.
-    onError: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-      ]);
-    },
+    onError: (_error, { workspaceId }) =>
+      !workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId
+        ? qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }) : undefined,
   });
   const saveDraftMutation = useMutation({
     mutationFn: ({
@@ -245,33 +281,7 @@ export function CrossPromotionPlansPage({
   const replaceAndPublishNowMutation = useMutation({
     mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      const operation = startOperation({
-        id: `cross-promotion-publish-now-${editingPlan.id}`,
-        title: "Replacing published mutual promotion",
-        message: "Removing old Telegram posts…",
-        current: 0,
-        total: payload.publisherChannelIds.length + 2,
-      });
-      try {
-        const plan = await crossPromotionPlansApi.replaceAndPublishNow(
-          editingPlan.id,
-          payload,
-          (progress, current, total) =>
-            operation.update({ message: progress.message, current, total }),
-        );
-        operation.succeed({
-          message: `${payload.publisherChannelIds.length} replacement post(s) published.`,
-        });
-        return plan;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not replace published posts.",
-        });
-        throw error;
-      }
+      return publishNowJob(editingPlan.id, payload);
     },
     onSuccess: async () => {
       await Promise.all([
@@ -293,36 +303,12 @@ export function CrossPromotionPlansPage({
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      const operation = startOperation({
-        id: `cross-promotion-update-${editingPlan.id}-${publicationId}`,
-        title: "Updating partner post",
-        message: "Validating post update…",
-        current: 0,
-        total: payload.publisherChannelIds.length + 2,
-      });
-      try {
-        const plan = await crossPromotionPlansApi.updatePublicationInTelegram(
-          editingPlan.id,
-          publicationId,
-          payload,
-          (progress, current, total) =>
-            operation.update({
-              message: progress.message,
-              current,
-              total,
-            }),
-        );
-        operation.succeed({ message: "Partner post updated in all channels." });
-        return plan;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not update the partner post.",
-        });
-        throw error;
-      }
+      return crossPromotionPlansApi.updatePublicationInTelegram(
+        editingPlan.id,
+        publicationId,
+        payload,
+        () => undefined,
+      );
     },
     onSuccess: async (plan) => {
       // Keep the open editor aligned with the authoritative content returned
@@ -432,59 +418,16 @@ export function CrossPromotionPlansPage({
     },
   });
   const resumeMutation = useMutation({
-    mutationFn: async (plan: CrossPromotionPlan) => {
-      const operation = startOperation({
-        id: `cross-promotion-resume-${plan.id}`,
-        title: "Continuing mutual promotion",
-        message: "Checking saved publication progress…",
-        current: 0,
-        total: plan.publisherChannelIds.length + 2,
-      });
-      try {
-        const resumed = await crossPromotionPlansApi.resume(
-          plan.id,
-          (progress, current, total) =>
-            operation.update({ message: progress.message, current, total }),
-        );
-        operation.succeed({ message: "Promotion scheduling completed." });
-        return resumed;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not continue the promotion.",
-        });
-        throw error;
-      }
-    },
-    onSettled: async () => {
-      await Promise.all([
-        qc.invalidateQueries({
-          queryKey: crossPromotionPlanKeys.combined,
-        }),
-        refreshCalendar(),
-      ]);
-    },
+    mutationFn: (plan: CrossPromotionPlan) => resumeJob(plan.id),
+    // Progress and outcome are the job's toast; a refusal has only this.
+    onError: (error) => pushToast(error.message, "error"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
   });
   const sendToBotMutation = useSendPublicationConfirmation(crossPromotionPlansApi.sendToBot);
   const refreshFolderLinks = useMutation({
     mutationFn: (id: string) => mutualPromotionFoldersApi.refreshInviteLinkData(id),
     onSuccess: (folder) => reconcileMutualPromotionFolder(qc, folder),
-  });
-  const refreshInviteLinksMutation = useMutation({
-    mutationFn: (id: string) =>
-      crossPromotionPlansApi.refreshInviteLinkData(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
-        qc.invalidateQueries({
-          queryKey: telegramChannelKeys.trafficAttributions(),
-        }),
-      ]);
-    },
   });
   const header = adsSectionHeader("mutual-promotion");
   // A promotion is its own scheduling and tracking record. Do not collapse
@@ -505,18 +448,14 @@ export function CrossPromotionPlansPage({
   if (planTab === "COMPLETED") entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   const loading = plansQuery.isLoading || (planTab !== "DRAFT" && foldersQuery.isLoading);
   return (
-    <AppShell>
+    <>
       <PageHeader
         title={header.title}
         subtitle={header.subtitle}
         action={
           <AdsHeaderActions>
             <Button
-              onClick={() => {
-                setEditingPlan(null);
-                setSelectedCreationKind("DIRECT_MUTUAL");
-                setChoosingKind(true);
-              }}
+              onClick={() => startCreation()}
             >
               <Plus size={16} /> {header.actionLabel}
             </Button>
@@ -577,14 +516,10 @@ export function CrossPromotionPlansPage({
                       setOpen(true);
                     }}
                     onDelete={() => setDeletePlan(plan)}
-                    onResume={(source) => resumeMutation.mutate(source)}
+                    onResume={(source) => !resumeMutation.isPending && resumeMutation.mutate(source)}
                     onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}
-                    onRefreshInviteLinks={(source) => refreshInviteLinksMutation.mutate(source.id)}
-                    refreshingInviteLinks={
-                      refreshInviteLinksMutation.isPending && refreshInviteLinksMutation.variables === plan.id
-                    }
                   />
                 </div>
               );
@@ -620,12 +555,18 @@ export function CrossPromotionPlansPage({
           onBack={folderFlow.kind === "create" ? returnToKindChoice : undefined}
         />
       ) : null}
+      <BackgroundModalMount
+        id={`vp:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${editingPlan?.id ?? modalKind}`}
+        open={open && !folderFlow}
+        onClose={() => { setOpen(false); setEditingPlan(null); }}
+      >
       <CrossPromotionPlanModal
         open={open && !folderFlow}
         kind={modalKind}
         onBack={!editingPlan ? returnToKindChoice : undefined}
         initial={editingPlan}
         initialDraftId={editingPlan ? undefined : initialDraftId}
+        slot={slot}
         mode={editingPlan ? "edit" : "create"}
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}
@@ -643,10 +584,10 @@ export function CrossPromotionPlansPage({
           setOpen(false);
           setEditingPlan(null);
         }}
-        onSubmit={(payload) => saveMutation.mutateAsync(payload)}
-        onReplaceAndPublishNow={(payload) => replaceAndPublishNowMutation.mutateAsync(payload)}
+        onSubmit={(payload, workspaceId) => runPlanAction(() => saveMutation.mutateAsync({ payload, workspaceId, plan: editingPlan }))}
+        onReplaceAndPublishNow={(payload) => runPlanAction(() => replaceAndPublishNowMutation.mutateAsync(payload))}
         onUpdatePublicationInTelegram={(publicationId, payload) =>
-          updatePublicationMutation.mutateAsync({ publicationId, payload })
+          runPlanAction(() => updatePublicationMutation.mutateAsync({ publicationId, payload }))
         }
         onReplacePublicationAndPublishNow={(publicationId, payload) =>
           replacePublicationMutation.mutateAsync({ publicationId, payload })
@@ -686,6 +627,7 @@ export function CrossPromotionPlansPage({
         }}
         onUpdateDetails={(details) => updateDetailsMutation.mutateAsync(details)}
       />
+      </BackgroundModalMount>
       <PromoFormModal
         open={Boolean(previewPromoQuery.data)}
         title="Edit Promo"
@@ -712,10 +654,9 @@ export function CrossPromotionPlansPage({
         description="Linked scheduled or published Telegram posts will be removed before this promotion is deleted."
         onConfirm={async () => {
           if (!deletePlan) return;
-          await deleteMutation.mutateAsync(deletePlan.id);
-          setDeletePlan(null);
+          await deleteAction.run(() => deleteMutation.mutateAsync(deletePlan.id), { rethrow: true });
         }}
       />
-    </AppShell>
+    </>
   );
 }

@@ -10,12 +10,17 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChartNoAxesCombined,
-  ShoppingCart,
 } from "lucide-react";
 import { Card, FormField, Select } from "@/components/ui/primitives";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { formatFinanceDisplayAmount } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
+import {
+  deltaTone,
+  directionHint,
+  toneClass,
+} from "./dashboard-metric-direction";
 import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
 
 type Metric = {
@@ -46,6 +51,8 @@ const METRICS: Metric[] = [
 
 type ComparisonRow = {
   key: string;
+  /** Present for metrics with a known good direction; colours the delta. */
+  metricKey?: keyof DashboardComparisonMetrics;
   label: string;
   values: (number | null)[];
   money?: boolean;
@@ -62,6 +69,7 @@ function ComparisonTable({
   currency: string;
   ru: boolean;
 }) {
+  const rates = useFinanceDisplay().rates;
   const count = (value: number | null, signed = false) =>
     value == null
       ? "—"
@@ -74,18 +82,15 @@ function ComparisonTable({
     money?: boolean,
     signed = false,
   ): ReactNode =>
-    money ? (
-      <CurrencyAmount
-        amount={amount}
-        currency={currency}
-        fallbackCurrency={currency}
-        displayOnly
-        signDisplay={signed ? "exceptZero" : "auto"}
-        className="tabular-nums"
-      />
-    ) : (
-      count(amount, signed)
-    );
+    money && amount !== null
+      ? formatFinanceDisplayAmount(
+          amount,
+          currency,
+          rates,
+          signed ? "exceptZero" : "auto",
+          ru ? "Курс недоступен" : "Exchange rate unavailable",
+        )
+      : count(amount, signed);
   return (
     <div className="overflow-x-auto rounded-lg border border-neutral-800">
       <table className="w-full min-w-[560px] text-sm">
@@ -166,7 +171,19 @@ function ComparisonTable({
                       </span>
                     )}
                     {delta != null && (
-                      <span className="mt-1 flex items-center justify-end gap-1 text-xs text-neutral-400">
+                      <span
+                        data-testid={`delta-${row.key}-${index}`}
+                        title={
+                          row.metricKey
+                            ? directionHint(row.metricKey, ru)
+                            : undefined
+                        }
+                        className={`mt-1 flex items-center justify-end gap-1 text-xs ${
+                          row.metricKey
+                            ? toneClass(deltaTone(row.metricKey, delta))
+                            : "text-neutral-400"
+                        }`}
+                      >
                         {delta > 0 ? (
                           <ArrowUpRight size={13} aria-hidden />
                         ) : delta < 0 ? (
@@ -197,7 +214,9 @@ export function DashboardComparison({
   canEditPrice?: boolean;
   onSavePrice: (price: DashboardRequestPrice) => Promise<DashboardRequestPrice>;
 }) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const i18n = useOptionalI18n();
+  const ru = i18n?.locale === "ru";
+  const accountingCurrency = data.accountingCurrency ?? data.currency;
   const russian = Boolean(ru);
   const [channelId, setChannelId] = useState("");
   const channels = [
@@ -218,6 +237,7 @@ export function DashboardComparison({
   ) =>
     METRICS.map((metric) => ({
       key: metric.key,
+      metricKey: metric.key,
       label: ru ? metric.ru : metric.en,
       money: metric.money,
       coverage:
@@ -234,13 +254,6 @@ export function DashboardComparison({
         (period) => getMetrics(period)?.[metric.key] ?? null,
       ),
     }));
-  const salesFields = [
-    ["sold", "Продано реклам", "Ads sold", false],
-    ["internal", "Внутренние размещения", "Internal placements", false],
-    ["external", "Внешние размещения", "External placements", false],
-    ["averageCheck", "Средний чек", "Average check", true],
-    ["repeatClients", "Повторные клиенты", "Repeat clients", false],
-  ] as const;
   return (
     <>
       <Card className="space-y-4">
@@ -252,18 +265,23 @@ export function DashboardComparison({
             </h2>
             <p className="mt-1 text-sm text-neutral-400">
               {ru
-                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
-                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period. A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
+                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему: зелёное — к лучшему, красное — к худшему (для цены заявки и вложений рост красный). «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
+                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period; green is a good change, red a bad one (for cost metrics a rise is red). A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
             </p>
           </div>
           <DashboardRequestPriceInput
-            key={savedPrice?.currency ?? data.currency}
+            key={savedPrice?.currency ?? accountingCurrency}
             price={savedPrice}
-            currency={data.currency}
+            currency={accountingCurrency}
             enabled={canEditPrice}
             save={onSavePrice}
           />
         </div>
+        {data.rateUnavailable && (
+          <p role="status" className="text-sm text-neutral-400">
+            {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+          </p>
+        )}
         <h3 className="font-semibold text-neutral-200">
           {ru ? "Все каналы" : "All channels"}
         </h3>
@@ -313,25 +331,6 @@ export function DashboardComparison({
             : "Unsubscribes are actual departures, always negative or zero. Break-even investment is the cost of replacing net audience decline at the currently saved request price for every period. Reach uses measured posts only."}
         </p>
       </Card>
-      {data.periods.some((period) => period.sales) && (
-        <Card className="space-y-4">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-            <ShoppingCart size={18} className="text-sky-300" />
-            {ru ? "Продажи рекламы" : "Advertising sales"}
-          </h2>
-          <ComparisonTable
-            rows={salesFields.map(([key, labelRu, labelEn, money]) => ({
-              key,
-              label: ru ? labelRu : labelEn,
-              money,
-              values: data.periods.map((period) => period.sales?.[key] ?? null),
-            }))}
-            periods={data.periods}
-            currency={data.currency}
-            ru={russian}
-          />
-        </Card>
-      )}
     </>
   );
 }

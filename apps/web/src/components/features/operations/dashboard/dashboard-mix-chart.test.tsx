@@ -19,7 +19,7 @@ it("shows a segment's name, amount and share on pointer or keyboard focus", () =
   fireEvent.pointerOver(circle);
   const chart = within(screen.getByRole("region", { name: "Expenses" }));
   expect(chart.getAllByText("75 UAH")).toHaveLength(2);
-  expect(circle).toHaveAttribute("stroke-width", "13");
+  expect(circle).toHaveAttribute("stroke-width", "26");
   expect(container.querySelectorAll("svg [data-segment]")[1]).toHaveAttribute(
     "opacity",
     "0.38",

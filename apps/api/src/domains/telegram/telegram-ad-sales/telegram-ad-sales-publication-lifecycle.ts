@@ -27,6 +27,7 @@ import {
 } from './telegram-ad-single-placement-publication';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
+import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
 
 export function assertSaleTransition(
   _operations: unknown,
@@ -133,7 +134,7 @@ export async function schedulePlacement(
       data: { status: TelegramAdSaleStatus.IN_PROGRESS },
     });
   }
-  await operations.botConfirmation.sendScheduledOnce(userId, saleId);
+  dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
 
@@ -232,7 +233,7 @@ export async function scheduleSale(
       });
     }
   }
-  await operations.botConfirmation.sendScheduledOnce(userId, saleId);
+  dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
   return { saleId, results };
 }
 
@@ -263,8 +264,8 @@ export async function publishPlacement(
     ),
   );
   operations.notifyAdDeletionDueWorkChanged();
-  await operations.botConfirmation.sendScheduledOnce(userId, saleId);
-  await operations.botConfirmation.sendPublishedOnce(saleId);
+  dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
+  dispatchConfirmation(() => operations.botConfirmation.sendPublishedOnce(saleId));
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
 

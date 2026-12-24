@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceInvestment,
@@ -24,6 +24,8 @@ import {
 } from "@consumer-finance/web/lib/assets/consumer-finance-assets";
 import { formatMoney } from "@consumer-finance/web/lib/formatters/consumer-finance-money";
 
+import { normalizeFinanceDecimal, normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
+
 export type InvestmentAction =
   | "CONTRIBUTION"
   | "RETURN"
@@ -46,7 +48,6 @@ export function FinanceInvestmentActionModal({
   valuations,
   locale,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -57,7 +58,6 @@ export function FinanceInvestmentActionModal({
   valuations: ConsumerFinanceInvestmentValuation[];
   locale: FinanceLocale;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (values: InvestmentActionValues) => void;
 }) {
@@ -80,16 +80,43 @@ export function FinanceInvestmentActionModal({
           : t.closeInvestment;
   const cashFlow = action === "CONTRIBUTION" || action === "RETURN";
   const closing = action === "CLOSE";
+  const needsAmount = cashFlow || (closing && amount !== "");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const formId = useId();
+  const normalizedValue = normalizeFinanceDecimal(value);
+  const valid =
+    !pending &&
+    (!needsAmount || (!!selectedAccount && normalizedAmount !== null)) &&
+    (action !== "VALUATION" ||
+      (normalizedValue !== null &&
+        (!normalizedValue.startsWith("-") || !/[1-9]/.test(normalizedValue))));
   return (
-    <Modal open={open} onClose={onClose} title={`${title}: ${investment.name}`}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      loading={pending}
+      title={`${title}: ${investment.name}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="cancel" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button type="submit" form={formId} disabled={!valid}>
+            {pending ? t.saving : title}
+          </Button>
+        </div>
+      }
+    >
       <form
+        id={formId}
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!valid) return;
           onSubmit({
-            accountId: cashFlow || (closing && amount) ? accountId : undefined,
-            amount: cashFlow || closing ? amount || undefined : undefined,
-            value: action === "VALUATION" ? value : undefined,
+            accountId: needsAmount ? accountId : undefined,
+            amount: needsAmount ? normalizedAmount ?? undefined : undefined,
+            value: action === "VALUATION" ? normalizedValue?.replace(/^-/, "") : undefined,
             occurredAt: dateInputToIso(date),
             note: note.trim() || undefined,
             correctsValuationId: corrects || undefined,
@@ -129,6 +156,7 @@ export function FinanceInvestmentActionModal({
             <FormField
               label={closing ? t.finalReturn : t.amount}
               required={cashFlow}
+              error={amount && normalizedAmount === null ? t.invalidPositiveAmount : undefined}
             >
               <Input
                 inputMode="decimal"
@@ -169,7 +197,7 @@ export function FinanceInvestmentActionModal({
               >
                 <option value="">{t.notCorrection}</option>
                 {valuations.map((item) => (
-                  <option key={item.id} value={item.id}>
+                  <option key={item.id} value={item.id} data-icon-emoji="📅">
                     {item.valuedAt.slice(0, 10)} ·{" "}
                     {formatMoney(item.value, item.currency, "symbol")}
                   </option>
@@ -189,27 +217,6 @@ export function FinanceInvestmentActionModal({
         {action === "VALUATION" && corrects ? (
           <p className="text-xs text-amber-200">{t.correctionHelp}</p>
         ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {t.actionError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="cancel" onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button
-            type="submit"
-            disabled={
-              pending ||
-              (cashFlow && (!accountId || Number(amount) <= 0)) ||
-              (action === "VALUATION" && (value === "" || Number(value) < 0)) ||
-              (closing && !!amount && (!accountId || Number(amount) <= 0))
-            }
-          >
-            {pending ? t.saving : title}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

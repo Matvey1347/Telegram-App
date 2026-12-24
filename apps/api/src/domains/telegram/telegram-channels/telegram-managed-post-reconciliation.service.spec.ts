@@ -53,16 +53,37 @@ describe('TelegramManagedPostReconciliationService local delivery', () => {
       { id: 'a', workspaceId: 'w', telegramChannelId: 'slow' },
       { id: 'b', workspaceId: 'w', telegramChannelId: 'fast' },
     ];
-    const prisma = { telegramManagedPost: { findMany: jest.fn().mockResolvedValue(posts) } };
+    const prisma = {
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue(posts) },
+    };
     const dispatcher = { dispatch: jest.fn().mockResolvedValue(true) };
     const service = new TelegramManagedPostReconciliationService(
-      prisma as never, {} as never, {} as never, {} as never,
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
       { isProductionDeliveryRuntime: () => true } as never,
-      {} as never, {} as never, {} as never, {} as never, dispatcher as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      dispatcher as never,
     );
-    await expect(service.publishDueLocallyScheduledManagedPosts()).resolves.toEqual({ considered: 2, published: 2, failed: 0 });
-    expect(dispatcher.dispatch.mock.calls.map(([post]) => post.id)).toEqual(['a', 'b']);
-    expect(prisma.telegramManagedPost.findMany.mock.calls[0][0].where.OR).toContainEqual(expect.objectContaining({ status: 'SCHEDULED', mutualPromotionDelivery: { is: null } }));
+    await expect(
+      service.publishDueLocallyScheduledManagedPosts(),
+    ).resolves.toEqual({ considered: 2, published: 2, failed: 0 });
+    expect(dispatcher.dispatch.mock.calls.map(([post]) => post.id)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(
+      prisma.telegramManagedPost.findMany.mock.calls[0][0].where.OR,
+    ).toContainEqual(
+      expect.objectContaining({
+        status: 'SCHEDULED',
+        mutualPromotionDelivery: { is: null },
+      }),
+    );
   });
 
   it('does not let a local runtime consume the production delivery queue', async () => {
@@ -215,5 +236,49 @@ describe('TelegramManagedPostReconciliationService automatic deletion', () => {
       workspaceId: 'workspace-b',
       managedPostIds: ['post-b'],
     });
+  });
+});
+
+describe('TelegramManagedPostReconciliationService schedule moves', () => {
+  it('converges due moves before the identity checks, and clears published intents after them', async () => {
+    const order: string[] = [];
+    const identity = {
+      reconcilePendingWorkspaces: jest.fn(() => {
+        order.push('identity');
+        return Promise.resolve({ checked: 0, verified: 0, missing: 0 });
+      }),
+    };
+    const moves = {
+      convergeDue: jest.fn(() => {
+        order.push('moves');
+        return Promise.resolve(2);
+      }),
+      clearPublished: jest.fn(() => {
+        order.push('clear');
+        return Promise.resolve(1);
+      }),
+    };
+    const prisma = {
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new TelegramManagedPostReconciliationService(
+      prisma as never,
+      {} as never,
+      identity as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      undefined,
+      moves as never,
+    );
+
+    await expect(service.reconcileAllDueManagedPosts()).resolves.toMatchObject({
+      moves: 2,
+      clearedIntents: 1,
+    });
+    expect(order).toEqual(['moves', 'identity', 'clear']);
   });
 });

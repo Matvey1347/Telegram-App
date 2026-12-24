@@ -27,12 +27,10 @@ import {
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import {
-  replacePromoInviteLinksWithToken,
-  replacePromoTelegramLinksWithToken,
+  renderPromoInviteLink,
   type ReusablePromoPost,
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
-import { PromoQuickSendModal } from "./promo-quick-send-modal";
 
 import {
   emptyPromoPost as emptyPost,
@@ -71,7 +69,6 @@ export function PromoFormModal({
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
   const [channelId, setChannelId] = useState("");
   const [isClient, setIsClient] = useState(defaultIsClient);
-  const [quickSendOpen, setQuickSendOpen] = useState(false);
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -96,7 +93,6 @@ export function PromoFormModal({
     );
     setChannelId(initial?.telegramChannelId ?? "");
     setIsClient(initial?.isClient ?? defaultIsClient);
-    setQuickSendOpen(false);
     setTitleValue(initial?.title ?? "");
     setPost(postFromPromo(initial));
     // Existing promos should open with their creative visible for a quick
@@ -175,10 +171,10 @@ export function PromoFormModal({
     staleTime: 30_000,
   });
   const selectedChannel = channels.find((channel) => channel.id === channelId);
-  // Legacy links are only used to recognize old saved creative URLs.
-  // The current link is chosen in the send modal, never stored on the promo.
-  const postWithReusableLink = initial?.defaultInviteLink?.url
-    ? replacePromoInviteLinksWithToken(post, [initial.defaultInviteLink.url])
+  // Promos saved before invite links were removed may still carry a
+  // `{{invite_link}}` placeholder; their old saved link fills it.
+  const postWithLegacyLink = initial?.defaultInviteLink?.url
+    ? renderPromoInviteLink(post, initial.defaultInviteLink.url)
     : post;
 
   const botFlow = useTelegramSystemBotPostFlow({
@@ -218,14 +214,12 @@ export function PromoFormModal({
         }
       }
     },
-    previewDraft: botAdsScope
-      ? {
-          title: titleValue.trim() || "Promo",
-          ...post,
-          plainText: post.plainText ?? undefined,
-          formattedHtml: post.formattedHtml ?? undefined,
-        }
-      : null,
+    previewDraft: {
+      title: titleValue.trim() || "Promo",
+      ...postWithLegacyLink,
+      plainText: postWithLegacyLink.plainText ?? undefined,
+      formattedHtml: postWithLegacyLink.formattedHtml ?? undefined,
+    },
     errorCopy: {
       read: "Could not load the forwarded promo from the bot. Finish any active import and try again.",
       preview: "Could not send the promo to the system bot.",
@@ -267,15 +261,7 @@ export function PromoFormModal({
 
   const sendToBot = async () => {
     setError("");
-    if (botAdsScope) {
-      await botFlow.send();
-      return;
-    }
-    if (!channelId) {
-      setError("Select a channel before sending this promo.");
-      return;
-    }
-    setQuickSendOpen(true);
+    await botFlow.send();
   };
 
   const startBotImport = async () => {
@@ -283,14 +269,14 @@ export function PromoFormModal({
   };
 
   const submit = async () => {
-    if (saving || (!botAdsScope && !channelId) || !titleValue.trim()) return;
+    if (saving || !titleValue.trim()) return;
     const mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
     );
     try {
       await onSubmit({
-        telegramChannelId: channelId,
+        telegramChannelId: channelId || null,
         assignedMemberId,
         iconId,
         title: titleValue.trim(),
@@ -312,7 +298,7 @@ export function PromoFormModal({
   return (
     <>
       <PromoFormView
-        open={open && !quickSendOpen}
+        open={open}
         modalTitle={title}
         botAds={Boolean(botAdsScope)}
         saving={saving}
@@ -331,7 +317,7 @@ export function PromoFormModal({
         channelId={channelId}
         isClient={isClient}
         post={post}
-        renderedPost={postWithReusableLink}
+        renderedPost={postWithLegacyLink}
         selectedChannel={selectedChannel}
         postEditorExpanded={postEditorExpanded}
         botConnected={Boolean(connectionQuery.data?.connected)}
@@ -373,25 +359,9 @@ export function PromoFormModal({
           }))
         }
         onPostChange={setPost}
-        onReplaceTelegramLinks={() =>
-          setPost((current) => replacePromoTelegramLinksWithToken(current))
-        }
         onSend={() => void sendToBot()}
         onSubmit={() => void submit()}
       />
-      {open && quickSendOpen ? (
-        <PromoQuickSendModal
-          draft
-          promo={{
-            id: "unsaved-promo",
-            title: titleValue.trim() || "Promo",
-            telegramChannelId: channelId,
-            status: "draft",
-            ...postWithReusableLink,
-          }}
-          onClose={() => setQuickSendOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

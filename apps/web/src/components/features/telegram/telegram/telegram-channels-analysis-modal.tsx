@@ -18,7 +18,17 @@ import {
   Select,
   Textarea,
 } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatLocalDate } from "./telegram-channels-workspace-utils";
+
+/** "" → no price, anything that is not a non-negative amount → NaN (blocks submit). */
+function parsePrice(raw: unknown) {
+  if (raw == null) return undefined;
+  const text = String(raw).replace(/\s/gu, "").replace(",", ".");
+  if (text === "") return undefined;
+  return /^(\d+\.?\d*|\.\d+)$/u.test(text) ? Number(text) : Number.NaN;
+}
 
 export type AdAnalysisFormValues = {
   price?: number;
@@ -45,6 +55,7 @@ export function AdAnalysisModal({
   onClose: () => void;
   onSubmit: (payload: TelegramChannelAdAnalysisPayload) => void;
 }) {
+  const ru = useOptionalI18n()?.locale === "ru";
   const {
     register,
     handleSubmit,
@@ -79,28 +90,36 @@ export function AdAnalysisModal({
       onClose={onClose}
       title={`${analysis ? "Edit analysis" : "Analyze"} ${channel?.title || "channel"}`}
       allowOverflow
+      loading={isSubmitting}
     >
       <form
         className="space-y-4"
         onSubmit={handleSubmit((values) =>
           onSubmit({
             ...values,
-            price:
-              values.price == null || Number.isNaN(values.price)
-                ? undefined
-                : values.price,
             currency: values.currency?.toUpperCase() || undefined,
             postLimit: 20,
           }),
         )}
       >
         <div className="grid gap-3 sm:grid-cols-3">
-          <FormField label="Price">
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              {...register("price", { valueAsNumber: true })}
+          <FormField
+            label="Price"
+            error={
+              errors.price
+                ? ru
+                  ? "Введите число не меньше 0, например 1500,50"
+                  : "Enter a number of 0 or more, for example 1500.50"
+                : undefined
+            }
+          >
+            <CurrencyAmountInput
+              currency={watch("currency")?.toUpperCase()}
+              inputMode="decimal"
+              {...register("price", {
+                setValueAs: parsePrice,
+                validate: (price) => price === undefined || Number.isFinite(price),
+              })}
             />
           </FormField>
           <FormField label="Currency">
@@ -165,8 +184,8 @@ export function AdAnalysisModal({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Saving..." : "Save analysis"}
+          <Button type="submit" loading={isSubmitting}>
+            Save analysis
           </Button>
         </div>
       </form>

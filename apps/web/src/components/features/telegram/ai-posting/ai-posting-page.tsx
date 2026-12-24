@@ -18,8 +18,7 @@ import { telegramAiPostingKeys, telegramChannelKeys, telegramPostKeys } from "@/
 import { api, telegramChannelsApi } from "@/lib/api";
 import { AiPostingChannelAnalysis } from "./ai-posting-channel-analysis";
 import { AiPostingSphereWeights } from "./ai-posting-sphere-weights";
-import { AiPostingChat } from "./ai-posting-chat";
-import { appendChannelEndingSignature } from "./channel-ending-signature";
+import { appendChannelEndingSignature, storedChannelEnding } from "./channel-ending-signature";
 import type { ChannelEndingSignatureSource } from "./channel-ending-signature";
 import { useEndingEmojiPacks } from "./use-ending-emoji-packs";
 import { aiPostingPreferenceIcons } from "./ai-posting-entity-icons";
@@ -39,6 +38,7 @@ import {
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 import { AiPostingReviewQueue } from "./ai-posting-review-queue";
 import { AiPostingAutopilot } from "./ai-posting-autopilot";
+import { useI18n } from "@/providers/i18n-provider";
 import { AiPostingSettingsTransfer } from "./ai-posting-settings-transfer";
 import { RenderedPreviewText } from "@/components/features/telegram/telegram/telegram-post-preview-content";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -63,9 +63,11 @@ type Config = {
   historyMode: string;
   historyFrom: string;
   variedLength: boolean;
-  emojiPolicy: "start" | "contextual";
+  editorialRotation?: { lengthId: string; rubricId?: string; visualDirection?: string }[];
+  emojiPolicy: "start" | "end" | "contextual";
   ending: string;
   hashtags: string;
+  singleSourceFooter?: boolean;
   imageMode: string;
   hybridSearchPercent?: number;
   imageSearchSources?: string[];
@@ -77,8 +79,14 @@ type Config = {
   useChannelAvatarInMedia: boolean;
   channelAvatarWatermarkSize: number;
   channelAvatarWatermarkOpacity: number;
+  channelAvatarWatermarkGlass?: boolean;
+  channelAvatarWatermarkLook?: string;
   channelAvatarWatermarkX?: number;
   channelAvatarWatermarkY?: number;
+  autopilotStockTarget?: number;
+  autopilotStockOnly?: boolean;
+  autopilotCoverageDays?: number;
+  autopilotScheduleViaBot?: boolean;
 };
 const initial: Config = {
   language: "",
@@ -100,6 +108,8 @@ const initial: Config = {
   useChannelAvatarInMedia: false,
   channelAvatarWatermarkSize: 12,
   channelAvatarWatermarkOpacity: 100,
+  channelAvatarWatermarkGlass: true,
+  channelAvatarWatermarkLook: "auto",
 };
 function comparableConfig(value?: Config): Config {
   const config = value ?? initial;
@@ -114,9 +124,11 @@ function comparableConfig(value?: Config): Config {
     historyMode: config.historyMode ?? "all",
     historyFrom: config.historyFrom ?? "",
     variedLength: config.variedLength ?? true,
+    editorialRotation: config.editorialRotation ?? [],
     emojiPolicy: config.emojiPolicy ?? "contextual",
     ending: config.ending ?? "",
     hashtags: config.hashtags ?? "disabled",
+    singleSourceFooter: config.singleSourceFooter ?? false,
     imageMode: config.imageMode ?? "hybrid",
     imageSearchSources: telegramAiPostingImageSourceUrls(config.imageSearchSources),
     hybridSearchPercent: config.hybridSearchPercent ?? DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT,
@@ -126,8 +138,11 @@ function comparableConfig(value?: Config): Config {
     lengths: config.lengths ?? DEFAULT_AI_POSTING_LENGTHS,
     imageAvoidances: config.imageAvoidances ?? [],
     useChannelAvatarInMedia: config.useChannelAvatarInMedia ?? false,
+    autopilotScheduleViaBot: config.autopilotScheduleViaBot === true,
     channelAvatarWatermarkSize: config.channelAvatarWatermarkSize ?? 12,
     channelAvatarWatermarkOpacity: config.channelAvatarWatermarkOpacity ?? 100,
+    channelAvatarWatermarkGlass: config.channelAvatarWatermarkGlass !== false,
+    channelAvatarWatermarkLook: config.channelAvatarWatermarkLook ?? "auto",
     channelAvatarWatermarkX: config.channelAvatarWatermarkX ?? 100,
     channelAvatarWatermarkY: config.channelAvatarWatermarkY ?? 100,
   };
@@ -141,7 +156,7 @@ export function isAiPostingConfigDirty(current?: Config, saved?: Config) {
 const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
-  channel?: ChannelEndingSignatureSource & { photoUrl?: string | null };
+  channel?: ChannelEndingSignatureSource & { id: string; photoUrl?: string | null };
   configuration: Config;
   mode: "TEST" | "REVIEW";
   draftExpirationDays: number;
@@ -153,7 +168,7 @@ type SettingsResponse = {
 export function AiPostingPage({
   viewNavigation,
   channelId,
-  channelTitle,
+  channelTitle: selectedChannelTitle,
   captionLengthMax,
   messageLengthMax,
 }: {
@@ -165,6 +180,7 @@ export function AiPostingPage({
 }) {
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
+  const { t } = useI18n();
   const [settingsTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
   useEffect(() => {
     const syncTabFromUrl = () => {
@@ -172,7 +188,7 @@ export function AiPostingPage({
         "aiPostingTab",
       );
       if (
-        ["chat", "idea", "writing", "images", "autopilot", "transfer"].includes(
+        ["idea", "writing", "images", "autopilot", "transfer"].includes(
           requested ?? "",
         )
       ) {
@@ -206,20 +222,23 @@ export function AiPostingPage({
       (await api.get<SettingsResponse>(`/telegram-channels/${channelId}/ai-posting`)).data,
     enabled: Boolean(channelId),
   });
+  const settingsChannel = settings.data?.channel;
+  const channelTitle = settingsChannel?.id === channelId && typeof settingsChannel.title === "string"
+    ? settingsChannel.title.trim() || selectedChannelTitle
+    : selectedChannelTitle;
   const cachedChannelPhotoUrl =
     client
       .getQueryData<TelegramChannelSelectOption[]>(
         telegramChannelKeys.select({
           canPostMessagesOnly: true,
           owned: true,
-          includeTest: true,
         }),
       )
       ?.find((channel) => channel.id === channelId)?.photoUrl ?? null;
   const config = configs[channelId] ?? settings.data?.configuration ?? initial;
   const baseEnding = appendChannelEndingSignature("", {
+    ...settingsChannel,
     title: channelTitle,
-    ...settings.data?.channel,
   });
   const effectiveEnding = config.ending.trim() || baseEnding;
   const endingPreview =
@@ -334,11 +353,10 @@ export function AiPostingPage({
                   enabled: config.useChannelAvatarInMedia,
                   size: config.channelAvatarWatermarkSize ?? 12,
                   opacity: config.channelAvatarWatermarkOpacity ?? 100,
+                  glass: config.channelAvatarWatermarkGlass !== false,
+                  look: config.channelAvatarWatermarkLook ?? "auto",
                   x: config.channelAvatarWatermarkX ?? 100,
                   y: config.channelAvatarWatermarkY ?? 100,
-                  legacySize: settings.data?.configuration.useChannelAvatarInMedia
-                    ? settings.data.configuration.channelAvatarWatermarkSize ?? 12
-                    : undefined,
                   onPositionChange: (x, y) => patch({
                     channelAvatarWatermarkX: x,
                     channelAvatarWatermarkY: y,
@@ -358,14 +376,6 @@ export function AiPostingPage({
               className="min-w-0 space-y-3"
               aria-label="Настройки AI Posting"
             >
-              <div hidden={settingsTab !== "chat"}>
-                <AiPostingChat
-                  key={channelId}
-                  channelId={channelId}
-                  active={settingsTab === "chat"}
-                  settingsReady={settingsReady}
-                />
-              </div>
               <div hidden={settingsTab !== "idea"}>
                 <Card className={section}>
                   <h2 className="text-lg font-semibold">Идея канала</h2>
@@ -473,6 +483,10 @@ export function AiPostingPage({
                         {
                           value: "start",
                           label: "Один уместный эмодзи в начале",
+                        },
+                        {
+                          value: "end",
+                          label: "Один эмодзи в конце текста",
                         },
                         {
                           value: "contextual",
@@ -584,6 +598,9 @@ export function AiPostingPage({
                   useChannelAvatarInMedia={config.useChannelAvatarInMedia}
                   watermarkSize={config.channelAvatarWatermarkSize ?? 12}
                   watermarkOpacity={config.channelAvatarWatermarkOpacity ?? 100}
+                  watermarkGlass={config.channelAvatarWatermarkGlass !== false}
+                  watermarkLook={config.channelAvatarWatermarkLook ?? "auto"}
+                  onWatermarkLook={(channelAvatarWatermarkLook) => patch({ channelAvatarWatermarkLook })}
                   watermarkX={config.channelAvatarWatermarkX ?? 100}
                   watermarkY={config.channelAvatarWatermarkY ?? 100}
                   onWatermarkPosition={(x, y) => patch({
@@ -604,10 +621,21 @@ export function AiPostingPage({
                   onWatermarkOpacity={(channelAvatarWatermarkOpacity) =>
                     patch({ channelAvatarWatermarkOpacity })
                   }
+                  onWatermarkGlass={(channelAvatarWatermarkGlass) =>
+                    patch({ channelAvatarWatermarkGlass })
+                  }
                 />
               </div>
               {settingsTab === "autopilot" ? (
-                <AiPostingAutopilot key={channelId} channelId={channelId} />
+                <>
+                  <ToggleRow
+                    checked={config.autopilotScheduleViaBot === true}
+                    onChange={(autopilotScheduleViaBot) => patch({ autopilotScheduleViaBot })}
+                    label={t("telegram.posts.aiPostingAutopilot.viaBot")}
+                    description={t("telegram.posts.aiPostingAutopilot.viaBotDescription")}
+                  />
+                  <AiPostingAutopilot key={channelId} channelId={channelId} />
+                </>
               ) : null}
               <div hidden={settingsTab !== "transfer"}>
                 <Card className={section}>
@@ -627,7 +655,7 @@ export function AiPostingPage({
                   />
                 </Card>
               </div>
-              {settingsTab !== "chat" && settingsTab !== "transfer" && settingsTab !== "autopilot" ? (
+              {settingsTab !== "transfer" ? (
                 <div className="flex justify-end border-t border-neutral-800 pt-3">
                   <Button
                     disabled={
@@ -681,7 +709,7 @@ export function AiPostingPage({
                 type="button"
                 onClick={() => {
                   patch({
-                    ending: endingDraft === baseEnding ? "" : endingDraft,
+                    ending: storedChannelEnding(endingDraft, baseEnding),
                   });
                   setEndingEditorOpen(false);
                 }}

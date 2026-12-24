@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { NativeMoney } from "@/components/ui/native-money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import type { TelegramChannel, TelegramChannelFinancialSummary } from "@/lib/api";
 import { Skeleton } from "@/components/ui/primitives";
 import {
   toNumber,
@@ -136,29 +137,34 @@ export function FinancialOverview({
   hasKpi,
   settings,
 }: {
-  summary: any;
-  channel: any;
+  summary?: TelegramChannelFinancialSummary;
+  channel?: TelegramChannel | null;
   hasKpi: boolean;
   settings: SettingsState;
 }) {
   const currency = summary?.currency || settings.kpiCurrency || "USD";
-  const purchaseAmount = toNumber(
-    summary?.acquisitionCost ??
-      channel?.purchaseTransaction?.amountInPrimaryCurrency,
-  );
+  const purchase = channel?.purchaseTransaction;
+  const purchaseAmount = toNumber(summary?.acquisitionCost ?? purchase?.amount);
   const adSpend = toNumber(summary?.totalAdSpend);
-  const totalSpend = toNumber(summary?.totalSpend ?? adSpend + purchaseAmount);
+  const totalSpend = toNumber(summary?.totalSpend);
   const hasPaidLaunches = toNumber(summary?.campaignsCount) > 0 || adSpend > 0;
   const hasPurchaseExpense = purchaseAmount > 0;
   if (!hasKpi && !hasPaidLaunches && !hasPurchaseExpense) return null;
-  const moneyValue = (value: unknown) => (
-    <NativeMoney amount={value as number | null} currency={currency} />
-  );
+  const moneyValue = (
+    field: keyof NonNullable<TelegramChannelFinancialSummary["displayMoney"]>,
+    amount: string | number | null | undefined,
+    source = currency,
+  ) => {
+    const valued = summary?.displayMoney?.[field];
+    return valued || amount != null ? <DisplayMoneyAmount compact={false} money={valued ?? {
+      amount: String(amount), currency: source,
+    }} /> : "—";
+  };
   const metrics = [
     {
       key: "totalSpend",
       show: totalSpend > 0,
-      node: <SnapshotItem label="Total spend" value={moneyValue(totalSpend)} />,
+      node: <SnapshotItem label="Total spend" value={moneyValue("totalSpend", totalSpend)} />,
     },
     {
       key: "purchase",
@@ -166,14 +172,14 @@ export function FinancialOverview({
       node: (
         <SnapshotItem
           label="Channel purchase"
-          value={moneyValue(purchaseAmount)}
+          value={moneyValue("acquisitionCost", purchaseAmount, summary?.acquisitionCost == null ? purchase?.currency : currency)}
         />
       ),
     },
     {
       key: "spend",
       show: adSpend > 0,
-      node: <SnapshotItem label="Ad spend" value={moneyValue(adSpend)} />,
+      node: <SnapshotItem label="Ad spend" value={moneyValue("totalAdSpend", adSpend)} />,
     },
     {
       key: "campaigns",
@@ -232,7 +238,7 @@ export function FinancialOverview({
       key: "avgCpa",
       show: hasNumericValue(summary?.avgCpa),
       node: (
-        <SnapshotItem label="Avg CPA" value={moneyValue(summary?.avgCpa)} />
+        <SnapshotItem label="Avg CPA" value={moneyValue("avgCpa", summary?.avgCpa)} />
       ),
     },
     {
@@ -241,7 +247,7 @@ export function FinancialOverview({
       node: (
         <SnapshotItem
           label="Active CPA"
-          value={moneyValue(summary?.activeCpa)}
+          value={moneyValue("activeCpa", summary?.activeCpa)}
         />
       ),
     },

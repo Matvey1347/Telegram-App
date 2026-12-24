@@ -12,13 +12,20 @@ export type DashboardMixSegment = {
   Icon: LucideIcon;
   iconPresentation?: ResolvedEmoji | null;
   key?: string;
+  /** Exact text of the amount; without it the value is formatted. */
+  amount?: ReactNode;
   metric?: ReactNode;
   detail?: ReactNode;
 };
 
+// Ring geometry in a 144 viewBox: the stroke is centred on RADIUS, so
+// RADIUS + STROKE / 2 must stay within 72 to avoid clipping.
+export const RING_STROKE = 26;
+const RING_RADIUS = 56;
+
 function ringPoint(percent: number) {
   const angle = (percent / 100) * 2 * Math.PI;
-  return `${72 + 60 * Math.cos(angle)} ${72 + 60 * Math.sin(angle)}`;
+  return `${72 + RING_RADIUS * Math.cos(angle)} ${72 + RING_RADIUS * Math.sin(angle)}`;
 }
 
 export function DashboardMixChart({
@@ -69,9 +76,9 @@ export function DashboardMixChart({
           <circle
             cx="72"
             cy="72"
-            r="60"
+            r={RING_RADIUS}
             fill="none"
-            strokeWidth="13"
+            strokeWidth={RING_STROKE}
             className="stroke-neutral-800"
           />
           {arcs.map(({ id, color, start, span }) => {
@@ -79,25 +86,25 @@ export function DashboardMixChart({
               "data-segment": id,
               fill: "none",
               stroke: color,
-              strokeWidth: 13,
+              strokeWidth: RING_STROKE,
               opacity: highlighted && highlighted !== id ? 0.38 : 1,
               className: "cursor-pointer transition-opacity",
               onPointerEnter: () => setHighlighted(id),
               onPointerLeave: () => setHighlighted(null),
             };
             return span >= 100 ? (
-              <circle key={id} {...props} cx="72" cy="72" r="60" />
+              <circle key={id} {...props} cx="72" cy="72" r={RING_RADIUS} />
             ) : (
               <path
                 key={id}
                 {...props}
                 strokeLinecap="butt"
-                d={`M ${ringPoint(start)} A 60 60 0 ${span > 50 ? 1 : 0} 1 ${ringPoint(start + span)}`}
+                d={`M ${ringPoint(start)} A ${RING_RADIUS} ${RING_RADIUS} 0 ${span > 50 ? 1 : 0} 1 ${ringPoint(start + span)}`}
               />
             );
           })}
         </svg>
-        <div className="pointer-events-none absolute inset-[19%] flex flex-col items-center justify-center gap-0.5 text-center">
+        <div className="pointer-events-none absolute inset-[26%] flex flex-col items-center justify-center gap-0.5 text-center">
           {active ? (
             <>
               {active.iconPresentation ? (
@@ -117,7 +124,7 @@ export function DashboardMixChart({
                 {active.label}
               </span>
               <span className="max-w-full break-words text-sm font-semibold tabular-nums text-white">
-                {format(active.value)}
+                {active.amount ?? format(active.value)}
               </span>
               <span className="text-xs text-neutral-400">
                 {active.metric ?? percent(share(active.value))}
@@ -132,7 +139,7 @@ export function DashboardMixChart({
       </div>
       <dl className="grid gap-1.5 text-sm @[29rem]:grid-cols-2">
         {segments.map(
-          ({ key, label, value, color, Icon, iconPresentation, metric, detail }) => {
+          ({ key, label, value, amount, color, Icon, iconPresentation, metric, detail }) => {
             const id = key ?? label;
             return (
               <div
@@ -158,7 +165,7 @@ export function DashboardMixChart({
                   <span className="min-w-0 break-words">{label}</span>
                 </dt>
                 <dd className="flex flex-wrap gap-x-2 pl-6 tabular-nums text-white">
-                  {format(value)}
+                  {amount ?? format(value)}
                   <span className="text-neutral-400">
                     {metric ?? percent(share(value))}
                     {detail && <> · {detail}</>}

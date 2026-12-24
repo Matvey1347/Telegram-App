@@ -2,6 +2,7 @@ import type { TelegramChannel } from "./telegram-channels";
 import type { TelegramPostAnalyticsItem } from "./telegram-posts";
 import type { TelegramInviteLink } from "./telegram-invite-links";
 import type { AdCampaign } from "../growth/ad-campaigns";
+import type { DisplayMoney } from "@telegram-system/shared";
 
 export type TelegramChannelAudience = {
   subscribersCount: number | null;
@@ -60,6 +61,7 @@ export type TelegramChannelAudienceSnapshot = {
   createdAt: string;
 };
 export type TelegramChannelFinancialSummary = {
+  displayMoney?: Partial<Record<"acquisitionCost" | "totalSpend" | "totalAdSpend" | "avgCpa" | "activeCpa", DisplayMoney>>;
   currency?: string;
   acquisitionCost?: number;
   totalSpend?: number;
@@ -93,9 +95,11 @@ export type TelegramChannelFinancialSummary = {
     estimatedAdPrice: number | null;
     estimatedAdsRemaining: number | null;
     conversionUnavailable: boolean;
+    rateNote?: string;
     formatPricing?: {
       currency: string;
       cpm: number | null;
+      rateNote?: string;
       h24: TelegramChannelAdFormatPricing;
       h48: TelegramChannelAdFormatPricing;
       h72: TelegramChannelAdFormatPricing;

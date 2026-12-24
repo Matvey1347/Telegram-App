@@ -7,6 +7,7 @@ import {
   expandNetworkChannelIds,
   isValidZonedDateTimeInput,
   readAdSalesCalendarRangeMode,
+  sumMoneyAmounts,
   writeAdSalesCalendarRangeMode,
   zonedDateTimeToUtc,
 } from "./telegram-ad-sales";
@@ -53,8 +54,8 @@ describe("telegram-ad-sales helpers", () => {
       { placementId: "a", amount: 80 },
       { placementId: "b", amount: 80 },
     ]);
-    expect(result.allocatedTotal).toBe(160);
-    expect(result.unallocatedAmount).toBe(0);
+    expect(result.allocatedTotal).toBe("160");
+    expect(result.unallocatedAmount).toBe("0");
   });
 
   it("warns when payment remains unallocated", () => {
@@ -64,7 +65,7 @@ describe("telegram-ad-sales helpers", () => {
     });
 
     expect(result.allocations).toEqual([{ placementId: "a", amount: 100 }]);
-    expect(result.unallocatedAmount).toBe(150);
+    expect(result.unallocatedAmount).toBe("150");
   });
 
   it("filters selected channels by network without re-adding hidden channels", () => {
@@ -137,5 +138,20 @@ describe("telegram-ad-sales helpers", () => {
     expect(isValidZonedDateTimeInput("2026-08-27", "0")).toBe(false);
     expect(zonedDateTimeToUtc("2026-08-27", "0", "Europe/Warsaw").getTime()).toBeNaN();
     expect(isValidZonedDateTimeInput("2026-08-27", "00:00")).toBe(true);
+  });
+});
+
+describe("sumMoneyAmounts", () => {
+  it("adds split shares without float noise so the payment equals the total", () => {
+    expect(0.57 + 1.34).not.toBe(1.91);
+    expect(sumMoneyAmounts(["0.57", "1.34"])).toBe(1.91);
+    expect(String(sumMoneyAmounts(["0.35", "0.35", "0.35"]))).toBe("1.05");
+  });
+
+  it("keeps finer typed prices and ignores invalid ones", () => {
+    expect(sumMoneyAmounts(["0.125", "0.25", "abc", ""])).toBe(0.375);
+    expect(sumMoneyAmounts([])).toBe(0);
+    expect(sumMoneyAmounts(["1", "0.0000001"])).toBe(1.0000001);
+    expect(sumMoneyAmounts(["1.5e-8", "2"])).toBe(2.000000015);
   });
 });

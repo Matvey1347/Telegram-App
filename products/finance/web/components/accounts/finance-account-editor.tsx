@@ -22,7 +22,10 @@ import { patchConsumerFinanceAccountCache } from "@consumer-finance/web/lib/cach
 import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeAccountsCopy } from "@consumer-finance/web/components/i18n/accounts";
 import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-picker";
+import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 import { FinanceCurrencySelect } from "@consumer-finance/web/components/ui/finance-currency-select";
+
+import { normalizeFinanceDecimal } from "@consumer-finance/web/lib/finance-money-input";
 
 const TYPES: ConsumerFinanceAccountType[] = [
   "CASH",
@@ -111,13 +114,19 @@ export function FinanceAccountEditor({
   );
   // Keep an existing image untouched until the user explicitly picks a new icon.
   // This avoids needless writes and keeps historic image sources immutable.
-  const [iconSource, setIconSource] = useState<string | null | undefined>(
-    account?.iconPresentation.type === "unicode"
-      ? account.iconPresentation.value
-      : creating
-        ? "💳"
-        : undefined,
+  const [iconSource, setIconSource] = useAutoEmoji<string | null | undefined>(
+    name,
+    {
+      auto: creating,
+      initial:
+        account?.iconPresentation.type === "unicode"
+          ? account.iconPresentation.value
+          : creating
+            ? "💳"
+            : undefined,
+    },
   );
+  const normalizedOpeningBalance = normalizeFinanceDecimal(openingBalance);
   const mutation = useMutation({
     mutationFn: () =>
       creating
@@ -126,7 +135,7 @@ export function FinanceAccountEditor({
             emoji: iconSource,
             type,
             currency,
-            openingBalance,
+            openingBalance: normalizedOpeningBalance ?? undefined,
           })
         : consumerFinanceLedgerApi.updateAccount(botId, account!.id, {
             name: name.trim(),
@@ -238,7 +247,7 @@ export function FinanceAccountEditor({
             disabled={
               !name.trim() ||
               !currency.trim() ||
-              !Number.isFinite(Number(openingBalance)) ||
+              (creating && openingBalance !== "" && normalizedOpeningBalance === null) ||
               mutation.isPending
             }
             onClick={() => mutation.mutate()}

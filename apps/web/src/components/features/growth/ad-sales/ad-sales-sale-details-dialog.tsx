@@ -12,9 +12,11 @@ import {
   telegramAdSalesApi,
   telegramChannelsApi,
 } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/http/api-client";
 import { telegramPostKeys } from "@/lib/query-keys";
 import {
   invalidateTelegramAdSalesDerivedQueries,
+  invalidateTelegramAdSaleReads,
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useAppToast } from "@/providers/toast-provider";
@@ -84,9 +86,26 @@ export function AdSalesSaleDetailsDialog({
       onSearchAdvertisers={(query) =>
         telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 })
       }
+      onLoadLeadPrice={(advertiserId, currency) =>
+        telegramAdSalesApi.getAdvertiserLastLeadPrice(advertiserId, currency)
+      }
       onCreatePayment={async (sale, payload) => {
         try {
           await telegramAdSalesApi.createPayment(sale.id, payload);
+        } finally {
+          await refreshSaleAfterMutation(
+            sale.id,
+            sale.placements.map((item) => item.telegramChannelId),
+            true,
+          ).catch(() => undefined);
+        }
+      }}
+      onChangeCurrency={async (sale, payload) => {
+        try {
+          await telegramAdSalesApi.changeSaleCurrency(sale.id, payload);
+        } catch (error) {
+          // The confirmation shows the server's reason and what to do by hand.
+          throw new Error(apiErrorMessage(error));
         } finally {
           await refreshSaleAfterMutation(
             sale.id,
@@ -117,6 +136,8 @@ export function AdSalesSaleDetailsDialog({
           : "";
         const buyerChanged = draft.buyerContact !== currentBuyer || draft.advertiserId !== sale.advertiserId;
         const saleChanges = {
+          // Free deal also zeroes the external agreed amount, which feeds the deal total.
+          ...(draft.freeDeal ? { externalAgreedAmount: 0 } : {}),
           ...(draft.returnType === (sale.returnType ?? "UNSPECIFIED") ? {} : { returnType: draft.returnType }),
           ...(draft.returnComment === (sale.returnComment ?? null) ? {} : { returnComment: draft.returnComment }),
           ...(draft.origin !== sale.origin
@@ -141,41 +162,19 @@ export function AdSalesSaleDetailsDialog({
             ? { advertiserId: draft.advertiserId }
             : {}),
         };
-        const operation = startOperation({
-          id: `ad-sale-edit:${sale.id}`,
-          title: "Saving deal changes",
-          message: "Sending changes to the server…",
-          current: 0,
-          total: 1,
-        });
+        // No loading toast: the modal shows its own body loader while this runs.
         try {
-          const updatedSale = await telegramAdSalesApi.saveSaleWorkflow(
+          const workflow = () => telegramAdSalesApi.saveSaleWorkflow(
             sale.id,
             {
               ...(Object.keys(saleChanges).length ? { sale: saleChanges } : {}),
               placements: draft.placements,
               payments: draft.payments,
             },
-            (item, current, total) =>
-              operation.update({
-                message: item.message,
-                current,
-                total,
-                details: `${item.completed.length} completed: ${
-                  item.completed.length > 3
-                    ? `… ${item.completed.slice(-3).join(" · ")}`
-                    : item.completed.join(" · ")
-                }. ${
-                  item.remaining.length
-                    ? `Remaining: ${item.remaining.slice(0, 3).join(" · ")}${item.remaining.length > 3 ? ` · +${item.remaining.length - 3} more` : ""}`
-                    : "All steps complete."
-                }${item.placementId ? ` · Placement ${item.placementId}` : ""}`,
-              }),
+            () => undefined,
           );
-          reconcileTelegramAdSaleCache(queryClient, {
-            type: "update",
-            sale: updatedSale,
-          });
+          const pricingOnly = draft.pricing && !Object.keys(saleChanges).length && !draft.placements.length;
+          const updatedSale = pricingOnly ? sale : await workflow();
           const datesSaved = draft.placements.every((requested) =>
             updatedSale.placements.some(
               (saved) =>
@@ -188,10 +187,17 @@ export function AdSalesSaleDetailsDialog({
           if (!datesSaved) {
             throw new Error("The server did not save the requested publication date or format.");
           }
+          if (draft.pricing) {
+            await telegramAdSalesApi.convertDeal(sale.id, draft.pricing);
+            // Conversion returns only pricing. Refresh active reads with their own display currency.
+            await invalidateTelegramAdSaleReads(queryClient, { saleId: sale.id, lists: true });
+          } else {
+            reconcileTelegramAdSaleCache(queryClient, { type: "update", sale: updatedSale });
+          }
           await invalidateTelegramAdSalesDerivedQueries(queryClient, {
             availability: true,
             analytics: true,
-            finance: draft.payments.length > 0,
+            finance: Boolean(draft.pricing) || draft.payments.length > 0,
             recognition: true,
             dashboard: true,
             managedPosts: true,
@@ -202,10 +208,6 @@ export function AdSalesSaleDetailsDialog({
               (placement) => placement.telegramChannelId,
             ),
           });
-          operation.succeed({
-            title: "Deal changes saved",
-            message: "All placement, post, and payment changes are saved.",
-          });
         } catch (error) {
           // A streaming workflow may have committed earlier operations before
           // failing or losing its connection. Reconcile authoritative reads,
@@ -214,13 +216,8 @@ export function AdSalesSaleDetailsDialog({
           await refreshSaleAfterMutation(
             sale.id,
             sale.placements.map((item) => item.telegramChannelId),
-            draft.payments.length > 0,
+            Boolean(draft.pricing) || draft.payments.length > 0,
           ).catch(() => undefined);
-          operation.fail({
-            title: "Could not save deal changes",
-            message:
-              error instanceof Error ? error.message : "The save failed.",
-          });
           throw error;
         }
       }}

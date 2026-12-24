@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import type { DashboardTrafficKind } from "@telegram-system/shared";
+import type { DashboardHeadlineMoney, DashboardTrafficKind, DisplayMoney } from "@telegram-system/shared";
 import {
   ArrowRightLeft,
   Bot,
-  BriefcaseBusiness,
   CircleHelp,
   Folder,
   Handshake,
@@ -13,8 +12,6 @@ import {
   Megaphone,
   Radio,
   Repeat2,
-  ShoppingCart,
-  Tags,
   UserRound,
   Users,
   WalletCards,
@@ -24,19 +21,21 @@ import {
   DashboardMixChart,
   type DashboardMixSegment,
 } from "./dashboard-mix-chart";
+import { DashboardSalesDestinationChart } from "./dashboard-sales-destination-chart";
 import { DashboardTrafficRates } from "./dashboard-traffic-rates";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Card } from "@/components/ui/primitives";
 import type { DashboardSummary } from "@/lib/api-types/operations/dashboard";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type FormatMoney = (amount: number) => ReactNode;
 const colors = [
-  "#38bdf8",
-  "#a78bfa",
-  "#34d399",
-  "#fbbf24",
-  "#f472b6",
-  "#818cf8",
+  "var(--nx-chart-sky, #38bdf8)",
+  "var(--nx-chart-violet, #a78bfa)",
+  "var(--nx-chart-green, #34d399)",
+  "var(--nx-chart-amber, #fbbf24)",
+  "var(--nx-chart-pink, #f472b6)",
+  "var(--nx-chart-indigo, #818cf8)",
 ];
 
 const sourceIcons: Record<DashboardTrafficKind, LucideIcon> = {
@@ -65,6 +64,62 @@ function useDashboardLabels() {
   };
 }
 
+const segment = (
+  label: string,
+  value: number,
+  index: number,
+  Icon: LucideIcon,
+): DashboardMixSegment => ({
+  label,
+  value,
+  Icon,
+  color: colors[index % colors.length],
+});
+
+export function DashboardFinanceRings({ mix }: { mix: NonNullable<DashboardHeadlineMoney["financeMix"]> }) {
+  const { t, percent } = useDashboardLabels();
+  const { investments, reinvestments, channelExpenses, otherExpenses } = mix;
+  const missingRate = Object.values(mix).find((money) => money.rateUnavailable);
+  const currency = (missingRate ?? investments).currency;
+  const money = (amount: number) => (
+    <DisplayMoneyAmount money={{ amount: String(amount), currency }} compact={false} />
+  );
+  const value = (amount: DisplayMoney) => Number(amount.amount);
+
+  return (
+    <Card>
+      <h3 className="mb-4 text-lg font-semibold text-white">
+        {t("Investment and spending", "Вложения и расходы")}
+      </h3>
+      {missingRate && (
+        <p className="mb-3 text-sm text-neutral-400">
+          {t("Exchange rate unavailable", "Курс валюты недоступен")}
+        </p>
+      )}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <DashboardMixChart
+          percent={percent}
+          title={t("Capital contributions", "Внесённый капитал")}
+          format={money}
+          segments={[
+            segment(t("Investments", "Инвестиции"), value(investments), 0, Landmark),
+            segment(t("Reinvestments", "Реинвестиции"), value(reinvestments), 1, Repeat2),
+          ]}
+        />
+        <DashboardMixChart
+          percent={percent}
+          title={t("All spending", "Все расходы")}
+          format={money}
+          segments={[
+            segment(t("Channels", "Каналы"), value(channelExpenses), 0, Radio),
+            segment(t("Everything else", "Всё остальное"), value(otherExpenses), 1, WalletCards),
+          ]}
+        />
+      </div>
+    </Card>
+  );
+}
+
 export function DashboardInsights({
   data,
   money,
@@ -73,124 +128,10 @@ export function DashboardInsights({
   money: FormatMoney;
 }) {
   const { t, count, percent } = useDashboardLabels();
-  const { expensesBreakdownForPeriod: expenses, spendingMix, salesMix } = data;
-  const capital = data.investmentBreakdownForPeriod;
-  const contributions = (reinvested: boolean) =>
-    (capital ?? [])
-      .filter((group) => (group.origin === "REINVESTMENT") === reinvested)
-      .flatMap((group) => group.movements)
-      .filter((movement) => movement.movementType === "CONTRIBUTION")
-      .reduce((sum, movement) => sum + movement.amountInPrimaryCurrency, 0);
-  const categories = (data.categoryBreakdown ?? [])
-    .filter((item) => item.flow === "expense" && item.bucket === "other")
-    .sort((a, b) => b.amount - a.amount);
-  const segment = (
-    label: string,
-    value: number,
-    index: number,
-    Icon: LucideIcon,
-  ): DashboardMixSegment => ({
-    label,
-    value,
-    Icon,
-    color: colors[index % colors.length],
-  });
+  const { salesMix } = data;
 
   return (
     <>
-      {(capital || (expenses && spendingMix)) && (
-        <Card>
-          <h3 className="mb-4 text-lg font-semibold text-white">
-            {t("Investment and spending", "Вложения и расходы")}
-          </h3>
-          <div className="grid gap-3 xl:grid-cols-3">
-            {capital && (
-              <DashboardMixChart
-                percent={percent}
-                title={t("Capital contributions", "Внесённый капитал")}
-                format={money}
-                segments={[
-                  segment(
-                    t("Investments", "Инвестиции"),
-                    contributions(false),
-                    0,
-                    Landmark,
-                  ),
-                  segment(
-                    t("Reinvestments", "Реинвестиции"),
-                    data.reinvestedEarningsForPeriod ?? contributions(true),
-                    1,
-                    Repeat2,
-                  ),
-                ]}
-              />
-            )}
-            {expenses && spendingMix && (
-              <>
-                <DashboardMixChart
-                  percent={percent}
-                  title={t("All spending", "Все расходы")}
-                  format={money}
-                  segments={[
-                    segment(
-                      t("Channels", "Каналы"),
-                      expenses.channels,
-                      0,
-                      Radio,
-                    ),
-                    segment(
-                      t("Everything else", "Всё остальное"),
-                      expenses.other,
-                      1,
-                      WalletCards,
-                    ),
-                  ]}
-                />
-                <DashboardMixChart
-                  percent={percent}
-                  title={t("Channel spending", "Расходы на каналы")}
-                  format={money}
-                  segments={[
-                    segment(
-                      t("Ad purchases", "Закупка рекламы"),
-                      spendingMix.advertising,
-                      0,
-                      Megaphone,
-                    ),
-                    segment(
-                      t("Channel purchases", "Покупка каналов"),
-                      spendingMix.channelPurchases,
-                      1,
-                      ShoppingCart,
-                    ),
-                    segment(
-                      t("Other channel expenses", "Прочие расходы на каналы"),
-                      spendingMix.otherChannelExpenses,
-                      2,
-                      Tags,
-                    ),
-                  ]}
-                />
-              </>
-            )}
-          </div>
-          {expenses && categories.length > 0 && (
-            <div className="mt-3">
-              <DashboardMixChart
-                percent={percent}
-                title={t("Other expense categories", "Категории прочих расходов")}
-                format={money}
-                segments={categories.map((item, index) => ({
-                  ...segment(item.name, item.amount, index, Tags),
-                  key: item.id ?? item.name,
-                  iconPresentation: item.iconPresentation,
-                }))}
-              />
-            </div>
-          )}
-        </Card>
-      )}
-
       {data.trafficSources && (
         <Traffic sources={data.trafficSources} money={money} />
       )}
@@ -232,27 +173,9 @@ export function DashboardInsights({
                 ),
               ]}
             />
-            <DashboardMixChart
-              percent={percent}
-              title={t("Where the ad was sold", "Куда продали рекламу")}
-              format={count}
-              segments={[
-                segment(
-                  t(
-                    "Deals including external channels",
-                    "Сделки с размещением в чужих каналах",
-                  ),
-                  salesMix.external,
-                  1,
-                  Radio,
-                ),
-                segment(
-                  t("Other deals", "Остальные сделки"),
-                  salesMix.total - salesMix.external,
-                  0,
-                  BriefcaseBusiness,
-                ),
-              ]}
+            <DashboardSalesDestinationChart
+              external={salesMix.external}
+              internal={salesMix.total - salesMix.external}
             />
             {salesMix.revenueBySeller && (
               <DashboardMixChart

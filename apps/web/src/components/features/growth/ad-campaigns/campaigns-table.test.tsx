@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import type { AdCampaign } from "@/lib/api";
 import { renderWithProviders } from "@/test/render-with-providers";
@@ -35,6 +35,27 @@ function renderTable(campaigns: AdCampaign[], showActions = false) {
 }
 
 describe("AdCampaignsTable admission view analytics", () => {
+  it("shows server-valued spend, CPA and peak in UAH, with a marked native fallback", () => {
+    const valuedCampaign = (currency: string, rateUnavailable = false) => ({
+      ...campaign({ price: 18, joinedCount: 90 }),
+      resultMoney: {
+        currency, rateUnavailable, spend: currency === "UAH" ? 738 : 18,
+        cpa: currency === "UAH" ? 8.2 : 0.2,
+        peakCpa: currency === "UAH" ? 4.1 : 0.1,
+        kpi: null,
+      },
+    });
+    const { unmount } = renderTable([valuedCampaign("UAH")]);
+    expect(screen.getByText("738.00 UAH")).toBeInTheDocument();
+    expect(screen.getByText("8.20 UAH")).toBeInTheDocument();
+    expect(screen.getByText("Peak 4.10 UAH")).toBeInTheDocument();
+    expect(screen.queryByText("18.00 USD")).not.toBeInTheDocument();
+    unmount();
+    renderTable([valuedCampaign("USD", true)]);
+    expect(screen.getByText("18.00 USD")).toBeInTheDocument();
+    expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
+  });
+
   it("keeps the performance card sized to its metrics instead of filling the table cell", () => {
     renderTable([campaign()]);
 
@@ -187,7 +208,7 @@ describe("AdCampaignsTable admission view analytics", () => {
     const firstRender = renderTable([row], true);
 
     await user.click(screen.getByRole("button", { name: "Peak 100" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
     firstRender.unmount();
 
     renderTable([row], true);
@@ -195,11 +216,11 @@ describe("AdCampaignsTable admission view analytics", () => {
       screen.getByRole("button", { name: "Actions for Campaign" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Open trend" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("renders exact batch uplift, estimated active and activation", () => {
-    renderTable([
+  it("renders exact batch uplift, estimated active and activation", async () => {
+    const { container } = renderTable([
       campaign({
         admissionViewAnalytics: {
           batchesCount: 1,
@@ -246,16 +267,26 @@ describe("AdCampaignsTable admission view analytics", () => {
       }),
     ]);
 
+    // Контейнер скролла для узких экранов (~390px) сохраняется.
+    const table = container.querySelector("table") as HTMLElement;
+    expect(table.parentElement?.className).toContain("table-scroll");
+    expect(table.className).toContain("min-w-[1120px]");
     expect(screen.getAllByText("View uplift").length).toBeGreaterThan(0);
     expect(screen.getByText("Exact")).toBeInTheDocument();
     expect(screen.getByText(/\+500/)).toBeInTheDocument();
     expect(screen.getByText(/\+185/)).toBeInTheDocument();
     expect(screen.getByText(/185 \/ 500/)).toBeInTheDocument();
     expect(screen.getByText(/Activation 37.0%/)).toBeInTheDocument();
+    // С ≥2 точками лениво загруженный спарклайн реально рендерит график.
+    await waitFor(() =>
+      expect(
+        container.querySelector(".h-14.w-24 .recharts-responsive-container"),
+      ).not.toBeNull(),
+    );
   });
 
   it("renders bootstrap batch as reconstructed observed growth", () => {
-    renderTable([
+    const { container } = renderTable([
       campaign({
         admissionViewAnalytics: {
           batchesCount: 1,
@@ -286,6 +317,8 @@ describe("AdCampaignsTable admission view analytics", () => {
     ]);
 
     expect(screen.getByText("Reconstructed")).toBeInTheDocument();
+    // Без точек графика нет.
+    expect(container.querySelector(".h-14.w-24")).toBeNull();
     expect(
       screen.getByText(/Joined before first tracked sync/),
     ).toBeInTheDocument();
@@ -337,5 +370,27 @@ describe("AdCampaignsTable admission view analytics", () => {
     renderTable([campaign()]);
 
     expect(screen.queryByText("View uplift")).not.toBeInTheDocument();
+  });
+});
+
+describe("AdCampaignsTable row editing", () => {
+  it("opens the campaign editor when the campaign row is clicked", async () => {
+    const onEdit = vi.fn();
+    const target = campaign({ id: "campaign-edit", title: "Spring launch" });
+    renderWithProviders(
+      <AdCampaignsTable
+        campaigns={[target]}
+        moneySettings={{ currencyDisplayMode: "code" }}
+        rates={[]}
+        showActions
+        showHypotheses={false}
+        onEdit={onEdit}
+      />,
+    );
+
+    await userEvent.click(screen.getByText(/Spring launch/));
+
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "campaign-edit" }));
   });
 });

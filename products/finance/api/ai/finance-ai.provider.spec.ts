@@ -147,5 +147,12 @@ describe('FinanceAiProviderService', () => {
     })).resolves.toEqual([expect.objectContaining({ description: 'First' }), expect.objectContaining({ description: 'Second' })]);
     expect(entitlements.reserve).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledTimes(1);
+    // Constant rules lead the request so repeats are billed as cache reads.
+    const body = JSON.parse(jest.mocked(global.fetch).mock.calls[0][1]!.body as string) as {
+      instructions: string; input: Array<{ content: Array<{ text?: string }> }>;
+    };
+    expect(body.instructions).toContain('exactly one expense operation');
+    expect(body.instructions).not.toContain('Current time');
+    expect(body.input[0].content[0].text).toContain('Current time');
   });
 });

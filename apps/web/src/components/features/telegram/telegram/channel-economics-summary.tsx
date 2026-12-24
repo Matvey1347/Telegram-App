@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import {
   CalendarCheck2,
+  CircleCheck,
   Eye,
   FilePenLine,
   UserCheck,
@@ -10,6 +11,8 @@ import {
 } from "lucide-react";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { Tooltip } from "@/components/ui/primitives";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ChannelAudienceTrendButton } from "./channel-audience-trend";
 import { getChannelContentHorizonIndicator } from "./channel-booking-indicator";
 import { ChannelPaybackStatus } from "./channel-payback-status";
@@ -32,7 +35,7 @@ function money(value: unknown, currency: string, digits = 0) {
   return `${formatted} ${currency}`;
 }
 
-function compactMoney(value: unknown, currency: string) {
+export function compactMoney(value: unknown, currency: string) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || Math.abs(parsed) < 10_000) {
     return money(value, currency);
@@ -96,10 +99,12 @@ export function ChannelEconomicsSummary({
   currencySettings?: CurrencySettings | null;
   compact?: boolean;
 }) {
-  const economics = channel.preview?.financialSummary.assetEconomics;
   const hasEconomics = hasMeaningfulChannelEconomics(channel);
   const financialSummary = channel.preview?.financialSummary;
+  const economics = channel.preview?.displayAssetEconomics ?? financialSummary?.assetEconomics;
+  const displayBaseCpm = channel.preview?.displayAdBaseCpm;
   const audience = channel.preview?.audience;
+  const i18n = useOptionalI18n();
   const currency =
     economics?.currency ||
     channel.adBaseCurrency ||
@@ -126,6 +131,22 @@ export function ChannelEconomicsSummary({
     channel.preview?.bookingSchedule,
   );
   const draftTotal = channel.preview?.bookingSchedule?.draftTotal ?? 0;
+  const aiPosting = channel.preview?.bookingSchedule?.aiPosting;
+  const autopilotStatus = aiPosting?.autopilot === "ON"
+    ? i18n?.t("channelResources.autopilotOn") ?? "Autopilot on"
+    : aiPosting?.autopilot === "REVIEW"
+      ? i18n?.t("channelResources.autopilotReview") ?? "Autopilot review mode"
+      : i18n?.t("channelResources.autopilotOff") ?? "Autopilot off";
+  const transports = aiPosting?.scheduledTransports;
+  const transport = [
+    transports?.BOT ? "Bot API" : null,
+    transports?.MTPROTO ? "MTProto" : null,
+    transports?.UNKNOWN ? i18n?.t("channelResources.unknownTransport") ?? "unknown" : null,
+  ].filter(Boolean).join(" + ");
+  const queueStatus = transport
+    ? i18n?.t("channelResources.scheduledVia", { transport }) ?? `Content scheduled via ${transport}`
+    : i18n?.t("channelResources.emptyQueue") ?? "No content scheduled";
+
 
   const operationalStatus = (
     <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-neutral-400">
@@ -140,6 +161,23 @@ export function ChannelEconomicsSummary({
         <FilePenLine size={14} className="text-sky-300" aria-label="Drafts" />
         <strong className="font-semibold text-white">{draftTotal}</strong>
       </span>
+      {aiPosting ? (
+        <>
+          <span className="inline-flex items-center gap-1">
+            {aiPosting.autopilot === "ON" ? <CircleCheck size={14} className="text-emerald-400" aria-hidden /> : null}
+            {autopilotStatus}
+          </span>
+          <span>{queueStatus}</span>
+          {aiPosting.autopilot === "ON" ? (
+            <span>
+              {aiPosting.newAutopilotPostsRequireBot
+                ? i18n?.t("channelResources.botNewPosts") ?? "Bot API for new Autopilot posts"
+                : i18n?.t("channelResources.mtprotoNewPosts") ?? "MTProto preferred for new Autopilot posts"}
+            </span>
+          ) : null}
+        </>
+      ) : null}
+
     </span>
   );
 
@@ -213,7 +251,7 @@ export function ChannelEconomicsSummary({
             {channel.adBaseCpm != null ? (
               <span className="text-neutral-500">
                 CPM{" "}
-                {money(
+                {displayBaseCpm ? <DisplayMoneyAmount compact={false} money={displayBaseCpm} /> : money(
                   channel.adBaseCpm,
                   channel.adBaseCurrency || currency,
                   2,
@@ -241,6 +279,11 @@ export function ChannelEconomicsSummary({
               currency={formatPricing?.currency || currency}
             />
           </div>
+          {economics?.rateNote || formatPricing?.rateNote ? (
+            <p className="mt-1 text-xs text-amber-300">
+              {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+            </p>
+          ) : null}
           {channel.preview?.audienceTrend ? (
             <div className={`${compact ? "mt-1" : "mt-2"} flex text-xs`}>
               <ChannelAudienceTrendButton
@@ -298,6 +341,11 @@ function positiveAmount(value: unknown) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/** Money put into a channel: purchase price plus ad spend; missing or negative parts count as zero. */
+export function channelSpend(purchasePrice: unknown, adSpend: unknown) {
+  return positiveAmount(purchasePrice) + positiveAmount(adSpend);
+}
+
 function SpendMetric({
   purchasePrice,
   adSpend,
@@ -311,7 +359,7 @@ function SpendMetric({
 }) {
   const purchaseAmount = positiveAmount(purchasePrice);
   const adSpendAmount = positiveAmount(adSpend);
-  const total = purchaseAmount + adSpendAmount;
+  const total = channelSpend(purchasePrice, adSpend);
 
   if (total === 0) {
     return <Metric label={<ExpenseLabel compact={compact} />} value="—" tone="text-rose-300" compact={compact} />;
@@ -368,7 +416,7 @@ function ExpenseLabel({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function FormatPrice({
+export function FormatPrice({
   label,
   pricing,
   currency,

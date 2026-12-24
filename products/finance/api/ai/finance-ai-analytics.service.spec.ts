@@ -1,4 +1,4 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
 import { FinanceAiAnalyticsService } from '@consumer-finance/api/ai/finance-ai-analytics.service';
 
 describe('FinanceAiAnalyticsService', () => {
@@ -42,12 +42,44 @@ describe('FinanceAiAnalyticsService', () => {
       text: 'Hello', history: [], facts: {},
       usageContext: { workspaceId: 'workspace', telegramBotUserId: 'user', runtimeInstanceId: 'runtime' },
     });
+    const sent = JSON.parse(jest.mocked(global.fetch).mock.calls[0][1]!.body as string) as {
+      input: Array<{ content: Array<{ text: string }> }>;
+    };
+    const prompt = sent.input[0].content[0].text;
+    expect(prompt.indexOf('Finance context')).toBeLessThan(prompt.indexOf('Conversation'));
     expect(prisma.aiUsageEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         workspaceId: 'workspace', botIntegrationId: 'bot', telegramBotUserId: 'user',
         runtimeInstanceId: 'runtime', status: 'SUCCEEDED', inputTokens: 80,
       }),
     });
+  });
+
+  it('logs a redacted provider failure reason and still records the failed usage', async () => {
+    const { service, prisma } = setup();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      headers: { get: () => 'req_123' },
+      json: async () => ({ error: { code: 'invalid_json_schema' } }),
+    }) as never;
+    await expect(
+      service.routeAssistantMessage({
+        profileId: 'profile', botIntegrationId: 'bot', locale: 'en',
+        text: 'Hello', history: [], facts: {},
+        usageContext: { workspaceId: 'workspace', telegramBotUserId: 'user', runtimeInstanceId: 'runtime' },
+      }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+    const line = warn.mock.calls.map(String).join('\n');
+    expect(line).toContain('"providerStatus":400');
+    expect(line).toContain('invalid_json_schema');
+    expect(line).toContain('req_123');
+    expect(line).not.toContain('openai-key');
+    expect(prisma.aiUsageEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: 'FAILED' }),
+    });
+    warn.mockRestore();
   });
 
   it('generates bounded analysis and completes the reserved usage event', async () => {
@@ -118,6 +150,9 @@ describe('FinanceAiAnalyticsService', () => {
     const updateCalls = prisma.aiUsageEvent.update.mock
       .calls as unknown as Array<[{ data: { status: string } }]>;
     expect(updateCalls.at(-1)?.[0].data.status).toBe('FAILED');
+    expect(
+      (updateCalls.at(-1)?.[0].data as { errorCategory?: string }).errorCategory,
+    ).toBe('OUTPUT_INVALID');
   });
 
   it('routes one assistant message to the right Finance function', async () => {

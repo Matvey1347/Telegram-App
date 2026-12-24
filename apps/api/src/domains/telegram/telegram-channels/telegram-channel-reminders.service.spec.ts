@@ -175,16 +175,22 @@ describe('publication notification settings', () => {
     const { service, prisma } = setup();
     const preview = await service.preview('user', 'one');
     expect(preview.autopilot[0].text).toBe('One');
-    expect(preview.autopilotError.at(-1)?.text).toBe('Ошибки · 6');
-    expect(preview.autopilotError.map(({ text }) => text)).toEqual(expect.arrayContaining([
-      'Готовые публикации · $0.16', 'Публикации с ошибками · $0.05', 'Всего · $0.22',
-    ]));
-    const expenses = preview.autopilotError.findIndex(({ text }) => text === 'Расходы');
-    expect(expenses).toBeGreaterThan(0);
-    expect(preview.autopilotError.slice(expenses + 1, expenses + 5)).toEqual(
-      Array.from({ length: 4 }, () => expect.objectContaining({ indent: true })),
+    expect(preview.autopilot).toContainEqual(
+      expect.objectContaining({
+        text: 'Общее планирование · $0.01',
+        icon: expect.objectContaining({
+          telegramCustomEmojiId: expect.stringMatching(/^\d+$/u),
+          telegramCustomEmojiAssetUrl: expect.stringContaining(
+            'data:image/svg+xml,',
+          ),
+        }),
+      }),
     );
-    expect(preview.autopilotError.filter(({ icon }) => icon?.type === 'unicode' && icon.value === '💳')).toHaveLength(1);
+    expect(preview.autopilotError.map(({ text }) => text)).toEqual([
+      'One', 'Расходы · $0.22', 'Сохранено черновиков · 24', 'В расписании · +12', 'Запас · 75 · 18 дн.',
+      'Ошибок · 6 · причина не уточнена', 'Расходы на неудачные попытки · $0.05', 'Общее планирование · $0.01',
+    ]);
+    expect(preview.autopilotError.slice(-5).every(({ quote }) => quote)).toBe(true);
     expect(preview.coverage[1].text).toBe('One');
     expect(preview.publicationCheck.map(({ text }) => text)).toEqual([
       expect.stringMatching(/^Сверка публикаций · \d{2}\.\d{2}\.\d{4}$/),
@@ -201,8 +207,8 @@ describe('publication notification settings', () => {
         parts: expect.arrayContaining([{ text: 'One', href: 'https://t.me/one', strong: true }]),
       }));
     }
-    expect(preview.scheduledConfirmation[0].parts?.[1].text).toBe('Пост заплановано');
-    expect(preview.publishedConfirmation[0].parts?.[1].text).toBe('Пости опубліковано');
+    expect(preview.scheduledConfirmation[0].parts?.[0].text).toBe('Пост заплановано');
+    expect(preview.publishedConfirmation[0].parts?.[0].text).toBe('Пости опубліковано');
     expect(prisma.workspace.update).not.toHaveBeenCalled();
   });
 });

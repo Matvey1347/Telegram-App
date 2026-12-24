@@ -110,6 +110,9 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_CONTENT_REQUIRED",
   "TELEGRAM_POST_INVALID_SCHEDULE",
   "TELEGRAM_POST_SCHEDULE_IN_PAST",
+  "TELEGRAM_POST_SCHEDULE_DUPLICATE",
+  "TELEGRAM_POST_SCHEDULE_IN_PROGRESS",
+  "TELEGRAM_POST_CHANGED_DURING_SCHEDULING",
   "TELEGRAM_PUBLICATION_SLOT_INVALID",
   "TELEGRAM_PUBLICATION_SLOT_OCCUPIED",
   "TELEGRAM_POST_INVALID_TIMEZONE",
@@ -124,6 +127,10 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_IMAGES_NOT_EDITABLE",
   "TELEGRAM_POST_MEDIA_NOT_REPLACEABLE",
   "TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE",
+  "TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED",
+  "TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL",
+  "TELEGRAM_POST_EDIT_REFUSED",
+  "TELEGRAM_POST_EDIT_PARTIAL",
   "TELEGRAM_POST_TELEGRAM_REFERENCE_MISSING",
   "TELEGRAM_POST_PLANNER_RANGE_INVALID",
   "TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS",
@@ -139,6 +146,21 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_MEDIA_TOO_LARGE",
   "TELEGRAM_POST_MEDIA_INVALID",
   "TELEGRAM_POST_MEDIA_ALBUM_INVALID",
+  "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
+  "CROSS_PROMOTION_PLAN_NOT_FOUND",
+  "CROSS_PROMOTION_PLAN_HELD",
+  "CROSS_PROMOTION_REMOVAL_UNCONFIRMED",
+  "CROSS_PROMOTION_PLAN_CANCELLED",
+  "CROSS_PROMOTION_PLAN_CHANGED",
+  "CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE",
+  "CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE",
+  "CROSS_PROMOTION_PLAN_INVALID",
+  "CROSS_PROMOTION_PLACEMENT_FAILED",
+  "CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK",
+  "CROSS_PROMOTION_PLACEMENT_NOT_SCHEDULED",
+  "CROSS_PROMOTION_SCHEDULE_FAILED",
+  "CROSS_PROMOTION_CLEANUP_FAILED",
+  "CROSS_PROMOTION_STREAM_RETIRED",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -156,6 +178,9 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   TELEGRAM_POST_CONTENT_REQUIRED: "telegramPosts.errors.contentRequired",
   TELEGRAM_POST_INVALID_SCHEDULE: "telegramPosts.errors.invalidSchedule",
   TELEGRAM_POST_SCHEDULE_IN_PAST: "telegramPosts.errors.scheduleInPast",
+  TELEGRAM_POST_SCHEDULE_DUPLICATE: "telegramPosts.errors.scheduleDuplicate",
+  TELEGRAM_POST_SCHEDULE_IN_PROGRESS: "telegramPosts.errors.scheduleInProgress",
+  TELEGRAM_POST_CHANGED_DURING_SCHEDULING: "telegramPosts.errors.changedDuringScheduling",
   TELEGRAM_PUBLICATION_SLOT_INVALID: "telegramPosts.errors.publicationSlotInvalid",
   TELEGRAM_PUBLICATION_SLOT_OCCUPIED: "telegramPosts.errors.publicationSlotOccupied",
   TELEGRAM_POST_INVALID_TIMEZONE: "telegramPosts.errors.invalidTimezone",
@@ -174,6 +199,12 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.mediaNotReplaceable",
   TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE:
     "telegramPosts.errors.publishSourceUnavailable",
+  TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED:
+    "telegramPosts.errors.otherBotEditRefused",
+  TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL:
+    "telegramPosts.errors.otherBotEditPartial",
+  TELEGRAM_POST_EDIT_REFUSED: "telegramPosts.errors.editRefused",
+  TELEGRAM_POST_EDIT_PARTIAL: "telegramPosts.errors.editPartial",
   TELEGRAM_POST_TELEGRAM_REFERENCE_MISSING:
     "telegramPosts.errors.telegramReferenceMissing",
   TELEGRAM_POST_PLANNER_RANGE_INVALID:
@@ -197,6 +228,36 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   TELEGRAM_POST_MEDIA_TOO_LARGE: "telegramPosts.errors.mediaTooLarge",
   TELEGRAM_POST_MEDIA_INVALID: "telegramPosts.errors.mediaInvalid",
   TELEGRAM_POST_MEDIA_ALBUM_INVALID: "telegramPosts.errors.mediaInvalid",
+  CROSS_PROMOTION_UNSENT_SLOT_CHANGE:
+    "telegramPosts.errors.crossPromotionUnsentSlotChange",
+  CROSS_PROMOTION_PLAN_NOT_FOUND:
+    "telegramPosts.errors.crossPromotionPlanNotFound",
+  CROSS_PROMOTION_PLAN_HELD:
+    "telegramPosts.errors.crossPromotionPlanHeld",
+  CROSS_PROMOTION_REMOVAL_UNCONFIRMED:
+    "telegramPosts.errors.crossPromotionRemovalUnconfirmed",
+  CROSS_PROMOTION_PLAN_CANCELLED:
+    "telegramPosts.errors.crossPromotionPlanCancelled",
+  CROSS_PROMOTION_PLAN_CHANGED:
+    "telegramPosts.errors.crossPromotionPlanChanged",
+  CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE:
+    "telegramPosts.errors.crossPromotionPlanBusy",
+  CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE:
+    "telegramPosts.errors.crossPromotionNotSchedulable",
+  CROSS_PROMOTION_PLAN_INVALID:
+    "telegramPosts.errors.crossPromotionPlanInvalid",
+  CROSS_PROMOTION_PLACEMENT_FAILED:
+    "telegramPosts.errors.crossPromotionPlacementFailed",
+  CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK:
+    "telegramPosts.errors.crossPromotionPlacementNeedsCheck",
+  CROSS_PROMOTION_PLACEMENT_NOT_SCHEDULED:
+    "telegramPosts.errors.crossPromotionPlacementNotScheduled",
+  CROSS_PROMOTION_SCHEDULE_FAILED:
+    "telegramPosts.errors.crossPromotionScheduleFailed",
+  CROSS_PROMOTION_CLEANUP_FAILED:
+    "telegramPosts.errors.crossPromotionCleanupFailed",
+  CROSS_PROMOTION_STREAM_RETIRED:
+    "telegramPosts.errors.crossPromotionStreamRetired",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,

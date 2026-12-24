@@ -8,6 +8,7 @@ const config = (file) => JSON.parse(read(file));
 const root = config("railway.json");
 const financeApi = config("apps/standalone/finance/api/railway.json");
 const financeWeb = config("apps/standalone/finance/web/railway.json");
+const nexeloqWeb = config("apps/web/railway.json");
 
 function dockerBuild(service, path, requiredSteps) {
   assert.equal(service.build.builder, "DOCKERFILE");
@@ -27,10 +28,12 @@ dockerBuild(root, "Dockerfile", [
   "pnpm --filter api exec prisma generate",
   "pnpm --filter @telegram-system/shared build",
   "pnpm --filter api build",
-  "NEXT_PUBLIC_API_URL=/api RAILWAY_API_PROXY=true pnpm --filter web build",
+  'NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL" RAILWAY_API_PROXY="$RAILWAY_API_PROXY" pnpm --filter web build',
   "pnpm --filter finance-api prisma:generate",
   "pnpm --filter finance-api build",
 ]);
+assert.match(read("Dockerfile"), /^ARG NEXT_PUBLIC_API_URL=\/api$/m);
+assert.match(read("Dockerfile"), /^ARG RAILWAY_API_PROXY=true$/m);
 assert.equal(root.deploy.preDeployCommand, "pnpm --filter api run db:deploy:safe");
 assert.equal(root.deploy.startCommand, "node scripts/deployment/start-railway.mjs");
 assert.equal(root.deploy.healthcheckPath, "/api/health");
@@ -46,6 +49,19 @@ assert.equal(financeWeb.build.builder, "RAILPACK");
 assert.match(financeWeb.build.buildCommand, /NEXT_PUBLIC_FINANCE_API_URL=\/api pnpm --filter @telegram-system\/finance-web build/);
 assert.equal(financeWeb.deploy.startCommand, "pnpm --filter @telegram-system/finance-web start");
 assert.equal(financeWeb.deploy.healthcheckPath, "/health");
+// Groshly Web builds from the shared root image with BUILD_TARGET=finance-web.
+const rootDockerfile = read("Dockerfile");
+assert.match(rootDockerfile, /^ARG BUILD_TARGET=all$/m);
+assert.match(rootDockerfile, /^ARG NEXT_PUBLIC_FINANCE_API_URL=\/api$/m);
+assert.match(rootDockerfile, /^ARG FINANCE_API_PROXY_URL=$/m);
+assert.match(rootDockerfile, /BUILD_TARGET" = "finance-web".*pnpm --filter @telegram-system\/finance-web build/s);
+
+assert.equal(nexeloqWeb.build.builder, "RAILPACK");
+assert.match(nexeloqWeb.build.buildCommand, /pnpm --filter web build/);
+assert.doesNotMatch(nexeloqWeb.build.buildCommand, /RAILWAY_API_PROXY/);
+assert.equal(nexeloqWeb.deploy.startCommand, "pnpm --filter web start");
+assert.equal(nexeloqWeb.deploy.healthcheckPath, "/health");
+assert.ok(!nexeloqWeb.build.watchPatterns.some((p) => p.startsWith("apps/api")));
 
 const artifacts = {
   shared: "packages/shared/dist/telegram-table-markup.js",

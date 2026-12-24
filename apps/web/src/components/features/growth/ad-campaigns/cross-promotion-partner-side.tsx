@@ -26,6 +26,7 @@ import { CrmClientField } from "../crm/crm-client-field";
 type FlowStatus = "idle" | "working" | "waiting" | "done";
 
 export function CrossPromotionPartnerSide({
+  inviteLinkTitle,
   expanded,
   onExpandedChange,
   showPartnerIdentity = true,
@@ -54,6 +55,7 @@ export function CrossPromotionPartnerSide({
   promoReady,
   showValidationErrors = false,
 }: {
+  inviteLinkTitle?: string;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   showPartnerIdentity?: boolean;
@@ -218,6 +220,7 @@ export function CrossPromotionPartnerSide({
                         ) : null}
                       </div>
                       <CrossPromotionTargetEditor
+                        inviteLinkTitle={inviteLinkTitle}
                         channel={channel}
                         value={target}
                         showPromo={outboundMode === "PROMO"}

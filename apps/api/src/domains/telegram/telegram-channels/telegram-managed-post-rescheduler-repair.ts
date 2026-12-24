@@ -10,7 +10,10 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import type { ReschedulerAccountContext } from './telegram-managed-post-rescheduler.remote';
 
-/** A missing future queue entry is repairable only with affirmative sender evidence. */
+export const NATIVE_SCHEDULE_MISSING = 'NATIVE_SCHEDULE_MISSING';
+export const NATIVE_SCHEDULE_MISSING_GRACE_MS = 15 * 60_000;
+
+/** Absence must be verified before restoring a schedule or returning it to drafts. */
 export async function assertMissingNativeScheduleRepairable(input: {
   prisma: PrismaService;
   identity: TelegramManagedPostIdentityService;
@@ -21,6 +24,7 @@ export async function assertMissingNativeScheduleRepairable(input: {
   history:
     | Awaited<ReturnType<TelegramMtprotoClient['getManagedPostMessages']>>
     | undefined;
+  missed?: boolean;
 }) {
   const { post, context } = input;
   if (!post.sourceId || !context || context.error || !context.scheduledMessages)
@@ -31,7 +35,20 @@ export async function assertMissingNativeScheduleRepairable(input: {
     post.telegramScheduledMessageIds.some((id) => context.scheduledIds.has(id))
   )
     throw new Error(
-      'Only part of this post remains scheduled in Telegram; reconcile the partial schedule before retrying.',
+      'At least part of this post remains scheduled in Telegram; reconcile the partial schedule before retrying.',
+    );
+  const scheduledAt = post.scheduledAt;
+  if (
+    input.missed &&
+    (!scheduledAt ||
+      !post.telegramScheduledMessageIds.length ||
+      post.sourceType !== 'MTPROTO' ||
+      post.telegramLinkSource !== 'AUTO' ||
+      post.telegramPostId ||
+      post.telegramRemoteStatus === 'UNKNOWN')
+  )
+    throw new Error(
+      'Post has unresolved publication or schedule evidence; left unchanged.',
     );
   // Older native rows mirrored scheduled IDs into telegramMessageIds. Those
   // IDs are not evidence in the published channel message namespace.
@@ -66,10 +83,37 @@ export async function assertMissingNativeScheduleRepairable(input: {
     throw new Error(
       'Matching content is already published in Telegram; reconcile its identity before restoring a schedule.',
     );
-  if (context.scheduledMessages.some(matchingContent))
+  if (
+    input.missed &&
+    scheduledAt &&
+    normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls).length &&
+    input.history.recentPublished.some((message) =>
+      couldBeCaptionlessAlbumItem(message, scheduledAt),
+    )
+  )
+    throw new Error(
+      'An album may already be published in Telegram; left unchanged.',
+    );
+  if (
+    context.scheduledMessages.some(matchingContent) ||
+    (input.missed &&
+      context.confirmationOnlyScheduledMessages?.some(matchingContent))
+  )
     throw new Error(
       'Telegram contains a matching unlinked scheduled message; reconcile its identity before creating a replacement.',
     );
+}
+
+export function couldBeCaptionlessAlbumItem(
+  message: { date: string | null; hasMedia: boolean; text: string },
+  scheduledAt: Date,
+) {
+  const offset = message.date
+    ? Date.parse(message.date) - scheduledAt.getTime()
+    : 0;
+  return (
+    message.hasMedia && !message.text && offset >= -1000 && offset <= 90_000
+  );
 }
 
 export function nativePostContentMatch(expected: string) {
@@ -202,6 +246,26 @@ export function ordinaryScheduledPostWhere(
   };
 }
 
+/** Extend only channel rescheduling to native misses already settled by reconciliation. */
+export function channelReschedulePostWhere(
+  workspaceId: string,
+  channelId: string,
+  postIds?: string[],
+): Prisma.TelegramManagedPostWhereInput {
+  return {
+    ...ordinaryScheduledPostWhere(workspaceId, channelId, postIds),
+    status: { in: ['SCHEDULED', 'FAILED'] },
+    OR: [
+      { status: 'SCHEDULED' },
+      {
+        status: 'FAILED',
+        lastError: NATIVE_SCHEDULE_MISSING,
+        telegramRemoteStatus: 'MISSING',
+      },
+    ],
+  };
+}
+
 /** Preserve confirmed schedules without claims, media preparation or remote writes. */
 export function preservedScheduleStage(
   post: TelegramManagedPost,
@@ -253,7 +317,14 @@ export function assertExistingNativeScheduleIdentity(
 
 /** IDs and timestamps alone cannot confirm a different post's remote content. */
 export function exactNativeScheduleMatches(
-  post: Pick<TelegramManagedPost, 'scheduledAt' | 'telegramScheduledMessageIds' | 'text' | 'imageUrls' | 'mediaItems'>,
+  post: Pick<
+    TelegramManagedPost,
+    | 'scheduledAt'
+    | 'telegramScheduledMessageIds'
+    | 'text'
+    | 'imageUrls'
+    | 'mediaItems'
+  >,
   snapshot: ReschedulerAccountContext['scheduledMessages'],
 ) {
   if (

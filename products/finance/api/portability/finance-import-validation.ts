@@ -55,6 +55,7 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'occurredAt',
     'description',
     'merchantDisplay',
+    'refund',
     'items',
   ],
   transfers: [
@@ -170,6 +171,7 @@ export const debtSettlementHistoryFields = [
   'currency',
   'balanceBefore',
   'balanceAfter',
+  'debtVersion',
   'occurredAt',
   'createdAt',
   'valuation',

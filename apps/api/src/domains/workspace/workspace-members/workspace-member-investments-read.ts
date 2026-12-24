@@ -1,4 +1,6 @@
 import { PrismaService } from '../../../prisma/prisma.service';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { withTransactionIconPresentation } from '../../finance/transactions/transaction-presentation';
 
@@ -15,8 +17,9 @@ export async function findWorkspaceMemberInvestmentTransactions(
   prisma: PrismaService,
   workspaceId: string,
   memberId: string,
+  display?: { currency: string; conversion: CurrencyConversionService },
 ) {
-  const rows = await (prisma as any).transaction.findMany({
+  const rows = await prisma.transaction.findMany({
     where: {
       workspaceId,
       memberId,
@@ -33,5 +36,15 @@ export async function findWorkspaceMemberInvestmentTransactions(
     },
     orderBy: { date: 'desc' },
   });
-  return rows.map(withTransactionIconPresentation);
+  if (!display) return rows.map(withTransactionIconPresentation);
+  const amounts = await valueDatedMoney(
+    display.conversion,
+    workspaceId,
+    display.currency,
+    rows.map(({ id, amount, currency, date }) => ({ id, amount: amount.toString(), currency, date })),
+  );
+  return rows.map((row) => ({
+    ...withTransactionIconPresentation(row),
+    displayAmount: amounts.get(row.id),
+  }));
 }

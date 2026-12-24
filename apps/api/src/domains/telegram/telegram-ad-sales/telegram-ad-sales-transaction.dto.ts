@@ -11,6 +11,10 @@ import {
 import {
   Allow,
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsInt,
+  Max,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -28,6 +32,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
+import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
+import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class CreateTelegramAdSaleDto {
   @IsOptional() @IsString() advertiserId?: string | null;
@@ -80,6 +86,9 @@ export class UpdateTelegramAdSaleDto {
   @MaxLength(2000)
   returnComment?: string | null;
 
+  // Free deal switch: the only accepted value is 0, and it only applies to an external deal that has an agreed amount.
+  @IsOptional() @IsIn([0]) externalAgreedAmount?: 0;
+
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() advertiserName?: string;
   @IsOptional() @IsString() advertiserTelegram?: string | null;
@@ -130,9 +139,12 @@ export class CreateTelegramAdSalePlacementDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) quotedCpm?:
     | number
     | null;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) agreedPrice?:
-    | number
-    | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice?: number | null;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) expectedViews?:
     | number
     | null;
@@ -161,7 +173,12 @@ export class UpdateTelegramAdSalePlacementDto {
   @IsOptional()
   @IsEnum(TelegramAdPricingMode)
   pricingMode?: TelegramAdPricingMode;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) agreedPrice?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice?: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) expectedViews?: number;
   @IsOptional()
   @Type(() => Number)
@@ -184,12 +201,12 @@ export class UpdateTelegramAdSalePlacementDto {
 
 export class CreateTelegramAdSalePaymentAllocationDto {
   @IsString() placementId!: string;
-  @Type(() => Number) @IsNumber() @Min(0) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
 }
 
 export class CreateTelegramAdSalePaymentDto {
   @IsString() accountId!: string;
-  @Type(() => Number) @IsNumber() @Min(0) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -203,6 +220,46 @@ export class CreateTelegramAdSalePaymentDto {
   allocations!: CreateTelegramAdSalePaymentAllocationDto[];
 }
 
+class LeadQuantityDto {
+  @IsString() saleId!: string;
+  @IsInt() @Min(1) @Max(2147483647) count!: number;
+}
+
+export class ConvertDealDto {
+  @IsIn(['PLACEMENT', 'LEADS'])
+  dealKind!: 'PLACEMENT' | 'LEADS';
+  @IsNumber() @Min(0) expectedAmount!: number;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  count?: number;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice?: number;
+}
+
+export class PayLeadsDto {
+  @IsString() accountId!: string;
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsDateString() paidAt!: string;
+  /** One key per submit attempt: a repeated request with the same key records nothing new. */
+  @IsOptional() @IsString() @MaxLength(64) idempotencyKey?: string;
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice!: number;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique((item: LeadQuantityDto) => item?.saleId)
+  @ValidateNested({ each: true })
+  @Type(() => LeadQuantityDto)
+  sales!: LeadQuantityDto[];
+}
+
 export class DeleteTelegramAdSalePaymentQueryDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional()
@@ -213,7 +270,7 @@ export class DeleteTelegramAdSalePaymentQueryDto {
 
 export class CreateTelegramAdSaleCheckoutPaymentDto {
   @IsString() accountId!: string;
-  @Type(() => Number) @IsNumber() @Min(0.01) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0.01) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -224,7 +281,11 @@ export class CreateTelegramAdSaleCheckoutPaymentDto {
 }
 
 export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSalePlacementDto {
-  @Type(() => Number) @IsNumber() @Min(0) declare agreedPrice: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  declare agreedPrice: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -242,7 +303,11 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
   @IsString() id!: string;
   @IsDateString() scheduledAt!: string;
   @IsString() timezone!: string;
-  @Type(() => Number) @IsNumber() @Min(0) agreedPrice!: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice!: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) recommendedPrice?:
     | number
     | null;
@@ -270,7 +335,7 @@ export class TelegramAdSaleEditWorkflowPaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
   @IsString() accountId!: string;
-  @Type(() => Number) @IsNumber() @Min(0) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -304,10 +369,24 @@ export class TelegramAdSaleCheckoutPriceAllocationDto {
   @IsIn(['PROPORTIONAL_BY_AUDIENCE'])
   mode!: 'PROPORTIONAL_BY_AUDIENCE';
 
-  @Type(() => Number) @IsNumber() @Min(0.01) totalAmount!: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0.01)
+  totalAmount!: number;
 }
 
 export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
+  @IsOptional()
+  @IsIn(['PLACEMENT', 'LEADS'])
+  dealKind?: 'PLACEMENT' | 'LEADS';
+  /** Planned price per lead and lead count of a leads deal; stored as the deal's remembered price. No money is created. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  leadUnitPrice?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) leadCount?: number;
   @IsOptional() @IsString() @MaxLength(160) externalChannelOwner?: string;
 
   @IsArray()
@@ -329,7 +408,10 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
   @IsString()
   idempotencyKey?: string;
 
-  @ValidateIf((dto: CreateTelegramAdSaleCheckoutDto) => !dto.financeSkipped)
+  @ValidateIf(
+    (dto: CreateTelegramAdSaleCheckoutDto) =>
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+  )
   @IsDefined()
   @ValidateNested()
   @Type(() => CreateTelegramAdSaleCheckoutPaymentDto)
@@ -339,7 +421,12 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
 export class UpdateTelegramAdSalePaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional() @IsString() accountId?: string;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) amount?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  amount?: number;
   @IsOptional()
   @Transform(normalizeCurrency)
   @IsString()
@@ -354,6 +441,16 @@ export class UpdateTelegramAdSalePaymentDto {
   allocations?: CreateTelegramAdSalePaymentAllocationDto[];
 }
 
+/** Re-denominates a whole deal; amounts are kept, never converted. */
+export class ChangeTelegramAdSaleCurrencyDto {
+  @Transform(normalizeCurrency)
+  @IsString()
+  @Matches(/^[A-Z]{3}$/)
+  currency!: string;
+  /** Account in the new currency that will hold the deal's payment. */
+  @IsOptional() @IsString() accountId?: string;
+}
+
 export class VoidTelegramAdSalePaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() reason!: string;
@@ -366,7 +463,7 @@ export class CreatePlacementManagedPostDto {
   // preview fidelity. Managed posts publish `text`, but checkout must accept
   // these optional import fields rather than rejecting the entire sale.
   @IsOptional() @IsString() plainText?: string | null;
-  @IsOptional() @IsString() formattedHtml?: string | null;
+  @IsOptional() @IsTelegramFormattedHtml() formattedHtml?: string | null;
   @IsOptional() @IsArray() @IsString({ each: true }) imageUrls?: string[];
   @IsOptional() @Allow() mediaItems?: unknown[];
   @IsOptional() @IsString() assignedMemberId?: string | null;

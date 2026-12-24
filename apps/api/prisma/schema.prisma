@@ -630,6 +630,7 @@ enum TelegramSystemBotFinanceDraftKind {
 }
 
 enum TelegramSystemBotWorkflowKind {
+  PROMO
   POST_IMPORT
   POST_BATCH_IMPORT
   WEBSITE_POST_IMPORT
@@ -959,6 +960,7 @@ model User {
   name                                      String
   editorShortcuts                           Json?
   locale                                    String                                @default("en")
+  appearance                                String?
   profileAvatarIconId                       String?
   telegramUsername                          String?
   profileTelegramUserAccountId              String?                               @unique
@@ -980,6 +982,7 @@ model User {
   createdAdHypotheses                       AdHypothesis[]                        @relation("AdHypothesisCreatedBy")
   createdTelegramChannelNetworks            TelegramChannelNetwork[]              @relation("TelegramChannelNetworkCreatedBy")
   createdTelegramAdSales                    TelegramAdSale[]                      @relation("TelegramAdSaleCreatedBy")
+  telegramAdSaleDrafts                      TelegramAdSaleDraft[]                 @relation("TelegramAdSaleDraftAuthor")
   createdTelegramAdSalePayments             TelegramAdSalePayment[]               @relation("TelegramAdSalePaymentCreatedBy")
   createdTelegramAdvertisers                TelegramAdvertiser[]                  @relation("TelegramAdvertiserCreatedBy")
   assignedTelegramAdvertiserTags            TelegramAdvertiserTagAssignment[]
@@ -1004,6 +1007,14 @@ model PasswordResetToken {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+}
+
+model AuthLoginAttempt {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 enum PublicationNotificationDestination {
@@ -1031,6 +1042,7 @@ model Workspace {
   dashboardRequestPrice           Decimal?           @db.Decimal(18, 6)
   dashboardRequestPriceCurrency   String?            @db.VarChar(3)
   dashboardTheoryTests DashboardTheoryTest[]
+  botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
@@ -1108,6 +1120,7 @@ model Workspace {
   telegramChannelStatsSnapshots          TelegramChannelStatsSnapshot[]
   telegramChannelAudienceSnapshots       TelegramChannelAudienceSnapshot[]
   adCampaignAdmissionBatches             AdCampaignAdmissionBatch[]
+  adPlacementObservations                AdPlacementObservation[]
   adCampaignAdmissionBackfillStates      AdCampaignAdmissionBackfillState[]
   telegramChannelNetworks                TelegramChannelNetwork[]
   telegramChannelMessageTemplates        TelegramChannelMessageTemplate[]
@@ -1130,6 +1143,7 @@ model Workspace {
   telegramAdPriceSnapshots               TelegramAdPriceSnapshot[]
   telegramAdInventoryDailySnapshots      TelegramAdInventoryDailySnapshot[]
   telegramAdSales                        TelegramAdSale[]
+  telegramAdSaleDrafts                   TelegramAdSaleDraft[]
   telegramAdSalePlacements               TelegramAdSalePlacement[]
   telegramAdSalePayments                 TelegramAdSalePayment[]
   telegramAdSalePaymentAllocations       TelegramAdSalePaymentAllocation[]
@@ -1182,14 +1196,22 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   aiConfiguration AiWorkspaceConfig?
+  aiProviderConnections AiProviderConnection[]
   aiCategories AiCategoryConfig[]
   aiOperations AiOperation[]
   crmAiDrafts TelegramCrmAiDraft[]
   leadSources TelegramLeadSource[]
   leadHistoryJobs TelegramLeadHistoryJob[]
+  workspaceJobs WorkspaceJob[]
   leadCandidates TelegramLeadCandidate[]
   leadObservations TelegramLeadObservation[]
   aiBudgetPeriods AiBudgetPeriod[]
+  agentAutonomies AgentAutonomy[]
+  agentDecisions AgentDecision[]
+  agentStates AgentState[]
+  agentRuns AgentRun[]
+  agentChanges AgentChange[]
+  agentMessages AgentMessage[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -1290,6 +1312,8 @@ model TelegramChannelSourceAccess {
   sourceId             String
   sourceType           TelegramSourceType
   role                 TelegramChannelSourceRole @default(UNKNOWN)
+  /// Position in the channel's bot publisher list. Null means unassigned.
+  publishingOrder      Int?
   canPostMessages      Boolean                   @default(false)
   canEditMessages      Boolean                   @default(false)
   canDeleteMessages    Boolean                   @default(false)
@@ -1305,6 +1329,7 @@ model TelegramChannelSourceAccess {
   channel   TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@unique([channelId, sourceId, sourceType])
+  @@unique([channelId, publishingOrder])
   @@index([workspaceId, channelId])
   @@index([workspaceId, sourceId, sourceType])
 }
@@ -1695,6 +1720,8 @@ model Transfer {
   description          String?
   createdByUserId      String?
   assignedMemberId     String?
+  idempotencyKey       String?   @db.VarChar(128)
+  idempotencyHash      String?   @db.VarChar(64)
   deletedAt            DateTime?
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1706,6 +1733,7 @@ model Transfer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceId, deletedAt])
 }
@@ -1714,6 +1742,7 @@ model TelegramChannel {
   id                           String                         @id @default(cuid())
   workspaceId                  String
   title                        String
+  organicBotPublicationNotificationsEnabled Boolean @default(false)
   username                     String?
   telegramChatId               String?
   telegramAccessHash           String?
@@ -1743,6 +1772,7 @@ model TelegramChannel {
   niche                        String?
   currentSubscribersCount      Int?
   pendingJoinRequestsCount     Int                            @default(0)
+  pendingJoinRequestsVerified  Boolean                        @default(false)
   activeSubscribersWindow      Int                            @default(5)
   knownFakeSubscribersCount    Int                            @default(0)
   ownViewsPerPost              Int                            @default(0)
@@ -1763,11 +1793,18 @@ model TelegramChannel {
   acquisitionType              TelegramChannelAcquisitionType @default(CREATED)
   postsSyncFrom                DateTime?
   inviteLinksSyncFrom          DateTime?
+  inviteMembershipLastEventId  BigInt?
+  /// Last read by the daily invite-link discovery: the durable cursor that lets
+  /// a pass continue in batches across restarts.
+  inviteDiscoveryCheckedAt     DateTime?
+  /// Last additional reader considered during bounded owner discovery.
+  inviteOwnerProbeAfterId      String?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
   archivedAt                   DateTime?
   /// Keeps sandbox/test channels out of the production channel catalog without archiving them.
+  /// Retired: no code reads or writes this flag (task 165); kept until a later drop-column migration.
   isTest                       Boolean                        @default(false)
   /// Controls automatic analytics/background synchronization only. Manual operations remain available.
   autoSyncEnabled              Boolean                        @default(true)
@@ -1812,16 +1849,19 @@ model TelegramChannel {
   inviteLinks                   TelegramInviteLink[]
   inviteLinkSnapshots           TelegramInviteLinkSnapshot[]
   dailyStats                    TelegramChannelDailyStats[]
+  dailyReach                    TelegramChannelDailyReach[]
   adminLinks                    TelegramChannelAdminLink[]
   sourceAccesses                TelegramChannelSourceAccess[]
   dataSources                   TelegramChannelDataSource[]
   posts                         TelegramPost[]
   managedPosts                  TelegramManagedPost[]
+  managedPostLegacyWithdrawals  TelegramManagedPostLegacyWithdrawal[]
   managedPostRevisions          TelegramManagedPostRevision[]
   postPlannerFormats            TelegramPostPlannerFormat[]
   postPlannerSlots              TelegramPostPlannerSlot[]
   postGroups                    PostGroup[]
   statsSnapshots                TelegramChannelStatsSnapshot[]
+  syncSourceStates              TelegramChannelSyncSourceState[]
   audienceSnapshots             TelegramChannelAudienceSnapshot[]
   networkMembers                TelegramChannelNetworkMember[]
   statsPoints                   TelegramChannelStatsPoint[]
@@ -2415,6 +2455,18 @@ model TelegramChannelAdAnalysis {
   @@index([workspaceId, assignedMemberId])
 }
 
+model TelegramChannelSyncSourceState {
+  channelId       String
+  source          String
+  status          String
+  lastAttemptAt   DateTime
+  lastSuccessAt   DateTime?
+  lastErrorCode   String?
+  channel         TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, source])
+}
+
 model TelegramChannelDailyStats {
   id                String   @id @default(cuid())
   telegramChannelId String
@@ -2430,6 +2482,25 @@ model TelegramChannelDailyStats {
   telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
+
+  @@unique([telegramChannelId, date])
+}
+
+/// Per publication day (UTC): views the day's posts had at 24/48/72h. Average = viewsNh / postsNh.
+model TelegramChannelDailyReach {
+  id                String   @id @default(cuid())
+  telegramChannelId String
+  date              DateTime
+  postsCount        Int      @default(0)
+  posts24h          Int      @default(0)
+  views24h          Int      @default(0)
+  posts48h          Int      @default(0)
+  views48h          Int      @default(0)
+  posts72h          Int      @default(0)
+  views72h          Int      @default(0)
+  computedAt        DateTime @default(now()) @updatedAt
+
+  telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   @@unique([telegramChannelId, date])
 }
@@ -2705,7 +2776,6 @@ model TelegramAdInventoryDailySnapshot {
   @@unique([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_key")
   @@index([workspaceId, date], map: "tg_ad_inv_daily_ws_date_idx")
   @@index([telegramChannelId, date], map: "tg_ad_inv_daily_channel_date_idx")
-  @@index([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_idx")
   @@index([date, eligibleSlots], map: "tg_ad_inv_daily_date_eligible_idx")
   @@index([date, bookedSlots], map: "tg_ad_inv_daily_date_booked_idx")
 }
@@ -2716,7 +2786,15 @@ enum TelegramAdSaleReturnType {
   POOR
 }
 
+enum TelegramAdDealKind {
+  PLACEMENT
+  LEADS
+}
+
 model TelegramAdSale {
+  dealKind                   TelegramAdDealKind     @default(PLACEMENT)
+  leadUnitPrice              Decimal?               @db.Decimal(24, 8)
+  leadCount                  Int?
   id                         String                 @id @default(cuid())
   workspaceId                String
   externalChannelOwner       String?                @db.VarChar(160)
@@ -2790,8 +2868,25 @@ model TelegramAdSaleDraft {
   payload         Json
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy       User      @relation("TelegramAdSaleDraftAuthor", fields: [createdByUserId], references: [id], onDelete: Cascade)
 
-  @@index([workspaceId, createdByUserId, updatedAt])
+  @@unique([workspaceId, createdByUserId])
+}
+
+/// Older drafts that lost the one-draft-per-(workspace, author) uniqueness
+/// migration (r346). Kept with their full payload for manual review.
+model TelegramAdSaleDraftConflict {
+  id                String   @id
+  workspaceId       String
+  createdByUserId   String
+  title             String?
+  payload           Json
+  originalCreatedAt DateTime
+  originalUpdatedAt DateTime
+  archivedAt        DateTime @default(now())
+
+  @@index([workspaceId, createdByUserId])
 }
 
 model TelegramAdSalePlacement {
@@ -2822,6 +2917,8 @@ model TelegramAdSalePlacement {
   managedPostId              String?
   attachmentIdempotencyKey   String?
   telegramPostId             String?
+  creativeKey                String?
+  creativeSnapshot           Json?
   publishedAt                DateTime?
   plannedDeleteAt            DateTime?
   deletedAt                  DateTime?
@@ -3488,7 +3585,7 @@ model TelegramChannelMessageTemplate {
 model Promo {
   id                  String      @id @default(cuid())
   workspaceId         String
-  telegramChannelId   String
+  telegramChannelId   String?
   iconId              String?
   title               String
   text                String
@@ -3509,7 +3606,7 @@ model Promo {
   createdByUserId     String?
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  telegramChannel   TelegramChannel     @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
+  telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
   defaultInviteLink TelegramInviteLink? @relation("PromoDefaultInviteLink", fields: [defaultInviteLinkId], references: [id], onDelete: SetNull)
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
@@ -3644,8 +3741,10 @@ model AdCampaign {
   notes                         String?
   createdByUserId               String?
   assignedMemberId              String?
+  workspaceCreativeId           String?
 
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspaceCreative WorkspaceCreative? @relation(fields: [workspaceCreativeId], references: [id], onDelete: SetNull)
   telegramChannel   TelegramChannel    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
   advertisingSource AdvertisingSource? @relation(fields: [advertisingSourceId], references: [id], onDelete: SetNull)
   promo             Promo?             @relation("AdCampaignPrimaryPromo", fields: [promoId], references: [id], onDelete: SetNull)
@@ -3665,11 +3764,13 @@ model AdCampaign {
   trackingScope      Json?
   botInviteLinks      AdCampaignBotInviteLink[]
   inviteLinkWindows   AdCampaignInviteLinkWindow[]
+  placementObservations AdPlacementObservation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([workspaceId, assignedMemberId])
+  @@index([workspaceCreativeId])
   @@index([workspaceId, telegramChannelId, excludeFromAnalytics], map: "AdCampaign_workspace_channel_analytics_idx")
 }
 
@@ -3713,6 +3814,36 @@ model AdCampaignInviteLinkWindow {
 
   @@unique([adCampaignId, inviteLinkId])
   @@index([inviteLinkId])
+}
+
+enum AdPlacementEvidenceSource {
+  PUBLIC_FORWARD
+  SEARCH
+  MANUAL_LINK
+}
+
+enum AdPlacementAvailability {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+/// R109: evidence that a campaign post was seen in a channel. One row per workspace + campaign + Telegram message.
+model AdPlacementObservation {
+  id                  String                    @id @default(cuid())
+  workspaceId         String
+  adCampaignId        String
+  source              AdPlacementEvidenceSource
+  observedChannelTgId String
+  observedMessageId   Int
+  messageDate         DateTime?
+  firstObservedAt     DateTime
+  lastObservedAt      DateTime
+  availability        AdPlacementAvailability   @default(AVAILABLE)
+  workspace           Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  adCampaign          AdCampaign                @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, adCampaignId, observedChannelTgId, observedMessageId], map: "AdPlacementObservation_message_key")
+  @@index([workspaceId, adCampaignId])
 }
 
 model AdCampaignAdmissionBatch {
@@ -3941,6 +4072,47 @@ model ScheduledTaskLease {
   @@index([expiresAt])
 }
 
+/// Durable user-triggered server job. See docs/architecture/SERVER_JOBS.md.
+/// Two partial indexes (unfinished jobs, one active job per subject) live in
+/// the migration because Prisma cannot express them.
+model WorkspaceJob {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  actorUserId       String
+  kind              String    @db.VarChar(60)
+  status            String    @default("QUEUED") @db.VarChar(16)
+  idempotencyKey    String    @db.VarChar(64)
+  payloadHash       String    @db.VarChar(64)
+  subjectType       String?   @db.VarChar(40)
+  subjectId         String?
+  subjectTitle      String?   @db.VarChar(200)
+  payload           Json?
+  phase             String    @db.VarChar(40)
+  progressCompleted Int       @default(0)
+  progressTotal     Int
+  failedCount       Int       @default(0)
+  failures          Json      @default("[]")
+  errorCode         String?   @db.VarChar(100)
+  attemptCount      Int       @default(0)
+  deadlineAt        DateTime?
+  nextAttemptAt     DateTime?
+  leaseToken        String?
+  leaseUntil        DateTime?
+  cancelRequestedAt DateTime?
+  acknowledgedAt    DateTime?
+  createdAt         DateTime  @default(now())
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  updatedAt         DateTime  @updatedAt
+  expiresAt         DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, actorUserId, acknowledgedAt, createdAt], map: "WorkspaceJob_actor_unacknowledged_idx")
+  @@index([expiresAt])
+}
+
 model ApplicationLog {
   id            String              @id @default(cuid())
   workspaceId   String?
@@ -4039,6 +4211,7 @@ model TelegramInviteLink {
   adCampaign                  AdCampaign?                        @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
   creatorMember               WorkspaceMember?                   @relation("TelegramInviteLinkCreatorMember", fields: [creatorMemberId, workspaceId], references: [id, workspaceId], onDelete: SetNull)
   snapshots                   TelegramInviteLinkSnapshot[]
+  members                     TelegramInviteLinkMember[]
   mutualPromotionParticipants MutualPromotionFolderParticipant[]
   defaultForPromos            Promo[]                            @relation("PromoDefaultInviteLink")
   defaultForChannels          TelegramChannel[]                  @relation("TelegramChannelDefaultInviteLink")
@@ -4057,6 +4230,30 @@ model TelegramInviteLink {
   @@index([workspaceId, creatorTelegramUserId])
   @@index([workspaceId, creatorMemberId])
   @@index([telegramChannelId, isRevoked])
+}
+
+/// Who joined a channel through an invite link (including approved join
+/// requests) and when they left, read from the channel admin log. Events are
+/// ordered by their admin-log id, which is unique and monotonic, never by the
+/// second-precision timestamp. Feeds the per-link unsubscribe rate.
+model TelegramInviteLinkMember {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  telegramChannelId String
+  inviteLinkId      String
+  telegramUserId    String
+  joinEventId       BigInt
+  joinedAt          DateTime
+  leftEventId       BigInt?
+  leftAt            DateTime?
+
+  inviteLink TelegramInviteLink @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([telegramChannelId, joinEventId], map: "TelegramInviteLinkMember_channel_join_event_key")
+  @@index([telegramChannelId, telegramUserId, leftAt], map: "TelegramInviteLinkMember_channel_user_open_idx")
+  @@index([workspaceId, inviteLinkId, leftAt], map: "TelegramInviteLinkMember_link_left_idx")
 }
 
 model TelegramInviteLinkSnapshot {
@@ -4134,14 +4331,21 @@ model CrossPromotionPlan {
   baselineTargetCounters       Json                     @default("[]")
   baselinePublisherSubscribers Json                     @default("[]")
   placementPostIds             Json                     @default("[]")
-  botPublicationConfirmedAt    DateTime?
+  botPublicationConfirmedAt      DateTime?
+  scheduledBotConfirmationSentAt DateTime?
   lastError                    String?
   createdByUserId              String
   createdAt                    DateTime                 @default(now())
   updatedAt                    DateTime                 @updatedAt
+  claimType                    String?
+  claimToken                   String?
+  claimPreviousStatus          CrossPromotionPlanStatus?
+  /// Incremented by a database trigger on every update; a unique write version.
+  revision                     Int                      @default(0)
 
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
+  holds      CrossPromotionPlanHold[]
 
   @@index([workspaceId, kind, scheduledAt], map: "CrossPromotionPlan_workspace_kind_date_idx")
   @@index([workspaceId, status, scheduledAt], map: "CrossPromotionPlan_workspace_status_date_idx")
@@ -4149,6 +4353,21 @@ model CrossPromotionPlan {
   @@index([workspaceId, advertiserId, scheduledAt], map: "CrossPromotionPlan_workspace_advertiser_date_idx")
   @@index([publisherChannelIds], type: Gin, map: "CrossPromotionPlan_publisher_channel_ids_gin_idx")
   @@index([targets], type: Gin, map: "CrossPromotionPlan_targets_gin_idx")
+}
+
+/// A request outside a job that is changing the plan right now. A job for a
+/// saved plan is not admitted while one holds. A row lives for one request;
+/// `heldUntil` frees the plan when the process that wrote it is gone.
+/// See docs/architecture/SERVER_JOBS.md.
+model CrossPromotionPlanHold {
+  id        String   @id @default(cuid())
+  planId    String
+  heldUntil DateTime
+  createdAt DateTime @default(now())
+
+  plan CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
 }
 
 model MutualPromotionFolderParticipant {
@@ -4467,6 +4686,7 @@ model TelegramBotUpdateLog {
   processedAt       DateTime?
   status            TelegramBotUpdateStatus @default(RECEIVED)
   error             String?
+  attempts          Int                     @default(1)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
@@ -4477,6 +4697,7 @@ model TelegramBotUpdateLog {
   @@unique([runtimeInstanceId, updateId])
   @@index([workspaceId, runtimeInstanceId, receivedAt], map: "TelegramBotUpdateLog_workspace_runtime_received_idx")
   @@index([status, receivedAt])
+  @@index([status, createdAt])
 }
 
 model TelegramBotDelivery {
@@ -4517,6 +4738,7 @@ model TelegramBotDelivery {
 
   @@unique([botIntegrationId, idempotencyKey])
   @@index([status, scheduledAt])
+  @@index([status, createdAt])
   @@index([lockedUntil])
   @@index([workspaceId, botIntegrationId])
   @@index([runtimeInstanceId])
@@ -4911,6 +5133,7 @@ model FinanceProfile {
   reminders              FinanceReminder[]
   debts                  FinanceDebt[]
   debtSettlementReceipts FinanceDebtSettlementReceipt[]
+  debtGrowths            FinanceDebtGrowth[]
   recurringPayments      FinanceRecurringPayment[]
   recurringOccurrences   FinanceRecurringPaymentOccurrence[]
   savingsGoals           FinanceSavingsGoal[]
@@ -5168,6 +5391,14 @@ model FinanceTransaction {
   debtSettlement                    FinanceDebt?
   debtSettlementReceipt             FinanceDebtSettlementReceipt?
   originatedDebts                   FinanceDebt[]                      @relation("FinanceDebtOrigin")
+  debtGrowths                       FinanceDebtGrowth[]
+  refundOfId                        String?
+  refundParticipant                 String?
+  refundDebtId                      String?
+  refundShare                       Decimal?
+  refundAmountInExpenseCurrency     Decimal?
+  refundOf                          FinanceTransaction?                @relation("FinanceExpenseRefunds", fields: [profileId, refundOfId], references: [profileId, id], onDelete: Cascade, onUpdate: NoAction)
+  refunds                           FinanceTransaction[]               @relation("FinanceExpenseRefunds")
   recurringPaymentOccurrence        FinanceRecurringPaymentOccurrence?
   investmentCashFlow                FinanceInvestmentCashFlow?
 
@@ -5178,6 +5409,7 @@ model FinanceTransaction {
   @@index([profileId, categoryId, occurredAt])
   @@index([profileId, merchantNormalized, occurredAt])
   @@index([profileId, deletedAt])
+  @@index([profileId, refundOfId])
 }
 
 // Receipt/products are detail of one ledger purchase, never separate ledger rows.
@@ -5318,6 +5550,7 @@ model FinanceDebt {
   originTransaction       FinanceTransaction?   @relation("FinanceDebtOrigin", fields: [originTransactionId], references: [id], onDelete: Restrict)
   deliveries              TelegramBotDelivery[]
   settlementReceipts      FinanceDebtSettlementReceipt[]
+  growths                 FinanceDebtGrowth[]
 
   @@unique([profileId, id])
   @@index([profileId, status, dueAt, id])
@@ -5337,6 +5570,8 @@ model FinanceDebtSettlementReceipt {
   currency           String             @db.VarChar(3)
   balanceBefore      Decimal
   balanceAfter       Decimal
+  /// Debt version after this settlement; null for legacy writers and imports.
+  debtVersion        Int?
   occurredAt         DateTime
   response           Json
   createdAt          DateTime           @default(now())
@@ -5346,6 +5581,30 @@ model FinanceDebtSettlementReceipt {
 
   @@unique([profileId, clientCommandId])
   @@unique([profileId, transactionId])
+  @@unique([debtId, debtVersion])
+  @@index([profileId, debtId])
+}
+
+/// Records that one shared-expense transaction increased an existing debt by `amount`.
+model FinanceDebtGrowth {
+  id                  String              @id @default(cuid())
+  profileId           String
+  debtId              String
+  transactionId       String?
+  amount              Decimal
+  /// Debt version after this growth; null in legacy backups.
+  debtVersion         Int?
+  /// Preserves the timeline when an expense is removed after a receipt.
+  reversedDebtVersion Int?
+  createdAt           DateTime            @default(now())
+  profile             FinanceProfile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  debt                FinanceDebt         @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  transaction         FinanceTransaction? @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([debtId, transactionId])
+  @@unique([debtId, debtVersion])
+  @@unique([debtId, reversedDebtVersion])
+  @@index([profileId, transactionId])
   @@index([profileId, debtId])
 }
 
@@ -5717,6 +5976,7 @@ model AiUsageEvent {
   estimatedCostMicros              Int?
   latencyMs                        Int
   status                           String
+  errorCategory                    String?
   createdAt                        DateTime          @default(now())
   profile                          FinanceProfile?   @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
@@ -6100,6 +6360,7 @@ model TelegramSystemBotUpdateLog {
   updateType  String
   status      String                        @default("PROCESSING")
   error       String?
+  attempts    Int                           @default(1)
   processedAt DateTime?
   createdAt   DateTime                      @default(now())
   updatedAt   DateTime                      @updatedAt
@@ -6158,7 +6419,14 @@ model TelegramManagedPost {
   status                       TelegramManagedPostStatus               @default(DRAFT)
   scheduledAt                  DateTime?
   scheduleMode                 String?
+  /// Requires Bot API for an explicitly bot-scheduled LOCAL publication.
+  botOnlySchedule              Boolean                                 @default(false)
+  /// Prepared Bot API target held under the native cancellation claim.
+  botApiConversionIntent      Json?
   publishedAt                  DateTime?
+  organicBotPublicationReportDueAt DateTime?
+  organicBotPublicationAcceptedSlot DateTime?
+  organicBotPublicationReportAttempts Int @default(0)
   deleteAfterHours             Int?
   deleteAt                     DateTime?
   telegramScheduledMessageIds  String[]                                @default([])
@@ -6176,9 +6444,23 @@ model TelegramManagedPost {
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?
   messageLengthMaxUsed         Int?
+  /// Links the prepared Rich photo to its original scheduling identity.
+  richSchedulePhotoIdentity    Json?
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
+  /// A requested time Telegram is converged to; null when no move is pending.
+  scheduleTargetAt             DateTime?
+  /// When the move intent is next read back from Telegram; null when none.
+  scheduleCheckAt              DateTime?
+  /// Incremented by every move request; each intent write compares it, so an
+  /// older pass never writes over a newer request, even one to an earlier time.
+  scheduleIntentRevision       Int                                     @default(0)
+  /// Telegram's last refusal of the pending move (rights revoked, 4xx).
+  scheduleIntentError          String?
+  /// Every time of the pending move chain; an edit sent for any of them may
+  /// still land late, so each is looked at before it is due.
+  scheduleIntentTimes          DateTime[]                              @default([])
   deliveryNextAttemptAt       DateTime?
   deliveryAttemptCount        Int                                     @default(0)
   lastError                    String?
@@ -6211,6 +6493,7 @@ model TelegramManagedPost {
   plannerSlot             TelegramPostPlannerSlot?               @relation(fields: [plannerSlotId], references: [id], onDelete: SetNull)
   scheduleAdmission       TelegramManagedPostScheduleAdmission?
   nativeRecovery          TelegramManagedPostNativeRecovery?
+  legacyWithdrawal        TelegramManagedPostLegacyWithdrawal?
   sendOperations          TelegramManagedPostSendOperation[]
   revisions               TelegramManagedPostRevision[]
   adSalePlacements        TelegramAdSalePlacement[]              @relation("TelegramAdPlacementManagedPost")
@@ -6219,6 +6502,7 @@ model TelegramManagedPost {
   publicationSlot         TelegramPublicationScheduleSlot?       @relation(fields: [publicationSlotId], references: [id], onDelete: SetNull)
   contentHypotheses       TelegramManagedPostContentHypothesis[]
   aiPostingGeneration     TelegramAiPostingGeneration?
+  overdueAlert            TelegramManagedPostOverdueAlert?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -6237,14 +6521,35 @@ model TelegramManagedPost {
   @@index([telegramChannelId, sidebarPosition])
   @@index([workspaceId, telegramChannelId, plannerRunId], map: "TelegramManagedPost_workspaceId_telegramChannelId_plannerRunId_")
   @@index([workspaceId, telegramChannelId, plannerSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_plannerSlotId")
+  // Partial index "TelegramManagedPost_scheduleCheckAt_pending_idx" on
+  // (scheduleCheckAt) WHERE scheduleTargetAt IS NOT NULL: in its migration only,
+  // for the same reason.
   @@index([status, scheduledAt])
   @@index([status, deliveryNextAttemptAt])
+  // The pending organic bot report partial index is defined in SQL.
   @@index([deliveryClaimExpiresAt])
   @@index([aiPostingReviewStatus, scheduledAt])
   @@index([status, deleteAt])
   @@index([workspaceId, telegramChannelId, publicationSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_publicationSl")
   @@index([telegramIdVerificationStatus, status, telegramIdLastCheckedAt], map: "TelegramManagedPost_due_identity_idx")
   @@index([workspaceId, telegramChannelId, origin, status, scheduledAt], map: "TelegramManagedPost_workspaceId_telegramChannelId_origin_status")
+}
+
+/// One row per post reported to the owner as not published on time. The row is
+/// reserved (claimedAt) before the send and confirmed (sentAt) after it, so two
+/// instances or a failed write cannot send twice. reasonKey is the cause class.
+model TelegramManagedPostOverdueAlert {
+  postId      String    @id
+  workspaceId String
+  reasonKey   String
+  claimedAt   DateTime  @default(now())
+  sentAt      DateTime?
+  retryAt     DateTime?
+
+  managedPost TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([retryAt])
 }
 
 model TelegramManagedPostScheduleAdmission {
@@ -6254,10 +6559,26 @@ model TelegramManagedPostScheduleAdmission {
   scheduledAt DateTime
   payloadHash String
   createdAt   DateTime @default(now())
+  sourceId    String?
+  /// The slot a manual request asked for, while it is still in flight.
+  publicationSlotId String?
 
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
 
   @@unique([workspaceId, channelId, scheduledAt, payloadHash], map: "TelegramManagedPostScheduleAdmission_identity_key")
+}
+
+model TelegramManagedPostLegacyWithdrawal {
+  postId        String  @id
+  managedPostId String? @unique
+  channelId     String
+  owner         String
+  evidence      Json
+
+  post    TelegramManagedPost? @relation(fields: [managedPostId], references: [id], onDelete: SetNull)
+  channel TelegramChannel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
 }
 
 model TelegramManagedPostNativeRecovery {
@@ -6288,6 +6609,7 @@ model TelegramManagedPostSendOperation {
   sourceId          String
   ordinal           Int
   payloadHash       String
+  /// Values are constrained by TelegramManagedPostSendOperation_status_check in SQL migrations.
   status            String   @default("READY")
   messageIds        String[] @default([])
   attemptCount      Int      @default(0)
@@ -6297,6 +6619,7 @@ model TelegramManagedPostSendOperation {
   relayStartedAt    DateTime?
   relayPostRevision DateTime?
   confirmedAt       DateTime?
+  telegramPublishedAt DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -6673,6 +6996,40 @@ model AiWorkspaceConfig {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
+/// A workspace's own AI account for the internal gateway. AiProviderConfig belongs to Groshly.
+model AiProviderConnection {
+  id String @id @default(cuid())
+  workspaceId String
+  kind String @db.VarChar(20)
+  secretEncrypted String @db.Text
+  secretIv String
+  secretAuthTag String
+  /// Safe to show: the key ending or a masked account name.
+  hint String @db.VarChar(100)
+  enabled Boolean @default(true)
+  lastError String? @db.VarChar(64)
+  lastCheckedAt DateTime?
+  /// ChatGPT subscription only: which posting work it does and what happens when it cannot.
+  useForText Boolean @default(true)
+  useForImages Boolean @default(true)
+  fallbackToApi Boolean @default(true)
+  limitedUntil DateTime?
+  /// Hash of the ChatGPT account: one CLI run at a time even if several workspaces use it.
+  accountKey String? @db.VarChar(64)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, kind])
+}
+
+/// One CLI run at a time per ChatGPT account, across workspaces, processes and sign-ins.
+/// The row exists only while a run holds the account.
+model AiSubscriptionLease {
+  account String @id @db.VarChar(64)
+  token String @db.VarChar(36)
+  until DateTime
+}
+
 model AiCategoryConfig {
   id String @id @default(cuid())
   workspaceId String
@@ -6716,6 +7073,7 @@ model AiOperation {
   cacheWriteTokens Int?
   reasoningTokens Int?
   totalTokens Int?
+  webSearchCalls Int?
   durationMs Int?
   audioDurationSeconds Decimal? @db.Decimal(12, 3)
   errorCategory String? @db.VarChar(64)
@@ -7255,6 +7613,7 @@ model WorkspaceCreative {
   workspace   Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   attachment  WorkspaceCreativeAttachment?
   comments    WorkspaceCreativeComment[]
+  campaigns   AdCampaign[]
 
   @@index([workspaceId, section, id])
 }
@@ -7334,6 +7693,22 @@ model BotAdAttribution {
   @@index([linkId])
 }
 
+/// Per workspace wall-clock day: join requests on all tracked invite links and the share that
+/// arrived through the System Bot (BOT-kind links). The dashboard sums these ready days (R282).
+model DashboardBotRequestDay {
+  workspaceId   String
+  /// IANA zone the wall-clock day was computed in; '' marks legacy rows with an unverified zone.
+  timezone      String   @default("") @db.VarChar(64)
+  day           String   @db.VarChar(10)
+  totalRequests Int
+  botRequests   Int
+  computedAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, timezone, day])
+}
+
 /// A workspace's explicitly recorded theory experiment; metrics remain derived
 /// from the existing Telegram observation histories.
 model DashboardTheoryTest {
@@ -7348,4 +7723,112 @@ model DashboardTheoryTest {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, endedOn, startedOn])
+}
+
+/// Autonomy level (L0 observe, L1 advise, L2 confirm, L3 act within budget) per agent.
+/// One row per workspace and agent; agentKey "*" with enabled=false stops every agent of the workspace.
+model AgentState {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  enabled Boolean @default(false)
+  nextRunAt DateTime?
+  leaseOwner String? @db.VarChar(64)
+  leaseExpiresAt DateTime?
+  updatedByUserId String?
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, agentKey])
+  @@index([nextRunAt])
+}
+model AgentRun {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  /// What the run is about, for example a channel id; empty for the whole workspace.
+  subjectKey String @default("") @db.VarChar(64)
+  trigger String @db.VarChar(16)
+  dryRun Boolean @default(false)
+  status String @db.VarChar(16)
+  errorCode String? @db.VarChar(120)
+  title String @default("") @db.VarChar(200)
+  report Json?
+  cost Decimal @default(0) @db.Decimal(24, 12)
+  createdAt DateTime @default(now())
+  startedAt DateTime?
+  completedAt DateTime?
+  reportedAt DateTime?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  changes AgentChange[]
+  @@index([workspaceId, agentKey, createdAt])
+  @@index([workspaceId, agentKey, subjectKey, createdAt])
+}
+/// A conversation of the owner with an agent. "facts" are the numbers an answer rests on.
+model AgentMessage {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  author String @db.VarChar(8)
+  userId String?
+  text String @db.VarChar(4000)
+  facts Json?
+  proposal Json?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, createdAt])
+}
+/// A change an agent made by itself: what it was, what it became, why, and how the check ended.
+model AgentChange {
+  id String @id @default(cuid())
+  workspaceId String
+  runId String
+  agentKey String @db.VarChar(64)
+  subjectKey String @default("") @db.VarChar(64)
+  kind String @db.VarChar(40)
+  title String @db.VarChar(200)
+  reason String @db.VarChar(2000)
+  evidence Json?
+  before Json?
+  after Json?
+  /// TESTING, KEPT, REVERTED
+  status String @db.VarChar(16)
+  outcome String? @db.VarChar(1000)
+  settingsVersion Int?
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  revertedByUserId String?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, subjectKey, createdAt])
+  @@index([runId])
+}
+model AgentAutonomy {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  level String @default("L0") @db.VarChar(2)
+  updatedByUserId String?
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, agentKey])
+}
+
+/// Append-only journal: who (agent), what (tool), why, cost and outcome of every agent decision.
+model AgentDecision {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  tool String @db.VarChar(100)
+  reason String @db.VarChar(1000)
+  input Json?
+  autonomyLevel String @db.VarChar(2)
+  action String @db.VarChar(24)
+  status String @db.VarChar(16)
+  cost Decimal @default(0) @db.Decimal(24, 12)
+  aiOperationId String? @db.VarChar(100)
+  result Json?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, createdAt, id])
+  @@index([workspaceId, agentKey, createdAt])
 }

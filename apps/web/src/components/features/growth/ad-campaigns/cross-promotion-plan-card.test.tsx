@@ -3,7 +3,12 @@ import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { describe, expect, it, vi } from "vitest";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { formatDateTime } from "@/lib/date-format";
+import { I18nProvider } from "@/providers/i18n-provider";
+import russianAds from "@/i18n/locales/ru/ad-sales/common";
 
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJob: () => ({ job: null }),
+}));
 vi.mock("@/hooks/use-workspace-timezone", () => ({
   useWorkspaceTimezone: () => "Europe/Kyiv",
 }));
@@ -19,6 +24,7 @@ vi.mock("@/components/icons/icon-avatar", () => ({
 
 const plan: CrossPromotionPlan = {
   id: "plan-1",
+  activeJob: null,
   iconPresentation: { type: "unicode", value: "🤝" },
   kind: "DIRECT_MUTUAL",
   title: "Mentor ↔ Business",
@@ -127,10 +133,15 @@ describe("CrossPromotionPlanCard", () => {
     "keeps the date beside the title and the channel, metrics and promo in one row for %s",
     (kind) => {
       render(<CrossPromotionPlanCard plan={{ ...plan, kind }} onEdit={vi.fn()} onDelete={vi.fn()} />);
-      const heading = screen.getByRole("heading", { name: plan.title });
-      const date = screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"));
-      expect(heading.parentElement?.nextElementSibling).toBe(date);
-      expect(date).toHaveAttribute("datetime", plan.scheduledAt);
+      if (kind === "OWN_CHANNELS") {
+        const heading = screen.getByRole("heading", { name: plan.title });
+        const date = screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"));
+        expect(heading.parentElement?.nextElementSibling).toBe(date);
+        expect(date).toHaveAttribute("datetime", plan.scheduledAt);
+      } else {
+        expect(screen.getByRole("heading", { name: "15/9//partner" })).toBeInTheDocument();
+        expect(screen.queryByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+      }
       const channel = screen.getByText("Mentor");
       const row = channel.parentElement?.parentElement;
       expect(screen.getByRole("img", { name: "Joined via link: 20" }).parentElement).toBe(row);
@@ -152,11 +163,8 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
-    expect(screen.getByAltText("Partner Client")).toHaveAttribute(
-      "src",
-      "https://cdn.example/client.jpg",
-    );
-    expect(screen.getByText("🤝")).toBeInTheDocument();
+    expect(document.querySelector('img[src="https://cdn.example/client.jpg"]')).not.toBeNull();
+    expect(screen.queryByText("🤝")).not.toBeInTheDocument();
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
     expect(screen.queryByText("My channels")).not.toBeInTheDocument();
     expect(screen.queryByText("Partner channels")).not.toBeInTheDocument();
@@ -287,12 +295,9 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
-    expect(screen.getByText("@A20_admin")).toBeInTheDocument();
-    expect(screen.queryByText(/· @?a20_admin/i)).not.toBeInTheDocument();
-    expect(screen.getByAltText("@A20_admin")).toHaveAttribute(
-      "src",
-      "https://t.me/i/userpic/320/a20_admin.jpg",
-    );
+    expect(screen.getByRole("heading", { name: "15/9//a20_admin" })).toBeInTheDocument();
+    expect(screen.queryByText("@A20_admin")).not.toBeInTheDocument();
+    expect(document.querySelector('img[src="https://t.me/i/userpic/320/a20_admin.jpg"]')).not.toBeNull();
   });
 
   it("shows only the placement result after tracking is completed", () => {
@@ -383,13 +388,150 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
+    expect(screen.getByRole("heading", { name: "2/10//partner" })).toBeInTheDocument();
+    expect(screen.queryByText(formatDateTime("2026-10-02T15:10:00.000Z", undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+  });
+
+  it("shows the progress of the job creating a plan instead of offering to continue it", () => {
+    const unfinished: CrossPromotionPlan = {
+      ...plan,
+      status: "DRAFT",
+      lastError: "Telegram did not answer in time.",
+    };
+    const card = (activeJob: CrossPromotionPlan["activeJob"]) => (
+      <CrossPromotionPlanCard
+        plan={{ ...unfinished, activeJob }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onResume={vi.fn()}
+      />
+    );
+    const openMenu = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: `Actions for ${plan.title}` }),
+      );
+
+    const { rerender } = render(
+      card({
+        id: "job-1",
+        kind: "cross_promotion.schedule",
+        status: "RUNNING",
+        progress: { phase: "CREATING_POSTS", completed: 1, total: 3, failed: 0 },
+      }),
+    );
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      "1 / 3",
+    );
     expect(
-      screen.getByText(
-        formatDateTime("2026-10-02T15:10:00.000Z", undefined, "Europe/Kyiv"),
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(formatDateTime("2026-10-02T15:10:00.000Z")),
+      screen.queryByText("This placement was not scheduled."),
     ).not.toBeInTheDocument();
+    openMenu();
+    expect(screen.queryByText("Continue scheduling")).not.toBeInTheDocument();
+    expect(screen.getByText("Delete")).toBeInTheDocument();
+
+    // The job is over and the list read again: the plan speaks for itself.
+    rerender(card(null));
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("This placement was not scheduled."),
+    ).toBeInTheDocument();
+    if (!screen.queryByText("Delete")) openMenu();
+    expect(screen.getByText("Continue scheduling")).toBeInTheDocument();
+  });
+
+  it("shows what has to be checked by hand on a finished promotion", () => {
+    render(<CrossPromotionPlanCard plan={{ ...plan, status: "COMPLETED", lastError: "Post was not found. Check the channel." }} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the channel.");
+  });
+
+  it("warns about an interrupted addition without offering to continue scheduling", () => {
+    render(<CrossPromotionPlanCard plan={{ ...plan, status: "DRAFT", lastError: "Scheduling was interrupted", additionInterrupted: true }} onEdit={vi.fn()} onDelete={vi.fn()} onResume={vi.fn()} />);
+    expect(screen.getByText(/may have been sent to Telegram/i)).toBeInTheDocument();
+    expect(screen.queryByText("This placement was not scheduled.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: `Actions for ${plan.title}` }));
+    expect(screen.queryByText("Continue scheduling")).not.toBeInTheDocument();
+  });
+
+  it("shows the interrupted-addition warning in Russian", () => {
+    render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": russianAds }}><CrossPromotionPlanCard plan={{ ...plan, additionInterrupted: true }} onEdit={vi.fn()} onDelete={vi.fn()} /></I18nProvider>);
+    expect(screen.getByRole("alert")).toHaveTextContent("Пост мог уйти в Telegram");
+    expect(screen.getByRole("alert")).toHaveTextContent("повтор недоступен до сверки");
+  });
+
+  it("has no move-time or refresh-invite-links items in the actions menu (R255)", () => {
+    const later = new Date(Date.now() + 90 * 60_000).toISOString();
+    const movable: CrossPromotionPlan = {
+      ...plan,
+      publicationPost: {
+        ...plan.publicationPost,
+        publisherPublications: [
+          { id: "pub-1", post: plan.publicationPost, placements: [{ telegramChannelId: "mine-1", scheduledAt: later }] },
+        ],
+      },
+    };
+    // The removed handlers, passed the way the old page did, must render nothing.
+    const legacyHandlers = { onMoveTime: vi.fn(), onRefreshInviteLinks: vi.fn() } as object;
+    render(
+      <CrossPromotionPlanCard plan={movable} onEdit={vi.fn()} onDelete={vi.fn()} onSendToBot={vi.fn()} {...legacyHandlers} />,
+    );
+    if (!screen.queryByText("Delete")) {
+      fireEvent.click(screen.getByRole("button", { name: `Actions for ${plan.title}` }));
+    }
+    expect(screen.getByText("Edit promotion")).toBeInTheDocument();
+    expect(screen.getByText("Delete")).toBeInTheDocument();
+    expect(screen.queryByText("Move publication time")).not.toBeInTheDocument();
+    expect(screen.queryByText("Refresh invite-link data")).not.toBeInTheDocument();
+  });
+
+  describe("R258 partner card", () => {
+    const auto: CrossPromotionPlan = { ...plan, title: "Partner · 15/9" };
+
+    it.each([["auto title", auto], ["legacy title", plan]] as const)(
+      "shows the partner avatar and «d/m//nick» without nick or date rows for a %s",
+      (_name, value) => {
+        render(<CrossPromotionPlanCard plan={value} onEdit={vi.fn()} onDelete={vi.fn()} />);
+        const heading = screen.getByRole("heading", { name: "15/9//partner" });
+        expect(heading.parentElement?.querySelector('img[src="https://cdn.example/client.jpg"]')).not.toBeNull();
+        expect(screen.queryByText("🤝")).not.toBeInTheDocument();
+        expect(screen.queryByText("Partner Client · @partner")).not.toBeInTheDocument();
+        expect(screen.queryByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+      },
+    );
+
+    it("falls back to the nick initial when the partner has no photo URL", () => {
+      const noPhoto = { ...plan, advertiser: { ...plan.advertiser!, photoUrl: null, telegramUsername: null }, partnerTelegramUsername: null };
+      render(<CrossPromotionPlanCard plan={noPhoto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      const heading = screen.getByRole("heading", { name: "15/9//Partner Client" });
+      expect(heading.parentElement?.querySelector("img")).toBeNull();
+      expect(heading.parentElement).toHaveTextContent("P");
+      expect(heading.parentElement).not.toHaveTextContent("USER");
+    });
+
+    it("falls back to the nick initial when the photo fails to load", () => {
+      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      const heading = screen.getByRole("heading", { name: "15/9//partner" });
+      fireEvent.error(heading.parentElement!.querySelector("img")!);
+      expect(heading.parentElement?.querySelector("img")).toBeNull();
+      expect(heading.parentElement).toHaveTextContent("P");
+      expect(heading.parentElement).not.toHaveTextContent("USER");
+    });
+
+    it("keeps the stored title and the date for own-channel promotions", () => {
+      render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      expect(screen.getByRole("heading", { name: "Partner · 15/9" })).toBeInTheDocument();
+      expect(screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).toBeInTheDocument();
+    });
+
+    it("wraps on narrow screens: no nowrap, card and rows can shrink", () => {
+      const { container } = render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      expect(container.querySelector("article")).toHaveClass("min-w-0", "max-w-full");
+      const stat = screen.getByRole("img", { name: "Peak requests: 15" });
+      expect(stat).toHaveClass("max-w-full");
+      expect(stat).not.toHaveClass("whitespace-nowrap");
+      expect(stat.querySelector("span.break-words")).not.toBeNull();
+      expect(stat.querySelector(".truncate")).toBeNull();
+      expect(container.querySelector(".overflow-x-auto, .overflow-x-scroll")).toBeNull();
+    });
   });
 });

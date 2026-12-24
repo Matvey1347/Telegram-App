@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { DashboardRequestPrice } from "@telegram-system/shared";
-import { Button, FormField, Input } from "@/components/ui/primitives";
+import { Button, FormField } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 export function DashboardRequestPriceInput({
   price,
@@ -27,7 +28,8 @@ export function DashboardRequestPriceInput({
       <FormField
         label={`${ru ? "Сохранённая цена заявки" : "Saved cost per request"} (${actualCurrency})`}
       >
-        <Input
+        <CurrencyAmountInput
+          currency={actualCurrency}
           value={raw}
           inputMode="decimal"
           readOnly={!enabled}

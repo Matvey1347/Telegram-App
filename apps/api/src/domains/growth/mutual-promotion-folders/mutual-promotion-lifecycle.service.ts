@@ -1,6 +1,7 @@
 import {
   TelegramManagedPostDeliveryDispatcherService,
   ManagedPostDeliveryBlockedError,
+  ManagedPostChecksStoppedError,
 } from '../../telegram/telegram-channels/telegram-managed-post-delivery-dispatcher.service';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import {
@@ -316,6 +317,7 @@ export class MutualPromotionLifecycleService {
     });
     const errors: string[] = [];
     let blocked: Error | undefined;
+    let stopped: Error | undefined;
     await runMutualPromotionBounded(deliveries, 5, async (delivery) => {
       if (delivery.managedPost?.status === 'PUBLISHED') {
         await this.prisma.mutualPromotionPostDelivery.update({
@@ -354,8 +356,11 @@ export class MutualPromotionLifecycleService {
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (error instanceof ManagedPostDeliveryBlockedError) blocked = error;
-        errors.push(message);
+        if (error instanceof ManagedPostChecksStoppedError) stopped = error;
+        else {
+          if (error instanceof ManagedPostDeliveryBlockedError) blocked = error;
+          errors.push(message);
+        }
         await this.prisma.mutualPromotionPostDelivery.update({
           where: { id: delivery.id },
           data: { status: 'FAILED', lastError: message },
@@ -371,6 +376,8 @@ export class MutualPromotionLifecycleService {
         new Date(Date.now() + 30_000),
         errors.length,
       );
+    // Terminal only once no other channel of this logical post still waits.
+    if (stopped) throw stopped;
   }
 
   private async finishFolder(work: MutualPromotionWorkItem, now: Date) {

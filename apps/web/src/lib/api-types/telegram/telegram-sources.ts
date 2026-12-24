@@ -109,12 +109,14 @@ export type TelegramChannelSourceAccess = TelegramInviteLinkAccountPreference & 
   messageLengthMax?: number;
   premiumCheckedAt?: string | null;
   role: TelegramChannelSourceRole;
+  publishingOrder?: number | null;
   permissions: TelegramSourcePermissions;
   rawPermissions?: unknown;
   lastCheckedAt?: string | null;
   canBeUsedForAnalytics: boolean;
 };
 export type TelegramAnalyticsSources = {
+  sourceHealth?: import("@telegram-system/shared").TelegramChannelSourcesHealth;
   channel: {
     id: string;
     telegramChatId?: string | null;

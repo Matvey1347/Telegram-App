@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createChannelSettingsDraft } from "./channel-settings-draft";
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   succeed: vi.fn(),
   fail: vi.fn(),
   updateQuiet: vi.fn(),
+  pushToast: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -78,7 +80,7 @@ vi.mock("@/components/ui/primitives", async (importOriginal) => {
 });
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
-    pushToast: vi.fn(),
+    pushToast: mocks.pushToast,
     startOperation: mocks.startOperation,
   }),
 }));
@@ -118,6 +120,7 @@ describe("ChannelPresentationSettingsModal", () => {
     mocks.succeed.mockReset();
     mocks.fail.mockReset();
     mocks.updateQuiet.mockReset().mockResolvedValue({ id: "channel-1" });
+    mocks.pushToast.mockReset();
   });
 
   it("edits the short channel description in Appearance", () => {
@@ -144,6 +147,25 @@ describe("ChannelPresentationSettingsModal", () => {
     expect(
       screen.getByText("Invite link for audience transfer"),
     ).toBeInTheDocument();
+  });
+
+  it("marks the six setup links as required and leaves Folders optional", () => {
+    renderModal();
+
+    for (const label of [
+      "Public channel link",
+      "Main invite link",
+      "Invite link for VP",
+      "Invite link for bot",
+      "Invite link for newsletter",
+      "Invite link for audience transfer",
+    ]) {
+      expect(screen.getByText(label)).toHaveTextContent(`${label}*`);
+    }
+
+    expect(screen.getByText("Invite link for Folders")).toHaveTextContent(
+      /^Invite link for Folders$/,
+    );
   });
 
   it("marks only an explicit picker choice as dirty in the embedded draft", () => {
@@ -263,7 +285,7 @@ describe("ChannelPresentationSettingsModal", () => {
     );
   });
 
-  it("keeps a loading alert until invite-link registration succeeds", async () => {
+  it("shows no loading alert while registering and one success alert when it succeeds", async () => {
     let resolveRegistration!: (value: { id: string }) => void;
     mocks.registerInviteLink.mockReturnValue(
       new Promise((resolve) => {
@@ -277,22 +299,24 @@ describe("ChannelPresentationSettingsModal", () => {
       screen.getAllByRole("button", { name: "Register invite link" })[0],
     );
     expect(pending).toHaveBeenCalledWith(true);
-    expect(mocks.startOperation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Verifying and adding the invite link…",
-      }),
-    );
-    expect(mocks.succeed).not.toHaveBeenCalled();
+    expect(mocks.startOperation).not.toHaveBeenCalled();
+    expect(mocks.pushToast).not.toHaveBeenCalled();
 
     resolveRegistration({ id: "invite-1" });
-    await waitFor(() => expect(mocks.succeed).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith(
+        "Invite link added successfully.",
+        "success",
+      ),
+    );
+    expect(mocks.pushToast).toHaveBeenCalledTimes(1);
     expect(onDraftChange).toHaveBeenCalledWith({
       publicInviteLinkId: "invite-1",
     });
     expect(pending).toHaveBeenLastCalledWith(false);
   });
 
-  it("changes the loading alert to an error when registration fails", async () => {
+  it("shows one error alert when registration fails", async () => {
     mocks.registerInviteLink.mockRejectedValue(new Error("Telegram failed"));
     const pending = vi.fn();
     renderModal(pending);
@@ -301,10 +325,82 @@ describe("ChannelPresentationSettingsModal", () => {
       screen.getAllByRole("button", { name: "Register invite link" })[0],
     );
 
-    await waitFor(() => expect(mocks.fail).toHaveBeenCalledOnce());
-    expect(mocks.fail).toHaveBeenCalledWith({
-      message: "The invite link could not be verified with Telegram.",
-    });
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith(
+        "The invite link could not be verified with Telegram.",
+        "error",
+      ),
+    );
+    expect(mocks.startOperation).not.toHaveBeenCalled();
     expect(pending).toHaveBeenLastCalledWith(false);
+  });
+
+  function StatefulModal({ onClose }: { onClose: () => void }) {
+    const channel = { id: "channel-1", title: "Business" } as never;
+    const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+    return (
+      <ChannelPresentationSettingsModal
+        channel={channel}
+        onClose={onClose}
+        draft={draft}
+        onDraftChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+      />
+    );
+  }
+
+  function renderStandalone(onClose: () => void) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <StatefulModal onClose={onClose} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("standalone save shows the body loader and closes on success without a loading toast", async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    mocks.updateQuiet.mockReset().mockImplementation(
+      () => new Promise((res) => (resolve = res)),
+    );
+    const onClose = vi.fn();
+    renderStandalone(onClose);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(mocks.startOperation).not.toHaveBeenCalled();
+
+    resolve({ id: "channel-1" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mocks.pushToast).toHaveBeenCalledWith(
+      "Channel appearance saved",
+      "success",
+    );
+  });
+
+  it("standalone save error shows one alert, keeps the window open without a loader", async () => {
+    mocks.updateQuiet.mockReset().mockRejectedValue(new Error("offline"));
+    const onClose = vi.fn();
+    renderStandalone(onClose);
+
+    const description = screen.getByPlaceholderText(
+      "A short description shown in generated channel lists",
+    );
+    await userEvent.type(description, "Typed text");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith("offline", "error"),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(
+      screen.getByPlaceholderText(
+        "A short description shown in generated channel lists",
+      ),
+    ).toHaveValue("Typed text");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });

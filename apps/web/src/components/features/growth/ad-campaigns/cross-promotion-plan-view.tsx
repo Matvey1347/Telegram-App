@@ -1,6 +1,5 @@
 "use client";
-import { useRef, useState, type MutableRefObject } from "react";
-import { trackingLinkTitle } from "./cross-promotion-auto-title";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import type {
   CrossPromotionPlan,
@@ -15,6 +14,7 @@ import type { Promo, TelegramChannel, TelegramInviteLinkOption } from "@/lib/api
 import { Button, FormError, LoadingState, Modal, ModalBackButton } from "@/components/ui/primitives";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import {
   resolveTelegramChannelScopeIds,
   TelegramChannelScopeSelector,
@@ -23,6 +23,7 @@ import { crossPromotionBotFlowForTarget, type CrossPromotionBotFlow } from "./cr
 import { CrossPromotionPlacementSettings } from "./cross-promotion-placement-settings";
 import { CrossPromotionPartnerSide } from "./cross-promotion-partner-side";
 import { CrossPromotionOwnTargets } from "./cross-promotion-own-targets";
+import { crossPromotionFieldSection, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
 import { CrossPromotionPublicationPostEditor } from "./cross-promotion-publication-post-editor";
 import type { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { crossPromotionModalTitle, type CrossPromotionModalMode } from "./cross-promotion-modal-title";
@@ -45,6 +46,8 @@ export function CrossPromotionPlanView({
   loading,
   saving,
   savingDraft,
+  allowCloseWhileLoading,
+  readOnlyReason,
   onClose,
   onSubmit,
   onUpdatePublicationInTelegram,
@@ -70,8 +73,10 @@ export function CrossPromotionPlanView({
   resolveOutboundPreview,
   onSendPublisherPost,
   showValidationErrors,
+  validationReveal,
   publicationChanges,
   publicationHasTelegramMessage,
+  partnerLinkTitle,
 }: {
   open: boolean;
   kind: CrossPromotionPlanKind;
@@ -81,6 +86,8 @@ export function CrossPromotionPlanView({
   loading: boolean;
   saving: boolean;
   savingDraft: boolean;
+  allowCloseWhileLoading?: boolean;
+  readOnlyReason?: string;
   onClose: () => void;
   onSubmit: () => void;
   onUpdatePublicationInTelegram?: (publicationId: string) => void;
@@ -106,20 +113,27 @@ export function CrossPromotionPlanView({
   resolveOutboundPreview: (targetIndex?: number) => TelegramSystemBotPostDraft | undefined;
   onSendPublisherPost: (id: string, post: TelegramSystemBotPostDraft) => void;
   showValidationErrors: boolean;
+  /** Bumps on every failed submit; opens the collapsed sections holding invalid fields. */
+  validationReveal: { token: number; fields: string[] };
   publicationChanges: Record<string, boolean>;
   publicationHasTelegramMessage: Record<string, boolean>;
+  partnerLinkTitle: string;
 }) {
+  const i18n = useOptionalI18n();
   const [mySideOpen, setMySideOpen] = useState(true);
   const [partnerSideOpen, setPartnerSideOpen] = useState(true);
   const [publisherPostOpen, setPublisherPostOpen] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!validationReveal.token) return;
+    const sides = validationReveal.fields.map(crossPromotionFieldSection);
+    if (sides.includes("My side")) {
+      setMySideOpen(true);
+      setPublisherPostOpen((current) => ({ ...current, primary: true }));
+    }
+    if (sides.includes("Partner side")) setPartnerSideOpen(true);
+  }, [validationReveal]);
   const [clearedPublisherPosts, setClearedPublisherPosts] = useState<Record<string, boolean>>({});
   const {
-    iconId,
-    setIconId,
-    iconPresentation,
-    setIconPresentation,
-    title,
-    setTitle,
     publisherMode,
     setPublisherMode,
     publisherNetworkId,
@@ -131,7 +145,6 @@ export function CrossPromotionPlanView({
     setPartnerAdvertiserId,
     partnerContact,
     setPartnerContact,
-    partnerTelegram,
     setPartnerTelegram,
     targets,
     setTargets,
@@ -153,14 +166,6 @@ export function CrossPromotionPlanView({
     error,
     drafts,
   } = state;
-  const autoTitle = useRef<string | null>(null);
-  const suggestTitleFromTrackingLink = (link?: TelegramInviteLinkOption) => {
-    const next = trackingLinkTitle(title, autoTitle.current, link?.name);
-    if (next) {
-      autoTitle.current = next;
-      setTitle(next);
-    }
-  };
   const publishedPrimaryMediaCount =
     initial?.status === "ACTIVE"
       ? normalizeTelegramPostMediaItems(
@@ -248,27 +253,33 @@ export function CrossPromotionPlanView({
     if (preview) void botFlow.send(preview);
   };
   const actions = (
-    <CrossPromotionPlanActions
-      status={initial?.status}
-      mode={mode}
-      saving={saving}
-      savingDraft={savingDraft}
-      hasTitle={Boolean(title.trim())}
-      onSaveDraft={onSaveDraft}
-      onSubmit={onSubmit}
-    />
+    <fieldset disabled={botFlow.sendStatus === "working"} className="contents">
+      <CrossPromotionPlanActions
+        initial={initial}
+        mode={mode}
+        saving={saving}
+        savingDraft={savingDraft}
+        onSaveDraft={onSaveDraft}
+        onSubmit={onSubmit}
+      />
+    </fieldset>
   );
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={crossPromotionModalTitle(mode, kind)}
+      loading={botFlow.sendStatus === "working" || saving || savingDraft}
+      allowCloseWhileLoading={allowCloseWhileLoading && botFlow.sendStatus !== "working" && !savingDraft}
+      readOnlyReason={initial?.additionInterrupted
+        ? i18n?.t("ads.vp_addition_interrupted") ?? "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation."
+        : readOnlyReason}
       leadingHeaderAction={
         onBack && !saving && !savingDraft ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
       }
       size="xl"
       compactTitle
-      footer={!loading && (mode === "edit" || initial || !drafts.pendingDrafts.length) ? actions : undefined}
+      footer={!initial?.additionInterrupted && !loading && (mode === "edit" || initial || !drafts.pendingDrafts.length) ? actions : undefined}
     >
       {loading ? (
         <LoadingState />
@@ -287,21 +298,9 @@ export function CrossPromotionPlanView({
             <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>Promotion details</h3>
             <CrossPromotionIdentityStep
               kind={kind}
-              iconId={iconId}
-              iconPresentation={iconPresentation}
-              title={title}
               partnerContact={partnerContact}
-              partnerTelegram={partnerTelegram}
               partnerAdvertiserId={partnerAdvertiserId}
               selectedClient={initial?.advertiser ?? null}
-              onIconChange={(value, presentation) => {
-                setIconId(value);
-                setIconPresentation(presentation);
-              }}
-              onTitleChange={(value) => {
-                autoTitle.current = null;
-                setTitle(value);
-              }}
               onContactChange={setPartnerContact}
               onTelegramChange={setPartnerTelegram}
               onAdvertiserChange={(advertiser) => setPartnerAdvertiserId(advertiser?.id ?? null)}
@@ -356,11 +355,11 @@ export function CrossPromotionPlanView({
                     {kind === "DIRECT_MUTUAL" ? (
                       <>
                         <section className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3">
-                          <div className="relative flex items-center justify-between gap-2 pr-8">
+                          <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                             <div>
                               <h4 className="text-sm font-semibold text-white">Partner post 1</h4>
                             </div>
-                            <div className="flex items-center gap-1">{publicationActions("publisher-1")}</div>
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">{publicationActions("publisher-1")}</div>
                             <button
                               type="button"
                               className="absolute right-0 top-0 rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white"
@@ -399,6 +398,8 @@ export function CrossPromotionPlanView({
                                 hideHeading
                                 directMutual
                                 post={post}
+                                revealToken={validationReveal.token}
+                                error={showValidationErrors && !hasCrossPromotionPostContent(post) ? "Post text is required." : undefined}
                                 publishingChannel={allChannels.find((channel) => channel.id === publisherIds[0])}
                                 botConnected={botConnected}
                                 importStatus={postStatus.importStatus}
@@ -427,11 +428,11 @@ export function CrossPromotionPlanView({
                             key={publication.id}
                             className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3"
                           >
-                            <div className="relative flex items-center justify-between gap-2 pr-8">
+                            <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                               <span>
                                 <h4 className="text-sm font-semibold text-white">Partner post {index + 2}</h4>
                               </span>
-                              <div className="flex items-center gap-1">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1">
                                 <Button
                                   type="button"
                                   variant="danger"
@@ -581,6 +582,8 @@ export function CrossPromotionPlanView({
                   <CrossPromotionPublicationPostEditor
                     directMutual
                     post={post}
+                    revealToken={validationReveal.token}
+                    error={showValidationErrors && !hasCrossPromotionPostContent(post) ? "Post text is required." : undefined}
                     publishingChannel={undefined}
                     botConnected={botConnected}
                     importStatus={postStatus.importStatus}
@@ -616,6 +619,7 @@ export function CrossPromotionPlanView({
           <section className="space-y-4 rounded-xl border border-neutral-800 p-3 sm:p-4">
             {kind === "DIRECT_MUTUAL" ? (
               <CrossPromotionPartnerSide
+                inviteLinkTitle={partnerLinkTitle}
                 expanded={partnerSideOpen}
                 onExpandedChange={setPartnerSideOpen}
                 showPartnerIdentity={false}
@@ -645,7 +649,6 @@ export function CrossPromotionPlanView({
                 }}
                 onResolved={(channelId, resolved) => {
                   resolvedTargets.current.set(channelId, resolved);
-                  if (channelId === "target:0") suggestTitleFromTrackingLink(resolved.inviteLink);
                 }}
                 outboundMode={outboundMode}
                 onOutboundModeChange={(value) => {
@@ -674,6 +677,7 @@ export function CrossPromotionPlanView({
                 mode={outboundMode}
                 onModeChange={setOutboundMode}
                 placementDateFor={(channelId) => publisherSettings.dates?.[channelId] || date}
+                exits={1 + additionalPublisherPosts.length}
                 publisherIds={publisherIds}
                 targetIds={targetIds}
                 date={date}

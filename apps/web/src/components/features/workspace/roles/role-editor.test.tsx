@@ -38,7 +38,47 @@ const crm: FeatureDefinition = {
   ],
 };
 
+const mtproto: FeatureDefinition = {
+  id: "mtproto",
+  labelKey: "features.mtproto.label",
+  descriptionKey: "features.mtproto.description",
+  surfaces: { navigation: [], search: [], dashboard: [] },
+  i18nNamespaces: ["common"],
+  permissions: [
+    { id: "mtproto.manageOwn", featureId: "mtproto", capability: "manageOwn", labelKey: "", descriptionKey: "", sensitivity: "critical" },
+    { id: "mtproto.manageAny", featureId: "mtproto", capability: "manageAny", labelKey: "", descriptionKey: "", sensitivity: "critical" },
+  ],
+};
+
 describe("RoleEditor", () => {
+  it("shows No access, not Full access, for a feature with only critical permissions in a new allowlist role", () => {
+    render(<RoleEditor open role={null} features={[mtproto]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "No access" }).className).toContain("bg-blue-600");
+    expect(screen.getByRole("button", { name: "Full access" }).className).not.toContain("bg-blue-600");
+    fireEvent.click(screen.getByRole("button", { name: "Full access" }));
+    expect(screen.getByRole("button", { name: "Full access" }).className).toContain("bg-blue-600");
+    fireEvent.click(screen.getByRole("button", { name: "Own data" }));
+    expect(screen.getByRole("button", { name: "Own data" }).className).toContain("bg-blue-600");
+  });
+
+  it.each(["ALLOWLIST", "DENYLIST"] as const)("revokes sensitive actions for View and No access in %s", (mode) => {
+    for (const level of ["View", "No access"]) {
+      const onSave = vi.fn();
+      const { unmount } = render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={onSave} />);
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Viewer" } });
+      if (mode === "DENYLIST") fireEvent.click(screen.getByText("Broad role with exceptions"));
+      fireEvent.click(screen.getByRole("button", { name: /advanced sensitive actions/i }));
+      const publish = screen.getByRole("checkbox", { name: /publish/i });
+      if (!(publish as HTMLInputElement).checked) fireEvent.click(publish);
+      fireEvent.click(screen.getByRole("button", { name: level }));
+      expect(publish).not.toBeChecked();
+      fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+      const saved = onSave.mock.calls[0][0];
+      expect(saved.permissionKeys.includes("posts.publish")).toBe(mode === "DENYLIST");
+      unmount();
+    }
+  });
+
   it("saves a picked icon and can grant every posts permission", () => {
     const onSave = vi.fn();
     render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={onSave} />);
@@ -89,5 +129,37 @@ describe("RoleEditor", () => {
         "adSales.crm.editAny",
       ]),
     }));
+  });
+});
+
+describe("RoleEditor saving", () => {
+  it("shows the modal loader and a disabled footer while saving, keeping typed data", () => {
+    render(<RoleEditor open role={null} features={[posts]} saving onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: /Save role/ })).toBeDisabled();
+    expect(screen.queryByText(/Processing|Saving…/)).toBeNull();
+  });
+
+  it("has no loader when idle", () => {
+    render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+  });
+
+  it("creates a read-only investor role from a preset", () => {
+    const onSave = vi.fn();
+    render(<RoleEditor open role={null} features={[posts, crm]} saving={false} onClose={vi.fn()} onSave={onSave} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preset: Investor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.name).toBe("Investor");
+    expect(saved.mode).toBe("ALLOWLIST");
+    expect(saved.permissionKeys.length).toBeGreaterThan(0);
+    expect(saved.permissionKeys.every((k: string) => /\.(view|viewOwn|viewAny)$/.test(k))).toBe(true);
+  });
+
+  it("hides presets when editing an existing role", () => {
+    const role = { id: "r", name: "X", mode: "ALLOWLIST", permissionKeys: [], version: 1 } as never;
+    render(<RoleEditor open role={role} features={[posts]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Preset: Investor" })).toBeNull();
   });
 });

@@ -3,6 +3,12 @@ import { createCollapsibleReplyKeyboard } from '@api/telegram/shared/markup/tele
 export type TelegramBotMessage = {
   text: string;
   parseMode?: string;
+  entities?: Array<{
+    type: string;
+    offset: number;
+    length: number;
+    custom_emoji_id?: string;
+  }>;
   removeReplyKeyboard?: boolean;
   removeInlineKeyboard?: boolean;
   inlineButtons?: Array<
@@ -26,6 +32,9 @@ export function telegramBotMessagePayload(
     chat_id: chatId,
     text: message.text,
     parse_mode: message.parseMode,
+    ...(message.entities?.length && !message.parseMode
+      ? { entities: message.entities }
+      : {}),
     reply_markup: message.removeReplyKeyboard
       ? { remove_keyboard: true }
       : message.removeInlineKeyboard

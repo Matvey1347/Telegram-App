@@ -148,7 +148,7 @@ export function MutualPromotionInviteLinksModal({
     return initial?.inviteLinkId !== draft.inviteLinkId;
   });
   return (
-    <Modal open={open} onClose={onClose} title="Edit invite links" size="md">
+    <Modal open={open} onClose={onClose} title="Edit invite links" size="md" loading={saving}>
       <div className="space-y-4">
         <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-100">
           Replacing a link in an active folder restarts attribution for that
@@ -326,12 +326,13 @@ export function MutualPromotionInviteLinksModal({
           </Button>
           <Button
             type="button"
-            disabled={saving || inviteLinks.isFetching || !changed}
+            loading={saving}
+            disabled={inviteLinks.isFetching || !changed}
             onClick={() =>
               void onSubmit({ participants: drafts }).catch(() => undefined)
             }
           >
-            {saving ? "Saving…" : "Save invite links"}
+            Save invite links
           </Button>
         </div>
       </div>

@@ -7,6 +7,9 @@ type GeneratedTransactionLinks = {
   recurringPaymentOccurrence: { id: string } | null;
   investmentCashFlow: { id: string } | null;
   originatedDebts?: Array<{ id: string }>;
+  debtGrowths?: Array<{ id: string }>;
+  refundOfId?: string | null;
+  refunds?: Array<{ id: string }>;
 };
 
 export function assertFinanceTransactionMutable(
@@ -17,7 +20,9 @@ export function assertFinanceTransactionMutable(
     transaction.debtSettlementReceipt ||
     transaction.recurringPaymentOccurrence ||
     transaction.investmentCashFlow ||
-    transaction.originatedDebts?.length
+    transaction.originatedDebts?.length ||
+    transaction.debtGrowths?.length ||
+    transaction.refundOfId || transaction.refunds?.length
   )
     throw new ConflictException(
       'Generated finance transactions must be changed through their source record',
@@ -39,6 +44,9 @@ export async function assertFinanceTransactionRemoved(
       recurringPaymentOccurrence: { select: { id: true } },
       investmentCashFlow: { select: { id: true } },
       originatedDebts: { select: { id: true }, take: 1 },
+      debtGrowths: { select: { id: true }, take: 1 },
+      refundOfId: true,
+      refunds: { select: { id: true }, take: 1 },
     },
   });
   if (transaction) assertFinanceTransactionMutable(transaction);

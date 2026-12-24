@@ -131,6 +131,34 @@ describe("FinanceAccountEditor", () => {
     expect(onBack).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["12,5", "12.5"],
+    ["-12,500000000000000001", "-12.500000000000000001"],
+    ["", undefined],
+  ])("validates and saves opening balance %j", async (input, expected) => {
+    api.createAccount.mockResolvedValue(account);
+    renderEditor({ creating: true });
+    const [name, balance] = screen.getAllByRole("textbox");
+    const save = screen.getByRole("button", { name: "Save" });
+
+    fireEvent.change(name, { target: { value: "Daily card" } });
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(balance, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+    }
+    expect(api.createAccount).not.toHaveBeenCalled();
+
+    fireEvent.change(balance, { target: { value: input } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.createAccount).toHaveBeenCalledWith(
+        "bot",
+        expect.objectContaining({ openingBalance: expected }),
+      ),
+    );
+  });
+
   it("does not turn a direct-create cache miss into a partial account list", async () => {
     api.createAccount.mockResolvedValue(account);
     const { client } = renderEditor({ creating: true }, false);

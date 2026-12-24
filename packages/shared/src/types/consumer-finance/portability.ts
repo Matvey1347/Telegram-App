@@ -39,6 +39,7 @@ export type ConsumerFinanceImportSection =
   | "reminders"
   | "debts"
   | "debtSettlementHistory"
+  | "debtGrowths"
   | "regularPayments"
   | "savingsGoals"
   | "savingsMovements"
@@ -125,6 +126,13 @@ export type ConsumerFinanceImportTransaction = RefRow & {
   occurredAt: string;
   description?: string | null;
   merchantDisplay?: string | null;
+  refund?: {
+    expenseRef: string;
+    participant: string;
+    debtRef?: string;
+    amountInExpenseCurrency: string;
+    share?: string;
+  };
   items?: Array<{
     displayName: string;
     quantity?: string | null;
@@ -271,6 +279,7 @@ export type ConsumerFinanceImportDebtSettlement = RefRow & {
   currency: string;
   balanceBefore: string;
   balanceAfter: string;
+  debtVersion?: number;
   occurredAt: string;
   createdAt: string;
   valuation?: {
@@ -290,12 +299,24 @@ export type ConsumerFinanceImportDocumentV2 = Omit<
 > & {
   version: 2;
   data: Omit<ConsumerFinanceImportDocumentV1["data"], "debts"> & {
-    debts?: Array<ConsumerFinanceImportDebt & {
-      originTransactionRef?: string | null;
-      emoji?: string | null;
-      version?: number;
-    }>;
+    debts?: Array<
+      ConsumerFinanceImportDebt & {
+        originTransactionRef?: string | null;
+        emoji?: string | null;
+        version?: number;
+      }
+    >;
     debtSettlementHistory?: ConsumerFinanceImportDebtSettlement[];
+    debtGrowths?: Array<
+      RefRow & {
+        debtRef: string;
+        transactionRef: string | null;
+        amount: string;
+        debtVersion?: number;
+        reversedDebtVersion?: number;
+        createdAt: string;
+      }
+    >;
   };
 };
 

@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import {
   ForbiddenException,
   Injectable,
@@ -370,7 +371,7 @@ export class TelegramSystemBotWorkspaceFlowService {
     const callback = (action: string) =>
       `sbw:${workflow.id}:${workflow.version}:${action}`;
     const heading =
-      payload.mode === 'CREATE' ? '➕ New workspace' : '✏️ Edit workspace';
+      payload.mode === 'CREATE' ? `${nxIcon('add')} New workspace` : `${nxIcon('edit')} Edit workspace`;
     let text = heading;
     let inline_keyboard: Array<
       Array<{
@@ -380,12 +381,12 @@ export class TelegramSystemBotWorkspaceFlowService {
         icon_custom_emoji_id?: string;
       }>
     > = [];
-    if (workflow.status === 'COMPLETED') text = '✅ Workspace saved.';
+    if (workflow.status === 'COMPLETED') text = `${nxIcon('successful')} Workspace saved.`;
     else if (workflow.status === 'CANCELLED')
       text = 'Workspace changes cancelled.';
     else if (workflow.step === 'CHOOSE_FIELD') {
       text += `\n\nCurrent name: ${payload.name}`;
-      const icon = storedTelegramIconPresentation(payload.iconSource, '🏢');
+      const icon = storedTelegramIconPresentation(payload.iconSource, nxIcon('workspace'));
       const customEmojiId =
         icon.type === 'unicode' ? icon.telegramCustomEmojiId : null;
       inline_keyboard = [
@@ -396,7 +397,7 @@ export class TelegramSystemBotWorkspaceFlowService {
           },
           {
             text: telegramBotEditButtonText(
-              customEmojiId ? null : icon.type === 'image' ? '🖼️' : icon.value,
+              customEmojiId ? null : icon.type === 'image' ? nxIcon('media') : icon.value,
             ),
             callback_data: callback('icon'),
             ...(customEmojiId ? { icon_custom_emoji_id: customEmojiId } : {}),
@@ -433,7 +434,7 @@ export class TelegramSystemBotWorkspaceFlowService {
     }
     const card = {
       chat_id: scope.chatId,
-      text: telegramMarkupToHtml(error ? `${text}\n\n⚠️ ${error}` : text),
+      text: telegramMarkupToHtml(error ? `${text}\n\n${nxIcon('error')} ${error}` : text),
       parse_mode: 'HTML' as const,
       ...(inline_keyboard.length ? { reply_markup: { inline_keyboard } } : {}),
     };

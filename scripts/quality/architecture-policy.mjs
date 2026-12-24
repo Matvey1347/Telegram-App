@@ -96,6 +96,20 @@ allowPattern(
   "A visible AI Posting console checks one persisted, active run every five seconds when its original stream is unavailable.",
   "Stop at completion, a stale server checkpoint, repeated request failure or unmount. Replace if a shared resumable stream becomes available.",
 );
+allowPattern(
+  "frontend-polling",
+  "apps/web/src/components/features/operations/ai/ai-subscription-card.tsx",
+  1,
+  "An owner-started ChatGPT sign-in is read every three seconds only while its one-time code waits for approval.",
+  "Stops on approval, failure, cancel, the code's 15-minute expiry or unmount. Replace if a shared server-to-browser event channel appears.",
+);
+allowPattern(
+  "frontend-polling",
+  "apps/web/src/providers/workspace-jobs-provider.tsx",
+  1,
+  "A visible tab reads one unfinished server job of the signed-in user at the pace the server returns: 2 to 5 seconds, or the wait until the next retry.",
+  "Stops when the job finishes or is gone, while the tab is hidden and on sign-out; slows to 15 seconds after a failed read. Sections must not add their own job polling: docs/architecture/SERVER_JOBS.md. Replace if a shared server-to-browser event channel for jobs appears.",
+);
 function importException(source, target) {
   return LEGACY_IMPORT_EXCEPTIONS.get(`${source}::${target}`);
 }
@@ -251,6 +265,14 @@ function importRule(source, specifier, target) {
   return null;
 }
 
+// Modals that legitimately report streaming multi-item progress (bulk imports,
+// folder activation, bulk publication deletion), not a plain create/save/delete.
+export const MODAL_PROGRESS_ALLOWED = new Set([
+  "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-details-dialog.tsx",
+  "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-folder-modals.tsx",
+  "products/finance/web/components/shared/finance-import-modal.tsx",
+]);
+
 export function inspectArchitectureSource(file, source) {
   const normalizedFile = normalize(file);
   const failures = [];
@@ -294,6 +316,19 @@ export function inspectArchitectureSource(file, source) {
       `${normalizedFile} imports low-level modal draft storage (${lowLevelDraftStorageFunctions.join(
         ", ",
       )}); feature code must use useWorkspaceModalDrafts.`,
+    );
+  }
+
+  if (
+    /(?:modal|dialog)s?\.tsx$/u.test(normalizedFile) &&
+    !/\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(normalizedFile) &&
+    (within(normalizedFile, "apps/web/src") ||
+      within(normalizedFile, "products/finance/web")) &&
+    !MODAL_PROGRESS_ALLOWED.has(normalizedFile) &&
+    /\b(?:startOperation|setProgress)\b/u.test(source)
+  ) {
+    failures.push(
+      `${normalizedFile} calls startOperation/setProgress in a modal; a create/save/delete shows the Modal body loader (loading) and one compact alert (docs/design-system/FORM_PATTERNS.md).`,
     );
   }
 

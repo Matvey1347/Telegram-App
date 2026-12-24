@@ -2,6 +2,7 @@
 
 import { canRetryTelegramAiPostingText, isTelegramAiPostingEmptyTextFailure, telegramAiPostingRunSlots } from "@telegram-system/shared";
 import { AiPostingWatermarkPreview, type AiPostingWatermarkPreviewSettings } from "./ai-posting-watermark-preview";
+import { fingerprintAiPostingSource, useAiPostingWatermarkRender } from "./use-ai-posting-watermark-render";
 import type {
   ResolvedEmoji,
   TelegramCustomEmojiPackSummary,
@@ -133,6 +134,14 @@ export function AiPostingPublicationCarousel({
   };
   const changedText = post ? hasUnsavedText(run, index, post) : false;
   const disabled = processing || pending || saved;
+  const watermarkRender = useAiPostingWatermarkRender({
+    channelId,
+    runId: run.id,
+    index,
+    active: Boolean(post?.imageUrl && post.imagePreviewUrl && watermarkPreview?.enabled && channelPhotoUrl),
+    sourceKey: `${post?.imagePreviewUrl ?? ""}|${channelPhotoUrl ? fingerprintAiPostingSource(channelPhotoUrl) : ""}`,
+    settings: watermarkPreview,
+  });
 
   if (!slots.length) return null;
   const navigation = navigationCount > 1 && (
@@ -225,8 +234,10 @@ export function AiPostingPublicationCarousel({
               mediaPreview={post.imageUrl && watermarkPreview ? (
                 <AiPostingWatermarkPreview
                   imageUrl={post.imagePreviewUrl || post.imageUrl}
-                  legacy={!post.imagePreviewUrl}
+                  storedImageOnly={!post.imagePreviewUrl}
                   avatarUrl={channelPhotoUrl}
+                  renderedUrl={watermarkRender.renderedUrl}
+                  rendering={watermarkRender.rendering}
                   settings={watermarkPreview}
               />
             ) : undefined}
@@ -319,11 +330,11 @@ export function AiPostingPublicationCarousel({
               prepareDraft={channelId && post.imageUrl && watermarkPreview ? async () => {
                 if (!post.imagePreviewUrl)
                   throw new Error("У этого фото нет оригинала без водяного знака. Обновите медиа, чтобы отправить его с новым знаком.");
-                const { enabled, size, opacity, x, y } = watermarkPreview;
+                const { enabled, size, opacity, x, y, glass, look } = watermarkPreview;
                 try {
                   const { data } = await api.post<{ imageUrl: string }>(
                     `/telegram-channels/${channelId}/ai-posting/test-runs/${run.id}/bot-image`,
-                    { index, enabled, size, opacity, x, y },
+                    { index, enabled, size, opacity, x, y, glass, look },
                   );
                   return { ...botDraft, imageUrls: [data.imageUrl] };
                 } catch {

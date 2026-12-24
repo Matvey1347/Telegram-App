@@ -77,10 +77,12 @@ export type ChatMessageActions = {
   onReply?: (message: ChatMessage) => void;
   onEdit?: (message: ChatMessage) => void;
   onDelete?: (message: ChatMessage) => void;
+  onDeleteForMe?: (message: ChatMessage) => void;
   onReact?: (message: ChatMessage, anchor: ChatActionAnchor) => void;
   reactionChoices?: readonly string[];
   onQuickReact?: (message: ChatMessage, emoji: string) => void;
   forwardRecipients?: (message: ChatMessage, dismiss: () => void) => ReactNode;
   onForward?: (message: ChatMessage) => void;
-  onJumpToReply?: (messageId: string) => void;
+  /** Return false when the original is unavailable so the quote expands in place. */
+  onJumpToReply?: (messageId: string) => boolean | void;
 };

@@ -1,6 +1,9 @@
 "use client";
 
-import { PromoPicker, type PromoChoice } from "@/components/features/growth/ad-campaigns/promo-picker";
+import {
+  PromoPicker,
+  type PromoChoice,
+} from "@/components/features/growth/ad-campaigns/promo-picker";
 import { useCallback, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -28,6 +31,10 @@ import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { telegramChannelNetworksApi } from "@/lib/api";
 import { networkKeys } from "@/lib/query-keys";
 import type { BotAdPlacementSeed } from "./bot-ad-placement-dialogs";
+import {
+  botAdCampaignAutoName,
+  nextBotAdCampaignTitle,
+} from "./bot-ad-campaign-auto-name";
 
 type CampaignDraft = {
   title: string;
@@ -116,8 +123,23 @@ export function BotAdCampaignDialog({
     iconId,
     icon,
   } = form;
+  const autoTitle = useRef<string | null>(seed.promo?.title ?? null);
   const patch = (value: Partial<CampaignDraft>) =>
-    setForm((current) => ({ ...current, ...value }));
+    setForm((current) => {
+      const next = { ...current, ...value };
+      if (value.date === undefined && value.promoId === undefined) return next;
+      const promoTitle =
+        promos.find(({ id }) => id === next.promoId)?.title ?? "";
+      const generated = botAdCampaignAutoName(next.date, promoTitle);
+      const title = nextBotAdCampaignTitle(
+        next.title,
+        autoTitle.current,
+        generated,
+      );
+      if (title === null) return next;
+      autoTitle.current = title;
+      return { ...next, title };
+    });
   const initial = useCallback(() => initialDraft(seed), [seed]);
   const normalize = useCallback(
     (value: unknown) => normalizeCampaignDraft(value, initial()),
@@ -231,7 +253,47 @@ export function BotAdCampaignDialog({
   }
 
   return (
-    <Modal open title="Create placement campaign" size="sm" onClose={close}>
+    <Modal
+      open
+      title="Create placement campaign"
+      size="sm"
+      loading={pending}
+      onClose={close}
+      footer={
+        drafts.pendingDrafts.length ? undefined : (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={close}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={drafts.showDraftPicker}
+              disabled={
+                pending ||
+                !drafts.currentDraft ||
+                JSON.stringify(form) === JSON.stringify(initial())
+              }
+            >
+              Save as draft
+            </Button>
+            <Button
+              type="submit"
+              form="bot-ad-campaign-form"
+              loading={pending}
+              disabled={disabled}
+            >
+              Create campaign
+            </Button>
+          </div>
+        )
+      }
+    >
       {drafts.pendingDrafts.length ? (
         <ModalDraftPicker
           drafts={drafts.pendingDrafts}
@@ -241,6 +303,7 @@ export function BotAdCampaignDialog({
         />
       ) : (
         <form
+          id="bot-ad-campaign-form"
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
@@ -278,7 +341,10 @@ export function BotAdCampaignDialog({
               onChange={(id) => patch({ promoId: id })}
               disabled={pending || loading}
               placeholder="Select promo"
-              promos={promos.map((promo) => ({ ...promo, status: promo.archivedAt ? "archived" : "active" }))}
+              promos={promos.map((promo) => ({
+                ...promo,
+                status: promo.archivedAt ? "archived" : "active",
+              }))}
             />
           </FormField>
           <div className="space-y-2">
@@ -296,15 +362,16 @@ export function BotAdCampaignDialog({
               <FormField label="Publishing channels" required>
                 <MultiSelect
                   ariaLabel="Publishing channels"
+                  compactSelectedAfter={1}
                   value={channelIds}
                   onChange={(channelIds) => patch({ channelIds })}
                   disabled={pending || loading}
                   placeholder="Select channels"
                   options={channels.map(
-                    ({ id, title, isTest, avatarPresentation }) => ({
+                    ({ id, title, avatarPresentation }) => ({
                       value: id,
                       label: title,
-                      badge: isTest ? "Test" : undefined,
+                      iconFallback: title,
                       iconPresentation: avatarPresentation ?? undefined,
                     }),
                   )}
@@ -382,31 +449,6 @@ export function BotAdCampaignDialog({
             <FormError message="Choose a future date and time." />
           )}
           {error && <FormError message={error} />}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={close}
-              disabled={pending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={drafts.showDraftPicker}
-              disabled={
-                pending ||
-                !drafts.currentDraft ||
-                JSON.stringify(form) === JSON.stringify(initial())
-              }
-            >
-              Save as draft
-            </Button>
-            <Button type="submit" disabled={disabled}>
-              {pending ? "Creating…" : "Create campaign"}
-            </Button>
-          </div>
         </form>
       )}
     </Modal>

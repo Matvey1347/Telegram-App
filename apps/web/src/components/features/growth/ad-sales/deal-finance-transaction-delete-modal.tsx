@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Input, Modal } from "@/components/ui/primitives";
-
-const confirmation = "finance transaction";
+import { Button, Modal } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 
 export function DealFinanceTransactionDeleteModal({
   dealAmount,
@@ -16,11 +15,34 @@ export function DealFinanceTransactionDeleteModal({
   onClose: () => void;
   onConfirm: (clearDealAmount: boolean) => Promise<void>;
 }) {
-  const [value, setValue] = useState("");
   const [clearDealAmount, setClearDealAmount] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const action = useModalAction();
+  const saving = action.pending;
+  const confirmDelete = async () => {
+    const result = await action.run(() => onConfirm(clearDealAmount), {
+      successMessage: "Finance transaction deleted.",
+    });
+    if (result.status === "success") onClose();
+  };
   return (
-    <Modal open onClose={onClose} title="Delete finance transaction">
+    <Modal
+      open
+      loading={saving}
+      onClose={onClose}
+      title="Delete finance transaction"
+      footer={
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="danger"
+            loading={saving}
+            onClick={() => void confirmDelete()}
+          >
+            Delete
+          </Button>
+        </div>
+      }
+    >
       <p className="text-sm text-neutral-300">
         The linked Finance transaction and payment record will be deleted.
       </p>
@@ -42,40 +64,6 @@ export function DealFinanceTransactionDeleteModal({
           </span>
         </span>
       </label>
-      <p className="mb-2 mt-4 text-sm text-neutral-300">
-        Type {confirmation} to confirm deletion.
-      </p>
-      <Input
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder={confirmation}
-      />
-      <div className="mt-4 flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={onClose}
-          disabled={saving}
-        >
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          variant="danger"
-          disabled={saving || value !== confirmation}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              await onConfirm(clearDealAmount);
-              onClose();
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          {saving ? "Deleting…" : "Delete transaction"}
-        </Button>
-      </div>
     </Modal>
   );
 }

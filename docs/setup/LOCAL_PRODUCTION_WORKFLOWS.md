@@ -147,3 +147,30 @@ test before admitting the action.
 See [Codex production workflow](../production-codex-workflow.md) for release
 dependencies and [publication reliability](../telegram/PUBLICATION_RELIABILITY.md)
 for unknown outcomes and deadline regressions.
+
+## Acceptance preflight (read-only)
+
+Before a manual or agent acceptance run on production, confirm the deployed
+version and the private test scope. `pnpm production:acceptance-preflight`
+opens no connection and reads no credentials. Pass the values you already
+read through approved read-only paths:
+
+```sh
+pnpm production:acceptance-preflight \
+  --expected-sha <full commit under acceptance> \
+  --deployed-sha <commit of the active Nexeloq API deployment> \
+  --channels <rows.json>
+```
+
+- `--deployed-sha` comes from the Railway deployment list, `meta.commitHash`
+  of the SUCCESS deployment for the Nexeloq API service.
+- `rows.json` is an array of `TelegramChannel` rows with `id`, `workspaceId`,
+  `title`, `username`, `currentSubscribersCount` and `hasTelegramChat`
+  (`telegramChatId IS NOT NULL`). Use a SELECT-only query and never write chat
+  IDs into the repository.
+
+Exit code 0 means both checks passed. Exit code 1 means a check failed. Exit
+code 2 means invalid arguments or input. The scope check needs one workspace
+with two distinct channels that pass the same guard as the publication smoke.
+Missing or failing scope is a blocker for live acceptance, not a reason to
+publish test data.

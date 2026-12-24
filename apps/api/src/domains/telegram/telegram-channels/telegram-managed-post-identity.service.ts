@@ -1,11 +1,12 @@
+import { TelegramManagedPostIdentityReconcileService } from './telegram-managed-post-identity-reconcile.service';
+import { normalizeTelegramPlainText } from './telegram-managed-post-identity-text';
 import {
-  normalizeManagedPostMarkup,
-  normalizeTelegramPlainText,
-} from './telegram-managed-post-identity-text';
-import { BadRequestException, Injectable } from '@nestjs/common';
+  normalizedPlainText,
+  primaryMessageId,
+} from './managed-post-identity-normalize';
+import { Injectable } from '@nestjs/common';
 import {
   TelegramManagedPostIdVerificationStatus,
-  TelegramManagedPostLinkSource,
   TelegramManagedPostOrigin,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
@@ -22,12 +23,16 @@ import { telegramHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegra
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
 import {
   MANAGED_POST_DEPENDENT_REPAIR_PENDING_NOTE,
-  MANAGED_POST_IDENTITY_RETRY_MS,
-  MANAGED_POST_MISSING_IDENTITY_RETRY_MS,
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
-import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
+import { publishedIdentityMatches } from './managed-post-identity-sequences';
+import type { NativeScheduleEvidence } from './managed-post-missed-native-schedule';
+import { selectPublishedIdentityMatch } from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import {
+  updateIdentityIfUnchanged,
+  type IdentityWritePost,
+} from './managed-post-identity-write';
 
 export type ManagedPostIdentityMessage = {
   id: string;
@@ -38,7 +43,12 @@ export type ManagedPostIdentityMessage = {
   html?: string;
 };
 
-type IdentityCandidate = {
+export type IdentityHistory = Partial<NativeScheduleEvidence> & {
+  published: ManagedPostIdentityMessage[];
+  recentPublished: ManagedPostIdentityMessage[];
+};
+
+export type IdentityCandidate = {
   text: string | null;
   imageCount: number;
   publishMode: string | null;
@@ -57,104 +67,31 @@ type ManagedPostIdentityReconcileSummary = {
 
 @Injectable()
 export class TelegramManagedPostIdentityService {
-  private readonly publicationMatchWindowMs = 6 * 60 * 60 * 1000;
   readonly dependentRepairPendingNote =
     MANAGED_POST_DEPENDENT_REPAIR_PENDING_NOTE;
 
   constructor(private readonly prisma?: PrismaService) {}
 
   normalizedPlainText(value: string) {
-    return normalizeManagedPostMarkup(value);
+    return normalizedPlainText(value);
   }
 
   findPublishedIdentity(
     post: IdentityCandidate,
     recentPublished: ManagedPostIdentityMessage[],
+    ownSlot = false,
+    claimed?: ReadonlySet<string>,
   ) {
-    const expected = this.normalizedPlainText(post.text || '');
-    if (!expected) return null;
-    const ordered = [...recentPublished].sort(
-      (left, right) => Number(left.id) - Number(right.id),
+    return selectPublishedIdentityMatch(
+      publishedIdentityMatches(post, recentPublished),
+      post.scheduledAt,
+      ownSlot,
+      claimed,
     );
-    const matches: Array<{
-      messageIds: string[];
-      matchedMessage: ManagedPostIdentityMessage;
-    }> = [];
-    for (let start = 0; start < ordered.length; start += 1) {
-      for (
-        let end = start;
-        end < Math.min(ordered.length, start + post.imageCount + 10);
-        end += 1
-      ) {
-        const sequence = ordered.slice(start, end + 1);
-        const dated = sequence.filter((message) => message.date);
-        if (
-          dated.length > 1 &&
-          new Date(dated[dated.length - 1].date!).getTime() -
-            new Date(dated[0].date!).getTime() >
-            120_000
-        ) {
-          break;
-        }
-        const visible = sequence
-          .map((message) => message.text || '')
-          .filter(Boolean)
-          .join('\n\n');
-        if (normalizeTelegramPlainText(visible) !== expected) continue;
-        const matched = sequence.findLast((message) => Boolean(message.text));
-        if (!matched) continue;
-        if (post.scheduledAt && matched.date) {
-          const distance = Math.abs(
-            new Date(matched.date).getTime() - post.scheduledAt.getTime(),
-          );
-          const matchWindowMs =
-            post.origin === TelegramManagedPostOrigin.TELEGRAM
-              ? 24 * 60 * 60_000
-              : this.publicationMatchWindowMs;
-          if (distance > matchWindowMs) continue;
-        }
-        const media = sequence.filter((message) => message.hasMedia);
-        // Telegram reports generated link previews as media too. A text-only
-        // managed post can therefore have remote media without containing an
-        // uploaded image; exact text and publication time still identify it.
-        if (post.imageCount > 0 && media.length !== post.imageCount) continue;
-        if (
-          post.imageCount > 1 &&
-          media.some((message) => message.groupedId) &&
-          new Set(media.map((message) => message.groupedId)).size !== 1
-        ) {
-          continue;
-        }
-        if (
-          post.publishMode === 'IMAGES_THEN_TEXT' &&
-          post.imageCount > 0 &&
-          !sequence.some((message) => !message.hasMedia && message.text)
-        ) {
-          continue;
-        }
-        matches.push({
-          messageIds: sequence.map((message) => message.id),
-          matchedMessage: matched,
-        });
-      }
-    }
-    const byPublishedMessage = new Map<string, (typeof matches)[number]>();
-    for (const match of matches) {
-      const current = byPublishedMessage.get(match.matchedMessage.id);
-      if (!current || match.messageIds.length < current.messageIds.length) {
-        byPublishedMessage.set(match.matchedMessage.id, match);
-      }
-    }
-    const unique = [...byPublishedMessage.values()];
-    return unique.length === 1 ? unique[0] : null;
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
-    if (!messageIds.length) return null;
-    if (imageCount > 1) {
-      return messageIds[Math.min(imageCount - 1, messageIds.length - 1)];
-    }
-    return messageIds[0];
+    return primaryMessageId(messageIds, imageCount);
   }
 
   findLegacyPublishedIdentity(
@@ -358,39 +295,11 @@ export class TelegramManagedPostIdentityService {
   }
 
   async updateIdentityIfUnchanged(
-    post: {
-      id: string;
-      telegramLinkSource: TelegramManagedPostLinkSource;
-      telegramMessageIds: string[];
-      telegramScheduledMessageIds: string[];
-    },
+    post: IdentityWritePost,
     data: Record<string, unknown>,
     targetDelegate?: unknown,
   ) {
-    if (!this.prisma) return false;
-    const delegate = (targetDelegate ??
-      this.prisma.telegramManagedPost) as unknown as {
-      updateMany?: (
-        args: Record<string, unknown>,
-      ) => Promise<{ count: number }>;
-      update: (args: Record<string, unknown>) => Promise<unknown>;
-    };
-    if (delegate.updateMany) {
-      const result = await delegate.updateMany({
-        where: {
-          id: post.id,
-          telegramLinkSource: post.telegramLinkSource,
-          telegramMessageIds: { equals: post.telegramMessageIds },
-          telegramScheduledMessageIds: {
-            equals: post.telegramScheduledMessageIds,
-          },
-        },
-        data,
-      });
-      return result.count === 1;
-    }
-    await delegate.update({ where: { id: post.id }, data });
-    return true;
+    return updateIdentityIfUnchanged(this.prisma, post, data, targetDelegate);
   }
 
   async repairDependants(params: {
@@ -487,312 +396,14 @@ export class TelegramManagedPostIdentityService {
     }
   }
 
-  async reconcile(params: {
-    workspaceId: string;
-    channelId?: string;
-    postId?: string;
-    explicit?: boolean;
-    publishedOnly?: boolean;
-    loadRemote: (
-      channelId: string,
-      posts: any[],
-    ) => Promise<{
-      published: ManagedPostIdentityMessage[];
-      recentPublished: ManagedPostIdentityMessage[];
-    }>;
-    repairDependants: (
-      workspaceId: string,
-      channelId: string,
-      postId: string,
-      publishedAt: Date,
-    ) => Promise<void>;
-  }) {
-    if (!this.prisma) throw new Error('Prisma is required for reconciliation');
-    const now = new Date();
-    let posts = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        workspaceId: params.workspaceId,
-        ...(params.channelId ? { telegramChannelId: params.channelId } : {}),
-        ...(params.postId ? { id: params.postId } : {}),
-        ...(params.explicit
-          ? {
-              status: params.publishedOnly
-                ? TelegramManagedPostStatus.PUBLISHED
-                : { not: TelegramManagedPostStatus.DRAFT },
-              ...(params.publishedOnly
-                ? {
-                    telegramIdVerificationStatus:
-                      TelegramManagedPostIdVerificationStatus.UNVERIFIED,
-                  }
-                : {}),
-            }
-          : {
-              ...managedPostIdentityReadyWhere(now),
-            }),
-      },
-      include: { telegramChannel: true },
-      // Automatic confirmation gets the existing bounded batch first;
-      // PostgreSQL enum order places UNVERIFIED before MISSING. Preserve
-      // explicit review ordering and the same per-workspace limit.
-      orderBy: [
-        ...(!params.explicit
-          ? [{ telegramIdVerificationStatus: 'asc' as const }]
-          : []),
-        { scheduledAt: 'asc' },
-        { id: 'asc' },
-      ],
-      take: params.explicit ? 100 : 25,
-    });
-    if (!params.explicit && this.prisma.telegramManagedPost.updateMany) {
-      const claimed = [] as typeof posts;
-      for (const post of posts) {
-        const retryMs =
-          post.telegramIdVerificationStatus ===
-          TelegramManagedPostIdVerificationStatus.MISSING
-            ? MANAGED_POST_MISSING_IDENTITY_RETRY_MS
-            : MANAGED_POST_IDENTITY_RETRY_MS;
-        const claim = await this.prisma.telegramManagedPost.updateMany({
-          where: {
-            id: post.id,
-            telegramIdVerificationStatus: post.telegramIdVerificationStatus,
-            OR: [
-              { telegramIdLastCheckedAt: null },
-              {
-                telegramIdLastCheckedAt: {
-                  lte: new Date(now.getTime() - retryMs),
-                },
-              },
-            ],
-          },
-          data: { telegramIdLastCheckedAt: now },
-        });
-        if (claim.count === 1) claimed.push(post);
-      }
-      posts = claimed;
-    }
-    const result = {
-      checked: 0,
-      verified: 0,
-      corrected: 0,
-      manualMismatch: 0,
-      missing: 0,
-      skipped: 0,
-    };
-    const byChannel = new Map<string, typeof posts>();
-    for (const post of posts) {
-      byChannel.set(post.telegramChannelId, [
-        ...(byChannel.get(post.telegramChannelId) ?? []),
-        post,
-      ]);
-    }
-    for (const [channelId, channelPosts] of byChannel) {
-      let remote;
-      try {
-        remote = await params.loadRemote(channelId, channelPosts);
-      } catch (error) {
-        if (params.explicit) throw error;
-        result.skipped += channelPosts.length;
-        continue;
-      }
-      for (const post of channelPosts) {
-        result.checked += 1;
-        // GramJS currently exposes Bot API rich messages without their rich
-        // text blocks. Verify those messages by the exact journaled ID returned
-        // by sendRichMessage instead of incorrectly marking them as missing.
-        const richMessages =
-          post.publishMode === 'RICH_MESSAGE' &&
-          post.telegramMessageIds.length > 0
-            ? post.telegramMessageIds.map((messageId) =>
-                remote.published.find((message) => message.id === messageId),
-              )
-            : [];
-        const richMatch =
-          richMessages.length > 0 && richMessages.every(Boolean)
-            ? {
-                messageIds: [...post.telegramMessageIds],
-                matchedMessage: richMessages[0]!,
-              }
-            : null;
-        const match =
-          richMatch ??
-          this.findPublishedIdentity(
-            {
-              text: post.text,
-              imageCount: normalizeTelegramPostMediaItems(
-                post.mediaItems,
-                post.imageUrls,
-              ).length,
-              publishMode: post.publishMode,
-              scheduledAt: post.scheduledAt ?? post.publishedAt,
-              origin: post.origin,
-            },
-            remote.recentPublished,
-          );
-        const currentIdsMatch =
-          Boolean(match) &&
-          match!.messageIds.length === post.telegramMessageIds.length &&
-          match!.messageIds.every(
-            (id, index) => id === post.telegramMessageIds[index],
-          );
-        const checkedAt = new Date();
-        if (post.telegramLinkSource === TelegramManagedPostLinkSource.MANUAL) {
-          const verification = currentIdsMatch
-            ? TelegramManagedPostIdVerificationStatus.VERIFIED
-            : match
-              ? TelegramManagedPostIdVerificationStatus.MISMATCH
-              : TelegramManagedPostIdVerificationStatus.MISSING;
-          const updated = await this.updateIdentityIfUnchanged(post, {
-            telegramIdVerificationStatus: verification,
-            telegramIdVerifiedAt: currentIdsMatch ? checkedAt : null,
-            telegramIdLastCheckedAt: checkedAt,
-          });
-          if (!updated) {
-            result.skipped += 1;
-            continue;
-          }
-          if (verification === 'VERIFIED') result.verified += 1;
-          else if (verification === 'MISMATCH') result.manualMismatch += 1;
-          else result.missing += 1;
-          continue;
-        }
-        if (!match) {
-          if (
-            // An automatic bounded history check cannot prove absence of an
-            // imported schedule. Retain it for explicit evidence-based repair.
-            params.explicit &&
-            post.origin === TelegramManagedPostOrigin.TELEGRAM &&
-            post.remoteImportKey &&
-            post.status === TelegramManagedPostStatus.SCHEDULED &&
-            post.telegramIdVerificationStatus ===
-              TelegramManagedPostIdVerificationStatus.MISSING
-          ) {
-            const removed = await removeConfirmedMissingTelegramImport(
-              this.prisma,
-              {
-                ...post,
-                workspaceId: params.workspaceId,
-                remoteImportKey: post.remoteImportKey,
-              },
-            );
-            if (removed) result.missing += 1;
-            else result.skipped += 1;
-            continue;
-          }
-          const graceExpired =
-            params.explicit ||
-            Boolean(
-              post.scheduledAt &&
-              checkedAt.getTime() - post.scheduledAt.getTime() >= 15 * 60_000,
-            );
-          const updated = await this.updateIdentityIfUnchanged(post, {
-            telegramIdLastCheckedAt: checkedAt,
-            ...(graceExpired
-              ? {
-                  telegramIdVerificationStatus:
-                    TelegramManagedPostIdVerificationStatus.MISSING,
-                }
-              : {}),
-          });
-          if (!updated) {
-            result.skipped += 1;
-            continue;
-          }
-          if (graceExpired) result.missing += 1;
-          else result.skipped += 1;
-          continue;
-        }
-        const urls = match.messageIds.flatMap((messageId) => {
-          const url = buildStableTelegramPostUrl({
-            telegramChatId: post.telegramChannel.telegramChatId,
-            messageId,
-          });
-          return url ? [url] : [];
-        });
-        const primaryId = this.primaryMessageId(
-          match.messageIds,
-          normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
-            .length,
-        );
-        const primaryUrl = primaryId
-          ? buildStableTelegramPostUrl({
-              telegramChatId: post.telegramChannel.telegramChatId,
-              messageId: primaryId,
-            })
-          : null;
-        const orderedUrls = primaryUrl
-          ? [primaryUrl, ...urls.filter((url) => url !== primaryUrl)]
-          : urls;
-        const corrected =
-          post.telegramMessageIds.join(',') !== match.messageIds.join(',');
-        const publishedAt = match.matchedMessage.date
-          ? new Date(match.matchedMessage.date)
-          : (post.scheduledAt ?? checkedAt);
-        const identityUpdated = await this.updateIdentityIfUnchanged(post, {
-          status: TelegramManagedPostStatus.PUBLISHED,
-          telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
-          telegramScheduledMessageIds: [],
-          telegramMessageIds: match.messageIds,
-          telegramMessageUrls: orderedUrls,
-          scheduledAt: null,
-          publishedAt,
-          deleteAt: post.deleteAfterHours
-            ? new Date(
-                publishedAt.getTime() + post.deleteAfterHours * 3_600_000,
-              )
-            : null,
-          telegramIdVerificationStatus:
-            TelegramManagedPostIdVerificationStatus.VERIFIED,
-          telegramIdVerifiedAt: checkedAt,
-          telegramIdLastCheckedAt: checkedAt,
-          lastTelegramSyncedAt: checkedAt,
-          lastTelegramSyncNote:
-            'Published Telegram identity verified remotely.',
-          lastError: null,
-        });
-        if (!identityUpdated) {
-          result.skipped += 1;
-          continue;
-        }
-        try {
-          await params.repairDependants(
-            params.workspaceId,
-            post.telegramChannelId,
-            post.id,
-            publishedAt,
-          );
-          result.verified += 1;
-          if (corrected) result.corrected += 1;
-        } catch {
-          const retryData = {
-            telegramIdVerificationStatus:
-              TelegramManagedPostIdVerificationStatus.UNVERIFIED,
-            telegramIdVerifiedAt: null,
-            telegramIdLastCheckedAt: checkedAt,
-            lastTelegramSyncNote: this.dependentRepairPendingNote,
-          };
-          const delegate = this.prisma.telegramManagedPost as unknown as {
-            updateMany?: (args: Record<string, unknown>) => Promise<unknown>;
-            update: (args: Record<string, unknown>) => Promise<unknown>;
-          };
-          if (delegate.updateMany) {
-            await delegate.updateMany({
-              where: {
-                id: post.id,
-                telegramLinkSource: TelegramManagedPostLinkSource.AUTO,
-                telegramMessageIds: { equals: match.messageIds },
-              },
-              data: retryData,
-            });
-          } else {
-            await delegate.update({
-              where: { id: post.id },
-              data: retryData,
-            });
-          }
-          result.skipped += 1;
-        }
-      }
-    }
-    return result;
+  async reconcile(
+    params: Parameters<
+      TelegramManagedPostIdentityReconcileService['reconcile']
+    >[0],
+  ) {
+    return new TelegramManagedPostIdentityReconcileService(
+      this.prisma,
+      this,
+    ).reconcile(params);
   }
 }

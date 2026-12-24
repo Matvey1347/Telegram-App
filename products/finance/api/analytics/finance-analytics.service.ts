@@ -1,12 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { CurrencyConversionService } from '@api/common/currency-conversion.service';
-import { PrismaService } from '@api/prisma/prisma.service';
-import { financeAnalyticsDateRange } from '@consumer-finance/api/ledger/finance-history-date-range';
+import { Injectable } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { CurrencyConversionService } from "@api/common/currency-conversion.service";
+import { PrismaService } from "@api/prisma/prisma.service";
+import { financeAnalyticsDateRange } from "@consumer-finance/api/ledger/finance-history-date-range";
 import {
   currentFinancePresentationRate,
   type FinanceProfileContext,
-} from '@consumer-finance/api/ledger/finance-transaction-valuation';
+} from "@consumer-finance/api/ledger/finance-transaction-valuation";
 import {
   financeAnalyticsView,
   type FinanceAnalyticsAccountRow,
@@ -18,11 +18,89 @@ import {
   type FinanceAnalyticsSummaryRow,
   type FinanceAnalyticsTimelineRow,
   type FinanceSavingsAnalyticsRow,
-} from '@consumer-finance/api/analytics/finance-analytics-view';
-import { FinanceAssetSummaryService } from '@consumer-finance/api/assets/finance-asset-summary.service';
+} from "@consumer-finance/api/analytics/finance-analytics-view";
+import { FinanceAssetSummaryService } from "@consumer-finance/api/assets/finance-asset-summary.service";
 
 const MAX_BREAKDOWN_ROWS = 400;
 const MAX_LEGACY_CURRENCIES = 100;
+
+// Subtract adjacent cumulative shares in the storage precision (Decimal(65,30)).
+// Integer division of scaled numerics keeps the last cumulative share exact.
+function categoryShare(amount: Prisma.Sql) {
+  return Prisma.sql`
+    (div(${amount} * 1e30 * part."runningTotal", t."amount")
+      - div(${amount} * 1e30 * (part."runningTotal" - part."totalAmount"), t."amount")) * 1e-30`;
+}
+
+function transactionAmountColumns(currency: string) {
+  return Prisma.sql`
+      SUM(CASE WHEN t."purpose" IN ('INVESTMENT_CONTRIBUTION', 'INVESTMENT_RETURN')
+        THEN t."amount" ELSE t."economicAmount" END) FILTER (
+        WHERE t."currency" = ${currency}
+          AND t."valuationCurrency" = 'USD'
+          AND t."amountInValuationCurrency" IS NOT NULL
+      ) AS "nativeAmount",
+      SUM(CASE WHEN t."purpose" IN ('INVESTMENT_CONTRIBUTION', 'INVESTMENT_RETURN')
+        THEN t."amountInValuationCurrency" ELSE t."economicAmountInValuationCurrency" END) FILTER (
+        WHERE t."currency" <> ${currency}
+          AND t."valuationCurrency" = 'USD'
+          AND t."amountInValuationCurrency" IS NOT NULL
+      ) AS "valuedAmount"`;
+}
+
+function categoryBreakdownQuery(
+  profile: FinanceProfileContext,
+  from: Date,
+  to: Date,
+) {
+  return Prisma.sql`
+    SELECT t."type", t."purpose", allocation."categoryId",
+      c."name" AS "categoryName", c."key" AS "categoryKey",
+      SUM(allocation."economicAmount") FILTER (
+        WHERE t."currency" = ${profile.defaultCurrency}
+      ) AS "nativeAmount",
+      SUM(allocation."economicAmountInValuationCurrency") FILTER (
+        WHERE t."currency" <> ${profile.defaultCurrency}
+      ) AS "valuedAmount",
+      COALESCE(SUM(allocation."economicAmountInValuationCurrency"), 0) AS "usdAmount"
+    FROM "FinanceTransaction" t
+    LEFT JOIN LATERAL (
+      SELECT "categoryId", "totalAmount", "runningTotal"
+      FROM (
+        SELECT i."categoryId", i."totalAmount",
+          SUM(i."totalAmount") OVER () AS "total",
+          COUNT(*) OVER () AS "itemCount",
+          BOOL_OR(i."categoryId" IS NOT NULL) OVER () AS "hasCategory",
+          BOOL_AND(i."currency" = t."currency" AND i."totalAmount" > 0) OVER () AS "validAmounts",
+          SUM(i."totalAmount") OVER (ORDER BY i."createdAt", i.id) AS "runningTotal"
+        FROM "FinanceTransactionItem" i
+        WHERE i."transactionId" = t.id
+          AND t."type" = 'EXPENSE' AND t."amount" > 0
+      ) items
+      WHERE items."total" = t."amount" AND items."itemCount" >= 2
+        AND items."hasCategory" AND items."validAmounts"
+    ) part ON TRUE
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN part."totalAmount" IS NOT NULL THEN part."categoryId" ELSE t."categoryId" END AS "categoryId",
+        CASE WHEN part."totalAmount" IS NOT NULL THEN
+          ${categoryShare(Prisma.sql`t."economicAmount"`)}
+          ELSE t."economicAmount" END AS "economicAmount",
+        CASE WHEN part."totalAmount" IS NOT NULL THEN
+          ${categoryShare(Prisma.sql`t."economicAmountInValuationCurrency"`)}
+          ELSE t."economicAmountInValuationCurrency" END AS "economicAmountInValuationCurrency"
+    ) allocation
+    LEFT JOIN "FinanceCategory" c ON c.id = allocation."categoryId"
+      AND c."profileId" = t."profileId"
+    WHERE t."profileId" = ${profile.id}
+      AND t."deletedAt" IS NULL
+      AND t."purpose" = 'ORDINARY'
+      AND t."valuationCurrency" = 'USD'
+      AND t."amountInValuationCurrency" IS NOT NULL
+      AND t."occurredAt" >= ${from} AND t."occurredAt" < ${to}
+    GROUP BY t."type", t."purpose", allocation."categoryId", c."name", c."key"
+    ORDER BY "usdAmount" DESC, allocation."categoryId", t."type"
+    LIMIT ${MAX_BREAKDOWN_ROWS}`;
+}
 
 @Injectable()
 export class FinanceAnalyticsService {
@@ -34,32 +112,24 @@ export class FinanceAnalyticsService {
 
   async dashboard(profile: FinanceProfileContext, from: Date, to: Date) {
     const [rows, savingsResult] = await Promise.all([
-      this.prisma.$queryRaw<FinanceAnalyticsCategoryRow[]>(Prisma.sql`
-        SELECT t."type", t."purpose", t."categoryId", c."name" AS "categoryName",
-          c."key" AS "categoryKey",
-          SUM(CASE WHEN t."purpose" IN ('INVESTMENT_CONTRIBUTION', 'INVESTMENT_RETURN')
-            THEN t."amount" ELSE t."economicAmount" END) FILTER (
-            WHERE t."currency" = ${profile.defaultCurrency}
-              AND t."valuationCurrency" = 'USD'
-              AND t."amountInValuationCurrency" IS NOT NULL
-          ) AS "nativeAmount",
-          SUM(CASE WHEN t."purpose" IN ('INVESTMENT_CONTRIBUTION', 'INVESTMENT_RETURN')
-            THEN t."amountInValuationCurrency" ELSE t."economicAmountInValuationCurrency" END) FILTER (
-            WHERE t."currency" <> ${profile.defaultCurrency}
-              AND t."valuationCurrency" = 'USD'
-              AND t."amountInValuationCurrency" IS NOT NULL
-          ) AS "valuedAmount"
+      // Aggregate totals before the category limit can drop any expenses.
+      this.prisma.$queryRaw<
+        (FinanceAnalyticsCategoryRow & { isSummary: boolean })[]
+      >(Prisma.sql`
+        SELECT TRUE AS "isSummary", t."type", t."purpose",
+          NULL::text AS "categoryId", NULL::text AS "categoryName", NULL::text AS "categoryKey",
+          ${transactionAmountColumns(profile.defaultCurrency)}, NULL::numeric AS "usdAmount"
         FROM "FinanceTransaction" t
-        LEFT JOIN "FinanceCategory" c ON c.id = t."categoryId"
         WHERE t."profileId" = ${profile.id}
           AND t."deletedAt" IS NULL
           AND t."occurredAt" >= ${from} AND t."occurredAt" < ${to}
-        GROUP BY t."type", t."purpose", t."categoryId", c."name", c."key"
-        ORDER BY COALESCE(SUM(t."amountInValuationCurrency"), 0) DESC
-        LIMIT ${MAX_BREAKDOWN_ROWS}`),
+        GROUP BY t."type", t."purpose"
+        UNION ALL
+        SELECT FALSE, breakdown.* FROM (${categoryBreakdownQuery(profile, from, to)}) breakdown
+        ORDER BY "usdAmount" DESC NULLS LAST, "categoryId", "type"`),
       this.prisma.$queryRaw<FinanceSavingsAnalyticsRow[]>(Prisma.sql`
         SELECT 'CURRENT' AS "segment",
-          to_char(m."occurredAt" AT TIME ZONE ${profile.timezone || 'UTC'}, 'YYYY-MM-DD') AS "day",
+          to_char(m."occurredAt" AT TIME ZONE ${profile.timezone || "UTC"}, 'YYYY-MM-DD') AS "day",
           SUM(CASE WHEN m.kind = 'ALLOCATE' THEN m.amount
             WHEN m.kind = 'RELEASE' THEN -m.amount ELSE 0 END) FILTER (
               WHERE m.currency = ${profile.defaultCurrency}
@@ -84,14 +154,10 @@ export class FinanceAnalyticsService {
         })
       : new Prisma.Decimal(1);
     const view = financeAnalyticsView({
-      summaries: rows.map((row) => ({
-        segment: 'CURRENT' as const,
-        type: row.type,
-        purpose: row.purpose,
-        nativeAmount: row.nativeAmount,
-        valuedAmount: row.valuedAmount,
-      })),
-      categories: rows,
+      summaries: rows
+        .filter((row) => row.isSummary)
+        .map((row) => ({ ...row, segment: "CURRENT" as const })),
+      categories: rows.filter((row) => !row.isSummary),
       accounts: [],
       timeline: [],
       savingsRows,
@@ -99,7 +165,7 @@ export class FinanceAnalyticsService {
       rate,
       currency: profile.defaultCurrency,
       period: {
-        period: 'CUSTOM',
+        period: "CUSTOM",
         from: from.toISOString(),
         to: to.toISOString(),
       },
@@ -114,26 +180,14 @@ export class FinanceAnalyticsService {
   async analytics(
     profile: FinanceProfileContext,
     input: {
-      period: 'CURRENT_MONTH' | 'PREVIOUS_MONTH' | 'LAST_3_MONTHS' | 'CUSTOM';
+      period: "CURRENT_MONTH" | "PREVIOUS_MONTH" | "LAST_3_MONTHS" | "CUSTOM";
       from?: string;
       to?: string;
     },
   ) {
     const { from, to, comparisonFrom, comparisonTo } =
-      financeAnalyticsDateRange(input, profile.timezone || 'UTC');
-    const amountColumns = Prisma.sql`
-      SUM(CASE WHEN t."purpose" IN ('INVESTMENT_CONTRIBUTION', 'INVESTMENT_RETURN')
-        THEN t."amount" ELSE t."economicAmount" END) FILTER (
-        WHERE t."currency" = ${profile.defaultCurrency}
-          AND t."valuationCurrency" = 'USD'
-          AND t."amountInValuationCurrency" IS NOT NULL
-      ) AS "nativeAmount",
-      SUM(CASE WHEN t."purpose" IN ('INVESTMENT_CONTRIBUTION', 'INVESTMENT_RETURN')
-        THEN t."amountInValuationCurrency" ELSE t."economicAmountInValuationCurrency" END) FILTER (
-        WHERE t."currency" <> ${profile.defaultCurrency}
-          AND t."valuationCurrency" = 'USD'
-          AND t."amountInValuationCurrency" IS NOT NULL
-      ) AS "valuedAmount"`;
+      financeAnalyticsDateRange(input, profile.timezone || "UTC");
+    const amountColumns = transactionAmountColumns(profile.defaultCurrency);
 
     // Separate bounded aggregates avoid a day x account x category result.
     const [
@@ -156,18 +210,9 @@ export class FinanceAnalyticsService {
             AND t."occurredAt" >= ${comparisonFrom}
             AND t."occurredAt" < ${to}
           GROUP BY 1, t."type", t."purpose"`),
-      this.prisma.$queryRaw<FinanceAnalyticsCategoryRow[]>(Prisma.sql`
-          SELECT t."type", t."purpose", t."categoryId", c."name" AS "categoryName",
-            c."key" AS "categoryKey", ${amountColumns}
-          FROM "FinanceTransaction" t
-          LEFT JOIN "FinanceCategory" c ON c.id = t."categoryId"
-          WHERE t."profileId" = ${profile.id}
-            AND t."deletedAt" IS NULL
-            AND t."purpose" = 'ORDINARY'
-            AND t."occurredAt" >= ${from} AND t."occurredAt" < ${to}
-          GROUP BY t."type", t."purpose", t."categoryId", c."name", c."key"
-          ORDER BY COALESCE(SUM(t."amountInValuationCurrency"), 0) DESC
-          LIMIT ${MAX_BREAKDOWN_ROWS}`),
+      this.prisma.$queryRaw<FinanceAnalyticsCategoryRow[]>(
+        categoryBreakdownQuery(profile, from, to),
+      ),
       this.prisma.$queryRaw<FinanceAnalyticsAccountRow[]>(Prisma.sql`
           SELECT t."type", t."purpose", t."accountId", a."name" AS "accountName",
             a."emoji" AS "accountEmoji", a."type" AS "accountType",
@@ -182,7 +227,7 @@ export class FinanceAnalyticsService {
           LIMIT ${MAX_BREAKDOWN_ROWS}`),
       this.prisma.$queryRaw<FinanceAnalyticsTimelineRow[]>(Prisma.sql`
           SELECT t."type", t."purpose",
-            to_char(t."occurredAt" AT TIME ZONE ${profile.timezone || 'UTC'}, 'YYYY-MM-DD') AS "day",
+            to_char(t."occurredAt" AT TIME ZONE ${profile.timezone || "UTC"}, 'YYYY-MM-DD') AS "day",
             ${amountColumns}
           FROM "FinanceTransaction" t
           WHERE t."profileId" = ${profile.id}
@@ -206,7 +251,7 @@ export class FinanceAnalyticsService {
       this.prisma.$queryRaw<FinanceSavingsAnalyticsRow[]>(Prisma.sql`
           SELECT CASE WHEN m."occurredAt" >= ${from}
               THEN 'CURRENT' ELSE 'PREVIOUS' END AS "segment",
-            to_char(m."occurredAt" AT TIME ZONE ${profile.timezone || 'UTC'}, 'YYYY-MM-DD') AS "day",
+            to_char(m."occurredAt" AT TIME ZONE ${profile.timezone || "UTC"}, 'YYYY-MM-DD') AS "day",
             SUM(CASE WHEN m.kind = 'ALLOCATE' THEN m.amount
               WHEN m.kind = 'RELEASE' THEN -m.amount ELSE 0 END) FILTER (
                 WHERE m.currency = ${profile.defaultCurrency}
@@ -307,8 +352,8 @@ export class FinanceAnalyticsService {
       : {
           savings: {
             currency: profile.defaultCurrency,
-            allocated: '0',
-            backed: '0',
+            allocated: "0",
+            backed: "0",
             activeGoals: 0,
             completedGoals: 0,
             underfundedGoals: 0,
@@ -316,20 +361,20 @@ export class FinanceAnalyticsService {
           },
           investments: {
             currency: profile.defaultCurrency,
-            totalInvested: '0',
-            totalReturned: '0',
-            currentValue: '0',
-            profitLoss: '0',
+            totalInvested: "0",
+            totalReturned: "0",
+            currentValue: "0",
+            profitLoss: "0",
             returnPercentage: null,
             activeInvestments: 0,
             closedInvestments: 0,
             excludedInvestments: [],
           },
           netWorth: {
-            amount: '0',
+            amount: "0",
             currency: profile.defaultCurrency,
-            cashAmount: '0',
-            investmentValue: '0',
+            cashAmount: "0",
+            investmentValue: "0",
             complete: true,
             excludedAccountCount: 0,
             excludedInvestmentCount: 0,

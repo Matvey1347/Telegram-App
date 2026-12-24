@@ -1,5 +1,13 @@
 # Runtime cost efficiency
 
+### Bot publisher rights pre-check (task 9163)
+
+`TelegramPublisherRightsPrecheckService` runs as its own maintenance task `telegram.managed_posts.rights_precheck` (never a publication lane, never sharing the overdue report's deadline: task 9551) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in a singleton in process memory, apart from the request-scoped service (a restart only repeats a deduplicated check). The task's extra cost is one `ScheduledTaskConfig` row and one run record per wake. The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
+
+### Autopilot history retention (task 368)
+
+Finished autopilot runs older than 90 days are deleted by the existing daily `operational_history.cleanup` task, not by the autopilot wake, so disabled channels are cleaned too. An idle pass is one indexed read; a full one deletes 500 runs per batch with their stages and notification deliveries (cascade). No new timer, task or publication-lane wait.
+
 ### Workspace notification linking
 
 The settings page checks connection status only while a user-initiated link is valid and the page is visible. It checks every four seconds for the first minute and every fifteen seconds afterwards, stops on confirmation or expiry, and refreshes on return to the page. Each check reads one workspace; avatar downloads are cached for five minutes (failed lookups for twenty seconds). Idle pages and the other 100 channels do not trigger this work. There are no recurring server jobs, extra database writes, or retained photo records.
@@ -95,6 +103,37 @@ The same read serves page entry, return to the tab and the refresh action.
 The journal reuses stored run and stage records. Opening it for one channel
 does the same amount of work whether the workspace has two channels or 100.
 
+### Workspace agents
+
+`agents.run_due` wakes only at the earliest `AgentState.nextRunAt`: a subject
+(for example a channel) is due a week after its last success, a failure is
+retried after six hours up to three times, and an enabled agent looks for new
+subjects once a day. Manual requests set `nextRunAt` to now. With no enabled
+agent there is no timer, query or write. A run lease (20 minutes) keeps one
+agent of one workspace in one process; after a crash the lease expires, the run
+is closed as `INTERRUPTED` and retried by the same rule. One pass does at most 20
+runs or ten minutes. For 100 channels that is about 100 runs a week, each with a
+few small reads and two or three paid calls; `AgentRun` and `AgentChange` grow by
+about 60 and at most 150 rows per channel a year and are kept, because they are
+the history the owner reverts from. The switch of the agent or «остановить всех»
+disables it at once: a run in progress checks both before every paid call and
+inside every write transaction.
+
+The publication agent (`telegram-content-agent`) reads two months of one channel's
+posts from PostgreSQL and makes two or three calls of the cheap model, about $0.002
+per channel a week. Comments are read once a run over one MTProto connection of at
+most 30 seconds, for up to 12 posts and 60 comments each, and only when no post of
+the workspace is due within two minutes; otherwise the report says that comments
+were not read. Raw comments are not stored.
+
+The lead agent (`lead-agent`) looks once a day: two dashboard summaries, one query
+over all channels and a few counts. Thresholds in code decide whether something is
+wrong. The model is called once a week for the full report and on a new alarm, about
+$0.001 each time; a calm day costs nothing and sends nothing.
+
+A question in its chat reads the same numbers once and makes one model call, two when
+the reply is unusable. It runs only on the owner's message; the page does not poll.
+
 ## Database, logging and retention
 
 **Unchanged state means no write.** This applies to metrics, sync results,
@@ -128,6 +167,59 @@ metrics, or by daily analytics only when post-metrics is not selected.
 identical SUCCESS metadata is suppressed while failures remain auditable.
 Scheduled batch success is represented by its task run summary, not a
 per-channel PostgreSQL INFO log.
+
+### Telegram invite-link catalog sync
+
+`telegram.invite_links.sync` runs daily at 23:00 Europe/Warsaw (editable), before the midnight channel full sync, so links created
+outside Nexeloq reach the link catalog the same day. It is discovery only: it
+inserts links missing from the catalog with `createMany(skipDuplicates)`, so a
+row created concurrently by registration or the daily sync is left untouched,
+and it never updates known links. Counters, revocation and history of known
+links stay with the daily full sync and the campaign/VP flows, so this task
+adds no history rows and no catalog writes when nothing is new.
+
+It covers active, non-archived channels with automatic sync and invite-link
+sync enabled that have an MTProto source with invite-link rights on a
+connected account with MTProto publishing disabled. Arming uses exactly that selection. It is re-evaluated when
+the invite switch changes, on archive/restore, account login, removal and
+dialog sync, after each daily full sync, and when a run finds no channel (which
+disarms a stale config). The account comes from stored access records only (no
+network access check, so no deadline-cancelled read on a shared session), and a
+channel without an invite-capable account is skipped, never served by a
+posting account.
+
+The emergency switch `INVITE_LINKS_DISCOVERY_ENABLED` is on by default and can be set to `false`. While it
+is off, configs are created disabled and stay disarmed, and the task cannot be
+enabled or run by hand, so the idle cost is zero.
+
+MTProto budget per workspace run: at most 60 channel reads (one
+`getAllChannelInviteLinks` connection each); larger workspaces rotate through
+their channels across daily windows, so every channel is read within
+`ceil(n/60)` runs. Reads are at least 3 seconds apart. A FLOOD_WAIT, thrown or
+reported in a partial read, defers every channel of that account until the
+wait is over, across runs, without further calls (in-process state; one API
+replica). Deferred channels are not failures.
+
+Per run: one connected-account query and one channel query. Per channel read:
+about four small reads to pick the account (source access, bots, accounts, the
+chosen account), one bounded URL lookup against the catalog, and Telegram
+requests for channel resolution, the admin directory, one page of active and
+one of revoked links per creator admin (more pages only above 100 links per
+admin), and a creator profile-photo download per creator admin for each list
+(links older than the `inviteLinksSyncFrom` cutoff download no photo).
+Attribution maps are built at most once per run and only when a new link
+exists. A partial read keeps found links and is reported; a run where no
+channel was read completely (and none was only deferred) fails. Scheduler
+bookkeeping (claim, run row, next occurrence) writes on every run, like any
+task. With no eligible channel the task is disarmed and does not wake.
+
+Peak for one workspace with 100 channels, 2 creator admins each: a run reads
+60 channels over at least 3 minutes, about 10 requests per read (1 resolution,
+1 directory, 4 list pages, up to 4 small photos), so at most about 10 requests
+in a burst and about 3.3 requests per second on average while it runs. All 100
+channels are read within 2 runs (2 days). Per day: at most 60 channel reads,
+about 360 list/resolution requests plus up to 240 photo downloads, about
+300 small database reads, and catalog writes only for new links.
 
 ### AI Posting post performance
 
@@ -265,6 +357,8 @@ batched. The traffic query uses the workspace/invite-link/time index for one
 baseline and a date range per link. It sends one aggregate per measured link
 back to the API. The all-time view reads the available observation history, so
 its cost grows with stored snapshots. Sales counts are grouped in PostgreSQL. A second workspace-scoped aggregate reads posted receipts for seller revenue only when the viewer may access both finance and sales. Idle dashboards add no polling or connection activity.
+
+The bot request conversion card (R282) sums `DashboardBotRequestDay` rows: one small row per workspace and day, written once from the stored invite-link snapshots (final 6 h after the day ends, at most 120 missing days per request, today behind a 60-second in-memory cache). No timers; an idle dashboard does not read or write them.
 
 The capital chart reuses the member finance allocation in a fixed batch of
 workspace reads, with income limited to the selected period and no member
@@ -409,11 +503,23 @@ new idle Neon queries or Railway worker.
 The AI usage overview groups the existing daily cube by channel, posting mode
 and execution source in one statement. Finance bot receipts are a separate
 product segment, and their estimates are excluded from workspace AI budget
-balances. The channel breakdown loads only when expanded and is bounded to
+balances. The same SQL groups channel spend across posting modes, including
+legacy costs without a channel, and adds at most three rows to the overview.
+The channel analytics endpoint loads when expanded and is bounded to
 90 days using workspace and channel indexes. It does not fetch per-channel
 details from the overview. At 100 channels there is one grouped overview read
 and one channel read only for an opened panel. No new polling, provider calls,
 recurring writes or retention changes are needed.
+
+Finance bot receipts join that same statement as cube rows read from
+`FinanceAiUsage`, so the totals, timeline, model and product views count them.
+Nothing is copied into `AiOperation` or `AiUsageDaily`: there is no write, job,
+backfill or second copy to keep in step, and budget balances are unchanged.
+The read is bounded to the dashboard window (at most 90 days) and one
+workspace, runs only when the page is opened, and returns the same grouped
+rows as before. The table has no `(workspaceId, createdAt)` index, so the
+window filter scans that workspace's receipts; add the index before the table
+passes roughly one million rows.
 
 ### CRM Inbox read state
 
@@ -443,6 +549,13 @@ cost and error report. Manual tests keep their existing retry options.
 The same per-draft budget applies at 100 channels. The cap adds no idle work,
 database reads, retention, or new Railway processes. It reduces external calls,
 image processing and receipt writes during active refills.
+
+An owner batch (`POST /telegram-channels/:id/ai-posting/autopilot/batch`, 1 to 10)
+queues one extra autopilot run that generates exactly that many drafts in a
+single model batch, even above the 150-draft stock cap, and sends one combined
+report. It adds no idle work, polling or retention: the request is a field in the
+channel's existing settings row and is cleared when the run's result replaces it.
+At 100 channels the cost is one run per request, never a recurring task.
 
 CRM tag edits update one workspace-scoped row and invalidate the affected
 read models. Inbox facets return tag emoji from their existing grouped query.
@@ -615,3 +728,46 @@ dashboard summary key family. No idle polling or gallery-wide refetch is
 introduced. Client promo classification is indexed and does not require new
 background work; removed create/edit invite validation eliminates one lookup
 per submission. Existing snapshot retention is unchanged.
+
+## Overdue publication report (R89)
+
+`telegram.managed_posts.overdue_alert` is a due-driven task, not an interval
+poll. Its next wake is `min(scheduledAt + 10 min)` over unreported, unpublished
+posts of non-test channels with a linked owner group (partial use of the
+`(status, scheduledAt)` index), or the retry time of a refused report. With no
+such post it does not wake and issues no query. A post under a live delivery
+claim is due when the claim ends; a parked post (claim without end) is not due
+at all (task 9551). The deadline costs three bounded reads (the claimed-post read returns only posts being delivered). It is rearmed after
+each `publish_due` / `reconcile_due` run. One wake per post that missed its time (a
+normal post wakes it once, finds nothing, and the next due is recomputed). It
+reads stored states only: no Telegram call, no write to posts. Writes happen
+only when a report is sent (one row per post, reserved before the send and
+confirmed after), at most 50 posts and 30 s per pass, 10 s per send. The
+100-channel estimate is bounded by posts per day, not by channels, and an
+unchanged state writes nothing. Retention: rows cascade with their post.
+
+
+### Publication calendar VP views
+
+The calendar reuses stored post observations for the displayed VP placements.
+One workspace-scoped managed-post batch and one workspace-scoped Telegram-post
+batch are issued only when linked placements exist; there are no per-tile HTTP
+requests, writes, Telegram calls, timers, or retention changes. At 100 channels
+the query count remains at most two, with at most 500 managed IDs and 1,000
+message keys in the respective reads. If either budget is exceeded, all view
+counts in the response are hidden rather than showing an incomplete sum.
+The existing 250-plan read still bounds the plan count, not JSON size. Missing observations
+remain absent; album messages use their maximum and distinct observed
+placements are summed. Idle Neon and Railway baselines are unchanged;
+production resource measurements are pending.
+
+## ChatGPT subscription runs (Codex CLI)
+
+- One `codex` process per workspace account, started only for a posting request;
+  no idle process, startup work or periodic timer.
+- The database lease is polled every 2 s only while another API process holds
+  the same account, for example during a deploy. Waiting ends after 25 minutes.
+- A plan limit pauses the account for 30 minutes, so a batch does not start the
+  CLI again for every request.
+- The CLI adds about 414 MB to the root image and runs outside the API heap.
+- Provider messages are classified and dropped: nothing from the CLI is logged.

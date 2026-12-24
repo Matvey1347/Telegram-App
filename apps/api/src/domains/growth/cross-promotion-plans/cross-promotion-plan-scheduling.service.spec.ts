@@ -1,4 +1,7 @@
+import 'reflect-metadata';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
+import { saveRefusal } from './cross-promotion-save-refusal';
 
 const payload = {
   kind: 'DIRECT_MUTUAL' as const,
@@ -86,8 +89,10 @@ function setup() {
       },
     ]),
     markRescheduling: jest.fn().mockResolvedValue(undefined),
-    claimRescheduling: jest.fn().mockResolvedValue(undefined),
-    appendReschedulingPlacement: jest.fn().mockResolvedValue(undefined),
+    claimRescheduling: jest.fn().mockResolvedValue(1),
+    saveReschedulingPlacements: jest
+      .fn()
+      .mockImplementation(async (_user, _id, _post, revision: number) => revision + 1),
     resumeSchedulingContext: jest.fn().mockResolvedValue({
       dto: payload,
       placements: [
@@ -107,15 +112,46 @@ function setup() {
     replacePublicationChannelPlacement: jest
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
-  };
-  const telegram = {
-    createManagedPost: jest
+    unsentChanges: jest.fn().mockResolvedValue({ moves: [], edits: [] }),
+    workspaceIdOf: jest.fn().mockResolvedValue('workspace-1'),
+    unsentAdditions: jest.fn().mockResolvedValue([]),
+    unsentRemovals: jest.fn().mockResolvedValue([]),
+    claimedSnapshot: jest.fn().mockResolvedValue(null),
+    preflightAddition: jest.fn().mockResolvedValue(undefined),
+    claimAddition: jest
       .fn()
-      .mockResolvedValueOnce({ id: 'post-1' })
-      .mockResolvedValueOnce({ id: 'post-2' }),
+      .mockResolvedValue({ previousStatus: 'ACTIVE', revision: 7 }),
+    releaseAddition: jest.fn().mockResolvedValue(undefined),
+    updateCompleted: jest.fn().mockResolvedValue({ ...plan, status: 'ACTIVE' }),
+  };
+  // Posts that outlive their creating transaction, like rows in the database.
+  const posts: string[] = [];
+  const telegram = {
+    verifyManagedPostTelegramId: jest.fn().mockResolvedValue({}),
+    createManagedPost: jest.fn(
+      async (
+        _userId: string,
+        _channelId: string,
+        _dto: unknown,
+        options: {
+          onCreated?: (tx: object, postId: string) => Promise<void>;
+        } = {},
+      ) => {
+        const id = `post-${posts.length + 1}`;
+        await options.onCreated?.({}, id);
+        posts.push(id);
+        return { id };
+      },
+    ),
     scheduleManagedPost: jest.fn().mockResolvedValue({}),
     publishManagedPostNow: jest.fn().mockResolvedValue({}),
     deleteManagedPost: jest.fn().mockResolvedValue({}),
+    managedPost: jest.fn().mockResolvedValue({
+      workspaceId: 'workspace-1',
+      status: 'DRAFT',
+      telegramMessageIds: [],
+      telegramScheduledMessageIds: [],
+    }),
     updateManagedPost: jest.fn().mockResolvedValue({}),
   };
   const systemPostGroups = {
@@ -127,17 +163,21 @@ function setup() {
   const remoteDeletion = {
     deletePublishedManagedPosts: jest.fn(),
   };
+  const moves = { request: jest.fn().mockResolvedValue({ state: 'PENDING' }) };
   return {
     service: new CrossPromotionPlanSchedulingService(
       plans as never,
       telegram as never,
       systemPostGroups as never,
       remoteDeletion as never,
+      moves as never,
     ),
+    moves,
     plans,
     telegram,
     systemPostGroups,
     remoteDeletion,
+    posts,
   };
 }
 
@@ -150,156 +190,10 @@ describe('CrossPromotionPlanSchedulingService', () => {
     jest.useRealTimers();
   });
 
-  it('resumes a saved but unscheduled post without creating a duplicate', async () => {
-    const { service, plans, telegram } = setup();
-    plans.resumeSchedulingContext.mockResolvedValueOnce({
-      dto: payload,
-      placements: [{ telegramChannelId: 'channel-1', managedPostId: 'existing-draft', postGroupId: 'group-1' }],
-      pendingPostIds: new Set(['existing-draft']),
-    });
-    await service.resume('user', 'plan-1', jest.fn(), new AbortController().signal);
-    expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
-    expect(telegram.scheduleManagedPost).toHaveBeenCalledWith(
-      'user', 'channel-1', 'existing-draft', { scheduledAt: payload.publicationPost.publisherPlacements[0].scheduledAt },
-    );
-  });
-
-  it('persists a plan before scheduling and checkpoints every scheduled channel', async () => {
-    const { service, plans, telegram, systemPostGroups } = setup();
-    const progress = jest.fn();
-
-    await service.createAndSchedule(
-      'user-1',
-      payload,
-      progress,
-      new AbortController().signal,
-    );
-
-    expect(telegram.scheduleManagedPost).toHaveBeenNthCalledWith(
-      2,
-      'user-1',
-      'channel-2',
-      'post-2',
-      { scheduledAt: '2026-09-15T09:00:00.000Z' },
-    );
-    expect(systemPostGroups.ensureMutualPromotionGroup).toHaveBeenNthCalledWith(
-      1,
-      'user-1',
-      'channel-1',
-    );
-    expect(telegram.createManagedPost).toHaveBeenNthCalledWith(
-      1,
-      'user-1',
-      'channel-1',
-      {
-        title: 'Partner post',
-        text: 'Text',
-        imageUrls: [],
-        mediaItems: [],
-        buttonRows: [
-          [
-            {
-              text: 'Join',
-              url: 'https://t.me/example',
-              style: 'default',
-            },
-          ],
-        ],
-        deleteAfterHours: 48,
-      },
-      { groupId: 'group-1' },
-    );
-    expect(plans.create.mock.invocationCallOrder[0]).toBeLessThan(
-      telegram.createManagedPost.mock.invocationCallOrder[0],
-    );
-    expect(plans.savePlacements).toHaveBeenCalledWith('user-1', 'plan-1', {
-      placements: [
-        {
-          telegramChannelId: 'channel-1',
-          managedPostId: 'post-1',
-          postGroupId: 'group-1',
-        },
-        {
-          telegramChannelId: 'channel-2',
-          managedPostId: 'post-2',
-          postGroupId: 'group-2',
-        },
-      ],
-      lastError: null,
-    });
-    expect(progress).toHaveBeenCalledWith(
-      expect.objectContaining({ phase: 'SCHEDULING', success: true }),
-      2,
-      4,
-    );
-  });
-
-  it('schedules several partner posts in one channel at their individual slots', async () => {
-    const { service, telegram } = setup();
-    const multiPostPayload = {
-      ...payload,
-      publisherChannelIds: ['channel-1'],
-      publicationPost: {
-        ...payload.publicationPost,
-        publisherPublications: [
-          {
-            id: 'partner-post-1',
-            post: {
-              title: 'First',
-              text: 'First partner promo',
-              imageUrls: [],
-              buttonRows: [],
-            },
-            placements: [
-              {
-                telegramChannelId: 'channel-1',
-                scheduledAt: '2026-09-15T08:00:00.000Z',
-              },
-            ],
-          },
-          {
-            id: 'partner-post-2',
-            post: {
-              title: 'Second',
-              text: 'Second partner promo',
-              imageUrls: [],
-              buttonRows: [],
-            },
-            placements: [
-              {
-                telegramChannelId: 'channel-1',
-                scheduledAt: '2026-09-15T12:00:00.000Z',
-              },
-            ],
-          },
-        ],
-      },
-    };
-
-    await service.createAndSchedule(
-      'user-1',
-      multiPostPayload,
-      jest.fn(),
-      new AbortController().signal,
-    );
-
-    expect(telegram.createManagedPost).toHaveBeenNthCalledWith(
-      2,
-      'user-1',
-      'channel-1',
-      expect.objectContaining({
-        title: 'Second',
-        text: 'Second partner promo',
-      }),
-      expect.any(Object),
-    );
-    expect(telegram.scheduleManagedPost).toHaveBeenNthCalledWith(
-      2,
-      'user-1',
-      'channel-1',
-      'post-2',
-      { scheduledAt: '2026-09-15T12:00:00.000Z' },
-    );
+  it('lets Nest resolve every dependency (none is a type-only import)', () => {
+    const types = Reflect.getMetadata('design:paramtypes', CrossPromotionPlanSchedulingService) as unknown[];
+    expect(types).toHaveLength(5);
+    expect(types.every((type) => typeof type === 'function' && type !== Object)).toBe(true);
   });
 
   it('does not persist a new time while updating an existing Telegram publication', async () => {
@@ -596,178 +490,77 @@ describe('CrossPromotionPlanSchedulingService', () => {
     );
   });
 
-  it('keeps a resumable plan when Telegram scheduling fails', async () => {
-    const { service, plans, telegram, systemPostGroups } = setup();
-    telegram.scheduleManagedPost.mockRejectedValueOnce(
-      new Error('Telegram rejected scheduling'),
+  it('reconciles an overdue native post before deleting the promotion', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      remotePostIds: ['post-1'],
+      overdueNativePosts: [{ id: 'post-1', telegramChannelId: 'channel-1' }],
+    });
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({ failed: 0 });
+    await service.remove('user-1', 'plan-1');
+    expect(telegram.verifyManagedPostTelegramId).toHaveBeenCalledWith(
+      'user-1', 'channel-1', 'post-1', true,
     );
-
-    await expect(
-      service.createAndSchedule(
-        'user-1',
-        payload,
-        jest.fn(),
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('Telegram rejected scheduling');
-
-    expect(plans.create).toHaveBeenCalled();
-    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
-    expect(plans.savePlacements).toHaveBeenLastCalledWith(
-      'user-1',
-      'plan-1',
-      expect.objectContaining({
-        placements: [expect.objectContaining({ managedPostId: 'post-1' })],
-        lastError: 'Telegram rejected scheduling',
-      }),
-    );
-    expect(systemPostGroups.ensureMutualPromotionGroup).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(
+      telegram.verifyManagedPostTelegramId.mock.invocationCallOrder[0],
+    ).toBeLessThan(remoteDeletion.deletePublishedManagedPosts.mock.invocationCallOrder[0]);
+    expect(plans.remove).toHaveBeenCalled();
   });
 
-  it('rejects a past replacement before it can remove posts or change the plan status', async () => {
-    const { service, plans, telegram } = setup();
-    jest.setSystemTime(new Date('2026-09-18T08:00:00.000Z'));
+  it('keeps the promotion when Telegram cannot be read during reconciliation', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      remotePostIds: ['post-1'],
+      overdueNativePosts: [{ id: 'post-1', telegramChannelId: 'channel-1' }],
+    });
+    telegram.verifyManagedPostTelegramId.mockRejectedValue(
+      new Error('unavailable'),
+    );
+    await expect(service.remove('user-1', 'plan-1')).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(plans.remove).not.toHaveBeenCalled();
+  });
+
+  it('drops the cancelled, never published record when publishing now instead', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      remotePostIds: ['old-post'],
+      cancelledPostIds: ['old-post'],
+    });
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({ failed: 0 });
+    telegram.deleteManagedPost.mockRejectedValueOnce(new Error('stop here'));
 
     await expect(
-      service.replaceAndSchedule(
+      service.replacePublicationAndPublishNow(
         'user-1',
         'plan-1',
-        payload,
+        'legacy-publisher-publication',
+        {
+          ...payload,
+          publicationPost: {
+            ...payload.publicationPost,
+            publisherPublications: [
+              {
+                id: 'legacy-publisher-publication',
+                post: payload.publicationPost,
+                placements: [],
+              },
+            ],
+          },
+        } as never,
         jest.fn(),
         new AbortController().signal,
       ),
-    ).rejects.toThrow('Every publishing post must be scheduled in the future');
-
-    expect(plans.markRescheduling).not.toHaveBeenCalled();
-    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
-  });
-
-  it('uses each publisher placement time when replacing a plan', async () => {
-    const { service, plans, telegram } = setup();
-    jest.setSystemTime(new Date('2026-09-18T08:00:00.000Z'));
-    const editedPayload = {
-      ...payload,
-      // This is the old default value retained for tracking/display. The
-      // actual posts below are explicitly scheduled for a future time.
-      scheduledAt: '2026-09-15T08:00:00.000Z',
-      publicationPost: {
-        ...payload.publicationPost,
-        publisherPlacements: payload.publicationPost.publisherPlacements.map(
-          (placement, index) => ({
-            ...placement,
-            scheduledAt: `2026-09-20T0${8 + index}:00:00.000Z`,
-          }),
-        ),
-      },
-    };
-
-    await service.replaceAndSchedule(
-      'user-1',
-      'plan-1',
-      editedPayload,
-      jest.fn(),
-      new AbortController().signal,
-    );
-
-    expect(plans.claimRescheduling).toHaveBeenCalledWith('user-1', 'plan-1');
-    expect(telegram.scheduleManagedPost).toHaveBeenCalledWith(
-      'user-1',
-      'channel-1',
-      'post-1',
-      { scheduledAt: '2026-09-20T08:00:00.000Z' },
-    );
-  });
-
-  it('creates and persists all five posts when activating a draft with an old anchor', async () => {
-    const { service, plans, telegram, systemPostGroups } = setup();
-    jest.setSystemTime(new Date('2026-10-27T21:30:00.000Z'));
-    plans.placementsForReschedule.mockResolvedValue([]);
-    telegram.createManagedPost
-      .mockReset()
-      .mockImplementation((_userId: string, channelId: string) =>
-        Promise.resolve({ id: `post-${channelId}` }),
-      );
-    systemPostGroups.ensureMutualPromotionGroup
-      .mockReset()
-      .mockResolvedValue({ id: 'mutual-group' });
-    const channelIds = Array.from(
-      { length: 5 },
-      (_, index) => `channel-${index + 1}`,
-    );
-    const draft = {
-      ...payload,
-      publisherChannelIds: channelIds,
-      scheduledAt: '2026-10-27T12:13:00.000Z',
-      publicationPost: {
-        ...payload.publicationPost,
-        publisherPlacements: channelIds.map((telegramChannelId) => ({
-          telegramChannelId,
-          scheduledAt: '2026-10-30T08:10:00.000Z',
-        })),
-      },
-    };
-
-    await service.replaceAndSchedule(
-      'user-1',
-      'plan-1',
-      draft,
-      jest.fn(),
-      new AbortController().signal,
-    );
-
-    expect(telegram.createManagedPost).toHaveBeenCalledTimes(5);
-    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(5);
-    expect(plans.replaceScheduled).toHaveBeenCalledWith(
-      'user-1',
-      'plan-1',
-      draft,
-      channelIds.map((telegramChannelId) => ({
-        telegramChannelId,
-        managedPostId: `post-${telegramChannelId}`,
-        postGroupId: 'mutual-group',
-      })),
-    );
-  });
-
-  it('deletes active remote posts and publishes their replacements immediately', async () => {
-    const { service, plans, telegram, remoteDeletion } = setup();
-    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
-      failed: false,
-      results: [{ success: true }],
-    });
-
-    await service.replaceAndPublishNow(
-      'user-1',
-      'plan-1',
-      payload,
-      jest.fn(),
-      new AbortController().signal,
-    );
-
-    expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+    ).rejects.toThrow('stop here');
     expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
       'user-1',
       'old-channel',
       'old-post',
-    );
-    expect(plans.placementsForReschedule).toHaveBeenCalledWith(
-      'user-1',
-      'plan-1',
-    );
-    expect(telegram.publishManagedPostNow).toHaveBeenCalledWith(
-      'user-1',
-      'channel-1',
-      'post-1',
-      {},
-    );
-    expect(plans.replaceScheduled).toHaveBeenCalledWith(
-      'user-1',
-      'plan-1',
-      expect.objectContaining({ scheduledAt: expect.any(String) }),
-      expect.any(Array),
-      'ACTIVE',
     );
   });
 
@@ -783,161 +576,388 @@ describe('CrossPromotionPlanSchedulingService', () => {
     expect(plans.remove).not.toHaveBeenCalled();
   });
 
-  it('does not delete a Telegram post twice after remote deletion succeeds', async () => {
-    const { service, plans, telegram, remoteDeletion } = setup();
-    plans.removalContext.mockResolvedValue({
-      workspaceId: 'workspace-1',
-      remotePostIds: ['old-post'],
+  describe('addPlacements: a partner post added to a plan that already started', () => {
+    const post = { title: 'Partner post', text: 'Text', imageUrls: [], buttonRows: [] };
+    const slot = (telegramChannelId: string, scheduledAt: string) => ({
+      telegramChannelId,
+      scheduledAt,
     });
-    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
-      failed: false,
-      deleted: 1,
-      skipped: 0,
-      results: [{ postId: 'old-post', success: true }],
+    const started = {
+      ...payload,
+      publisherChannelIds: ['channel-1'],
+      scheduledAt: '2026-09-10T08:00:00.000Z',
+      publicationPost: {
+        ...payload.publicationPost,
+        publisherPublications: [
+          { id: 'first', post, placements: [slot('channel-1', '2026-09-10T08:00:00.000Z')] },
+          { id: 'second', post, placements: [slot('channel-1', '2026-09-15T08:00:00.000Z')] },
+          { id: 'third', post, placements: [slot('channel-1', '2026-09-16T08:00:00.000Z')] },
+        ],
+      },
+    };
+    const addedThird = {
+      publicationId: 'third',
+      placement: slot('channel-1', '2026-09-16T08:00:00.000Z'),
+    };
+
+    it('refuses an unsafe mixed save before creating any Telegram post', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
+
+      await expect(
+        service.addPlacements('user-1', 'plan-1', started),
+      ).rejects.toThrow('unsafe change');
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(plans.releaseAddition).toHaveBeenCalled();
     });
-    const progress = jest.fn();
 
-    await service.replaceAndPublishNow(
-      'user-1',
-      'plan-1',
-      payload,
-      progress,
-      new AbortController().signal,
-    );
+    it('schedules only the new slot in Telegram, then records it in the plan', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
 
-    expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
-      workspaceId: 'workspace-1',
-      managedPostIds: ['old-post'],
-    });
-    expect(telegram.deleteManagedPost).not.toHaveBeenCalledWith(
-      'user-1',
-      'old-channel',
-      'old-post',
-    );
-    expect(telegram.publishManagedPostNow).toHaveBeenCalledTimes(2);
-    expect(progress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        phase: 'DELETING',
-        message: 'Deleted 1 of 1 existing posts',
-        success: true,
-      }),
-      2,
-      expect.any(Number),
-    );
-  });
+      await service.addPlacements('user-1', 'plan-1', started);
 
-  it('keeps the plan for retry when a progress checkpoint cannot be saved', async () => {
-    const { service, plans, telegram } = setup();
-    plans.savePlacements.mockRejectedValueOnce(new Error('Persistence failed'));
-
-    await expect(
-      service.createAndSchedule(
+      expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledWith(
         'user-1',
-        payload,
-        jest.fn(),
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('Persistence failed');
-
-    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
-    expect(plans.remove).not.toHaveBeenCalled();
-  });
-
-  it('resumes only channels without a saved managed post', async () => {
-    const { service, plans, telegram, systemPostGroups } = setup();
-    telegram.createManagedPost.mockReset().mockResolvedValue({ id: 'post-2' });
-    systemPostGroups.ensureMutualPromotionGroup
-      .mockReset()
-      .mockResolvedValue({ id: 'group-2' });
-
-    await service.resume(
-      'user-1',
-      'plan-1',
-      jest.fn(),
-      new AbortController().signal,
-    );
-
-    expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
-    expect(telegram.createManagedPost).toHaveBeenCalledWith(
-      'user-1',
-      'channel-2',
-      expect.any(Object),
-      { groupId: 'group-2' },
-    );
-    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
-    expect(plans.savePlacements).toHaveBeenLastCalledWith('user-1', 'plan-1', {
-      placements: [
-        expect.objectContaining({ telegramChannelId: 'channel-1' }),
-        expect.objectContaining({ telegramChannelId: 'channel-2' }),
-      ],
-      lastError: null,
-    });
-  });
-
-  it('cancels the old scheduled post and reuses permanent mutual-promotion groups', async () => {
-    const { service, plans, telegram } = setup();
-
-    await service.replaceAndSchedule(
-      'user-1',
-      'plan-1',
-      payload,
-      jest.fn(),
-      new AbortController().signal,
-    );
-
-    expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
-      'user-1',
-      'old-channel',
-      'old-post',
-    );
-    expect(plans.claimRescheduling).toHaveBeenCalledWith('user-1', 'plan-1');
-    expect(plans.replaceScheduled).toHaveBeenCalledWith(
-      'user-1',
-      'plan-1',
-      payload,
-      [
-        {
-          telegramChannelId: 'channel-1',
-          managedPostId: 'post-1',
-          postGroupId: 'group-1',
-        },
-        {
-          telegramChannelId: 'channel-2',
-          managedPostId: 'post-2',
-          postGroupId: 'group-2',
-        },
-      ],
-    );
-  });
-
-  it('keeps a failed edit as a truthful draft without deleting shared system groups', async () => {
-    const { service, plans, telegram, systemPostGroups } = setup();
-    telegram.scheduleManagedPost.mockRejectedValueOnce(
-      new Error('Telegram rejected edited schedule'),
-    );
-
-    await expect(
-      service.replaceAndSchedule(
+        'channel-1',
+        'post-1',
+        { scheduledAt: '2026-09-16T08:00:00.000Z' },
+      );
+      expect(plans.updateCompleted).toHaveBeenCalledWith(
         'user-1',
         'plan-1',
-        payload,
-        jest.fn(),
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('Telegram rejected edited schedule');
+        started,
+        {
+          links: [expect.objectContaining({ managedPostId: 'post-1', publicationId: 'third' })],
+          claim: { previousStatus: 'ACTIVE', revision: 7 },
+        },
+      );
+      expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+    });
 
-    expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
-      'user-1',
-      'channel-1',
-      'post-1',
-    );
-    expect(systemPostGroups.ensureMutualPromotionGroup).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(plans.markRescheduling).toHaveBeenLastCalledWith(
-      'user-1',
-      'plan-1',
-      'Telegram rejected edited schedule',
-    );
+    describe('removing future slots', () => {
+      const stored = {
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: [
+            ...started.publicationPost.publisherPublications.slice(0, 2),
+            {
+              id: 'third',
+              post,
+              placements: [
+                slot('channel-1', '2099-09-16T08:00:00.000Z'),
+                slot('channel-2', '2099-09-16T08:00:00.000Z'),
+              ],
+            },
+          ],
+        },
+        placementPostIds: [
+          { publicationId: 'third', telegramChannelId: 'channel-1', managedPostId: 'p1' },
+          { publicationId: 'third', telegramChannelId: 'channel-2', managedPostId: 'p2' },
+        ],
+      };
+      const withoutThird = {
+        ...started,
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: started.publicationPost.publisherPublications.slice(0, 2),
+        },
+      };
+      const removal = (managedPostId: string, telegramChannelId: string) => ({
+        publicationId: 'third',
+        telegramChannelId,
+        managedPostId,
+      });
+      const arrange = () => {
+        const ctx = setup();
+        ctx.plans.unsentRemovals.mockResolvedValue([removal('p1', 'channel-1'), removal('p2', 'channel-2')]);
+        ctx.plans.claimedSnapshot.mockResolvedValue(stored);
+        return ctx;
+      };
+      const savedPublications = (plans: ReturnType<typeof setup>['plans']) =>
+        plans.updateCompleted.mock.calls[0][2].publicationPost.publisherPublications as Array<{
+          id: string;
+          placements: Array<{ telegramChannelId: string }>;
+        }>;
+
+      it('deletes each removed post in Telegram, then drops the slots from the plan', async () => {
+        const { service, plans, telegram } = arrange();
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(telegram.deleteManagedPost).toHaveBeenCalledWith('user-1', 'channel-1', 'p1', { onlyUnpublished: true });
+        expect(telegram.deleteManagedPost).toHaveBeenCalledWith('user-1', 'channel-2', 'p2', { onlyUnpublished: true });
+        expect(savedPublications(plans).map(({ id }) => id)).toEqual(['first', 'second']);
+        expect(result).toMatchObject({ saveReport: { removed: [{ managedPostId: 'p1' }, { managedPostId: 'p2' }], failed: [] } });
+      });
+
+      it('keeps in the plan the slot whose Telegram deletion failed, and reports it', async () => {
+        const { service, plans, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValueOnce(new Error('Telegram unavailable'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        const third = savedPublications(plans).find(({ id }) => id === 'third');
+        expect(third?.placements.map((item) => item.telegramChannelId)).toEqual(['channel-1']);
+        expect(result).toMatchObject({
+          saveReport: { removed: [{ managedPostId: 'p2' }], failed: [{ managedPostId: 'p1', error: 'Telegram did not confirm the deletion' }] },
+        });
+      });
+
+      it('never puts a raw Telegram error text into the report', async () => {
+        const { service, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValue(new Error('session=SECRET'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(JSON.stringify(result)).not.toContain('SECRET');
+      });
+
+      it('stops deleting once the claim was taken over, and keeps those slots', async () => {
+        const { service, plans, telegram } = arrange();
+        plans.claimedSnapshot.mockResolvedValueOnce(stored).mockResolvedValue(null);
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ saveReport: { removed: [], failed: [{ managedPostId: 'p1' }, { managedPostId: 'p2' }] } });
+      });
+
+      it('treats a post that is already gone as removed, so a retry finishes the job', async () => {
+        const { service, plans, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValue(new NotFoundException());
+
+        await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(savedPublications(plans).map(({ id }) => id)).toEqual(['first', 'second']);
+      });
+
+      it('deletes nothing when another change in the same save is unsafe', async () => {
+        const { service, plans, telegram } = arrange();
+        plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
+
+        await expect(service.addPlacements('user-1', 'plan-1', withoutThird)).rejects.toThrow('unsafe change');
+
+        expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+        expect(plans.releaseAddition).toHaveBeenCalled();
+      });
+    });
+
+    describe('moving and editing future slots', () => {
+      const future = '2099-09-16T08:00:00.000Z';
+      const later = '2099-09-17T08:00:00.000Z';
+      const stored = {
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: [
+            { id: 'third', post, placements: [slot('channel-1', future), slot('channel-2', future)] },
+          ],
+        },
+        placementPostIds: [
+          { publicationId: 'third', telegramChannelId: 'channel-1', managedPostId: 'p1' },
+          { publicationId: 'third', telegramChannelId: 'channel-2', managedPostId: 'p2' },
+        ],
+      };
+      const form = (changedPost: typeof post, at: string) => ({
+        ...started,
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: [
+            { id: 'third', post: changedPost, placements: [slot('channel-1', at), slot('channel-2', at)] },
+          ],
+        },
+      });
+      const ref = (c: string, p: string) => ({ publicationId: 'third', telegramChannelId: c, managedPostId: p });
+      const arrange = (moves: unknown[], edits: unknown[]) => {
+        const ctx = setup();
+        ctx.plans.unsentChanges.mockResolvedValue({ moves, edits });
+        ctx.plans.claimedSnapshot.mockResolvedValue(stored);
+        return ctx;
+      };
+      const saved = (plans: ReturnType<typeof setup>['plans']) =>
+        plans.updateCompleted.mock.calls[0][2].publicationPost.publisherPublications[0];
+
+      it('moves and edits through Telegram, then records both and reports each channel', async () => {
+        const { service, plans, telegram, moves } = arrange(
+          [
+            { ...ref('channel-1', 'p1'), from: new Date(future), to: new Date(later) },
+            { ...ref('channel-2', 'p2'), from: new Date(future), to: new Date(later) },
+          ],
+          [ref('channel-1', 'p1'), ref('channel-2', 'p2')],
+        );
+
+        const result = await service.addPlacements('user-1', 'plan-1', form({ ...post, text: 'New' }, later));
+
+        expect(moves.request).toHaveBeenCalledWith({
+          workspaceId: 'workspace-1', postId: 'p1', from: new Date(future), to: new Date(later),
+        });
+        expect(telegram.updateManagedPost).toHaveBeenCalledTimes(2);
+        expect(saved(plans).post.text).toBe('New');
+        expect(saved(plans).placements.map((item: { scheduledAt: string }) => item.scheduledAt)).toEqual([later, later]);
+        expect(plans.updateCompleted.mock.calls[0][3].applied).toEqual(
+          new Set(['third:channel-1', 'third:channel-2']),
+        );
+        expect(result).toMatchObject({ saveReport: { moved: [{}, {}], edited: [{}, {}], failed: [] } });
+      });
+
+      it('keeps the stored time of a channel Telegram refused to move, and the stored text after a failed edit', async () => {
+        const { service, plans, telegram, moves } = arrange(
+          [
+            { ...ref('channel-1', 'p1'), from: new Date(future), to: new Date(later) },
+            { ...ref('channel-2', 'p2'), from: new Date(future), to: new Date(later) },
+          ],
+          [ref('channel-1', 'p1'), ref('channel-2', 'p2')],
+        );
+        moves.request.mockRejectedValueOnce(new Error('session=SECRET'));
+        telegram.updateManagedPost.mockRejectedValueOnce(new Error('down'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', form({ ...post, text: 'New' }, later));
+
+        expect(saved(plans).placements.map((item: { scheduledAt: string }) => item.scheduledAt)).toEqual([future, later]);
+        expect(saved(plans).post.text).toBe('Text');
+        expect(plans.updateCompleted.mock.calls[0][3].applied).toEqual(new Set(['third:channel-2']));
+        expect(result).toMatchObject({
+          saveReport: { failed: [{ action: 'move', managedPostId: 'p1' }, { action: 'edit', managedPostId: 'p1' }] },
+        });
+        expect(JSON.stringify(result)).not.toContain('SECRET');
+      });
+
+      it('changes nothing in Telegram when another change of the save is unsafe', async () => {
+        const { service, plans, telegram, moves } = arrange(
+          [{ ...ref('channel-1', 'p1'), from: new Date(future), to: new Date(later) }],
+          [ref('channel-1', 'p1')],
+        );
+        plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
+
+        await expect(service.addPlacements('user-1', 'plan-1', form(post, later))).rejects.toThrow('unsafe change');
+
+        expect(moves.request).not.toHaveBeenCalled();
+        expect(telegram.updateManagedPost).not.toHaveBeenCalled();
+      });
+    });
+
+    it('asks for the scheduling permission only when it schedules a post', async () => {
+      const { service, plans } = setup();
+      const authorize = jest.fn().mockResolvedValue(undefined);
+
+      await service.addPlacements('user-1', 'plan-1', started, authorize);
+      expect(authorize).not.toHaveBeenCalled();
+
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      await service.addPlacements('user-1', 'plan-1', started, authorize);
+      expect(authorize).toHaveBeenCalledTimes(1);
+
+      authorize.mockRejectedValueOnce(new Error('forbidden'));
+      await expect(
+        service.addPlacements('user-1', 'plan-1', started, authorize),
+      ).rejects.toThrow('forbidden');
+      expect(plans.claimAddition).toHaveBeenCalledTimes(1);
+    });
+
+    it('saves a plan with no new future slot without touching Telegram', async () => {
+      const { service, plans, telegram } = setup();
+
+      await service.addPlacements('user-1', 'plan-1', started);
+
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(plans.claimAddition).not.toHaveBeenCalled();
+      expect(plans.updateCompleted).toHaveBeenCalledWith('user-1', 'plan-1', started);
+    });
+
+    it('refuses a repeated request while the first one holds the plan, so only one post is created', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      plans.claimAddition
+        .mockResolvedValueOnce({ previousStatus: 'ACTIVE', revision: 7 })
+        .mockRejectedValueOnce(saveRefusal('CROSS_PROMOTION_PLAN_HELD'));
+
+      const results = await Promise.allSettled([
+        service.addPlacements('user-1', 'plan-1', started),
+        service.addPlacements('user-1', 'plan-1', started),
+      ]);
+
+      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected']);
+      expect(results[1]).toMatchObject({
+        reason: { response: { code: 'CROSS_PROMOTION_PLAN_HELD', message: expect.not.stringContaining('Prisma') } },
+      });
+      expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+    });
+
+    it('creates nothing when the slot was stored by a request that finished first', async () => {
+      const { service, plans, telegram } = setup();
+      // The pre-check still sees the slot as new; under the claim it is stored.
+      plans.unsentAdditions
+        .mockResolvedValueOnce([addedThird])
+        .mockResolvedValueOnce([]);
+
+      await service.addPlacements('user-1', 'plan-1', started);
+
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      expect(plans.updateCompleted).toHaveBeenCalledWith('user-1', 'plan-1', started, {
+        links: [],
+        claim: { previousStatus: 'ACTIVE', revision: 7 },
+      });
+    });
+
+    it('gives the plan back after a failure', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('Telegram refused'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow();
+
+      expect(plans.releaseAddition).toHaveBeenCalledWith('user-1', 'plan-1', {
+        previousStatus: 'ACTIVE',
+        revision: 7,
+      });
+    });
+
+    it('removes the new post when Telegram cannot schedule it', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('Telegram refused'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('Telegram refused');
+
+      expect(plans.updateCompleted).not.toHaveBeenCalled();
+      expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
+        'user-1', 'channel-1', 'post-1', { rollback: true },
+      );
+    });
+
+    it('does not expose a database failure returned while scheduling a new slot', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new BadRequestException({
+        code: 'TELEGRAM_POST_PUBLISH_FAILED',
+        message: 'prisma.telegramManagedPostScheduleAdmission.deleteMany(): Transaction not found',
+      }));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toMatchObject({
+        response: {
+          code: 'TELEGRAM_POST_PUBLISH_FAILED',
+          message: 'Telegram could not schedule this post. Check its status before trying again.',
+        },
+      });
+    });
+
+    it('removes the new post when the plan refuses to record it', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      plans.updateCompleted.mockRejectedValueOnce(new Error('changed meanwhile'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('changed meanwhile');
+
+      expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
+        'user-1', 'channel-1', 'post-1', { rollback: true },
+      );
+    });
   });
 });

@@ -3,7 +3,14 @@
 import { formatDateTime } from "@/lib/date-format";
 
 import { useState, type ReactNode } from "react";
-import { Link2, QrCode, RefreshCw, Settings2, Share2, Trash2 } from "lucide-react";
+import {
+  Link2,
+  QrCode,
+  RefreshCw,
+  Settings2,
+  Share2,
+  Trash2,
+} from "lucide-react";
 import { publicWebEnvironment } from "@/config/public-env";
 import type { TelegramUserAccount } from "@/lib/api";
 import { Button } from "@/components/ui/primitives";
@@ -22,6 +29,7 @@ function displayName(account: TelegramUserAccount) {
 
 export function TelegramMtprotoAccountCard({
   account,
+  canManage,
   isStartingLogin,
   onStartLogin,
   onRefreshQr,
@@ -33,6 +41,7 @@ export function TelegramMtprotoAccountCard({
   children,
 }: {
   account: TelegramUserAccount;
+  canManage: boolean;
   isStartingLogin: boolean;
   onStartLogin: () => void;
   onRefreshQr: () => void;
@@ -59,40 +68,44 @@ export function TelegramMtprotoAccountCard({
           subtitle={fullName || `Phone: ${account.phoneMasked || "-"}`}
           badges={<AccountCapabilityBadges account={account} />}
           rightAction={
-            <TelegramCardActionsMenu
-              label={`Actions for ${displayName(account)}`}
-            >
-              <TelegramCardMenuAction
-                label="Synchronize account"
-                icon={<RefreshCw size={17} />}
-                onClick={onSynchronize}
-              />
-              <TelegramCardMenuAction
-                label="Sync channels"
-                icon={<RefreshCw size={17} />}
-                onClick={onSync}
-              />
-              <TelegramCardMenuAction
-                label="Settings"
-                icon={<Settings2 size={17} />}
-                onClick={() => setCapabilitiesOpen(true)}
-              />
-              {publicWebEnvironment.isDevelopment &&
-              publicWebEnvironment.databaseEnvironment === "local" &&
-              account.crmSyncEnabled && account.status === "connected" && !sessionRefreshRequired ? (
+            canManage ? (
+              <TelegramCardActionsMenu
+                label={`Actions for ${displayName(account)}`}
+              >
                 <TelegramCardMenuAction
-                  label="Обновить локальную сессию по QR"
-                  icon={<QrCode size={17} />}
-                  onClick={onRefreshQr}
+                  label="Synchronize account"
+                  icon={<RefreshCw size={17} />}
+                  onClick={onSynchronize}
                 />
-              ) : null}
-              <TelegramCardMenuAction
-                danger
-                label="Delete account"
-                icon={<Trash2 size={17} />}
-                onClick={onDelete}
-              />
-            </TelegramCardActionsMenu>
+                <TelegramCardMenuAction
+                  label="Sync channels"
+                  icon={<RefreshCw size={17} />}
+                  onClick={onSync}
+                />
+                <TelegramCardMenuAction
+                  label="Settings"
+                  icon={<Settings2 size={17} />}
+                  onClick={() => setCapabilitiesOpen(true)}
+                />
+                {publicWebEnvironment.isDevelopment &&
+                publicWebEnvironment.databaseEnvironment === "local" &&
+                account.crmSyncEnabled &&
+                account.status === "connected" &&
+                !sessionRefreshRequired ? (
+                  <TelegramCardMenuAction
+                    label="Обновить локальную сессию по QR"
+                    icon={<QrCode size={17} />}
+                    onClick={onRefreshQr}
+                  />
+                ) : null}
+                <TelegramCardMenuAction
+                  danger
+                  label="Delete account"
+                  icon={<Trash2 size={17} />}
+                  onClick={onDelete}
+                />
+              </TelegramCardActionsMenu>
+            ) : null
           }
           className="!mb-0 !border-0 !bg-transparent !p-0"
         />
@@ -115,34 +128,36 @@ export function TelegramMtprotoAccountCard({
           ) : null}
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          {account.status === "pending" ||
-          (account.status === "error" && !sessionRefreshRequired) ? (
-            <Button
-              variant="secondary"
-              disabled={isStartingLogin}
-              onClick={onStartLogin}
-            >
-              {isStartingLogin ? "Sending…" : "Start login"}
-            </Button>
-          ) : null}
-          {sessionRefreshRequired ? (
-            <Button onClick={onRefreshQr}>Reconnect via QR</Button>
-          ) : null}
-          {account.status === "needs_code" ? (
-            <>
-              <Button onClick={onRefreshQr}>Login via QR</Button>
-              <Button variant="secondary" onClick={onEnterCode}>
-                Use code instead
+        {canManage ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {account.status === "pending" ||
+            (account.status === "error" && !sessionRefreshRequired) ? (
+              <Button
+                variant="secondary"
+                disabled={isStartingLogin}
+                onClick={onStartLogin}
+              >
+                {isStartingLogin ? "Sending…" : "Start login"}
               </Button>
-            </>
-          ) : null}
-          {account.status === "needs_password" ? (
-            <Button variant="secondary" onClick={onPassword}>
-              2FA password
-            </Button>
-          ) : null}
-        </div>
+            ) : null}
+            {sessionRefreshRequired ? (
+              <Button onClick={onRefreshQr}>Reconnect via QR</Button>
+            ) : null}
+            {account.status === "needs_code" ? (
+              <>
+                <Button onClick={onRefreshQr}>Login via QR</Button>
+                <Button variant="secondary" onClick={onEnterCode}>
+                  Use code instead
+                </Button>
+              </>
+            ) : null}
+            {account.status === "needs_password" ? (
+              <Button variant="secondary" onClick={onPassword}>
+                2FA password
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {children}
       </article>
       <TelegramCrmAccountCapabilitiesModal
@@ -167,10 +182,15 @@ function AccountCapabilityBadges({
         </CapabilityBadge>
       ) : null}
       {account.mtprotoPublishingEnabled || account.isPriorityPublisher ? (
-        <CapabilityBadge className={account.isPriorityPublisher
-          ? "border-sky-400/60 bg-sky-500/20 text-sky-100"
-          : "border-violet-500/40 bg-violet-500/10 text-violet-200"}>
-          <Share2 size={12} aria-hidden /> {account.isPriorityPublisher ? "Priority publishing" : "Publishing"}
+        <CapabilityBadge
+          className={
+            account.isPriorityPublisher
+              ? "border-sky-400/60 bg-sky-500/20 text-sky-100"
+              : "border-violet-500/40 bg-violet-500/10 text-violet-200"
+          }
+        >
+          <Share2 size={12} aria-hidden />{" "}
+          {account.isPriorityPublisher ? "Priority publishing" : "Publishing"}
         </CapabilityBadge>
       ) : null}
       {account.isPreferredInviteLinkAccount ? (

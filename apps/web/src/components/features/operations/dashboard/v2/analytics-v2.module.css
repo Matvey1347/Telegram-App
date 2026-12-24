@@ -1,0 +1,49 @@
+/* Analytics of the v2 design: money on the left, requests on the right. Used only by the analytics-*.tsx files here. */
+.page { max-width: 1100px; margin-inline: auto; }
+.page :global(.nx-more) { background: color-mix(in srgb, var(--color-neutral-800) 60%, transparent); color: var(--nx-ink); }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; margin-top: 20px; }
+.column { display: grid; align-content: start; gap: 32px; min-width: 0; }
+.block > h2 { margin-bottom: 8px; font-size: 18px; font-weight: 640; line-height: 1.3; letter-spacing: -.02em; }
+
+.card { padding: 16px; border: 1px solid var(--nx-line); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 3px rgb(20 35 29 / 5%); }
+.card + .card { margin-top: 12px; }
+.caption { color: var(--color-neutral-500); font-size: 13px; }
+.huge { font-size: 36px; font-weight: 700; line-height: 1.2; letter-spacing: -.035em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.huge[data-tone="bad"] { color: var(--color-rose-300); }
+.huge[data-tone="good"] { color: var(--color-emerald-300); }
+.total { font-size: 21px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.rows { font-size: 15px; }
+.rows > div { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 34px; }
+.rows dt { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--color-neutral-300); overflow-wrap: anywhere; }
+.rows dd { max-width: 65%; font-weight: 640; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rows dd small { color: var(--color-neutral-500); font-size: 12px; font-weight: 450; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+
+.split { display: flex; gap: 3px; height: 10px; margin: 12px 0 8px; }
+.split > span { min-width: 4px; border-radius: 3px; background: var(--color-neutral-800); }
+
+.delta { font-size: 15px; color: var(--color-neutral-500); }
+.delta[data-tone="good"] { color: var(--color-emerald-300); }
+.delta[data-tone="bad"] { color: var(--color-rose-300); }
+
+.rating > li { border-bottom: 1px solid var(--nx-line); }
+.rating summary { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 0; list-style: none; cursor: pointer; }
+.rating summary::-webkit-details-marker { display: none; }
+.rating summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+.rating dl { padding: 0 0 10px 52px; }
+.rating summary > b { min-width: 20px; font-size: 15px; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.estimate { padding: 0 0 12px 52px; color: var(--color-amber-300); font-size: 13px; }
+.avatar { flex: none; width: 40px; height: 40px; }
+.avatar > * { width: 100%; height: 100%; border-radius: 50%; }
+.name { flex: 1; min-width: 0; font-size: 15px; font-weight: 640; overflow-wrap: anywhere; }
+.name small { display: block; color: var(--color-amber-300); font-size: 12px; font-weight: 450; }
+.track { display: block; height: 6px; margin-top: 6px; overflow: hidden; border-radius: 3px; background: var(--color-neutral-800); }
+.track > span { display: block; height: 100%; border-radius: 3px; background: var(--color-blue-500); }
+.more { min-height: 44px; color: var(--color-blue-300); font-size: 15px; font-weight: 560; }
+.more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+
+@media (min-width: 1024px) {
+  .columns { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 36px; }
+  .huge { font-size: 44px; }
+}

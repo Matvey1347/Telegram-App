@@ -25,11 +25,34 @@ const account: TelegramUserAccount = {
 };
 
 describe("TelegramMtprotoAccountCard capabilities", () => {
+  it("hides management actions when access is denied", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TelegramMtprotoAccountCard
+          account={{ ...account, status: "pending" }}
+          canManage={false}
+          isStartingLogin={false}
+          onStartLogin={vi.fn()}
+          onRefreshQr={vi.fn()}
+          onEnterCode={vi.fn()}
+          onPassword={vi.fn()}
+          onSynchronize={vi.fn()}
+          onSync={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Start login" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Actions for @publisher" }),
+    ).toBeNull();
+  });
   it("shows active account roles and opens their settings from the card menu", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <TelegramMtprotoAccountCard
           account={account}
+          canManage
           isStartingLogin={false}
           onStartLogin={vi.fn()}
           onRefreshQr={vi.fn()}
@@ -49,9 +72,7 @@ describe("TelegramMtprotoAccountCard capabilities", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Actions for @publisher" }),
     );
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Settings" }),
-    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
 
     expect(screen.getByRole("dialog")).toHaveTextContent("Capability settings");
   });
@@ -62,6 +83,7 @@ describe("TelegramMtprotoAccountCard capabilities", () => {
       <QueryClientProvider client={new QueryClient()}>
         <TelegramMtprotoAccountCard
           account={account}
+          canManage
           isStartingLogin={false}
           onStartLogin={vi.fn()}
           onRefreshQr={vi.fn()}
@@ -96,6 +118,7 @@ describe("TelegramMtprotoAccountCard capabilities", () => {
             lastErrorMessage:
               "The connected Telegram account session is no longer valid. Reconnect the account and retry.",
           }}
+          canManage
           isStartingLogin={false}
           onStartLogin={vi.fn()}
           onRefreshQr={onRefreshQr}

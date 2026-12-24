@@ -11,9 +11,15 @@ import {
   WorkspaceRole,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto } from './dto';
 import { toWorkspaceMemberResponse } from './workspace-member-response';
+import {
+  aggregateInvestmentsByMember,
+  visibleInvestmentTotal,
+  type MemberInvestmentTotals,
+} from './workspace-member-investment-aggregation';
 import { findWorkspaceMemberInvestmentTransactions } from './workspace-member-investments-read';
 import {
   attributeInviteLinkCreator,
@@ -72,6 +78,9 @@ export class WorkspaceMembersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(
+      prisma,
+    ),
   ) {}
 
   private async requireManager(userId: string) {
@@ -228,14 +237,7 @@ export class WorkspaceMembersService {
   private buildInvestmentSummary(
     memberId: string,
     isHidden: boolean,
-    byMember: Map<
-      string,
-      {
-        total: number;
-        count: number;
-        byCurrency: Map<string, { amount: number; primary: number }>;
-      }
-    >,
+    byMember: Map<string, MemberInvestmentTotals>,
     workspaceTotal: number,
   ) {
     if (isHidden) {
@@ -290,43 +292,11 @@ export class WorkspaceMembersService {
       this.investmentTransactions(membership.workspaceId),
     ]);
 
-    const byMember = new Map<
-      string,
-      {
-        total: number;
-        count: number;
-        byCurrency: Map<string, { amount: number; primary: number }>;
-      }
-    >();
-    for (const tx of investments) {
-      const memberId = tx.workspaceMemberId;
-      const prev = byMember.get(memberId) ?? {
-        total: 0,
-        count: 0,
-        byCurrency: new Map(),
-      };
-      const direction = tx.movementType === 'WITHDRAWAL' ? -1 : 1;
-      const primary = Number(tx.amountInPrimaryCurrency ?? 0) * direction;
-      const currency = String(tx.currency || '').toUpperCase();
-      const byCurrency = prev.byCurrency.get(currency) ?? {
-        amount: 0,
-        primary: 0,
-      };
-      byCurrency.amount += Number(tx.amount ?? 0) * direction;
-      byCurrency.primary += primary;
-      prev.byCurrency.set(currency, byCurrency);
-      prev.total += primary;
-      prev.count += 1;
-      byMember.set(memberId, prev);
-    }
+    const byMember = aggregateInvestmentsByMember(investments);
     const visibleMemberIds = new Set(
       rows.filter((row) => !row.isHidden).map((row) => row.id),
     );
-    const workspaceTotal = [...byMember.entries()].reduce(
-      (acc, [memberId, v]) =>
-        visibleMemberIds.has(memberId) ? acc + v.total : acc,
-      0,
-    );
+    const workspaceTotal = visibleInvestmentTotal(byMember, visibleMemberIds);
 
     return rows.map((row) => ({
       ...toWorkspaceMemberResponse(row, userId),
@@ -351,7 +321,11 @@ export class WorkspaceMembersService {
     return rows.map((row) => toWorkspaceMemberResponse(row, userId));
   }
 
-  async memberInvestments(userId: string, memberId: string) {
+  async memberInvestments(
+    userId: string,
+    memberId: string,
+    displayCurrency?: string,
+  ) {
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
     if (membership.role !== WorkspaceRole.owner && membership.id !== memberId) {
@@ -368,6 +342,12 @@ export class WorkspaceMembersService {
       this.prisma,
       membership.workspaceId,
       memberId,
+      displayCurrency
+        ? {
+            currency: displayCurrency,
+            conversion: this.currencyConversionService,
+          }
+        : undefined,
     );
   }
 
@@ -382,43 +362,11 @@ export class WorkspaceMembersService {
       }),
     ]);
 
-    const byMember = new Map<
-      string,
-      {
-        total: number;
-        count: number;
-        byCurrency: Map<string, { amount: number; primary: number }>;
-      }
-    >();
-    for (const tx of investments) {
-      const memberId = tx.workspaceMemberId;
-      const prev = byMember.get(memberId) ?? {
-        total: 0,
-        count: 0,
-        byCurrency: new Map(),
-      };
-      const direction = tx.movementType === 'WITHDRAWAL' ? -1 : 1;
-      const primary = Number(tx.amountInPrimaryCurrency ?? 0) * direction;
-      const currency = String(tx.currency || '').toUpperCase();
-      const byCurrency = prev.byCurrency.get(currency) ?? {
-        amount: 0,
-        primary: 0,
-      };
-      byCurrency.amount += Number(tx.amount ?? 0) * direction;
-      byCurrency.primary += primary;
-      prev.byCurrency.set(currency, byCurrency);
-      prev.total += primary;
-      prev.count += 1;
-      byMember.set(memberId, prev);
-    }
+    const byMember = aggregateInvestmentsByMember(investments);
 
     const visibleMembers = members.filter((member) => !member.isHidden);
     const visibleMemberIds = new Set(visibleMembers.map((member) => member.id));
-    const total = [...byMember.entries()].reduce(
-      (acc, [memberId, item]) =>
-        visibleMemberIds.has(memberId) ? acc + item.total : acc,
-      0,
-    );
+    const total = visibleInvestmentTotal(byMember, visibleMemberIds);
 
     return visibleMembers
       .filter((m) => byMember.has(m.id))
@@ -611,23 +559,54 @@ export class WorkspaceMembersService {
       throw new ForbiddenException('Only owner can promote to owner');
     }
 
-    if (
-      nextRole !== undefined &&
-      member.role === WorkspaceRole.owner &&
-      nextRole !== WorkspaceRole.owner
-    ) {
-      const ownersCount = await this.prisma.workspaceMember.count({
-        where: { workspaceId: current.workspaceId, role: WorkspaceRole.owner },
-      });
-      if (ownersCount <= 1)
-        throw new ForbiddenException('Cannot demote the last owner');
-    }
     await this.assertAvatarIcon(
       current.workspaceId,
       member.userId,
       dto.avatarIconId,
     );
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (nextRole !== undefined) {
+        await this.lockWorkspace(tx, current.workspaceId);
+        const actor = await tx.workspaceMember.findFirst({
+          where: {
+            workspaceId: current.workspaceId,
+            userId,
+            role: { in: [WorkspaceRole.owner, WorkspaceRole.admin] },
+          },
+          select: { role: true },
+        });
+        if (!actor) throw new ForbiddenException('Insufficient workspace role');
+        const fresh = await tx.workspaceMember.findFirst({
+          where: { id: memberId, workspaceId: current.workspaceId },
+          select: { role: true },
+        });
+        if (!fresh) throw new NotFoundException('Workspace member not found');
+        if (
+          actor.role === WorkspaceRole.admin &&
+          fresh.role !== WorkspaceRole.member
+        ) {
+          throw new ForbiddenException('Admin cannot edit owner/admin');
+        }
+        if (
+          nextRole === WorkspaceRole.owner &&
+          actor.role !== WorkspaceRole.owner
+        ) {
+          throw new ForbiddenException('Only owner can promote to owner');
+        }
+        if (
+          fresh.role === WorkspaceRole.owner &&
+          nextRole !== WorkspaceRole.owner
+        ) {
+          const ownersCount = await tx.workspaceMember.count({
+            where: {
+              workspaceId: current.workspaceId,
+              role: WorkspaceRole.owner,
+            },
+          });
+          if (ownersCount <= 1)
+            throw new ForbiddenException('Cannot demote the last owner');
+        }
+      }
       await this.assertTelegramUsernameAvailable(
         tx,
         current.workspaceId,
@@ -753,36 +732,65 @@ export class WorkspaceMembersService {
 
   async remove(userId: string, memberId: string) {
     const current = await this.requireManager(userId);
-    const member = await this.prisma.workspaceMember.findFirst({
-      where: { id: memberId, workspaceId: current.workspaceId },
+    return this.prisma.$transaction(async (tx) => {
+      // Only owner removal can break the last-owner invariant: serialise
+      // those per workspace; ordinary members are deleted without the lock.
+      const target = await tx.workspaceMember.findFirst({
+        where: { id: memberId, workspaceId: current.workspaceId },
+        select: { role: true },
+      });
+      if (target?.role === WorkspaceRole.owner) {
+        await this.lockWorkspace(tx, current.workspaceId);
+      }
+      const actor = await tx.workspaceMember.findFirst({
+        where: {
+          workspaceId: current.workspaceId,
+          userId,
+          role: { in: [WorkspaceRole.owner, WorkspaceRole.admin] },
+        },
+        select: { role: true },
+      });
+      if (!actor) throw new ForbiddenException('Insufficient workspace role');
+      const member = await tx.workspaceMember.findFirst({
+        where: { id: memberId, workspaceId: current.workspaceId },
+      });
+      if (!member) throw new NotFoundException('Workspace member not found');
+
+      if (
+        actor.role === WorkspaceRole.admin &&
+        member.role !== WorkspaceRole.member
+      ) {
+        throw new ForbiddenException('Admin cannot remove owner/admin');
+      }
+
+      if (member.role === WorkspaceRole.owner) {
+        const ownersCount = await tx.workspaceMember.count({
+          where: {
+            workspaceId: current.workspaceId,
+            role: WorkspaceRole.owner,
+          },
+        });
+        if (ownersCount <= 1)
+          throw new ForbiddenException('Cannot remove the last owner');
+      }
+
+      if (target?.role !== WorkspaceRole.owner) {
+        // Promoted to owner since the unlocked read: never delete unlocked.
+        const removed = await tx.workspaceMember.deleteMany({
+          where: { id: memberId, role: { not: WorkspaceRole.owner } },
+        });
+        if (!removed.count)
+          throw new ConflictException('Member role changed, retry');
+        return member;
+      }
+      return tx.workspaceMember.delete({ where: { id: memberId } });
     });
-    if (!member) throw new NotFoundException('Workspace member not found');
+  }
 
-    if (
-      current.role === WorkspaceRole.admin &&
-      member.role !== WorkspaceRole.member
-    ) {
-      throw new ForbiddenException('Admin cannot remove owner/admin');
-    }
-
-    if (member.role === WorkspaceRole.owner) {
-      const ownersCount = await this.prisma.workspaceMember.count({
-        where: { workspaceId: current.workspaceId, role: WorkspaceRole.owner },
-      });
-      if (ownersCount <= 1)
-        throw new ForbiddenException('Cannot remove the last owner');
-    }
-
-    if (member.userId === userId && member.role === WorkspaceRole.owner) {
-      const ownersCount = await this.prisma.workspaceMember.count({
-        where: { workspaceId: current.workspaceId, role: WorkspaceRole.owner },
-      });
-      if (ownersCount <= 1)
-        throw new ForbiddenException(
-          'Cannot remove yourself as the last owner',
-        );
-    }
-
-    return this.prisma.workspaceMember.delete({ where: { id: memberId } });
+  private async lockWorkspace(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    workspaceId: string,
+  ) {
+    await tx.$queryRaw`SELECT "id" FROM "Workspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
   }
 }

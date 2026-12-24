@@ -90,7 +90,11 @@ describe('AI usage read model', () => {
     expect(result.summary.selected.averageKnownCost).toBeNull();
     expect(result.budgets).toHaveLength(2);
     expect(result.budgets[0].remaining).toBeNull();
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(result.unconfirmed).toEqual({
+      requests: 0,
+      reservedCost: '0.000000000000',
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
     expect(prisma.aiWorkspaceConfig.findUnique).toHaveBeenCalledTimes(1);
     expect(prisma.aiCategoryConfig.findUnique).not.toHaveBeenCalled();
   });
@@ -107,6 +111,20 @@ describe('AI usage read model', () => {
     expect(query.values).toContain('SALES_FIRST_DRAFT');
     expect(query.values).not.toContain('LEAD_AD_CLASSIFICATION');
     expect(query.values).toContain('UNKNOWN');
+    expect(query.sql).not.toContain('"FinanceAiUsage"');
+  });
+  it('adds Finance bot receipts to the cube only when no workspace category scope is selected', () => {
+    const sql = (filter: Parameters<typeof usageAggregateQuery>[1]) =>
+      usageAggregateQuery('tenant', filter, usageRange({}, now), now).sql;
+    for (const filter of [
+      {},
+      { status: 'FAILED' },
+      { model: 'allowed-model' },
+    ] as const)
+      expect(sql(filter).split('FROM "FinanceAiUsage"')).toHaveLength(2);
+    expect(sql({ category: 'SUPPORT_ASSISTANT' })).not.toContain(
+      '"FinanceAiUsage"',
+    );
   });
   it('includes held uncertain spend in warning and available balances', () => {
     const result = usageBudgets(

@@ -1,12 +1,100 @@
 import {
   comparisonRanges,
   comparisonInstantRange,
-  comparisonMonthRanges,
   completedComparisonEnd,
 } from './dashboard-comparison-period';
 import { DashboardComparisonService } from './dashboard-comparison.service';
+jest.mock('./dashboard-postcard-evidence', () => ({
+  readPostcardEvidence: jest.fn().mockResolvedValue({ selected: { from: '2026-12-01', to: '2026-12-07', channels: [] }, months: [] }),
+}));
+jest.mock('./dashboard-request-links', () => ({
+  ...jest.requireActual<typeof import('./dashboard-request-links')>('./dashboard-request-links'),
+  requestActivities: jest.fn(),
+}));
+import { requestActivities } from './dashboard-request-links';
+import { resetBotRequestConversionCache } from './dashboard-bot-request-conversion';
 
 describe('dashboard comparison', () => {
+  it.each([0.025, null])('returns server-valued revenue or a flagged source amount (rate %s)', async (rate) => {
+    const prisma = {
+      workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'UAH' }) },
+      transaction: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: 'existing-ad-revenue',
+          workspaceId: 'workspace',
+          date: new Date('2026-10-04T12:00:00Z'),
+          type: 'income',
+          amount: 800,
+          currency: 'UAH',
+          amountInPrimaryCurrency: 800,
+          categoryRef: { key: 'channel_advertising_revenue' },
+        }]),
+      },
+    };
+    const prepareRateSource = jest.fn().mockResolvedValue({ getRate: jest.fn().mockResolvedValue(rate) });
+    const service = new DashboardComparisonService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace',
+          featureIds: ['dashboard', 'finance'],
+          permissionKeys: ['dashboard.view', 'finance.view'],
+          isOwner: false,
+        }),
+      } as never,
+      { prepareRateSource } as never,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+      displayCurrency: 'USD',
+    });
+    expect(prepareRateSource).toHaveBeenCalledTimes(1);
+    expect(result.periods[0].overall.earned).toBe(rate === null ? 800 : 20);
+    if (rate === null) {
+      expect(result).toMatchObject({ currency: 'UAH', rateUnavailable: true });
+    } else {
+      expect(result).toMatchObject({ currency: 'USD', accountingCurrency: 'UAH' });
+    }
+  });
+
+  it('skips the sales breakdown when the dashboard does not request it', async () => {
+    const prisma = {
+      workspace: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'USD' }),
+      },
+      telegramAdSale: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new DashboardComparisonService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'w',
+          featureIds: ['adSales.sales'],
+          permissionKeys: ['adSales.sales.view'],
+        }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+      includeSales: 'false',
+    });
+    expect(prisma.telegramAdSale.findMany).not.toHaveBeenCalled();
+    expect(result.periods.every((period) => period.sales === null)).toBe(true);
+    const legacy = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+    });
+    expect(prisma.telegramAdSale.findMany).toHaveBeenCalledTimes(3);
+    expect(legacy.periods[0].sales?.sold).toBe(0);
+  });
+
   it('uses three disjoint periods of identical inclusive length across a month boundary', () => {
     const result = comparisonRanges(
       { dateFrom: '2026-12-01', dateTo: '2026-12-07' },
@@ -19,11 +107,6 @@ describe('dashboard comparison', () => {
       ['2026-11-24T00:00:00.000Z', '2026-11-30T23:59:59.999Z'],
       ['2026-11-17T00:00:00.000Z', '2026-11-23T23:59:59.999Z'],
     ]);
-    expect(
-      comparisonMonthRanges(new Date('2026-10-15'), new Date('2026-12-02')).map(
-        ({ from }) => from.toISOString().slice(0, 10),
-      ),
-    ).toEqual(['2026-12-01', '2026-11-01', '2026-10-01']);
   });
 
   it('aligns a partial calendar month to the same elapsed time in previous months', () => {
@@ -54,6 +137,7 @@ describe('dashboard comparison', () => {
       telegramChannel: { findMany: jest.fn() },
       transaction: { findMany: jest.fn() },
       telegramAdSale: { findMany: jest.fn() },
+      adCampaign: { findMany: jest.fn() },
       $queryRaw: jest.fn(),
     };
     const service = new DashboardComparisonService(
@@ -88,6 +172,51 @@ describe('dashboard comparison', () => {
     expect(prisma.transaction.findMany).not.toHaveBeenCalled();
     expect(prisma.telegramAdSale.findMany).not.toHaveBeenCalled();
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(result.periods[0].botRequestConversion).toBeNull();
+    expect(prisma.adCampaign.findMany).not.toHaveBeenCalled();
+  });
+
+  it('computes bot request conversion per period only with the traffic right', async () => {
+    const build = (permissionKeys: string[]) => {
+      const prisma = {
+        workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'UAH' }) },
+        telegramChannel: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', title: 'C', photoUrl: null }]) },
+        telegramInviteLinkSnapshot: {
+          aggregate: jest.fn().mockResolvedValue({ _min: { syncedAt: new Date('2020-01-01T00:00:00Z') } }),
+        },
+        dashboardBotRequestDay: {
+          findMany: jest.fn().mockResolvedValue([]),
+          deleteMany: jest.fn().mockResolvedValue({}),
+          createMany: jest.fn().mockResolvedValue({}),
+        },
+        $queryRaw: jest.fn().mockResolvedValue([]),
+      };
+      const activities = jest.mocked(requestActivities).mockReset().mockImplementation((_db, _w, _c, periods) => Promise.resolve(
+        periods.map(() => [
+          { kind: 'BOT', activity: { requests: 4 } },
+          { kind: 'OTHER', activity: { requests: 6 } },
+        ])));
+      const service = new DashboardComparisonService(
+        prisma as never,
+        { require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace', featureIds: ['dashboard', 'advertising', 'channels'],
+          permissionKeys, isOwner: false,
+        }) } as never,
+        {} as never,
+        { periodLinkActivity: jest.fn().mockResolvedValue([]) } as never,
+        {} as never,
+      );
+      return { prisma, activities, run: () => service.comparison('user', { dateFrom: '2026-12-01', dateTo: '2026-12-07' }) };
+    };
+    resetBotRequestConversionCache();
+    const allowed = build(['dashboard.view', 'advertising.view', 'channels.view']);
+    const result = await allowed.run();
+    // 7 days x 10 requests, 4 of them through the bot = 40%.
+    expect(result.periods[0].botRequestConversion).toEqual({ total: 70, bot: 28, conversion: 0.4, since: null });
+    expect(result.periods[1].botRequestConversion).toMatchObject({ conversion: 0.4 });
+    const denied = build(['dashboard.view']);
+    expect((await denied.run()).periods[0].botRequestConversion).toBeNull();
+    expect(denied.activities).not.toHaveBeenCalled();
   });
 
   it('reports gross departures negatively, uses the weighted post average and refuses to invent missing age-point views', async () => {
@@ -99,7 +228,7 @@ describe('dashboard comparison', () => {
       },
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
-          { id: 'a', title: 'First', photoUrl: null },
+          { id: 'a', title: 'First', photoUrl: null, syncIncludeChannelStats: false },
           { id: 'b', title: 'Second', photoUrl: null },
           { id: 'c', title: 'No native graph', photoUrl: null },
         ]),
@@ -135,6 +264,10 @@ describe('dashboard comparison', () => {
       dateTo: '2026-10-07',
     });
     expect(result.periods[0].channels[0].metrics.unsubscribed).toBe(-21);
+    expect(result.periods[0].channels[0].channelStatsSyncEnabled).toBe(false);
+    expect(result.periods[0].channels[0]).toMatchObject({
+      channelStatsHealth: { status: 'disabled' },
+    });
     expect(result.periods[0].overall).toMatchObject({
       unsubscribed: -24,
       reach24: 275,
@@ -264,7 +397,11 @@ describe('dashboard comparison', () => {
         ][]
       )
         .map(([query]) => query)
-        .filter((query) => query.sql.includes('TelegramPostMetricSnapshot'));
+        .filter(
+          (query) =>
+            query.sql.includes('TelegramPostMetricSnapshot') &&
+            query.sql.includes('age(hours'),
+        );
       expect(reachQueries).toHaveLength(3);
       for (const query of reachQueries)
         expect(query.values).toContainEqual(now);

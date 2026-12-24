@@ -1,5 +1,6 @@
 import type { TelegramSystemBotPostDraft } from "./telegram-system-bot";
 import type { ResolvedEmoji } from "./resolved-emoji";
+import type { WorkspaceJobSummary } from "./workspace-jobs";
 
 export type CrossPromotionPlanKind = "DIRECT_MUTUAL" | "OWN_CHANNELS";
 export type CrossPromotionPlanStatus =
@@ -60,7 +61,6 @@ export type CreateCrossPromotionPlanPayload = {
   partnerTelegramUsername?: string | null;
   title: string;
   publisherChannelIds: string[];
-  partnerChannelIds: string[];
   targets: CrossPromotionTargetInput[];
   publicationPost: CrossPromotionPlacementPost;
   scheduledAt: string;
@@ -81,6 +81,8 @@ export type CrossPromotionSchedulingProgress = {
 
 export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
   id: string;
+  /** Historical partner channels retained for existing promotions. */
+  partnerChannelIds: string[];
   nextDueAt?: string | null;
   iconPresentation: ResolvedEmoji | null;
   advertiser?: {
@@ -90,7 +92,11 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
     photoUrl: string | null;
   } | null;
   status: CrossPromotionPlanStatus;
+  /** Addition timed out and needs Telegram reconciliation before retry. */
+  additionInterrupted?: boolean;
   lastError?: string | null;
+  /** The job working on this plan now, for every member who can open it. */
+  activeJob: WorkspaceJobSummary | null;
   placementPostIds: Array<{
     telegramChannelId: string;
     managedPostId: string;
@@ -143,4 +149,59 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
   }>;
   createdAt: string;
   updatedAt: string;
+};
+
+/** PATCH cross-promotion-plans/:id/publications/:publicationId/times */
+export type CrossPromotionPublicationTimesMoveRequest = {
+  /** The time the publication shows now (ISO); channels at another time are left alone. */
+  from: string;
+  /** The new time (ISO), more than ten minutes ahead; kept in whole seconds. */
+  to: string;
+};
+
+/** One slot of a save report: a channel's post of one publication. */
+export type CrossPromotionSaveReportSlot = {
+  publicationId: string;
+  telegramChannelId: string;
+  managedPostId: string;
+};
+
+/**
+ * What Telegram confirmed for the unsent slots of a save (`PATCH :id`): the
+ * plan records only confirmed changes; `failed` slots keep their previous
+ * time or content and need a retry. `action` is absent on a failed removal.
+ */
+export type CrossPromotionSaveReport = {
+  removed?: CrossPromotionSaveReportSlot[];
+  moved?: CrossPromotionSaveReportSlot[];
+  edited?: CrossPromotionSaveReportSlot[];
+  failed: Array<
+    CrossPromotionSaveReportSlot & {
+      action?: "move" | "edit";
+      error: string;
+    }
+  >;
+};
+
+/** The move of one channel's post. MOVED: Telegram shows the new time; PENDING: still converging. */
+export type CrossPromotionPublicationChannelMove = {
+  telegramChannelId: string;
+  managedPostId: string;
+  state: "MOVED" | "PENDING" | "REFUSED";
+  /** The time Telegram shows for the whole post, if known. */
+  scheduledAt: string | null;
+  targetAt: string;
+  /** Why the move does not progress (Telegram's refusal), if any. */
+  error: string | null;
+};
+
+/** Public 409 details for a move with one or more refused channels. */
+export type CrossPromotionMoveConflictDetails = {
+  channels: Pick<CrossPromotionPublicationChannelMove, "telegramChannelId" | "managedPostId" | "state">[];
+};
+
+/** Successful time change (HTTP 200). */
+export type CrossPromotionPublicationTimesMoveResponse = {
+  plan: CrossPromotionPlan;
+  channels: CrossPromotionPublicationChannelMove[];
 };

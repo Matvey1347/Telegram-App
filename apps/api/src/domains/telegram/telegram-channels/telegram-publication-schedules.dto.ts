@@ -61,4 +61,5 @@ export class TelegramPublicationBatchOccurrenceQueryDto extends TelegramPublicat
 
 export class TelegramPublicationPlanCalendarQueryDto extends TelegramPublicationOccurrenceQueryDto {
   @IsOptional() @IsString() scheduleId?: string;
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
 }

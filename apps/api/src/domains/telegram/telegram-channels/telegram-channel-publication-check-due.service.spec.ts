@@ -1,3 +1,4 @@
+import { nexeloqIconHtml } from '@telegram-system/shared';
 import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.client';
 import {
   PUBLICATION_CHECK_RETRY_MS,
@@ -112,11 +113,11 @@ describe('daily publication check', () => {
     });
     expect(messages()).toEqual([
       [
-        '🗓 <b>Сверка публикаций · 23.11.2026</b>',
+        `${nexeloqIconHtml('days')} <b>Сверка публикаций · 23.11.2026</b>`,
         '',
-        '🟢 <b>Всё вышло · 2</b>',
-        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 2 из 2 запланированных',
-        'Channel 1 · вышло 1 из 1 запланированных',
+        `${nexeloqIconHtml('ok')} <b>Всё вышло · 2 из 2 каналов</b>`,
+        '<blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 2 из 2',
+        'Channel 1 · вышло 1 из 1</blockquote>',
       ].join('\n'),
     ]);
     expect(delivery.deliver.mock.calls[0][0].destination).toBe(
@@ -139,12 +140,12 @@ describe('daily publication check', () => {
     await service.processDueActions(now);
     expect(messages()[0].split('\n').slice(1)).toEqual([
       '',
-      '🔴 <b>Вышло не всё · 2</b>',
-      '<b>Channel 1</b> · 🔴 вышло 3 из 5 запланированных',
-      '<b>Channel 2</b> · 🔴 вышло 0 из 2 запланированных',
+      `${nexeloqIconHtml('alert')} <b>Вышло не всё · 2</b>`,
+      '<b>Channel 1</b> · вышло 3 из 5',
+      '<b>Channel 2</b> · вышло 0 из 2',
       '',
-      '🟢 <b>Всё вышло · 1</b>',
-      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 4 из 4 запланированных',
+      `${nexeloqIconHtml('ok')} <b>Всё вышло · 1 из 3 каналов</b>`,
+      '<blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 4 из 4</blockquote>',
     ]);
   });
 
@@ -240,7 +241,7 @@ describe('daily publication check', () => {
     const first = setup(counts, 100);
     expect(await first.service.processDueActions(now)).toEqual({
       processed: 1,
-      sent: 2,
+      sent: 4,
       rejected: 0,
     });
     expect(first.prisma.telegramManagedPost.groupBy).toHaveBeenCalledTimes(1);
@@ -254,10 +255,29 @@ describe('daily publication check', () => {
     ]);
     expect(await retry.service.processDueActions(now)).toEqual({
       processed: 1,
-      sent: 1,
+      sent: 3,
       rejected: 0,
     });
     expect(retry.messages()[0]).toBe(first.messages()[1]);
+  });
+
+  it('reconciles a channel that still carries the retired test flag like any other', async () => {
+    const { service, prisma, messages } = setup([count('c0', 'PUBLISHED', 2)]);
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      {
+        id: 'c0',
+        title: 'Old flagged',
+        presentationIcon: null,
+        isTest: true,
+      },
+    ]);
+    await service.processDueActions(now);
+    expect(messages().join('\n')).toContain('Old flagged');
+    expect(
+      prisma.telegramManagedPost.groupBy.mock.calls[0][0].where,
+    ).toMatchObject({
+      telegramChannelId: { in: ['c0'] },
+    });
   });
 
   it('does not query posts when no linked workspace is due', async () => {

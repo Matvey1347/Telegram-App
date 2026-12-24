@@ -11,15 +11,58 @@ import {
   TimeInput,
   localDateTimeInputToDate,
 } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
+
+type GroupActionProps = {
+  open: boolean;
+  onClose: () => void;
+  /** Maps a failed request to the one error alert; defaults to the server message. */
+  errorMessage?: (error: unknown) => string;
+};
+
+async function runGroupAction(
+  action: ReturnType<typeof useModalAction>,
+  onClose: () => void,
+  errorMessage: GroupActionProps["errorMessage"],
+  request: () => Promise<void>,
+) {
+  const result = await action.run(request, { errorMessage });
+  if (result.status === "success") onClose();
+}
+
+function GroupModalFooter({
+  onClose,
+  onConfirm,
+  confirmLabel,
+  pending,
+  disabled = false,
+}: {
+  onClose: () => void;
+  onConfirm: () => void;
+  confirmLabel: string;
+  pending: boolean;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex justify-end gap-2">
+      <Button variant="secondary" onClick={onClose}>
+        {t("common.cancel")}
+      </Button>
+      <Button disabled={disabled} loading={pending} onClick={onConfirm}>
+        {confirmLabel}
+      </Button>
+    </div>
+  );
+}
 
 export function PublishGroupModal({
   open,
   onClose,
   onSubmit,
-}: {
-  open: boolean;
-  onClose: () => void;
+  errorMessage,
+}: GroupActionProps & {
   onSubmit: (options: {
     includeScheduled: boolean;
     includeFailed: boolean;
@@ -30,11 +73,25 @@ export function PublishGroupModal({
   const [includeScheduled, setIncludeScheduled] = useState(true);
   const [includeFailed, setIncludeFailed] = useState(true);
   const [republishPublished, setRepublishPublished] = useState(false);
+  const action = useModalAction();
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={t("telegram.posts.groups.publishAllTitle")}
+      loading={action.pending}
+      footer={
+        <GroupModalFooter
+          onClose={onClose}
+          pending={action.pending}
+          confirmLabel={t("telegram.posts.groups.publishAllAction")}
+          onConfirm={() =>
+            void runGroupAction(action, onClose, errorMessage, () =>
+              onSubmit({ includeScheduled, includeFailed, republishPublished }),
+            )
+          }
+        />
+      }
     >
       <div className="space-y-4">
         <p className="text-sm text-neutral-300">
@@ -71,22 +128,6 @@ export function PublishGroupModal({
             {label as string}
           </label>
         ))}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={() =>
-              onSubmit({
-                includeScheduled,
-                includeFailed,
-                republishPublished,
-              })
-            }
-          >
-            {t("telegram.posts.groups.publishAllAction")}
-          </Button>
-        </div>
       </div>
     </Modal>
   );
@@ -97,10 +138,9 @@ export function ScheduleGroupModal({
   group,
   onClose,
   onSubmit,
-}: {
-  open: boolean;
+  errorMessage,
+}: GroupActionProps & {
   group?: PostGroup;
-  onClose: () => void;
   onSubmit: (payload: {
     startDate: string;
     time: string;
@@ -125,6 +165,7 @@ export function ScheduleGroupModal({
   const [overwrite, setOverwrite] = useState(false);
   const [includeDraftsOnly, setIncludeDraftsOnly] = useState(false);
   const [includeFailed, setIncludeFailed] = useState(true);
+  const action = useModalAction();
   const preview = useMemo(
     () =>
       (group?.posts || [])
@@ -156,6 +197,28 @@ export function ScheduleGroupModal({
       open={open}
       onClose={onClose}
       title={t("telegram.posts.groups.schedule")}
+      loading={action.pending}
+      footer={
+        <GroupModalFooter
+          onClose={onClose}
+          pending={action.pending}
+          disabled={!startDate || !time || intervalDays < 1}
+          confirmLabel={t("telegram.posts.groups.schedule")}
+          onConfirm={() =>
+            void runGroupAction(action, onClose, errorMessage, () =>
+              onSubmit({
+                startDate,
+                time,
+                intervalDays,
+                timezone,
+                overwriteExistingScheduled: overwrite,
+                includeDraftsOnly,
+                includeFailed,
+              }),
+            )
+          }
+        />
+      }
     >
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
@@ -227,28 +290,39 @@ export function ScheduleGroupModal({
             ))}
           </div>
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={!startDate || !time || intervalDays < 1}
-            onClick={() =>
-              onSubmit({
-                startDate,
-                time,
-                intervalDays,
-                timezone,
-                overwriteExistingScheduled: overwrite,
-                includeDraftsOnly,
-                includeFailed,
-              })
-            }
-          >
-            {t("telegram.posts.groups.schedule")}
-          </Button>
-        </div>
       </div>
+    </Modal>
+  );
+}
+
+export function ResetGroupDraftsModal({
+  open,
+  onClose,
+  onSubmit,
+  errorMessage,
+}: GroupActionProps & { onSubmit: () => Promise<void> }) {
+  const { t } = useI18n();
+  const action = useModalAction();
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t("telegram.posts.groups.makeDraftsTitle")}
+      loading={action.pending}
+      footer={
+        <GroupModalFooter
+          onClose={onClose}
+          pending={action.pending}
+          confirmLabel={t("telegram.posts.groups.makeAllDrafts")}
+          onConfirm={() =>
+            void runGroupAction(action, onClose, errorMessage, onSubmit)
+          }
+        />
+      }
+    >
+      <p className="text-sm text-neutral-300">
+        {t("telegram.posts.groups.scheduledDraftDescription")}
+      </p>
     </Modal>
   );
 }

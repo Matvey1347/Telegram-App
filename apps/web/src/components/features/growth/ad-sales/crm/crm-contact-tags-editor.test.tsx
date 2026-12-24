@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { ToastProvider } from "@/providers/toast-provider";
 import { CrmTagCreationProvider, useCrmTagCreation } from "./crm-tag-creation";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 
@@ -87,9 +88,9 @@ it("edits an audience tag from a wider selector without selecting it", async () 
   update.mockRestore();
 });
 
-it("shows a red delete action and requires confirmation before deleting a tag", async () => {
+it("shows a red delete action and deletes a tag in one click without a confirmation", async () => {
   const { CustomSelect } = await import("@/components/ui/custom-select");
-  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockRejectedValueOnce(new Error("Temporary error")).mockResolvedValue(undefined);
+  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockResolvedValue(undefined);
   const onDeleted = vi.fn();
   const select = vi.fn();
   function Filter() {
@@ -99,18 +100,57 @@ it("shows a red delete action and requires confirmation before deleting a tag", 
       onEditOption={() => manage?.({ edit: audience })} onDeleteOption={() => manage?.({ remove: audience, onDeleted })} />;
   }
 
-  render(<QueryClientProvider client={new QueryClient()}><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient()}><ToastProvider><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></ToastProvider></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
   expect(screen.getByRole("button", { name: "Edit external" })).toHaveClass("bg-blue-600");
   const button = screen.getByRole("button", { name: "Delete external" });
   expect(button).toHaveClass("bg-red-600");
   fireEvent.click(button);
-  expect(remove).not.toHaveBeenCalled();
   expect(select).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Удалить тег" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось удалить тег");
-  fireEvent.click(screen.getByRole("button", { name: "Удалить тег" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(audience.id));
   await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
-  expect(remove).toHaveBeenLastCalledWith(audience.id);
   remove.mockRestore();
+});
+
+it("a finishing tag delete does not close a tag form opened meanwhile", async () => {
+  const { CustomSelect } = await import("@/components/ui/custom-select");
+  let finish!: () => void;
+  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+  function Filter() {
+    const manage = useCrmTagCreation();
+    return <CustomSelect value="" onChange={vi.fn()} ariaLabel="Tag filter"
+      options={[{ label: "External", value: audience.id, editLabel: "Edit external", deleteLabel: "Delete external" }]}
+      onEditOption={() => manage?.({ edit: audience })} onDeleteOption={() => manage?.({ remove: audience })} />;
+  }
+  render(<QueryClientProvider client={new QueryClient()}><ToastProvider><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></ToastProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete external" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit external" }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  remove.mockRestore();
+});
+
+it("mirrors a tag change into the inbox list at once and restores it when saving fails", async () => {
+  const { findInboxConversation } = await import("@/lib/features/growth/crm-inbox-cache");
+  const { telegramCrmKeys } = await import("@/lib/features/growth/telegram-crm-query");
+  vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([audience]);
+  let fail!: (error: Error) => void;
+  vi.spyOn(telegramCrmApi, "setContactTags").mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const client = new QueryClient();
+  client.setQueryData(telegramCrmKeys.inboxConversationsList({ filter: "ALL" }), { pageParams: [null], pages: [{ hasMore: false, nextCursor: null, items: [{
+    id: "dialog", state: "ACTIVE", tags: [], contact: null, peer: {}, account: {}, unreadCount: 0 }] }] });
+  render(<QueryClientProvider client={client}>
+    <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [] }} inboxConversationId="dialog" />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Внешний" }));
+  await waitFor(() => expect(findInboxConversation(client, "dialog")?.tags?.map(({ id }) => id)).toEqual(["external"]));
+  fail(new Error("refused"));
+  await waitFor(() => expect(findInboxConversation(client, "dialog")?.tags).toEqual([]));
+  expect(screen.getByRole("checkbox", { name: "Внешний" })).not.toBeChecked();
 });

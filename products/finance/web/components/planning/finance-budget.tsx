@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConsumerFinanceLimit } from "@telegram-system/shared";
 import {
@@ -22,6 +23,7 @@ import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeBudgetCopy } from "@consumer-finance/web/components/i18n/budget";
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { FinancePlanPromotion } from "@consumer-finance/web/components/planning/finance-plan-promotion";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { IconAvatar } from "@consumer-finance/web/components/ui/finance-icon-avatar";
 import { Pencil, Trash2 } from "lucide-react";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
@@ -36,8 +38,12 @@ export function FinanceBudget({
 }) {
   const t = financeBudgetCopy(locale);
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [editorOpen, setEditorOpen] = useState(false);
   const [deleting, setDeleting] = useState<ConsumerFinanceLimit | null>(null);
   // Dashboard, references and planning reads are independent and start together.
@@ -55,7 +61,7 @@ export function FinanceBudget({
     queryFn: () => consumerFinancePlanningApi.smartLimits(botId),
   });
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (amount: string) =>
       consumerFinancePlanningApi.saveLimit(botId, {
         categoryId,
         amount,
@@ -78,7 +84,9 @@ export function FinanceBudget({
       setAmount("");
       setCategoryId("");
       setEditorOpen(false);
+      pushToast(t.savedToast, "success");
     },
+    onError: () => pushToast(t.budgetSaveError, "error"),
   });
   const remove = useMutation({
     mutationFn: (id: string) =>
@@ -129,7 +137,20 @@ export function FinanceBudget({
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
         closeLabel={t.close}
+        loading={save.isPending}
         title={categoryId ? t.editBudget : t.addBudget}
+        footer={
+          <Button
+            className="w-full"
+            loading={save.isPending}
+            disabled={!categoryId || !normalizedAmount || save.isPending}
+            onClick={() => {
+              if (normalizedAmount) save.mutate(normalizedAmount);
+            }}
+          >
+            {t.saveBudget}
+          </Button>
+        }
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label={t.expenseCategories}>
@@ -163,28 +184,15 @@ export function FinanceBudget({
                 ))}
             </Select>
           </FormField>
-          <FormField
-            label={t.monthlyBudget}
-          >
+          <FormField label={t.monthlyBudget} error={amountError}>
             <Input
               inputMode="decimal"
+              aria-invalid={!!amountError}
               suffix={dashboardData.profile.defaultCurrency}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />
           </FormField>
-          <Button
-            className="w-full sm:col-span-2"
-            disabled={!categoryId || !amount || save.isPending}
-            onClick={() => save.mutate()}
-          >
-            {t.saveBudget}
-          </Button>
-          {save.isError ? (
-            <p className="mt-2 text-sm text-rose-300 sm:col-span-2">
-              {t.financeUnavailable}
-            </p>
-          ) : null}
         </div>
       </Modal>
       {dashboardData.limits.map((limit) => {

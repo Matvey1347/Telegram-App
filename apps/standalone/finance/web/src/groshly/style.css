@@ -429,6 +429,7 @@ body.money-input-active .app-shell .tabbar{pointer-events:none}
 .app-shell .transfer-inline-money .transfer-money-number b{font-size:21px;flex:none;color:var(--ink)}
 .app-shell .transfer-panels{margin-bottom:14px}
 .app-shell .transfer-editor .transfer-footer{margin-top:6px}
+.app-shell .transfer-editor .transfer-reset-rate{margin-top:8px;min-height:36px;padding:4px 10px;font-size:12px}
 
 /* Selector search is outside of the scroller; no content can bleed through the header */
 .app-shell .sheet-fixed-search{flex:none;position:relative;z-index:4;background:var(--bg);padding:0 20px 12px;isolation:isolate;box-shadow:0 1px 0 var(--bg)}
@@ -876,3 +877,11 @@ a.setting-row:focus-visible { outline: 2px solid #98c876; outline-offset: -2px; 
   scroll-padding-bottom: 12px !important;
   overflow: hidden;
 }
+.app-shell .detail-meta .breakdown-sub{padding-left:10px;opacity:.85}
+.app-shell .detail-meta .breakdown-debts{grid-column:1/-1;min-width:0}
+.app-shell .detail-meta .breakdown-debts summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--green)}
+.app-shell .detail-meta .breakdown-debts-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;max-height:210px;overflow-y:auto;margin-top:10px;padding-left:10px}
+.app-shell .repayment-method{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:4px}
+.app-shell .repayment-method button{min-height:46px;padding:7px 6px;white-space:normal;line-height:1.15;overflow-wrap:anywhere}
+.app-shell .shared-person .repayment-method{margin-top:0}
+.app-shell .shared-person .debt-mode{margin:12px 0 0}

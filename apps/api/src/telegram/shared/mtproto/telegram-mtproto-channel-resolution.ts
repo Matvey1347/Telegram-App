@@ -1,3 +1,4 @@
+import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import {
   BadRequestException,
@@ -131,7 +132,9 @@ export class TelegramMtprotoChannelResolution {
   }
 
   private async titleCandidates(client: TelegramClient, titleQuery: string) {
-    const dialogs = await client.getDialogs({ limit: 300 });
+    const dialogs = await client.getDialogs({
+      limit: TELEGRAM_DIALOG_SCAN_LIMIT,
+    });
     const dialogCandidates = dialogs
       .map((dialog: unknown) => {
         const row = dialog as { title?: string; entity?: unknown };
@@ -193,7 +196,7 @@ export class TelegramMtprotoChannelResolution {
 
   private async dialogCandidates(client: TelegramClient) {
     const dialogs = await this.context.withTimeout(
-      client.getDialogs({ limit: 300 }),
+      client.getDialogs({ limit: TELEGRAM_DIALOG_SCAN_LIMIT }),
       this.context.telegramResolveTimeoutMs,
       'Telegram channel dialogs',
     );
@@ -317,7 +320,10 @@ export class TelegramMtprotoChannelResolution {
     const storedPeer = this.storedInputPeer(channel);
     if (storedPeer) {
       const entity = await this.tryResolveEntity(client, storedPeer);
-      if (matches(entity)) return resolve(entity, storedPeer, 'stored-peer');
+      if (matches(entity)) {
+        const accountPeer = await this.tryResolvePeer(client, entity);
+        return resolve(entity, accountPeer ?? storedPeer, 'stored-peer');
+      }
     }
 
     const username = normalizeTelegramUsername(channel.username);

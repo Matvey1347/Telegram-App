@@ -1,4 +1,6 @@
+import { TelegramAiPostingAutopilotRetentionService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot-retention.service';
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
+import { WorkspaceJobRetentionService } from '../workspace-jobs/workspace-job-retention.service';
 import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-discovery/lead-retention.service';
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
@@ -7,13 +9,16 @@ import { CurrenciesService } from '../../finance/currencies/currencies.service';
 import { TelegramAdSalesService } from '../../telegram/telegram-ad-sales/telegram-ad-sales.service';
 import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots/core/operational-history-retention.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
+import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { ScheduledTaskRegistryService } from './scheduled-task-registry.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-sales/telegram-ad-placement-lifecycle.service';
 import { TelegramCrmInitialSyncService } from '../../telegram/telegram-crm/telegram-crm-initial-sync.service';
 import { MutualPromotionLifecycleService } from '../../growth/mutual-promotion-folders/mutual-promotion-lifecycle.service';
 import { CrossPromotionPlanLifecycleService } from '../../growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service';
+import { TelegramPublisherRightsPrecheckService } from '../../telegram/telegram-channels/telegram-publisher-rights-precheck.service';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 
@@ -30,6 +35,7 @@ describe('scheduled task registry executors', () => {
         deliveries: 2,
         scheduledTaskRuns: 3,
         systemBotUpdateLogs: 4,
+        systemBotLinkTokens: 0,
       }),
     };
     const leadRetention = {
@@ -90,6 +96,11 @@ describe('scheduled task registry executors', () => {
         retried: 1,
       }),
     };
+    const inviteLinks = {
+      syncWorkspace: jest.fn().mockResolvedValue({
+        summary: 'Synced invite links for 2/2 channels; 1 new links.',
+      }),
+    };
     const coverage = {
       processDueActions: jest.fn().mockResolvedValue({ processed: 2 }),
     };
@@ -100,11 +111,20 @@ describe('scheduled task registry executors', () => {
     };
     const services = new Map<unknown, unknown>([
       [TelegramWorkspaceFullSyncService, fullSync],
+      [TelegramInviteLinksAutoSyncService, inviteLinks],
       [OperationalHistoryRetentionService, retention],
       [AiUsageRetentionService, aiRetention],
       [TelegramCrmAiDraftRetentionService, draftRetention],
       [TelegramLeadRetentionService, leadRetention],
       [TelegramCrmChatReceipts, { cleanup: jest.fn().mockResolvedValue(4) }],
+      [
+        WorkspaceJobRetentionService,
+        { cleanup: jest.fn().mockResolvedValue({ deleted: 12, orphaned: 1 }) },
+      ],
+      [
+        TelegramAiPostingAutopilotRetentionService,
+        { cleanup: jest.fn().mockResolvedValue(7) },
+      ],
       [CurrenciesService, {}],
       [TelegramAdSalesService, {}],
       [ApplicationLogsService, {}],
@@ -126,6 +146,7 @@ describe('scheduled task registry executors', () => {
     return {
       executor,
       fullSync,
+      inviteLinks,
       retention,
       aiRetention,
       draftRetention,
@@ -160,17 +181,36 @@ describe('scheduled task registry executors', () => {
 
   it('runs canonical workspace full sync with a scheduled actor', async () => {
     const { executor, fullSync } = setup();
+    const wakeKeys: string[] = [];
+    const onWake = (key: string) => wakeKeys.push(key);
+    scheduledTaskWakeNotifier.on('changed', onWake);
     const result = await executor.executors['telegram.channels.full_sync']({
       taskKey: 'telegram.channels.full_sync',
       workspaceId: 'workspace-1',
       trigger: 'SCHEDULE',
-    });
+    }).finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
+    // Refreshed channel access re-evaluates tasks armed by it once a day.
+    expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       actor: { type: 'SCHEDULED_TASK' },
     });
     expect(result).toMatchObject({
       summary: expect.stringContaining('2 successful') as unknown,
+    });
+  });
+
+  it('runs the invite-link-only sync for the scheduled workspace', async () => {
+    const { executor, inviteLinks, fullSync } = setup();
+    const result = await executor.executors['telegram.invite_links.sync']({
+      taskKey: 'telegram.invite_links.sync',
+      workspaceId: 'workspace-1',
+      trigger: 'SCHEDULE',
+    });
+    expect(inviteLinks.syncWorkspace).toHaveBeenCalledWith('workspace-1');
+    expect(fullSync.syncWorkspace).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      summary: expect.stringContaining('1 new links') as unknown,
     });
   });
 
@@ -278,6 +318,11 @@ describe('scheduled task registry executors', () => {
     expect(result.summary).toContain(
       '5 operations, 6 daily counters, and 7 budget periods',
     );
+    expect(result.summary).toContain(
+      '12 finished workspace jobs and ended 1 of unsupported kinds',
+    );
+    // Independent of the autopilot lane: runs with no channel due (task 368).
+    expect(result.summary).toContain('7 expired autopilot runs');
   });
 
   it('registers the required workspace and maintenance definitions', () => {
@@ -305,6 +350,19 @@ describe('scheduled task registry executors', () => {
     ).toMatchObject({
       group: { key: 'TELEGRAM' },
       defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 120 },
+    });
+    expect(
+      definitions.find((item) => item.key === 'telegram.invite_links.sync'),
+    ).toMatchObject({
+      scope: 'WORKSPACE_OPERATION',
+      group: { key: 'TELEGRAM' },
+      defaultSchedule: {
+        frequency: 'DAILY',
+        time: '23:00',
+        timezone: 'Europe/Warsaw',
+      },
+      scheduleEditable: true,
+      supportedFrequencies: ['DAILY', 'INTERVAL'],
     });
     expect(
       definitions.find((item) => item.key === 'telegram.crm.sync'),
@@ -335,5 +393,28 @@ describe('scheduled task registry executors', () => {
       dueDriven: true,
       scheduleEditable: false,
     });
+  });
+
+  it('runs the bot-rights pre-check apart from the overdue report', async () => {
+    const alerts = {
+      processOverdue: jest.fn().mockRejectedValue(new Error('report is stuck')),
+    };
+    const precheck = {
+      processUpcoming: jest.fn().mockResolvedValue({ checked: 1, warned: 1 }),
+    };
+    const executor = new ScheduledTaskExecutorService({
+      resolve: (token: unknown) =>
+        Promise.resolve(
+          token === TelegramPublisherRightsPrecheckService ? precheck : alerts,
+        ),
+    } as never);
+    await expect(
+      executor.executors['telegram.managed_posts.rights_precheck'](),
+    ).resolves.toMatchObject({ skipped: false });
+    expect(alerts.processOverdue).not.toHaveBeenCalled();
+    await expect(
+      executor.executors['telegram.managed_posts.overdue_alert'](),
+    ).rejects.toThrow('report is stuck');
+    expect(precheck.processUpcoming).toHaveBeenCalledTimes(1);
   });
 });

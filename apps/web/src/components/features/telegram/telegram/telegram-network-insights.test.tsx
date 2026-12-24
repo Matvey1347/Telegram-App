@@ -12,6 +12,11 @@ import {
 } from "./telegram-network-insights";
 import { telegramChannelNetworksApi } from "@/lib/api";
 
+const display = vi.hoisted(() => ({ rates: undefined as unknown[] | undefined }));
+vi.mock("@/providers/finance-display-provider", () => ({
+  useFinanceDisplay: () => ({ canChoose: true, setCurrency: () => undefined, rates: display.rates }),
+}));
+
 const trend: TelegramChannelAudienceTrend = {
   periodDays: 7,
   currentAt: "2026-10-08T00:00:00.000Z",
@@ -177,5 +182,25 @@ describe("network insight summaries", () => {
     expect(telegramChannelNetworksApi.trafficAttribution).toHaveBeenCalledWith(
       "system-all",
     );
+  });
+
+  it("shows the network paid CPA in UAH for CNY data and keeps CNY without a rate (R9443)", () => {
+    const cny = { ...traffic, currency: "CNY" };
+    display.rates = [{ id: "r", baseCurrency: "CNY", targetCurrency: "UAH", rate: 6, date: "2026-12-21" }];
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NetworkTrafficAttributionSummary networkId="n" networkName="N" traffic={cny} />
+      </QueryClientProvider>,
+    );
+    expect(view.container).toHaveTextContent("30 UAH");
+    expect(view.container).not.toHaveTextContent("CNY");
+    view.unmount();
+    display.rates = undefined;
+    const noRate = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NetworkTrafficAttributionSummary networkId="n" networkName="N" traffic={cny} />
+      </QueryClientProvider>,
+    );
+    expect(noRate.container).toHaveTextContent("5 CNY · Exchange rate unavailable");
   });
 });

@@ -5,16 +5,31 @@ import {
   MANAGED_POST_DEPENDENT_REPAIR_PENDING_NOTE,
   MANAGED_POST_DEPENDENT_REPAIR_RETRY_MS,
   MANAGED_POST_IDENTITY_RETRY_MS,
-  MANAGED_POST_LOCAL_PUBLISHING_STALE_MS,
   MANAGED_POST_MISSING_IDENTITY_RETRY_MS,
   adDeletionReadyWhere,
   adPlacementLifecycleReadyWhere,
   managedPostIdentityCandidateWhere,
   managedPostIdentityReadyWhere,
+  managedPostScheduleIntentWhere,
 } from './due-work-predicates';
 import { Prisma } from '@prisma/client';
 
 const NO_PROGRESS_MIN_BACKOFF_MS = 5_000;
+/** Maintenance deadline reads may wait this long for a lock, then fail. */
+const MAINTENANCE_LOCK_TIMEOUT_MS = 5_000;
+const MAINTENANCE_STATEMENT_TIMEOUT_MS = 15_000;
+
+/**
+ * Lanes that send posts at their deadline. They run outside the maintenance
+ * slot; every other key (including notifications) is maintenance.
+ */
+const PUBLICATION_LANE_KEYS = new Set([
+  'mutual_promotion.publish_due',
+  'telegram.managed_posts.publish_due',
+  'telegram.post_batches.lifecycle',
+]);
+export const isPublicationDueKey = (taskKey: string) =>
+  PUBLICATION_LANE_KEYS.has(taskKey);
 const NO_PROGRESS_MAX_BACKOFF_MS = 15 * 60_000;
 
 export class DueTaskSchedule {
@@ -30,11 +45,15 @@ export class DueTaskSchedule {
     },
   ) {}
 
+  /** Returns false when the task has no enabled system config to schedule. */
   async refresh(taskKey: string, attempted = false) {
     // A competing notification or occurrence may change the snapshot after
     // the domain read. Re-resolve rather than treating a lost CAS as success.
-    if (await this.tryRefresh(taskKey, attempted)) return;
-    if (await this.tryRefresh(taskKey, false)) return;
+    for (const retryAttempted of [attempted, false]) {
+      const result = await this.tryRefresh(taskKey, retryAttempted);
+      if (result === 'missing') return false;
+      if (result) return true;
+    }
     throw new Error('Due task schedule changed during refresh');
   }
 
@@ -49,6 +68,7 @@ export class DueTaskSchedule {
         scheduledClaimExpiresAt: true,
       },
     });
+    if (!configs.length) return 'missing' as const;
     const now = new Date();
     const hasUnclaimedConfig = configs.some(
       (config) =>
@@ -61,7 +81,7 @@ export class DueTaskSchedule {
     // an async refresh can write the old due timestamp after advancement.
     if (!hasUnclaimedConfig) return true;
 
-    const rawDueAt = await this.nextDueAt(taskKey);
+    const rawDueAt = await this.resolveDueAt(taskKey);
     const dueAt = this.guardNoProgress(taskKey, rawDueAt, attempted);
     const results = await Promise.all(
       configs.map(async (config) => {
@@ -153,31 +173,71 @@ export class DueTaskSchedule {
     return new Date(state.wakeAt);
   }
 
-  async nextDueAt(taskKey: string): Promise<Date | null> {
+  /**
+   * A maintenance deadline is read on one connection (its parallel queries
+   * queue there) with lock and statement limits, so a blocked table cannot
+   * take the pool from publication or hold a connection indefinitely.
+   */
+  private async resolveDueAt(taskKey: string) {
+    if (isPublicationDueKey(taskKey)) return this.nextDueAt(taskKey);
+    // The domain resolver uses the shared pool, so it runs before (not inside)
+    // the bounded transaction: the wrapper never holds a second connection
+    // while it waits. Only the built-in reads below get SQL timeouts.
     const domainDueAt = await this.domainDueResolver?.nextDueAt(taskKey);
     if (domainDueAt !== undefined) return domainDueAt;
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe(
+          `SET LOCAL lock_timeout = ${MAINTENANCE_LOCK_TIMEOUT_MS}`,
+        );
+        await tx.$executeRawUnsafe(
+          `SET LOCAL statement_timeout = ${MAINTENANCE_STATEMENT_TIMEOUT_MS}`,
+        );
+        return this.nextDueAt(taskKey, tx as unknown as PrismaService, true);
+      },
+      { timeout: MAINTENANCE_STATEMENT_TIMEOUT_MS + 5_000 },
+    );
+  }
+
+  async nextDueAt(
+    taskKey: string,
+    db: PrismaService = this.prisma,
+    skipDomain = false,
+  ): Promise<Date | null> {
+    if (!skipDomain) {
+      const domainDueAt = await this.domainDueResolver?.nextDueAt(taskKey);
+      if (domainDueAt !== undefined) return domainDueAt;
+    }
     const now = new Date();
     switch (taskKey) {
       case 'telegram.managed_posts.publish_due':
-        return this.nextLocalPublicationDueAt();
+        return this.nextLocalPublicationDueAt(db);
       case 'telegram.managed_posts.reconcile_due':
-        return this.nextManagedPostDueAt(now);
+        return this.nextManagedPostDueAt(now, db);
+      case 'telegram.managed_posts.organic_bot_report': {
+        const next = await db.telegramManagedPost.findFirst({
+          where: { organicBotPublicationReportDueAt: { not: null } },
+          orderBy: { organicBotPublicationReportDueAt: 'asc' },
+          select: { organicBotPublicationReportDueAt: true },
+        });
+        return next?.organicBotPublicationReportDueAt ?? null;
+      }
       case 'telegram_ad_sales.due_deletions':
-        return this.nextAdDeletionDueAt(now);
+        return this.nextAdDeletionDueAt(now, db);
       case 'operations.notifications.publish_due':
-        return this.nextOperationsNotificationDueAt();
+        return this.nextOperationsNotificationDueAt(db);
       default:
         return null;
     }
   }
 
-  private async nextLocalPublicationDueAt() {
+  private async nextLocalPublicationDueAt(db: PrismaService) {
     const ownership = {
       scheduleMode: 'LOCAL',
       AND: [managedPostDeliveryEligibility(new Date())],
     };
     const [scheduled, publishing, retry] = await Promise.all([
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           ...ownership,
           status: 'SCHEDULED',
@@ -187,7 +247,7 @@ export class DueTaskSchedule {
         orderBy: { scheduledAt: 'asc' },
         select: { scheduledAt: true },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           ...ownership,
           status: 'PUBLISHING',
@@ -196,7 +256,7 @@ export class DueTaskSchedule {
         orderBy: { deliveryClaimExpiresAt: 'asc' },
         select: { deliveryClaimExpiresAt: true },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           ...ownership,
           status: 'FAILED',
@@ -214,15 +274,16 @@ export class DueTaskSchedule {
     ]);
   }
 
-  private async nextManagedPostDueAt(now: Date) {
+  private async nextManagedPostDueAt(now: Date, db: PrismaService) {
     const [
       ready,
       autoDelete,
       futureIdentity,
       unverifiedBackoff,
       missingBackoff,
+      scheduleIntent,
     ] = await Promise.all([
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: managedPostIdentityReadyWhere(now),
         orderBy: [{ telegramIdLastCheckedAt: 'asc' }, { id: 'asc' }],
         select: {
@@ -233,7 +294,7 @@ export class DueTaskSchedule {
           updatedAt: true,
         },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           status: 'PUBLISHED',
           deleteAt: { not: null },
@@ -242,7 +303,7 @@ export class DueTaskSchedule {
         orderBy: { deleteAt: 'asc' },
         select: { deleteAt: true },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           status: 'SCHEDULED',
           telegramIdVerificationStatus: 'UNVERIFIED',
@@ -259,7 +320,7 @@ export class DueTaskSchedule {
         orderBy: { scheduledAt: 'asc' },
         select: { scheduledAt: true },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           ...managedPostIdentityCandidateWhere(now),
           telegramIdVerificationStatus: 'UNVERIFIED',
@@ -275,7 +336,7 @@ export class DueTaskSchedule {
           lastTelegramSyncNote: true,
         },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      db.telegramManagedPost.findFirst({
         where: {
           ...managedPostIdentityCandidateWhere(now),
           telegramIdVerificationStatus: 'MISSING',
@@ -291,6 +352,12 @@ export class DueTaskSchedule {
           telegramIdLastCheckedAt: true,
           telegramIdVerificationStatus: true,
         },
+      }),
+      // A move request is read back from Telegram at its planned time.
+      this.prisma.telegramManagedPost.findFirst({
+        where: managedPostScheduleIntentWhere,
+        orderBy: { scheduleCheckAt: 'asc' },
+        select: { scheduleCheckAt: true },
       }),
     ]);
     const readyAt = ready
@@ -325,6 +392,7 @@ export class DueTaskSchedule {
       unverifiedBackoffAt,
       missingBackoffAt,
       autoDelete?.deleteAt ?? null,
+      scheduleIntent?.scheduleCheckAt ?? null,
     ]);
   }
 
@@ -341,8 +409,8 @@ export class DueTaskSchedule {
       : MANAGED_POST_IDENTITY_RETRY_MS;
   }
 
-  private async nextOperationsNotificationDueAt() {
-    const rows = await this.prisma.$queryRaw<Array<{ dueAt: Date }>>(Prisma.sql`
+  private async nextOperationsNotificationDueAt(db: PrismaService) {
+    const rows = await db.$queryRaw<Array<{ dueAt: Date }>>(Prisma.sql`
       SELECT MIN(candidate."dueAt") AS "dueAt"
       FROM (
         (SELECT "deliverAt" AS "dueAt"
@@ -361,10 +429,10 @@ export class DueTaskSchedule {
     return rows[0]?.dueAt ?? null;
   }
 
-  private async nextAdDeletionDueAt(now: Date) {
+  private async nextAdDeletionDueAt(now: Date, db: PrismaService) {
     const retryCutoff = new Date(now.getTime() - AD_DELETION_RETRY_MS);
     const [lifecycle, ready, future, backedOff] = await Promise.all([
-      this.prisma.telegramAdSalePlacement.findFirst({
+      db.telegramAdSalePlacement.findFirst({
         where: adPlacementLifecycleReadyWhere(),
         orderBy: { updatedAt: 'asc' },
         select: {
@@ -372,12 +440,12 @@ export class DueTaskSchedule {
           managedPost: { select: { publishedAt: true } },
         },
       }),
-      this.prisma.telegramAdSalePlacement.findFirst({
+      db.telegramAdSalePlacement.findFirst({
         where: adDeletionReadyWhere(now),
         orderBy: { plannedDeleteAt: 'asc' },
         select: { plannedDeleteAt: true },
       }),
-      this.prisma.telegramAdSalePlacement.findFirst({
+      db.telegramAdSalePlacement.findFirst({
         where: {
           status: 'PUBLISHED',
           plannedDeleteAt: { gt: now },
@@ -387,7 +455,7 @@ export class DueTaskSchedule {
         orderBy: { plannedDeleteAt: 'asc' },
         select: { plannedDeleteAt: true },
       }),
-      this.prisma.telegramAdSalePlacement.findFirst({
+      db.telegramAdSalePlacement.findFirst({
         where: {
           status: 'PUBLISHED',
           plannedDeleteAt: { lte: now },

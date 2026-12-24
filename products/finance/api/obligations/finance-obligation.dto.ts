@@ -49,17 +49,30 @@ export class FinanceDebtSettlementDto {
   @IsOptional() @IsString() @Matches(DATE_ONLY) settlementDate?: string;
 }
 
+class FinanceExpenseRefundDto {
+  @IsString() @Matches(/\S/u) accountId!: string;
+  @IsNumberString() amount!: string;
+}
+
 export class FinanceSharedExpenseParticipantDto {
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) debtId?: string;
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) originatedDebtId?: string;
   @IsString() @MinLength(1) @MaxLength(120) @Matches(/\S/u) name!: string;
   @IsNumberString() amount!: string;
-  @IsString() @Matches(DATE_ONLY) dueDate!: string;
+  @IsOptional() @IsString() @Matches(DATE_ONLY) dueDate?: string;
+  @IsOptional() @ValidateNested() @Type(() => FinanceExpenseRefundDto)
+  refund?: FinanceExpenseRefundDto;
 }
 
 export class FinanceSharedExpenseInputDto {
   @IsString() accountId!: string;
   @IsOptional() @IsString() categoryId?: string;
   @IsNumberString() amount!: string;
-  @IsNumberString() ownShare!: string;
+  /**
+   * Optional cross-check; the service derives the own share itself. A plain
+   * string because an older cached form may send float noise such as "5e-17".
+   */
+  @IsOptional() @IsString() @MaxLength(64) ownShare?: string;
   @IsOptional() @IsString() @MaxLength(240) description?: string;
   @IsDateString() occurredAt!: string;
   @IsOptional()

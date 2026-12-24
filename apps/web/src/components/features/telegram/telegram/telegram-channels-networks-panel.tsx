@@ -151,6 +151,7 @@ export function NetworkFormModal({
             ? "Edit network"
             : "Create network"
       }
+      loading={isSubmitting}
     >
       <div className="space-y-4">
         {!network?.isSystem ? (
@@ -189,6 +190,7 @@ export function NetworkFormModal({
           </p>
           {network?.isSystem ? (
             <MultiSelect
+              compactSelectedAfter={1}
               value={selectedIds}
               onChange={setSelectedIds}
               options={channels.map((channel) => ({
@@ -224,8 +226,8 @@ export function NetworkFormModal({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" disabled={isSubmitting} onClick={submit}>
-            {isSubmitting ? "Saving..." : "Save"}
+          <Button type="button" loading={isSubmitting} onClick={submit}>
+            Save
           </Button>
         </div>
       </div>

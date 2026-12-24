@@ -80,6 +80,7 @@ export async function writeFinanceObligationImport(input: {
   accountIds: ReadonlyMap<string, string>;
   categoryIds: ReadonlyMap<string, string>;
   transactionIds: ReadonlyMap<string, string>;
+  debtIds?: ReadonlyMap<string, string>;
   delivery: TelegramBotDeliveryWriterPort;
   presentation: FinanceObligationPresentationPort;
   onProgress: Progress;
@@ -166,7 +167,7 @@ export async function writeFinanceObligationImport(input: {
   }
 
   const preparedDebts = debts.map((row) => ({
-    id: randomUUID(),
+    id: input.debtIds?.get(row.ref) ?? randomUUID(),
     row,
     version: row.version ?? 1,
     account: accountByRef.get(row.accountRef)!,

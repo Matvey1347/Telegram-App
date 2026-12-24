@@ -89,8 +89,40 @@ export function TelegramChannelExportModal({
     );
   };
 
+  const footer = (
+    <div className="flex items-center justify-between gap-3">
+      <p className="text-sm text-neutral-400">
+        Channels: {resolvedChannelIds.length} · Sections: {sections.length}/{TELEGRAM_CHANNEL_EXPORT_SECTIONS.length}
+      </p>
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={isSubmitting}
+          onClick={onClose}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          loading={isSubmitting}
+          disabled={isSubmitting || !resolvedChannelIds.length || !sections.length}
+          onClick={() => onSubmit({ channelIds: resolvedChannelIds, sections })}
+        >
+          Export
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal open={open} onClose={onClose} title="Export channels">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Export channels"
+      loading={isSubmitting}
+      footer={footer}
+    >
       <div className="space-y-4">
         <p className="text-sm text-neutral-400">
           Choose a network or individual channels, then choose exactly which
@@ -155,23 +187,6 @@ export function TelegramChannelExportModal({
             })}
           </div>
         </section>
-        <div className="flex items-center justify-between gap-3 border-t border-neutral-800 pt-4">
-          <p className="text-sm text-neutral-400">
-            Channels: {resolvedChannelIds.length} · Sections: {sections.length}/{TELEGRAM_CHANNEL_EXPORT_SECTIONS.length}
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={isSubmitting || !resolvedChannelIds.length || !sections.length}
-              onClick={() => onSubmit({ channelIds: resolvedChannelIds, sections })}
-            >
-              {isSubmitting ? "Exporting..." : "Export"}
-            </Button>
-          </div>
-        </div>
       </div>
     </Modal>
   );

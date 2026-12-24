@@ -121,6 +121,7 @@ export const messages = {
   "telegram.posts.editorComponents.preview.channel": "channel",
   "telegram.posts.editorComponents.preview.copy": "copy",
   "telegram.posts.editorComponents.preview.copyCode": "Copy code",
+  "telegram.posts.editorComponents.preview.loadExternalImage": "Load external image from",
   "telegram.posts.editorComponents.preview.empty": "Start typing or upload images to preview your Telegram post.",
   "telegram.posts.editorComponents.preview.internalPostLink": "Internal post link",
   "telegram.posts.editorComponents.preview.leaveComment": "Leave a Comment",
