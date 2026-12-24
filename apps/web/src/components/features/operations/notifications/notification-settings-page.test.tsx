@@ -3,10 +3,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authApi, telegramSystemBotApi } from "@/lib/api";
 import { NotificationSettingsPage } from "./notification-settings-page";
+import "@/components/ui/v2/dialog-test";
 
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+const design = vi.hoisted(() => ({ v2: false }));
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/lib/api", () => ({
   authApi: { me: vi.fn() },
   telegramSystemBotApi: {
@@ -32,6 +35,7 @@ function renderPage() {
 
 describe("NotificationSettingsPage", () => {
   beforeEach(() => {
+    design.v2 = false;
     vi.mocked(authApi.me).mockResolvedValue({
       workspace: {
         id: "workspace-1",
@@ -181,5 +185,16 @@ describe("NotificationSettingsPage", () => {
     await waitFor(() =>
       expect(telegramSystemBotApi.disconnectNotificationGroup).toHaveBeenCalledTimes(1),
     );
+  });
+
+  it("lists the settings as rows in the v2 design and opens a row in its window", async () => {
+    design.v2 = true;
+    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({ connected: true, chatTitle: "Operations alerts", botUsername: "nexeloq_bot" });
+    renderPage();
+    const row = await screen.findByRole("button", { name: "Групповые уведомления" });
+    await waitFor(() => expect(row).toHaveTextContent("Operations alerts"));
+    expect(screen.queryByRole("button", { name: "Действия с группой уведомлений" })).toBeNull();
+    fireEvent.click(row);
+    expect(screen.getByRole("button", { name: "Действия с группой уведомлений" })).toBeInTheDocument();
   });
 });
