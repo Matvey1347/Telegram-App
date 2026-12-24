@@ -1,7 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import type { TelegramPublicationSlotOccurrencesByChannel } from "@telegram-system/shared";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
-import { channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
 import { commonAdSlotOptionsForDates } from "../../../common-ad-slot-options";
 import { shiftDay } from "./shared";
@@ -31,5 +31,9 @@ export function useFreeTimes({ channelIds, dates, timezone }:
   /** Free on every one of the given days; nothing until it is known what is taken on them. */
   const free = (days: string[]) => days.every(day => reads[dates.indexOf(day)]?.isSuccess)
     ? commonAdSlotOptionsForDates(ids, days, slots).map(({ time }) => time) : [];
-  return { free, ready: reads.length > 0 && reads.every(read => read.isSuccess), pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError) };
+  /** Why a time cannot be free in this channel, as far as its schedule tells. */
+  const problemAt = (channelId: string, date: string, time: string) =>
+    slots[channelId]?.some(item => item.state === "OCCUPIED" && item.time === time && channelLocalDateKey(item.scheduledAt, timezone) === date) ? "taken" as const
+      : zonedDateTimeToUtc(date, time, timezone).getTime() <= Date.now() ? "past" as const : null;
+  return { free, problemAt, ready: reads.length > 0 && reads.every(read => read.isSuccess), pending: reads.some(read => read.isPending), failed: reads.some(read => read.isError) };
 }

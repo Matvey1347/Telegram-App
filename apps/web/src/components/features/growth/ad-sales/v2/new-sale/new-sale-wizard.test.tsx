@@ -307,7 +307,7 @@ it.each([
   expect(await screen.findByRole("button", { name: "Continue editing" })).toBeInTheDocument();
 });
 
-const savedPlacement = (channelId: string, productId: string, text?: string) => createPlacementDraft({ channelId, date: "2026-06-16", time: "14:00", timezone: "UTC",
+const savedPlacement = (channelId: string, productId: string, text?: string) => createPlacementDraft({ channelId, date: "2026-06-16", time: "14:00", autoTime: null, timezone: "UTC",
   product: Object.values(products).flat().find(item => item.id === productId) as never, managedPostDraft: text ? { title: text, text, imageUrls: [], buttonRows: [] } : null });
 const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", createdAt: "2026-06-14T10:00:00Z", updatedAt: "2026-06-14T10:00:00Z", payload: {
   advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
@@ -516,17 +516,53 @@ const reopenDraft = async () => {
   return view;
 };
 
-it.each([["asks again for the default 12:00", "12:00", ""], ["keeps another time", "15:45", "15:45"]])("%s of an older draft on a full day", async (_name, time, shown) => {
-  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00")] });
+const free = (time: string) => ({ ...sold(time), state: "AVAILABLE" });
+const storedDrafts = () => JSON.stringify(Object.entries(localStorage).filter(([, value]) => value.includes('"placements"')));
+/** A draft with a client and channel-1 for today, saved by the older window. */
+const leaveOlderDraft = (time: string) => {
   const first = renderSale({ initialChannelId: "channel-1" });
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
   first.unmount();
   makeOlder(time);
-  await reopenDraft();
-  expect(screen.getByLabelText("Own time")).toHaveValue(shown);
+};
+
+it.each([
+  ["the default 12:00, taken by now", "12:00", "Already taken: City, Today"],
+  ["another time, taken by now", "15:45", "Already taken: City, Today"],
+  ["another time, already gone", "09:10", "Already passed: City, Today"],
+  ["another time, still free", "18:00", null],
+])("asks once to confirm the time of an older draft: %s", async (_name, time, taken) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("12:00"), sold("15:45"), free("18:00"), free("21:00")] });
+  leaveOlderDraft(time);
+  const first = await reopenDraft();
+  const region = screen.getByRole("region", { name: "Time, UTC" });
+  expect(region).toHaveTextContent(`The draft had ${time}`);
+  if (taken) expect(region).toHaveTextContent(taken); else expect(region).not.toHaveTextContent("Already");
+  for (const slot of ["18:00", "21:00"]) expect(button(slot)).toHaveAttribute("aria-pressed", "false");
   await next();
-  if (shown) await question("How much is it?");
-  else expect(screen.getByRole("alert")).toHaveTextContent("No free slots that day");
+  expect(screen.getByRole("alert")).toHaveTextContent("Confirm the time from the draft");
+  fireEvent.click(button(`Keep ${time}`));
+  expect(region).not.toHaveTextContent("The draft had");
+  await next();
+  await question("How much is it?");
+  first.unmount();
+  await reopenDraft();
+  expect(screen.queryByRole("button", { name: `Keep ${time}` })).toBeNull();
+  await next();
+  await question("How much is it?");
+});
+
+it("does not change or save an older draft again only because it was opened", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [free("18:00")] });
+  leaveOlderDraft("15:45");
+  // The prices are filled in on the first visit.
+  (await reopenDraft()).unmount();
+  makeOlder("15:45");
+  const before = storedDrafts();
+  vi.setSystemTime(new Date("2026-06-15T10:05:00.000Z"));
+  await reopenDraft();
+  await waitFor(() => expect(button("Keep 15:45")).toBeEnabled());
+  expect(storedDrafts()).toBe(before);
 });
 
 it("keeps 12:00 typed by hand after the draft is opened again", async () => {

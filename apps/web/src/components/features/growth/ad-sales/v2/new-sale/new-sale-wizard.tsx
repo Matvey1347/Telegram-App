@@ -18,7 +18,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
-import { isTimeUnanswered } from "../../ad-sale-placement-time";
+import { isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { PostStep, postChoiceOf, type PostChoice } from "./post-step";
@@ -147,7 +147,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
       step("when", <WhenStep sale={sale} channels={channels} timezone={timezone}
-        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => sale.placements.some(isTimeUnanswered) ? t(timePending ?? "newSale.problem.timeOpen") : problem("when") }),
+        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => sale.placements.some(isTimeUnanswered) ? t(timePending ?? (sale.placements.some(isTimeUnconfirmed) ? "newSale.problem.timeDraft" : "newSale.problem.timeOpen")) : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}

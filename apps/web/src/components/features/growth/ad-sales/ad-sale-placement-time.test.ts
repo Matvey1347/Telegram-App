@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import { normalizeAdSaleModalDraft } from "./ad-sale-modal-draft";
-import { inheritedPlacementTime, isTimeOpen, isTimeUnanswered, settleOpenTimes } from "./ad-sale-placement-time";
+import { inheritedPlacementTime, isTimeUnanswered, settleOpenTimes } from "./ad-sale-placement-time";
 import type { SalePlacementDraft } from "./ad-sale-types";
 
-const item = (date: string, time: string, more: Partial<SalePlacementDraft> = {}) => ({ key: date, channelId: "a", date, time, ...more }) as SalePlacementDraft;
+const item = (date: string, time: string, more: Partial<SalePlacementDraft> = {}) => ({ key: date, channelId: "a", date, time, autoTime: null, ...more }) as SalePlacementDraft;
+/** A draft saved before the window remembered who chose the time. */
+const older = { autoTime: undefined };
 const auto = (time: string, free = true) => ({ autoTime: { time, free } });
 const freeOn = (days: Record<string, string[]>) => (dates: string[]) => (days[dates[0]] ?? []).filter((time) => dates.every((date) => days[date]?.includes(time)));
 
@@ -52,26 +54,34 @@ it("restores a half-typed time as one nobody chose, and a suggested one as sugge
 /** Closes the draft and opens it again, as the browser storage does. */
 const reopen = (...placements: SalePlacementDraft[]) => normalizeAdSaleModalDraft(JSON.parse(JSON.stringify({ placements })))!.placements;
 
-it("asks again for the default 12:00 of an older draft and keeps everything else in it", () => {
-  const post = { text: "ad" } as never;
-  const [asked, linked] = reopen(item("1", "12:00", { productId: "p", agreedPrice: "70", managedPostDraft: post }), item("2", "12:00", { telegramPostId: "post" }));
-  expect(isTimeUnanswered(asked)).toBe(true);
-  expect(asked).toMatchObject({ date: "1", channelId: "a", productId: "p", agreedPrice: "70", managedPostDraft: post });
-  // A published post brings its own time, noon included.
-  expect(linked).toMatchObject({ time: "12:00", telegramPostId: "post" });
-  expect(isTimeOpen(linked)).toBe(false);
+it.each(["12:00", "15:45"])("asks to confirm %s of an older draft without moving it or rewriting the draft", (time) => {
+  const saved = item("1", time, { ...older, productId: "p", agreedPrice: "70", managedPostDraft: { text: "ad" } as never });
+  const [kept] = reopen(saved);
+  expect(isTimeUnanswered(kept)).toBe(true);
+  expect(settleOpenTimes([kept], () => ["18:00"])[0]).toBe(kept);
+  expect(kept).toMatchObject(JSON.parse(JSON.stringify(saved)));
+  expect(JSON.parse(JSON.stringify(kept))).not.toHaveProperty("autoTime");
 });
 
-it("keeps any other time of an older draft as the chosen one", () => {
-  const [kept] = reopen(item("1", "9:30"));
-  expect(kept.time).toBe("09:30");
-  expect(isTimeOpen(kept)).toBe(false);
-  expect(settleOpenTimes([kept], () => ["18:00"])[0].time).toBe("09:30");
+it("does not ask about the time a published post brought into an older draft", () => {
+  const [linked] = reopen(item("2", "12:00", { ...older, telegramPostId: "post" }));
+  expect(linked).toMatchObject({ time: "12:00", telegramPostId: "post" });
+  expect(isTimeUnanswered(linked)).toBe(false);
+});
+
+it("asks about the channel added to a day whose older time is not confirmed yet", () => {
+  const current = [item("1", "15:45", older)], base = { current, channelId: "b", slot: {}, byDay: true };
+  const added = item("1", "", inheritedPlacementTime({ ...base, date: "1" }));
+  expect(added.time).toBe("15:45");
+  expect(isTimeUnanswered(added)).toBe(true);
+  expect(settleOpenTimes([added], () => ["18:00"])[0]).toBe(added);
+  // Another day is asked for its own time, as usual.
+  expect(inheritedPlacementTime({ ...base, date: "2" })).toEqual({ time: "15:45", ...auto("15:45", false) });
 });
 
 it("remembers in the draft that a person chose 12:00", () => {
   const place = inheritedPlacementTime({ current: [], channelId: "a", date: "1", slot: { date: "1", time: "12:00" }, byDay: true });
   const [again] = reopen(...reopen(item("1", "12:00", place)));
-  expect(isTimeOpen(again)).toBe(false);
+  expect(isTimeUnanswered(again)).toBe(false);
   expect(settleOpenTimes([again], () => ["18:00"])[0].time).toBe("12:00");
 });

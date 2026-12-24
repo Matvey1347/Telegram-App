@@ -7,7 +7,7 @@ export type SalePlacementDraft = {
   time: string;
   /**
    * The time the window put here itself and whether it is known to be free; void once `time` differs.
-   * `null`: a person chose the time. Missing only in drafts older than this mark. Never sent.
+   * `null`: a person chose the time. Missing only in drafts older than this mark: the time waits for a person to confirm it. Never sent.
    */
   autoTime?: { time: string; free: boolean } | null;
   timezone: string;

@@ -12,12 +12,14 @@ import { zoneLabel } from "@/lib/zone-label";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
-import { isTimeUnanswered, settleOpenTimes } from "../../ad-sale-placement-time";
+import { isTimeUnanswered, isTimeUnconfirmed, settleOpenTimes } from "../../ad-sale-placement-time";
 import { PlacementSettings } from "./placement-settings";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
 import { useFreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
+
+const timesOf = (items: readonly { time: string }[]) => [...new Set(items.map(item => item.time))].sort().join(", ");
 
 export function WhenStep({ sale, channels, timezone, onTimePending, onEdit }: {
   sale: NewSale;
@@ -44,10 +46,10 @@ export function WhenStep({ sale, channels, timezone, onTimePending, onEdit }: {
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
   const today = channelLocalDateKey(new Date(), timezone);
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
-  const { free, ready, pending, failed } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: timeDates, timezone });
+  const { free, problemAt, ready, pending, failed } = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: timeDates, timezone });
   // Without a suggestion the default time is nobody's answer: it is neither shown nor accepted.
   const unanswered = placements.some(isTimeUnanswered);
-  const noTime = pending ? "newSale.slotsLoading" : failed ? "newSale.slotsFailed" : !ready ? "newSale.problem.time" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots";
+  const noTime = pending ? "newSale.slotsLoading" : placements.some(isTimeUnconfirmed) ? "newSale.problem.timeDraft" : failed ? "newSale.slotsFailed" : !ready ? "newSale.problem.time" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots";
   useEffect(() => { onTimePending(unanswered ? noTime : null); }, [onTimePending, unanswered, noTime]);
   useEffect(() => () => onTimePending(null), [onTimePending]);
   const unsettled = settleOpenTimes(placements, free) !== placements;
@@ -57,6 +59,19 @@ export function WhenStep({ sale, channels, timezone, onTimePending, onEdit }: {
     onEdit();
     if (date) setTimesByDay(true);
     sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, time, autoTime: null } : item));
+  };
+  const keepTime = (date?: string) => {
+    onEdit();
+    sale.setPlacements(current => current.map(item => isTimeUnconfirmed(item) && (!date || item.date === date) ? { ...item, autoTime: null } : item));
+  };
+  /** The time of an older draft is only a proposal: one tap keeps it, and it is clear at once whether the place is still there. */
+  const fromDraft = (items: typeof placements) => {
+    const where = (problem: "taken" | "past") => items.filter(item => problemAt(item.channelId, item.date, item.time) === problem)
+      .map(item => `${channels.find(channel => channel.id === item.channelId)?.title ?? item.channelId}, ${dayLabel(i18n, item.date, today)} ${item.time}`).join("; ");
+    const taken = where("taken"), past = where("past");
+    return <StepHint>{t("newSale.draftTime", { time: timesOf(items) })}
+      {taken && <span className="block text-rose-300">{t("newSale.draftTimeTaken", { where: taken })}</span>}
+      {past && <span className="block text-rose-300">{t("newSale.draftTimePast", { where: past })}</span>}</StepHint>;
   };
   const setFormat = (name: string, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => {
     const product = !date || item.date === date ? productsByChannelId[item.channelId]?.find(candidate => candidate.name === name) : undefined;
@@ -69,13 +84,16 @@ export function WhenStep({ sale, channels, timezone, onTimePending, onEdit }: {
     if (next[0]) sale.setPlacementDateRange({ from: next[0], to: next[0] });
   };
   const times = (date?: string) => {
-    const list = free(date ? [date] : timeDates), value = on(date).some(isTimeUnanswered) ? "" : timeOf(date), own = ownTime || !pending && !list.includes(value);
+    const old = on(date).filter(isTimeUnconfirmed);
+    const list = free(date ? [date] : timeDates), value = on(date).some(isTimeUnanswered) ? "" : timeOf(date), own = ownTime || !pending && !old.length && !list.includes(value);
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
       hint={pending ? t("newSale.slotsLoading") : failed ? t("newSale.slotsFailed") : !ready ? undefined : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
       <div className="nx-chips">
+        {old.length > 0 && <Chip disabled={pending} onClick={() => { setOwnTime(false); keepTime(date); }}>{t("newSale.keepTime", { time: timesOf(old) })}</Chip>}
         {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}><Clock size={18} aria-hidden />{own && value ? value : t("newSale.ownTime")}</Chip>
       </div>
+      {old.length > 0 && fromDraft(old)}
       {own && <div className="mt-2"><StepField label={t("newSale.ownTime")}>
         <TimeInput aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}
           onChange={event => chooseTime(event.target.value, date)} />

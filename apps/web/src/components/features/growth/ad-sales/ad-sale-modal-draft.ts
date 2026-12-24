@@ -77,16 +77,13 @@ export function normalizeAdSaleModalDraft(
   };
 }
 
-const DEFAULT_TIME = "12:00";
-
 /**
- * A half-typed time comes back as the default one, and then nobody has chosen it. Neither has anybody chosen
- * the default of a draft older than the mark: there it cannot be told from an answer, so it is asked again.
+ * A half-typed time comes back as the default one, and then nobody has chosen it. A draft older than the mark
+ * stays without it, see `isTimeUnconfirmed`: opening a draft must not rewrite it.
  */
-function restoredTime({ time, autoTime, telegramPostId }: SalePlacementDraft): Pick<SalePlacementDraft, "time" | "autoTime"> {
+function restoredTime({ time }: SalePlacementDraft): Partial<SalePlacementDraft> {
   const valid = normalizeDraftTime(time);
-  const unknown = autoTime === undefined && valid === DEFAULT_TIME && !telegramPostId;
-  return valid && !unknown ? { time: valid, autoTime: autoTime ?? null } : { time: DEFAULT_TIME, autoTime: { time: DEFAULT_TIME, free: false } };
+  return valid ? { time: valid } : { time: "12:00", autoTime: { time: "12:00", free: false } };
 }
 
 function normalizeDraftTime(value: string | null | undefined) {

@@ -8,7 +8,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
-import { isTimeOpen, isTimeUnanswered } from "../../ad-sale-placement-time";
+import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { NewSale } from "./shared";
 
@@ -32,7 +32,7 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
           <DateInput aria-label={label(t("newSale.day"))} value={placement.date} onChange={event => update(placement.key, item => ({
             ...item, date: event.target.value, inventoryOpportunityKey: null, telegramPostId: null,
             // A suggested time was free on the old day only.
-            autoTime: isTimeOpen(item) ? { time: item.time, free: false } : null }))} />
+            autoTime: isTimeOpen(item) ? { time: item.time, free: false } : isTimeUnconfirmed(item) ? undefined : null }))} />
           <TimeInput aria-label={label(t("newSale.time"))} value={isTimeUnanswered(placement) ? "" : placement.time}
             onChange={event => update(placement.key, item => ({ ...item, time: event.target.value, autoTime: null }))} />
           <Select aria-label={label(t("newSale.format"))} value={placement.productId} onChange={event => update(placement.key,
