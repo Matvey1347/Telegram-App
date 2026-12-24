@@ -26,6 +26,16 @@
 .split { display: flex; gap: 3px; height: 10px; margin: 12px 0 8px; }
 .split > span { min-width: 4px; border-radius: 3px; background: var(--color-neutral-800); }
 
+.investors { display: flex; align-items: center; gap: 12px; }
+.column > .investors { margin-top: -20px; }
+.investors:is(a):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.investors > span:first-child { flex: 1; min-width: 0; font-size: 15px; font-weight: 640; }
+.investors > b { font-size: 15px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.people { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--color-neutral-500); font-size: 13px; font-weight: 450; }
+.people > span { display: flex; }
+.people > span > * { width: 24px; height: 24px; margin-left: -6px; font-size: 10px; box-shadow: 0 0 0 2px var(--surface); }
+.people > span > :first-child { margin-left: 0; }
+
 .delta { font-size: 15px; color: var(--color-neutral-500); }
 .delta[data-tone="good"] { color: var(--color-emerald-300); }
 .delta[data-tone="bad"] { color: var(--color-rose-300); }
