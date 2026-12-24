@@ -6,7 +6,7 @@ stage: 2
 status: in_progress
 order: 10
 depends: [9709]
-links:
+links: "issue #1997"
 origin: owner
 estimate: 3
 ---
