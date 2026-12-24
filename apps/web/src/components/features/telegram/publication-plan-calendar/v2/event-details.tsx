@@ -2,14 +2,9 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/v2/primitives";
-import { telegramAdSalesApi } from "@/lib/api";
-import { workspaceCan } from "@/lib/features/workspace/workspace-can";
-import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
 import { dealGroupAmount } from "../publication-calendar-deal-groups";
 import { Avatar, EventPill, formatAd, heading, Mosaic, type ViewProps } from "./calendar-views";
@@ -23,23 +18,13 @@ export function EventDetails({ group, p, close, edit }: {
   group: Event[]; p: ViewProps; close: () => void; edit: (e:Event)=>void;
 }) {
   const { ru, today } = p;
-  const { workspace } = useAuth();
   const zone = useWorkspaceTimezone();
   const first = group[0], { adSaleId, kind } = first;
-  const sale = useQuery({
-    queryKey: telegramAdSalesKeys.detail(adSaleId??"none"),
-    queryFn:()=>telegramAdSalesApi.getSale(adSaleId!),
-    enabled:!!adSaleId && workspaceCan(workspace?.access,"adSales.sales.view"), retry:false,
-  });
   const day = calendarDateKey(first.scheduledAt,zone);
   const own = kind==="CONTENT" && group.length>1;
   const title = kind==="AD" ? (ru?"Реклама":"Ad") : kind==="VP" ? (ru?"ВП":"VP") : own ? (ru?"Посты":"Posts") : (ru?"Пост":"Post");
   const nameOf = (e: Event) => (p.allChannels??p.channels).find(c=>c.id===e.channelId)?.title ?? e.channelId;
   const avatars = (list: Event[]) => (p.allChannels??p.channels).filter(c=>list.some(e=>e.channelId===c.id));
-  const hasPost = (e: Event) => {
-    const placement = sale.data?.placements.find(item=>item.id===e.id);
-    return placement ? !!(placement.managedPostId||placement.telegramPostId) : e.placement?.hasPost;
-  };
   const postHref = (e: Event) => {
     const path = "/telegram-posts/"+encodeURIComponent(e.channelId);
     return e.status==="PUBLISHED" ? path+"/calendar" : path+"/editor?postId="+encodeURIComponent(e.id);
@@ -47,7 +32,6 @@ export function EventDetails({ group, p, close, edit }: {
   const moveLabel = ru?"Перенести":"Reschedule";
   const whole = kind==="VP" ? group.every(p.canMove) : group.length===1 && p.canMove(first);
   const broken = group.find(e=>e.placement?.violation)?.placement;
-  const posts = group.map(hasPost);
   const amounts = paid(group);
   const formatOf = (e: Event) => {
     const format = formatAd(e), top = e.placement?.topMinutes;
@@ -59,8 +43,8 @@ export function EventDetails({ group, p, close, edit }: {
   if (formats.size>1) facts.push([ru?"Формат":"Format",group.map(e=><div key={e.id}>{nameOf(e)}: {formatOf(e)||"–"}</div>)]);
   else if (formatOf(first)) facts.push([ru?"Формат":"Format",formatOf(first)]);
   if (amounts.length) facts.push([ru?"Цена":"Price",<DisplayMoneyAmounts key="price" amounts={amounts}/>]);
-  if (posts.includes(false)) facts.push([ru?"Пост":"Post",<span key="post" className="text-amber-300">{ru?"ещё нет":"not yet"}</span>]);
-  else if (posts.every(Boolean)) facts.push([ru?"Пост":"Post",ru?"готов":"ready"]);
+  // An ad without a post is a choice: another service may publish it. So only a ready post is mentioned.
+  if (group.every(e=>e.placement?.hasPost)) facts.push([ru?"Пост":"Post",ru?"готов":"ready"]);
   if (first.crossPromotionDay && first.crossPromotionDay.count>1) facts.push([ru?"День":"Day",first.crossPromotionDay.index+(ru?" из ":" of ")+first.crossPromotionDay.count]);
   for (const [label,value] of [[ru?"Просмотры":"Views",first.observedViews],[ru?"Заявки":"Requests",first.observedRequests],[ru?"Подписчики":"Subscribers",first.observedSubscribers]] as const)
     if (kind==="VP" && value!=null) facts.push([label,Math.round(value).toLocaleString(ru?"ru":"en-GB")]);

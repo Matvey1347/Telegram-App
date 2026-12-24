@@ -5,7 +5,6 @@ import "@/components/ui/v2/dialog-test";
 import { EventDetails } from "./event-details";
 import type { Event } from "./calendar-data";
 
-vi.mock("@/hooks/use-auth",()=>({useAuth:()=>({workspace:{id:"w",timezone:"UTC",access:{isOwner:false,permissionKeys:[]}}})}));
 vi.mock("@/hooks/use-workspace-timezone",()=>({useWorkspaceTimezone:()=>"UTC"}));
 
 const day = "2030-01-02", at = day+"T18:00:00Z";
@@ -32,7 +31,8 @@ it("sums up one deal on two channels and moves each channel on its own", () => {
   expect(screen.getByText("One, Two")).toBeVisible();
   expect(screen.getByText("1/24, в топе до 19:00")).toBeVisible();
   expect(screen.getByText("Цена").nextSibling).toHaveTextContent(/120/);
-  expect(screen.getByText("ещё нет")).toBeVisible();
+  // Another service may publish the ad: a channel without a post is not reported as a problem.
+  expect(screen.queryByText("Пост")).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Перенести, Two"}));
   expect(move).toHaveBeenCalledWith(group[1],day);
   fireEvent.click(screen.getByRole("button",{name:"Открыть сделку"}));
@@ -43,6 +43,11 @@ it("names the format of every channel when one deal runs in different formats", 
   const long = ad("b",true,"20");
   open([ad("a",true,"100"),{ ...long, placement:{ ...long.placement!, topMinutes:120, feedHours:48 } }]);
   expect(screen.getByText("Формат").nextSibling).toHaveTextContent("One: 1/24, в топе до 19:00Two: 2/48, в топе до 20:00");
+});
+
+it("says the post is ready once every channel has it", () => {
+  open([ad("a",true,"100"),ad("b",true,"20")]);
+  expect(screen.getByText("Пост").nextSibling).toHaveTextContent("готов");
 });
 
 it("hides a zero price and names the broken format", () => {
