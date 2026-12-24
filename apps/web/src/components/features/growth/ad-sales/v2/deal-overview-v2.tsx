@@ -77,14 +77,14 @@ export function DealOverviewV2(props: DealOverviewProps) {
             {ru ? ", осталось " : ", left "}<NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
           </p>}
           <AdSalePostMetrics className="justify-center" sale={sale} />
-          {sale.externalChannelOwner && <p className="text-sm text-neutral-500">External channels · {sale.externalChannelOwner}</p>}
+          {sale.externalChannelOwner && <p className="text-sm text-neutral-500">{ru ? "Чужие каналы" : "External channels"} · {sale.externalChannelOwner}</p>}
         </header>
         {owed && <Button className="w-full" onClick={recordPayment}>
           {received > 0 ? (ru ? "Изменить оплату" : "Edit payment") : ru ? "Записать оплату" : "Record payment"}
         </Button>}
         <section className="space-y-3">
-          <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? "External sale" : "Placements"}</h4>
-          <DealPlacements sale={sale} drafts={props.drafts} channels={props.channels}
+          <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? (ru ? "Реклама в чужом канале" : "External sale") : ru ? "Размещения" : "Placements"}</h4>
+          <DealPlacements ru={ru} sale={sale} drafts={props.drafts} channels={props.channels}
             productsByChannelId={props.productsByChannelId} onPlacement={props.onPlacement} />
         </section>
         <div ref={payments}>
@@ -116,7 +116,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
           <ChevronRight size={18} aria-hidden="true" />
         </button>
         <details className="rounded-2xl border border-neutral-800 px-4">
-          <summary className="flex min-h-11 cursor-pointer items-center font-[640]">More actions</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center font-[640]">{ru ? "Ещё действия" : "More actions"}</summary>
           <div className="space-y-3 pb-4">
             {!sale.externalChannelOwner && <AdSaleDealPlacementActions
               key={sale.id}
@@ -138,13 +138,13 @@ export function DealOverviewV2(props: DealOverviewProps) {
             {publications.remove && (
               <Button variant="danger" disabled={props.saving || publications.deleting} onClick={() => void publications.remove?.()}>
                 <Trash2 size={16} aria-hidden="true" />
-                {publications.deleting ? "Deleting…" : "Delete publications"}
+                {publications.deleting ? (ru ? "Удаляем…" : "Deleting…") : ru ? "Удалить публикации" : "Delete publications"}
               </Button>
             )}
           </div>
         </details>
       </div>
-      <SaveFooter error={props.error} saving={props.saving} onSave={props.onSave} deletingPublications={publications.deleting} />
+      <SaveFooter saveLabel={ru ? "Сохранить" : undefined} error={props.error} saving={props.saving} onSave={props.onSave} deletingPublications={publications.deleting} />
     </div>
   );
 }

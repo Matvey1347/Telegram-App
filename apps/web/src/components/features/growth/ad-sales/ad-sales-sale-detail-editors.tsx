@@ -559,12 +559,14 @@ export function SaveFooter({
   onSave,
   onDeletePublications,
   deletingPublications = false,
+  saveLabel = "Save changes",
 }: {
   error: string;
   saving: boolean;
   onSave: () => Promise<void>;
   onDeletePublications?: () => Promise<void>;
   deletingPublications?: boolean;
+  saveLabel?: string;
 }) {
   return (
     <div className="space-y-3 border-t border-neutral-800 pt-4">
@@ -590,7 +592,7 @@ export function SaveFooter({
           disabled={deletingPublications}
         >
           <Save size={16} aria-hidden="true" />
-          Save changes
+          {saveLabel}
         </Button>
       </div>
     </div>

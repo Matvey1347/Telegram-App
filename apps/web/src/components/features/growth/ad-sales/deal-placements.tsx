@@ -31,12 +31,14 @@ export function useDeletePublications(sale: TelegramAdSale, onAction: (action: S
   return { deleting, remove };
 }
 
-export function DealPlacements({ sale, drafts, channels, productsByChannelId, onPlacement }: {
+export function DealPlacements({ sale, drafts, channels, productsByChannelId, onPlacement, ru = false }: {
   sale: TelegramAdSale;
   drafts: PlacementDraft[];
   channels: Map<string, TelegramChannel>;
   productsByChannelId: Record<string, TelegramAdProduct[]>;
   onPlacement: (placementId: string) => void;
+  /** Only the v2 card passes it: the classic one stays in English. */
+  ru?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -104,7 +106,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
             </div>
             <IconButton
               type="button"
-              aria-label={`Edit placement ${channels.get(p.telegramChannelId)?.title ?? "Telegram channel"}`}
+              aria-label={`${ru ? "Изменить размещение" : "Edit placement"} ${channels.get(p.telegramChannelId)?.title ?? "Telegram channel"}`}
               onClick={(event) => {
                 event.stopPropagation();
                 onPlacement(p.id);
@@ -115,16 +117,16 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
             <span className="inline-flex items-center gap-1.5 text-neutral-500">
               <CalendarDays size={13} className="shrink-0" aria-hidden="true" />
               {placementRunWindow(p) ??
-                `Scheduled ${formatDateTime(p.scheduledAt, undefined, p.timezone)}`}
+                `${ru ? "Выйдет" : "Scheduled"} ${formatDateTime(p.scheduledAt, undefined, p.timezone)}`}
             </span>
-            {format ? <span className="text-neutral-400">Format {format}</span> : null}
+            {format ? <span className="text-neutral-400">{ru ? "Формат" : "Format"} {format}</span> : null}
             {timer ? <LifecycleCountdown value={timer} /> : null}
           </div>
           {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {timer?.phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
-                  <span className="text-emerald-400">Post published</span>
+                  <span className="text-emerald-400">{ru ? "Пост вышел" : "Post published"}</span>
                 ) : null}
                 {p.managedPostId ||
                 p.telegramPostUrl ||
@@ -140,7 +142,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         onClick={(event) => event.stopPropagation()}
                         className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                       >
-                        Open in system <ExternalLink size={12} />
+                        {ru ? "Открыть в системе" : "Open in system"} <ExternalLink size={12} />
                       </a>
                     ) : null}
                     {timer?.phase !== "complete" &&
@@ -156,7 +158,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         onClick={(event) => event.stopPropagation()}
                         className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                       >
-                        Open in Telegram <ExternalLink size={12} />
+                        {ru ? "Открыть в Telegram" : "Open in Telegram"} <ExternalLink size={12} />
                       </a>
                     ) : null}
                   </div>
