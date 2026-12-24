@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirectKeepingDesign } from "@/lib/redirect-keeping-design";
 
-export default function FormerAssetsPage() {
-  redirect("/ad-campaigns");
+export default async function FormerAssetsPage() {
+  await redirectKeepingDesign("/ad-campaigns");
 }

@@ -5,7 +5,7 @@ import type { Appearance } from "@/lib/appearance";
 import { AppShell } from "../app-shell";
 
 const mocks = vi.hoisted(() => ({ appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "" }));
-vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useSearchParams: () => new URLSearchParams(mocks.search) }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.search) }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: mocks.appearance as Appearance }) }));
 vi.mock("@/providers/i18n-provider", () => {
   const i18n = { locale: "en", setLocale: vi.fn(), t: (key: string) => key };

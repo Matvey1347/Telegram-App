@@ -37,6 +37,10 @@
 @media (prefers-reduced-motion: reduce) { .hero { transition: none; } }
 
 /* ---- blocks and rows ---- */
+@media (min-width: 900px) {
+  .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 36px; align-items: start; }
+  .cols .blockTitle { margin-top: 8px; }
+}
 .blockTitle { margin: 22px 0 4px; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
 .empty { padding: 20px 0; color: var(--color-neutral-500); font-size: 13px; }
 .row { display: flex; align-items: center; gap: 12px; width: calc(100% + 12px); min-height: 64px; margin-inline: -6px; padding: 11px 6px; border-bottom: 1px solid var(--nx-line); text-align: left; }

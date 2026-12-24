@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,19 +13,25 @@ test("prices tokens per model and normalizes model ids", () => {
   assert.equal(priceUsd("unknown-model-x", { input: 1000, output: 1000 }), 0);
 });
 
-test("snapshots accumulate into a site index with spend per snapshot", () => {
+test("only the newest snapshot is stored and built, so storage does not grow", () => {
   const dir = mkdtempSync(join(tmpdir(), "snap-"));
   const tasks = [{ id: 1, title: "A", project: "nexeloq", stage: 1, status: "in_progress", links: "", depends: [], body: "" }];
-  const s1 = buildSnapshot({ tasks, state: { accounts: [], perTask: { 1: { usd: 10 } } }, now: new Date("2026-12-10T10:00:00Z") });
-  const s2 = buildSnapshot({ tasks, state: { accounts: [], perTask: { 1: { usd: 25 } } }, now: new Date("2026-12-11T10:00:00Z") });
-  saveSnapshot(s1, join(dir, "snaps"));
-  saveSnapshot(s2, join(dir, "snaps"));
-  const { snapshots } = buildSite({ snapDir: join(dir, "snaps"), out: join(dir, "site") });
+  const at = (day, usd) => buildSnapshot({ tasks, state: { accounts: [], perTask: { 1: { usd } } }, now: new Date(`2026-12-${day}T10:00:00Z`) });
+  const snapDir = join(dir, "snaps"), out = join(dir, "site");
+  const published = saveSnapshot(at(10, 10), snapDir);
+  buildSite({ snapDir, out });
+  // A not yet published snapshot keeps the published one the digest still reads.
+  const pending = saveSnapshot(at(11, 20), snapDir, { keep: [published] });
+  assert.deepEqual(readdirSync(snapDir).sort(), [published, pending]);
+  const latest = saveSnapshot(at(12, 25), snapDir);
+  assert.deepEqual(readdirSync(snapDir), [latest]);
+  const { snapshots } = buildSite({ snapDir, out });
   for (const asset of ["claude.svg", "codex.svg"]) {
-    assert.match(readFileSync(join(dir, "site", "brand", asset), "utf8"), /^<svg/);
+    assert.match(readFileSync(join(out, "brand", asset), "utf8"), /^<svg/);
   }
-  assert.equal(snapshots, 2);
-  const index = JSON.parse(readFileSync(join(dir, "site", "data", "index.json"), "utf8"));
-  assert.deepEqual(index.map((i) => i.usd), [10, 25]);
-  assert.equal(index[1].in_progress, 1);
+  assert.equal(snapshots, 1);
+  assert.deepEqual(readdirSync(join(out, "data")).sort(), [latest, "index.json"]);
+  const index = JSON.parse(readFileSync(join(out, "data", "index.json"), "utf8"));
+  assert.deepEqual(index.map((i) => i.usd), [25]);
+  assert.equal(index[0].in_progress, 1);
 });

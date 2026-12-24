@@ -462,6 +462,6 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
     loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
-    createNewDraft, showDraftPicker, currentDraft, restoreDraft,
+    createNewDraft, showDraftPicker, currentDraft, restoreDraft, clearCurrentDraft,
   };
 }
