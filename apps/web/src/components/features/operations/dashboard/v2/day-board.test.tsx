@@ -38,11 +38,12 @@ beforeEach(() => Object.assign(access, { isOwner: true, permissionKeys: [] }));
 describe("day board", () => {
   it("starts with ad slots only and shows every publication of the day on a tap", () => {
     show();
-    expect(columns()).toEqual(["08:00", "10:00", "12:00", "18:30"]);
+    // 08:00 has passed unsold: nothing to show there, so there is no column either.
+    expect(columns()).toEqual(["10:00", "12:00", "18:30"]);
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
-    expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:00"]);
+    expect(columns()).toEqual(["10:00", "12:00", "15:00", "18:00"]);
     expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toHaveAttribute("href", "/telegram-posts/city/editor?postId=morning");
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
   });
@@ -60,10 +61,10 @@ describe("day board", () => {
     expect(deal).toHaveAttribute("data-tone", "waiting");
     expect(deal).toHaveAttribute("data-off", "true");
     // Under the last slot before it, next to the place that is still free there.
-    const cell = deal.parentElement!;
+    const cell = deal.closest("div")!;
     expect(within(cell).getByRole("button", { name: "City, 12:00: free" })).toBeEnabled();
     expect(within(cell).getByRole("link", { name: "City, 15:05, outside the schedule, VP swap" })).toHaveAttribute("data-tone", "vp");
-    expect(screen.getByRole("button", { name: /06:40, outside the schedule/ }).parentElement).toBe(screen.getByRole("heading").closest("section")!.querySelectorAll("a + div")[0]);
+    expect(screen.getByRole("button", { name: /06:40, outside the schedule/ }).closest("div")).toHaveStyle({ gridColumn: "2" });
     expect(screen.getByRole("button", { name: /10:04, Ad Anna Kim/ })).not.toHaveAttribute("data-off", "true");
     expect(screen.getByText("outside the schedule", { selector: "p span" })).toBeInTheDocument();
   });
@@ -82,7 +83,7 @@ describe("day board", () => {
     const deal = screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, outside the schedule, Ad Anna Kim`) });
     expect(within(deal).getByText(kyiv)).toBeVisible();
     expect(deal).toHaveAttribute("data-off", "true");
-    expect(within(deal.parentElement!).getByRole("button", { name: `City, ${under}: free` })).toBeEnabled();
+    expect(within(deal.closest("div")!).getByRole("button", { name: `City, ${under}: free` })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(screen.getByRole("button", { name: new RegExp(`^City, ${kyiv}, Ad Anna Kim`) })).toHaveTextContent(kyiv);
   });
@@ -127,7 +128,7 @@ describe("day board", () => {
     const onOpenSale = show();
     const cell = screen.getByRole("button", { name: "City, 10:04, Ad Anna Kim, 1/24, on top 30 min instead of 1 h, paid" });
     expect(cell).toHaveAttribute("data-bad", "true");
-    expect(cell).toHaveTextContent("AK1/24→30m");
+    expect(cell).toHaveTextContent("Anna Kim1/24→30m");
     fireEvent.click(cell);
     expect(onOpenSale).toHaveBeenCalledWith("sale-1");
   });
@@ -137,8 +138,54 @@ describe("day board", () => {
       expect(shortFormat(ad({ violation: null, ...over }), false)).toEqual(["1/24", "→?"]);
     show({}, [ad({ violation: null, reason: "UNSYNCED", paid: false, hasPost: false })]);
     const cell = screen.getByRole("button", { name: /time on top unknown: no fresh data.*unpaid$/ });
-    expect(cell).toHaveTextContent("→?");
-    expect(within(cell).getByText("→?")).toHaveAttribute("data-check", "unknown");
+    expect(cell).not.toHaveAttribute("data-bad", "true");
+    fireEvent.mouseEnter(cell.parentElement!);
+    expect(screen.getByText("time on top unknown: no fresh data, on top 30 min")).toBeVisible();
+  });
+
+  describe("one deal or VP over several channels", () => {
+    const channels = ["city", "news", "cards"].map((id) => ({ id, title: id.toUpperCase() }));
+    const deal = (channelId: string, over: Partial<DashboardAdPlacement> = {}) => ad({
+      id: `ad-${channelId}`, channelId, scheduledAt: at("12:00"), publishedAt: null, actualTopMinutes: null, projectedTopMinutes: 70, violation: false, reason: null,
+      price: "550.00", currency: "UAH", expectedViews: 1700, partner: { name: "Anna Kim", username: "annaads", photoUrl: null }, ...over,
+    });
+    const swap = (channelId: string): DashboardPublication => ({ ...post(`swap-${channelId}`, "15:00", "VP"), channelId, expectedViews: 800,
+      promotion: { id: "plan:one", arrivals: 13, partner: { name: "Koby", username: "koby190", photoUrl: null } } });
+    const slots = Object.fromEntries(channels.map(({ id }) => [id, [slot("12:00", "OCCUPIED"), slot("18:30")]]));
+
+    it("is one long block with the client, the whole sum and all the views", () => {
+      const onOpenSale = show({ channels: channels as never, slots }, channels.map(({ id }) => deal(id)), [swap("news"), swap("cards")]);
+      const block = screen.getByRole("button", { name: "CITY, NEWS, CARDS, 12:00, Ad Anna Kim, 1/24, will stay on top 1 h 10 min, paid, ₴1,650, ≈ 5.1k views" });
+      expect(block.closest("div")).toHaveStyle({ gridRow: "2 / span 3" });
+      expect(block).toHaveTextContent("Anna Kim₴1,650≈ 5.1k1/24");
+      fireEvent.click(block);
+      expect(onOpenSale).toHaveBeenCalledWith("sale-1");
+      const vp = screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, outside the schedule, VP Koby, ≈ 1.6k views$/ });
+      expect(vp.closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(vp).toHaveTextContent("+13");
+    });
+
+    it("has its own column among all publications, so posts of the same hour do not tear it", () => {
+      show({ channels: channels as never, slots }, channels.map(({ id }) => deal(id)), [{ ...post("lunch", "12:10"), channelId: "news" }]);
+      fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+      expect(columns()).toEqual(["12:00", "12:00", "18:00"]);
+      expect(screen.getByRole("button", { name: /^CITY, NEWS, CARDS, 12:00/ }).closest("div")).toHaveStyle({ gridRow: "2 / span 3" });
+      expect(screen.queryByText("taken")).toBeNull();
+    });
+
+    it("stays apart where another channel stands in between, and turns red with its worst channel", () => {
+      show({ channels: channels as never, slots }, [deal("city"), deal("cards")], []);
+      expect(screen.getAllByRole("button", { name: /Ad Anna Kim/ })).toHaveLength(2);
+      cleanup();
+      const late = deal("news", { projectedTopMinutes: 10, violation: true, reason: "TOP_SHORT" });
+      show({ channels: channels as never, slots }, [deal("city"), late, deal("cards")], [{ ...post("Lunch", "12:10"), channelId: "news" }]);
+      const block = screen.getByRole("button", { name: /will stay on top 10 min instead of 1 h/ });
+      expect(block).toHaveAttribute("data-bad", "true");
+      fireEvent.mouseEnter(block.parentElement!);
+      expect(screen.getByText("NEWS: will stay on top 10 min instead of 1 h")).toBeVisible();
+      expect(screen.getByText("12:10 Lunch")).toBeVisible();
+      expect(block).not.toHaveAttribute("title");
+    });
   });
 
   it("offers a sale, a promotion or a post for a free slot, with the channel and time filled in", () => {

@@ -16,8 +16,9 @@ export type Board = { columns: string[]; labels: string[]; rows: { channelId: st
 /**
  * Channels × times of one local day. Ad mode has a column per ad slot; an ad or VP outside the
  * channel's schedule stands under the last slot before it, so it neither adds a column nor takes a
- * place. The full mode groups everything by hour, so a busy day stays readable, and gives a deal or
- * VP of several channels a column of its own. Columns with nothing left to show are dropped.
+ * place. The full mode groups everything by hour, so a busy day stays readable, and a deal or VP
+ * of several channels gets a column of its own when other entries would tear it apart. Columns with
+ * nothing left to show are dropped.
  */
 export function buildBoard({ mode, day, timezone, now, channelIds, items, slots, carriedTops = [] }: {
   mode: BoardMode | "week"; day: string; timezone: string; now: Date; channelIds: string[]; items: DayItem[];
@@ -63,24 +64,25 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   const inSlot = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${Date.parse(slot.at)}`)));
   const isOff = (item: DayItem) => mode === "ads" && !inSlot.has(`${item.channelId} ${Date.parse(placeOf(item))}`);
   const shown = items.filter((item) => onDay(placeOf(item)) && (item.kind !== "CONTENT" || !isOff(item)));
-  const groups = new Map<string, { time: string; channels: Set<string> }>();
+  const groups = new Map<string, { time: string; channels: Set<string>; own: boolean }>();
   for (const item of shown) {
     const key = blockKey(item);
     if (!key) continue;
-    const group = groups.get(key) ?? { time: channelLocalTime(placeOf(item), timezone), channels: new Set() };
-    groups.set(key, { ...group, channels: group.channels.add(item.channelId) });
+    const group = groups.get(key) ?? { time: channelLocalTime(placeOf(item), timezone), channels: new Set(), own: mode === "all" };
+    groups.set(key, { ...group, channels: group.channels.add(item.channelId), own: group.own || isOff(item) });
   }
-  const itemColumn = (item: DayItem) => {
-    const group = mode === "all" ? groups.get(blockKey(item) ?? "") : undefined;
-    return group && group.channels.size > 1 ? `${group.time} ${blockKey(item)}` : columnOf(placeOf(item));
+  const ownColumn = (item: DayItem) => {
+    const group = mode === "week" ? undefined : groups.get(blockKey(item) ?? "");
+    return group?.own && group.channels.size > 1 ? `${group.time} ${blockKey(item)}` : null;
   };
+  const itemColumn = (item: DayItem) => ownColumn(item) ?? columnOf(placeOf(item));
   const allColumns = [...new Set([
     ...channelIds.flatMap((id) => slotsOf(id).map((slot) => columnOf(slot.at))),
-    ...shown.filter((item) => !isOff(item)).map(itemColumn),
+    ...shown.filter((item) => !isOff(item) || ownColumn(item)).map(itemColumn),
   ])].sort();
   // A day without a single slot still has one unnamed column for the deals made outside a schedule.
   if (!allColumns.length && shown.length) allColumns.push("");
-  const offColumn = (item: DayItem) => allColumns.findLast((column) => column <= columnOf(placeOf(item))) ?? allColumns[0];
+  const offColumn = (item: DayItem) => ownColumn(item) ?? allColumns.findLast((column) => column <= columnOf(placeOf(item))) ?? allColumns[0];
 
   let free = 0;
   const rows = channelIds.map((channelId) => {
@@ -134,7 +136,7 @@ function mergeBlocks(rows: Board["rows"]) {
       const item = only(cell);
       const key = item && blockKey(item);
       const above = first && only(first);
-      if (first && item && key && above && blockKey(above) === key && first.off.length === cell.off.length) {
+      if (first && item && key && above && blockKey(above) === key) {
         first.block = [...(first.block ?? [above]), item];
         cell.merged = true;
       } else first = cell;

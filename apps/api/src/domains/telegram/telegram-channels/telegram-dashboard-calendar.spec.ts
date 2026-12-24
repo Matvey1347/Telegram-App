@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
@@ -13,6 +14,9 @@ const ad = {
   telegramChannelId: 'a',
   telegramAdSaleId: 'sale',
   sale: { title: 'Sale', financeSkipped: false, placements: [], payments: [] },
+  agreedPrice: new Prisma.Decimal('200'),
+  currency: 'UAH',
+  expectedViews: 1700,
   scheduledAt: start,
   publishedAt: start,
   topDurationMinutesSnapshot: 60,
@@ -497,4 +501,52 @@ it('tells a paid, part-paid, free and unpaid deal apart and hides it without sal
     null,
     null,
   ]);
+});
+
+it('says who bought the ad, for how much and the expected views, and hides the client without sales access', async () => {
+  const photoUrl = 'https://example.test/anna.jpg';
+  const ads = [
+    {
+      ...ad,
+      sale: {
+        ...ad.sale,
+        advertiserTelegram: '@old',
+        advertiser: {
+          displayName: 'Anna Kim',
+          telegramUsername: 'annaads',
+          crmPeers: [{ photoUrl }],
+        },
+      },
+    },
+  ];
+  const { placements } = await read({ ads });
+  expect(placements[0]).toMatchObject({
+    price: '200.00',
+    currency: 'UAH',
+    expectedViews: 1700,
+    partner: { name: 'Anna Kim', username: 'annaads', photoUrl },
+  });
+  const hidden = await read({ ads, permissions: ['dashboard.view'] });
+  expect(hidden.placements[0]).toMatchObject({
+    price: null,
+    currency: null,
+    partner: null,
+  });
+});
+
+it('keeps VP partners out of the calendar without access to promotions', async () => {
+  const { publications } = await read({
+    ads: [],
+    posts: [
+      {
+        ...scheduledPost,
+        title: 'Swap',
+        status: 'SCHEDULED',
+        scheduledAt: start,
+        group: { systemKey: 'MUTUAL_PROMOTION' },
+      },
+    ],
+  });
+  expect(publications[0].kind).toBe('VP');
+  expect(publications[0]).not.toHaveProperty('promotion');
 });
