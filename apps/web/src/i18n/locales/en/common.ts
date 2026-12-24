@@ -589,6 +589,18 @@ const common = {
     "The partner post cannot be updated: its time or posts have changed. Open the promotion and try again.",
   "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
     "The promotion has changed since this update was started, so the old text was not applied. Open it and update the post again.",
+  "telegramPosts.errors.adSaleCheckoutFailed":
+    "Could not prepare the advertising posts.",
+  "telegramPosts.errors.adSaleCheckoutPostFailed":
+    "Could not create the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutScheduleFailed":
+    "Could not schedule the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutTimePassed":
+    "The publication time has passed. Publish the post from the deal card.",
+  "telegramPosts.errors.adSaleCheckoutPlacementGone":
+    "The placement was removed or cancelled.",
+  "telegramPosts.errors.adSaleCheckoutNeedsCheck":
+    "Check the post before sending it again.",
 } as const satisfies TranslationCatalog;
 
 export default common;
