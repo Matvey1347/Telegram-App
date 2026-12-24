@@ -56,7 +56,7 @@ export function progressHostPublisher({ env = process.env, home = homedir(), rea
   if (!secret) {
     try { secret = read(join(home, ".config", "nexeloq-agents", "railway-frontends", "progress-publish.secret"), "utf8").trim(); } catch { /* not configured */ }
   }
-  return (siteDir, last = 3) => {
+  return (siteDir, last = 1) => {
     if (!secret) return "no-secret";
     try {
       run(process.execPath, [env.PROGRESS_PUBLISH_SCRIPT ?? join(dirname(fileURLToPath(import.meta.url)), "progress-publish.mjs"), siteDir, origin, String(last)],

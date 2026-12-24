@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
+import { ORIGINS, acquireLock, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -123,6 +123,67 @@ test("site refresh is throttled and single-flight", () => {
   }
 });
 
+test("the published site is refreshed at most once per hour", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-hourly-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const publisher = join(dir, "fake-host.mjs");
+  writeFileSync(publisher, "");
+  const stamp = join(dir, "site-last-publish");
+  writeFileSync(stamp, "x");
+  const ago = new Date(Date.now() - 45 * 60_000);
+  utimesSync(stamp, ago, ago);
+  // A separate process: the snapshot directory is resolved at import, so it must see this HOME.
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const run = (...flags) => spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish", ...flags], { encoding: "utf8", env }).stderr;
+  // The stored main SHA is missing, so main counts as moved: that no longer shortens the interval.
+  assert.match(run(), /throttled/);
+  // --force skips the "unchanged" check only, never the hour or the retry gap.
+  assert.match(run("--force"), /throttled/);
+  // A failure is retried after 15 minutes, also inside the hour of the last success.
+  writeFileSync(join(dir, "site-publication.json"), JSON.stringify({ pending: { reason: "deploy-failed" } }));
+  const attempt = join(dir, "site-last-attempt");
+  writeFileSync(attempt, "x");
+  utimesSync(attempt, new Date(Date.now() - 10 * 60_000), new Date(Date.now() - 10 * 60_000));
+  assert.match(run("--force"), /throttled/);
+  const earlier = new Date(Date.now() - 20 * 60_000);
+  utimesSync(attempt, earlier, earlier);
+  assert.match(run(), /site: published/);
+});
+
+test("concurrent publications deploy once, also over a stale lock", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-race-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const publisher = join(dir, "slow-host.mjs"), calls = join(dir, "calls");
+  writeFileSync(publisher, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(calls)}, "1\\n");
+await new Promise((r) => setTimeout(r, 1500));
+`);
+  const lock = join(dir, "site-publish.lock");
+  writeFileSync(lock, "dead");
+  utimesSync(lock, new Date(0), new Date(0));
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const run = () => new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish"], { env }, (_error, _out, stderr) => done(stderr)));
+  const results = await Promise.all([run(), run(), run(), run()]);
+  assert.equal(results.filter((r) => /site: published/.test(r)).length, 1, results.join("---"));
+  assert.equal(readFileSync(calls, "utf8"), "1\n");
+  assert.equal(existsSync(lock), false);
+});
+
+test("only the holder of the takeover guard may replace a stale publication lock", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-guard-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const lock = join(dir, "site-publish.lock"), guard = `${lock}.takeover`;
+  const stale = (file) => { writeFileSync(file, "dead"); utimesSync(file, new Date(0), new Date(0)); };
+  stale(lock);
+  writeFileSync(guard, "other"); // another process is replacing the lock right now
+  assert.equal(acquireLock(lock), false);
+  assert.equal(readFileSync(lock, "utf8"), "dead", "the lock is left to the guard holder");
+  stale(guard); // its owner died: the guard must not block publications for ever
+  assert.equal(acquireLock(lock), false);
+  assert.equal(acquireLock(lock), true);
+  assert.equal(existsSync(guard), false);
+});
+
 test("origin defaults to owner and rejects unknown values", () => {
   assert.equal(parseTask(task({ id: 1 })).origin, "owner");
   assert.equal(parseTask(task({ id: 2, origin: "coordinator" })).origin, "coordinator");
@@ -196,6 +257,8 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const expected = loadMainTasks(sha, repo);
   writeFileSync(file("site-publication.json"), JSON.stringify({ publishedAt: previous }));
   writeFileSync(file("site-last-main-sha"), oldMain);
+  mkdirSync(file("snapshots"));
+  writeFileSync(file(`snapshots/${previous.replaceAll(":", "-")}.json`), JSON.stringify({ at: previous, tasks: [], accounts: [], spend: {} }));
 
   const history = () => readdirSync(file("snapshots")).map((name) => JSON.parse(read(`snapshots/${name}`)));
   assert.match(run(["publish"], "1").stderr, /deploy-failed/);
@@ -210,7 +273,7 @@ test("a failed host publication keeps the main snapshot pending until a release 
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
   assert.match(run(["publish"], "1").stderr, /deploy-failed/);
   assert.equal(release().pending.at, failed.pending.at);
-  assert.equal(history().length, 1);
+  assert.equal(history().length, 2); // the published one and the pending one
   assert.match(run(["publish"], "1").stderr, /throttled/);
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
   assert.match(run(["publish"]).stderr, /site: published/);
@@ -221,7 +284,10 @@ test("a failed host publication keeps the main snapshot pending until a release 
   assert.equal(latest.total, expected.length);
   for (const status of statuses) assert.equal(latest[status], expected.filter((task) => task.status === status).length);
   assert.equal(JSON.parse(read(`site/data/${latest.file}`)).mainCommit, sha);
-  assert.ok(index.some((entry) => entry.at === failed.pending.at));
+  // Owner decision: one stored snapshot, not a growing history.
+  assert.equal(index.length, 1);
+  assert.deepEqual(readdirSync(file("site/data")).sort(), [latest.file, "index.json"]);
+  assert.equal(history().length, 1);
   const productionIndex = read("site/data/index.json");
   utimesSync(file("site-last-publish"), new Date(0), new Date(0));
   assert.match(run(["publish", "--no-deploy"]).stderr, /site: built/);

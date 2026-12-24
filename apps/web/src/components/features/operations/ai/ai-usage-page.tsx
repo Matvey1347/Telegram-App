@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import {
   FilterButton,
   FilterSurface,
@@ -18,8 +19,10 @@ import {
   type AiPeriod,
 } from "./ai-period-filter";
 import { AiSection, type AiSectionContext } from "./ai-section";
+import { AiDashboardV2, AiPeriodMenu } from "./v2/ai-usage-v2";
 
 export function AiUsagePage() {
+  const v2 = useIsV2();
   const presentation = useFilterPresentation();
   const [panelOpen, setPanelOpen] = useState(false);
   // null follows the current month, also after midnight on the first day.
@@ -33,14 +36,20 @@ export function AiUsagePage() {
   return (
     <AiSection
       active="usage"
-      trailing={({ permissions }) =>
-        permissions.view ? (
+      trailing={({ workspaceId, permissions }) =>
+        !permissions.view ? null : v2 ? (
+          <AiPeriodMenu
+            chosen={chosen?.workspaceId === workspaceId ? chosen : null}
+            onOpen={() => presentation.isMobile ? presentation.setOpen(true) : setPanelOpen(!panelOpen)}
+            onClear={() => setChosen(null)}
+          />
+        ) : (
           <FilterButton
             presentation={presentation}
             desktopOpen={panelOpen}
             toggleDesktop={() => setPanelOpen(!panelOpen)}
           />
-        ) : null
+        )
       }
     >
       {(context) => (
@@ -52,7 +61,8 @@ export function AiUsagePage() {
                 desktopOpen={panelOpen}
               >
                 <AiPeriodFilter
-                  key={context.workspaceId}
+                  // v2 can clear a chosen period: the form starts over then.
+                  key={v2 && !chosen ? `${context.workspaceId}:month` : context.workspaceId}
                   value={periodOf(context.workspaceId)}
                   onApply={(next) => {
                     setChosen({ ...next, workspaceId: context.workspaceId });
@@ -82,6 +92,7 @@ function AiUsageView({
   period,
 }: AiSectionContext & { period: AiPeriod }) {
   const t = useAiText();
+  const v2 = useIsV2();
   const filter = { ...period, workspaceId };
   const query = useQuery({
     queryKey: aiKeys.usage(workspaceId, filter),
@@ -100,7 +111,11 @@ function AiUsageView({
     />
   );
   if (query.data)
-    return <AiDashboard data={query.data} monthlyLimit={monthlyLimit} />;
+    return v2 ? (
+      <AiDashboardV2 data={query.data} monthlyLimit={monthlyLimit} workspaceId={workspaceId} />
+    ) : (
+      <AiDashboard data={query.data} monthlyLimit={monthlyLimit} />
+    );
   return (
     <>
       {query.isError ? (

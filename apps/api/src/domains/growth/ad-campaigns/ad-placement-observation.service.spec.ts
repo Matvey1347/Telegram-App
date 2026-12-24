@@ -139,4 +139,39 @@ describe('AdPlacementObservationService', () => {
       orderBy: [{ messageDate: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
     }));
   });
+
+  it('rewrites only saved posts whose channel name really changed', async () => {
+    await service.refreshChannel('w', '-1001', {
+      observedChannelTitle: 'News',
+      observedChannelUsername: null,
+    });
+    expect(prisma.adPlacementObservation.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.adPlacementObservation.updateMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'w',
+        observedChannelTgId: '-1001',
+        OR: [
+          { observedChannelTitle: null },
+          { observedChannelTitle: { not: 'News' } },
+          { observedChannelUsername: { not: null } },
+        ],
+      },
+      data: { observedChannelTitle: 'News', observedChannelUsername: null },
+    });
+  });
+
+  it('takes a username away from the channel that lost it to the one just read', async () => {
+    await service.refreshChannel('w', '-1002', {
+      observedChannelTitle: 'Other',
+      observedChannelUsername: 'news',
+    });
+    expect(prisma.adPlacementObservation.updateMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'w',
+        observedChannelTgId: { not: '-1002' },
+        observedChannelUsername: { equals: 'news', mode: 'insensitive' },
+      },
+      data: { observedChannelUsername: null },
+    });
+  });
 });
