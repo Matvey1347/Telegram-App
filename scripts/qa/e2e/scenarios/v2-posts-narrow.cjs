@@ -1,4 +1,4 @@
-const { ORIGIN, assert } = require('../lib/harness.cjs');
+const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
 const PHONE = { width: 390, height: 844 };
 
@@ -14,7 +14,8 @@ module.exports = {
     const reschedule = page.getByRole('button', { name: 'Перепланировать запланированные публикации' });
     await reschedule.waitFor({ timeout: 60000 });
     await page.evaluate(() => document.fonts.ready);
-    const box = await reschedule.boundingBox();
+    // The toolbar may be mounted again while the page loads: a button seen a moment ago has no box yet.
+    const box = await eventually(() => reschedule.boundingBox(), Boolean, 'the reschedule button to have a place on the page');
     assert.ok(box.x >= 0 && box.x + box.width <= PHONE.width, `"reschedule" spans ${box.x}..${box.x + box.width}px`);
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(width <= PHONE.width, `the page is ${width}px wide`);
