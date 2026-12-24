@@ -22,8 +22,8 @@ vi.mock("../../use-cross-promotion-schedule-job", () => ({
   useCrossPromotionScheduleJob: () => vi.fn(), useCrossPromotionResumeJob: () => vi.fn(), useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(),
 }));
 vi.mock("../../cross-promotion-plan-modal", () => ({
-  CrossPromotionPlanModal: ({ open, kind, onKind, initialDraftId }: { open: boolean; kind: string; onKind?: (kind: string) => void; initialDraftId?: string | null }) =>
-    open ? <div data-testid="window" data-kind={kind} data-draft={String(initialDraftId)}><button onClick={() => onKind?.("FOLDER")}>To folder</button></div> : null,
+  CrossPromotionPlanModal: ({ open, kind, onKind, initialDraftId, slot }: { open: boolean; kind: string; onKind?: (kind: string) => void; initialDraftId?: string | null; slot?: object | null }) =>
+    open ? <div data-testid="window" data-kind={kind} data-draft={String(initialDraftId)} data-slot={JSON.stringify(slot)}><button onClick={() => onKind?.("FOLDER")}>To folder</button></div> : null,
 }));
 vi.mock("../mutual-promotion-folder-modals", () => ({
   MutualPromotionFolderModals: ({ onKind }: { onKind?: (kind: string) => void }) => <button onClick={() => onKind?.("OWN_CHANNELS")}>Folder to own</button>,
@@ -52,6 +52,12 @@ it("opens the own-channels tab from the address and switches types inside the wi
   await user.click(await screen.findByRole("button", { name: "Folder to own" }));
   await waitFor(() => expect(screen.getByTestId("window")).toHaveAttribute("data-kind", "OWN_CHANNELS"));
   expect(screen.queryByRole("button", { name: "Folder to own" })).toBeNull();
+});
+
+it("hands the chosen channel and time to the v2 window", async () => {
+  show("section=mutual-promotion&create-new=mutual-promotion&create-channel=c1&create-at=2026-12-25T09%3A00%3A00.000Z");
+  expect(await screen.findByTestId("window")).toHaveAttribute("data-slot", JSON.stringify({ channelId: "c1", at: "2026-12-25T09:00:00.000Z" }));
+  expect(address.search).toBe("section=mutual-promotion");
 });
 
 it("still asks for the type first in the classic design", async () => {

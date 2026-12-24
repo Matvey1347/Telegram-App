@@ -14,7 +14,7 @@ import type {
   CrossPromotionPlanKind,
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
-import { useCreateRequest } from "@/hooks/use-create-request";
+import { useCreateRequest, type CreateSlot } from "@/hooks/use-create-request";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
@@ -118,6 +118,7 @@ function CrossPromotionPlansContent({
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
+  const [slot, setSlot] = useState<CreateSlot | null>(null);
   /** v2: the type is a tab of the window, not a question before it. */
   const openKind = (next: PromotionKind) => {
     setInitialDraftId(undefined);
@@ -125,13 +126,15 @@ function CrossPromotionPlansContent({
     setFolderFlow(next === "FOLDER" ? { kind: "create" } : null);
     if (next !== "FOLDER") setModalKind(next);
   };
-  const startCreation = (next: PromotionKind = "DIRECT_MUTUAL") => {
+  const startCreation = (next: PromotionKind = "DIRECT_MUTUAL", from: CreateSlot | null = null) => {
+    setSlot(from);
     setEditingPlan(null);
     if (v2) return openKind(next);
     setSelectedCreationKind(next);
     setChoosingKind(true);
   };
-  useCreateRequest(["mutual-promotion", "own-channels"], (requested) => startCreation(requested === "own-channels" ? "OWN_CHANNELS" : "DIRECT_MUTUAL"));
+  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) =>
+    startCreation(requested === "own-channels" ? "OWN_CHANNELS" : "DIRECT_MUTUAL", from));
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -577,6 +580,7 @@ function CrossPromotionPlansContent({
         onKind={openKind}
         initial={editingPlan}
         initialDraftId={editingPlan ? undefined : initialDraftId}
+        slot={slot}
         mode={editingPlan ? "edit" : "create"}
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}

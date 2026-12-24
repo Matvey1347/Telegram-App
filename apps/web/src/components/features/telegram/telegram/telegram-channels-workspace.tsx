@@ -9,6 +9,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { sortChannelsByScale } from "@/components/features/telegram/telegram/channel-economics-summary";
 import { TelegramChannelCatalogCard } from "@/components/features/telegram/telegram/telegram-channel-catalog-card";
+import { ChannelCardV2, ChannelsSummaryV2 } from "@/components/features/telegram/telegram/v2/channel-card-v2";
 import {
   ChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
@@ -81,6 +82,7 @@ export function TelegramChannelsWorkspace() {
 
 function TelegramChannelsContent() {
   const v2 = useIsV2();
+  const ChannelCard = v2 ? ChannelCardV2 : TelegramChannelCatalogCard;
   const { workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
@@ -281,9 +283,10 @@ function TelegramChannelsContent() {
           {channelsInitialError ? (
             <ErrorState text="Failed to load channels" />
           ) : null}
+          {v2 ? <ChannelsSummaryV2 channels={filteredChannels} /> : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredChannels.map((channel: TelegramChannel) => (
-              <TelegramChannelCatalogCard
+              <ChannelCard
                 key={channel.id}
                 channel={channel}
                 currencySettings={currencySettings}

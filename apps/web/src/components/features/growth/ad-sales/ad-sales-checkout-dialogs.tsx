@@ -4,7 +4,6 @@ import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { useQuery } from "@tanstack/react-query";
 import type {
-  TelegramAdAvailabilitySlot,
   TelegramAdProduct,
 } from "@telegram-system/shared";
 import type {
@@ -21,6 +20,7 @@ import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleModalDraft } from "./ad-sale-modal-draft";
+import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 
 export function telegramMessageIdFromUrl(value?: string) {
   if (!value) return undefined;
@@ -61,7 +61,7 @@ export function AdSalesCheckoutDialogs({
     ? { primaryCurrency?: string | null } | undefined
     : never;
   workspaceTimezone: string;
-  adSaleSeedSlot: TelegramAdAvailabilitySlot | null;
+  adSaleSeedSlot: AdSaleSeedSlot | null;
   systemBotConnected?: boolean;
   systemBotUsername?: string | null;
   systemBotWorkspaceId?: string | null;
@@ -95,6 +95,7 @@ export function AdSalesCheckoutDialogs({
         workspaceTimezone={workspaceTimezone}
         initialChannelId={adSaleSeedSlot?.channelId ?? null}
         initialScheduledAt={adSaleSeedSlot?.scheduledAt ?? null}
+        initialTime={adSaleSeedSlot?.time}
         initialInventoryOpportunityKey={
           adSaleSeedSlot?.inventoryOpportunityKey ?? null
         }
