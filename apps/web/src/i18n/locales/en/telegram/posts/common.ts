@@ -17,6 +17,8 @@ const messages = {
   "telegram.posts.summary.drafts": "Drafts",
   "telegram.posts.summary.bot": "Scheduled via bot",
   "telegram.posts.summary.until": "{count} until {date}",
+  "telegram.posts.summary.inTelegram": "{count} more in Telegram itself",
+  "telegram.posts.summary.unknownSender": "{count} more without a sender",
   "telegram.posts.summary.none": "none",
   "telegram.posts.summary.cost": "Post price, {days} days",
   "telegram.posts.summary.costNone": "no data",

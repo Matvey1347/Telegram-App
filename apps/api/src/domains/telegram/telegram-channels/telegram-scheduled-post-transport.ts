@@ -16,9 +16,8 @@ export function scheduledPostTransport(post: ScheduledPost) {
   return post.sourceType ?? 'UNKNOWN';
 }
 
-/** `scheduledPostTransport(p) === 'BOT'` for the database; the integration test holds the two together. */
-export const scheduledByBotSql = Prisma.sql`(
-  p."scheduleMode" IS DISTINCT FROM 'TELEGRAM_NATIVE'
-  AND cardinality(p."telegramScheduledMessageIds") = 0
-  AND ((p."scheduleMode" = 'LOCAL' AND p."botOnlySchedule") OR p."sourceType" = 'BOT')
-)`;
+/** `scheduledPostTransport` for the database; the integration test holds the two together. */
+export const scheduledTransportSql = Prisma.sql`CASE
+  WHEN p."scheduleMode" = 'TELEGRAM_NATIVE' OR cardinality(p."telegramScheduledMessageIds") > 0 THEN 'MTPROTO'
+  WHEN p."scheduleMode" = 'LOCAL' AND p."botOnlySchedule" THEN 'BOT'
+  ELSE COALESCE(p."sourceType"::text, 'UNKNOWN') END`;

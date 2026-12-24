@@ -25,6 +25,7 @@ module.exports = {
     const bot = { status: 'SCHEDULED', scheduleMode: 'LOCAL', botOnlySchedule: true, sourceType: 'BOT', sourceId: 'system-bot' };
     for (let day = 3; day < 15; day++) await post(stocked.id, { ...bot, scheduledAt: inHours(day * 24) });
     await post(stocked.id, { status: 'SCHEDULED', scheduleMode: 'TELEGRAM_NATIVE', sourceType: 'MTPROTO', scheduledAt: inHours(24 * 40) });
+    for (const day of [20, 21]) await post(empty.id, { status: 'SCHEDULED', scheduledAt: inHours(day * 24) });
 
     await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
     const rows = page.getByRole('listitem').filter({ hasText: 'Через бота' });
@@ -33,9 +34,9 @@ module.exports = {
       await page.goto(`${ORIGIN}/telegram-posts/summary`);
       await rows.first().waitFor({ timeout: 60000 });
       const [first, second, third] = await rows.allTextContents();
-      assert.match(first, /^.*Морские рецепты.*Черновики 2Через бота 12 до \d+ \S+Цена поста, 30 дней 0,0534\s\$$/u);
+      assert.match(first, /^.*Морские рецепты.*Черновики 2Через бота 12 до \d+ \p{L}+ ещё 1 в самом TelegramЦена поста, 30 дней 0,0534\s\$$/u);
       assert.match(second, /Тихий сад.*Через бота нет.*не у всех постов есть цена$/u);
-      assert.match(third, /Записки часовщика.*Черновики нет.*нет данных$/u);
+      assert.match(third, /Записки часовщика.*Черновики нетЧерез бота нет ещё 2 без отправителяЦена.*нет данных$/u);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(wide <= width, `the page is ${wide}px wide at ${width}px`);
     }

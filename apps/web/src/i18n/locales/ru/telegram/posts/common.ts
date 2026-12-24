@@ -17,6 +17,8 @@ const messages = {
   "telegram.posts.summary.drafts": "Черновики",
   "telegram.posts.summary.bot": "Через бота",
   "telegram.posts.summary.until": "{count} до {date}",
+  "telegram.posts.summary.inTelegram": "ещё {count} в самом Telegram",
+  "telegram.posts.summary.unknownSender": "ещё {count} без отправителя",
   "telegram.posts.summary.none": "нет",
   "telegram.posts.summary.cost": "Цена поста, {days} дней",
   "telegram.posts.summary.costNone": "нет данных",

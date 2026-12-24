@@ -28,19 +28,28 @@ function dayLabel(iso: string, locale: string, timeZone: string) {
     .format(date).replace(".", "");
 }
 
-function Fact({ label, muted, children }: { label: string; muted: boolean; children: React.ReactNode }) {
-  return <span className={styles.fact} data-muted={muted}><small>{label}</small> <span>{children}</span></span>;
+function Fact({ label, muted, note, children }: { label: string; muted: boolean; note?: string; children: React.ReactNode }) {
+  return (
+    <span className={styles.fact} data-muted={muted}>
+      <small>{label}</small> <span>{children}</span>{note ? <> <span className={styles.note}>{note}</span></> : null}
+    </span>
+  );
 }
 
 function ChannelRow({ channel, days }: { channel: PublicationSummaryChannel; days?: number }) {
   const { t, locale } = useI18n();
   const timeZone = useWorkspaceTimezone();
-  const { drafts, scheduledByBot, scheduledByBotUntil, postCost } = channel;
+  const { drafts, scheduledByBot, scheduledByBotUntil, scheduledInTelegram, scheduledUnknown, postCost } = channel;
   const date = scheduledByBotUntil && dayLabel(scheduledByBotUntil, locale, timeZone);
+  // Not the bot's posts, so they stay out of its number and date.
+  const others = [
+    scheduledInTelegram ? t("telegram.posts.summary.inTelegram", { count: scheduledInTelegram }) : "",
+    scheduledUnknown ? t("telegram.posts.summary.unknownSender", { count: scheduledUnknown }) : "",
+  ].filter(Boolean).join(" · ");
   const content = <>
     <span className={styles.channel}><ChannelAvatarV2 channel={channel} /><b>{channel.title}</b></span>
     <Fact label={t("telegram.posts.summary.drafts")} muted={!drafts}>{drafts || t("telegram.posts.summary.none")}</Fact>
-    <Fact label={t("telegram.posts.summary.bot")} muted={!scheduledByBot}>
+    <Fact label={t("telegram.posts.summary.bot")} muted={!scheduledByBot} note={others}>
       {date ? t("telegram.posts.summary.until", { count: scheduledByBot, date }) : t("telegram.posts.summary.none")}
     </Fact>
     {postCost ? (

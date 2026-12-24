@@ -22,7 +22,7 @@ vi.mock("@/providers/i18n-provider", () => {
 
 const channel = (id: string, over: Partial<PublicationSummaryChannel> = {}): PublicationSummaryChannel => ({
   id, title: `Канал ${id}`, photoUrl: null, currentSubscribersCount: 1, canPostMessages: true,
-  drafts: 0, scheduledByBot: 0, scheduledByBotUntil: null, ...over,
+  drafts: 0, scheduledByBot: 0, scheduledByBotUntil: null, scheduledInTelegram: 0, scheduledUnknown: 0, ...over,
 });
 const show = (summary: PublicationSummary) => {
   mocks.get.mockResolvedValue({ data: summary });
@@ -61,6 +61,18 @@ describe("publications summary", () => {
     show({ channels: [channel("alone", { currentSubscribersCount: 99 }), channel("small"), channel("closed", { canPostMessages: false }), channel("big", { currentSubscribersCount: 50 })] });
     expect((await rows()).map((text) => text?.match(/^(?:\p{Lu}+)?Канал (\w+)Чер/u)?.[1])).toEqual(["big", "small", "alone", "closed"]);
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["big", "small", "alone"].map((id) => `/telegram-posts/${id}/editor`));
+  });
+
+  it("names the posts the bot does not send on a quiet line, and only when there are any", async () => {
+    show({ channels: [
+      channel("a", { currentSubscribersCount: 9, scheduledInTelegram: 12 }),
+      channel("b", { currentSubscribersCount: 5, scheduledInTelegram: 1, scheduledUnknown: 5 }),
+      channel("c"),
+    ] });
+    const [first, second, third] = await rows();
+    expect(first).toMatch(/Через бота нет ещё 12 в самом Telegram$/);
+    expect(second).toMatch(/Через бота нет ещё 1 в самом Telegram · ещё 5 без отправителя$/);
+    expect(third).toMatch(/Через бота нет$/);
   });
 
   it("has no price column when the server sends no price", async () => {
