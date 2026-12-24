@@ -101,7 +101,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
     : sale.displayAgreedByCurrency ?? [sale.displayAgreedAmount ?? { amount: sale.totalAgreedAmount ?? "0", currency: sale.settlementCurrency }];
   const priced = value.some((money) => Number(money.amount) > 0);
   const paid = { ...listed, dealKind: leads ? "LEADS" : "PLACEMENT", financeSkipped: free, totalAgreedAmount: String(total),
-    totalPaidAmount: String(received || (foreign[0]?.amount ?? 0)), outstandingAmount: String(outstanding) } as typeof listed;
+    totalPaidAmount: String(received || (foreign[0]?.amount ?? 0)), outstandingAmount: String(outstanding ?? 0) } as typeof listed;
 
   const withPost = shown.filter(hasLinkedPlacementPost);
   const published = sale.placements.some((placement) => placement.telegramPost);
@@ -144,7 +144,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
         [t("adSale.leadCount"), withIcon(Users, props.leadDraft.count)] as const] : []),
       ...(foreign.length || received > 0 && received !== total ? [[d("dealCard.summary.received"),
         [...(received > 0 ? [{ amount: received, currency }] : []), ...foreign].map((money) => format(money.amount, money.currency)).join(" + ")] as const] : []),
-      ...(received > 0 && outstanding > 0 && !foreign.length ? [[d("dealCard.summary.left"), format(outstanding, currency)] as const] : []),
+      ...(received > 0 && outstanding !== null && outstanding > 0 ? [[d("dealCard.summary.left"), format(outstanding, currency)] as const] : []),
       ...(payments.length === 1 ? [
         [t("newSale.account"), <SummaryValue key="account" icon={accountPicture(only)}>{accountName(only)}</SummaryValue>] as const,
         [t("newSale.paidAt"), withIcon(CalendarCheck, paidAt(only))] as const]

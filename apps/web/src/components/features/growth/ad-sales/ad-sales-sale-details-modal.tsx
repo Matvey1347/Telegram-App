@@ -147,6 +147,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const reload = () => {
     setSourceSale(latest.current.sale);
     setSourceTimezone(latest.current.workspaceTimezone);
+    // The v2 card keeps a payment typed halfway: only sending it or leaving the deal ends it.
+    if (!v2) setPaymentOpen(false);
     setResets((count) => count + 1);
   };
   /** After a finished action the classic card closes; the v2 one shows the fresh deal. */
@@ -201,7 +203,6 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setSelectedId(null);
     setSharedPostOpen(false);
     setView("card");
-    setPaymentOpen(false);
     setPaymentToDelete(null);
     setExplicitAllocationIds(new Set());
     setError("");
@@ -559,6 +560,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           if (stale) throw new Error(t("dealCard.error.stalePayment"));
           requireNoDraft();
           await props.onCreatePayment?.(sale, payload);
+          setPaymentOpen(false);
           finish();
         }
       : undefined,
@@ -646,7 +648,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,
         });
         setPayments((items) => items.filter((payment) => payment.id !== paymentToDelete));
-        setPaymentOpen(false);
+        if (!v2) setPaymentOpen(false);
         setPaymentToDelete(null);
         finish();
       }}
@@ -661,7 +663,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       onSavePost={async (placementIds, postDraft) => { await save(placementIds, postDraft); }}
       onSaveAll={async (changes) => {
         const drafts = applyChangesToAllPlacements(changes);
-        if (drafts) await save(undefined, undefined, undefined, drafts);
+        // A refused change stays on its own screen, not among the changes of the deal.
+        if (drafts && !await save(undefined, undefined, undefined, drafts)) setPlacements(placements);
       }}
       view={view}
       onView={(next) => { setError(""); setView(next); }}

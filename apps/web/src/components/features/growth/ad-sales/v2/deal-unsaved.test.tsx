@@ -207,6 +207,78 @@ describe("nothing typed is lost without a question", () => {
     fireEvent.click(button("Close"));
     expect(asked()).toBeInTheDocument();
   });
+
+  it("keeps a payment typed but not sent while a placement is changed and saved", async () => {
+    const view = open(deal, { onCreatePayment: vi.fn(async () => undefined) });
+    // The dialog hands over the fresh deal as soon as the save is through.
+    props.onSave = vi.fn(async () => view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale }));
+    view.update({});
+    fireEvent.click(button("Record payment"));
+    type("Amount (USD)", "7");
+    back();
+    edit("When");
+    fireEvent.click(button(/^News/));
+    type("Time", "11:00");
+    save();
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull());
+    fireEvent.click(button("Close"));
+    expect(asked()).toBeInTheDocument();
+    fireEvent.click(button("Continue editing"));
+    fireEvent.click(button("Record payment"));
+    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("7");
+    fireEvent.click(button("Record payment"));
+    await waitFor(() => expect(props.onCreatePayment).toHaveBeenCalledWith(expect.objectContaining({ updatedAt: "2" }), expect.objectContaining({ amount: 7 })));
+    await waitFor(() => expect(review("Client")).toBeInTheDocument());
+    fireEvent.click(button("Close"));
+    expect(props.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("suggests the new sum of the deal when the payment was only opened", async () => {
+    const view = open(deal, { onCreatePayment: vi.fn(async () => undefined) });
+    fireEvent.click(button("Record payment"));
+    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("100");
+    back();
+    view.update({ sale: { ...deal, updatedAt: "2", totalAgreedAmount: "150", outstandingAmount: "150" } as TelegramAdSale });
+    fireEvent.click(button("Record payment"));
+    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("150");
+  });
+
+  const link = () => { fireEvent.click(button("Add: Post")); fireEvent.click(button(/^News/)); fireEvent.click(screen.getByRole("radio", { name: /link/i }));
+    fireEvent.change(screen.getByPlaceholderText(/t\.me/), { target: { value: "https://t.me/news/5" } }); return () => screen.queryByPlaceholderText(/t\.me/); };
+  const time = () => { edit("When"); fireEvent.click(button("Date, time or format for all")); type("Time for all", "18:30"); return () => screen.queryByLabelText("Time for all"); };
+  const format = () => { edit("When"); fireEvent.click(button("Date, time or format for all")); fireEvent.click(button("1/24")); return () => screen.queryByLabelText("Time for all"); };
+  const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  it.each([["a post link", "Back", link, back], ["a post link", "Escape", link, escape], ["a time for all", "Back", time, back],
+    ["a time for all", "Escape", time, escape], ["a format for all", "Back", format, back]])("asks about %s on %s, and leaves one screen only", (_what, _how, fill, leave) => {
+    open(deal, { productsByChannelId: { news: [{ id: "f", name: "1/24" }], city: [{ id: "h", name: "1/24" }] } as never });
+    const field = fill();
+    leave();
+    expect(asked()).toBeInTheDocument();
+    fireEvent.click(button("Continue editing"));
+    expect(field()).toBeInTheDocument();
+    leave();
+    discard();
+    expect(asked()).toBeNull();
+    expect(field()).toBeNull();
+    expect(button("Back")).toBeInTheDocument();
+    expect(props.onClose).not.toHaveBeenCalled();
+    back();
+    fireEvent.click(button("Close"));
+    expect(props.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a refused time for all on its own screen", async () => {
+    open(deal, { onSave: vi.fn().mockRejectedValue(new Error("The server is busy")) });
+    time();
+    fireEvent.click(button("Apply to all"));
+    expect(await screen.findByText(/server is busy/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Time for all")).toHaveValue("18:30");
+    back();
+    discard();
+    back();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  });
 });
 
 describe("a save that did not happen", () => {
