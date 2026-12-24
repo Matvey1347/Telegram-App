@@ -18,7 +18,6 @@ import {
   type Progress,
   type ScheduledPost,
 } from './cross-promotion-placement-input';
-import { preparePublicationUpdate } from './cross-promotion-publication-update';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
@@ -285,89 +284,6 @@ export class CrossPromotionPlanSchedulingService {
       }
     }
     return this.plans.remove(userId, id);
-  }
-
-  async updatePublicationInTelegram(
-    userId: string,
-    id: string,
-    publicationId: string,
-    dto: CreateCrossPromotionPlanDto,
-    onProgress: Progress = () => undefined,
-    signal?: AbortSignal,
-  ) {
-    const { placements, edits } = await preparePublicationUpdate(
-      {
-        placements: () => this.plans.placementsForReschedule(userId, id),
-        schedule: () =>
-          this.plans.publicationScheduleForUpdate(userId, id, publicationId),
-        posts: () =>
-          this.plans.managedPostsForPublicationUpdate(
-            userId,
-            id,
-            publicationId,
-          ),
-      },
-      dto,
-      publicationId,
-    );
-    const total = placements.length + 2;
-    onProgress(
-      { phase: 'VALIDATING', message: 'Validating partner post update' },
-      0,
-      total,
-    );
-    for (const [index, placement] of edits.entries()) {
-      signal?.throwIfAborted();
-      // This is an explicit remote-repair action. Do not skip Telegram merely
-      // because the local snapshot already matches: a previous Bot API edit can
-      // have saved the new text locally while Telegram still has degraded
-      // premium custom-emoji entities. Reapplying every placement lets the
-      // MTProto repair stage restore those entities consistently.
-      onProgress(
-        {
-          phase: 'SCHEDULING',
-          message: `Updating post in ${placement.telegramChannelId}`,
-          telegramChannelId: placement.telegramChannelId,
-        },
-        index,
-        total,
-      );
-      await this.telegramChannels.updateManagedPost(
-        userId,
-        placement.telegramChannelId,
-        placement.managedPostId,
-        placement.payload,
-      );
-      onProgress(
-        {
-          phase: 'SCHEDULING',
-          message: `Updated post in ${placement.telegramChannelId}`,
-          telegramChannelId: placement.telegramChannelId,
-          success: true,
-        },
-        index + 1,
-        total,
-      );
-    }
-    signal?.throwIfAborted();
-    onProgress(
-      { phase: 'SAVING', message: 'Saving partner post update' },
-      total - 1,
-      total,
-    );
-    const updated = await this.plans.replacePublicationPlacements(
-      userId,
-      id,
-      publicationId,
-      dto,
-      placements,
-    );
-    onProgress(
-      { phase: 'SAVING', message: 'Partner post updated', success: true },
-      total,
-      total,
-    );
-    return updated;
   }
 
   async replacePublicationAndPublishNow(
