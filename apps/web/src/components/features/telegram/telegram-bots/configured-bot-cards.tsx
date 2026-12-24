@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, RefreshCw } from "lucide-react";
 import type {
   SupportBotView,
@@ -11,11 +10,10 @@ import type {
 import type { ReactNode } from "react";
 import { ErrorState } from "@/components/ui/primitives";
 import { configuredBotsApi } from "@/lib/features/telegram/configured-bots-api";
-import { telegramAccountKeys } from "@/lib/query-keys";
-import { useAppToast } from "@/providers/toast-provider";
 import { BotRuntimeAvatar } from "./bot-runtime-avatar";
 import { BotRuntimeEnvironmentTabs } from "./bot-runtime-environment-tabs";
-import { ConfiguredSystemBotProfileModal } from "./configured-system-bot-profile-modal";
+import { SystemBotProfile } from "./system-bot-profile";
+import { useSystemBot } from "./use-system-bot";
 import {
   TelegramCardActionsMenu,
   TelegramCardMenuAction,
@@ -32,35 +30,10 @@ export function ConfiguredBotCards({
   support?: SupportBotView;
   children?: ReactNode;
 }) {
-  const qc = useQueryClient();
-  const { pushToast } = useAppToast();
-  const [editingEnvironment, setEditingEnvironment] = useState<
-    "LOCAL" | "PRODUCTION" | null
-  >(null);
-  const overview = useQuery({
-    queryKey: telegramAccountKeys.configuredBots(),
-    queryFn: configuredBotsApi.overview,
-  });
-  const updateProfile = useMutation({
-    mutationFn: (input: {
-      environment: "LOCAL" | "PRODUCTION";
-      name?: string;
-      description?: string;
-    }) => configuredBotsApi.updateSystemProfile(input.environment, input),
-    onSuccess: (data) => {
-      qc.setQueryData(telegramAccountKeys.configuredBots(), data);
-      setEditingEnvironment(null);
-      pushToast("System bot updated in Telegram.", "success");
-    },
-    onError: () => pushToast("Could not update the system bot.", "error"),
-  });
-  const systemBot = overview.data?.systemBot;
+  const system = useSystemBot();
+  const { overview, systemBot, refresh, setEditingEnvironment } = system;
   if (!children && !overview.isError && !systemBot?.runtimes.length)
     return null;
-  const refresh = async () => {
-    await configuredBotsApi.refreshSystemAvatars();
-    await overview.refetch();
-  };
   return (
     <section aria-label="Configured bots" className="space-y-3">
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -77,23 +50,7 @@ export function ConfiguredBotCards({
         ) : null}
         {children}
       </div>
-      {editingEnvironment ? (
-        <ConfiguredSystemBotProfileModal
-          key={editingEnvironment}
-          open
-          applicationType="NONE"
-          runtimes={systemBot?.runtimes ?? []}
-          environment={editingEnvironment}
-          saving={updateProfile.isPending}
-          onClose={() => setEditingEnvironment(null)}
-          onEnvironmentChange={(environment) =>
-            setEditingEnvironment(environment)
-          }
-          onSubmit={(input) =>
-            updateProfile.mutate({ environment: editingEnvironment, ...input })
-          }
-        />
-      ) : null}
+      <SystemBotProfile system={system} />
     </section>
   );
 }

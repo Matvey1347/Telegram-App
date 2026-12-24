@@ -3,7 +3,7 @@ id: 9717
 title: "Новый дизайн: клиенты и входящие"
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 18
 depends: [9702, 9704, 9705]
 links:

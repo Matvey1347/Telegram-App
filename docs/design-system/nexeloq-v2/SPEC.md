@@ -151,7 +151,7 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |
-| Day board | new, publication calendar data | channels × slots, tap a free cell to sell, VP or post |
+| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP or post with channel and time filled in |
 
 Telegram previews keep Telegram's dark colours in both themes: they imitate the client.
 
@@ -160,7 +160,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 | v2 screen | Code today | What differs |
 |---|---|---|
 | Today | `operations/dashboard` | hero, day board, "To do", today's schedule; metrics, rings, ratings, tests move to Analytics |
-| Analytics (`/analytics`, sub-page of the first menu item; classic shows its dashboard there) | `operations/dashboard` | same widgets, period under "⋯" |
+| Analytics (`/analytics`, sub-page of the first menu item; classic shows its dashboard there) | `operations/dashboard` | money, bot requests, channel ranking and running tests as cards; period and the detailed classic blocks under "⋯" |
 | Ads: Sales | `growth/ad-sales` | deals grouped by day with amount and payment status; deal card with rare actions under "More" |
 | New sale | `ad-sale-modal*` | steps: client, channels, when, format, amount, paid, post, review |
 | Ads: Slots | `telegram/publication-plan-calendar` | week, month, 3 months; one calendar instead of two |

@@ -7,6 +7,12 @@ import { formatDateTime as formatDisplayDateTime } from "@/lib/date-format";
 import type { ScheduledTaskSchedule, ScheduledTaskView } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
+export function taskText(task: ScheduledTaskView, i18n: ReturnType<typeof useOptionalI18n>) {
+  return task.key === "telegram.invite_links.sync" && i18n
+    ? { name: i18n.t("scheduledTasks.inviteName"), description: i18n.t("scheduledTasks.inviteDescription") }
+    : { name: task.name, description: task.description };
+}
+
 export function TaskGroup({
   tasks,
   runningTaskKey,
@@ -52,9 +58,9 @@ export function TaskGroup({
                       status={task.lastRun?.status}
                     />
                     <div className="min-w-0">
-                      <p className="font-medium text-white">{task.key === "telegram.invite_links.sync" && i18n ? i18n.t("scheduledTasks.inviteName") : task.name}</p>
+                      <p className="font-medium text-white">{taskText(task, i18n).name}</p>
                       <p className="mt-1 text-xs text-neutral-400">
-                        {task.key === "telegram.invite_links.sync" && i18n ? i18n.t("scheduledTasks.inviteDescription") : task.description}
+                        {taskText(task, i18n).description}
                       </p>
                       {task.lastRun?.error ? (
                         <p className="mt-2 rounded border border-rose-900 bg-rose-950/30 px-2 py-1 text-xs text-rose-200">
@@ -178,7 +184,7 @@ function Badge({ tone, children }: { tone: string; children: ReactNode }) {
   );
 }
 
-function formatSchedule(schedule: ScheduledTaskSchedule) {
+export function formatSchedule(schedule: ScheduledTaskSchedule) {
   if (schedule.frequency === "DAILY") return `Daily at ${schedule.time}`;
   return `Every ${schedule.intervalMinutes} min`;
 }

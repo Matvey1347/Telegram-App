@@ -21,13 +21,15 @@ export function useDayCalendar() {
   const today = boardDays(timezone, now)[0];
   const days = useMemo(() => boardDays("UTC", new Date(`${today}T12:00:00Z`)), [today]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
-  const { query: channelsQuery, channels } = useAdSalesChannels(true);
+  const { query: channelsQuery, channels, saleableChannels } = useAdSalesChannels(true);
   const channelIds = useMemo(() => channels.map((channel) => channel.id), [channels]);
   const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
   const items = useMemo(() => (calendar.data ? calendarItems(calendar.data) : []), [calendar.data]);
   return {
     now, timezone, days, channels, items,
+    postableChannels: saleableChannels,
     slots: calendar.data?.adSlotsByChannel,
+    carriedTops: calendar.data?.carriedTops,
     loading: channelsQuery.isLoading || calendar.isLoading,
     failed: channelsQuery.isError || calendar.isError,
     retry: () => void (channelsQuery.isError ? channelsQuery.refetch() : calendar.refetch()),

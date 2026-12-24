@@ -189,6 +189,7 @@ export async function readTelegramPublicationCalendar(
       select: {
         id: true,
         telegramAdSaleId: true,
+        updatedAt: true,
         telegramChannelId: true,
         scheduledAt: true,
         agreedPrice: true,
@@ -356,13 +357,9 @@ export async function readTelegramPublicationCalendar(
     `${planId}:${publicationId}`;
   // Read only persisted observations for linked publisher deliveries. Group albums
   // as one placement (maximum message count), then sum observed placements.
-  const links = vpPlacements.flatMap(
+  const deliveryLinks = vpPlacements.flatMap(
     ({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
-      if (
-        scheduledAt.getTime() > Date.now() ||
-        !Array.isArray(plan.placementPostIds)
-      )
-        return [];
+      if (!Array.isArray(plan.placementPostIds)) return [];
       return plan.placementPostIds.flatMap((raw) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
         const link = raw as {
@@ -391,6 +388,7 @@ export async function readTelegramPublicationCalendar(
       });
     },
   );
+  const links = deliveryLinks.filter(({ scheduledAt }) => scheduledAt.getTime() <= Date.now());
   const managedIds = [...new Set(links.map((link) => link.managedPostId))];
   // Suppress the whole response's view counts when either batch exceeds its
   // budget; returning a partial sum would imply complete observation.
@@ -587,6 +585,25 @@ export async function readTelegramPublicationCalendar(
     if (!days.includes(day)) days.push(day);
     vpDaysByPlan.set(plan.id, days.sort());
   }
+  // Keep the classic earliest tile. Attach the other deliveries so a time
+  // change can also check publishers outside the selected schedule.
+  const postsByDelivery = new Map(
+    deliveryLinks.filter(link => link.unambiguous).map(link => [
+      `${link.key}:${link.channelId}`, link.managedPostId,
+    ]),
+  );
+  const deliveries = new Map<string, NonNullable<TelegramPublicationPlanCalendarEvent['deliveries']>>();
+  for (const { plan, publicationId, channelId, scheduledAt, visible } of vpPlacements) {
+    if (!visible && !plan.publisherChannelIds.includes(channelId)) continue;
+    if (scheduledAt < from || scheduledAt >= to) continue;
+    const key = `${publicationGroupKey(plan.id, publicationId)}:${localDay(scheduledAt)}`;
+    const group = deliveries.get(key) ?? [];
+    const managedPostId = postsByDelivery.get(
+      `${publicationGroupKey(plan.id, publicationId)}:${channelId}`,
+    );
+    group.push({ channelId, scheduledAt: scheduledAt.toISOString(), managedPostId });
+    deliveries.set(key, group);
+  }
   const vpEventsByPublication = new Map<
     string,
     TelegramPublicationPlanCalendarEvent
@@ -607,6 +624,8 @@ export async function readTelegramPublicationCalendar(
       kind: 'VP',
       slotId: null,
       crossPromotionPlanId: plan.id,
+      publicationId,
+      deliveries: deliveries.get(key),
       crossPromotionDay: {
         index: vpDaysByPlan.get(plan.id)!.indexOf(localDay(scheduledAt)) + 1,
         count: vpDaysByPlan.get(plan.id)!.length,
@@ -688,6 +707,7 @@ export async function readTelegramPublicationCalendar(
         kind: 'AD' as const,
         slotId: null,
         adSaleId: placement.telegramAdSaleId,
+        placementUpdatedAt: placement.updatedAt?.toISOString(),
         dealAmount,
         placementAmount: placementAmounts?.get(placement.id),
         channelAvatarUrl: placement.telegramChannel?.photoUrl ?? null,

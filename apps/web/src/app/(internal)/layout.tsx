@@ -8,6 +8,7 @@ import { serverAppearance } from "@/lib/server-appearance";
 import "./nexeloq-v2.css";
 import "./nexeloq-v2/charts.css";
 import "./nexeloq-v2/components.css";
+import "./nexeloq-v2/crm.css";
 
 /** An app installed from `/new` starts in the new design. */
 export async function generateMetadata(): Promise<Metadata> {

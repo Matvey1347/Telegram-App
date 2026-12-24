@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
-import { type TelegramAdAvailabilitySlot } from "@telegram-system/shared";
+import { adSaleSeedFromSlot, type AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { AppShell } from "@/components/layout/app-shell";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -82,13 +82,12 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
-  useCreateRequest(["sale"], () => setAdSaleModalOpen(true));
   const initialAdvertiser = useCrmDealDeepLink(
     searchParams,
     setAdSaleModalOpen,
   );
   const [adSaleSeedSlot, setAdSaleSeedSlot] =
-    useState<TelegramAdAvailabilitySlot | null>(null);
+    useState<AdSaleSeedSlot | null>(null);
   const [postEditorPlacement, setPostEditorPlacement] = useState<{
     saleId: string;
     placementId: string;
@@ -165,6 +164,10 @@ const { data: settings } = useQuery({
     refetchOnWindowFocus: "always",
   });
   const workspaceTimezone = me?.workspace.timezone || "Europe/Warsaw";
+  useCreateRequest(["sale"], (_, slot) => {
+    setAdSaleSeedSlot(slot && adSaleSeedFromSlot(slot, workspaceTimezone));
+    setAdSaleModalOpen(true);
+  }, Boolean(me));
   const preferencesQuery = useQuery({
     queryKey: telegramAdSalesKeys.preferences(),
     queryFn: telegramAdSalesApi.getPreferences,
@@ -668,6 +671,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           rates={rates}
           onOpenSale={setSelectedSaleId}
           onPayLeads={() => setPayLeadsOpen(true)}
+          onCreateSale={() => {
+            setAdSaleSeedSlot(null);
+            setAdSaleModalOpen(true);
+          }}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(

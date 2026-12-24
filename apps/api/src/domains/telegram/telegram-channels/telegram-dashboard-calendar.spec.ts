@@ -86,7 +86,11 @@ function read({
     ]),
     telegramManagedPost: rows(posts),
     telegramAdSalePlacement: rows(ads),
-    $queryRaw: () => Promise.resolve(history),
+    // The history and the tops carried into the range are both raw reads.
+    $queryRaw: (sql: TemplateStringsArray) =>
+      Promise.resolve(
+        sql.join('').includes('TelegramAdSalePlacement') ? [] : history,
+      ),
   };
   const service = new TelegramPublicationSchedulesService(
     db as never,
