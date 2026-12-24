@@ -3,7 +3,7 @@ id: 9859
 title: "Новый дизайн: «Ресурсы» одним пунктом меню и одна кнопка «Сортировка»"
 project: nexeloq
 stage: 2
-status: review
+status: accepting
 order: 12
 depends: [9817]
 origin: owner
