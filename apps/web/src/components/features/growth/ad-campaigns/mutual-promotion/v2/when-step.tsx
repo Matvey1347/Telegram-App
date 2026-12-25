@@ -10,9 +10,9 @@ import { Button, Select } from "@/components/ui/v2/primitives";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
-import { chosenFormat, commonFormats, exitDate, exitSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
+import { chosenFormat, commonFormats, exitDate, exitSlots, followingSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
-import { Fold, useCopy, Warning } from "./wizard-parts";
+import { Avatar, Fold, SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
@@ -47,15 +47,17 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const dates = [exits.date, ...exits.additionalPublisherPosts.map(exitDate)].filter(Boolean);
   const week = [0, 1, 2, 3, 4, 5].map((days) => addDays(today, days));
   const days = [...week, ...new Set(dates.filter((date) => !week.includes(date)))];
-  const slots = usePromotionSlots(exits.publisherIds, dates, timezone);
+  // A channel may have a day of its own, so the slots are asked for every day anything goes out.
+  const slots = usePromotionSlots(exits.publisherIds, exitSlots(exits).map(({ date }) => date), timezone);
   const planned = exitSlots(exits), taken = slots.takenAt(planned);
   const past = planned.some((slot) => isPastSlot(slot, timezone));
-  const custom = !slots.free.includes(exits.time), single = dates.length === 1;
-  const later = single ? slots.free.find((time) => time > exits.time) : undefined;
+  const following = followingSlots(exits), options = slots.options(following), free = slots.freeOn(following);
+  const custom = !options.some(({ time }) => time === exits.time), single = dates.length === 1;
+  const later = single ? free.find((time) => time > exits.time) : undefined;
   const formats = commonFormats(exits.publisherIds, products), format = chosenFormat(exits.publisherIds, exits.publisherSettings, products);
   const product = Object.values(products).flat().find(({ name }) => name === format);
   const kept = product?.deleteAfterHours ?? product?.feedDurationHours;
-  const suggested = suggestTime ? slots.free.at(-1) : undefined;
+  const suggested = suggestTime ? free.at(-1) : undefined;
   useEffect(() => { if (suggested && suggested !== exits.time) onSuggest(withTime(exits, suggested)); });
   const chooseTime = (time: string) => { onTimeChosen(); onChange(withTime(exits, time)); };
   const pick = (date: string) => {
@@ -83,9 +85,8 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
       ? `${say("Выйдет в эти дни", "Goes out on these days")}: ${dates.length}` : say("Можно выбрать несколько.", "You can pick several.")}</p>}
 
     <h4 className={styles.title}>{say("Время", "Time")}, {zoneLabel(timezone, locale === "ru")}</h4>
-    <div className={styles.chips}>
-      {slots.free.map((time) => <button key={time} type="button" aria-pressed={time === exits.time}
-        onClick={() => { setOwnTime(false); chooseTime(time); }}>{time}</button>)}
+    <div role="group" aria-label={say("Время", "Time")} className={styles.chips}>
+      <SlotChips options={options} value={exits.time} onPick={(time) => { setOwnTime(false); chooseTime(time); }} />
       <button type="button" aria-pressed={custom} onClick={() => setOwnTime(true)}>
         <Clock size={18} aria-hidden />{custom && exits.time ? exits.time : say("Своё", "Custom")}
       </button>
@@ -95,9 +96,9 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
     {slots.failed
       ? <Warning title={say("Не удалось загрузить слоты", "Could not load slots")} action={say("Повторить", "Retry")} onAction={slots.retry} />
       : <p className={styles.hint} role="status">{slots.loading ? say("Загружаю слоты…", "Loading slots…")
-        : slots.free.length ? exits.publisherIds.length > 1
-          ? say("Показаны слоты, свободные во всех выбранных каналах.", "Slots that are free in every chosen channel.")
-          : say("Показаны свободные слоты.", "Free slots.")
+        : free.length ? exits.publisherIds.length > 1
+          ? say("Слоты из расписания. Свободен тот, что свободен во всех выбранных каналах; занятый выбрать нельзя.", "Slots from the schedule. A free one is free in every chosen channel; a taken one cannot be chosen.")
+          : say("Слоты из расписания канала. Занятый выбрать нельзя.", "Slots from the channel schedule. A taken one cannot be chosen.")
           : say("Свободных слотов нет. Поставь своё время или выбери другой день.", "No free slots. Set your own time or pick another day.")}</p>}
 
     {repeatable && <>
@@ -122,9 +123,9 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
 
     {exits.publisherIds.length > 1 && exits.date && <Fold title={say("Разное по каналам", "Different per channel")}>
       {exits.publisherIds.map((id) => {
-        const title = channels.find((channel) => channel.id === id)?.title ?? "—", settings = exits.publisherSettings;
+        const channel = channels.find((item) => item.id === id), title = channel?.title ?? "—", settings = exits.publisherSettings;
         return <div key={id} className={styles.exit}>
-          <header><b>{title}</b></header>
+          <header><Avatar channel small name={title} photoUrl={channel?.photoUrl} /><b>{title}</b></header>
           <div className={styles.fields}>
             <DateInput value={settings.dates?.[id] || exits.date} aria-label={`${say("Дата", "Date")}: ${title}`}
               onChange={(event) => override(id, "dates", event.target.value)} />

@@ -75,8 +75,8 @@ describe('Telegram System Bot option layouts', () => {
         })),
         formats: [
           { name: '1/24' },
-          { name: '2/48' },
-          { name: '3/72' },
+          { name: '1/48' },
+          { name: '1/72' },
           { name: 'No auto-delete' },
           { name: '1/24' },
         ],
