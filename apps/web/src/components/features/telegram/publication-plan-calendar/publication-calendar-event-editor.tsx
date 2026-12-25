@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useState, type ComponentProps, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
+  CrossPromotionPlan,
   CrossPromotionSaveReport,
   TelegramPublicationPlanCalendarEvent,
 } from "@telegram-system/shared";
@@ -152,6 +153,7 @@ export function PublicationCalendarEventEditor({
   const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
+  const [planEditorVersion, setPlanEditorVersion] = useState(0);
   const savePlanMutation = useMutation<
     unknown,
     Error,
@@ -215,7 +217,10 @@ export function PublicationCalendarEventEditor({
         () => undefined,
       );
     },
-    onSuccess: refreshPlan,
+    onSuccess: async () => {
+      await refreshPlan();
+      setPlanEditorVersion((version) => version + 1);
+    },
   });
   const saveDraftMutation = useMutation({
     mutationFn: ({
@@ -250,11 +255,10 @@ export function PublicationCalendarEventEditor({
   };
   if (isVp)
     return (
-      <CrossPromotionPlanModal
+      <StableCalendarCrossPromotionModal
+        key={`${plan ? plan.id : `loading:${event?.crossPromotionPlanId}`}:${planEditorVersion}`}
+        plan={plan ?? null}
         open={Boolean(event)}
-        kind="DIRECT_MUTUAL"
-        initial={plan ?? null}
-        mode="edit"
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}
         loading={
@@ -320,5 +324,22 @@ export function PublicationCalendarEventEditor({
         queryClient={queryClient}
       />
     </>
+  );
+}
+
+type StableCalendarCrossPromotionModalProps = Omit<
+  ComponentProps<typeof CrossPromotionPlanModal>,
+  "initial" | "kind" | "mode"
+> & { plan: CrossPromotionPlan | null };
+
+function StableCalendarCrossPromotionModal({ plan, ...props }: StableCalendarCrossPromotionModalProps) {
+  const [initial] = useState(plan);
+  return (
+    <CrossPromotionPlanModal
+      {...props}
+      kind="DIRECT_MUTUAL"
+      initial={initial}
+      mode="edit"
+    />
   );
 }
