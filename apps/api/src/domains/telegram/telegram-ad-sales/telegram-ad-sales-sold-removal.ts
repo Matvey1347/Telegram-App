@@ -82,6 +82,6 @@ export async function moveSoldRemovalToPost(
     FROM free WHERE post."id" = free."id"`;
   if (moved !== posts.length)
     throw new ConflictException(
-      'The post is being published right now. Try again in a minute.',
+      'The post is being published right now, or its delivery is not confirmed yet. Try again later.',
     );
 }

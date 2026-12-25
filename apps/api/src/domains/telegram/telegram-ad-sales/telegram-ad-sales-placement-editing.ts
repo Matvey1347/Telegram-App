@@ -22,6 +22,7 @@ import {
   snapshotPublishedPlacementCreative,
 } from './domain/placement-creative';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import {
   assertExpectedEditVersion,
   assertFitsMoneyColumns,
@@ -29,7 +30,6 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
-import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
