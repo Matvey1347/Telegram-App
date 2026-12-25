@@ -126,6 +126,9 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
     targets: [{ telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a" }],
     publicationPost: { text: "Partner text", partnerPostSource: "PROMO", partnerPublications: [{ post: { text: expect.stringContaining("Read p-a") } }] },
   });
+  // Nothing is planned on the partner side: their post is seen only when somebody arrives.
+  expect(payload.publicationPost.partnerPlacements).toEqual([]);
+  expect(payload.publicationPost.partnerPublications![0].placements).toEqual([]);
   expect(placement).toMatchObject({ telegramChannelId: "a", telegramAdProductId: "a-124" });
   expect(localDay(placement.scheduledAt)).toBe(localDay(Date.now() + 86_400_000));
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
