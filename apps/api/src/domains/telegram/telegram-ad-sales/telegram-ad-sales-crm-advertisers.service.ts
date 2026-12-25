@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import type {
   TelegramAdCrmAdvertiserSortBy,
   TelegramAdCrmAdvertiserListItem,
@@ -71,6 +72,13 @@ export class TelegramAdSalesCrmAdvertisersService {
       displayName: true,
       companyName: true,
       telegramUsername: true,
+      telegramPhotoUrl: true,
+      crmPeers: {
+        where: { photoUrl: { not: null } },
+        orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
+        take: 1,
+        select: { photoUrl: true },
+      },
       description: true,
       phone: true,
       email: true,
@@ -208,6 +216,7 @@ export class TelegramAdSalesCrmAdvertisersService {
       displayName: advertiser.displayName,
       companyName: advertiser.companyName,
       telegramUsername: advertiser.telegramUsername,
+      photoUrl: advertiserPhotoUrl(advertiser),
       description: advertiser.description,
       phone: advertiser.phone,
       email: advertiser.email,

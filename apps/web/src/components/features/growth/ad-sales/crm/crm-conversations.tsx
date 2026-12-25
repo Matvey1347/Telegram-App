@@ -206,6 +206,7 @@ export function CrmConversations({
         : "Select an MTProto account";
   const contactAvatarUrl =
     contact.peers[0]?.photoUrl ??
+    contact.photoUrl ??
     (contact.telegramUsername
       ? `https://t.me/i/userpic/320/${contact.telegramUsername.replace(/^@+/, "")}.jpg`
       : null);

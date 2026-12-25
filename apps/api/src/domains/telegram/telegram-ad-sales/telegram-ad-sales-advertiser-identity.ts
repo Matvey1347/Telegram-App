@@ -22,6 +22,7 @@ import { CreateTelegramAdSaleDto, UpdateTelegramAdSaleDto } from './dto';
 import { decimal, decimalToString } from './domain/decimal';
 import { syncPurchasedCrmTags } from '../telegram-crm/telegram-crm-system-tags.service';
 import { findCanonicalAdvertiser } from '../telegram-crm/telegram-advertiser-identity-resolver';
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export function normalizeTelegramUsername(_operations: unknown, value?: string | null) {
@@ -100,12 +101,12 @@ export function mapAdvertiser(
   >,
   settings: any,
 ) {
-  const { stage, crmPeers, _count, ...legacySettings } = settings;
+  const { stage, crmPeers, _count, telegramPhotoUrl, telegramPhotoCheckedAt: _checked, ...legacySettings } = settings;
   const hasActiveDeal = Number(_count?.sales ?? 0) > 0;
   return {
     ...legacySettings,
     telegramUserId: crmPeers?.[0]?.telegramUserId ?? null,
-    photoUrl: crmPeers?.[0]?.photoUrl ?? null,
+    photoUrl: advertiserPhotoUrl({ crmPeers, telegramPhotoUrl }),
     status: legacyAdvertiserStatus(stage, hasActiveDeal),
     lifecycleStage: legacyAdvertiserLifecycleStage(stage),
     totalRevenueInPrimaryCurrency: decimalToString(settings.totalRevenueInPrimaryCurrency),
@@ -354,7 +355,7 @@ export async function linkAdvertiserToMatchingCrmPeer(
 ) {
   if (!username) return;
   const peer = await operations.prisma.telegramCrmPeer.findFirst({
-    where: { workspaceId, username, contactId: null },
+    where: { workspaceId, username: { equals: username, mode: 'insensitive' }, contactId: null },
     select: { telegramUserId: true },
   });
   if (!peer) return;

@@ -101,6 +101,7 @@ export function CrmContactCard({
             ) : <TelegramEntityAvatar
               imageUrl={
                 contact.peer?.photoUrl ??
+                contact.photoUrl ??
                 (telegramUsername
                   ? `https://t.me/i/userpic/320/${telegramUsername}.jpg`
                   : undefined)
