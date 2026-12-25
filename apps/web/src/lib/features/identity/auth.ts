@@ -40,6 +40,22 @@ export function consumeAuthReturnTo(fallback?: string | null): string {
   return fallbackPath ?? normalizeAuthReturnTo(value) ?? '/';
 }
 
+let leavingForLogin = false;
+
+/** The login page is already loading in full: a router redirect now would show the form and then reload it. */
+export const isLeavingForLogin = () => leavingForLogin;
+
+/** Ends the local session and opens `loginPath` with a full load, once however many requests answered 401. */
+export function leaveForLogin(loginPath: string): void {
+  const first = !leavingForLogin;
+  leavingForLogin = true; // before markSession: its listeners redirect too
+  markSession('signed-out');
+  if (!first) return;
+  // The back/forward cache restores this page as it was left, waiting for a load that is over.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
+  window.location.href = loginPath;
+}
+
 export function getAuthRedirectPath(path?: string): string {
   const nextPath =
     normalizeAuthReturnTo(
@@ -83,8 +99,6 @@ async function revokeServerSession(): Promise<void> {
 
 export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
   await revokeServerSession();
-  markSession('signed-out');
-  if (redirect && typeof window !== 'undefined') {
-    window.location.href = keepDesign('/login');
-  }
+  if (redirect && typeof window !== 'undefined') leaveForLogin(keepDesign('/login'));
+  else markSession('signed-out');
 }

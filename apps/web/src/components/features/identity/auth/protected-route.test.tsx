@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProtectedRoute } from "@/components/features/identity/auth/protected-route";
+import { leaveForLogin } from "@/lib/features/identity/auth";
 import { renderWithProviders } from "@/test/render-with-providers";
 import { createNavigationMocks } from "@/test/router-mocks";
 
@@ -269,4 +270,17 @@ describe("ProtectedRoute", () => {
     await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith(destination));
   });
 
+
+  // Last in the file: the page stays "leaving" until it is loaded again.
+  it("adds no router redirect while the login page is already loading in full", async () => {
+    vi.mocked(usePathname).mockReturnValue("/settings");
+    window.history.replaceState({}, "", "/settings");
+    useAuthMock.mockReturnValue({ isTokenReady: true, isAuthResolved: true, isLoading: false, isAuthenticated: false, error: null });
+    leaveForLogin("/settings#login");
+
+    renderWithProviders(<ProtectedRoute><div>Settings page</div></ProtectedRoute>);
+
+    await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument());
+    expect(navigationMocks.replace).not.toHaveBeenCalled();
+  });
 });
