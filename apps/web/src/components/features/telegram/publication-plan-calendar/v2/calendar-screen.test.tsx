@@ -60,7 +60,7 @@ it("hands the day of \"Add on\" to creation, with the channel and time still to 
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
   try {
     const saturday=await screen.findByRole("region",{name:"26 December"});
-    fireEvent.click(await within(saturday).findByRole("button",{name:/add$/}));
+    fireEvent.click(await within(saturday).findByRole("button",{name:/Sat 26/}));
     fireEvent.click(screen.getByRole("button",{name:"Add on 26 December"}));
     expect(screen.getByText("Sell an ad").closest("a")).toHaveAttribute("href","/ad-sales/sales?create-new=sale&create-day=2026-12-26");
     expect(screen.getByText("Plan a VP").closest("a")!.getAttribute("href")).toContain("create-day=2026-12-26");
