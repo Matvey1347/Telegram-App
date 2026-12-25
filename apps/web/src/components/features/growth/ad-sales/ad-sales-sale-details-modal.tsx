@@ -4,7 +4,7 @@ import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useState } from "react";
-import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
+import type { TelegramAdProduct, TelegramAdSale, TelegramAdvertiser } from "@telegram-system/shared";
 import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
@@ -151,6 +151,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [freeDeal, setFreeDeal] = useState(false);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
+  const [pickedAdvertiser, setPickedAdvertiser] = useState<TelegramAdvertiser | null>(null);
   useRememberedLeadPrice({
     draft: priceDraft,
     setDraft: setPriceDraft,
@@ -184,6 +185,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         : "",
     );
     setSelectedAdvertiserId(sourceSale.advertiserId);
+    setPickedAdvertiser(null);
     setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
     setReturnComment(sourceSale.returnComment ?? "");
     setPriceDraft(pricingDraft(sourceSale));
@@ -535,6 +537,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           ) : null}
           pricingTotal={pricing.total}
           selectedAdvertiserId={selectedAdvertiserId}
+          pickedAdvertiser={pickedAdvertiser}
           selectedClient={
             sale.advertiserId
               ? {
@@ -554,6 +557,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           onSearchAdvertisers={props.onSearchAdvertisers}
           onSelectAdvertiser={(advertiser) => {
             setSelectedAdvertiserId(advertiser?.id ?? null);
+            setPickedAdvertiser(advertiser);
             if (advertiser) {
               setBuyerContact(
                 advertiser.telegramUsername ??

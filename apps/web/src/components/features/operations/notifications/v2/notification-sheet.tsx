@@ -8,14 +8,14 @@ import { NotificationList } from "../notification-list";
 import type { NotificationPanelProps } from "../notification-panel";
 
 /** The bell window of the new design on phones; on desktop the bell keeps the side panel. */
-export function NotificationSheet({ open, onClose, unread, state, busy, onMarkAll, onOpenNotification, onRetry, onLoadMore, actionError }: NotificationPanelProps) {
+export function NotificationSheet({ russian, open, onClose, unread, state, busy, onMarkAll, onOpenNotification, onRetry, onLoadMore, actionError }: NotificationPanelProps) {
   const { t } = useI18n();
   return (
     <Modal open={open} onClose={onClose} stableHeight title={t("navigation.notifications")} closeLabel={t("navigation.notifications.close")}
       headerAction={<button type="button" className="ml-auto text-right" disabled={busy || unread === 0} onClick={onMarkAll}>{t("navigation.notifications.readAll")}</button>}>
       {actionError ? <p role="alert" className="mb-2 text-sm text-rose-300">{actionError}</p> : null}
       <div className="-mx-4">
-        <NotificationList state={state} emptyText={t("navigation.notifications.empty")}
+        <NotificationList state={state} russian={russian} emptyText={t("navigation.notifications.empty")}
           onOpenNotification={onOpenNotification} onRetry={onRetry} onLoadMore={onLoadMore} />
       </div>
       <Link href="/settings/notifications" onClick={onClose}

@@ -6,6 +6,17 @@ import { Button } from "@/components/ui/primitives";
 import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { normalizeCrossPromotionModalDraft } from "./cross-promotion-plan-draft";
 
+/** A plan in the schedule must never be overwritten by a draft. */
+export function canSaveCrossPromotionDraft(initial: CrossPromotionPlan | null, mode: CrossPromotionModalMode) {
+  return initial
+    ? initial.status === "DRAFT" &&
+      initial.placementPostIds.length === 0 &&
+      !initial.activeJob &&
+      "formDraft" in initial.publicationPost &&
+      normalizeCrossPromotionModalDraft(initial.publicationPost.formDraft) !== null
+    : mode !== "edit";
+}
+
 export function CrossPromotionPlanActions({
   initial, mode, saving, savingDraft, onSaveDraft, onSubmit,
 }: {
@@ -17,13 +28,7 @@ export function CrossPromotionPlanActions({
   onSubmit: () => void;
 }) {
   const editing = mode === "edit";
-  const canSaveDraft = initial
-    ? initial.status === "DRAFT" &&
-      initial.placementPostIds.length === 0 &&
-      !initial.activeJob &&
-      "formDraft" in initial.publicationPost &&
-      normalizeCrossPromotionModalDraft(initial.publicationPost.formDraft) !== null
-    : !editing;
+  const canSaveDraft = canSaveCrossPromotionDraft(initial, mode);
   const Icon = editing ? Save : Plus;
   return (
     <div className="flex flex-wrap justify-end gap-2">
