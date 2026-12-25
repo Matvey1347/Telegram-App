@@ -1,16 +1,20 @@
 import "@/components/ui/v2/dialog-test";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { PayLeadsModal } from "../pay-leads-modal";
+import { StepRefusal } from "@/components/ui/v2/step-parts";
+import { PaidAtFields } from "./new-sale/price-step";
 
 const api = vi.hoisted(() => ({ listSalesPage: vi.fn(), payLeads: vi.fn() }));
+const account = vi.hoisted(() => ({ currency: "EUR" }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api,
-  accountsApi: { list: async () => [{ id: "acc", name: "Main", currency: "EUR", isActive: true }] },
+  accountsApi: { list: async () => [{ id: "acc", name: "Main", currency: account.currency, isActive: true }] },
 }));
 vi.mock("@/hooks/use-modal-action", () => ({
   useModalAction: () => ({ pending: false, run: async (fn: () => Promise<void>) => {
@@ -21,14 +25,16 @@ vi.mock("@/hooks/use-modal-action", () => ({
 const deal = (id: string, name: string, more = {}) => ({ id, advertiserName: name, settlementCurrency: "EUR", dealKind: "LEADS", status: "CONFIRMED",
   totalPaidAmount: "0", outstandingAmount: "0", placements: [{ telegramChannelId: "c1", scheduledAt: "2026-06-15T09:00:00.000Z", timezone: "UTC" }], ...more });
 const onClose = vi.fn();
-const open = () => renderWithI18n(<AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
+const page = () => <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
   <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[{ id: "c1", title: "City" }]} onClose={onClose} /></QueryClientProvider>
-</AppearanceProvider>);
+</AppearanceProvider>;
+const open = () => renderWithI18n(page());
 const button = (name: string) => screen.getByRole("button", { name });
 
 beforeEach(() => {
   localStorage.clear();
   onClose.mockClear();
+  account.currency = "EUR";
   api.payLeads.mockReset().mockResolvedValue({});
   api.listSalesPage.mockResolvedValue({ items: [
     deal("s1", "Ann", { leadCount: 40 }), deal("s2", "Bob"), deal("s3", "Pia", { totalPaidAmount: "10", leadCount: 5 }), deal("s4", "Usd", { settlementCurrency: "USD" }),
@@ -108,4 +114,30 @@ it("repeats a payment with an unknown outcome under the same key after reopening
   await pay(4);
   expect(keys()[1]).not.toBe(keys()[0]);
   expect(keys().slice(2)).toEqual([keys()[1], keys()[0]]);
+});
+
+it("links a wrong payment time to its message", async () => {
+  open();
+  await screen.findByRole("region", { name: "Not paid" });
+  const time = screen.getByLabelText("Payment time");
+  expect(time).toBeValid();
+  fireEvent.change(time, { target: { value: "99:99" } });
+  expect(time).toBeInvalid();
+  expect(time).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
+});
+
+it("reads hryvnias as «грн» also when there is no deal to pay for", async () => {
+  account.currency = "UAH";
+  render(<I18nProvider initialLocale="ru">{page()}</I18nProvider>);
+  expect(await screen.findByText("Нет сделок на заявки в грн.")).toBeVisible();
+  expect(document.body).not.toHaveTextContent("UAH");
+});
+
+it("marks the payment date itself when the date is wrong", async () => {
+  localStorage.clear();
+  renderWithI18n(<StepRefusal value="reason"><PaidAtFields invalid date="" time="10:00" onDate={vi.fn()} onTime={vi.fn()} /><p id="reason">Check the date</p></StepRefusal>);
+  const date = screen.getByRole("button", { name: /Payment date/ });
+  expect(date).toHaveAccessibleDescription("Check the date");
+  expect(date.closest("[data-invalid]")).not.toBeNull();
+  expect(screen.getByLabelText("Payment time")).toBeValid();
 });
