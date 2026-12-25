@@ -14,13 +14,14 @@ const button = "inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm 
 const menu = "absolute bottom-11 left-0 z-50 max-h-[60dvh] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-950 p-1.5 shadow-2xl";
 
 /** Status, tag and archive for every chosen chat of the list edit mode. */
-export function CrmBulkEditActions({ chats, archived, tags, onApplied }: {
+export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }: {
   chats: CrmInboxConversationItem[];
   /** The Archive is open: chats return from it and have no status to move. */
   archived: boolean;
   tags: CrmInboxTag[];
-  /** Every chat took the change. */
-  onApplied: () => void;
+  /** The chats that took the change; the failed ones stay chosen. */
+  onApplied: (ids: string[]) => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const t = useCrmSalesCopy();
   const client = useQueryClient();
@@ -28,11 +29,13 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied }: {
   const [failed, setFailed] = useState(0);
   const apply = async (run: (chat: CrmInboxConversationItem) => Promise<unknown>) => {
     setBusy(true);
-    const errors = await applyToChats(chats, run);
-    setFailed(errors);
+    onBusy(true);
+    const done = await applyToChats(chats, run);
+    setFailed(chats.length - done.length);
     setBusy(false);
+    onBusy(false);
     for (const key of [telegramCrmKeys.inboxConversations(), telegramCrmKeys.inboxFacets()]) void client.invalidateQueries({ queryKey: key });
-    if (!errors) onApplied();
+    if (done.length) onApplied(done.map(({ id }) => id));
   };
   const disabled = busy || chats.length === 0;
   return <>

@@ -265,6 +265,7 @@ const common = {
   "crmInbox.bulk.status": "Статус",
   "crmInbox.bulk.tag": "Тег",
   "crmInbox.bulk.applyFailed": "Не удалось изменить чатов: {count}.",
+  "crmInbox.bulk.deleteHidden": "Сейчас не видны в списке:",
   "crmThread.conversationDeleted": "Переписка удалена",
   "crmThread.dismissNotice": "Закрыть уведомление",
   "crmThread.checkingPeerKind": "Проверяем тип чата…",

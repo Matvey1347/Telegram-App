@@ -118,4 +118,30 @@ describe("CrmInbox in the v2 design", () => {
     await waitFor(() => expect(vi.mocked(setCrmConversationArchive).mock.calls).toEqual([["a", true], ["v", true]]));
     await waitFor(() => expect(screen.queryAllByRole("checkbox")).toHaveLength(0));
   });
+
+  it("after a partly failed action keeps only the failed chats and lists the ones off screen before deleting", async () => {
+    vi.mocked(listCrmInboxConversations).mockImplementation(async ({ clientStatus }) => ({
+      items: clientStatus === "VIP" ? [chat("v", "Vera")] : [chat("a", "Anna"), chat("b", "Boris")], nextCursor: null, hasMore: false,
+    }));
+    vi.mocked(setCrmConversationArchive).mockImplementation(async (id) => {
+      if (id === "a") throw new Error("no");
+      return { state: "ARCHIVED" };
+    });
+    mount();
+    await screen.findByRole("option", { name: /Anna/ });
+    fireEvent.click(screen.getByRole("button", { name: "Изм." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Anna/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Boris/ }));
+    fireEvent.click(screen.getByRole("button", { name: "В архив" }));
+    // The choice is frozen while the requests run.
+    fireEvent.click(screen.getByRole("checkbox", { name: /Boris/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 2");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 1"));
+    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    await screen.findByRole("checkbox", { name: /Vera/ });
+    fireEvent.click(screen.getByRole("button", { name: "Удалить (1)" }));
+    const hidden = screen.getByRole("list", { name: "Сейчас не видны в списке:" });
+    expect(within(hidden).getByText("Anna")).toBeInTheDocument();
+    expect(within(hidden).queryByText("Boris")).toBeNull();
+  });
 });

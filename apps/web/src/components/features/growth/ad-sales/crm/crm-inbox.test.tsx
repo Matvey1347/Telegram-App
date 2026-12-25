@@ -358,6 +358,14 @@ describe("CrmInbox", () => {
       expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     });
 
+    it("offers no bulk status, tag or archive in the classic design", async () => {
+      two();
+      renderInbox(null, null);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      await userEvent.click(screen.getAllByRole("checkbox")[0]);
+      for (const name of ["Status", "Tag", "Archive"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    });
+
     it("enters on a touch long press with that chat checked and a haptic tick", async () => {
       two();
       const vibrate = vi.fn(() => true);

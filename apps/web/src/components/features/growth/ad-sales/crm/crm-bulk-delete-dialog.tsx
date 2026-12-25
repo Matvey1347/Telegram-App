@@ -8,7 +8,8 @@ import { deleteChatsSequentially, type BulkDeleteOutcome } from "./crm-bulk-dele
 import { useCrmSalesCopy } from "./crm-sales-copy";
 
 export function CrmBulkDeleteDialog({ chats, pending, onClose, onFinished }: {
-  chats: Array<{ id: string; title: string }>;
+  /** `hidden` chats are chosen but not in the open list, so they are named before the deletion. */
+  chats: Array<{ id: string; title: string; hidden?: boolean }>;
   /** chatId → operationId of a deletion whose result is UNKNOWN; owned by the list so it outlives this dialog. */
   pending: Map<string, string>;
   onClose: () => void;
@@ -45,6 +46,7 @@ export function CrmBulkDeleteDialog({ chats, pending, onClose, onFinished }: {
     onFinished(all.filter((outcome) => outcome.status === "CONFIRMED").map((outcome) => outcome.id));
   };
   const finished = Boolean(outcomes);
+  const hidden = chats.filter((chat) => chat.hidden);
   return <Modal open onClose={() => { if (!running) onClose(); }} title={t("crmInbox.bulk.deleteTitle", { count: chats.length })} size="sm" loading={running}
     footer={finished
       ? <div className="flex gap-2">
@@ -53,6 +55,10 @@ export function CrmBulkDeleteDialog({ chats, pending, onClose, onFinished }: {
       </div>
       : <Button variant="danger" loading={running} onClick={() => void start()}>{t("crmInbox.bulk.deleteConfirm", { count: chats.length })}</Button>}>
     {!finished && <p className="mb-4 text-sm text-neutral-200">{t("crmThread.deleteConversationBody")}</p>}
+    {!finished && hidden.length > 0 && <div className="mb-4 text-sm">
+      <p className="text-amber-300">{t("crmInbox.bulk.deleteHidden")}</p>
+      <ul aria-label={t("crmInbox.bulk.deleteHidden")} className="max-h-40 list-disc overflow-y-auto ps-4">{hidden.map((chat) => <li key={chat.id} className="break-words">{chat.title}</li>)}</ul>
+    </div>}
     {!finished && <label className="mb-4 flex items-center gap-2 text-sm">
       <Checkbox checked={forEveryone} onChange={(event) => setForEveryone(event.target.checked)} disabled={running} />
       {t("crmThread.deleteConversationForEveryone")}

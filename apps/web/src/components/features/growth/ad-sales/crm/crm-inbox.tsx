@@ -71,7 +71,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     const timer = window.setTimeout(() => setDeletionNotice(null), 5_000);
     return () => window.clearTimeout(timer);
   }, [deletionNotice]);
-  const [bulkChats, setBulkChats] = useState<Array<{ id: string; title: string }> | null>(null);
+  const [bulkChats, setBulkChats] = useState<Array<{ id: string; title: string; hidden?: boolean }> | null>(null);
   const [pendingDeletions] = useState(() => new Map<string, string>());
   const [previewId, setPreviewId] = useState<string | null>(null);
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
@@ -122,9 +122,11 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     const unique = new Map((list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item]));
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
   }, [list.data]);
-  const selectedItems = useMemo(() => [...selection.ids].flatMap((id) => items.find((item) => item.id === id) ?? chosen.get(id) ?? []), [items, chosen, selection.ids]);
+  const [applying, setApplying] = useState(false);
+  const selectedItems = useMemo(() => [...selection.ids].flatMap((id) => items.find((item) => item.id === id) ?? (v2 ? chosen.get(id) : undefined) ?? []), [v2, items, chosen, selection.ids]);
   /** Keeps a chosen chat's data for when its folder is no longer the open list. */
   const choose = (pick: (id: string) => void) => (id: string) => {
+    if (applying) return;
     const item = items.find((candidate) => candidate.id === id);
     if (item) setChosen((current) => new Map(current).set(id, item));
     pick(id);
@@ -274,8 +276,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         hasMore={!loadAll && list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage({ cancelRefetch: false })} />
       {selection.active && <CrmBulkBar selectedCount={selectedItems.length}
         readTargets={(selectedItems.length ? selectedItems : items).filter((item) => item.unreadCount > 0).map((item) => item.id)}
-        canDelete={canSendManual && selectedItems.every(canEditItem)} onDelete={() => setBulkChats(selectedItems.map((item) => ({ id: item.id, title: crmConversationTitle(item) })))}>
-        {selectedItems.every(canEditItem) && <CrmBulkEditActions chats={selectedItems} archived={archived} tags={tagOptions} onApplied={selection.exit} />}
+        locked={applying} canDelete={canSendManual && selectedItems.every(canEditItem)}
+        onDelete={() => setBulkChats(selectedItems.map((item) => ({ id: item.id, title: crmConversationTitle(item), hidden: v2 && !items.some(({ id }) => id === item.id) })))}>
+        {v2 && selectedItems.every(canEditItem) && <CrmBulkEditActions chats={selectedItems} archived={archived} tags={tagOptions} onApplied={selection.remove} onBusy={setApplying} />}
       </CrmBulkBar>}
       </div>
       </div>

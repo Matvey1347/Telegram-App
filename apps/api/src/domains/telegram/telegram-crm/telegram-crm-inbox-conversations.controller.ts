@@ -40,6 +40,11 @@ export class TelegramCrmInboxConversationsController {
     return this.tags.setConversationTags(user.sub, id, dto);
   }
 
+  @Post('conversations/:id/tags/add')
+  addTags(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: SetCrmConversationTagsDto) {
+    return this.tags.addConversationTags(user.sub, id, dto);
+  }
+
   @Get('facets')
   facets(@CurrentUser() user: JwtUser) {
     return this.conversations.facets(user.sub);
