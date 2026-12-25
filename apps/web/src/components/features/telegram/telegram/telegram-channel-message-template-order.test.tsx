@@ -169,6 +169,28 @@ describe("TelegramChannelMessageTemplateOrder", () => {
     appearance.design = "classic";
   });
 
+  it("keeps the classic hint right under its heading, outside the section spacing", () => {
+    render(
+      <TelegramChannelMessageTemplateOrder
+        channels={[channel("first", "First")]}
+        groupChannels={false}
+        groupMode="CUSTOM"
+        groupLabels={{}}
+        groupHeaderTemplate=""
+        onOrderChange={vi.fn()}
+        onGroupChannelsChange={vi.fn()}
+        onGroupModeChange={vi.fn()}
+        onGroupLabelsChange={vi.fn()}
+        onGroupHeaderTemplateChange={vi.fn()}
+      />,
+    );
+
+    // As siblings in the section, "space-y-3" pushes them 12px apart.
+    const heading = screen.getByRole("heading", { name: "Channel order" });
+    expect(heading.parentElement).not.toHaveClass("space-y-3");
+    expect(heading.nextElementSibling).toHaveTextContent(/Move channels into the order/);
+  });
+
   it("keeps picture icons of channels and networks square", () => {
     const picture = {
       type: "image" as const,

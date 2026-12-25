@@ -71,7 +71,7 @@
 .meter i[data-low="true"] { background: var(--color-amber-500); }
 .prices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: auto; }
 .prices > span { min-width: 0; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--color-neutral-800) 55%, transparent); }
-.prices small, .prices b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prices small, .prices b { display: block; overflow-wrap: anywhere; }
 .prices b { color: var(--nx-ink); font-size: 14px; font-weight: 680; font-variant-numeric: tabular-nums; }
 
 .row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--nx-line); text-align: left; }

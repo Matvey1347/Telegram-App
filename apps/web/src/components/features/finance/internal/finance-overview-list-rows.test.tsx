@@ -145,4 +145,24 @@ describe("internal finance overview list rows", () => {
     expect(screen.getByText("280.00 ₴")).toBeInTheDocument();
     expect(screen.queryByText(/\bzł\b/i)).not.toBeInTheDocument();
   });
+  it("keeps the stored description of a sale payment row, as the e2e receipt check reads it", () => {
+    const transaction = {
+      id: "sale-payment",
+      accountId: fromAccount.id,
+      type: "income",
+      amount: 500,
+      currency: "UAH",
+      date: "2026-09-11T10:00:00.000Z",
+      description: "Telegram ad sale payment cmy2zwbtt00oake2vn456mxco",
+      category: "Ad Sales",
+      categoryRef: { id: "c1", name: "Ad Sales", isSystem: true, type: "income" },
+      adSalePayment: { untitled: true, client: "Anna", dealKind: "ADS", allocations: [] },
+    } as unknown as Transaction;
+
+    render(<FinanceTransactionRow readOnly transaction={transaction} />);
+
+    expect(
+      screen.getByText("Telegram ad sale payment cmy2zwbtt00oake2vn456mxco"),
+    ).toBeInTheDocument();
+  });
 });

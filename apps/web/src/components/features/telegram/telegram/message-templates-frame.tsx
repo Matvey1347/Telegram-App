@@ -1,0 +1,59 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { MessagesSquare } from "lucide-react";
+import {
+  ConfirmDeleteModal,
+  Modal,
+  ModalBackButton,
+} from "@/components/ui/primitives";
+import { useMessageTemplateText } from "./use-message-template-text";
+import type { MessageTemplatesWindow } from "./use-message-templates-window";
+
+/** The window around the template list and the editor, with its delete dialog. */
+export function MessageTemplatesFrame({
+  state,
+  onClose,
+  footer,
+  children,
+}: {
+  state: MessageTemplatesWindow;
+  onClose: () => void;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const { say } = useMessageTemplateText();
+  return (
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title={say(
+          state.editor
+            ? "messageTemplates.title.editor"
+            : "messageTemplates.title.list",
+        )}
+        titleIcon={<MessagesSquare size={19} aria-hidden="true" />}
+        size="xl"
+        footer={footer}
+        leadingHeaderAction={
+          state.editor ? (
+            <ModalBackButton
+              label={say("messageTemplates.back")}
+              onClick={state.backToList}
+            />
+          ) : undefined
+        }
+      >
+        {children}
+      </Modal>
+      <ConfirmDeleteModal
+        open={Boolean(state.deleteTarget)}
+        onClose={state.cancelDelete}
+        entityName={state.deleteTarget?.name ?? ""}
+        description="The template will be permanently removed from this workspace."
+        onConfirm={state.confirmDelete}
+      />
+    </>
+  );
+}
