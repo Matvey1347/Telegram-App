@@ -171,7 +171,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 | Ads: Purchases | `growth/ad-campaigns` | rows with price per subscriber; table, hypotheses, promos under "⋯" |
 | Posts | `telegram/telegram/posts-workspace` | list, calendar, AI; editor with preview beside it on desktop |
 | AI Posting | `telegram/ai-posting` | groups of settings as rows; stays per channel |
-| Money | `finance/internal`, `finance/accounts` | total, accounts, operations; one "Record money" for income, expense, transfer |
+| Money | `finance/internal`, `finance/accounts` | tabs accounts (with the total), categories, operations; one "Record money" for income, expense, transfer |
 | Clients, inbox | `growth/ad-sales/crm`, `components/chat` | list or board; inbox filters under "⋯" |
 | Channels, networks | `telegram/telegram` | card: people, payback, prices, content until |
 | Channel analytics | `telegram/telegram/channel-analytics` | same data, new blocks |
