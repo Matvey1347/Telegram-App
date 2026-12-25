@@ -8,7 +8,7 @@ import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { MutualPromotionPostComposer } from "../mutual-promotion-post-composer";
-import { addExit, changeExit, exitDate, exitTime, removeExit, type Exits } from "./exits";
+import { addExit, changeExit, exitDate, exitTime, removeExit, withPost, type Exits } from "./exits";
 import { BotButton, PostEditorDialog, SendToMeButton, type WizardBot } from "./post-dialogs";
 import { PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -16,9 +16,11 @@ import styles from "./promotion-wizard.module.css";
 export type PostMode = "later" | "bot" | "write";
 
 /** What goes out on my side: later, forwarded through the bot or written here; plus repeats on other days. */
-export function PostStep({ exits, mode, channel, bot, onMode, onPost, onExits }: {
+export function PostStep({ exits, mode, channel, bot, onMode, onExits }: {
   exits: Exits; mode: PostMode; channel?: TelegramChannel; bot: WizardBot;
-  onMode: (mode: PostMode) => void; onPost: (post: TelegramSystemBotPostDraft) => void; onExits: (exits: Exits) => void;
+  onMode: (mode: PostMode) => void;
+  /** Applied to the answers as they are now: an upload finishing late must not bring an old schedule back. */
+  onExits: (change: (current: Exits) => Exits) => void;
 }) {
   const { say } = useCopy();
   const [editing, setEditing] = useState("");
@@ -37,7 +39,7 @@ export function PostStep({ exits, mode, channel, bot, onMode, onPost, onExits }:
     {bot.error && <p role="alert" className={styles.warn}>{bot.error}</p>}
     {mode === "bot" && <div className="mb-3"><BotButton bot={bot} target="post" className="w-full" /></div>}
     {(mode === "write" || mode === "bot" && ready) && <div className="mb-3 space-y-3">
-      <MutualPromotionPostComposer draft={exits.post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id} onChange={onPost} />
+      <MutualPromotionPostComposer draft={exits.post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id} onChange={(post) => onExits((current) => withPost(current, post))} />
       {ready && <SendToMeButton bot={bot} post={exits.post} />}
     </div>}
     {exits.additionalPublisherPosts.map((item, index) => {
@@ -45,18 +47,18 @@ export function PostStep({ exits, mode, channel, bot, onMode, onPost, onExits }:
       return <div key={item.id} className={styles.exit}>
         <header><b>{name}</b>
           <button type="button" className={styles.link} aria-label={`${say("Другой пост", "Another post")}: ${name}`} onClick={() => setEditing(item.id)}>{say("Другой пост", "Another post")}</button>
-          <button type="button" className={`${styles.link} !text-rose-300`} aria-label={`${say("Убрать", "Remove")}: ${name}`} onClick={() => onExits(removeExit(exits, item.id))}>{say("Убрать", "Remove")}</button></header>
+          <button type="button" className={`${styles.link} !text-rose-300`} aria-label={`${say("Убрать", "Remove")}: ${name}`} onClick={() => onExits((current) => removeExit(current, item.id))}>{say("Убрать", "Remove")}</button></header>
         <div className={styles.fields}>
-          <DateInput value={exitDate(item)} aria-label={`${say("Дата", "Date")}: ${name}`} onChange={(event) => onExits(changeExit(exits, item.id, { date: event.target.value }))} />
-          <TimeInput value={exitTime(item)} aria-label={`${say("Время", "Time")}: ${name}`} onChange={(event) => onExits(changeExit(exits, item.id, { time: event.target.value }))} />
+          <DateInput value={exitDate(item)} aria-label={`${say("Дата", "Date")}: ${name}`} onChange={(event) => onExits((current) => changeExit(current, item.id, { date: event.target.value }))} />
+          <TimeInput value={exitTime(item)} aria-label={`${say("Время", "Time")}: ${name}`} onChange={(event) => onExits((current) => changeExit(current, item.id, { time: event.target.value }))} />
         </div>
       </div>;
     })}
     <PickRow left={<RowIcon tone="bg-neutral-800"><Plus size={20} /></RowIcon>} title={say("Добавить ещё публикацию", "Add one more post")}
       caption={say("если партнёр просит выйти больше одного раза", "if the partner asks for more than one post")}
-      onClick={() => onExits(addExit(exits, nextDay(exits), `publisher-${crypto.randomUUID()}`))} />
+      onClick={() => onExits((current) => addExit(current, nextDay(current), `publisher-${crypto.randomUUID()}`))} />
     {repeat && <PostEditorDialog title={say("Другой пост", "Another post")} post={repeat.post} channel={channel} bot={bot} target={`publisher:${repeat.id}`}
-      onChange={(post) => onExits(changeExit(exits, repeat.id, { post }))} onClose={() => setEditing("")} />}
+      onChange={(post) => onExits((current) => changeExit(current, repeat.id, { post }))} onClose={() => setEditing("")} />}
   </div>;
 }
 
