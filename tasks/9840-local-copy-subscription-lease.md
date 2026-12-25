@@ -3,7 +3,7 @@ id: 9840
 title: "Копия прода для локального стенда снова собирается"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9840
 depends: []
 links:
