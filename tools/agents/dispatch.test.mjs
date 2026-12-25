@@ -247,7 +247,7 @@ test("a logged reason is one short line without credentials", () => {
   const { reason } = launchOutcome(exitWith(1, { stdout: JSON.stringify({ error: `clone https://user:hunter2@host/x failed\nBearer abcdefghijklmnop1234 ${"x".repeat(900)}` }) }));
   assert.doesNotMatch(reason, /hunter2|abcdefghijklmnop1234|\n/);
   assert.ok(reason.length <= 300);
-  const leaks = 'GET https://host/path?token=s3cretvalue&x=1 failed: {"api_key": "s3cretvalue"} password=s3cretvalue access_token: s3cretvalue Authorization: Basic s3cretvalue';
+  const leaks = 'GET https://host/path?token=s3cretvalue&x=1 failed: {"api_key": "s3cretvalue"} password=s3cretvalue access_token: s3cretvalue secret="two s3cretvalue" passwd=\'a s3cretvalue\' Authorization: Basic s3cretvalue';
   const clean = launchOutcome(exitWith(1, { stderr: leaks })).reason;
   assert.doesNotMatch(clean, /s3cretvalue/);
   assert.match(clean, /GET https:\/\/host\/path\?\[redacted\] failed/);
@@ -256,6 +256,7 @@ test("a logged reason is one short line without credentials", () => {
 test("an error that only mentions a notice phrase is still reported", () => {
   for (const line of ["Provider refused: weekly quota unknown to the server", "Error: account x not used: disabled", "tasks: cannot read directory"])
     assert.equal(launchOutcome(exitWith(1, { stderr: `${BUDGET_NOISE}${line}\n` })).reason, line);
+  assert.equal(launchOutcome(exitWith(1, { stderr: `${BUDGET_NOISE}  codex_x not used: login expired\n` })).reason, "delegate exit code 1: codex_x not used: login expired");
 });
 
 const entries = (...ids) => ids.map((id) => ({ lane: "finish", task: t(id, "in_progress") }));
@@ -263,15 +264,26 @@ const entries = (...ids) => ids.map((id) => ({ lane: "finish", task: t(id, "in_p
 test("state is saved after every launch, so a pass killed midway keeps its attempts and pauses", () => {
   const saved = [];
   const state = {};
+  let beforeThird;
   const start = ({ task }) => {
-    if (task.id === 3) throw new Error("killed");
+    if (task.id === 3) beforeThird = [...saved];
     return task.id === 1 ? { started: true, threadId: "mcp:1" } : { started: false, reason: "boom" };
   };
-  assert.throws(() => launchAll({ launch: entries(1, 2, 3), state, start, save: (s) => saved.push({ ...s }), now: () => 5000, warn: () => {} }), /killed/);
-  assert.deepEqual(saved, [
+  launchAll({ launch: entries(1, 2, 3), state, start, save: (s) => saved.push({ ...s }), now: () => 5000, warn: () => {} });
+  assert.deepEqual(beforeThird, [
     { "finish:1": 5000, "n:finish:1": 1 },
     { "finish:1": 5000, "n:finish:1": 1, "fail:finish:2": 5000, "nf:finish:2": 1 },
   ]);
+});
+
+test("a launch whose preparation throws is paused like any failed one and the pass goes on", () => {
+  const state = {};
+  const warned = [];
+  const start = ({ task }) => { if (task.id === 1) throw new Error("ENOSPC: no space left on device"); return { started: true }; };
+  const out = launchAll({ launch: entries(1, 2), state, start, save: () => {}, now: () => 7, warn: (l) => warned.push(l) });
+  assert.deepEqual(out.started, ["finish:2"]);
+  assert.equal(state["fail:finish:1"], 7);
+  assert.match(warned[0], /finish:1 not started: ENOSPC/);
 });
 
 test("a started launch clears earlier failures; account limits stop the pass and pause no task", () => {

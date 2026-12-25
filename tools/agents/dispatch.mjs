@@ -140,7 +140,7 @@ function sh(cmd, args, opts = {}) {
 const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
   /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
   /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
-const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?["']?[^\s"',;&}]+/gi;
+const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|(?:(?:Bearer|Basic)\s+)?[^\s"',;&}]+)/gi;
 const oneLine = (text) => String(text)
   .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
   .replace(/\b(Bearer\s+|gh[a-z]_|github_pat_|sk-|eyJ)[\w.-]{8,}/gi, "[redacted]")
@@ -155,7 +155,11 @@ function failureReason(e) {
   } catch {}
   const lines = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !NOTICE.test(l));
   const line = lines.find((l) => /^\w*Error\b/.test(l)) ?? lines.at(-1);
-  return oneLine(line ?? (e.status == null ? e.message : `delegate exit code ${e.status}, no error text`));
+  if (line) return oneLine(line);
+  if (e.status == null) return oneLine(e.message);
+  // Only notices were printed: the last one may still explain the exit.
+  const last = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !/^over budget #/.test(l)).at(-1);
+  return oneLine(`delegate exit code ${e.status}${last ? `: ${last}` : ", no error text"}`);
 }
 
 // delegate.mjs prints the started thread as JSON on stdout and exits 75 when
@@ -186,7 +190,8 @@ export function launchAll({ launch, state, start, save, now = Date.now, warn = c
   for (const [index, { lane, task }] of launch.entries()) {
     const entry = `${lane}:${task.id}`;
     planned.push(entry);
-    const outcome = start({ lane, task, index, attempts: state[`n:${entry}`] ?? 0 });
+    let outcome;
+    try { outcome = start({ lane, task, index, attempts: state[`n:${entry}`] ?? 0 }); } catch (e) { outcome = { started: false, reason: oneLine(e.message) }; }
     if (!outcome.started) warn(`${new Date(now()).toISOString()} launch ${entry} not started: ${outcome.reason}`);
     if (outcome.reason === "limits") return { planned, started, reason: "limits" };
     if (outcome.started) {
