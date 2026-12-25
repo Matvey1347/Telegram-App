@@ -13,7 +13,7 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
   const direct = kind === "DIRECT_MUTUAL";
   const exits: Exits = {
     publisherIds: state.publisherIds, date: state.date, time: state.time, post: state.post,
-    publisherSettings: state.publisherSettings, additionalPublisherPosts: state.additionalPublisherPosts,
+    publisherSettings: state.publisherSettings, additionalPublisherPosts: state.additionalPublisherPosts, mainId: state.mainPublicationId,
   };
   const setExits = (next: Exits) => {
     state.setPublisherIds(next.publisherIds);
@@ -23,6 +23,7 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     state.setPublisherSettings(next.publisherSettings);
     state.setPost(next.post);
     state.setAdditionalPublisherPosts(next.additionalPublisherPosts);
+    state.setMainPublicationId(next.mainId);
   };
   const eachTarget = (change: (target: CrossPromotionTargetInput) => CrossPromotionTargetInput) => state.setTargets((current) => current.map(change));
   /** One own post for all advertised channels: promos no longer matter. */

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
@@ -78,3 +78,32 @@ it("drops an upload whose publication was removed instead of writing it over the
   act(() => uploaded(written("First picture")));
   expect(editor.drafts.at(-1)!.text).toBe("Second");
 });
+
+it("does not give a removed publication's picture to a repeat moved onto the same day", async () => {
+  const user = userEvent.setup();
+  await writeHere(user);
+  const first = days().find((day) => day.getAttribute("aria-pressed") === "true")!.textContent!;
+  const uploaded = editor.changes.at(-1)!;
+  await user.click(days()[2]);
+  await user.click(screen.getByRole("button", { name: "Another post: One more post 1" }));
+  act(() => editor.changes.at(-1)!(written("Second")));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  const main = new Date(Date.parse((screen.getByLabelText("Date: One more post 1") as HTMLInputElement).value) - 86_400_000).toISOString().slice(0, 10);
+  fireEvent.change(screen.getByLabelText("Date: One more post 1"), { target: { value: main } });
+  await user.click(days().find((chip) => chip.textContent === first)!);
+  expect(editor.drafts.at(-1)!.text).toBe("Second");
+  act(() => uploaded(written("First picture")));
+  expect(editor.drafts.at(-1)!.text).toBe("Second");
+});
+
+it("keeps an upload when the only publication moves to another day", async () => {
+  const user = userEvent.setup();
+  await writeHere(user);
+  const first = days().find((day) => day.getAttribute("aria-pressed") === "true")!.textContent!;
+  const uploaded = editor.changes.at(-1)!;
+  await user.click(days().find((day) => day.textContent === first)!);
+  await user.click(days()[2]);
+  act(() => uploaded(written("Picture")));
+  expect(editor.drafts.at(-1)!.text).toBe("Picture");
+});
+

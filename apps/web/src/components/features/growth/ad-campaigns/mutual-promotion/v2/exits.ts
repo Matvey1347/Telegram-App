@@ -4,7 +4,11 @@ import type { CrossPromotionPlacementSettingsValue } from "../../cross-promotion
 
 /** Everything that says where, when and with which format the partner post goes out on my side. */
 export type Exits = Pick<CrossPromotionModalDraft, "publisherIds" | "date" | "time" | "publisherSettings" | "post">
-  & { additionalPublisherPosts: AdditionalCrossPromotionPublisherPost[] };
+  & {
+  additionalPublisherPosts: AdditionalCrossPromotionPublisherPost[];
+  /** Which publication stands first: a repeat keeps its id when it takes that place. Lives only while the window is open. */
+  mainId?: string;
+};
 export type Products = Readonly<Record<string, readonly Pick<TelegramAdProduct, "id" | "name">[]>>;
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -133,7 +137,7 @@ export function toggleDay(exits: Exits, date: string, id: string): Exits {
   if (exits.date === date) {
     const [next, ...rest] = exits.additionalPublisherPosts;
     return next
-      ? { ...exits, date: exitDate(next), time: exitTime(next), post: next.post, publisherSettings: next.settings, additionalPublisherPosts: rest }
+      ? { ...exits, mainId: next.id, date: exitDate(next), time: exitTime(next), post: next.post, publisherSettings: next.settings, additionalPublisherPosts: rest }
       : withDay(exits, "");
   }
   const kept = exits.additionalPublisherPosts.filter((item) => exitDate(item) !== date);
@@ -141,9 +145,11 @@ export function toggleDay(exits: Exits, date: string, id: string): Exits {
   return exits.date ? addExit(exits, date, id) : withDay(exits, date);
 }
 
-/** A result that arrives late belongs to the publication of `day`: once another one took its place, it is dropped. */
-export const withPostOn = (exits: Exits, day: string, post: TelegramSystemBotPostDraft) =>
-  !day || exits.date === day ? withPost(exits, post) : exits;
+export const mainId = (exits: Exits) => exits.mainId ?? "main";
+
+/** A result that may arrive late goes to the publication it was made for, and is dropped when that one is gone. */
+export const withPublicationPost = (exits: Exits, id: string, post: TelegramSystemBotPostDraft) =>
+  id === mainId(exits) ? withPost(exits, post) : changeExit(exits, id, { post });
 
 /** Repeats follow the main post until one of them gets a text of its own. */
 export function withPost(exits: Exits, post: TelegramSystemBotPostDraft): Exits {

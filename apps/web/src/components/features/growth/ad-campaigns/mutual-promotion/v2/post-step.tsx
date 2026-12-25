@@ -7,7 +7,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
-import { addExit, changeExit, exitDate, exitSlots, exitTime, removeExit, withPostOn, type Exits } from "./exits";
+import { addExit, changeExit, exitDate, exitSlots, exitTime, mainId, removeExit, withPublicationPost, type Exits } from "./exits";
 import { BotButton, PostEditorDialog, SendToMeButton, WizardPostComposer, type WizardBot } from "./post-dialogs";
 import { usePromotionSlots } from "./use-promotion-slots";
 import { PickRow, RowIcon, SlotChips, useCopy } from "./wizard-parts";
@@ -41,7 +41,7 @@ export function PostStep({ exits, mode, channel, bot, timezone, onMode, onExits 
     {bot.error && <p role="alert" className={styles.warn}>{bot.error}</p>}
     {mode === "bot" && <div className="mb-3"><BotButton bot={bot} target="post" className="w-full" /></div>}
     {(mode === "write" || mode === "bot" && ready) && <div className="mb-3">
-      <WizardPostComposer post={exits.post} channel={channel} onChange={(post) => onExits((current) => withPostOn(current, exits.date, post))}
+      <WizardPostComposer post={exits.post} channel={channel} onChange={(post) => onExits((current) => withPublicationPost(current, mainId(exits), post))}
         underPreview={ready && <SendToMeButton bot={bot} post={exits.post} />} />
     </div>}
     {exits.additionalPublisherPosts.map((item, index) => {
@@ -62,7 +62,7 @@ export function PostStep({ exits, mode, channel, bot, timezone, onMode, onExits 
       caption={say("если партнёр просит выйти больше одного раза", "if the partner asks for more than one post")}
       onClick={() => onExits((current) => addExit(current, nextDay(current), `publisher-${crypto.randomUUID()}`))} />
     {repeat && <PostEditorDialog title={say("Другой пост", "Another post")} post={repeat.post} channel={channel} bot={bot} target={`publisher:${repeat.id}`}
-      onChange={(post) => onExits((current) => changeExit(current, repeat.id, { post }))} onClose={() => setEditing("")} />}
+      onChange={(post) => onExits((current) => withPublicationPost(current, repeat.id, post))} onClose={() => setEditing("")} />}
   </div>;
 }
 
