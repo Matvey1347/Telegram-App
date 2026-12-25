@@ -33,7 +33,9 @@ export class SystemBotBrandingStartupService implements OnModuleInit {
     if (!username || !token) return;
 
     const name =
-      selected === 'LOCAL' ? 'telegram-system-dev.png' : 'telegram-system.png';
+      selected === 'LOCAL'
+        ? 'telegram-system-dev-green.png'
+        : 'telegram-system-green.png';
     const image = await sharp(readBrandSource(name))
       .resize(512, 512, { fit: 'contain', background: '#ffffff' })
       .flatten({ background: '#ffffff' })
