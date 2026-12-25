@@ -25,6 +25,7 @@ import {
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
+import { placementsWithResoldPost } from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -338,7 +339,10 @@ export async function deleteSale(
       existing.placements.map((placement: { telegramChannelId: string }) => placement.telegramChannelId),
     ),
   ];
-  const publishedPlacements = existing.placements.filter(
+  // A post sold again after this deal was over stays with its new ad.
+  const resold = await placementsWithResoldPost(operations.prisma, id, existing.placements);
+  const placements = existing.placements.filter((placement) => !resold.has(placement.id));
+  const publishedPlacements = placements.filter(
     (placement) =>
       placement.publishedAt &&
       !placement.deletedAt &&
@@ -346,19 +350,21 @@ export async function deleteSale(
   );
   const cancellationClaims = await cancelAdSaleNativePosts(
     workspaceId,
-    existing.placements,
+    placements,
     operations.telegramManagedPostPublicationService,
   );
   for (const placement of publishedPlacements) {
+    // The earlier removals take time, and the post of an old ad can be sold meanwhile.
+    if ((await placementsWithResoldPost(operations.prisma, id, [placement])).size) continue;
     await operations.deletePublishedPlacement(workspaceId, placement.id, {
       notifyScheduler: false,
     });
   }
 
-  const managedPostIds = existing.placements.flatMap((placement) =>
+  const managedPostIds = placements.flatMap((placement) =>
     placement.managedPost?.id ? [placement.managedPost.id] : [],
   );
-  const telegramPostIds = existing.placements.flatMap((placement) =>
+  const telegramPostIds = placements.flatMap((placement) =>
     placement.telegramPost?.id ? [placement.telegramPost.id] : [],
   );
   await operations.prisma.$transaction(

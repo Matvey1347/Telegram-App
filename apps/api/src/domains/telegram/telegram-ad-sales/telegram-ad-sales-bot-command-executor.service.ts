@@ -21,6 +21,7 @@ import type {
   TelegramAdSalesBotCommitInput,
   TelegramAdSalesBotSale,
 } from './telegram-ad-sales-bot-command.types';
+import { assertPostNotSold } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 type BotPlacement = TelegramAdSalesBotSale['placements'][number];
@@ -64,6 +65,23 @@ export class TelegramAdSalesBotCommandExecutorService {
     >,
   ) {
     const target = await this.resolveNewTarget(userId, input);
+    const idempotencyKey = `system-bot-ad-sale:${commandId}`;
+    if (input.existingManagedPostId) {
+      // Before a deal is made for it. A retry goes on with the deal it has made.
+      const { workspaceId } = assignment;
+      const made = await this.prisma.telegramAdSale.findFirst({
+        where: {
+          workspaceId,
+          OR: [{ idempotencyKey }, { payments: { some: { idempotencyKey } } }],
+        },
+        select: { id: true },
+      });
+      await assertPostNotSold(
+        this.prisma,
+        { workspaceId, saleId: made?.id },
+        { managedPostId: input.existingManagedPostId },
+      );
+    }
     if (input.existingManagedPostId && target.channelIds.length !== 1) {
       throw new BadRequestException(
         'An existing managed post can only be attached to one channel',
@@ -139,7 +157,7 @@ export class TelegramAdSalesBotCommandExecutorService {
         };
       }),
     };
-    const { sale, idempotencyKey } = await this.reservations.reserve({
+    const { sale } = await this.reservations.reserve({
       userId,
       workspaceId: assignment.workspaceId,
       commandId,
@@ -180,6 +198,15 @@ export class TelegramAdSalesBotCommandExecutorService {
     if (input.deliveryAction === 'SKIP_POST') {
       throw new BadRequestException('Existing placement requires post content');
     }
+    // Before the placement is taken: a refused command would keep it.
+    await assertPostNotSold(
+      this.prisma,
+      {
+        workspaceId: assignment.workspaceId,
+        placementId: input.existingPlacementId,
+      },
+      { managedPostId: input.existingManagedPostId },
+    );
     const claimed = await this.existingPlacements.claim(
       userId,
       assignment.workspaceId,

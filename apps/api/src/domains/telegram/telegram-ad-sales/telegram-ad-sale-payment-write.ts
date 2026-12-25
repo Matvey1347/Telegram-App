@@ -112,10 +112,20 @@ export function nextPaymentVersion(payment: PaymentVersion): Date {
   return new Date(Math.max(Date.now(), payment.updatedAt.getTime() + 1));
 }
 
+/** A Serializable transaction lost to a concurrent one, in a query or at commit. */
+export function isWriteConflict(error: unknown) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError)
+    return error.code === 'P2034';
+  // The commit is not a query: Prisma leaves the driver's own error there.
+  const { cause } = (error ?? {}) as { cause?: { kind?: string } };
+  return cause?.kind === 'TransactionWriteConflict';
+}
+
 export function rethrowPaymentWriteConflict(error: unknown): never {
   if (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    ['P2025', 'P2034'].includes(error.code)
+    isWriteConflict(error) ||
+    (error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2025')
   ) {
     throw new ConflictException(
       'Ad sale payment changed concurrently. Reload the deal and retry.',

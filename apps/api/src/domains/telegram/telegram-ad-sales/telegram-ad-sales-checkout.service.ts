@@ -42,6 +42,7 @@ import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import { claimPostForAd } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -632,6 +633,7 @@ export class TelegramAdSalesCheckoutService {
                   isPermanentSnapshot: product?.isPermanent ?? false,
                 })
               : null;
+            await claimPostForAd(tx, { workspaceId }, input);
             const placement = await tx.telegramAdSalePlacement.create({
               data: {
                 workspaceId,

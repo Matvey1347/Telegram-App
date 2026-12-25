@@ -11,6 +11,7 @@ import {
 import type { TelegramManagedPostPublicationService } from '../telegram-channels/telegram-managed-post-publication.service';
 import type { UpdateTelegramAdSaleDto } from './dto';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
+import { NOT_ON_SALE } from './telegram-ad-sales-sold-post';
 
 export function isDedicatedSaleCancellation(dto: UpdateTelegramAdSaleDto) {
   if (dto.status !== TelegramAdSaleStatus.CANCELLED) return false;
@@ -204,12 +205,12 @@ export async function deleteAdSaleRecords(
   }
   if (managedPostIds.length) {
     await tx.telegramManagedPost.deleteMany({
-      where: { workspaceId, id: { in: [...new Set(managedPostIds)] } },
+      where: { workspaceId, id: { in: [...new Set(managedPostIds)] }, ...NOT_ON_SALE },
     });
   }
   if (input.telegramPostIds.length) {
     await tx.telegramPost.deleteMany({
-      where: { workspaceId, id: { in: [...new Set(input.telegramPostIds)] } },
+      where: { workspaceId, id: { in: [...new Set(input.telegramPostIds)] }, ...NOT_ON_SALE },
     });
   }
 }

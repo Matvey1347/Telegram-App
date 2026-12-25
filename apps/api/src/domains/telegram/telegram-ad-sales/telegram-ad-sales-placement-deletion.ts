@@ -11,6 +11,7 @@ import {
   selectAdPlacementDeletionSource,
 } from './domain/deletion-source';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
+import { assertPostNotSold } from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function deletePublishedPlacement(
@@ -203,6 +204,7 @@ export async function retryDeletion(
   if (placement.isPermanentSnapshot) {
     throw new BadRequestException('Permanent placement cannot use automatic deletion retry');
   }
+  await assertPostNotSold(operations.prisma, { workspaceId, placementId }, placement);
   try {
     await operations.deletePublishedPlacement(workspaceId, placement.id);
   } catch (error) {

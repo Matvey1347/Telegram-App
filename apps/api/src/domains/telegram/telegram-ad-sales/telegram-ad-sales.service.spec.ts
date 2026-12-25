@@ -23,6 +23,7 @@ import {
   TelegramAdAnalyticsSeriesQueryDto,
 } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+import { NOT_ON_SALE } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesAnalyticsController } from './telegram-ad-sales-analytics.controller';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 
@@ -953,10 +954,10 @@ describe('TelegramAdSalesService', () => {
       },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] }, ...NOT_ON_SALE },
     });
     expect(prisma.telegramPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['telegram-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['telegram-post-1'] }, ...NOT_ON_SALE },
     });
   });
 
@@ -1129,7 +1130,7 @@ describe('TelegramAdSalesService', () => {
       data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] }, ...NOT_ON_SALE },
     });
   });
 
