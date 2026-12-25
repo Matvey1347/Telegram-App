@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { terminateDevChildren } from "./dev-process-termination.mjs";
+import { RESTART_SIGNAL, createApiBuildStatus } from "./dev-api-build-status.mjs";
 import { registerDevLauncher } from "./dev-launcher-ownership.mjs";
 
 const apiDirectory = fileURLToPath(new URL("../../apps/api/", import.meta.url));
@@ -83,8 +85,14 @@ export function runApiSupervisor() {
   let readyRuntimeGeneration = 0;
   let recoveryAttempts = 0;
 
+  // Only the local preview asks for a build status and for restarts on request.
+  const buildStatus = process.env.API_DEV_STATUS_FILE
+    ? createApiBuildStatus(process.env.API_DEV_STATUS_FILE, realpathSync(fileURLToPath(new URL("../../", import.meta.url))))
+    : null;
+
   const startWatcher = () => {
-    if (stopping) return;
+    if (stopping || watcher) return;
+    buildStatus?.watcherStarted();
     const child = spawn(
       process.execPath,
       [
@@ -105,6 +113,7 @@ export function runApiSupervisor() {
     watcher = child;
 
     const onLine = (line) => {
+      if (watcher === child) buildStatus?.line(line);
       if (isBackendReadyLine(line)) {
         readyRuntimeGeneration = readinessGeneration;
         return;
@@ -120,6 +129,7 @@ export function runApiSupervisor() {
         .then((result) => {
           if (!result) return;
           recoveryAttempts = 0;
+          buildStatus?.settled("ready");
           process.stdout.write(
             `[api-watch] Backend ready after reload (${result.elapsedMs}ms).\n`,
           );
@@ -127,6 +137,7 @@ export function runApiSupervisor() {
         .catch(async (error) => {
           if (stopping || generation !== readinessGeneration) return;
           if (recoveryAttempts >= maximumAutomaticRecoveries) {
+            buildStatus?.settled("unhealthy");
             process.stderr.write(
               `[api-watch] Automatic backend recovery failed ${maximumAutomaticRecoveries} times: ${error.message}\n`,
             );
@@ -182,6 +193,13 @@ export function runApiSupervisor() {
   process.on("SIGINT", () => void stop());
   process.on("SIGTERM", () => void stop());
   process.on("SIGHUP", () => void stop());
+  if (buildStatus) {
+    process.on(RESTART_SIGNAL, () => {
+      process.stdout.write("[api-watch] Restarting the backend watcher on request.\n");
+      recoveryAttempts = 0;
+      void replaceWatcher();
+    });
+  }
   if (process.env.TELEGRAM_DEV_MANAGED_LAUNCH !== "1") {
     registerDevLauncher([apiPort], fileURLToPath(new URL("../../", import.meta.url)));
   }

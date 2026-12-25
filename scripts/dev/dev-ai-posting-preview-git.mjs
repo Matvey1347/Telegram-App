@@ -112,7 +112,7 @@ function localFilesInTheWay(cwd, before, commit) {
 function switchTo(cwd, before, commit) {
   const local = localFilesInTheWay(cwd, before, commit);
   if (local.length) throw new Error(`Обновление перезаписало бы локальные файлы worktree превью, ничего не тронуто. Перенеси их и повтори: ${local.slice(0, 5).join(", ")}`);
-  // A touched but unchanged file (touchApiEntry) must not look edited.
+  // A touched but unchanged file must not look edited.
   git(cwd, ["update-index", "-q", "--refresh"], { allowFail: true });
   git(cwd, ["reset", "--keep", commit]);
 }

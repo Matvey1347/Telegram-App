@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
+import { apiBuildStatusFile, previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   ensureClean,
@@ -21,7 +21,8 @@ import {
   worktreeExists,
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
-import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps, touchApiEntry } from "./dev-ai-posting-preview-steps.mjs";
+import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps } from "./dev-ai-posting-preview-steps.mjs";
+import { apiBuildProblem, readApiBuild, requestApiRestart, waitForApiBuild } from "./dev-api-build-status.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 import { waitForHttpReady } from "./dev-service-readiness.mjs";
 
@@ -143,12 +144,29 @@ async function cleanWeb() {
   await startStack();
 }
 
-const settle = (state, files) =>
+/** Restarts only the API of the preview stack and returns the check that its new build is good and answers. */
+function restartApi() {
+  const file = apiBuildStatusFile();
+  const workspace = realpathSync(WORKTREE);
+  const since = requestApiRestart(file, workspace);
+  if (since === null) {
+    if (stackRunsFromPreview()) throw new Error("packages/shared пересобран, но API не перезапущен: стек поднят прежней версией лаунчера и на просьбу не ответит. Один раз: pnpm dev:ai-posting:preview -- --start");
+    return undefined;
+  }
+  say("изменился packages/shared: перезапускаю только API и жду его сборку");
+  return async () => {
+    await waitForApiBuild(file, workspace, { since });
+    say(`API собран без ошибок, новая сборка отвечает на http://localhost:${ports.api}/api`);
+  };
+}
+
+/** `stackStarts`: the caller starts the whole stack next, which gives the API a new watcher anyway. */
+const settle = (state, files, { stackStarts = false } = {}) =>
   settleSteps(state, files, {
     save: (next) => writeState(STATE_FILE, next),
     install,
     buildShared: () => pnpm(["--filter", "@telegram-system/shared", "build"], "изменился packages/shared"),
-    reloadApi: () => touchApiEntry(WORKTREE),
+    restartApi: stackStarts ? () => undefined : restartApi,
     restart: async () => {
       if (stackRunsFromPreview()) await startStack();
     },
@@ -179,7 +197,9 @@ async function main() {
       const merged = state.refs.filter((target) => !target.conflict);
       console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${merged.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
       printConflicts(state);
-      if (state.held || merged.length < state.refs.length) process.exitCode = 2;
+      const problem = apiBuildProblem(readApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE)));
+      for (const line of problem) console.log(`[preview] ${line}`);
+      if (problem.length || state.held || merged.length < state.refs.length) process.exitCode = 2;
       await settle(state, []);
     } else if (flag("--reset")) {
       git(WORKTREE, ["fetch", "origin", "main"]);
@@ -200,10 +220,10 @@ async function main() {
         say("без изменений");
       }
     } else if (flag("--clean-web")) {
-      await settle(state, []);
+      await settle(state, [], { stackStarts: true });
       await cleanWeb();
     } else if (startOnly) {
-      await settle(state, []);
+      await settle(state, [], { stackStarts: true });
       await startStack({ takeover: true });
     } else {
       if (!positional[0]) throw new Error("Укажи ветку или номер PR: pnpm dev:ai-posting:preview -- <branch|PR#> (также --refresh, --reset, --start, --status, --clean-web)");

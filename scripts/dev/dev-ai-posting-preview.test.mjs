@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -36,8 +36,15 @@ mkdirSync("apps/web/.next", { recursive: true });
 process.chdir("apps/web");
 writeFileSync("../../../boot.json", JSON.stringify({ cached, syncHours: process.env.NEXELOQ_LOCAL_SYNC_HOURS }));
 const server = createServer((_, response) => response.end("ok")).listen(ports[1]);
+// With a "with-api" file the real API supervisor runs too, as in the real launcher ("old" is one without build status).
+const api = existsSync("../../../with-api") && spawn(process.execPath, ["../../scripts/dev/dev-api-supervisor.mjs"], {
+  stdio: "ignore", detached: true,
+  env: { ...process.env, PORT: String(ports[0]), TELEGRAM_DEV_MANAGED_LAUNCH: "1", API_DEV_STATUS_FILE: readFileSync("../../../with-api", "utf8") },
+});
+if (api) process.on("SIGTERM", () => { api.once("exit", () => process.exit(0)); api.kill("SIGTERM"); });
 // With a "takeover" file another checkout grabs the port the moment this stack stops.
 process.on("SIGTERM", async () => {
+  if (api) return;
   if (!existsSync("../../../takeover")) process.exit(0);
   const cwd = readFileSync("../../../takeover", "utf8");
   server.closeAllConnections();
@@ -49,6 +56,28 @@ process.on("SIGTERM", async () => {
 });
 `;
 
+/** Stands in for `nest start --watch`: like the real type checker it knows packages/shared only as it was when it started. */
+const FAKE_NEST = `
+const { readFileSync, appendFileSync, watch } = require("node:fs");
+const { createServer } = require("node:http");
+const shared = readFileSync("../../packages/shared/src/index.ts", "utf8").trim();
+appendFileSync("../../../nest.log", shared + "\\n");
+let server;
+const build = () => {
+  console.log(" Info  Webpack is building your sources...");
+  const needed = readFileSync("src/main.ts", "utf8").match(/needs (\\w+)/)?.[1];
+  if (needed && !shared.includes(needed)) {
+    console.log("\\x1b[31mERROR\\x1b[39m in \\x1b[1m./src/main.ts:1:1\\x1b[22m\\nTS2305: Module '@telegram-system/shared' has no exported member '" + needed + "'.");
+    return console.log("webpack 5.0.0 compiled with \\x1b[31m1 error\\x1b[39m in 1 ms");
+  }
+  console.log("webpack 5.0.0 compiled \\x1b[32msuccessfully\\x1b[39m in 1 ms");
+  if (server) return;
+  server = createServer((_, response) => response.end(shared)).listen(Number(process.env.PORT), () => console.log("[api] Ready on http://localhost:" + process.env.PORT + "/api"));
+};
+build();
+watch("src", build);
+`;
+
 /** A temporary preview home with its own origin, ports and a recording \`pnpm\`; the real stand is never reached. */
 async function previewFixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "preview-cli-")));
@@ -57,7 +86,9 @@ async function previewFixture() {
   const worktree = join(root, "home", "worktree");
   run(root, "init", "--bare", "-b", "main", origin);
   run(root, "clone", origin, agent);
-  put(agent, ".gitignore", ".next\n");
+  put(agent, ".gitignore", ".next\nnode_modules\n");
+  mkdirSync(join(agent, "scripts/dev"), { recursive: true });
+  for (const file of ["dev-api-supervisor.mjs", "dev-api-build-status.mjs", "dev-process-termination.mjs", "dev-launcher-ownership.mjs"]) copyFileSync(join(here, file), join(agent, "scripts/dev", file));
   put(agent, "a.txt", "base\n");
   put(agent, "apps/api/src/main.ts", "main\n");
   put(agent, "packages/shared/src/index.ts", "one\n");
@@ -65,6 +96,7 @@ async function previewFixture() {
   run(agent, "add", "."); run(agent, "commit", "-m", "base"); run(agent, "push", "origin", "HEAD:main");
   mkdirSync(join(root, "home"));
   run(root, "clone", origin, worktree); run(worktree, "checkout", "-b", "local-preview");
+  put(worktree, "apps/api/node_modules/@nestjs/cli/bin/nest.js", FAKE_NEST);
   put(root, "bin/pnpm", `#!/bin/sh\necho "$PWD: $*" >> "${root}/pnpm.log"\n[ ! -e "${root}/pnpm-fails" ]\n`);
   chmodSync(join(root, "bin/pnpm"), 0o755);
   const ports = [await freePort(), await freePort()];
@@ -93,7 +125,17 @@ async function previewFixture() {
     return other;
   };
   const boot = () => JSON.parse(readFileSync(join(root, "home/boot.json"), "utf8"));
-  return { root, worktree, ports, env, preview, push, state, pnpmLog, otherCopy, boot };
+  const withApi = (statusFile = join(root, "home/api-build.json")) => put(root, "home/with-api", statusFile);
+  const nestStarts = () => readFileSync(join(root, "home/nest.log"), "utf8").trim().split("\n");
+  const api = async () => (await fetch(`http://127.0.0.1:${ports[0]}/api/health`)).text();
+  const phase = async (wanted) => {
+    for (let tries = 0; tries < 100; tries += 1) {
+      if (existsSync(join(root, "home/api-build.json")) && JSON.parse(readFileSync(join(root, "home/api-build.json"), "utf8")).phase === wanted) return;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    assert.fail(`the API never became ${wanted}`);
+  };
+  return { root, worktree, ports, env, preview, push, state, pnpmLog, otherCopy, boot, withApi, nestStarts, api, phase };
 }
 
 test("--status lists conflicting branches apart from the merged ones and exits 2", { concurrency: true }, async () => {
@@ -136,15 +178,12 @@ test("a kept preview is reported once by --refresh, always by --status, and clea
 
 test("a shared change is rebuilt before success; a failed build stays pending and does not block the next merge", { concurrency: true }, async () => {
   const { root, worktree, preview, push, state, pnpmLog } = await previewFixture();
-  const entry = join(worktree, "apps/api/src/main.ts");
-  utimesSync(entry, new Date(0), new Date(0));
   push("feat-shared", "packages/shared/src/index.ts", "two\n");
   writeFileSync(join(root, "pnpm-fails"), "");
   const failed = preview("feat-shared");
   assert.equal(failed.status, 1);
   assert.doesNotMatch(failed.stdout, /✓/u);
   assert.equal(state().pending.shared, true);
-  assert.equal(statSync(entry).mtimeMs, 0);
   push("feat-b", "b.txt", "b\n");
   assert.equal(preview("feat-b").status, 1);
   assert.deepEqual(state().refs.map((ref) => ref.name), ["feat-shared", "feat-b"]);
@@ -153,8 +192,79 @@ test("a shared change is rebuilt before success; a failed build stays pending an
   assert.equal(retried.status, 0, retried.stderr);
   assert.equal(state().pending, undefined);
   assert.equal(pnpmLog(), `${worktree}: --filter @telegram-system/shared build\n`.repeat(3));
-  assert.ok(statSync(entry).mtimeMs > 0, "the API watcher is woken up to load the new dist");
   assert.equal(run(worktree, "status", "--porcelain"), "");
+});
+
+test("a shared change restarts only the API and is reported once the new build answers", { concurrency: true, skip: noLsof }, async (t) => {
+  const { worktree, ports, preview, push, state, boot, withApi, nestStarts, api, phase } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  withApi();
+  assert.equal(preview("--start").status, 0);
+  await phase("ready");
+  const [launcher] = findRegisteredDevLaunchers(ports, worktree);
+  push("feat-web", "b.txt", "b\n");
+  assert.equal(preview("feat-web").status, 0);
+  assert.deepEqual(nestStarts(), ["one"], "no shared change, no restart");
+  push("feat-shared", "packages/shared/src/index.ts", "one two\n");
+  const merged = preview("feat-shared");
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.match(merged.stdout, /API[^\n]*собран[^]*✓/u);
+  assert.equal(await api(), "one two");
+  assert.deepEqual(nestStarts(), ["one", "one two"]);
+  assert.deepEqual(findRegisteredDevLaunchers(ports, worktree), [launcher], "the launcher and the web stay up");
+  assert.equal(boot().cached, false);
+  assert.equal(state().pending, undefined);
+  assert.equal(preview("--status").status, 0);
+});
+
+test("a failed API build is named by the merge and by --status until a build succeeds", { concurrency: true, skip: noLsof }, async (t) => {
+  const { worktree, ports, preview, push, state, withApi, nestStarts, phase } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  withApi();
+  assert.equal(preview("--start").status, 0);
+  await phase("ready");
+  push("feat-shared", "packages/shared/src/index.ts", "one two\n");
+  put(worktree, "apps/api/src/main.ts", "needs three\n");
+  run(worktree, "commit", "-am", "local");
+  await phase("failed");
+  const merged = preview("feat-shared");
+  assert.equal(merged.status, 1);
+  assert.doesNotMatch(merged.stdout, /✓/u);
+  const failure = /!!! СБОРКА API УПАЛА[^]*src\/main\.ts:1:1[^]*TS2305[^\n]*three/u;
+  assert.match(merged.stderr, failure);
+  assert.deepEqual(state().refs, [{ kind: "branch", name: "feat-shared" }]);
+  assert.equal(state().pending, undefined, "the restart is done: later refreshes do not repeat it");
+  const status = preview("--status");
+  assert.equal(status.status, 2);
+  assert.match(status.stdout, failure);
+  assert.equal(preview("--refresh").status, 0);
+  assert.equal(nestStarts().length, 2);
+  put(worktree, "apps/api/src/main.ts", "needs two\n");
+  run(worktree, "commit", "-am", "fixed");
+  await phase("ready");
+  assert.equal(preview("--status").status, 0);
+});
+
+test("a stack started before the API could report its build is not touched, and --start resolves it", { concurrency: true, skip: noLsof }, async (t) => {
+  const { worktree, ports, preview, push, state, pnpmLog, withApi, nestStarts, api, phase } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  withApi("");
+  assert.equal(preview("--start").status, 0);
+  push("feat-shared", "packages/shared/src/index.ts", "one two\n");
+  for (const args of [["feat-shared"], ["--refresh"]]) {
+    const result = preview(...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--start/u);
+  }
+  assert.equal(pnpmLog().split("shared build").length, 2, "shared is built once");
+  assert.deepEqual(state().pending, { install: false, shared: false, api: true, restart: false });
+  assert.deepEqual(nestStarts(), ["one"]);
+  withApi();
+  const started = preview("--start");
+  assert.equal(started.status, 0, started.stderr);
+  await phase("ready");
+  assert.equal(await api(), "one two");
+  assert.equal(state().pending, undefined);
 });
 
 test("--clean-web stops the launcher, deletes only the web cache and starts the stack again", { concurrency: true, skip: noLsof }, async (t) => {
@@ -259,13 +369,13 @@ test("a folder that is not the preview worktree is refused", async () => {
   assert.ok(existsSync(join(worktree, "apps/web/.next/x")));
 });
 
-test("steps run in order install, shared, restart; a restart replaces the API reload", async () => {
+test("steps run in order install, shared, restart; a full restart replaces the API restart", async () => {
   const calls = [];
   const step = (name) => () => void calls.push(name);
-  const steps = { save: () => undefined, install: step("install"), buildShared: step("shared"), reloadApi: step("reload"), restart: step("restart") };
+  const steps = { save: () => undefined, install: step("install"), buildShared: step("shared"), restartApi: step("api"), restart: step("restart") };
   await settle({ refs: [] }, ["pnpm-lock.yaml", "packages/shared/src/index.ts"], steps);
   await settle({ refs: [] }, ["packages/shared/src/index.ts"], steps);
   await settle({ refs: [] }, ["apps/web/src/x.tsx"], steps);
-  assert.deepEqual(calls, ["install", "shared", "restart", "shared", "reload"]);
+  assert.deepEqual(calls, ["install", "shared", "restart", "shared", "api"]);
   assert.deepEqual(conflictLines({ refs: [{ kind: "pr", number: 1 }] }), []);
 });
