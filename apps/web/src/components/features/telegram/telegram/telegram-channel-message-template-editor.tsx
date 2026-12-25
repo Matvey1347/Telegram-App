@@ -51,6 +51,10 @@ import { TelegramChannelMessageTemplateSettings } from "./telegram-channel-messa
 import { TelegramChannelMessageTemplatePreviewSkeleton } from "./telegram-channel-message-template-preview-skeleton";
 import { useTelegramChannelMessageTemplatePriceMode } from "./use-telegram-channel-message-template-price-mode";
 import { useMessageTemplateText } from "./use-message-template-text";
+import {
+  classicMessageTemplateEditorLook,
+  type MessageTemplateEditorLook,
+} from "./message-template-editor-look";
 
 type TemplateEditorLocalDraft = TelegramChannelMessageTemplateDraftForm & {
   iconPresentation?: ResolvedEmoji | null;
@@ -60,6 +64,7 @@ export function TelegramChannelMessageTemplateEditor({
   channels,
   networks,
   initial,
+  look = classicMessageTemplateEditorLook,
   footerHost,
   onDraftChange,
   onClearDraft,
@@ -71,7 +76,12 @@ export function TelegramChannelMessageTemplateEditor({
     | TelegramChannelMessageTemplate
     | WorkspaceFormDraft<TelegramChannelMessageTemplateDraftForm>
     | TemplateEditorLocalDraft;
-  /** The window footer: the Send and Save buttons are drawn there. */
+  /** What a design draws its own way; the classic one by default. */
+  look?: MessageTemplateEditorLook;
+  /**
+   * The window footer for the Send and Save buttons, null until it is mounted.
+   * Without it the buttons stay under the preview.
+   */
   footerHost?: HTMLElement | null;
   onDraftChange: (
     value: TelegramChannelMessageTemplateDraftForm,
@@ -195,7 +205,7 @@ export function TelegramChannelMessageTemplateEditor({
   const [sendError, setSendError] = useState("");
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
-  const { say, v2 } = useMessageTemplateText();
+  const { say } = useMessageTemplateText();
   const selectedNetwork = networks.find((network) => network.id === networkId);
   const resolvedChannelIds = useMemo(() => {
     const valid = new Set(channels.map((channel) => channel.id));
@@ -471,7 +481,7 @@ export function TelegramChannelMessageTemplateEditor({
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
         <Card className="min-w-0 space-y-4">
           <div
-            className={`grid items-end gap-2 ${v2 ? "sm:grid-cols-[auto_minmax(0,1fr)]" : "sm:grid-cols-[40px_minmax(0,1fr)]"}`}
+            className={`grid items-end gap-2 ${look.nameRowClassName}`}
           >
             <FormField label={say("messageTemplates.editor.emoji")}>
               <IconPicker
@@ -503,6 +513,7 @@ export function TelegramChannelMessageTemplateEditor({
           />
           <TelegramChannelMessageTemplateSettings
             section={activeSection}
+            look={look}
             channels={channels}
             networks={networks}
             mode={mode}
@@ -593,13 +604,7 @@ export function TelegramChannelMessageTemplateEditor({
                   }
                   placeholder="1150"
                 />
-                {v2 ? null : (
-                  <p className="mt-1 text-xs text-neutral-400">
-                    Prices are proportionally adjusted in the preview; actual
-                    total: {targetTotal || "channel prices"}{" "}
-                    {priceCurrency || "UAH"}.
-                  </p>
-                )}
+                {look.targetTotalHint(targetTotal, priceCurrency)}
               </FormField>
             </div>
           ) : null}
@@ -636,14 +641,14 @@ export function TelegramChannelMessageTemplateEditor({
               {say("messageTemplates.editor.previewEmpty")}
             </Card>
           )}
-          {v2 ? null : (
+          {footerHost === undefined ? (
             <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-neutral-800 bg-neutral-900/95 py-3 backdrop-blur-sm">
               {actions}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
-      {v2 && footerHost ? createPortal(actions, footerHost) : null}
+      {footerHost ? createPortal(actions, footerHost) : null}
     </div>
   );
 }

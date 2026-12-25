@@ -51,6 +51,7 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ['--disable-background-networking'] });
   const context = await browser.newContext();
   let seed = 0x99860000 + workerIndex * 997;
+  let unauthorized = 0;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 0x100000000;
@@ -80,6 +81,7 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
 
   await context.route((requestUrl) => requestUrl.origin !== new URL(baseUrl).origin || /\/auth\/|\/api\//.test(requestUrl.pathname), (route) => {
     if (/\/auth\//.test(route.request().url())) {
+      unauthorized++;
       return route.fulfill({ status: 401, contentType: 'application/json', body: '{"message":"Unauthorized"}' });
     }
     return route.abort();
@@ -91,11 +93,23 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
   });
 
   const page = await context.newPage();
-  await page.goto(baseUrl + '/new/login');
+  // Старт тоже через выход: активная сессия, защищённый раздел, 401, переход на вход.
+  await page.goto(baseUrl + '/health');
+  await page.evaluate(() => localStorage.setItem('telegram_system_session_state', 'active'));
+  await page.goto(baseUrl + '/new/finance?tab=overview');
+  await page.waitForURL(/\/new\/login/, { waitUntil: 'load', timeout: 30000 });
   for (let iteration = 0; iteration < 50; iteration++) {
-    const navigation = page.waitForNavigation({ waitUntil: 'load' });
-    await page.evaluate(() => { window.location.href = '/new/login'; });
-    await navigation;
+    // Выход: защищённая страница получает 401 на /auth/ и уходит на вход тем же путём, что logout (leaveForLogin).
+    const before = unauthorized;
+    // Сессия активна: страница защищённого раздела запрашивает /auth/, получает 401 и уходит на вход.
+    await page.evaluate(() => {
+      localStorage.setItem('telegram_system_session_state', 'active');
+      window.location.href = '/new/finance?tab=overview';
+    });
+    // Сначала защищённая страница, потом НОВЫЙ документ входа: старый документ не может засчитаться.
+    await page.waitForURL(/\/new\/finance/, { waitUntil: 'commit', timeout: 30000 });
+    await page.waitForURL(/\/new\/login/, { waitUntil: 'commit', timeout: 30000 });
+    await page.waitForLoadState('load');
     await page.waitForTimeout(900);
     const result = await page.evaluate(() => {
       const state = window.__loginHydration;
@@ -103,7 +117,7 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
       const iconHref = document.head.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '';
       return { nodes: state.nodes, removed: state.removed, value: input?.value ?? null, title: document.title, icon: decodeURIComponent(iconHref) };
     });
-    if (result.nodes !== 1 || result.value !== email || !result.title.toLowerCase().includes('sign in') || !result.icon.includes('🔐')) {
+    if (unauthorized === before || result.nodes !== 1 || result.value !== email || !result.title.toLowerCase().includes('sign in') || !result.icon.includes('🔐')) {
       failedRuns.push({ worker: workerIndex, iteration, ...result });
     }
   }
