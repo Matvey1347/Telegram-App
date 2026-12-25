@@ -11,6 +11,10 @@ export function counted({ t, locale }: I18n, noun: "channels" | "placements" | "
   return t(`newSale.${noun}.${form === "one" || form === "few" || form === "many" ? form : "other"}`, { count });
 }
 
+/** Why the price could not be counted; the request explains itself only in English. */
+export const quoteProblem = ({ t, locale }: I18n, { quotePreview }: Pick<NewSale, "quotePreview">) =>
+  quotePreview.errors.length && locale === "ru" ? t("newSale.problem.quote") : quotePreview.errors[0];
+
 export const isDate = (date: string) => isValidZonedDateTimeInput(date, "12:00");
 
 /** "Fri 25" for a chip or a summary; the date key is already workspace-local. */
