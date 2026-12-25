@@ -285,7 +285,7 @@ run('format of an unpublished placement (real Postgres)', () => {
       const messages = [
         {
           id: String(900 + (hours ?? 0)),
-          text: post.text!,
+          text: post.text,
           date: post.scheduledAt!.toISOString(),
           hasMedia: false,
           groupedId: null,
