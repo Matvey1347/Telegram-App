@@ -80,7 +80,7 @@ export async function deletePublishedPlacement(
       placement.telegramChannel,
       selectedSource.sourceId,
       messageIds,
-      wasMoved,
+      ...(dueAt ? [wasMoved] : []),
     );
     if (asked === false) return null;
   } else {
@@ -118,7 +118,7 @@ export async function deletePublishedPlacement(
           placement.telegramChannel,
           mtprotoFallback.sourceId,
           messageIds,
-          started ? undefined : wasMoved,
+          ...(dueAt && !started ? [wasMoved] : []),
         );
         if (asked === false) return null;
       }
