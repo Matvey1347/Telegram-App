@@ -6,7 +6,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { useCreateRequest } from "@/hooks/use-create-request";
-import { accountsApi, transactionsApi, transfersApi } from "@/lib/api";
+import { accountsApi, transactionCategoriesApi, transactionsApi, transfersApi } from "@/lib/api";
 import { InternalFinanceOverview } from "../internal-finance-overview";
 import styles from "./money.module.css";
 
@@ -36,7 +36,7 @@ vi.mock("@/lib/api", () => {
     withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
     getDashboardSummary: async () => ({ primaryCurrency: "USD", advertisingRevenueForPeriod: 100, cashFlowForPeriod: { expenses: 150 } }),
     accountsApi: { listPage: vi.fn(({ scope }: { scope?: string }) => page([scope === "archived" ? archived : account])()), update: vi.fn(), balances: async () => [account], list: async () => [account] },
-    transactionCategoriesApi: { listAll: async () => categories },
+    transactionCategoriesApi: { listAll: vi.fn(async () => categories) },
     transfersApi: { listPage: vi.fn(page([transfer])), update: vi.fn(), remove: vi.fn() }, currenciesApi: { getSettings: vi.fn() },
     transactionsApi: { update: vi.fn(), remove: vi.fn(), listPage: vi.fn(page([...operations, ...receipts.map(adSalePayment => ({
       id: adSalePayment.saleTitle, account, type: adSalePayment.kind === "reversal" ? "expense" : "income",
@@ -186,6 +186,31 @@ it("closes an editor when its underlying window is dismissed or navigated away",
   await waitFor(() => expect(screen.queryByRole("heading", { name: "How much to transfer?" })).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Record money" }));
   expect(screen.getByRole("dialog", { name: "Record money" })).toBeInTheDocument();
+});
+
+it("shows the category loading state once while both groups load", async () => {
+  vi.mocked(transactionCategoriesApi.listAll).mockReturnValueOnce(new Promise(() => {}));
+  openMoney("categories");
+  const list = await screen.findByRole("dialog", { name: "Categories" });
+  expect(within(list).getAllByRole("status")).toHaveLength(1);
+});
+
+it("keeps a transfer editor and its entered amount when navigation is attempted during a failed save", async () => {
+  let fail!: (reason: Error) => void;
+  vi.mocked(transfersApi.update).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  openMoney("transfers");
+  fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
+  fireEvent.change(amount, { target: { value: "150" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(transfersApi.update).toHaveBeenCalled());
+  const list = screen.getByRole("dialog", { name: "Transfers between accounts" });
+  fireEvent(list, new Event("cancel", { bubbles: false, cancelable: true }));
+  act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+  await act(async () => { fail(new Error("save failed")); });
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(150);
+  expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
 });
 
 it("archives an account and opens its operations from the totals window", async () => {

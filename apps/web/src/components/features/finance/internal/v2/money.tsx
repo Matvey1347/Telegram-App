@@ -30,15 +30,15 @@ export function Money({ model }: { model: FinanceOverview }) {
   const previousHash = useRef(hash);
   const [opened, setOpened] = useState<"cash" | "more" | null>(null);
   const close = () => setOpened(null);
-  const { accounts, setEditor, accountPage, setAccountPage } = model;
+  const { accounts, setEditor, editor, deleting, setDeleting, saving, accountPage, setAccountPage } = model;
   const [first, second = first] = hash.split("/");
   const tab = (WINDOWS[first] ?? first) === "transactions" ? "transactions" : "accounts";
   const ledger = tab === "transactions";
   const show = (id: string) => switchTo(`${tab}/${id}`);
   // Closing a window is not a step to come back to.
   const hide = () => {
-    if (model.editor) return setEditor(null);
-    if (model.deleting) return model.setDeleting(null);
+    if (editor) { if (!saving) setEditor(null); return; }
+    if (deleting) return setDeleting(null);
     window.location.replace("#" + tab);
   };
   useEffect(() => {
@@ -46,14 +46,18 @@ export function Money({ model }: { model: FinanceOverview }) {
       const current = section();
       const previousWindow = previousHash.current.split("/").at(-1) ?? "";
       if (previousHash.current !== current && previousWindow in WINDOWS) {
-        if (model.editor) setEditor(null);
-        if (model.deleting) model.setDeleting(null);
+        if (editor && saving) {
+          window.history.replaceState(window.history.state, "", "#" + previousHash.current);
+          return;
+        }
+        if (editor) setEditor(null);
+        if (deleting) setDeleting(null);
       }
       previousHash.current = current;
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, [setEditor, model.setDeleting, model.editor, model.deleting]);
+  }, [setEditor, setDeleting, editor, deleting, saving]);
   const openAccount = (account: Account) => {
     model.transactionFilters.setSearch("");
     model.transactionFilters.setType("all");
