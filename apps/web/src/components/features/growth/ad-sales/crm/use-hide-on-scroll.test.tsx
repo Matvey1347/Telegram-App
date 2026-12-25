@@ -44,6 +44,14 @@ describe("useHideOnScroll", () => {
     expect(screen.getByRole("status")).toHaveTextContent("hidden");
   });
 
+  it("does not measure a new list from where the previous one was left", () => {
+    const view = render(<Probe list="a" />);
+    scrollTo(500);
+    view.rerender(<Probe list="b" />);
+    scrollTo(60);
+    expect(screen.getByRole("status")).toHaveTextContent("hidden");
+  });
+
   it("shows the head again for another list", () => {
     const view = render(<Probe list="a" />);
     scrollTo(120);

@@ -12,8 +12,9 @@ const SETTLE_MS = 250;
  */
 export function useHideOnScroll(resetKey: string) {
   const [state, setState] = useState({ resetKey, hidden: false });
-  const last = useRef({ top: 0, hidden: false, changedAt: 0 });
+  const last = useRef({ resetKey, top: 0, hidden: false, changedAt: 0 });
   const onScrollCapture = useCallback((event: UIEvent<HTMLElement>) => {
+    if (last.current.resetKey !== resetKey) last.current = { resetKey, top: 0, hidden: false, changedAt: 0 };
     const top = (event.target as HTMLElement).scrollTop;
     const delta = top - last.current.top;
     if (top > 0 && (Math.abs(delta) < STEP || Date.now() - last.current.changedAt < SETTLE_MS)) return;

@@ -269,7 +269,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       </div>
       </div>
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
-      canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">{t("crmInbox.empty.title")}</h2><p className="mt-2 text-sm text-neutral-500">{t("crmInbox.empty.hint")}</p></div>}
+      canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">{v2 ? t("crmInbox.empty.title") : "Your conversations, in one place"}</h2><p className="mt-2 text-sm text-neutral-500">{v2 ? t("crmInbox.empty.hint") : "Choose a conversation to read or reply."}</p></div>}
       details={detailsOpen ? <ChatDetailsPanel hideTitle title={selectedItem ? crmConversationTitle(selectedItem) : "Client details"} onClose={closeDetails}>
         {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : detail.error
           ? <ErrorState text="Не удалось загрузить данные клиента." onRetry={() => void detail.refetch()} />
