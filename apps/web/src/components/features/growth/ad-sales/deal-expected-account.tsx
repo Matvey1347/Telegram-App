@@ -4,6 +4,7 @@ import type { TelegramAdSale } from "@telegram-system/shared";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 
 export type ExpectedAccount = { value: string | null; onChange: (accountId: string | null) => void };
 
@@ -19,7 +20,7 @@ export function DealExpectedAccount({ sale, accounts, value, onChange }: Expecte
   const options = [
     { value: "", label: "Not chosen" },
     ...accounts.filter((account) => account.isActive && account.currency === sale.settlementCurrency).map((account) => ({
-      value: account.id, label: `${accountDisplayName(account)} (${account.currency})`,
+      value: account.id, label: `${accountDisplayName(account)} (${currencyLabel(account.currency)})`,
       iconPresentation: account.iconPresentation ?? undefined, iconFallback: account.name,
     })),
   ];
