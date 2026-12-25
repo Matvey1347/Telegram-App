@@ -44,7 +44,7 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
   const attemptNow = (workspaceId: string) =>
     adSaleAttemptOf(formRef.current.draftIds, formRef.current.savedDraftId, workspaceId, formRef.current.draftKey);
   /** "absent": the API is older than the page (it deploys after it) and has no lookup, nor `rejectReplay`.
-   * undefined: it did not answer, which alone does not stop a sale that was not sent from here. */
+   * undefined: it did not answer, which alone does not stop a sale that only this browser has. */
   const look = (key: string, workspaceId: string) => telegramAdSalesApi.findCheckoutAttempt(key, workspaceId)
     .catch(error => (error as { response?: { status?: number } }).response?.status === 404 ? "absent" as const : undefined);
   /** The same for a form that was sent: without the server's answer nothing is done. */
@@ -53,8 +53,8 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     if (answer === undefined) throw new Error(t("newSale.noAnswer"));
     return answer;
   };
-  const read = async (key: string, workspaceId: string, sentBefore: boolean) => {
-    const answer = await (sentBefore ? ask : look)(key, workspaceId);
+  const read = async (key: string, workspaceId: string, mayExist: boolean) => {
+    const answer = await (mayExist ? ask : look)(key, workspaceId);
     return answer === "absent" ? { known: false as const } : { known: true as const, found: answer };
   };
 
@@ -62,12 +62,14 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     const workspace = workspaceId ?? getAdSaleCheckoutWorkspace();
     const sent = fingerprint(answers(payload));
     const { key, sent: had } = attemptNow(workspace);
-    const lookup = await read(key, workspace, had !== undefined), earlier = lookup.found;
+    // A draft that was saved for other devices, or came from one: a deal under its key may be theirs.
+    const shared = Boolean(formRef.current.savedDraftId || formRef.current.draftKey);
+    const lookup = await read(key, workspace, shared || had !== undefined), earlier = lookup.found;
     // Read after the answer: another tab may have sent the sale while the server was answering.
     const before = attemptNow(workspace);
     const posts = payload.placements.filter(item => item.managedPostDraft).map(item => postTarget(item.channelId, item.scheduledAt));
     const known = before.sent !== undefined, mixed = before.mixed || (known && before.sent !== sent);
-    const unproven = earlier?.recorded !== false || Boolean(formRef.current.savedDraftId || formRef.current.draftKey);
+    const unproven = earlier?.recorded !== false || shared;
     const attempt: AdSaleAttempt = { ...before, sent, mixed, unproven, posts, contact: formRef.current.contact, told: false, at: Date.now() };
     const done = () => {
       saveAdSaleAttempt({ ...attempt, told: true }, workspace);
@@ -86,15 +88,14 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
       addRecorded({ kind: "changed", saleId, attempt });
       return new Error(t("newSale.recordedBefore"));
     };
-    if (earlier?.recorded && (!earlier.placements || before.mixed || (known && before.sent !== sent))) throw changed(earlier.saleId);
-    // The same request records the deal, finishes its post or is compared with it by the server, which alone knows what
-    // the deal holds: another device may have recorded other answers under the key. It never makes a second one.
-    const foreign = !known && Boolean(earlier?.recorded);
+    // A deal that this form was never sent for is another device's. The server compares the price, the places and the
+    // payment, but not the seller, the origin or the post, so its "yes" would lose what was changed here.
+    if (earlier?.recorded && (!earlier.placements || !known || before.mixed || before.sent !== sent)) throw changed(earlier.saleId);
     saveAdSaleAttempt(attempt, workspace);
     setAdSaleCheckoutAttempt(attempt.key, workspace);
     try {
       // A first sending, or one with other answers, asks the server to refuse a key that already has a deal.
-      const fresh = lookup.known && earlier !== undefined && (mixed || (!known && !foreign));
+      const fresh = lookup.known && earlier !== undefined && (mixed || !known);
       const result = await send(fresh ? { ...payload, rejectReplay: true } : payload, workspaceId);
       done();
       return result;

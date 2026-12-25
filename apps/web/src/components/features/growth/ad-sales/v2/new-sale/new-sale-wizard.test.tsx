@@ -1258,20 +1258,41 @@ it.each([["the same answers", "100"], ["other answers", "150"]])("records one de
   expect(server.paid()).toEqual([100]);
 });
 
-it.each([["planned", true], ["not planned", false]])("finishes on another device a sale whose post is %s, without moving its suggested time or recording it again", async (_, postReady) => {
-  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [{ ...ad("2026-06-16T14:00"), adSold: true }, ad("2026-06-16T18:10")] });
-  const server = saleServer(), sent = { paymentAmount: 100, placements: [{ channelId: "channel-1", scheduledAt: "2026-06-16T14:00:00.000Z" }] } as never;
-  server.deals.set("draft-device-1", { id: "sale-1", sent, postReady });
-  const { props } = renderSale({ onSubmit: server.onSubmit, savedDrafts: savedSale({ checkoutKey: "draft-device-1", selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100",
-    placements: [{ ...savedPlacement("channel-1", "a-24", "First ad"), autoTime: { time: "14:00", free: true } }] }) });
-  await openSaved(); await timesKnown();
-  await next();
-  await priced("100");
-  await next(); await next();
-  await next("Record the sale");
-  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
-  expect([...server.deals]).toMatchObject([["draft-device-1", { postReady: true }]]);
-});
+const pickOnFirstStep = async (field: string, option: string) => {
+  fireEvent.click(button("Step 1"));
+  vi.advanceTimersByTime(400);
+  fireEvent.click(button(field));
+  fireEvent.click(await screen.findByRole("option", { name: name => name.endsWith(option) }));
+  await waitFor(() => expect(button(field)).toHaveTextContent(option));
+  await next(); await next(); await timesKnown();
+};
+it.each([["the seller", "First ad", () => pickOnFirstStep("Sold by", "Not assigned"), { assignedMemberId: null }],
+  ["the origin", "First ad", () => pickOnFirstStep("Origin", "telega.io"), { origin: "TELEGA_IO" }],
+  ["the post", "Edited ad", async () => {}, { placements: [{ managedPostDraft: { text: "Edited ad" } }] }]])(
+  "keeps %s changed here when another device has recorded the draft, and records it only as a new sale", async (_, text, change, expected) => {
+    schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [{ ...ad("2026-06-16T14:00"), adSold: true }, ad("2026-06-16T18:10")] });
+    // Another device recorded the deal; the server does not compare the seller, the origin and the post.
+    const server = saleServer(), sent = { paymentAmount: 100, placements: [{ channelId: "channel-1", scheduledAt: "2026-06-16T14:00:00.000Z" }] } as never, onDeleteSavedDraft = vi.fn();
+    server.deals.set("draft-device-1", { id: "sale-1", sent, postReady: true });
+    const { props } = renderSale({ onSubmit: server.onSubmit, onDeleteSavedDraft, savedDrafts: savedSale({ checkoutKey: "draft-device-1", assignedMemberId: "member-1", selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100",
+      placements: [savedPlacement("channel-1", "a-24", text)] }) });
+    await openSaved(); await timesKnown();
+    await change();
+    await next();
+    await priced("100");
+    await next(); await next();
+    await next("Record the sale");
+    await alertSays("already recorded with the earlier answers");
+    expect(screen.getByRole("link", { name: "Open the deal" })).toHaveAttribute("href", "/ad-sales/sales?saleId=sale-1");
+    expect(server.onSubmit).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(onDeleteSavedDraft).not.toHaveBeenCalled();
+    fireEvent.click(button("Record as a new one"));
+    await next("Record the sale");
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect(server.onSubmit.mock.calls[0][0]).toMatchObject(expected);
+    expect(server.deals.size).toBe(2);
+  });
 
 it("sends a copy of a draft saved on another device under its key, also weeks later", async () => {
   schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-07-20T14:00")] });
