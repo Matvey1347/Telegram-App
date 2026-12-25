@@ -18,6 +18,6 @@ export function scheduledPostTransport(post: ScheduledPost) {
 
 /** `scheduledPostTransport` for the database; the integration test holds the two together. */
 export const scheduledTransportSql = Prisma.sql`CASE
-  WHEN p."scheduleMode" = 'TELEGRAM_NATIVE' OR cardinality(p."telegramScheduledMessageIds") > 0 THEN 'MTPROTO'
+  WHEN p."scheduleMode" = 'TELEGRAM_NATIVE' OR COALESCE(cardinality(p."telegramScheduledMessageIds"), 0) > 0 THEN 'MTPROTO'
   WHEN p."scheduleMode" = 'LOCAL' AND p."botOnlySchedule" THEN 'BOT'
   ELSE COALESCE(p."sourceType"::text, 'UNKNOWN') END`;

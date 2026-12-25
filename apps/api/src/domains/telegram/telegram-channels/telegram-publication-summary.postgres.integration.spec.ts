@@ -195,20 +195,24 @@ integration('publication summary in PostgreSQL', () => {
     for (const scheduleMode of [null, 'LOCAL', 'TELEGRAM_NATIVE', 'BATCH'])
       for (const botOnlySchedule of [true, false])
         for (const sourceType of [null, 'BOT', 'MTPROTO'] as const)
-          for (const telegramScheduledMessageIds of [[], ['1']])
-            await qa.post(channelId, {
+          for (const telegramScheduledMessageIds of [[], ['1'], null]) {
+            const { id } = await qa.post(channelId, {
               scheduleMode,
               botOnlySchedule,
               sourceType,
-              telegramScheduledMessageIds,
+              telegramScheduledMessageIds: telegramScheduledMessageIds ?? [],
             });
+            // The column allows NULL, though the client itself never writes it.
+            if (!telegramScheduledMessageIds)
+              await db.$executeRaw`UPDATE "TelegramManagedPost" SET "telegramScheduledMessageIds" = NULL WHERE id = ${id}`;
+          }
     const posts = await db.telegramManagedPost.findMany({
       where: { telegramChannelId: channelId },
     });
     const inSql = await db.$queryRaw<Array<{ id: string; sender: string }>>(
       Prisma.sql`SELECT p.id, ${scheduledTransportSql} AS sender FROM "TelegramManagedPost" p WHERE p."telegramChannelId" = ${channelId}`,
     );
-    expect(posts).toHaveLength(48);
+    expect(posts).toHaveLength(72);
     expect(new Map(inSql.map(({ id, sender }) => [id, sender]))).toEqual(
       new Map(posts.map((post) => [post.id, scheduledPostTransport(post)])),
     );
