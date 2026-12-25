@@ -8,6 +8,7 @@ import type {
   TelegramCrmMtprotoDialog,
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import { guardCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
 
 @Injectable()
@@ -32,6 +33,19 @@ export class TelegramCrmDialogBatchWriter {
   }) {
     const result = await this.prisma.$transaction(
       async (tx) => {
+        // Chats removed for good are skipped before anything about them is written.
+        const { blocked, allowedAt } = await guardCrmBlockedChats(
+          tx,
+          context,
+          context.dialogs.map((item) => item.peer.telegramUserId),
+        );
+        if (blocked.size)
+          context = {
+            ...context,
+            dialogs: context.dialogs.filter(
+              (item) => !blocked.has(item.peer.telegramUserId),
+            ),
+          };
         let importedPeers = 0;
         const telegramUserIds = [
           ...new Set(context.dialogs.map((item) => item.peer.telegramUserId)),
@@ -317,6 +331,8 @@ export class TelegramCrmDialogBatchWriter {
                 mtprotoAccountId: context.accountId,
                 telegramDialogId: dialog.telegramDialogId,
                 telegramAccessHash: dialog.peer.telegramAccessHash,
+                messagesHiddenBefore:
+                  allowedAt.get(dialog.peer.telegramUserId) ?? null,
                 unreadCount: context.preserveUnread ? 0 : dialog.unreadCount,
                 readState:
                   !context.preserveUnread && dialog.unreadCount > 0
