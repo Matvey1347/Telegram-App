@@ -28,7 +28,7 @@ const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => (
 const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT"): DashboardPublication =>
   ({ id, channelId: "city", title: id, kind, status: "SCHEDULED", at: at(time), managedPostId: id });
 
-function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], shell = false) {
+function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], opened: "ads" | "as is" = "ads", shell = false) {
   const onOpenSale = vi.fn();
   const now = over.now ?? new Date(at("11:20"));
   vi.setSystemTime(now);
@@ -38,6 +38,8 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
   } as unknown as DayCalendar} /></QueryClientProvider>, shell ? { wrapper: ({ children }) => <CreateWindowHost pathname="/">{children}</CreateWindowHost> } : undefined);
+  // The board opens with every publication; most cases below are about the ads alone.
+  if (opened === "ads") fireEvent.click(screen.getByRole("button", { name: "Ads" }));
   return onOpenSale;
 }
 const columns = () => screen.queryAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
@@ -50,7 +52,16 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
-  it("starts with ad slots only and shows every publication of the day on a tap", () => {
+  it("shows the posts at once and narrows to ads only when asked", () => {
+    show({}, undefined, undefined, "as is");
+    expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ads" }));
+    expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+    expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+  });
+
+  it("narrows to ad slots and shows every publication of the day on a tap", () => {
     show();
     // 08:00 has passed unsold: it stays till the end of the day, but is no longer offered or counted.
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:30"]);
@@ -309,7 +320,7 @@ describe("day board", () => {
 
   it("opens the sale of a free slot over the main page, with its channel and time, and keeps the post a page", async () => {
     window.history.replaceState(null, "", "/new");
-    show({}, undefined, undefined, true);
+    show({}, undefined, undefined, "ads", true);
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
     const sheet = screen.getByRole("dialog", { name: "today, 18:30" });
     expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([

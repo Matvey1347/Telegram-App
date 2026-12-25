@@ -24,14 +24,14 @@ import { channelName } from "@/lib/channel-name";
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
-/** Channels × slots of one day. Starts with ad slots only; one button shows every publication. */
+/** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
   const { days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
   const [picked, setPicked] = useState(days[0]);
   const day = days.includes(picked) ? picked : days[0];
-  const [mode, setMode] = useState<BoardMode>("ads");
+  const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
