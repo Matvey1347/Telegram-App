@@ -535,7 +535,7 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   private reconcilePlacementMetrics(workspaceId: string, placementId: string) {
     return publicationLifecycle.reconcilePlacementMetrics(this.operations, workspaceId, placementId);
   }
-  private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean } = {}) {
+  private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean; dueAt?: Date } = {}) {
     return placementDeletion.deletePublishedPlacement(this.operations, workspaceId, placementId, options);
   }
   private deletePlacementMessagesWithMtproto(workspaceId: string, channel: {

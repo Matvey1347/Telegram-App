@@ -26,7 +26,12 @@ export async function deletePublishedPlacement(
   >,
   workspaceId: string,
   placementId: string,
-  options: { notifyScheduler?: boolean } = {},
+  /**
+   * `dueAt` is given by the pass over due ads: the term can be moved after the
+   * pass chose them, so it is read again right before Telegram is asked. An ad
+   * that is no longer due stays, and the answer is null.
+   */
+  options: { notifyScheduler?: boolean; dueAt?: Date } = {},
 ) {
   const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId },
@@ -59,6 +64,14 @@ export async function deletePublishedPlacement(
   if (!selectedSource) {
     throw new BadRequestException('No connected source can delete this placement');
   }
+  if (
+    options.dueAt &&
+    !(await operations.prisma.telegramAdSalePlacement.findFirst({
+      where: { id: placementId, workspaceId, ...adDeletionReadyWhere(options.dueAt) },
+      select: { id: true },
+    }))
+  )
+    return null;
 
   if (selectedSource.sourceType === TelegramSourceType.MTPROTO) {
     await operations.deletePlacementMessagesWithMtproto(
@@ -255,10 +268,12 @@ export async function processDueDeletionBatch(
         deferred += 1;
         continue;
       }
-      await operations.deletePublishedPlacement(item.workspaceId, item.id, {
+      const deleted = await operations.deletePublishedPlacement(item.workspaceId, item.id, {
         notifyScheduler: false,
+        dueAt: now,
       });
-      processed += 1;
+      if (deleted) processed += 1;
+      else deferred += 1;
     } catch (error) {
       failed += 1;
       await operations.prisma.telegramAdSalePlacement.update({

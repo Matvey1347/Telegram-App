@@ -1527,6 +1527,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(remove).toHaveBeenCalledWith('ws-1', 'placement-1', {
       notifyScheduler: false,
+      dueAt: new Date('2026-08-28T08:31:00.000Z'),
     });
   });
 

@@ -44,6 +44,11 @@ type ManagedPostDeletionCandidate = {
   };
 };
 
+/** The posts whose removal time was not moved since they were chosen. */
+type StillDue = (
+  posts: ManagedPostDeletionCandidate[],
+) => Promise<ManagedPostDeletionCandidate[]>;
+
 export type ManagedPostRemoteDeletionResult = {
   considered: number;
   deleted: number;
@@ -73,14 +78,26 @@ export class TelegramManagedPostRemoteDeletionService {
     managedPostIds: string[];
     exactNativeSchedules?: boolean;
     expectedVersion?: { postId: string; updatedAt: Date };
+    /**
+     * Delete only posts whose own removal time is still not later than this. The
+     * time can be moved after the caller chose the posts, so it is read again
+     * right before Telegram is asked. A post that was moved is only skipped.
+     */
+    dueAt?: Date;
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
     const version = input.expectedVersion;
     const scope = version
       ? { AND: { id: version.postId, updatedAt: version.updatedAt } }
       : {};
+    const { dueAt } = input;
     const posts = await this.prisma.telegramManagedPost.findMany({
-      where: { id: { in: ids }, workspaceId: input.workspaceId, ...scope },
+      where: {
+        id: { in: ids },
+        workspaceId: input.workspaceId,
+        ...scope,
+        ...(dueAt ? { deleteAt: { lte: dueAt } } : {}),
+      },
       select: {
         id: true,
         origin: true,
@@ -109,8 +126,26 @@ export class TelegramManagedPostRemoteDeletionService {
       },
     });
     const found = new Map(posts.map((post) => [post.id, post]));
-    const results: ManagedPostRemoteDeletionResult['results'] = ids
-      .filter((id) => !found.has(id))
+    const missing = ids.filter((id) => !found.has(id));
+    const moved = new Set(dueAt ? missing : []);
+    const stillDue: StillDue = async (chosen) => {
+      if (!dueAt || !chosen.length) return chosen;
+      const due = await this.prisma.telegramManagedPost.findMany({
+        where: {
+          id: { in: chosen.map((post) => post.id) },
+          workspaceId: input.workspaceId,
+          deleteAt: { lte: dueAt },
+        },
+        select: { id: true },
+      });
+      const dueIds = new Set(due.map((post) => post.id));
+      return chosen.filter((post) => {
+        if (!dueIds.has(post.id)) moved.add(post.id);
+        return dueIds.has(post.id);
+      });
+    };
+    const results: ManagedPostRemoteDeletionResult['results'] = missing
+      .filter((id) => !moved.has(id))
       .map((postId) => ({
         postId,
         success: false,
@@ -147,6 +182,7 @@ export class TelegramManagedPostRemoteDeletionService {
                   input.workspaceId,
                   channelPosts[0].telegramChannelId,
                   channelPosts,
+                  stillDue,
                 ),
           ),
       );
@@ -171,6 +207,7 @@ export class TelegramManagedPostRemoteDeletionService {
         post.telegramRemoteStatus !==
           TelegramManagedPostRemoteStatus.AUTO_DELETED &&
         !nativeScheduleIds.has(post.id) &&
+        !moved.has(post.id) &&
         post.telegramMessageIds.length > 0,
     );
     const withoutRemoteIds = posts.filter(
@@ -178,6 +215,7 @@ export class TelegramManagedPostRemoteDeletionService {
         post.telegramRemoteStatus !==
           TelegramManagedPostRemoteStatus.AUTO_DELETED &&
         !nativeScheduleIds.has(post.id) &&
+        !moved.has(post.id) &&
         post.telegramMessageIds.length === 0,
     );
     results.push(
@@ -199,7 +237,12 @@ export class TelegramManagedPostRemoteDeletionService {
         channelGroups
           .slice(index, index + CHANNEL_DELETE_CONCURRENCY)
           .map(([channelId, channelPosts]) =>
-            this.deleteChannelPosts(input.workspaceId, channelId, channelPosts),
+            this.deleteChannelPosts(
+              input.workspaceId,
+              channelId,
+              channelPosts,
+              stillDue,
+            ),
           ),
       );
       for (const outcome of outcomes) {
@@ -236,7 +279,7 @@ export class TelegramManagedPostRemoteDeletionService {
     return {
       considered: ids.length,
       deleted: deletedPostIds.length,
-      skipped: alreadyDeleted.length,
+      skipped: alreadyDeleted.length + moved.size,
       failed,
       results,
     };
@@ -352,6 +395,7 @@ export class TelegramManagedPostRemoteDeletionService {
     workspaceId: string,
     channelId: string,
     posts: ManagedPostDeletionCandidate[],
+    stillDue: StillDue,
   ) {
     const sources = await this.sourceAccess.sourcesForChannel(
       workspaceId,
@@ -401,7 +445,7 @@ export class TelegramManagedPostRemoteDeletionService {
       );
       const deletedPostIds: string[] = [];
       const results: ManagedPostRemoteDeletionResult['results'] = [];
-      for (const post of posts) {
+      for (const post of await stillDue(posts)) {
         const stillScheduled = post.telegramScheduledMessageIds.some((id) =>
           remoteScheduledIds.has(id),
         );
@@ -475,6 +519,7 @@ export class TelegramManagedPostRemoteDeletionService {
     workspaceId: string,
     channelId: string,
     channelPosts: ManagedPostDeletionCandidate[],
+    stillDue: StillDue,
   ) {
     const sources = await this.sourceAccess
       .sourcesForChannel(workspaceId, channelId)
@@ -487,8 +532,10 @@ export class TelegramManagedPostRemoteDeletionService {
     });
     const deletedPostIds: string[] = [];
     const results: ManagedPostRemoteDeletionResult['results'] = [];
-    for (const sourcePosts of bySource.values()) {
-      const source = this.selectDeletionSource(sources, sourcePosts[0]);
+    for (const chosenPosts of bySource.values()) {
+      const source = this.selectDeletionSource(sources, chosenPosts[0]);
+      const sourcePosts = await stillDue(chosenPosts);
+      if (!sourcePosts.length) continue;
       if (!source) {
         results.push(
           ...sourcePosts.map((post) => ({

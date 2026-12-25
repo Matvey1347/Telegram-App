@@ -273,10 +273,12 @@ describe('TelegramManagedPostReconciliationService automatic deletion', () => {
     expect(deletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-a',
       managedPostIds: ['post-a'],
+      dueAt: expect.any(Date),
     });
     expect(deletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-b',
       managedPostIds: ['post-b'],
+      dueAt: expect.any(Date),
     });
   });
 });
