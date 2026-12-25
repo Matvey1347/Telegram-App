@@ -3,7 +3,7 @@ id: 9818
 title: Мастер «Продажа рекламы» v2, подписи и мелочи как в прототипе
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 10
 depends: [9712, 9811, 9844]
 origin: owner
