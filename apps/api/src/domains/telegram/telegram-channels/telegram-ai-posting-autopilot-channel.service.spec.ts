@@ -111,7 +111,16 @@ describe('AI Posting Autopilot channel execution', () => {
     };
     const auth = { require: jest.fn() };
     const service = new TelegramAiPostingAutopilotChannelService(
-      prisma as never,
+      Object.assign(Object.create(prisma), {
+        telegramManagedPost: {
+          ...prisma.telegramManagedPost,
+          // Stock fixtures are drafts, not the organic bookings read for the daily limit.
+          findMany: (args: { select?: { revisions?: unknown } }) =>
+            args.select?.revisions
+              ? Promise.resolve([])
+              : (prisma.telegramManagedPost.findMany(args) as Promise<unknown[]>),
+        },
+      }),
       generator as never,
       testRuns as never,
       calendar as never,

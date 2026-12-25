@@ -16,7 +16,14 @@ const paymentSelect = {
     ...adSaleRecognitionPaymentSelect,
     updatedAt: true,
     sale: {
-      select: { ...adSaleRecognitionPaymentSelect.sale.select, title: true },
+      select: {
+        ...adSaleRecognitionPaymentSelect.sale.select,
+        title: true,
+        dealKind: true,
+        advertiserNameSnapshot: true,
+        advertiserName: true,
+        assignedMemberId: true,
+      },
     },
     allocations: {
       select: {
@@ -72,6 +79,9 @@ type TransactionWithPayment = Prisma.TransactionGetPayload<{
 
 export function getTransactionAdSalePayment(
   row: TransactionWithPayment,
+  /** The client belongs to Sales, so only a member who sees this deal there gets the name. */
+  seesSale: (sale: { assignedMemberId: string | null }) => boolean = () =>
+    false,
 ): TransactionAdSalePayment | null {
   const payment =
     row.telegramAdSalePayment ?? row.telegramAdSalePaymentReversal;
@@ -117,10 +127,18 @@ export function getTransactionAdSalePayment(
       };
     },
   );
+  const { advertiserNameSnapshot, advertiserName, dealKind } = payment.sale;
+  const client =
+    seesSale(payment.sale) &&
+    [advertiserNameSnapshot, advertiserName]
+      .map((name) => name?.replace(/^[\s@]+/, '').trim())
+      .find(Boolean);
   return {
     id: payment.id,
     saleId: payment.sale.id,
+    ...(client ? { client, dealKind } : {}),
     saleTitle: payment.sale.title ?? 'Ad sale',
+    ...(payment.sale.title === null ? { untitled: true } : {}),
     paidAt: payment.paidAt.toISOString(),
     updatedAt: payment.updatedAt.toISOString(),
     status: payment.status,
