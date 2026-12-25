@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 // Git side of the local preview (task 180): a persistent `local-preview`
@@ -42,12 +42,12 @@ export function git(cwd, args, { allowFail = false } = {}) {
   return { ok: result.status === 0, out, code: result.status };
 }
 
-/** A failed fetch is "gone" only when origin answers and does not list the ref; no answer is an error. */
+/** A failed fetch is "gone" only when origin answers and does not list the ref; anything else is an error. */
 function fetchRemoteRef(cwd, source, destination) {
   if (git(cwd, ["fetch", "origin", `+${source}:${destination}`], { allowFail: true }).ok) return true;
   const listing = git(cwd, ["ls-remote", "--exit-code", "origin", source], { allowFail: true });
-  if (!listing.ok && listing.code !== 2) throw new Error("origin недоступен (сеть?), состояние превью не менялось");
-  return false;
+  if (listing.code === 2) return false;
+  throw new Error(listing.ok ? "ветка есть на origin, но git fetch не удался" : "origin недоступен (сеть?), состояние превью не менялось");
 }
 
 /** Fetches the target and returns the ref to merge, or null when it does not exist. */
@@ -85,12 +85,33 @@ function planMerge(cwd, base, ref, label) {
   return { status: "merged", commit: git(cwd, [...identity, "commit-tree", tree, "-p", base, "-p", ref, "-m", `local-preview: ${label}`]).out };
 }
 
+/** Untracked files, ignored ones included, on the paths `commit` adds: git silently overwrites the ignored ones. */
+function localFilesInTheWay(cwd, before, commit) {
+  const added = git(cwd, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", before, commit]).out.split("\0").filter(Boolean);
+  const present = new Set();
+  for (const file of added) {
+    const parts = file.split("/");
+    for (let depth = 1; depth <= parts.length; depth += 1) {
+      const path = parts.slice(0, depth).join("/");
+      const stat = lstatSync(join(cwd, path), { throwIfNoEntry: false });
+      if (!stat) break;
+      if (stat.isDirectory() && depth < parts.length) continue;
+      present.add(path);
+      break;
+    }
+  }
+  if (!present.size) return [];
+  return git(cwd, ["--literal-pathspecs", "ls-files", "--others", "-z", "--", ...present]).out.split("\0").filter(Boolean);
+}
+
 /**
  * Moves the preview worktree to a finished commit in one step; the hot-reload
  * stack never sees conflict markers or a half-built preview. `--keep` refuses
  * to overwrite a file with uncommitted edits and leaves the others alone.
  */
-function switchTo(cwd, commit) {
+function switchTo(cwd, before, commit) {
+  const local = localFilesInTheWay(cwd, before, commit);
+  if (local.length) throw new Error(`Обновление перезаписало бы локальные файлы worktree превью, ничего не тронуто. Перенеси их и повтори: ${local.slice(0, 5).join(", ")}`);
   // A touched but unchanged file (touchApiEntry) must not look edited.
   git(cwd, ["update-index", "-q", "--refresh"], { allowFail: true });
   git(cwd, ["reset", "--keep", commit]);
@@ -101,7 +122,7 @@ export function mergeRef(cwd, ref, label) {
   const before = git(cwd, ["rev-parse", "HEAD"]).out;
   const { status, commit, conflicts } = planMerge(cwd, before, ref, label);
   if (status === "conflict") return { status, files: [], conflicts };
-  if (status === "merged") switchTo(cwd, commit);
+  if (status === "merged") switchTo(cwd, before, commit);
   return { status, files: changedFiles(cwd, before, commit) };
 }
 
@@ -144,8 +165,17 @@ function holdsRewrittenVersion(cwd, head, { target, ref }) {
   return Boolean(oldTip) && !isAncestor(cwd, oldTip, ref);
 }
 
-/** Some version of the branch is visible in `head`, by its own merge or through a branch built on it. */
-const isInPreview = (cwd, head, { target, ref }) => mergedTips(cwd, head, target).length > 0 || Boolean(ref && isAncestor(cwd, ref, head));
+/**
+ * Some version of the branch is visible in `head`. A tracked branch without a
+ * conflict marker always is: it is listed only after a merge, and a rebuild
+ * never drops it. A marked one is when it has its own merge there or shares
+ * commits with `head` that main does not have (it came with a branch built on it).
+ */
+function isInPreview(cwd, head, { target, ref }) {
+  if (!target.conflict || mergedTips(cwd, head, target).length > 0) return true;
+  const shared = ref && git(cwd, ["merge-base", ref, head], { allowFail: true }).out;
+  return Boolean(shared) && !isAncestor(cwd, shared, MAIN);
+}
 
 /** What a branch lost by a rebuild has to be reconciled with: origin/main first, else the branches merged before it. */
 function blockedBy(cwd, entry, entries) {
@@ -234,7 +264,7 @@ export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {
     if (key(held) !== key(next.held)) notes.push(...heldLines(next));
     return { state: next, files: [], notes };
   }
-  switchTo(cwd, plan.head);
+  switchTo(cwd, before, plan.head);
   if (rebuilt) notes.push(`превью пересобрано с нуля из origin/main (${rebuilt})`);
   if (held) notes.push("ветки сведены, превью снова обновляется с origin/main");
   const refs = plan.entries.map(({ target, result }) => {

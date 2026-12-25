@@ -320,6 +320,52 @@ test("uncommitted edits in the preview worktree survive a refresh", () => {
   assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "edited by hand\n");
 });
 
+test("a branch that reached the stand only through a branch built on it is not lost by a rebuild", () => {
+  for (const amended of [false, true]) {
+    const { agent, preview, branch } = fixture();
+    branch("feat", "a.txt", "from feat\n");
+    run(agent, "checkout", "-b", "stack"); writeFileSync(join(agent, "b.txt"), "stack\n");
+    run(agent, "commit", "-am", "stack"); run(agent, "push", "origin", "stack");
+    const refs = ["stack", "feat"].map((name) => ({ kind: "branch", name }));
+    assert.deepEqual(refs.map((target) => mergeRef(preview, fetchTarget(preview, target), target.name).status), ["merged", "up-to-date"]);
+    const head = run(preview, "rev-parse", "HEAD");
+    run(agent, "push", "origin", "--delete", "stack");
+    run(agent, "checkout", "feat"); writeFileSync(join(agent, "a.txt"), "feat v2\n");
+    run(agent, "commit", "-a", "-m", "v2", ...(amended ? ["--amend"] : [])); run(agent, "push", "-f", "origin", "feat");
+    pushMain(agent, "a.txt", "from main\n");
+    const result = refreshPreview(preview, { refs });
+    assert.equal(run(preview, "rev-parse", "HEAD"), head);
+    assert.deepEqual(result.state.held.blocked.map((entry) => entry.label), ["feat"]);
+  }
+});
+
+test("a fetch that fails for an existing branch does not mean the branch is gone", () => {
+  const { agent, preview, state, head } = heldFixture();
+  run(agent, "checkout", "feat-b"); writeFileSync(join(agent, "b.txt"), "b v2\n"); run(agent, "commit", "-am", "v2"); run(agent, "push", "origin", "feat-b");
+  writeFileSync(join(preview, ".git/refs/remotes/origin/feat-b.lock"), "");
+  const result = refreshPreview(preview, state);
+  assert.equal(run(preview, "rev-parse", "HEAD"), head);
+  assert.deepEqual(result.state.refs, state.refs);
+  assert.match(result.notes.join("\n"), /feat-b: .*оставлена в списке/u);
+});
+
+test("an ignored local file is not overwritten when main starts to track its path", () => {
+  for (const path of ["config.local", "local.d/[id].txt"]) {
+    const { agent, preview } = fixture();
+    pushMain(agent, ".gitignore", "config.local\nlocal.d\n");
+    refreshPreview(preview, { refs: [] });
+    const head = run(preview, "rev-parse", "HEAD");
+    const mine = path.split("/")[0]; // the second case: a local file where main brings a folder
+    writeFileSync(join(preview, mine), "mine\n");
+    run(agent, "checkout", "-B", "work", "origin/main");
+    mkdirSync(dirname(join(agent, path)), { recursive: true }); writeFileSync(join(agent, path), "main\n");
+    run(agent, "add", "-f", path); run(agent, "commit", "-m", "track"); run(agent, "push", "origin", "HEAD:main");
+    assert.throws(() => refreshPreview(preview, { refs: [] }), new RegExp(`${mine}`, "u"));
+    assert.equal(run(preview, "rev-parse", "HEAD"), head);
+    assert.equal(readFileSync(join(preview, mine), "utf8"), "mine\n");
+  }
+});
+
 test("a state file written before the conflict marker still loads", () => {
   const file = join(mkdtempSync(join(tmpdir(), "preview-state-")), "state.json");
   const old = { refs: [{ kind: "branch", name: "feat-a" }, { kind: "pr", number: 5 }], pending: { install: true, restart: true } };
