@@ -172,6 +172,22 @@ it("opens the other lists over the current tab and returns to it", async () => {
   expect(window.location.hash).toBe("#transactions");
 });
 
+it("closes an editor when its underlying window is dismissed or navigated away", async () => {
+  openMoney("transfers");
+  const list = await screen.findByRole("dialog", { name: "Transfers between accounts" });
+  fireEvent.click(within(list).getByRole("button", { name: "New transfer" }));
+  expect(await screen.findByRole("heading", { name: "How much to transfer?" })).toBeInTheDocument();
+  fireEvent(list, new Event("cancel", { bubbles: false, cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "How much to transfer?" })).toBeNull());
+  expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole("button", { name: "New transfer" }));
+  await screen.findByRole("heading", { name: "How much to transfer?" });
+  act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "How much to transfer?" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Record money" }));
+  expect(screen.getByRole("dialog", { name: "Record money" })).toBeInTheDocument();
+});
+
 it("archives an account and opens its operations from the totals window", async () => {
   openMoney("manage");
   const list = await screen.findByRole("dialog", { name: "Accounts and totals" });

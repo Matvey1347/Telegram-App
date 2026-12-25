@@ -1,5 +1,5 @@
 import { Direction } from "./direction";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MoreVertical, Plus } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { Button, PageHeader } from "@/components/ui/v2/primitives";
@@ -27,6 +27,7 @@ const WINDOWS: Record<string, string> = { manage: "accounts", categories: "accou
 export function Money({ model }: { model: FinanceOverview }) {
   const { t } = useI18n();
   const hash = useSyncExternalStore(subscribe, section, () => "accounts");
+  const previousHash = useRef(hash);
   const [opened, setOpened] = useState<"cash" | "more" | null>(null);
   const close = () => setOpened(null);
   const { accounts, setEditor, accountPage, setAccountPage } = model;
@@ -35,7 +36,24 @@ export function Money({ model }: { model: FinanceOverview }) {
   const ledger = tab === "transactions";
   const show = (id: string) => switchTo(`${tab}/${id}`);
   // Closing a window is not a step to come back to.
-  const hide = () => window.location.replace("#" + tab);
+  const hide = () => {
+    if (model.editor) return setEditor(null);
+    if (model.deleting) return model.setDeleting(null);
+    window.location.replace("#" + tab);
+  };
+  useEffect(() => {
+    const onHashChange = () => {
+      const current = section();
+      const previousWindow = previousHash.current.split("/").at(-1) ?? "";
+      if (previousHash.current !== current && previousWindow in WINDOWS) {
+        if (model.editor) setEditor(null);
+        if (model.deleting) model.setDeleting(null);
+      }
+      previousHash.current = current;
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [setEditor, model.setDeleting, model.editor, model.deleting]);
   const openAccount = (account: Account) => {
     model.transactionFilters.setSearch("");
     model.transactionFilters.setType("all");

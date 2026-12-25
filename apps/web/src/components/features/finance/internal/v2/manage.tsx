@@ -109,11 +109,12 @@ export function CategoriesWindow({ model: m, onClose }: Props) {
   const groups = [["expense", t("money.expenses"), t("money.addExpenseCategory")], ["income", t("money.incomes"), t("money.addIncomeCategory")]] as const;
   const edit = (item: TransactionCategory) => m.setEditor({ kind: "category", item });
   return <Window title={t("money.categories")} onClose={onClose}>
+    {(m.currentCategories.error || m.currentCategories.isLoading) && <State query={m.currentCategories} empty={false} />}
     {groups.map(([type, title, add]) => {
       const items = (m.categories ?? []).filter(item => item.type === type);
       return <section key={type} aria-label={title}>
         <Heading>{title}</Heading>
-        <State query={m.currentCategories} empty={!items.length} />
+        {!m.currentCategories.error && !m.currentCategories.isLoading && <State query={m.currentCategories} empty={!items.length} />}
         {items.map(item => <WindowRow key={item.id} title={item.name} onClick={() => item.isSystem ? edit(item) : choose(item)}
           icon={<IconAvatar className="!size-10 !rounded-full" bordered={false} label={item.name} icon={item.iconPresentation} />}
           value={item.isSystem ? <span className="text-[13px] font-medium">{t("money.system")}</span> : undefined} />)}
