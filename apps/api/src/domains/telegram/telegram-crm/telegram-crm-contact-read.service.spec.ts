@@ -709,7 +709,7 @@ describe('TelegramCrmContactReadService', () => {
   });
 
   it('loads chat context without Deal, payment, task, or activity aggregates', async () => {
-    const row = contactRow();
+    const row = { ...contactRow(), telegramPhotoUrl: 'data:image/webp;base64,AAAA' };
     const findFirstArgs: Array<{ where: Record<string, unknown> }> = [];
     const findFirst = jest.fn((args: { where: Record<string, unknown> }) => {
       findFirstArgs.push(args);
@@ -733,6 +733,7 @@ describe('TelegramCrmContactReadService', () => {
     ).resolves.toMatchObject({
       id: 'contact-1',
       displayName: 'Ada Client',
+      photoUrl: 'data:image/webp;base64,AAAA',
       peers: [{ id: 'peer-1' }],
       conversationAccounts: [{ id: 'account-1' }, { id: 'account-2' }],
     });

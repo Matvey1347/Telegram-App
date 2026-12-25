@@ -9,10 +9,14 @@ const PHOTO_TIMEOUT_MS = 2400;
 const FAILURE_TTL_MS = 5 * 60_000;
 
 export class TelegramCrmProfilePhotos {
-  private readonly cache = new Map<string, {
-    result: Promise<string | undefined>;
-    retryAt?: number;
-  }>();
+  private readonly cache = new Map<
+    string,
+    {
+      result: Promise<string | undefined>;
+      retryAt?: number;
+      failure?: unknown;
+    }
+  >();
 
   constructor(private readonly client: TelegramClient) {}
 
@@ -30,33 +34,67 @@ export class TelegramCrmProfilePhotos {
       }
     }
     const signal = AbortSignal.timeout(PHOTO_TIMEOUT_MS);
-    for (let offset = 0; offset < pending.length && !signal.aborted; offset += DOWNLOAD_CONCURRENCY) {
-      await Promise.all(pending.slice(offset, offset + DOWNLOAD_CONCURRENCY).map(async (user) => {
-        const photo = await this.read(user, undefined, signal);
-        if (photo) photos.set(user, photo);
-      }));
+    for (
+      let offset = 0;
+      offset < pending.length && !signal.aborted;
+      offset += DOWNLOAD_CONCURRENCY
+    ) {
+      await Promise.all(
+        pending
+          .slice(offset, offset + DOWNLOAD_CONCURRENCY)
+          .map(async (user) => {
+            const photo = await this.read(user, undefined, signal);
+            if (photo) photos.set(user, photo);
+          }),
+      );
     }
     return photos;
   }
 
-  read(user: Api.User, peer?: Api.TypeInputPeer, signal = AbortSignal.timeout(PHOTO_TIMEOUT_MS)) {
-    if (!(user.photo instanceof Api.UserProfilePhoto)) return Promise.resolve(undefined);
+  read(
+    user: Api.User,
+    peer?: Api.TypeInputPeer,
+    signal = AbortSignal.timeout(PHOTO_TIMEOUT_MS),
+  ) {
+    if (!(user.photo instanceof Api.UserProfilePhoto))
+      return Promise.resolve(undefined);
     const photo = user.photo;
     const key = this.key(user, photo);
     const cached = this.cached(key);
     if (cached) return cached.result;
 
-    const entry: { result: Promise<string | undefined>; retryAt?: number } = {
-      result: Promise.resolve().then(() => this.download(peer ?? getInputPeer(user), photo, signal))
-        .catch(() => undefined)
+    const entry: {
+      result: Promise<string | undefined>;
+      retryAt?: number;
+      failure?: unknown;
+    } = {
+      result: Promise.resolve()
+        .then(() => this.download(peer ?? getInputPeer(user), photo, signal))
+        .catch((error: unknown) => {
+          entry.failure = error;
+          return undefined;
+        })
         .then((result) => {
           if (!result) entry.retryAt = Date.now() + FAILURE_TTL_MS;
           return result;
         }),
     };
     this.cache.set(key, entry);
-    if (this.cache.size > CACHE_LIMIT) this.cache.delete(this.cache.keys().next().value!);
+    if (this.cache.size > CACHE_LIMIT)
+      this.cache.delete(this.cache.keys().next().value!);
     return entry.result;
+  }
+
+  /** Like `read`, but a failed Telegram download (flood wait, timeout) is thrown, not taken for "no photo". */
+  async require(user: Api.User, peer?: Api.TypeInputPeer) {
+    const result = await this.read(user, peer);
+    if (result || !(user.photo instanceof Api.UserProfilePhoto)) return result;
+    const failure = this.cache.get(this.key(user, user.photo))?.failure;
+    if (failure)
+      throw failure instanceof Error
+        ? failure
+        : new Error('PHOTO_DOWNLOAD_FAILED');
+    return result;
   }
 
   private key(user: Api.User, photo: Api.UserProfilePhoto) {
@@ -72,18 +110,29 @@ export class TelegramCrmProfilePhotos {
     return entry;
   }
 
-  private async download(peer: Api.TypeInputPeer, photo: Api.UserProfilePhoto, signal: AbortSignal) {
+  private async download(
+    peer: Api.TypeInputPeer,
+    photo: Api.UserProfilePhoto,
+    signal: AbortSignal,
+  ) {
     const bytes = await this.client.downloadFile(
-      new Api.InputPeerPhotoFileLocation({ peer, photoId: photo.photoId, big: false }),
+      new Api.InputPeerPhotoFileLocation({
+        peer,
+        photoId: photo.photoId,
+        big: false,
+      }),
       { dcId: photo.dcId, signal, requestTimeout: 2000 },
     );
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 256 * 1024) return undefined;
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 256 * 1024)
+      return undefined;
+    // Unreadable bytes are "no photo"; only the Telegram request itself may fail.
     const image = await sharp(bytes, { limitInputPixels: 1024 * 1024 })
       .rotate()
       .resize(96, 96, { fit: 'cover', withoutEnlargement: true })
       .webp({ quality: 78 })
-      .toBuffer();
-    if (image.length > 6 * 1024) return undefined;
+      .toBuffer()
+      .catch(() => undefined);
+    if (!image || image.length > 6 * 1024) return undefined;
     return `data:image/webp;base64,${image.toString('base64')}`;
   }
 }
