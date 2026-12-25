@@ -14,6 +14,13 @@ vi.mock("@/components/features/growth/ad-sales/pay-leads-modal", () => ({
 }));
 vi.mock("@/components/features/growth/ad-sales/use-ad-sales-channels", () => ({ useAdSalesChannels: () => ({ channels: [{ id: "city" }] }) }));
 
+vi.mock("@/components/features/growth/ad-campaigns/promotion-create-window", () => ({
+  PromotionCreateWindow: ({ slot }: { slot: { channelId: string } | null }) => <div role="dialog" aria-label="promotion">{slot?.channelId}</div>,
+}));
+vi.mock("@/components/features/finance/internal/finance-create-window", () => ({
+  FinanceCreateWindow: () => <div role="dialog" aria-label="finance" />,
+}));
+
 beforeEach(() => {
   i18n.loaded = false;
   i18n.ensureNamespaces.mockClear();
@@ -32,4 +39,12 @@ it("gives the leads payment the channels of the workspace", () => {
   i18n.loaded = true;
   render(<CreateWindows kind="pay-leads" slot={null} onClose={vi.fn()} />);
   expect(screen.getByRole("dialog", { name: "pay leads" })).toHaveTextContent("city");
+});
+
+it("gives the promotion its free place and opens the finance window", () => {
+  i18n.loaded = true;
+  const { rerender } = render(<CreateWindows kind="mutual-promotion" slot={{ channelId: "city", at: "2026-12-22T18:30:00.000Z" }} onClose={vi.fn()} />);
+  expect(screen.getByRole("dialog", { name: "promotion" })).toHaveTextContent("city");
+  rerender(<CreateWindows kind="finance" slot={null} onClose={vi.fn()} />);
+  expect(screen.getByRole("dialog", { name: "finance" })).toBeVisible();
 });
