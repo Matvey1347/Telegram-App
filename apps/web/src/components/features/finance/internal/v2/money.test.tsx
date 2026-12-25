@@ -323,6 +323,47 @@ it.each([["income", "Income", "+ Income category"], ["expense", "Expenses", "+ E
     await waitFor(() => expect(transactionCategoriesApi.remove).toHaveBeenLastCalledWith(type));
   });
 
+it("closes an editor when its underlying window is dismissed or navigated away", async () => {
+  openMoney("transfers");
+  const list = await screen.findByRole("dialog", { name: "Transfers between accounts" });
+  fireEvent.click(within(list).getByRole("button", { name: "New transfer" }));
+  expect(await screen.findByRole("heading", { name: "How much to transfer?" })).toBeInTheDocument();
+  fireEvent(list, new Event("cancel", { bubbles: false, cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "How much to transfer?" })).toBeNull());
+  expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole("button", { name: "New transfer" }));
+  await screen.findByRole("heading", { name: "How much to transfer?" });
+  act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "How much to transfer?" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Record money" }));
+  expect(screen.getByRole("dialog", { name: "Record money" })).toBeInTheDocument();
+});
+
+it("shows the category loading state once while both groups load", async () => {
+  vi.mocked(transactionCategoriesApi.listAll).mockReturnValueOnce(new Promise(() => {}));
+  openMoney("categories");
+  await screen.findByRole("region", { name: "Income" });
+  expect(screen.getAllByText("…", { selector: "[role=status]" })).toHaveLength(1);
+});
+
+it("keeps a transfer editor and its entered amount when navigation is attempted during a failed save", async () => {
+  let fail!: (reason: Error) => void;
+  vi.mocked(transfersApi.update).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  openMoney("transfers");
+  fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
+  fireEvent.change(amount, { target: { value: "150" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(transfersApi.update).toHaveBeenCalled());
+  const list = screen.getByRole("dialog", { name: "Transfers between accounts" });
+  fireEvent(list, new Event("cancel", { bubbles: false, cancelable: true }));
+  act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+  await act(async () => { fail(new Error("save failed")); });
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(150);
+  expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
+});
+
 it("archives an account, restores it and opens its operations", async () => {
   openMoney("accounts");
   fireEvent.click(await screen.findByRole("button", { name: /Bank/ }));

@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { DashboardComparison, DashboardTheoryOutcome } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
-import { Button, Modal } from "@/components/ui/v2/primitives";
+import { Button, Modal, StatusPill } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DashboardPeriod } from "../dashboard-period";
 import { useTheoryReportItems } from "../dashboard-theory-period-report";
@@ -51,7 +51,7 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
 }
 
 function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: DashboardComparison["postcardTheory"]; period: DashboardPeriod }) {
-  const { query, selected, isVp, selection, selectedEvidence, complete, busy } = useDashboardTheories({ evidence, period });
+  const { query, selected, isVp, selection, selectedEvidence, complete, reopen, busy } = useDashboardTheories({ evidence, period, latestWhenIdle: true });
   const [verdict, setVerdict] = useState<DashboardTheoryOutcome>();
   const report = selectedEvidence?.periodReport;
   const items = useTheoryReportItems(report, ru);
@@ -61,9 +61,8 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
   if (!selected) return null;
   const day = (value: string) => new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { day: "numeric", month: "short", timeZone: "UTC" })
     .format(new Date(`${value}T00:00:00Z`)).replace(".", "");
-  // Right after a verdict the card keeps the finished test and says how it ended.
-  const state = !selected.endedOn ? (ru ? "сегодня, идёт" : "today, running")
-    : `${day(selected.endedOn)}, ${selected.outcome === "SUCCESS" ? (ru ? "успешно" : "successful") : ru ? "неуспешно" : "unsuccessful"}`;
+  const state = selected.endedOn ? day(selected.endedOn) : ru ? "сегодня, идёт" : "today, running";
+  const success = selected.outcome === "SUCCESS";
   const title = isVp ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title;
   return (
     <div className={styles.card}>
@@ -91,6 +90,16 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
           {ru ? "Неуспешно" : "Unsuccessful"}
         </Button>
       </div>}
+      {/* The verdict stays on the card until the next test, so a mistake can be taken back later too. */}
+      {selected.endedOn && <dl className={styles.rows}><div>
+        <dt>{ru ? "Итог" : "Result"}</dt>
+        <dd className="flex flex-wrap items-center justify-end gap-x-3">
+          <StatusPill tone={success ? "paid" : "error"} value={success ? (ru ? "успешно" : "successful") : ru ? "неуспешно" : "unsuccessful"} />
+          {query.data?.canManage && <button type="button" className={styles.more} disabled={busy} onClick={() => reopen.mutate(selected.id)}>
+            {ru ? "Открыть снова" : "Open again"}
+          </button>}
+        </dd>
+      </div></dl>}
       <Modal
         open={Boolean(verdict)}
         onClose={() => setVerdict(undefined)}
@@ -101,10 +110,10 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
         }}>{ru ? "Завершить" : "Finish"}</Button>}
       >
         <p className="text-sm text-neutral-300">
-          {ru ? `«${title}» закончится сегодня. Открыть его снова нельзя.` : `“${title}” ends today. It cannot be opened again.`}
+          {ru ? `«${title}» закончится сегодня. Если передумаешь, его можно открыть снова.` : `“${title}” ends today. You can open it again if you change your mind.`}
         </p>
       </Modal>
-      {complete.isError && <p role="alert" className="mt-2 text-sm text-rose-300">
+      {(complete.isError || reopen.isError) && <p role="alert" className="mt-2 text-sm text-rose-300">
         {ru ? "Не удалось сохранить тест." : "Could not save the experiment."}
       </p>}
     </div>

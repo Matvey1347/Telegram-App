@@ -1,5 +1,5 @@
 import { Direction } from "./direction";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MoreVertical, Plus } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { Button, PageHeader } from "@/components/ui/v2/primitives";
@@ -27,9 +27,10 @@ const WINDOWS: Record<string, string> = { result: "accounts", transfers: "transa
 export function Money({ model, saleWindow }: { model: FinanceOverview } & InternalFinanceOverviewProps) {
   const { t } = useI18n();
   const hash = useSyncExternalStore(subscribe, section, () => "accounts");
+  const previousHash = useRef(hash);
   const [opened, setOpened] = useState<"cash" | "more" | null>(null);
   const close = () => setOpened(null);
-  const { setEditor } = model;
+  const { setEditor, editor, deleting, setDeleting, saving } = model;
   const [first, second = first] = hash.split("/");
   const wanted = WINDOWS[first] ?? first;
   // An address the page no longer has (`#manage`, `#analytics`) opens the first tab.
@@ -37,7 +38,28 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
   const ledger = tab === "transactions";
   const show = (id: string) => switchTo(`${tab}/${id}`);
   // Closing a window is not a step to come back to.
-  const hide = () => window.location.replace("#" + tab);
+  const hide = () => {
+    if (editor) { if (!saving) setEditor(null); return; }
+    if (deleting) return setDeleting(null);
+    window.location.replace("#" + tab);
+  };
+  useEffect(() => {
+    const onHashChange = () => {
+      const current = section();
+      const previousWindow = previousHash.current.split("/").at(-1) ?? "";
+      if (previousHash.current !== current && previousWindow in WINDOWS) {
+        if (editor && saving) {
+          window.history.replaceState(window.history.state, "", "#" + previousHash.current);
+          return;
+        }
+        if (editor) setEditor(null);
+        if (deleting) setDeleting(null);
+      }
+      previousHash.current = current;
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [setEditor, setDeleting, editor, deleting, saving]);
   const openAccount = (account: Account) => {
     model.transactionFilters.setSearch("");
     model.transactionFilters.setType("all");

@@ -2,6 +2,8 @@ import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
 import actions from "./common-actions";
+import channelWindows from "./channel-windows";
+import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
 import money from "./money";
 import navigation from "./common-navigation";
@@ -14,6 +16,8 @@ const common = {
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  ...channelWindows,
+  ...channelsV2,
   "common.previousMonth": "Previous month",
   "common.nextMonth": "Next month",
   "common.syncStatus": "Sync status",
@@ -591,6 +595,18 @@ const common = {
     "The partner post cannot be updated: its time or posts have changed. Open the promotion and try again.",
   "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
     "The promotion has changed since this update was started, so the old text was not applied. Open it and update the post again.",
+  "telegramPosts.errors.adSaleCheckoutFailed":
+    "Could not prepare the advertising posts.",
+  "telegramPosts.errors.adSaleCheckoutPostFailed":
+    "Could not create the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutScheduleFailed":
+    "Could not schedule the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutTimePassed":
+    "The publication time has passed. Publish the post from the deal card.",
+  "telegramPosts.errors.adSaleCheckoutPlacementGone":
+    "The placement was removed or cancelled.",
+  "telegramPosts.errors.adSaleCheckoutNeedsCheck":
+    "Check the post before sending it again.",
 } as const satisfies TranslationCatalog;
 
 export default common;

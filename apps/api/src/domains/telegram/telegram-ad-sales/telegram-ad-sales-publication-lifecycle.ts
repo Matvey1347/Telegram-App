@@ -109,15 +109,32 @@ export async function schedulePlacement(
   }
   operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.SCHEDULED);
   const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
-  await operations.telegramManagedPostPublicationService.scheduleManagedPost(
-    userId,
-    placement.telegramChannelId,
-    placement.managedPostId,
-    {
-      scheduledAt: scheduledAt.toISOString(),
-      longTextMode: dto.longTextMode,
+  // A stop between scheduling the post and marking the placement leaves only
+  // the mark to make: the post already waits for this time.
+  // A post under a pending move or another operation's claim (a cancellation,
+  // say) is not simply waiting: it goes the usual way, which checks both.
+  const waiting = await operations.prisma.telegramManagedPost.findFirst({
+    where: {
+      id: placement.managedPostId,
+      workspaceId,
+      status: TelegramManagedPostStatus.SCHEDULED,
+      scheduledAt,
+      scheduleTargetAt: null,
+      deliveryClaimOwner: null,
     },
-  );
+    select: { id: true },
+  });
+  if (!waiting) {
+    await operations.telegramManagedPostPublicationService.scheduleManagedPost(
+      userId,
+      placement.telegramChannelId,
+      placement.managedPostId,
+      {
+        scheduledAt: scheduledAt.toISOString(),
+        longTextMode: dto.longTextMode,
+      },
+    );
+  }
   const updated = await operations.prisma.telegramAdSalePlacement.update({
     where: { id: placementId },
     data: {

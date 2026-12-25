@@ -87,11 +87,12 @@ export function Categories({ model: m }: { model: FinanceOverview }) {
   const groups = [["expense", t("money.expenses"), t("money.addExpenseCategory")], ["income", t("money.incomes"), t("money.addIncomeCategory")]] as const;
   const edit = (item: TransactionCategory) => m.setEditor({ kind: "category", item });
   return <>
+    {(m.currentCategories.error || m.currentCategories.isLoading) && <State query={m.currentCategories} empty={false} />}
     {groups.map(([type, title, add]) => {
       const items = (m.categories ?? []).filter(item => item.type === type);
       return <section key={type} aria-label={title}>
         <Heading>{title}</Heading>
-        <State query={m.currentCategories} empty={!items.length} />
+        {!m.currentCategories.error && !m.currentCategories.isLoading && <State query={m.currentCategories} empty={!items.length} />}
         {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={() => item.isSystem ? edit(item) : choose(item)}
           icon={<EntityIcon label={categoryName(item, t)} icon={item.iconPresentation} />}
           value={item.isSystem ? <span className="text-[13px] font-medium">{t("money.system")}</span> : undefined} />)}

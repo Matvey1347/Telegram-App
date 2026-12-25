@@ -15,6 +15,7 @@ import type {
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
 import { useCreateRequest, type CreateSlot } from "@/hooks/use-create-request";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
@@ -113,18 +114,29 @@ function CrossPromotionPlansContent({
   });
   const [choosingKind, setChoosingKind] = useState(false);
   const [selectedCreationKind, setSelectedCreationKind] = useState<PromotionKind>("DIRECT_MUTUAL");
-  const [initialDraftId, setInitialDraftId] = useState<string | null>(null);
+  // Undefined lets the window offer its unfinished drafts itself.
+  const [initialDraftId, setInitialDraftId] = useState<string | null | undefined>(null);
+  const v2 = useIsV2();
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
   const [slot, setSlot] = useState<CreateSlot | null>(null);
-  const startCreation = (from: CreateSlot | null = null) => {
+  /** v2: the type is a tab of the window, not a question before it. */
+  const openKind = (next: PromotionKind) => {
+    setInitialDraftId(undefined);
+    setOpen(next !== "FOLDER");
+    setFolderFlow(next === "FOLDER" ? { kind: "create" } : null);
+    if (next !== "FOLDER") setModalKind(next);
+  };
+  const startCreation = (next: PromotionKind = "DIRECT_MUTUAL", from: CreateSlot | null = null) => {
     setSlot(from);
     setEditingPlan(null);
-    setSelectedCreationKind("DIRECT_MUTUAL");
+    if (v2) return openKind(next);
+    setSelectedCreationKind(next);
     setChoosingKind(true);
   };
-  useCreateRequest(["mutual-promotion"], (_, from) => startCreation(from));
+  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) =>
+    startCreation(requested === "own-channels" ? "OWN_CHANNELS" : "DIRECT_MUTUAL", from));
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -547,6 +559,7 @@ function CrossPromotionPlansContent({
           flow={folderFlow}
           onClose={() => setFolderFlow(null)}
           onBack={folderFlow.kind === "create" ? returnToKindChoice : undefined}
+          onKind={folderFlow.kind === "create" ? openKind : undefined}
         />
       ) : null}
       <BackgroundModalMount
@@ -558,6 +571,7 @@ function CrossPromotionPlansContent({
         open={open && !folderFlow}
         kind={modalKind}
         onBack={!editingPlan ? returnToKindChoice : undefined}
+        onKind={openKind}
         initial={editingPlan}
         initialDraftId={editingPlan ? undefined : initialDraftId}
         slot={slot}

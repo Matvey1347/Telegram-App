@@ -142,6 +142,7 @@ export function ChannelAnalyticsModals({
       />
       {channelSettingsOpen && activeChannel ? (
         <ChannelSettingsModal
+          key={activeChannel.id}
           channel={activeChannel}
           currencySettings={currencySettings}
           onClose={() => setChannelSettingsOpen(false)}

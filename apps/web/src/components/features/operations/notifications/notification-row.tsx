@@ -6,23 +6,20 @@ import Link from "@/components/navigation/link";
 import { formatDateTime } from "@/lib/date-format";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { useI18n } from "@/providers/i18n-provider";
-
-const TYPE_LABELS: Partial<Record<OperationsNotificationItem["type"], string>> = {
-  CRM_MESSAGE_RECEIVED: "Message received",
-  CRM_FOLLOW_UP_DUE: "Follow-up due",
-  CRM_PLACEMENT_FAILURE: "Placement failure",
-  TELEGRAM_ACCOUNT_REAUTH_REQUIRED: "Telegram account disconnected",
-};
+import { notificationCopy } from "./v2/notification-copy";
 
 export function NotificationRow({
   notification,
+  russian,
   onOpen,
 }: {
   notification: OperationsNotificationItem;
+  russian?: boolean;
   onOpen: (notification: OperationsNotificationItem) => void;
 }) {
+  const copy = notificationCopy(russian);
   const typeLabel = notification.type === "CRM_AI_LEAD_QUALIFIED" || notification.type === "SYSTEM_TEST" || notification.type === "CHANNEL_POSTS_REMINDER"
-    ? <NewNotificationTypeLabel type={notification.type} /> : TYPE_LABELS[notification.type];
+    ? <NewNotificationTypeLabel type={notification.type} /> : copy.types[notification.type];
   const unread = !notification.readAt;
   const lowPriority = notification.priority === "LOW";
   const critical = notification.type === "TELEGRAM_ACCOUNT_REAUTH_REQUIRED";
@@ -38,7 +35,7 @@ export function NotificationRow({
     <Link
       href={notification.targetUrl}
       onClick={() => onOpen(notification)}
-      aria-label={`${unread ? "Unread " : ""}${notification.title}`}
+      aria-label={`${unread ? `${copy.unread} ` : ""}${notification.title}`}
       className={`group block border-b border-neutral-800/80 px-4 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
         unread
           ? critical
@@ -87,12 +84,12 @@ export function NotificationRow({
                     : "border-amber-800/80 bg-amber-950/35 text-amber-300"
                 }`}
               >
-                {critical ? "Reconnect required" : "High priority"}
+                {critical ? copy.reconnect : copy.high}
               </span>
             ) : null}
             {notification.priority === "LOW" ? (
               <span className="rounded border border-neutral-700 px-1.5 py-0.5 text-neutral-500">
-                Low priority
+                {copy.low}
               </span>
             ) : null}
             <span>{typeLabel}</span>
@@ -110,7 +107,7 @@ export function NotificationRow({
                 </span>
                 {crmMessage && crmMessage.messageCount > 1 ? (
                   <span className="shrink-0 rounded-full border border-blue-800 bg-blue-950/40 px-1.5 py-0.5 text-[10px] text-blue-200">
-                    {crmMessage.messageCount} messages
+                    {copy.messages(crmMessage.messageCount)}
                   </span>
                 ) : null}
               </span>
@@ -125,7 +122,7 @@ export function NotificationRow({
             />
           </span>
           <span className="mt-1.5 flex items-center gap-2 text-xs text-neutral-600">
-            {unread ? <span className="text-blue-300">Unread</span> : null}
+            {unread ? <span className="text-blue-300">{copy.unread}</span> : null}
             <time dateTime={notification.createdAt}>
               {formatDateTime(notification.createdAt)}
             </time>
