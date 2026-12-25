@@ -104,4 +104,27 @@ describe('findWorkspaceMemberInvestmentTransactions', () => {
     expect(rows[0]).toMatchObject({ id: 'generated', systemDescription: true });
     expect(rows[1]).toMatchObject({ id: 'typed', systemDescription: false });
   });
+  it('recognizes a server-written row after its member is renamed', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'before-rename',
+        description: 'Investment from Анна',
+        date: new Date('2026-09-11T10:00:00Z'),
+        createdAt: new Date('2026-09-12T10:00:00Z'),
+        icon: null,
+        account: null,
+        categoryRef: null,
+        member: { user: { name: 'Ann' } },
+        investment: { id: 'investment-3', notes: null, descriptionGenerated: true },
+      },
+    ]);
+
+    const rows = await findWorkspaceMemberInvestmentTransactions(
+      { transaction: { findMany } } as never,
+      'workspace-1',
+      'member-1',
+    );
+
+    expect(rows[0]).toMatchObject({ id: 'before-rename', systemDescription: true });
+  });
 });
