@@ -62,7 +62,7 @@ export function OptionIcon({
   if (!fallback) return null;
   return (
     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-neutral-700 bg-neutral-800 text-[11px] font-semibold text-neutral-200">
-      {fallback.trim().slice(0, 1).toUpperCase()}
+      {Array.from(fallback.trim())[0]?.toUpperCase()}
     </span>
   );
 }
