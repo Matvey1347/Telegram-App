@@ -172,7 +172,7 @@ test("a conflicting branch stays tracked with a marker, is retried and returns b
   pushMain(agent, "a.txt", "from main\n");
   const target = { kind: "branch", name: "feat-a" };
   const first = refreshPreview(preview, { refs: [target] }, { now: new Date("2026-12-24T10:00:00Z") });
-  const marked = { ...target, conflict: { files: ["a.txt"], since: "2026-12-24T10:00:00.000Z" } };
+  const marked = { ...target, conflict: { files: ["a.txt"], since: "2026-12-24T10:00:00.000Z", onStand: true } };
   assert.deepEqual(first.state.refs, [marked]);
   assert.match(first.notes.join("\n"), /feat-a: конфликт \(a\.txt\)/u);
   // Still conflicting later: the time of the first conflict is kept and the log is not repeated.
@@ -337,6 +337,25 @@ test("a branch that reached the stand only through a branch built on it is not l
     assert.equal(run(preview, "rev-parse", "HEAD"), head);
     assert.deepEqual(result.state.held.blocked.map((entry) => entry.label), ["feat"]);
   }
+});
+
+test("a rewritten branch that conflicted in an earlier refresh is still known to be on the stand", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat", "a.txt", "v1\n");
+  run(agent, "checkout", "-b", "stack"); writeFileSync(join(agent, "b.txt"), "stack\n");
+  run(agent, "commit", "-am", "stack"); run(agent, "push", "origin", "stack");
+  const refs = ["stack", "feat"].map((name) => ({ kind: "branch", name }));
+  for (const target of refs) mergeRef(preview, fetchTarget(preview, target), target.name);
+  const head = run(preview, "rev-parse", "HEAD");
+  run(agent, "push", "origin", "--delete", "stack");
+  branch("feat", "a.txt", "v2\n");
+  const marked = refreshPreview(preview, { refs });
+  assert.deepEqual(marked.state.refs.map((target) => [target.name, target.conflict?.files]), [["feat", ["a.txt"]]]);
+  pushMain(agent, "a.txt", "from main\n");
+  const kept = refreshPreview(preview, marked.state);
+  assert.equal(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "v1\n");
+  assert.deepEqual(kept.state.held.blocked.map((entry) => entry.label), ["feat"]);
 });
 
 test("a fetch that fails for an existing branch does not mean the branch is gone", () => {

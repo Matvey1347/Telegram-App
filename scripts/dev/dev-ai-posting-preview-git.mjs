@@ -168,11 +168,11 @@ function holdsRewrittenVersion(cwd, head, { target, ref }) {
 /**
  * Some version of the branch is visible in `head`. A tracked branch without a
  * conflict marker always is: it is listed only after a merge, and a rebuild
- * never drops it. A marked one is when it has its own merge there or shares
- * commits with `head` that main does not have (it came with a branch built on it).
+ * never drops it. The marker remembers it; for markers written before `onStand`
+ * existed, look for the branch's own merge or commits that main does not have.
  */
 function isInPreview(cwd, head, { target, ref }) {
-  if (!target.conflict || mergedTips(cwd, head, target).length > 0) return true;
+  if (!target.conflict || target.conflict.onStand || mergedTips(cwd, head, target).length > 0) return true;
   const shared = ref && git(cwd, ["merge-base", ref, head], { allowFail: true }).out;
   return Boolean(shared) && !isAncestor(cwd, shared, MAIN);
 }
@@ -200,9 +200,15 @@ export function heldLines({ held }) {
   ];
 }
 
-/** The target with its conflict marker set (the time of the first conflict is kept) or cleared. */
+/**
+ * The target with its conflict marker set (the time of the first conflict is
+ * kept) or cleared. `onStand`: an older version was visible when the conflict
+ * began, and stays so, because a rebuild that would drop it is discarded.
+ */
 export function markConflict({ conflict: previous, ...target }, files, now = new Date()) {
-  return files ? { ...target, conflict: { files, since: previous?.since ?? now.toISOString() } } : target;
+  if (!files) return target;
+  const onStand = !previous || previous.onStand;
+  return { ...target, conflict: { files, since: previous?.since ?? now.toISOString(), ...(onStand ? { onStand } : {}) } };
 }
 
 /**
