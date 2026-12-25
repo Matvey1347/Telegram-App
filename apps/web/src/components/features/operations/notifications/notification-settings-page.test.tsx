@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { authApi, telegramSystemBotApi } from "@/lib/api";
 import { publicationNotificationsApi } from "@/lib/features/operations/publication-notifications-api";
 import { NotificationSettingsPage } from "./notification-settings-page";
@@ -26,13 +27,13 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-function renderPage() {
+function renderPage(english = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <NotificationSettingsPage />
+      {english ? <I18nProvider initialLocale="en"><NotificationSettingsPage /></I18nProvider> : <NotificationSettingsPage />}
     </QueryClientProvider>,
   );
 }
@@ -191,26 +192,62 @@ describe("NotificationSettingsPage", () => {
     );
   });
 
-  it("lists the settings as rows in the v2 design and opens a row in its window", async () => {
+  it("previews the selected event in English without loading previews up front", async () => {
     design.v2 = true;
-    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({ connected: true, chatTitle: "Operations alerts", botUsername: "nexeloq_bot" });
-    renderPage();
-    const row = await screen.findByRole("button", { name: "Групповые уведомления" });
-    await waitFor(() => expect(row).toHaveTextContent("Operations alerts"));
-    expect(screen.queryByRole("button", { name: "Действия с группой уведомлений" })).toBeNull();
-    fireEvent.click(row);
-    expect(screen.getByRole("button", { name: "Действия с группой уведомлений" })).toBeInTheDocument();
+    vi.mocked(publicationNotificationsApi.settings).mockResolvedValue({
+      enabled: false, excludedChannelIds: [], channels: [],
+      scheduledConfirmationDestination: "TELEGRAM_PRIVATE", publishedConfirmationDestination: "TELEGRAM_GROUP",
+      publicationCheckDestination: "DISABLED", coverageDestination: "IN_APP",
+      autopilotDestination: "TELEGRAM_GROUP", autopilotErrorDestination: "IN_APP",
+    });
+    vi.mocked(publicationNotificationsApi.preview).mockResolvedValue({
+      scheduledConfirmation: [{ text: "Scheduled example" }], publishedConfirmation: [{ text: "Published example" }],
+      publicationCheck: [], coverage: [], autopilot: [], autopilotError: [],
+    });
+    renderPage(true);
+    const preview = await screen.findByRole("button", { name: "Preview: Post published" });
+    expect(publicationNotificationsApi.preview).not.toHaveBeenCalled();
+    fireEvent.click(preview);
+    expect(await screen.findByText("Published example")).toBeInTheDocument();
+    expect(screen.queryByText("Scheduled example")).toBeNull();
   });
 
-  it("keeps unsaved publication settings while their window is closed", async () => {
+  it("shows all six destinations immediately, retaining changes while managing Telegram", async () => {
     design.v2 = true;
-    vi.mocked(publicationNotificationsApi.settings).mockResolvedValue({ enabled: true, excludedChannelIds: [], channels: [] } as never);
+    const channels = [{ id: "1", title: "News", iconPresentation: null }, { id: "2", title: "Tech", iconPresentation: null }];
+    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({ connected: true, chatTitle: "Operations alerts", botUsername: "nexeloq_bot" });
+    vi.mocked(publicationNotificationsApi.settings).mockResolvedValue({
+      enabled: true, excludedChannelIds: ["2"], channels,
+      scheduledConfirmationDestination: "TELEGRAM_PRIVATE", publishedConfirmationDestination: "TELEGRAM_PRIVATE",
+      publicationCheckDestination: "TELEGRAM_GROUP", coverageDestination: "IN_APP",
+      autopilotDestination: "TELEGRAM_GROUP", autopilotErrorDestination: "IN_APP",
+    });
+    vi.mocked(publicationNotificationsApi.save).mockImplementation(async (value) => ({ ...value, channels }));
     renderPage();
-    const open = async () => fireEvent.click(await screen.findByRole("button", { name: "Уведомления о публикациях" }));
-    await open();
-    fireEvent.click((await screen.findAllByRole("button", { pressed: true }))[0]);
+
+    const scheduled = await screen.findByRole("button", { name: "Публикация запланирована" });
+    expect(screen.getAllByRole("button", { name: /^Предпросмотр: / })).toHaveLength(6);
+    expect(screen.queryByRole("button", { name: "Групповые уведомления" })).toBeNull();
+    fireEvent.click(scheduled);
+    fireEvent.click(await screen.findByRole("option", { name: /В группу/ }));
+    expect(scheduled).toHaveTextContent("Operations alerts");
+    fireEvent.click(screen.getByRole("button", { name: "Подключения Telegram" }));
+    expect(screen.getByRole("button", { name: "Действия с группой уведомлений" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await open();
-    expect(screen.getByRole("button", { name: "Сохранить" })).toBeInTheDocument();
+
+    const exclusions = screen.getByRole("button", { name: "Исключить каналы" });
+    expect(exclusions).toHaveTextContent("Tech");
+    fireEvent.click(exclusions);
+    fireEvent.click(screen.getByRole("button", { name: "Tech" }));
+    fireEvent.change(screen.getByPlaceholderText("Поиск каналов"), { target: { value: "news" } });
+    expect(screen.queryByRole("button", { name: "Tech" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "News" }));
+    fireEvent.click(exclusions);
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(publicationNotificationsApi.save).toHaveBeenCalledWith(
+      expect.objectContaining({ scheduledConfirmationDestination: "TELEGRAM_GROUP",
+        publishedConfirmationDestination: "TELEGRAM_PRIVATE", excludedChannelIds: ["1"] }),
+      expect.anything(),
+    ));
   });
 });

@@ -1,3 +1,5 @@
+import { TelegramPublicationSummaryController } from './telegram-publication-summary.controller';
+import { TelegramPublicationSummaryService } from './telegram-publication-summary.service';
 import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analytics.service';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -200,6 +202,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramLegacyWithdrawalController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
+    TelegramPublicationSummaryController,
     TelegramManagedPostMediaController,
     TelegramChannelInviteLinkRegistrationController,
     TelegramChannelImportController,
@@ -226,6 +229,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
     TelegramAiPostingAnalyticsService,
+    TelegramPublicationSummaryService,
     TelegramAiPostingAutopilotNotificationService,
     TelegramAiPostingSourceService,
     TelegramAiPostingStructureService,
