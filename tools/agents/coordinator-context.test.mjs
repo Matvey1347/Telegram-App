@@ -86,12 +86,12 @@ test("delegated T3 sub-agents are not coordinators", () => {
 
 test("the limit is the growth since the first request, never above the ceiling", () => {
   const over = (start, context) => overLimitCoordinators([{ ...row(coord, context), start }], { now }).map((o) => o.limit);
-  assert.deepEqual(over(52_000, 217_000), []);
-  assert.deepEqual(over(52_000, 218_000), [217_000]);
-  assert.deepEqual(over(90_000, 250_000), [], "exactly at the ceiling");
-  assert.deepEqual(over(90_000, 255_000), [250_000]);
+  assert.deepEqual(over(52_000, 123_000), [], "the end of a normal first turn");
+  assert.deepEqual(over(52_000, 160_000), [152_000]);
+  assert.deepEqual(over(110_000, 200_000), [], "exactly at the ceiling");
+  assert.deepEqual(over(110_000, 205_000), [200_000]);
   for (const start of [undefined, null, 0, NaN]) assert.equal(contextLimit(start), 100_000, String(start));
-  assert.match(contextLine(overLimitCoordinators([{ ...row(coord, 260_000), start: 52_000 }], { now })), /260k > 217k/);
+  assert.match(contextLine(overLimitCoordinators([{ ...row(coord, 160_000), start: 52_000 }], { now })), /160k > 152k/);
 });
 
 test("the start is the first request of the session, also after a day, a model switch and a compaction", (t) => {
@@ -112,8 +112,8 @@ test("the start is the first request of the session, also after a day, a model s
     ].join("\n"));
     return coordinatorContext({ projectsDir: claude, sessionsDir: join(dir, "missing"), now }).over;
   };
-  assert.deepEqual(check(216_000), []);
-  assert.deepEqual(check(225_000).map((o) => [o.context, o.limit]), [[225_000, 217_000]]);
+  assert.deepEqual(check(151_000), []);
+  assert.deepEqual(check(160_000).map((o) => [o.context, o.limit]), [[160_000, 152_000]]);
 
   const usage = (input, total, timestamp) => JSON.stringify({ type: "event_msg", timestamp, payload: { info: {
     total_token_usage: { input_tokens: total, output_tokens: 1, total_tokens: total + 1 },
@@ -124,8 +124,8 @@ test("the start is the first request of the session, also after a day, a model s
       usage(40_000, 40_000, "2026-12-14T10:00:00Z"), usage(last, 40_000 + last, "2026-12-14T11:00:00Z")].join("\n"));
     return coordinatorContext({ projectsDir: join(dir, "missing"), sessionsDir: codex, now }).over;
   };
-  assert.deepEqual(codexOver(204_000), []);
-  assert.deepEqual(codexOver(206_000).map((o) => o.limit), [205_000]);
+  assert.deepEqual(codexOver(139_000), []);
+  assert.deepEqual(codexOver(141_000).map((o) => o.limit), [140_000]);
 });
 
 test("the start is taken once the tool list has arrived, whichever command asks", (t) => {
@@ -146,13 +146,13 @@ test("the start is taken once the tool list has arrived, whichever command asks"
   };
   // The evening of 2026-12-25: coordinators were told to hand off at 163k after 8 and 16 minutes.
   assert.deepEqual(limits(tools(), request(1, 52_000), tools(), request(2, 95_000), request(3, 163_000)), []);
-  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 80_000), request(3, 246_000)), [245_000]);
-  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), request(2, 80_000), request(3, 246_000)), [245_000]);
-  assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), request(3, 246_000)), [217_000], "files read at once are work, not start");
-  assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), tools(), request(3, 120_000), request(4, 246_000)), [217_000], "a later list does not move the start");
-  assert.deepEqual(limits(request(1, 52_000), request(1, 52_000), tools(), request(1, 52_000), request(2, 80_000), request(3, 246_000)), [245_000], "one request is written as several lines");
+  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 80_000), request(3, 181_000)), [180_000]);
+  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), request(2, 80_000), request(3, 181_000)), [180_000]);
+  assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), request(3, 181_000)), [152_000], "files read at once are work, not start");
+  assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), tools(), request(3, 120_000), request(4, 181_000)), [152_000], "a later list does not move the start");
+  assert.deepEqual(limits(request(1, 52_000), request(1, 52_000), tools(), request(1, 52_000), request(2, 80_000), request(3, 181_000)), [180_000], "one request is written as several lines");
   assert.deepEqual(limits(request(1, 0), tools(), request(2, 120_000), request(3, 150_000)), [100_000], "an unknown first request stays unknown");
-  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 0), request(3, 230_000)), [217_000]);
+  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 0), request(3, 160_000)), [152_000]);
 });
 
 test("a first request of unknown size is not replaced by a later one: the plain limit stays", (t) => {
@@ -213,14 +213,14 @@ test("an oversized coordinator cannot start new executors, from Claude or Codex"
   const home = fakeHome(t, { context: 300_000 });
   for (const env of [{ CLAUDE_CODE_SESSION_ID: "s1" }, { CODEX_THREAD_ID: "x1" }])
     for (const tier of ["standard", "complex"])
-      assert.match(handoffBlock({ tier, env, home }), /300k > 165k.*COORDINATOR_HANDOFF\.md/s);
+      assert.match(handoffBlock({ tier, env, home }), /300k > 100k.*COORDINATOR_HANDOFF\.md/s);
 });
 
 test("a coordinator that has only read its handoff can start executors", (t) => {
   const env = { CLAUDE_CODE_SESSION_ID: "s1" };
   assert.equal(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 52_000, context: 123_000 }) }), null);
-  assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 52_000, context: 230_000 }) }), /230k > 217k/);
-  assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 90_000, context: 255_000 }) }), /255k > 250k/);
+  assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 52_000, context: 160_000 }) }), /160k > 152k/);
+  assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 110_000, context: 205_000 }) }), /205k > 200k/);
 });
 
 test("review, quick and critical launches, small coordinators, executors and unknown callers pass", (t) => {
