@@ -1,6 +1,10 @@
 import { Prisma } from '@prisma/client';
-import type { TelegramChannelAdTop } from '@telegram-system/shared';
+import type {
+  TelegramChannelAdTop,
+  TelegramChannelPostUnderTop,
+} from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
 
 /**
  * Sold ads (`p`) with the instant they go out (`s.at`). The real start may be
@@ -56,4 +60,45 @@ export async function readAdTopAt(
       AND p."workspaceId" = ${scope.workspaceId} AND p."telegramChannelId" = ${scope.telegramChannelId}
       AND s.at < ${at} AND ${adTopUntil} > ${at}`;
   return { startedAt: row?.at?.toISOString() ?? null };
+}
+
+/**
+ * The first ordinary post an ad sold for `at` would sit under: the ad would be
+ * pushed down after that long. Selling stays allowed.
+ */
+export async function readPostUnderTop(
+  db: PrismaService,
+  scope: { workspaceId: string; telegramChannelId: string },
+  at: Date,
+  minutes: number,
+): Promise<TelegramChannelPostUnderTop> {
+  const range = { gte: at, lt: new Date(+at + minutes * 60_000) };
+  const posts = await db.telegramManagedPost.findMany({
+    where: {
+      ...organicManagedPostWhere(scope),
+      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+      AND: [
+        {
+          OR: [
+            { scheduledAt: range },
+            { publishedAt: range },
+            { scheduleTargetAt: range },
+          ],
+        },
+      ],
+    },
+    select: { scheduledAt: true, publishedAt: true, scheduleTargetAt: true },
+  });
+  const times = posts
+    // A native move in progress already counts at its new time.
+    .map(
+      (post) =>
+        +(post.publishedAt ?? post.scheduleTargetAt ?? post.scheduledAt)!,
+    )
+    .filter((time) => time >= +range.gte && time < +range.lt);
+  return {
+    postAt: times.length
+      ? new Date(times.reduce((a, b) => Math.min(a, b))).toISOString()
+      : null,
+  };
 }

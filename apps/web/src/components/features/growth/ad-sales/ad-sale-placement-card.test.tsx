@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { telegramSystemBotApi } from "@/lib/api";
 import { AdSalePlacementCard } from "./ad-sale-placement-card";
 
+vi.mock("../../telegram/telegram/post-under-top-notice", () => ({
+  PostUnderTopNotice: ({ placement }: { placement: { time: string } }) => <p>top check {placement.time}</p>,
+}));
 vi.mock("@/lib/api", () => ({
   telegramSystemBotApi: {
     startPostImport: vi.fn(),
@@ -70,6 +73,7 @@ describe("AdSalePlacementCard bot actions", () => {
       />,
     );
 
+    expect(screen.getByText("top check 12:00")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Send current post to bot" }),
     ).toBeEnabled();

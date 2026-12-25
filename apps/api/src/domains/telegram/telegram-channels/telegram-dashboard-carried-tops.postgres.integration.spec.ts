@@ -1,7 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { readAdTopAt, slotsOutsideAdTops } from './telegram-ad-tops';
+import { readAdTopAt, readPostUnderTop, slotsOutsideAdTops } from './telegram-ad-tops';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -177,6 +177,32 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       // The start itself does not push the ad down.
       expect(await topAt(long, -100)).toBeNull();
       expect(await topAt(native, 0.5)).toBeNull();
+
+      // Selling an ad at a time whose hours on top already hold an ordinary post.
+      const busy = await channel();
+      await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Ordinary',
+          assignedMemberId: member.id,
+          status: 'SCHEDULED',
+          scheduledAt: at(2),
+        },
+      });
+      const under = async (hours: number, minutes: number) =>
+        (
+          await readPostUnderTop(
+            db as unknown as PrismaService,
+            { workspaceId, telegramChannelId: busy },
+            at(hours),
+            minutes,
+          )
+        ).postAt;
+      expect(await under(1.5, 60)).toBe(at(2).toISOString());
+      expect(await under(2, 60)).toBe(at(2).toISOString());
+      expect(await under(1, 60)).toBeNull();
+      expect(await under(2.5, 60)).toBeNull();
     } finally {
       await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });

@@ -17,6 +17,7 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
   TelegramPublicationAdTopQueryDto,
+  TelegramPublicationPostUnderTopQueryDto,
   TelegramPublicationBatchOccurrenceQueryDto,
   TelegramPublicationOccurrenceQueryDto,
   TelegramPublicationPlanCalendarQueryDto,
@@ -113,6 +114,18 @@ export class TelegramChannelPublicationScheduleController {
     @Query() query: TelegramPublicationAdTopQueryDto,
   ) {
     return this.service.adTop(user.sub, channelId, query.at);
+  }
+  @Get('post-under-top') postUnderTop(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Query() query: TelegramPublicationPostUnderTopQueryDto,
+  ) {
+    return this.service.postUnderTop(
+      user.sub,
+      channelId,
+      query.at,
+      query.minutes,
+    );
   }
   @Get() get(
     @CurrentUser() user: JwtUser,

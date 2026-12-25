@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -52,6 +53,10 @@ export class TelegramPublicationScheduleAssignmentInputDto {
 
 export class TelegramPublicationAdTopQueryDto {
   @IsDateString() at!: string;
+}
+
+export class TelegramPublicationPostUnderTopQueryDto extends TelegramPublicationAdTopQueryDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(43200) minutes!: number;
 }
 
 export class TelegramPublicationOccurrenceQueryDto {

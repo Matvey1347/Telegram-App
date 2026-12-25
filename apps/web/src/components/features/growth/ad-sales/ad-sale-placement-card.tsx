@@ -1,4 +1,5 @@
 "use client";
+import { PostUnderTopNotice } from "../../telegram/telegram/post-under-top-notice";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
@@ -284,6 +285,8 @@ export function AdSalePlacementCard({
           ) : null}
         </div>
       ) : null}
+
+      <PostUnderTopNotice placement={placement} products={products} />
 
       {postEnabled && showPostComposer ? (
         <div className="mt-3 border-t border-neutral-800 pt-3">

@@ -5,6 +5,7 @@ import type {
   TelegramPublicationSchedule,
   TelegramPublicationPlanCalendar,
   TelegramChannelAdTop,
+  TelegramChannelPostUnderTop,
   TelegramDashboardCalendar,
   TelegramPublicationScheduleInput,
   TelegramPublicationSlotOccurrence,
@@ -94,6 +95,13 @@ export function createTelegramPublicationSchedulesApi(
         await api.get<TelegramChannelAdTop>(
           `/telegram-channels/${channelId}/publication-schedule/ad-top`,
           { params: { at } },
+        )
+      ).data,
+    postUnderTop: async (channelId: string, at: string, minutes: number) =>
+      (
+        await api.get<TelegramChannelPostUnderTop>(
+          `/telegram-channels/${channelId}/publication-schedule/post-under-top`,
+          { params: { at, minutes } },
         )
       ).data,
     dashboardCalendar: async (channelIds: string[], range: { from: string; to: string }) =>

@@ -7,6 +7,7 @@ import { Chip, StepField, StepFold, StepGroup, StepHint, StepSwitch } from "@/co
 import type { TelegramChannel } from "@/lib/api";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
+import { PostUnderTopNotice } from "../../../../telegram/telegram/post-under-top-notice";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { PlacementSettings } from "./placement-settings";
@@ -100,6 +101,9 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onEdit }: {
       <StepSwitch label={t("newSale.formatByDay")} checked={formatsByDay} onChange={setFormatsByDay} />
     </StepFold>}
     {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />}
+    {placements.map(item => <PostUnderTopNotice key={`top-${item.key}`} placement={item}
+      products={productsByChannelId[item.channelId] ?? []}
+      channelName={channels.find(channel => channel.id === item.channelId)?.title} />)}
     {placements.filter(item => item.conflict).map(item => <StepHint key={item.key}>
       <span role="alert" className="text-rose-300">{channels.find(channel => channel.id === item.channelId)?.title}: {item.conflict}</span></StepHint>)}
   </>;
