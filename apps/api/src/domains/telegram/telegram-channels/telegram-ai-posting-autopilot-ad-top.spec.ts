@@ -1,0 +1,94 @@
+import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
+
+/** 22.12 14:42 in Kyiv: an ad was sold for 25.12 12:00 outside the plan two minutes earlier. */
+const now = new Date('2026-12-22T12:42:34Z');
+const adAt = new Date('2026-12-25T10:00:00Z');
+const plan = ['09:10', '12:10', '13:10', '16:10'];
+
+describe('AI Posting Autopilot next to a sold ad', () => {
+  beforeEach(() => jest.useFakeTimers({ now }));
+  afterEach(() => jest.useRealTimers());
+
+  /** What the autopilot schedules on 25.12 in a workspace of the given timezone. */
+  const run = async (tops: { at: Date; until: Date }[][], timezone = 'Europe/Kyiv') => {
+    let read = 0;
+    const prisma = {
+      telegramAiPostingSettings: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'settings', mode: 'AUTOPILOT', draftExpirationDays: 60,
+          configuration: { autopilotScheduleViaBot: true, autopilotStockOnly: true },
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      workspaceMember: { findFirst: jest.fn().mockResolvedValue({ userId: 'owner' }) },
+      workspace: { findUnique: jest.fn().mockResolvedValue({ timezone }) },
+      telegramChannel: {
+        findFirst: jest.fn().mockResolvedValue({ title: 'Editorial' }),
+        findMany: jest.fn().mockResolvedValue([{ id: 'channel' }]),
+      },
+      telegramChannelPublicationScheduleAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          selectionMode: 'FULL', selectedSlots: [],
+          schedule: { slots: plan.map((time) => ({ id: time, time })) },
+        }),
+        findMany: jest.fn().mockResolvedValue([{
+          channelId: 'channel', selectionMode: 'FULL', selectedSlots: [],
+          schedule: { slots: plan.map((time) => ({ id: time, time, title: time, kind: 'CONTENT', isActive: true })) },
+        }]),
+      },
+      telegramManagedPost: {
+        count: jest.fn().mockResolvedValue(100),
+        findMany: jest.fn().mockImplementation(async ({ where }) => where.status?.in
+          ? [] : Array.from({ length: 100 }, (_, i) => ({ id: `draft-${i}`, text: 'Text' }))),
+      },
+      telegramAiPostingAutopilotRun: { update: jest.fn() },
+      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      $queryRaw: jest.fn().mockImplementation(async (...query) =>
+        JSON.stringify(query).includes('topDurationMinutesSnapshot')
+          ? tops[Math.min(read++, tops.length - 1)] : []),
+    };
+    const publication = { scheduleManagedPost: jest.fn().mockResolvedValue({ scheduleMode: 'LOCAL' }) };
+    const schedule = new TelegramPublicationSchedulesService(
+      prisma as never, { resolveWorkspaceIdForUser: async () => 'workspace' } as never, {} as never,
+    );
+    const service = new TelegramAiPostingAutopilotChannelService(
+      prisma as never, {} as never, {} as never, schedule, publication as never, { require: jest.fn() } as never,
+    );
+    const summary = await service.run('workspace', 'channel', 'run', 'worker');
+    const slots = publication.scheduleManagedPost.mock.calls
+      .map(([, , , dto]) => dto as { scheduledAt: string; publicationSlotId: string });
+    return {
+      summary,
+      day: slots.filter(({ scheduledAt }) => scheduledAt.startsWith('2026-12-25')).map((slot) => slot.publicationSlotId),
+      others: slots.filter(({ scheduledAt }) => scheduledAt.startsWith('2026-12-24')).map((slot) => slot.publicationSlotId),
+    };
+  };
+  const top = (minutes: number) => [{ at: adAt, until: new Date(+adAt + minutes * 60_000) }];
+
+  it('leaves the 12:10 slot empty while an ad sold for 12:00 is on top', async () => {
+    const { day, others, summary } = await run([top(60)]);
+    expect(day).toEqual(['09:10', '13:10', '16:10']);
+    expect(others).toEqual(plan);
+    // The held slot is not a hole the autopilot keeps trying to fill.
+    expect(summary.errors).toEqual([]);
+    expect(summary.coverageDays).toBeGreaterThan(7);
+  });
+
+  it('takes the sold hours from the placement', async () => {
+    expect((await run([top(120)])).day).toEqual(['09:10', '16:10']);
+  });
+
+  it('gives away a slot exactly at the end of the time on top', async () => {
+    expect((await run([top(10)])).day).toEqual(plan);
+  });
+
+  it('compares instants, not clock times', async () => {
+    // In Warsaw the 12:10 slot is 11:10 UTC, after the ad's hour.
+    expect((await run([top(60)], 'Europe/Warsaw')).day).toEqual(plan);
+  });
+
+  it('sees an ad sold while the run was already working', async () => {
+    expect((await run([[], top(60)])).day).toEqual(['09:10', '13:10', '16:10']);
+  });
+});
