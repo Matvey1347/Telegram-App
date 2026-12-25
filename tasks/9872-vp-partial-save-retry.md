@@ -25,4 +25,4 @@ estimate: 1
 открытым, данные на месте, повтор отправляет те же данные; полный успех закрывает окно и очищает черновик, как
 раньше. Оба дизайна. Регрессии ВП из `docs/telegram/PUBLICATION_RELIABILITY.md` зелёные.
 
-Локальная приёмка: фоновые partial/retry сценарии проверены в классическом окне и V2 PromotionWizard. В обоих случаях окно остаётся открытым, данные сохраняются, повтор отправляет тот же payload; полный успех закрывает окно и очищает черновик. Проверены `cross-promotion-plan-modal.test.tsx`, `promotion-wizard.test.tsx`, а также регрессии due scheduler, managed reconciliation, VP lifecycle, publication send journal и Telegram transport из `PUBLICATION_RELIABILITY.md`. Статус accepting до проверки после деплоя.
+Локальная приёмка: partial/retry проверены в классическом окне, V2 PromotionWizard и редакторе VP из календаря. В каждом окне данные остаются доступными для повтора с тем же payload; полный успех закрывает окно и очищает черновик. Также прошли регрессии due scheduler, managed reconciliation, VP lifecycle, publication send journal и Telegram transport из `PUBLICATION_RELIABILITY.md`. Статус accepting до проверки после деплоя.

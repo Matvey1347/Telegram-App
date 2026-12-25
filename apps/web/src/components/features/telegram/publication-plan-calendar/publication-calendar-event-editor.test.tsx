@@ -171,6 +171,24 @@ describe("PublicationCalendarEventEditor", () => {
     });
   });
 
+  it("keeps a calendar VP editor open after a partial save so the same changes can be retried", async () => {
+    rescheduleJob.mockReset()
+      .mockResolvedValueOnce({ saveReport: { failed: [{}], edited: [{}] } })
+      .mockResolvedValue({ id: "job-1" });
+    onClose.mockClear();
+    renderEditor(vpEvent);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Save VP" }));
+    await waitFor(() => expect(rescheduleJob).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("VP editor: vp-1")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Save VP" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(rescheduleJob.mock.calls[1]).toEqual(rescheduleJob.mock.calls[0]);
+  });
+
   it("publishes a VP of the calendar now as a publish-now job and closes the editor", async () => {
     publishNowJob.mockReset().mockResolvedValue({ id: "job-2" });
     onClose.mockClear();

@@ -4,6 +4,7 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
+  CrossPromotionSaveReport,
   TelegramPublicationPlanCalendarEvent,
 } from "@telegram-system/shared";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
@@ -11,6 +12,7 @@ import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad
 import { useCrossPromotionPublishNowJob,
   useCrossPromotionUpdatePublicationsJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
+import { summarizeSaveReport } from "@/components/features/growth/ad-campaigns/cross-promotion-save-report";
 import {
   accountsApi,
   currenciesApi,
@@ -161,8 +163,13 @@ export function PublicationCalendarEventEditor({
         ? crossPromotionPlansApi.updateCompleted(plan.id, payload)
         : rescheduleJob(plan.id, payload);
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await refreshPlan();
+      const report = summarizeSaveReport(
+        (result as { saveReport?: CrossPromotionSaveReport } | undefined)
+          ?.saveReport,
+      );
+      if (report.partial) return;
       onClose();
     },
   });
