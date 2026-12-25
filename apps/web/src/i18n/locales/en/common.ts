@@ -11,11 +11,13 @@ import feedback from "./common-feedback";
 import money from "./money";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
 
 const common = {
   ...agents,
   ...newSale,
+  ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
   "scheduledTasks.inviteName": "Telegram invite links sync",
@@ -270,6 +272,10 @@ const common = {
   "crmInbox.bulk.readAll": "Read all",
   "crmInbox.bulk.readFailed": "Could not mark {count} chats as read.",
   "crmInbox.bulk.delete": "Delete ({count})",
+  "crmInbox.bulk.status": "Status",
+  "crmInbox.bulk.tag": "Tag",
+  "crmInbox.bulk.applyFailed": "Could not change {count} chats.",
+  "crmInbox.bulk.deleteHidden": "Not in the open list:",
   "crmThread.conversationDeleted": "Conversation deleted",
   "crmThread.dismissNotice": "Dismiss notification",
   "crmThread.deleteConversation": "Delete conversation",

@@ -13,7 +13,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
 import { PlacementSettings } from "./placement-settings";
 import { saleProblem } from "./sale-problems";
-import { counted, dayLabel, isDate, type NewSale } from "./shared";
+import { counted, dayLabel, isDate, quoteProblem, type NewSale } from "./shared";
 
 export function AccountField({ accounts, value, invalid, onChange }: { accounts: Account[]; value: string; invalid?: boolean; onChange: (id: string) => void }) {
   const { t, locale } = useI18n();
@@ -72,7 +72,7 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
     {!financeSkipped && ready && recommended > 0 && Math.round(Number(total) * 100) !== Math.round(recommended * 100) &&
       <Button variant="secondary" className="mb-3 w-full" onClick={() => setTotal(String(Number(recommended.toFixed(2))))}>
         {t("newSale.usePriceList", { total: money(recommended) })}</Button>}
-    {!financeSkipped && quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quotePreview.errors[0]}</p>}
+    {!financeSkipped && quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quoteProblem(i18n, sale)}</p>}
     <StepGroup title={t("newSale.moneyArrived")}>
       <StepChoice label={t("newSale.moneyArrived")} value={financeSkipped ? "free" : "paid"} onChange={value => { onEdit(); sale.setFinanceSkipped(value === "free"); }}
         options={[{ value: "paid", title: t("newSale.paid"), caption: t("newSale.paidHint"), Icon: Check, tone: "green" },

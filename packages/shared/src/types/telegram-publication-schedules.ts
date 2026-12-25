@@ -192,3 +192,9 @@ export type TelegramDashboardCalendar = {
   /** Ads placed before `from` whose promised time on top still lasts inside the range. */
   carriedTops: { channelId: string; until: string }[];
 };
+
+/** The ad on top of a channel at one instant; only its start is needed to warn. */
+export type TelegramChannelAdTop = { startedAt: string | null };
+
+/** An ad being sold (`channelId`, `at`) and the first ordinary post inside its hours on top. */
+export type TelegramPostUnderTop = { channelId: string; at: string; postAt: string };
