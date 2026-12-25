@@ -62,7 +62,8 @@ module.exports = {
     // Signed out: the login page is in the new design too and returns to the same page.
     const [session] = (await page.context().cookies(API)).filter(({ name }) => name === 'session');
     // Leave the app first: a request of the open page answered 401 would redirect and abort the next goto.
-    await page.goto('about:blank');
+    // A static file of the same origin: on about:blank the harness init script may not read localStorage.
+    await page.goto(ORIGIN + '/sw.js');
     await page.context().clearCookies({ name: 'session' });
     await page.goto(ORIGIN + '/new/finance?tab=overview');
     await at('/new/login?redirect=' + encodeURIComponent('/new/finance?tab=overview'));
