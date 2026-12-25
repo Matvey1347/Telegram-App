@@ -186,6 +186,14 @@ export async function recordReceipt(
   const { allocations } = dto;
   const key = dto.idempotencyKey?.trim() || null;
   const paidAt = new Date(dto.paidAt);
+  // A checkout is recognised on a repeat by its key: a later payment under it would change what the repeat finds.
+  if (
+    key &&
+    (await tx.telegramAdSale.count({
+      where: { workspaceId, idempotencyKey: key },
+    }))
+  )
+    throw new ConflictException('This idempotency key belongs to a sale');
   await lockAccountCurrency(tx, [
     { id: dto.accountId, currency: dto.currency },
   ]);

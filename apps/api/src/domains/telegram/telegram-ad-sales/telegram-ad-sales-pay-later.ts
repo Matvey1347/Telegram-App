@@ -29,6 +29,15 @@ export function paymentlessCheckout(
     throw new BadRequestException(
       'Only a priced sale in own channels can be paid later',
     );
+  // A payment is in the deal currency and is split over the placements: another currency could never be paid.
+  if (
+    dto.placements.some(
+      (placement) => placement.currency !== dto.settlementCurrency,
+    )
+  )
+    throw new BadRequestException(
+      'Deal settlement and placement currencies must match',
+    );
   const total = dto.priceAllocation
     ? decimal(dto.priceAllocation.totalAmount)
     : dto.placements.reduce(

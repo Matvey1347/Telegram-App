@@ -154,13 +154,18 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
         sales.updateSale(user.id, id, {
           expectedAccountId,
         }) as Promise<TelegramAdSale>,
-      pay: (saleId: string, placementId: string, accountId: string) =>
+      pay: (
+        saleId: string,
+        placementId: string,
+        accountId: string,
+        idempotencyKey = `payment-${key}`,
+      ) =>
         createPayment(operations, user.id, saleId, {
           accountId,
           amount: 400,
           currency: 'UAH',
           paidAt: '2026-12-26T10:00:00.000Z',
-          idempotencyKey: `payment-${key}`,
+          idempotencyKey,
           allocations: [{ placementId, amount: 400 }],
         }),
       /** Deals, payments and money movements of the workspace, and what its accounts hold. */
@@ -304,6 +309,26 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
     const orphaned = await f.read(sale.id);
     expect(orphaned).toMatchObject({ id: sale.id, paymentStatus: 'UNPAID' });
     expect((await f.update(sale.id, null)).expectedAccountId).toBeNull();
+    expect(await f.written()).toEqual([1, 0, 0, 0]);
+  });
+  it('refuses a deal paid later whose placements are in another currency, and writes nothing', async () => {
+    const f = await fixture();
+    const [placement] = f.later().placements;
+    const results = await Promise.allSettled([
+      f.send(f.later({ placements: [{ ...placement, currency: 'USD' }] })),
+    ]);
+    expect(codes(results)).toEqual([400]);
+    expect(await f.written()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('keeps the checkout key for the checkout: a later payment cannot take it', async () => {
+    const f = await fixture();
+    const sale = await f.send();
+    const results = await Promise.allSettled([
+      f.pay(sale.id, sale.placements[0].id, f.accounts.cash.id, f.key),
+    ]);
+    expect(codes(results)).toEqual([409]);
+    expect((await f.send()).id).toBe(sale.id);
     expect(await f.written()).toEqual([1, 0, 0, 0]);
   });
 });
