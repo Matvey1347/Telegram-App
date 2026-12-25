@@ -20,21 +20,23 @@ const NOT_BLOCKING = new Set(["DRAFT", "CANCELLED"]);
 const KIND = { ad: "реклама", vp: "ВП" };
 
 // A VP plan stores only its earliest time; later channels keep theirs in publicationPost. A linked post
-// can also be moved on its own, so its time counts too. Schema-qualified: search_path must not matter.
-const POST_TIMES = `unnest(ARRAY[m."scheduledAt", m."scheduleTargetAt"])`;
+// can also be moved on its own (an earlier requested time may still win) and stays due while its plan is a
+// draft, so its own times and status count too. Schema-qualified: search_path must not matter.
+const POST = `CASE WHEN m.status::text IN ('SCHEDULED', 'PUBLISHING') THEN m.status::text ELSE p.status::text END,
+    unnest(ARRAY[m."scheduledAt", m."scheduleTargetAt"] || m."scheduleIntentTimes")`;
 const TIMES = `
   SELECT 'ad' AS kind, status::text AS status, "scheduledAt" AS at FROM public."TelegramAdSalePlacement"
   UNION ALL
-  SELECT 'ad', p.status::text, ${POST_TIMES} FROM public."TelegramAdSalePlacement" p JOIN public."TelegramManagedPost" m ON m.id = p."managedPostId"
+  SELECT 'ad', ${POST} FROM public."TelegramAdSalePlacement" p JOIN public."TelegramManagedPost" m ON m.id = p."managedPostId"
   UNION ALL
   SELECT 'vp', status::text, "scheduledAt" FROM public."CrossPromotionPlan"
   UNION ALL
-  SELECT 'vp', status::text, CASE WHEN slot #>> '{}' ~ '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d' THEN (slot #>> '{}')::timestamptz AT TIME ZONE 'UTC' END
+  SELECT 'vp', status::text, CASE WHEN slot #>> '{}' ~ '^\\d{4}-' AND pg_input_is_valid(slot #>> '{}', 'timestamptz') THEN (slot #>> '{}')::timestamptz AT TIME ZONE 'UTC' END
   FROM public."CrossPromotionPlan", LATERAL (
     SELECT jsonb_path_query("publicationPost", 'lax $.publisherPublications[*].placements[*].scheduledAt') AS slot
     UNION ALL SELECT jsonb_path_query("publicationPost", 'lax $.publisherPlacements[*].scheduledAt')) slots
   UNION ALL
-  SELECT 'vp', p.status::text, ${POST_TIMES} FROM public."CrossPromotionPlan" p,
+  SELECT 'vp', ${POST} FROM public."CrossPromotionPlan" p,
     LATERAL jsonb_path_query(p."placementPostIds", 'lax $[*].managedPostId') link JOIN public."TelegramManagedPost" m ON m.id = link #>> '{}'`;
 // The database clock decides, not the Mac's.
 export const SQL = `BEGIN READ ONLY;

@@ -87,7 +87,7 @@ test("a read that crosses into the window is not an allowed answer", async () =>
 });
 
 test("the query covers every place a time is kept, in the public schema only", () => {
-  for (const part of ["$.publisherPublications[*].placements[*].scheduledAt", "$.publisherPlacements[*].scheduledAt", '"scheduleTargetAt"', "$[*].managedPostId"]) {
+  for (const part of ["$.publisherPublications[*].placements[*].scheduledAt", "$.publisherPlacements[*].scheduledAt", '"scheduleTargetAt"', "$[*].managedPostId", '"scheduleIntentTimes"', "IN ('SCHEDULED', 'PUBLISHING')", "pg_input_is_valid"]) {
     assert.ok(SQL.includes(part), part); // a plan's own scheduledAt is only its earliest channel
   }
   for (const table of ["TelegramAdSalePlacement", "CrossPromotionPlan", "TelegramManagedPost"]) {
