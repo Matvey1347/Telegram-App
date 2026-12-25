@@ -692,6 +692,7 @@ const news = { ...cover, title: 'News' };
 const guard = (id: string, kind: 'AD' | 'VP', album: string | null = null) => ({
   id,
   telegramChannelId: 'a',
+  telegramMessageId: id,
   album,
   kind,
 });
@@ -802,5 +803,37 @@ it.each([
       { state: 'OCCUPIED', postId: 'cover', postTitle: 'News' },
       { state: 'OCCUPIED', postId: 'cover', postTitle: 'News' },
     ]);
+  },
+);
+
+it.each([
+  ['a sale', 'AD' as const, vpRights],
+  ['a VP', 'VP' as const, ['dashboard.view', 'adSales.sales.view']],
+])(
+  'hides a managed post of %s known only through its Telegram message',
+  async (_, kind, other) => {
+    // The post sits in an ordinary group; the placement or delivery names the message alone.
+    const stored = { ...outPost, id: 'stored', mutualPromotionDelivery: null };
+    const numbered = { ...stored, id: 'numbered', telegramMessageIds: ['7'] };
+    const posts = [
+      { ...stored, telegramPostId: 'm1', publishedAt: after(0.05) },
+      { ...numbered, publishedAt: after(10) },
+    ].map((post) => ({ ...post, group: null, title: 'Hidden title' }));
+    const guarded = [
+      guard('m1', kind),
+      { ...guard('m2', kind), telegramMessageId: '7' },
+    ];
+    const hidden = await read({
+      ads: [],
+      posts,
+      guarded,
+      permissions: other,
+      range,
+    });
+    expect(hidden.publications).toEqual([]);
+    expect(hidden.adSlotsByChannel.a).toMatchObject([
+      { state: 'OCCUPIED', postId: null, postTitle: null },
+    ]);
+    expect(JSON.stringify(hidden)).not.toContain('Hidden title');
   },
 );
