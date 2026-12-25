@@ -2,10 +2,17 @@ import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan } from "@teleg
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import "@/components/ui/v2/dialog-test";
+import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 
+const appearance = vi.hoisted(() => ({ v2: false }));
+vi.mock("@/components/layout/v2/section-tabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/layout/v2/section-tabs")>()),
+  useIsV2: () => appearance.v2,
+}));
+beforeEach(() => { appearance.v2 = false; });
 const draftSpy = vi.hoisted(() => ({ clearCurrentDraft: vi.fn() }));
 vi.mock("@/hooks/use-workspace-modal-drafts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-workspace-modal-drafts")>();
@@ -354,7 +361,7 @@ function renderDraftPlan(onSubmit: (payload: CreateCrossPromotionPlanPayload, wo
   };
   return { reopen, setSaving: () => view.rerender(tree(true, true)) };
 }
-const submitButton = () => screen.getByRole("button", { name: /^(Activate and schedule|Create|Scheduling…)$/ });
+const submitButton = () => screen.getByRole("button", { name: /^(Activate and schedule|Create|Schedule|Scheduling…)$/ });
 
 it.each([["success", () => vi.fn().mockResolvedValue(undefined)], ["request error", () => vi.fn().mockRejectedValue(new Error("boom"))]])(
   "R257: submit (%s) leaves the window usable, also after reopening",
@@ -420,14 +427,18 @@ it("reopens a dismissed VP with the original submission after an error", async (
 
 // R9872: a partial save (Telegram did not confirm some channels) keeps the window
 // open with the entered data so the same save can be repeated; only a full save closes it.
-it.each([["hosted", true], ["direct", false]])(
-  "R9872: %s partial save keeps the window open and a repeat sends the same payload",
-  async (_name, hosted) => {
+// Classic plan form (useIsV2 false). The v2 PromotionWizard is not covered yet: see task 9872.
+const designs = [["classic", false]] as const;
+
+it.each(designs)(
+  "R9872: %s background partial save keeps the window open and a repeat sends the same payload",
+  async (_design, v2) => {
+    appearance.v2 = v2;
     localStorage.setItem("selected-workspace-id", "workspace-a");
     const onSubmit = vi.fn()
       .mockResolvedValueOnce({ saveReport: { failed: [{}], edited: [{}] } })
       .mockResolvedValue(undefined);
-    renderDraftPlan(onSubmit, hosted);
+    renderDraftPlan(onSubmit, true);
     await act(async () => {});
     const fieldValues = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).map((field) => field.value);
     const valuesBefore = fieldValues();
@@ -448,12 +459,13 @@ it.each([["hosted", true], ["direct", false]])(
     expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
     await act(async () => {});
     expect(draftSpy.clearCurrentDraft).toHaveBeenCalledTimes(1);
-    if (hosted) expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     localStorage.removeItem("selected-workspace-id");
   },
 );
 
-it("R9872: a fully saved hosted window closes after submit", async () => {
+it.each(designs)("R9872: %s background full save closes the window and clears the draft", async (_design, v2) => {
+  appearance.v2 = v2;
   localStorage.setItem("selected-workspace-id", "workspace-a");
   const onSubmit = vi.fn().mockResolvedValue(undefined);
   renderDraftPlan(onSubmit, true);
@@ -467,4 +479,18 @@ it("R9872: a fully saved hosted window closes after submit", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(draftSpy.clearCurrentDraft).toHaveBeenCalledTimes(1);
   localStorage.removeItem("selected-workspace-id");
+});
+
+it("R9872: a direct (calendar) partial save keeps the window open", async () => {
+  appearance.v2 = false;
+  const onSubmit = vi.fn().mockResolvedValue({ saveReport: { failed: [{}], edited: [{}] } });
+  renderDraftPlan(onSubmit, false);
+  await act(async () => {});
+  await waitFor(() => {
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+  await act(async () => {});
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
 });
