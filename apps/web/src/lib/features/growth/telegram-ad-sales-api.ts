@@ -498,10 +498,10 @@ export function createTelegramAdSalesApi({
       currency: string;
       paidAt: string;
       advertiserId?: string;
-      /** Either a price and a count of every deal, or one amount for all of them. */
+      /** Either a price and a count of every deal, or one amount for all of them; `amount` and `paidAmount` are what the user saw. */
       unitPrice?: number;
       totalAmount?: number;
-      sales: { saleId: string; count?: number; unitPrice?: number; paid?: boolean }[];
+      sales: { saleId: string; count?: number; unitPrice?: number; amount?: number; paidAmount?: number }[];
     }) =>
       (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (

@@ -85,7 +85,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
             {unpaid.length > 1 && <Button variant="secondary" className="mb-1 w-full" onClick={pay.toggleAll}>{t(pay.allChosen ? "newSale.pay.clearAll" : "newSale.pay.selectAll")}</Button>}
             {unpaid.map(row)}</StepGroup>}
           {paid.length > 0 && <StepFold title={`${t("newSale.pay.paid")}: ${paid.length}`}>{paid.map(row)}<StepHint>{t("newSale.pay.paidHint")}</StepHint></StepFold>}
-          {pay.changed && <p role="alert" className="my-3 text-sm text-rose-300">{t("newSale.pay.changed")}</p>}
+          {(pay.changed || pay.refused) && <p role="alert" className="my-3 text-sm text-rose-300">{t(pay.changed ? "newSale.pay.changed" : "newSale.pay.refused")}</p>}
           {chosen.length > MAX_PAID_DEALS && <p role="alert" className="my-3 text-sm text-rose-300">{t("newSale.pay.tooMany", { count: MAX_PAID_DEALS })}</p>}
           {chosen.length > 0 && <StepGroup title={t("newSale.pay.mode")}>
             <div className="mb-3"><SegmentedControl ariaLabel={t("newSale.pay.mode")} value={form.mode} onChange={mode => patch({ mode })}

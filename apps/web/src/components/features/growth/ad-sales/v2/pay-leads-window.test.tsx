@@ -2,6 +2,7 @@ import "@/components/ui/v2/dialog-test";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AxiosError, type AxiosResponse } from "axios";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -79,7 +80,7 @@ it("fills price and count from the deals, selects all, and pays now from the acc
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(sent()).toHaveLength(1);
   expect(sent()[0]).toMatchObject({ accountId: "uah", currency: "UAH", advertiserId: "id-Ann", sales: [
-    { saleId: "a1", count: 40, unitPrice: 2.5, paid: false }, { saleId: "a2", count: 12, unitPrice: 6.5, paid: false }] });
+    { saleId: "a1", count: 40, unitPrice: 2.5, paidAmount: 0 }, { saleId: "a2", count: 12, unitPrice: 6.5, paidAmount: 0 }] });
   expect(Date.parse(sent()[0].paidAt)).toBeGreaterThan(before - 60_000);
 });
 
@@ -95,7 +96,7 @@ it("splits one amount over the ticked deals to the cent", async () => {
   expect(screen.getByText(/^41\.18/)).toBeVisible();
   fireEvent.click(submit());
   await waitFor(() => expect(sent()).toHaveLength(1));
-  expect(sent()[0]).toMatchObject({ totalAmount: 100.01, sales: [{ saleId: "a1", paid: false }, { saleId: "a2", paid: false }] });
+  expect(sent()[0]).toMatchObject({ totalAmount: 100.01, sales: [{ saleId: "a1", amount: 58.83, paidAmount: 0 }, { saleId: "a2", amount: 41.18, paidAmount: 0 }] });
   expect(sent()[0].sales[0]).not.toHaveProperty("count");
 });
 
@@ -126,7 +127,7 @@ it("adds a payment to a paid deal only when it was ticked as a paid one", async 
   type(/^Lead count: River/, "2");
   fireEvent.click(submit());
   await waitFor(() => expect(sent()).toHaveLength(1));
-  expect(sent()[0].sales).toEqual([{ saleId: "a3", count: 2, unitPrice: 3, paid: true }]);
+  expect(sent()[0].sales).toEqual([{ saleId: "a3", count: 2, unitPrice: 3, paidAmount: 15 }]);
 });
 
 it("repeats a payment with an unknown outcome under one key, also when the deal already looks paid", async () => {
@@ -149,7 +150,62 @@ it("repeats a payment with an unknown outcome under one key, also when the deal 
   fireEvent.click(submit());
   await waitFor(() => expect(sent()).toHaveLength(3));
   expect(sent()[2].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
-  expect(sent()[2].sales[0].paid).toBe(false);
+  expect(sent()[2].sales[0].paidAmount).toBe(0);
+});
+
+it("gives an edited amount or another set of deals its own key, and the first payment its old one", async () => {
+  api.payLeads.mockRejectedValue(new Error("Network Error"));
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  fireEvent.click(button("One amount"));
+  const send = async (times: number) => { fireEvent.click(submit()); await waitFor(() => expect(sent()).toHaveLength(times)); };
+  type("Amount received", "10");
+  await send(1);
+  type("Amount received", "100");
+  await send(2);
+  fireEvent.click(box(/^Garden/));
+  await send(3);
+  fireEvent.click(box(/^Garden/));
+  type("Amount received", "10");
+  await send(4);
+  const keys = sent().map(call => call.idempotencyKey);
+  expect(new Set(keys.slice(0, 3)).size).toBe(3);
+  expect(keys[3]).toBe(keys[0]);
+});
+
+it("keeps what was typed when the server says the deals have changed, and sends the new parts next", async () => {
+  api.payLeads.mockRejectedValueOnce(new AxiosError("Conflict", "ERR", undefined, undefined, { status: 409, data: {} } as AxiosResponse));
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  fireEvent.click(button("One amount"));
+  type("Amount received", "100");
+  api.listSalesPage.mockResolvedValue({ items: [
+    deal("a1", "Ann", "c1", { leadUnitPrice: "3", leadCount: 10 }), deal("a2", "Ann", "c2", { leadUnitPrice: "1", leadCount: 10 })] });
+  fireEvent.click(submit());
+  expect(await screen.findByText(/The deals have changed, nothing is recorded/)).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Amount received")).toHaveValue("100");
+  expect(await screen.findByText(/^75/)).toBeVisible();
+  fireEvent.click(submit());
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(sent()[1].sales).toEqual([{ saleId: "a1", amount: 75, paidAmount: 0 }, { saleId: "a2", amount: 25, paidAmount: 0 }]);
+  expect(sent()[1].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
+});
+
+it("notices a further payment on a deal that was already paid", async () => {
+  api.payLeads.mockRejectedValueOnce(new Error("Network Error"));
+  open();
+  await choose("Ann");
+  fireEvent.click(box(/^River/));
+  type(/^Lead count: River/, "2");
+  api.listSalesPage.mockResolvedValue({ items: [deal("a3", "Ann", "c3", { leadUnitPrice: "3", leadCount: 7, totalPaidAmount: "21" })] });
+  fireEvent.click(submit());
+  expect(await screen.findByText(/Some ticked deals have changed/)).toBeVisible();
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1].sales).toEqual([{ saleId: "a3", count: 2, unitPrice: 3, paidAmount: 15 }]);
 });
 
 it("asks about the started payment on closing and forgets a deleted draft", async () => {

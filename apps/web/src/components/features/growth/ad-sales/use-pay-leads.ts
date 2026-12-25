@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { isAxiosError } from "axios";
 import { flushSync } from "react-dom";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,7 @@ import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
-import { accountsApi, telegramAdSalesApi } from "@/lib/api";
+import { accountsApi, apiErrorMessage, telegramAdSalesApi } from "@/lib/api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
 import { buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
@@ -72,12 +73,15 @@ export function usePayableLeads() {
   };
 }
 
+const isConflict = (error: unknown) => isAxiosError(error) && error.response?.status === 409;
+
 /** Sends one payment and refreshes everything counted from it. */
 export function useRecordPayLeads() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const action = useModalAction();
-  const record = async (payload: Parameters<typeof telegramAdSalesApi.payLeads>[0]) => {
+  /** "changed": the server recorded nothing because the deals differ from what was sent. */
+  const record = async (payload: Parameters<typeof telegramAdSalesApi.payLeads>[0], changedMessage?: string) => {
     const result = await action.run(
       async () => {
         await telegramAdSalesApi.payLeads(payload);
@@ -91,9 +95,11 @@ export function useRecordPayLeads() {
           queryKey: ["telegram-ad-sales"],
         });
       },
-      { successMessage: t("adSale.paymentSaved") },
+      { successMessage: t("adSale.paymentSaved"),
+        errorMessage: changedMessage ? (error) => isConflict(error) ? changedMessage : apiErrorMessage(error) : undefined },
     );
-    return result.status === "success";
+    if (result.status === "success") return "saved" as const;
+    return result.status === "error" && isConflict(result.error) ? "changed" as const : "failed" as const;
   };
   return { record, pending: action.pending };
 }
@@ -159,7 +165,7 @@ export function usePayLeads(onClose: () => void) {
     const idempotencyKey = form.attempts[fingerprint] ?? crypto.randomUUID();
     if (!form.attempts[fingerprint])
       flushSync(() => setForm((f) => ({ ...f, attempts: { ...f.attempts, [fingerprint]: idempotencyKey } })));
-    if (await record(buildPayLeadsPayload({ accountId, currency, paidAt, unitPrice, counts: scoped, idempotencyKey }))) {
+    if (await record(buildPayLeadsPayload({ accountId, currency, paidAt, unitPrice, counts: scoped, idempotencyKey })) === "saved") {
       drafts.clearCurrentDraft();
       onClose();
     }

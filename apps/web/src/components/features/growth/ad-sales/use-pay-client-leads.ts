@@ -4,7 +4,7 @@ import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { useI18n } from "@/providers/i18n-provider";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { localDateKey, localTimeKey, resolvePaidAt } from "./pay-leads-model";
-import { agreedLine, clientKeyOf, paidBefore, payClientLeads, payingClients, type PayLine, type PayMode } from "./pay-client-leads-model";
+import { agreedLine, clientKeyOf, paidAmountOf, paidBefore, payClientLeads, payingClients, type PayLine, type PayMode } from "./pay-client-leads-model";
 import { usePayableLeads, useRecordPayLeads } from "./use-pay-leads";
 
 type Form = {
@@ -32,8 +32,8 @@ function normalize(value: unknown): Form {
     clientKey: text(v.clientKey), clientName: text(v.clientName), currency: text(v.currency), total: text(v.total), accountId: text(v.accountId),
     mode: v.mode === "total" ? "total" : "count",
     lines: Object.fromEntries(entries(v.lines).map(([id, line]) => {
-      const { price, count, paid } = (line ?? {}) as Partial<PayLine>;
-      return [id, { price: text(price), count: text(count), paid: paid === true }];
+      const { price, count, paidAmount } = (line ?? {}) as Partial<PayLine>;
+      return [id, { price: text(price), count: text(count), paidAmount: typeof paidAmount === "number" ? paidAmount : 0 }];
     })),
     paidAt: paidAt && typeof paidAt === "object" ? { date: text(paidAt.date), time: text(paidAt.time) } : null,
     attempts: Object.fromEntries(entries(v.attempts).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
@@ -46,6 +46,8 @@ export function usePayClientLeads(onClose: () => void) {
   const { active, sales, failed, loading, refresh } = usePayableLeads();
   const { record, pending } = useRecordPayLeads();
   const [form, setForm] = useState<Form>(empty);
+  // The form for which the server answered that the deals are not what the window showed.
+  const [refused, setRefused] = useState<Form["lines"] | null>(null);
   const patch = (next: Partial<Omit<Form, "attempts">>) => setForm(f => ({ ...f, ...next }));
   const dirty = form.clientKey !== "";
   const drafts = useWorkspaceModalDrafts<Form>({
@@ -89,7 +91,7 @@ export function usePayClientLeads(onClose: () => void) {
     return { ...f, lines };
   });
 
-  const changed = summary.chosen.some(sale => form.lines[sale.id].paid !== paidBefore(sale));
+  const changed = summary.chosen.some(sale => form.lines[sale.id].paidAmount !== paidAmountOf(sale));
 
   const submit = async () => {
     if (!paidAt || !summary.sales || !client) return;
@@ -101,14 +103,20 @@ export function usePayClientLeads(onClose: () => void) {
     const idempotencyKey = form.attempts[fingerprint] ?? crypto.randomUUID();
     if (!form.attempts[fingerprint])
       flushSync(() => setForm(f => ({ ...f, attempts: { ...f.attempts, [fingerprint]: idempotencyKey } })));
+    setRefused(null);
     const saved = await record({ idempotencyKey, accountId, currency, paidAt, sales: summary.sales,
-      ...(client.id ? { advertiserId: client.id } : {}), ...(totalAmount === undefined ? {} : { totalAmount }) });
-    if (!saved) return void refresh();
+      ...(client.id ? { advertiserId: client.id } : {}), ...(totalAmount === undefined ? {} : { totalAmount }) },
+      t("newSale.pay.refused"));
+    if (saved !== "saved") {
+      // Everything typed stays; the deals are read again, so the new amounts are seen before the next try.
+      if (saved === "changed") setRefused(form.lines);
+      return void refresh();
+    }
     drafts.clearCurrentDraft();
     onClose();
   };
   return {
-    form, patch, dirty, drafts, clients, client, chooseClient, currencies, currency, deals, unpaid, allChosen, toggleAll, setLine, summary, changed,
+    form, patch, dirty, drafts, clients, client, chooseClient, currencies, currency, deals, unpaid, allChosen, toggleAll, setLine, summary, changed, refused: refused === form.lines,
     accounts, accountId, shown, paidAt, submit, pending, failed, loading, disabled: !summary.sales || !accountId || !paidAt || failed,
   };
 }

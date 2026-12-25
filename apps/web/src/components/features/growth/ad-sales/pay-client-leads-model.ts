@@ -1,12 +1,13 @@
 import { splitLeadsPayment, type TelegramAdSaleListItem } from "@telegram-system/shared";
 import { adSaleClientLabel, advertiserAvatarUrl } from "./ad-sales-sales-tab";
 
-/** A ticked deal: the two inputs, and whether it was already paid when it was ticked. The server refuses a
- *  deal whose state has changed since, so the same money is never recorded as an extra payment. */
-export type PayLine = { price: string; count: string; paid: boolean };
+/** A ticked deal: the two inputs, and how much had been received for it when it was ticked. The server refuses
+ *  a deal that has received more since, so the same money is never recorded as an extra payment. */
+export type PayLine = { price: string; count: string; paidAmount: number };
 export type PayMode = "count" | "total";
 
-export const paidBefore = (sale: TelegramAdSaleListItem) => Number(sale.totalPaidAmount || 0) > 0;
+export const paidAmountOf = (sale: TelegramAdSaleListItem) => Number(sale.totalPaidAmount || 0);
+export const paidBefore = (sale: TelegramAdSaleListItem) => paidAmountOf(sale) > 0;
 /** Deals without a CRM client are grouped by the name written in them. */
 export const clientKeyOf = (sale: TelegramAdSaleListItem) => sale.advertiserId ?? `name:${adSaleClientLabel(sale)}`;
 
@@ -26,7 +27,7 @@ export function payingClients(sales: TelegramAdSaleListItem[]) {
 export const agreedLine = (sale: TelegramAdSaleListItem): PayLine => ({
   price: sale.leadUnitPrice ? String(Number(sale.leadUnitPrice)) : "",
   count: sale.leadCount && !paidBefore(sale) ? String(sale.leadCount) : "",
-  paid: paidBefore(sale),
+  paidAmount: paidAmountOf(sale),
 });
 
 function moneyCents(value: string) {
@@ -43,18 +44,19 @@ export function payClientLeads(deals: TelegramAdSaleListItem[], lines: Record<st
   if (mode === "total") {
     const cents = moneyCents(total);
     if (cents === null || !chosen.length || cents < chosen.length) return none;
-    // The same split as on the server, so the parts on the screen are the ones recorded.
-    return { chosen, amounts: splitLeadsPayment(cents / 100, chosen), totalCents: cents,
-      sales: chosen.length > MAX_PAID_DEALS ? null : chosen.map(sale => ({ saleId: sale.id, paid: lines[sale.id].paid })) };
+    // The parts on the screen are sent along: the server counts its own and refuses to record other ones.
+    const amounts = splitLeadsPayment(cents / 100, chosen);
+    return { chosen, amounts, totalCents: cents, sales: chosen.length > MAX_PAID_DEALS ? null
+      : chosen.map(sale => ({ saleId: sale.id, amount: amounts[sale.id], paidAmount: lines[sale.id].paidAmount })) };
   }
-  const amounts: Record<string, number> = {}, sales: { saleId: string; count: number; unitPrice: number; paid: boolean }[] = [];
+  const amounts: Record<string, number> = {}, sales: { saleId: string; count: number; unitPrice: number; paidAmount: number }[] = [];
   let totalCents = 0;
   for (const sale of chosen) {
     const { price, count: raw } = lines[sale.id], cents = moneyCents(price), count = Number(raw);
     if (cents === null || !Number.isInteger(count) || count < 1 || count > 2147483647 || !Number.isSafeInteger(cents * count)) continue;
     amounts[sale.id] = cents * count / 100;
     totalCents += cents * count;
-    sales.push({ saleId: sale.id, count, unitPrice: cents / 100, paid: lines[sale.id].paid });
+    sales.push({ saleId: sale.id, count, unitPrice: cents / 100, paidAmount: lines[sale.id].paidAmount });
   }
   const complete = chosen.length > 0 && sales.length === chosen.length && chosen.length <= MAX_PAID_DEALS;
   return { chosen, amounts, totalCents, sales: complete ? sales : null };
