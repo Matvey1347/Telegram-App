@@ -170,3 +170,6 @@ export type TelegramDashboardCalendar = {
 
 /** The ad on top of a channel at one instant; only its start is needed to warn. */
 export type TelegramChannelAdTop = { startedAt: string | null };
+
+/** An ad being sold (`channelId`, `at`) and the first ordinary post inside its hours on top. */
+export type TelegramPostUnderTop = { channelId: string; at: string; postAt: string };

@@ -17,6 +17,7 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
   TelegramPublicationAdTopQueryDto,
+  TelegramPublicationPostsUnderTopsDto,
   TelegramPublicationBatchOccurrenceQueryDto,
   TelegramPublicationOccurrenceQueryDto,
   TelegramPublicationPlanCalendarQueryDto,
@@ -79,6 +80,13 @@ export class TelegramPublicationSchedulesController {
       true,
       access.sales === true,
     );
+  }
+  /** A read; the list of placements does not fit a query string. */
+  @Post('posts-under-tops') postsUnderTops(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: TelegramPublicationPostsUnderTopsDto,
+  ) {
+    return this.service.postsUnderTops(user.sub, dto.ads);
   }
   @Post() async create(
     @CurrentUser() user: JwtUser,

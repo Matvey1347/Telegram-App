@@ -1,7 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { readAdTopAt, slotsOutsideAdTops } from './telegram-ad-tops';
+import { readAdTopAt, readPostsUnderTops, slotsOutsideAdTops } from './telegram-ad-tops';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -177,6 +177,73 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       // The start itself does not push the ad down.
       expect(await topAt(long, -100)).toBeNull();
       expect(await topAt(native, 0.5)).toBeNull();
+
+      // Selling an ad at a time whose hours on top already hold an ordinary post.
+      const busy = await channel();
+      await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Ordinary',
+          assignedMemberId: member.id,
+          status: 'SCHEDULED',
+          scheduledAt: at(2),
+        },
+      });
+      const under = async (...ads: [number, number][]) =>
+        (
+          await readPostsUnderTops(
+            db as unknown as PrismaService,
+            workspaceId,
+            ads.map(([hours, minutes]) => ({
+              channelId: busy,
+              at: at(hours).toISOString(),
+              minutes,
+            })),
+          )
+        ).map(({ at: ad, postAt }) => [ad, postAt]);
+      // Each ad of one sale is judged by its own hours; the end is exclusive.
+      expect(await under([1, 60], [1.5, 60], [2, 60], [2.5, 60])).toEqual([
+        [at(1.5).toISOString(), at(2).toISOString()],
+        [at(2).toISOString(), at(2).toISOString()],
+      ]);
+      // A post sent to several channels at once is an ordinary post here.
+      const shared = await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Batch',
+          assignedMemberId: member.id,
+          status: 'SCHEDULED',
+          scheduledAt: at(5),
+        },
+      });
+      const batch = await db.telegramPostBatch.create({
+        data: { workspaceId, createdByMemberId: member.id, title: 'QA' },
+      });
+      const batchPost = await db.telegramPostBatchPost.create({
+        data: { workspaceId, batchId: batch.id, position: 0, title: 'QA' },
+      });
+      await db.telegramPostBatchDelivery.create({
+        data: {
+          workspaceId,
+          batchId: batch.id,
+          batchPostId: batchPost.id,
+          telegramChannelId: busy,
+          managedPostId: shared.id,
+          action: 'SCHEDULE',
+          scheduledAt: at(5),
+        },
+      });
+      expect(await under([4.5, 60])).toHaveLength(1);
+      await db.telegramPostBatch.delete({ where: { id: batch.id } });
+      // A promise longer than a month counts too.
+      expect(await under([-1000, 100_000])).toHaveLength(1);
+      expect(
+        await readPostsUnderTops(db as unknown as PrismaService, 'other', [
+          { channelId: busy, at: at(1.5).toISOString(), minutes: 60 },
+        ]),
+      ).toEqual([]);
     } finally {
       await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
