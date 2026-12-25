@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../../telegram/telegram-crm/telegram-advertiser-photo.service';
 import { Injectable } from '@nestjs/common';
 import type {
   CrossPromotionPlacementPost,
@@ -270,6 +271,7 @@ export class CrossPromotionPlanReadService {
               id: true,
               displayName: true,
               telegramUsername: true,
+              telegramPhotoUrl: true,
               crmPeers: {
                 orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
                 take: 10,
@@ -282,6 +284,7 @@ export class CrossPromotionPlanReadService {
               id: string;
               displayName: string;
               telegramUsername: string | null;
+              telegramPhotoUrl: string | null;
               crmPeers: Array<{ photoUrl: string | null }>;
             }>,
           ),
@@ -423,9 +426,7 @@ export class CrossPromotionPlanReadService {
     const thumbnails = compactAvatars
       ? await promotionAvatarThumbnails([
           ...channels.map(({ photoUrl }) => photoUrl),
-          ...advertisers.map(
-            ({ crmPeers }) => crmPeers.find((peer) => peer.photoUrl)?.photoUrl,
-          ),
+          ...advertisers.map((advertiser) => advertiserPhotoUrl(advertiser)),
         ])
       : new Map<string, string | null>();
     const advertiserById = new Map(
@@ -437,7 +438,7 @@ export class CrossPromotionPlanReadService {
           telegramUsername: advertiser.telegramUsername,
           photoUrl: promotionAvatarUrl(
             thumbnails,
-            advertiser.crmPeers.find((peer) => peer.photoUrl)?.photoUrl,
+            advertiserPhotoUrl(advertiser),
           ),
         },
       ]),

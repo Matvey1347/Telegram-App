@@ -6,6 +6,7 @@ import { CustomSelect } from "@/components/ui/primitives";
 import { isTelegramInviteLink } from "@/lib/features/telegram/telegram-invite-link-options";
 import { useRegisterTelegramInviteLink } from "@/lib/features/telegram/use-register-telegram-invite-link";
 import { TelegramInviteLinkOptionLabel } from "./telegram-invite-link-option-label";
+import { useMessageTemplateText } from "./use-message-template-text";
 
 export function TelegramMessageTemplateInviteLinkSelect({
   channelId,
@@ -18,6 +19,7 @@ export function TelegramMessageTemplateInviteLinkSelect({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const { say } = useMessageTemplateText();
   const [added, setAdded] = useState<TelegramMessageTemplateInviteLink[]>([]);
   const options = [
     ...links,
@@ -28,7 +30,7 @@ export function TelegramMessageTemplateInviteLinkSelect({
     onRegistered: (link, url) => {
       setAdded((current) => [
         ...current,
-        { id: link.id, name: "Imported invite link", url, isDefault: false },
+        { id: link.id, name: say("messageTemplates.link.imported"), url, isDefault: false },
       ]);
       onChange(link.id);
     },
@@ -39,7 +41,7 @@ export function TelegramMessageTemplateInviteLinkSelect({
         value={value}
         onChange={onChange}
         disabled={register.isPending}
-        placeholder="Select invite link"
+        placeholder={say("messageTemplates.link.select")}
         options={options.map((link) => ({
           value: link.id,
           label: link.name,
@@ -54,14 +56,14 @@ export function TelegramMessageTemplateInviteLinkSelect({
           isTelegramInviteLink(input) &&
           !options.some((link) => link.url === input.trim())
         }
-        createOptionLabel={() => "Verify and add this invite link"}
+        createOptionLabel={() => say("messageTemplates.link.verify")}
         onCreateOption={async (url) => {
           await register.mutateAsync(url);
         }}
       />
       {register.isError ? (
         <p className="mt-1 text-xs text-rose-300">
-          This invite link could not be verified for the channel.
+          {say("messageTemplates.link.failed")}
         </p>
       ) : null}
     </>
