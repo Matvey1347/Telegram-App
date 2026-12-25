@@ -232,9 +232,12 @@ export class AutopilotReportOutbox {
     if (!expired && (await this.othersBusy(workspaceId, own))) {
       await this.prisma.telegramAiPostingAutopilotStage.updateMany({
         // A claim moves startedAt ahead, so a row another sender took meanwhile is left alone.
-        where: { id: { in: ready.map(({ id }) => id) }, status: 'PENDING', startedAt: { lte: new Date() } },
+        where: { id: { in: ready.map(({ id }) => id) }, status: 'PENDING', startedAt: { lte: new Date(Date.now()) } },
         data: {
-          startedAt: new Date(Date.now() + REPORT_WAIT_MS),
+          startedAt: new Date(Math.min(
+            Date.now() + REPORT_WAIT_MS,
+            Math.min(...ready.map(({ createdAt }) => +createdAt)) + TOP_UP_REPORT_MAX_WAIT_MS,
+          )),
           metadata: { parked: true },
         },
       });

@@ -189,7 +189,7 @@ describe('autopilot report failures', () => {
   });
 
   // #9930: every channel looks like its own report and the message stays under Telegram's 100 entities.
-  it.each([9, 10, 17, 18, 40])('gives each of %i channels its own quote within the entity limit', (count) => {
+  it.each([9, 10, 17, 18, 120])('gives each of %i channels its own quote within the entity limit', (count) => {
     const html = publicationNotificationHtml(autopilotCombinedReportLines(
       Array.from({ length: count }, (_, index) => ({
         channel: { ...channel, id: String(index), iconPresentation: {
@@ -201,6 +201,8 @@ describe('autopilot report failures', () => {
     ));
     expect(html.match(/<blockquote expandable>/g)).toHaveLength(count > 17 ? 1 : count + 1);
     expect(html.match(/<(?:tg-emoji|b|a|blockquote)[ >]/g)!.length).toBeLessThanOrEqual(100);
+    expect(html.replace(/<[^>]+>/g, '').length).toBeLessThanOrEqual(4096);
+    expect(html).toMatch(/запас 9|Запас · 9/);
   });
 
   it('includes the scheduling subtotal when errors have mixed origins', () => {

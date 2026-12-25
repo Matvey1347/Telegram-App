@@ -503,10 +503,17 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     });
 
     it('waits a day at most', async () => {
-      const { emit, finish, busy, outbox } = start();
+      const { emit, finish, busy, outbox, store } = start();
       busy(true);
       await finish('a', 'a1', result('FULL'));
-      clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 60 * 60_000 + 1);
+      // Checked again a minute before the limit: the next check is at the limit, not 15 minutes later.
+      const limit = +store.stages[0].createdAt + 24 * 60 * 60_000;
+      clock = jest.spyOn(Date, 'now').mockReturnValue(limit - 60_000);
+      await outbox.flush();
+      expect(+store.stages[0].startedAt).toBe(limit);
+      expect(emit).not.toHaveBeenCalled();
+      clock.mockRestore();
+      clock = jest.spyOn(Date, 'now').mockReturnValue(limit);
       await outbox.flush();
       expect(emit).toHaveBeenCalledTimes(1);
     });

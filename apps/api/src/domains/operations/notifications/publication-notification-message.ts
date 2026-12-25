@@ -220,10 +220,17 @@ export function manualGenerationReportLines(
 const MAX_CHANNELS_WITH_ICONS = 9;
 /** Beyond this even a heading and a quote per channel are too many: one line per channel. */
 const MAX_CHANNELS_WITH_QUOTES = 17;
+const MAX_COMPACT_CHANNELS = 35;
+
+type CombinedReportItem = {
+  channel: PublicationNotificationChannel;
+  metrics: AutopilotReportMetrics;
+  postsHref?: string;
+};
 
 /** One report for several channels: totals on top, then every channel with its own expandable quote. */
 export function autopilotCombinedReportLines(
-  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics; postsHref?: string }[],
+  items: CombinedReportItem[],
 ): PublicationNotificationLine[] {
   const sum = (pick: (m: AutopilotReportMetrics) => number) =>
     items.reduce((total, { metrics }) => total + pick(metrics), 0);
@@ -259,14 +266,7 @@ export function autopilotCombinedReportLines(
           line(`Общее планирование · ${reportCost(money((m) => m.costBreakdown?.shared), sum((m) => m.costBreakdown?.unknownByBucket.shared ?? 0))}`),
         ]
       : []),
-    ...items.flatMap(({ channel, metrics, postsHref }) => items.length > MAX_CHANNELS_WITH_QUOTES ? [{
-      text: `${channel.title} · ${metrics.generated} · +${metrics.scheduled} в расписании · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`,
-      quote: true,
-      parts: [
-        { text: channel.title, href: postsHref },
-        { text: ` · ${metrics.generated} · +${metrics.scheduled} в расписании · ${reportCost(metrics.totalCost, metrics.unknownCosts)}` },
-      ],
-    }] : [
+    ...(items.length > MAX_CHANNELS_WITH_QUOTES ? compactChannelLines(items) : items.flatMap(({ channel, metrics, postsHref }) => [
       // The combined report never links the channel itself (its invite can carry an access token): only «Посты» is a link.
       channelHeading({ ...channel, href: undefined }, postsHref),
       // A collapsed quote shows its first three lines: what was made, planned and paid.
@@ -277,7 +277,20 @@ export function autopilotCombinedReportLines(
         ? []
         : [channelLine(`Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`, 'stock')]),
       ...(metrics.errorCount ? [channelLine(autopilotErrorText(metrics), 'error')] : []),
-    ]),
+    ])),
+  ];
+}
+
+/** Many channels: one line each, and a counted rest so the text stays under Telegram's 4096 characters. */
+function compactChannelLines(items: CombinedReportItem[]): PublicationNotificationLine[] {
+  const rest = items.length - MAX_COMPACT_CHANNELS;
+  return [
+    ...items.slice(0, MAX_COMPACT_CHANNELS).map(({ channel, metrics, postsHref }) => {
+      const title = channel.title.slice(0, 40);
+      const details = ` · ${metrics.generated} · +${metrics.scheduled} в расписании · запас ${metrics.readyDrafts} · ${formatReportMoney(metrics.totalCost)}`;
+      return { text: title + details, quote: true, parts: [{ text: title, href: postsHref }, { text: details }] };
+    }),
+    ...(rest > 0 ? [{ text: `И ещё каналов · ${rest}`, quote: true }] : []),
   ];
 }
 
