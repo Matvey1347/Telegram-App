@@ -74,6 +74,8 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
     // Channels of one deal or VP come out seconds or minutes apart, the block stays one.
     if (mode !== "week") return mode === "all" && item.kind === "CONTENT" ? item.at : plannedOf(item);
     if (item.ad && weekSlots.has(Date.parse(item.ad.scheduledAt))) return item.ad.scheduledAt;
+    // A late VP can hold two slots, the planned one and the one it came out in: its known plan decides.
+    if (item.kind === "VP" && item.scheduledAt) return plannedOf(item);
     return (item.managedPostId && reservations.get(item.managedPostId)) || plannedOf(item);
   };
   const byChannel = new Map(channelIds.map((id) => [id, (slots?.[id] ?? [])
