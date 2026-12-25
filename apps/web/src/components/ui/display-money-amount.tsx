@@ -6,7 +6,7 @@ import { formatCompactMoney, formatFinanceAmount, formatMoney, toDisplayMoney } 
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
-export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMoney; compact?: boolean }) {
+export function DisplayMoneyAmount({ money, compact = true, trimZeroCents }: { money: DisplayMoney; compact?: boolean; trimZeroCents?: boolean }) {
   const i18n = useOptionalI18n();
   const shown = toDisplayMoney(money.amount, money.currency, useFinanceDisplay().rates);
   return (
@@ -15,10 +15,10 @@ export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMo
         ? formatCompactMoney(shown.amount, shown.currency)
         : shown.rateUnavailable
           ? formatMoney(shown.amount, shown.currency, "code")
-          : formatFinanceAmount(shown.amount, shown.currency)}
+          : formatFinanceAmount(shown.amount, shown.currency, undefined, trimZeroCents)}
       {money.rateUnavailable || shown.rateUnavailable ? (
         <span className="ml-1 text-[0.85em] text-neutral-400">
-          {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+          {i18n?.t("common.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
         </span>
       ) : null}
     </>

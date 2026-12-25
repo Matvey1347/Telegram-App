@@ -1,6 +1,7 @@
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import type { ReviewBlock } from "@/components/ui/v2/step-window";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { describeChannels } from "./channel-picker";
 import { exitDate, exitTime, type Products } from "./exits";
@@ -49,7 +50,7 @@ export function promotionReview({ copy, form, postMode, channels, networks, prod
   // Every placement is listed, equal ones too: the owner must see that a post goes out twice.
   const when = exits.publisherIds.map((id) => [title(id), plan.map((item) => {
     const format = direct && products[id]?.find((product) => product.id === item.settings.formatIds[id])?.name;
-    return `${at(item, id)}${format ? ` · ${format}` : ""}`;
+    return `${at(item, id)}${format ? ` · ${adProductLabel(format, locale === "ru")}` : ""}`;
   }).join("\n")] as const);
   const repeatAt = (item: Placements) => {
     const times = new Set(exits.publisherIds.map((id) => at(item, id)));

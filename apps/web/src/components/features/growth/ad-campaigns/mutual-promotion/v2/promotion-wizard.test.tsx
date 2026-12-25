@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
 import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderWithI18n } from "@/test/render-with-i18n";
+import { selectedWorkspaceDraftScope, workspaceModalDraftStorageKey } from "@/lib/workspace-modal-drafts";
 import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
+import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
+import { promotionDraftNamespace } from "../../promotion-draft-namespace";
 
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
@@ -29,6 +33,7 @@ beforeEach(() => {
   vi.spyOn(authApi, "me").mockResolvedValue({ workspace: { timezone: "Europe/Warsaw" }, user: {} } as Awaited<ReturnType<typeof authApi.me>>);
   vi.spyOn(telegramSystemBotApi, "connection").mockResolvedValue({ connected: false } as Awaited<ReturnType<typeof telegramSystemBotApi.connection>>);
   vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]);
+  vi.spyOn(telegramAdSalesApi, "listAdvertisers").mockResolvedValue({ items: [{ id: "client", displayName: "Known Client", telegramUsername: "@known_client", photoUrl: null }] } as never);
   vi.spyOn(telegramAdSalesApi, "listProductsByChannels").mockImplementation(async (ids) => Object.fromEntries(ids.map((id) =>
     [id, [{ id: `${id}-124`, name: "1/24", deleteAfterHours: 24 }, { id: `${id}-148`, name: "1/48", deleteAfterHours: 48 }]])) as never);
   vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({});
@@ -39,7 +44,7 @@ beforeEach(() => {
   links.initial.mockImplementation(async (id: string) => [{ id: `l-${id}`, name: `Link ${id}`, url: `https://t.me/+${id}`, telegramChannelId: id, isDefaultForChannel: true }]);
 });
 let clock = 0;
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null) {
   const spies = {
@@ -158,4 +163,152 @@ it("does not ask about a draft before anything is answered", async () => {
   await screen.findByLabelText("Partner");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("offers the client base before anything is typed, earlier partners first", async () => {
+  open("DIRECT_MUTUAL");
+  const known = await screen.findByRole("radio", { name: /Known Client/ });
+  const rows = screen.getAllByRole("radio");
+  expect(rows[0]).toHaveTextContent("Partner One");
+  expect(rows[1]).toBe(known);
+  expect(telegramAdSalesApi.searchAdvertisers).not.toHaveBeenCalled();
+});
+
+const adSlot = (days: number, time: string) => {
+  const date = localDay(Date.now() + days * 86_400_000);
+  return { slotId: date + time, scheduledAt: zonedDateTimeToUtc(date, time, "Europe/Warsaw").toISOString(), title: "", kind: "AD", time, timezone: "Europe/Warsaw", state: "AVAILABLE" };
+};
+const freeSlots = (byChannel: Record<string, ReturnType<typeof adSlot>[]>) =>
+  vi.mocked(telegramPublicationSchedulesApi.occurrencesByChannels).mockResolvedValue(byChannel as never);
+/** Own channels: advertise A in the named channels and stop at the time. */
+async function toTime(user: UserEvent, publishers: string[]) {
+  await user.click(await screen.findByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  for (const id of publishers) await user.click(screen.getByRole("checkbox", { name: new RegExp(`Channel ${id}`) }));
+  await next(user, /^Next: /);
+}
+
+it("starts from a free slot instead of the current minute and keeps a time chosen by hand", async () => {
+  freeSlots({ c: [adSlot(1, "12:01"), adSlot(1, "18:01"), adSlot(1, "21:01"), adSlot(2, "12:01"), adSlot(2, "18:01")] });
+  const user = userEvent.setup();
+  open("OWN_CHANNELS");
+  await toTime(user, ["c"]);
+  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+  const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
+  await user.click(days()[2]);
+  // The suggestion follows the day while nobody chose a time.
+  await waitFor(() => expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "true"));
+  await user.click(days()[1]);
+  await user.click(await screen.findByRole("button", { name: "21:01" }));
+  await user.click(days()[2]);
+  await waitFor(() => expect(screen.queryAllByRole("button", { name: "21:01" })).toHaveLength(1));
+  expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "false");
+});
+
+it("offers the last free slot even when the time the form was created at is a free slot itself", async () => {
+  vi.useFakeTimers({ now: new Date("2030-01-10T11:00:00Z"), toFake: ["Date"] });
+  freeSlots({ c: [adSlot(1, "12:00"), adSlot(1, "21:01")] });
+  const user = userEvent.setup();
+  open("OWN_CHANNELS");
+  await toTime(user, ["c"]);
+  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+});
+
+it("keeps the time and the per-channel times of a reopened draft", async () => {
+  vi.useFakeTimers({ now: new Date("2030-01-10T11:00:00Z"), toFake: ["Date"] });
+  // The common time equals the minute an empty form would start from: it was still saved on purpose.
+  const user = userEvent.setup(), createdAt = new Date().toISOString(), date = "2030-01-11", time = "12:00";
+  const settings = { formatIds: {}, dates: { b: date, c: date }, times: { b: time, c: "09:15" } };
+  localStorage.setItem(workspaceModalDraftStorageKey(promotionDraftNamespace("OWN_CHANNELS"), selectedWorkspaceDraftScope()), JSON.stringify({ version: 3, drafts: [{
+    id: "saved", createdAt, updatedAt: createdAt, schemaVersion: 1, form: {
+      iconId: null, title: "Saved one", publisherMode: "channels", publisherNetworkId: "", publisherIds: ["b", "c"], partnerIds: [],
+      targets: [{ telegramChannelId: "a", promoId: "", inviteLinkId: "" }], post: emptyCrossPromotionPost(), additionalPublisherPosts: [], date, partnerDate: date, time,
+      publisherSettings: settings, partnerSettings: { formatIds: {}, times: {} }, outboundMode: "PROMO", outboundPost: emptyCrossPromotionPost(), importedChannels: [],
+    },
+  }] }));
+  freeSlots({ b: [adSlot(1, "23:58")], c: [adSlot(1, "23:58")] });
+  open("OWN_CHANNELS");
+  await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await next(user, "Next: 1 channel");
+  await next(user, "Next: 2 channels");
+  expect(await screen.findByRole("button", { name: "23:58" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: time })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByText("Different per channel"));
+  expect(screen.getByLabelText("Time: Channel b")).toHaveValue(time);
+  expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
+});
+
+it("stops suggesting once one channel got a time of its own", async () => {
+  const free = [adSlot(1, "12:01"), adSlot(1, "21:01"), adSlot(2, "18:01")];
+  freeSlots({ b: free, c: free });
+  const user = userEvent.setup();
+  open("OWN_CHANNELS");
+  await toTime(user, ["b", "c"]);
+  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+  await user.click(screen.getByText("Different per channel"));
+  fireEvent.change(screen.getByLabelText("Time: Channel c"), { target: { value: "09:15" } });
+  await user.click(within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[2]);
+  expect(await screen.findByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
+});
+
+/** A mutual promotion in channel C with a repeat on the third day, its time typed as 18:01 on the post step. */
+async function withRepeatByHand(user: UserEvent) {
+  freeSlots({ c: [adSlot(1, "12:01"), adSlot(1, "18:01"), adSlot(1, "21:01"), adSlot(2, "12:01"), adSlot(2, "18:01"), adSlot(2, "21:01"), adSlot(3, "12:01"), adSlot(3, "18:01"), adSlot(4, "12:01")] });
+  open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await user.click(screen.getByRole("checkbox", { name: /Channel c/ }));
+  await next(user, "Next: 1 channel");
+  await suggests("21:01");
+  await user.click(day(2));
+  await suggests("21:01");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await next(user);
+  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  await screen.findByRole("radio", { name: "Promo a" });
+  await next(user);
+  await user.click(await screen.findByRole("button", { name: "Add The partner post on my side" }));
+  fireEvent.change(screen.getByLabelText("Time: One more post 1"), { target: { value: "18:01" } });
+  await next(user, "Done");
+  await user.click(screen.getByRole("button", { name: "Edit When" }));
+  await suggests("21:01");
+}
+const day = (index: number) => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[index];
+const suggests = (time: string) => waitFor(() => expect(screen.getByRole("button", { name: time })).toHaveAttribute("aria-pressed", "true"));
+
+it("never moves the time of a repeat set by hand, even after the suggestion was the same", async () => {
+  const user = userEvent.setup();
+  await withRepeatByHand(user);
+  await user.click(day(3));
+  await suggests("18:01");
+  await user.click(day(4));
+  await suggests("12:01");
+  await next(user, "Done");
+  await user.click(screen.getByRole("button", { name: "Edit The partner post on my side" }));
+  expect([1, 2, 3].map((index) => screen.getByLabelText<HTMLInputElement>(`Time: One more post ${index}`).value)).toEqual(["18:01", "12:01", "12:01"]);
+});
+
+it("keeps the time set by hand when the repeat takes the place of the first day", async () => {
+  const user = userEvent.setup();
+  await withRepeatByHand(user);
+  await user.click(day(3));
+  await suggests("18:01");
+  // The repeat becomes the main publication with the very time the suggestion stands on.
+  await user.click(day(1));
+  await user.click(day(4));
+  await waitFor(() => expect(screen.getByText("Goes out on these days: 3")).toBeVisible());
+  expect(await screen.findByRole("button", { name: "12:01" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("keeps the time copied from the last promotion although another slot is free", async () => {
+  freeSlots({ a: [adSlot(1, "23:58")] });
+  const user = userEvent.setup();
+  open("DIRECT_MUTUAL");
+  await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
+  expect(await screen.findByRole("button", { name: "23:58" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "12:00" })).toHaveAttribute("aria-pressed", "true");
 });

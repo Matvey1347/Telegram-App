@@ -1,5 +1,6 @@
 "use client";
 
+import { crmClientPhotoUrl } from "./crm-client-photo";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrmChatContactContext } from "@telegram-system/shared";
@@ -204,11 +205,11 @@ export function CrmConversations({
       : settings.isLoading
         ? "Loading workspace default…"
         : "Select an MTProto account";
-  const contactAvatarUrl =
-    contact.peers[0]?.photoUrl ??
-    (contact.telegramUsername
-      ? `https://t.me/i/userpic/320/${contact.telegramUsername.replace(/^@+/, "")}.jpg`
-      : null);
+  const contactAvatarUrl = crmClientPhotoUrl(
+    contact.peers[0]?.photoUrl,
+    contact.photoUrl,
+    contact.telegramUsername,
+  );
   return (
     <section className="flex h-full min-h-0 flex-col">
       {newOpen ? (
