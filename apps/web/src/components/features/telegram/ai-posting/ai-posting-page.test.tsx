@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
+import { AppearanceProvider } from "@/providers/appearance-provider";
 import { TelegramPostsViewNavigation } from "../telegram/telegram-posts-workspace-navigation";
 import { AiPostingPage } from "./ai-posting-page";
 
@@ -101,12 +102,12 @@ const completedRun = {
   feedback: [],
 };
 
-function renderPage(withNavigation = false, channelTitle = "Channel") {
+function renderPage(withNavigation = false, channelTitle = "Channel", design: "classic" | "v2" = "classic") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
-    <TestI18nProvider>
+    <AppearanceProvider initialAppearance={{ design, theme: "light" }}><TestI18nProvider>
       <QueryClientProvider client={client}>
         <AiPostingPage
           channelId="channel-1"
@@ -118,7 +119,7 @@ function renderPage(withNavigation = false, channelTitle = "Channel") {
           /> : undefined}
         />
       </QueryClientProvider>
-    </TestI18nProvider>,
+    </TestI18nProvider></AppearanceProvider>,
   );
 }
 
@@ -146,6 +147,37 @@ describe("AiPostingPage", () => {
     expect(screen.getByRole("region", { name: "Настройки AI Posting" })).not.toContainElement(settings);
     expect(analysis).toHaveClass("ml-auto", "bg-blue-600");
     expect(screen.getByRole("region", { name: "Настройки AI Posting" })).not.toContainElement(analysis);
+  });
+
+  it("keeps the new design to the settings tabs on the right and the bare number of posts", async () => {
+    renderPage(true, "Channel", "v2");
+    const tabs = await screen.findByRole("group", { name: "Разделы AI Posting" });
+    expect(tabs).toHaveClass("@min-[54rem]:ml-auto");
+    expect(tabs.parentElement?.lastElementChild).toBe(tabs);
+    expect(screen.queryByRole("button", { name: "Детальный анализ канала" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /via Bot API/ })).toBeNull();
+    expect(screen.queryByText("Число постов")).toBeNull();
+    expect(screen.getByLabelText("Число публикаций")).toBeVisible();
+  });
+
+  it("keeps the label, the switch and the analysis in the classic design", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: /via Bot API/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Детальный анализ канала" })).toBeVisible();
+    expect(screen.getByText("Число постов")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Разделы AI Posting" })).not.toHaveClass("@min-[54rem]:ml-auto");
+  });
+
+  it("saves other settings of the new design without touching the hidden Bot API choice", async () => {
+    mocks.get.mockImplementation(async (url?: string) => ({
+      data: url?.includes("/test-runs") ? [] : { ...settings, configuration: { ...settings.configuration, autopilotScheduleViaBot: true } },
+    }));
+    renderPage(false, "Channel", "v2");
+    fireEvent.click(await screen.findByRole("link", { name: "Идея канала" }));
+    fireEvent.change(screen.getByDisplayValue("Readers"), { target: { value: "New readers" } });
+    fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).toMatchObject({ audience: "New readers", autopilotScheduleViaBot: true });
   });
 
   it("opens Autopilot first when the URL does not select a settings tab", async () => {
