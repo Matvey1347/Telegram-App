@@ -10,17 +10,20 @@ export function TelegramPreviewChat({
   channelTitle,
   channelPhotoUrl,
   compact = false,
+  fitContent = false,
   children,
 }: {
   channelTitle: string;
   channelPhotoUrl?: string | null;
   compact?: boolean;
+  /** No minimum height: the screen is as tall as its messages. */
+  fitContent?: boolean;
   children: ReactNode;
 }) {
   const { t } = useI18n();
   return (
     <div
-      className={`telegram-preview-wallpaper overflow-hidden rounded-xl ${compact ? "p-2.5" : "min-h-[460px] p-3"}`}
+      className={`telegram-preview-wallpaper overflow-hidden rounded-xl ${compact ? "p-2.5" : fitContent ? "p-3" : "min-h-[460px] p-3"}`}
     >
       <div className="telegram-preview-header mx-auto flex w-fit max-w-full items-center gap-2 rounded-full py-1 pl-1 pr-4">
         <TelegramEntityAvatar

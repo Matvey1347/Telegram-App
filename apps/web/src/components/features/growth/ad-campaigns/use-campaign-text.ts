@@ -15,6 +15,8 @@ const keys: Record<string, TranslationKey> = {
   "Peak": "ads.peak",
   "Exchange rate unavailable": "ads.exchangeRateUnavailable",
   "Drop from peak": "ads.drop_from_peak",
+  "Counted since": "ads.counted_since",
+  "total on links": "ads.total_on_links",
   "KPI hit": "ads.kpi_hit",
   "KPI ok": "ads.kpi_ok",
   "KPI missed": "ads.kpi_missed",

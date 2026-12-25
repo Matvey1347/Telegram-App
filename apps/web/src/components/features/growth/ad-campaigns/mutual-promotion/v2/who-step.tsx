@@ -35,7 +35,14 @@ export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick
     staleTime: 60_000,
   });
   const chosen = Boolean(advertiserId);
-  const partners = matchPartners(plans, search.length >= 2 ? crm.data ?? [] : [], chosen ? "" : typed);
+  // Nothing typed yet: the base is offered right away, the same list the sale window starts from.
+  const base = useQuery({
+    queryKey: ["telegram-ad-sales", "recent-buyers"],
+    queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }),
+    staleTime: 60_000,
+  });
+  const found = search.length >= 2 ? crm.data ?? [] : [];
+  const partners = matchPartners(plans, typed && !chosen ? found : [...found, ...base.data?.items ?? []], chosen ? "" : typed);
   const last = typed ? null : lastPromotion(plans);
   const titles = last?.publisherChannelIds.flatMap((id) => channels.find((channel) => channel.id === id)?.title ?? []) ?? [];
   return <>

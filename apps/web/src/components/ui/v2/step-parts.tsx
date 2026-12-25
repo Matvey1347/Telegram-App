@@ -1,16 +1,26 @@
 "use client";
 
 import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { cloneElement, createContext, isValidElement, useContext, useEffect, useRef, type AriaAttributes, type ComponentProps, type ReactNode } from "react";
 import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 
-/** Bordered box with a small label above the control. `plain` is for controls that are buttons (Select, dates). */
-export function StepField({ label, hint, big, plain, children }:
-  { label: string; hint?: ReactNode; big?: boolean; plain?: boolean; children: ReactNode }) {
+/** The id of the message why this question is not answered yet; null until "Next" has refused the answer. */
+export const StepRefusal = createContext<string | null>(null);
+
+/** Bordered box whose label stands in the line of the border. `plain` is for controls that are buttons (Select, dates):
+ *  they carry the label in their own `aria-label`. The border is a `fieldset`, so its gap needs no background colour.
+ *  `invalid` says that the answer here is wrong; it is shown and linked to the message once the question refuses it. */
+export function StepField({ label, hint, big, plain, invalid, children }:
+  { label: string; hint?: ReactNode; big?: boolean; plain?: boolean; invalid?: boolean; children: ReactNode }) {
+  const refusal = useContext(StepRefusal), refused = invalid && refusal;
   const Box = plain ? "div" : "label";
-  return <div className="mb-2.5 min-w-0">
-    <Box className="nx-box" data-big={big || undefined}><span>{label}</span>{children}</Box>
+  return <div className="mb-2 min-w-0 pt-2">
+    <div className="nx-box" data-big={big || undefined} data-invalid={refused ? true : undefined}>
+      <Box className="nx-box-control"><span className="nx-box-label">{label}</span>
+        {refused && isValidElement<AriaAttributes>(children) ? cloneElement(children, { "aria-invalid": true, "aria-describedby": refused }) : children}</Box>
+      <fieldset aria-hidden="true" className="nx-box-line"><legend data-label={label} /></fieldset>
+    </div>
     {hint && <StepHint>{hint}</StepHint>}
   </div>;
 }
@@ -26,9 +36,11 @@ export function StepGroup({ title, hint, children }: { title?: string; hint?: Re
   </section>;
 }
 
-/** Hidden settings; the controls stay mounted, so their defaults work before the first opening. */
-export function StepFold({ title, children }: { title: ReactNode; children: ReactNode }) {
-  return <details className="nx-fold"><summary><span className="min-w-0 wrap-anywhere">{title}</span><ChevronDown size={18} aria-hidden /></summary>
+/** Hidden settings; the controls stay mounted, so their defaults work before the first opening. A refused answer opens them. */
+export function StepFold({ title, invalid, children }: { title: ReactNode; invalid?: boolean; children: ReactNode }) {
+  const foldRef = useRef<HTMLDetailsElement>(null), refused = Boolean(useContext(StepRefusal) && invalid);
+  useEffect(() => { if (refused && foldRef.current) foldRef.current.open = true; }, [refused]);
+  return <details ref={foldRef} className="nx-fold"><summary><span className="min-w-0 wrap-anywhere">{title}</span><ChevronDown size={18} aria-hidden /></summary>
     <div className="pb-3">{children}</div>
   </details>;
 }

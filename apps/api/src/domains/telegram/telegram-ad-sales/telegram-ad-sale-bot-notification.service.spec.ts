@@ -114,7 +114,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
         userId: 'user-1',
         parseMode: 'HTML',
         text: expect.stringContaining(
-          `${nexeloqIconHtml('successful')} <b>Пост заплановано</b>`,
+          `${nexeloqIconHtml('days')} <b>Заплановано в каналах:`,
         ),
       }),
     );
@@ -130,6 +130,30 @@ describe('TelegramAdSaleBotNotificationService', () => {
       where: { id: 'sale-1', workspaceId: 'workspace-1', scheduledBotConfirmationSentAt: null },
       data: { scheduledBotConfirmationSentAt: expect.any(Date) },
     });
+  });
+
+  it('sends a channel confirmation for a published placement without a managed post', async () => {
+    const telegramAdSale = {
+      findUnique: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', createdByUserId: 'user-1' }),
+      findFirst: jest.fn().mockResolvedValue({
+        ...sale,
+        placements: [{ ...sale.placements[0], status: 'PUBLISHED', managedPost: null }],
+      }),
+      update: jest.fn(),
+    };
+    const sendToWorkspaceUser = jest.fn().mockResolvedValue({ status: 'SENT' });
+    const service = new TelegramAdSaleBotNotificationService(
+      { telegramAdSale } as never, {} as never, { sendToWorkspaceUser } as never,
+    );
+
+    await service.sendPublishedOnce('sale-1');
+
+    const text = sendToWorkspaceUser.mock.calls[0][0].text;
+    expect(text).toContain('Пост «Тестова угода»:');
+    expect(text).toContain('Опубліковано в каналах:');
+    expect(text).toContain('<a href="https://t.me/test_channel"><b>Test</b></a>');
+    expect(text).not.toContain('Час —');
+    expect(text).not.toContain('>Пост</a>');
   });
 
   it('sends published links only when every deal placement has been published', async () => {
@@ -169,7 +193,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
 
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
     expect(text).toContain(
-      `${nexeloqIconHtml('successful')} <b>Пости опубліковано</b>`,
+      `${nexeloqIconHtml('successful')} <b>Опубліковано в каналах:`,
     );
     expect(text).toContain('https://t.me/test_channel/42');
     expect(text).toContain('— <a href="https://t.me/test_channel/42">Пост</a>');
