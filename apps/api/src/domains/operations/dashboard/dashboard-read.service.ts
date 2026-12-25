@@ -229,6 +229,7 @@ export class DashboardReadService {
           })
         : Promise.resolve([]),
       access.advertising
+        // These independent dashboard reads can briefly disagree if campaigns or windows change concurrently.
         ? Promise.all([this.prisma.adCampaign.findMany({
             where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
             include: {
