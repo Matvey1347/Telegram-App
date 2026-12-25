@@ -68,7 +68,7 @@ describe("ChannelCardV2", () => {
   it("says why the money may be incomplete and that the statistics are old", () => {
     const sourceHealth = { syncIncludeChannelStats: { isStale: true, autoSyncEnabled: true } };
     const shown = text(card(testChannel("1", { sourceHealth }, {}, { conversionUnavailable: true })));
-    expect(shown).toContain("Some revenue cannot be converted to UAH: the exchange rate is missing.");
+    expect(shown).toContain("Some revenue cannot be converted to грн: the exchange rate is missing.");
     expect(shown).toContain("data is out of date");
   });
 

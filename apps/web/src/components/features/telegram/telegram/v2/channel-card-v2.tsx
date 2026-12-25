@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { Eye, type LucideIcon, Smile, UserPlus } from "lucide-react";
 import type { ReactNode } from "react";
 import type { TelegramChannel } from "@/lib/api";
@@ -23,7 +24,7 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
   const figures = channelFigures(channel);
   const { percent } = getOverallChannelSettingsCompletion(channel, { includeBot: figures.owned });
   const notes = [
-    figures.conversionUnavailable ? say("channelsV2.noConversion", { currency: figures.currency }) : figures.rateMissing ? say("channelsV2.noRate") : "",
+    figures.conversionUnavailable ? say("channelsV2.noConversion", { currency: currencyLabel(figures.currency) }) : figures.rateMissing ? say("channelsV2.noRate") : "",
     figures.stale ? say("channelsV2.stale") : "",
   ].filter(Boolean);
   return (
