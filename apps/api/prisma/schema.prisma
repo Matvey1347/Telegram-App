@@ -4297,6 +4297,7 @@ model TelegramInviteLinkSnapshot {
   createdAt DateTime @default(now())
 
   @@unique([inviteLinkId, syncedAt])
+  @@index([inviteLinkId, adCampaignId], map: "TelegramInviteLinkSnapshot_link_campaign_idx")
   @@index([workspaceId, telegramChannelId, syncedAt], map: "TelegramInviteLinkSnapshot_workspaceId_telegramChannelId_synced")
   @@index([workspaceId, adCampaignId, syncedAt], map: "TelegramInviteLinkSnapshot_workspaceId_adCampaignId_syncedAt_id")
   @@index([workspaceId, inviteLinkId, syncedAt], map: "TelegramInviteLinkSnapshot_workspaceId_inviteLinkId_syncedAt_id")
