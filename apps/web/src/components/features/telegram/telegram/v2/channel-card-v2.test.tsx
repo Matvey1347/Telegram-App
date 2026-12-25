@@ -25,7 +25,7 @@ const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Actio
 const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
 
 describe("ChannelCardV2", () => {
   it("shows people, requests, reactions, payback, three prices, content and autopilot", () => {
@@ -195,6 +195,15 @@ describe("ChannelListV2", () => {
     expect(text(screen.getByRole("heading"))).toBe("120,000 subscribers, 100 channels");
     await userEvent.click(screen.getByRole("button", { name: /^Channel 42/ }));
     expect(screen.getByText("stats of Channel 42")).toBeInTheDocument();
+  });
+
+  it("remembers the brief list", async () => {
+    const first = render(<ChannelListV2 channels={[testChannel("1")]} {...list} />);
+    await userEvent.click(screen.getByRole("button", { name: "Brief" }));
+    first.unmount();
+    render(<ChannelListV2 channels={[testChannel("1")]} {...list} />);
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByRole("button", { name: "Detailed" })).toBeInTheDocument();
   });
 
   it("keeps the menu of a channel in the brief list", async () => {
