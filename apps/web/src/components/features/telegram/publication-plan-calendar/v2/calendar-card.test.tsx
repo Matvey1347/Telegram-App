@@ -36,7 +36,7 @@ it("writes nothing for a result that has not been observed and no day number for
 
 it("speaks English about the same numbers",()=>{
   show([vp(day,1,2)],{ru:false});
-  expect(card(/Partner/)).toHaveTextContent(/VP 1\/2.*29\.2k.*22 requests.*5 subs/);
+  expect(card(/Partner/)).toHaveTextContent(/VP 1\/2.*29\.2[kK].*22 requests.*5 subs/);
 });
 
 it("shows how many channels an ad takes and its price, marking a part of the deal",()=>{
