@@ -78,14 +78,26 @@ export function withDay(exits: Exits, date: string): Exits {
   return { ...exits, date, publisherSettings: { ...exits.publisherSettings, dates: fill(exits.publisherIds, () => date) } };
 }
 
-/** The publications the common time or format speaks for: the ones nobody changed by hand, or all when none is left. */
-function followers(exits: Exits, flag: "timeChosen" | "formatChosen") {
-  const all = publications(exits), untouched = all.filter((item) => !item[flag]);
+/** The publications the common format speaks for: the ones nobody changed by hand, or all when none is left. */
+function formatFollowers(exits: Exits) {
+  const all = publications(exits), untouched = all.filter((item) => !item.formatChosen);
   return untouched.length ? untouched : all;
 }
 
-export const commonTime = (exits: Exits) => followers(exits, "timeChosen")[0].time;
-export const everyTimeChosen = (exits: Exits) => publications(exits).every((item) => item.timeChosen);
+/** Plans and older drafts carry no mark, so a time that differs from the first one, or between channels, is somebody's choice too. */
+function withoutOwnTime(exits: Exits) {
+  const open = publications(exits).filter((item) => !item.timeChosen && Object.values(item.settings.times).every((time) => !time || time === item.time));
+  return open.filter(({ time }) => time === open[0].time);
+}
+
+/** The publications the common time speaks for: the ones without a time of their own, or all when none is left. */
+function timeFollowers(exits: Exits) {
+  const open = withoutOwnTime(exits);
+  return open.length ? open : publications(exits);
+}
+
+export const commonTime = (exits: Exits) => timeFollowers(exits)[0].time;
+export const everyTimeChosen = (exits: Exits) => !withoutOwnTime(exits).length;
 
 /** The format of all publications together, or "" while they differ. */
 export function commonFormat(exits: Exits, products: Products) {
@@ -95,7 +107,7 @@ export function commonFormat(exits: Exits, products: Products) {
 
 /** Where the common time goes: every channel on its own day. A publication with its own time takes no part. */
 export function followingSlots(exits: Exits) {
-  const ids = new Set(followers(exits, "timeChosen").map(({ id }) => id));
+  const ids = new Set(timeFollowers(exits).map(({ id }) => id));
   return exitSlots(exits, (item) => ids.has(item.id)).filter(({ date }) => date);
 }
 
@@ -104,14 +116,15 @@ const times = (exits: Exits, settings: CrossPromotionPlacementSettingsValue, tim
 
 /** The common time moves every publication until a person sets its own, even if it is the same hour. */
 export function withTime(exits: Exits, time: string): Exits {
-  const ids = new Set(followers(exits, "timeChosen").map(({ id }) => id));
+  const ids = new Set(timeFollowers(exits).map(({ id }) => id));
+  // The mark stays with the ones left alone: the common time may come to the same hour later.
   return withPublications(exits, publications(exits).map((item) =>
-    ids.has(item.id) ? { ...item, time, settings: times(exits, item.settings, time) } : item));
+    ids.has(item.id) ? { ...item, time, settings: times(exits, item.settings, time) } : { ...item, timeChosen: true }));
 }
 
 export function withFormat(exits: Exits, name: string, products: Products): Exits {
   const formatIds = fill(exits.publisherIds, (id) => formatId(products, id, name));
-  const ids = new Set(followers(exits, "formatChosen").map(({ id }) => id));
+  const ids = new Set(formatFollowers(exits).map(({ id }) => id));
   return withPublications(exits, publications(exits).map((item) => ids.has(item.id) ? { ...item, settings: { ...item.settings, formatIds } } : item));
 }
 
@@ -134,7 +147,7 @@ export function withMissingFormats(exits: Exits, products: Products, preferred: 
 
 /** One more day. It starts with the common time and format and without a post: every publication has its own. */
 export function addExit(exits: Exits, date: string, id: string): Exits {
-  const { formatIds } = followers(exits, "formatChosen")[0].settings;
+  const { formatIds } = formatFollowers(exits)[0].settings;
   return {
     ...exits,
     additionalPublisherPosts: [...exits.additionalPublisherPosts, {
@@ -181,8 +194,8 @@ export function removePublication(exits: Exits, id: string): Exits {
 
 /** Taking the day off would erase something a person entered. The last publication only loses its day, so nothing is erased. */
 export function dayHoldsWork(exits: Exits, date: string) {
-  const all = publications(exits);
-  return all.length > 1 && all.some((item) => item.date === date && (item.timeChosen || item.formatChosen
+  const all = publications(exits), open = new Set(withoutOwnTime(exits).map(({ id }) => id));
+  return all.length > 1 && all.some((item) => item.date === date && (!open.has(item.id) || item.formatChosen
     || hasCrossPromotionPostContent(item.post) || new Set(Object.values(item.settings.dates ?? {})).size > 1));
 }
 

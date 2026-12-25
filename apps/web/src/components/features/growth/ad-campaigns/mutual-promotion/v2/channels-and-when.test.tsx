@@ -194,7 +194,8 @@ it("asks before a tapped day takes away what was entered for it, and takes an un
   await user.click(chip("Fri 11"));
   expect(chip("Fri 11")).toHaveAttribute("aria-pressed", "false");
   await user.click(chip("Write a post"));
-  await user.click(chip("Sat 12"));
+  await user.dblClick(chip("Sat 12"));
+  // However many taps, the question stays and only its own button erases.
   expect(chip("Sat 12")).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText("Take the day off: Sat 12?")).toBeVisible();
   await user.click(chip("Keep"));

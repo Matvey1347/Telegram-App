@@ -80,6 +80,31 @@ describe("exits of a promotion", () => {
     expect(times(withTime(withTime(exits, "18:00"), "09:00"))).toEqual(["09:00", "18:00", "09:00"]);
   });
 
+  /** Two publications as a saved plan or an older draft opens them: with their own times and without any mark. */
+  const loaded = (times: Record<string, string>, main: Record<string, string> = { a: "18:00", b: "18:00" }): Exits => ({
+    ...start, publisherIds: ["a", "b"], publisherSettings: { formatIds: {}, dates: { a: "2030-01-10", b: "2030-01-10" }, times: main },
+    additionalPublisherPosts: [{ id: "one", post: post("one"), settings: { formatIds: {}, dates: { a: "2030-01-11", b: "2030-01-11" }, times } }],
+  });
+  const hours = (value: Exits) => exitSlots(value).map(({ time }) => time);
+
+  it("keeps the times of a loaded plan apart, also after the common time came to the same hour", () => {
+    let exits = withTime(loaded({ a: "21:00", b: "21:00" }), "20:00");
+    expect(hours(exits)).toEqual(["20:00", "20:00", "21:00", "21:00"]);
+    exits = withTime(withTime(exits, "21:00"), "09:00");
+    expect(hours(exits)).toEqual(["09:00", "09:00", "21:00", "21:00"]);
+    // One channel with an hour of its own is a choice as well, in either publication.
+    expect(hours(withTime(loaded({ a: "18:00", b: "21:00" }), "20:00"))).toEqual(["20:00", "20:00", "18:00", "21:00"]);
+    expect(hours(withTime(loaded({ a: "18:00", b: "18:00" }, { a: "18:00", b: "21:00" }), "20:00"))).toEqual(["18:00", "21:00", "20:00", "20:00"]);
+    // Equal times still move together, as before.
+    expect(hours(withTime(loaded({ a: "18:00", b: "18:00" }), "20:00"))).toEqual(["20:00", "20:00", "20:00", "20:00"]);
+  });
+
+  it("gives the common format to every publication of a loaded plan, as before", () => {
+    const exits = loaded({ a: "18:00", b: "18:00" });
+    exits.additionalPublisherPosts[0].settings.formatIds = { a: "a48" };
+    expect(publications(withFormat(exits, "1/24", products)).map(({ settings }) => settings.formatIds)).toEqual([{ a: "a24", b: "b24" }, { a: "a24", b: "b24" }]);
+  });
+
   const texts = (value: Exits) => publications(value).map((item) => item.post.text);
 
   it("gives every publication a post of its own and never copies it by itself", () => {

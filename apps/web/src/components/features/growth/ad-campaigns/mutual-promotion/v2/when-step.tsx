@@ -63,11 +63,12 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const suggested = suggestTime && !everyTimeChosen(exits) ? free.at(-1) : undefined;
   useEffect(() => { if (suggested && suggested !== time) onSuggest(withTime(exits, suggested)); });
   const chooseTime = (next: string) => { onTimeChosen(); onChange(withTime(exits, next)); };
-  const pick = (date: string) => {
-    if (repeatable && date !== leaving && dayHoldsWork(exits, date)) return setLeaving(date);
+  const change = (date: string) => {
     setLeaving("");
     onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
   };
+  // Tapping the same day again keeps the question: only its own button erases.
+  const pick = (date: string) => repeatable && dayHoldsWork(exits, date) ? setLeaving(date) : change(date);
 
   return <>
     <h4 className={styles.title}>{say("День", "Day")}</h4>
@@ -79,7 +80,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
         aria-label={say("Другая дата", "Another date")} onChange={(event) => event.target.value >= today && pick(event.target.value)} />
     </div>
     {leaving && dayHoldsWork(exits, leaving) && <Warning title={`${say("Убрать день", "Take the day off")}: ${dayLabel(leaving, locale, today)}?`}
-      action={say("Убрать", "Take off")} onAction={() => pick(leaving)} keep={say("Оставить", "Keep")} onKeep={() => setLeaving("")}>
+      action={say("Убрать", "Take off")} onAction={() => change(leaving)} keep={say("Оставить", "Keep")} onKeep={() => setLeaving("")}>
       {say("Пропадёт введённое для этого дня: пост, время и формат.", "What was entered for this day will be lost: the post, time and format.")}</Warning>}
     {repeatable && <p className={styles.hint}>{dates.length > 1
       ? `${say("Выйдет в эти дни", "Goes out on these days")}: ${dates.length}` : say("Можно выбрать несколько.", "You can pick several.")}</p>}
