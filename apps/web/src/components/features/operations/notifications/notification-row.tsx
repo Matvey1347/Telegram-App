@@ -1,7 +1,8 @@
 "use client";
 
 import type { OperationsNotificationItem } from "@telegram-system/shared";
-import { AlertTriangle, ArrowUpRight, BellRing } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BellRing, ChevronRight, FileText, MessageCircle, Send, Sparkles } from "lucide-react";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import Link from "@/components/navigation/link";
 import { formatDateTime } from "@/lib/date-format";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -18,6 +19,34 @@ export function NotificationRow({
   onOpen: (notification: OperationsNotificationItem) => void;
 }) {
   const copy = notificationCopy(russian);
+  if (useIsV2()) {
+    const source = notification.presentation;
+    const chat = source?.kind === "crm-message" ? source : null;
+    const title = chat?.senderName || (source?.kind === "telegram-account" ? source.label : null) || notification.title;
+    const [Icon, tone] = rowIcon(notification);
+    const fallback = <span className={`grid size-full place-items-center rounded-full ${tone}`}><Icon size={18} aria-hidden /></span>;
+    return (
+      <Link href={notification.targetUrl} onClick={() => onOpen(notification)}
+        aria-description={notification.body}
+        aria-label={notification.readAt ? title : `${copy.unread} ${title}`}
+        className="mx-3 flex items-center gap-3 border-b border-neutral-800 px-1 py-3 hover:bg-neutral-900 focus-visible:outline-2">
+        <div className="size-11 shrink-0">
+          {source?.avatarUrl ? (
+            <TelegramEntityAvatar imageUrl={source.avatarUrl} alt={title} fallback={fallback}
+              kind={chat ? "person" : "mtproto"} size="md" />
+          ) : fallback}
+        </div>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[15px] font-[640]">
+            <span className="truncate">{title}</span>
+            {chat && chat.messageCount > 1 && <span className="shrink-0 text-xs text-neutral-500">{copy.messages(chat.messageCount)}</span>}
+          </span>
+          <span className="block truncate text-[13px] text-neutral-500">{notification.body}</span>
+        </span>
+        <ChevronRight size={16} aria-hidden className="shrink-0 text-neutral-500" />
+      </Link>
+    );
+  }
   const typeLabel = notification.type === "CRM_AI_LEAD_QUALIFIED" || notification.type === "SYSTEM_TEST" || notification.type === "CHANNEL_POSTS_REMINDER"
     ? <NewNotificationTypeLabel type={notification.type} /> : copy.types[notification.type];
   const unread = !notification.readAt;
@@ -136,4 +165,12 @@ export function NotificationRow({
 function NewNotificationTypeLabel({ type }: { type: "CRM_AI_LEAD_QUALIFIED" | "SYSTEM_TEST" | "CHANNEL_POSTS_REMINDER" }) {
   const { t } = useI18n();
   return <>{t(type === "CHANNEL_POSTS_REMINDER" ? "channelReminders.notificationType" : type === "SYSTEM_TEST" ? "notifications.types.pushTest" : "notifications.types.aiLeadQualified")}</>;
+}
+
+function rowIcon({ type, priority }: OperationsNotificationItem) {
+  if (priority === "HIGH") return [AlertTriangle, "bg-amber-950 text-amber-300"] as const;
+  if (type === "CHANNEL_POSTS_REMINDER") return [FileText, "bg-blue-950 text-blue-300"] as const;
+  if (type === "AI_POSTING_AUTOPILOT") return [Sparkles, "bg-violet-950 text-violet-300"] as const;
+  if (type === "CRM_MESSAGE_RECEIVED") return [Send, "bg-violet-950 text-violet-300"] as const;
+  return [type.startsWith("CRM_") ? MessageCircle : BellRing, "bg-sky-950 text-sky-300"] as const;
 }
