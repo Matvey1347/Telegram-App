@@ -137,7 +137,7 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
       />
       <Card>
         {runtime ? (
-          <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} />
+          <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} ru={ru} />
         ) : (
           <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} />
         )}
