@@ -86,7 +86,10 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
         kind: 'ad_sale.checkout',
         idempotencyKey: KEY,
         subject: { type: 'TELEGRAM_AD_SALE', id: 's1', title: 'Advertiser' },
-        payload: { drafts: { p1: draft, p2: draft } },
+        payload: {
+          drafts: { p1: draft, p2: draft },
+          admittedAt: NOW.toISOString(),
+        },
         total: 4,
         phase: 'CREATING_POSTS',
         // The nearest placement that has a post, not the draftless one.
@@ -169,7 +172,7 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
     expect(jobs.admit).toHaveBeenCalledWith(
       expect.objectContaining({
         fingerprint: expect.objectContaining({ placements }),
-        payload: { drafts: {} },
+        payload: { drafts: {}, admittedAt: NOW.toISOString() },
         total: 0,
         phase: 'SAVING',
         deadlineAt: null,
