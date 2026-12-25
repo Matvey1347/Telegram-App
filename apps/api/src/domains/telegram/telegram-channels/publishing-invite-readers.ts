@@ -54,7 +54,9 @@ export class PublishingInviteReaders {
           { status: 'DRAFT', mutualPromotionDelivery: { isNot: null } },
         ],
         telegramChannel: {
-          sourceAccesses: { some: { sourceType: 'MTPROTO', sourceId: accountId } },
+          sourceAccesses: {
+            some: { sourceType: 'MTPROTO', sourceId: accountId },
+          },
         },
       },
       select: { id: true },

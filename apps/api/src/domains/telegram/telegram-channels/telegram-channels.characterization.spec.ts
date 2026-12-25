@@ -242,6 +242,8 @@ describe('TelegramChannelsService characterization seams', () => {
         expect.objectContaining({ postLimit: 75 }),
         undefined,
         expect.any(Object),
+        // No permission to read links through a publishing account.
+        undefined,
       );
     });
   });
