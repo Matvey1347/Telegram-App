@@ -3,7 +3,7 @@
 import type { RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramAdSaleOrigin, TelegramAdvertiser } from "@telegram-system/shared";
-import { MemberSelect } from "@/components/features/workspace/member-select";
+import { MemberSelect, SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepField, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
@@ -46,7 +46,8 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
   const hint = known ? undefined : problem ? t(problem) : !search.settled || clients.length ? undefined
     : username ? t("newSale.newClientUsername", { username }) : isAdSaleClientName(typed) ? t("newSale.newClientName", { name: typed }) : t("newSale.newClient");
   const seller = <StepField label={t("newSale.seller")} plain>
-    <MemberSelect control={Select} aria-label={t("newSale.seller")} value={sale.assignedMemberId} onChange={onSeller} unassignedLabel={t("newSale.noSeller")} />
+    <MemberSelect control={Select} aria-label={t("newSale.seller")} value={sale.assignedMemberId || (sale.sellerChosen ? "" : SELF_MEMBER)} onChange={onSeller}
+      selfLabel={t("newSale.sellerYou")} unassignedLabel={t("newSale.noSeller")} />
   </StepField>;
   return <>
     <div className="mb-3">
