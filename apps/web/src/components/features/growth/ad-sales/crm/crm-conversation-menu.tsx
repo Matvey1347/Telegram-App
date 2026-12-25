@@ -16,12 +16,13 @@ import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
 import { useCrmConversationStatus } from "./use-crm-conversation-status";
+import { useUiText } from "@/i18n/ui-text";
 
 const muteOptions = [
-  { seconds: 3600, label: "На 1 час" },
-  { seconds: 28800, label: "На 8 часов" },
-  { seconds: 259200, label: "На 3 дня" },
-  { seconds: 2_147_483_647, label: "Бессрочно" },
+  { seconds: 3600, label: "For 1 hour" },
+  { seconds: 28800, label: "For 8 hours" },
+  { seconds: 259200, label: "For 3 days" },
+  { seconds: 2_147_483_647, label: "Forever" },
 ];
 
 export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, initialSubmenu, onDelete, onPreview, point, onDismiss }: {
@@ -39,6 +40,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   point: { x: number; y: number };
   onDismiss: () => void;
 }) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const client = useQueryClient();
   const [openedAt] = useState(Date.now);
@@ -85,27 +87,27 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const left = Math.max(8, Math.min(point.x, window.innerWidth - 264));
   const top = Math.max(8, Math.min(point.y, window.innerHeight - Math.min(360, window.innerHeight * 0.7) - 8));
   return createPortal(<div className="fixed z-[70]" style={{ left, top }}>
-    <ActionMenu label="Действия с чатом" open hideTrigger onOpenChange={(open) => { if (!open) onDismiss(); }}
+    <ActionMenu label={tx("Chat actions")} open hideTrigger onOpenChange={(open) => { if (!open) onDismiss(); }}
       menuClassName="absolute left-0 top-0 z-[70] max-h-[70dvh] w-64 max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">
       <div onClick={(event) => event.stopPropagation()}>
-        <ActionMenuItem icon={<CheckCheck size={16} />} disabled={!canEdit || markRead.isPending} onClick={() => markRead.mutate()}>Отметить прочитанным</ActionMenuItem>
-        <ActionMenuItem icon={<Eye size={16} />} onClick={() => { onDismiss(); onPreview(); }}>Предпросмотр</ActionMenuItem>
+        <ActionMenuItem icon={<CheckCheck size={16} />} disabled={!canEdit || markRead.isPending} onClick={() => markRead.mutate()}>{tx("Mark as read")}</ActionMenuItem>
+        <ActionMenuItem icon={<Eye size={16} />} onClick={() => { onDismiss(); onPreview(); }}>{tx("Preview")}</ActionMenuItem>
         {canEdit && <ActionMenuItem icon={muted ? <BellOff size={16} /> : <Bell size={16} />} disabled={notifications.isPending}
           onClick={() => muted ? notifications.mutate(0) : setSection(section === "mute" ? null : "mute")}>
-          {muted ? "Включить уведомления" : "Выключить уведомления"}
+          {muted ? tx("Unmute") : tx("Mute")}
         </ActionMenuItem>}
         {section === "mute" && <>
           {muteOptions.map(({ seconds, label }) => <ActionMenuItem key={seconds} icon={<Clock3 size={16} />}
-            disabled={notifications.isPending} onClick={() => notifications.mutate(seconds)}>{label}</ActionMenuItem>)}
+            disabled={notifications.isPending} onClick={() => notifications.mutate(seconds)}>{tx(label)}</ActionMenuItem>)}
           {!settings.isSuccess && <ActionMenuItem icon={<Bell size={16} />} disabled={notifications.isPending}
-            onClick={() => notifications.mutate(0)}>Включить уведомления</ActionMenuItem>}
+            onClick={() => notifications.mutate(0)}>{tx("Unmute")}</ActionMenuItem>}
         </>}
         {canEdit && <ActionMenuItem icon={archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-          disabled={archive.isPending} onClick={() => archive.mutate({ id, archived: Boolean(archived) }, { onSuccess: onDismiss })}>{archived ? "Вернуть из архива" : "В архив"}</ActionMenuItem>}
+          disabled={archive.isPending} onClick={() => archive.mutate({ id, archived: Boolean(archived) }, { onSuccess: onDismiss })}>{archived ? tx("Unarchive") : tx("Archive chat")}</ActionMenuItem>}
         {canEdit && <>
-          <ActionSubmenu label="Назначить теги" icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
+          <ActionSubmenu label={tx("Assign tags")} icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
             <div className="px-2 py-1">{!contactId ? <CrmContactTagsEditor contact={{ id, tags: dialogTags }} conversationId={id} canEdit inline />
-              : contact.isError ? <p role="alert" className="py-2 text-xs text-neutral-400">Теги недоступны</p>
+              : contact.isError ? <p role="alert" className="py-2 text-xs text-neutral-400">{tx("Tags are unavailable")}</p>
               // Shows the dialog's loaded tags at once; edits unlock when the full contact record arrives.
               : <CrmContactTagsEditor contact={contact.data ?? { id: contactId, tags: dialogTags }} inboxConversationId={id} canEdit={Boolean(contact.data)} inline />}</div>
           </ActionSubmenu>
@@ -115,10 +117,10 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
         {onDelete && <ActionMenuItem icon={<Trash2 size={16} />} danger onClick={() => { onDismiss(); onDelete(); }}>
           {t("crmThread.deleteConversation")}
         </ActionMenuItem>}
-        {archive.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить архив чата.</p>}
-        {move.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить статус.</p>}
-        {markRead.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось отметить чат прочитанным в Telegram.</p>}
-        {notifications.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Telegram не подтвердил изменение уведомлений.</p>}
+        {archive.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">{tx("Could not change the chat archive.")}</p>}
+        {move.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">{tx("Could not change the status.")}</p>}
+        {markRead.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">{tx("Could not mark the chat read in Telegram.")}</p>}
+        {notifications.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">{tx("Telegram did not confirm the notification change.")}</p>}
       </div>
     </ActionMenu>
   </div>, document.body);

@@ -40,6 +40,7 @@ import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
+import { useUiText } from "@/i18n/ui-text";
 
 const adSalesDataCacheOptions = {
   staleTime: 2 * 60 * 1000,
@@ -57,6 +58,7 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
+  const tx = useUiText();
   const SalesView = useIsV2() ? SalesListV2 : SalesTab;
   const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
@@ -506,7 +508,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
               id: item.id,
               title:
                 item.text?.trim()?.split("\n").find(Boolean)?.slice(0, 80) ||
-                "Telegram post",
+                tx("Telegram post"),
               kind: "telegram" as const,
               status: "PUBLISHED",
               dateValue: item.postDate,
@@ -525,12 +527,12 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             setSelectedPastPostId(candidates[0]?.id ?? "");
           } else {
             pushToast(
-              "Sale was created, but no post from that day was found to link to the past slot.",
+              tx("Sale was created, but no post from that day was found to link to the past slot."),
               "error",
             );
           }
         }).catch(() => {
-          if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) pushToast("Sale was created, but posts could not be loaded for the past slot.", "error");
+          if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) pushToast(tx("Sale was created, but posts could not be loaded for the past slot."), "error");
         });
       }
       return { sale: reserved, workflowSummary: workflow.summary };
@@ -559,10 +561,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       successMessage: (created) =>
         created.workflowSummary.failed > 0
           ? `Ad sale created, ${created.workflowSummary.failed} step(s) failed.`
-          : `${payload.advertiserName || "Ad sale"}: sale created.`,
+          : `${payload.advertiserName || tx("Ad sale")}: sale created.`,
       rethrow: true,
     });
-    if (result.status !== "success") throw new Error("Could not create the ad sale.");
+    if (result.status !== "success") throw new Error(tx("Could not create the ad sale."));
     return result.value;
   }
 
@@ -592,10 +594,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       : null;
   return (
     <>
-      <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
+      <PageTabHead title={tx("Selling")} emoji="💼" color="#0f766e" />
       <PageHeader
-        title="Selling"
-        subtitle="See every available and booked advertising slot across your Telegram channels."
+        title={tx("Selling")}
+        subtitle={tx("See every available and booked advertising slot across your Telegram channels.")}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -698,7 +700,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
                   channelIds: result.channelIds,
                 });
               },
-              { successMessage: "Deal deleted.", rethrow: true },
+              { successMessage: tx("Deal deleted."), rethrow: true },
             );
           }}
         />

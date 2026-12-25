@@ -9,6 +9,7 @@ import { PlacementPostComposer } from "./placement-post/placement-post-composer"
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { systemBotConnectUrl, useAdSaleSharedPost } from "./use-ad-sale-shared-post";
 import { AdSalePostLinkReplacer } from "./ad-sale-post-link-replacer";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdSaleSharedPost({
   placements,
@@ -29,6 +30,7 @@ export function AdSaleSharedPost({
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
   onConfigureSeparatePosts?: () => void;
 }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   const first = placements[0];
   const channel = channels.find((item) => item.id === first?.channelId);
@@ -45,13 +47,13 @@ export function AdSaleSharedPost({
     <section className="rounded-xl border border-blue-900/70 bg-blue-950/20 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-sm font-medium text-white">{mode === "shared" ? "Shared post" : "Separate posts"}</p>
+          <p className="text-sm font-medium text-white">{mode === "shared" ? tx("Shared post") : tx("Separate posts")}</p>
           <p className="text-xs text-neutral-400">
             {isSinglePlacement
-              ? "Create or import the post that will be published in this channel."
+              ? tx("Create or import the post that will be published in this channel.")
               : mode === "shared"
-                ? "One shared post is used for every channel; each copy can be edited later."
-                : "Configure every channel separately."}
+                ? tx("One shared post is used for every channel; each copy can be edited later.")
+                : tx("Configure every channel separately.")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -64,18 +66,18 @@ export function AdSaleSharedPost({
                 disabled={botFlow.sendStatus === "working"}
                 aria-label={
                   botFlow.sendStatus === "working"
-                    ? "Sending post to bot"
+                    ? tx("Sending post to bot")
                     : botFlow.sendStatus === "done"
-                      ? "Current post sent to bot"
-                      : "Send current post to bot"
+                      ? tx("Current post sent to bot")
+                      : tx("Send current post to bot")
                 }
                 onClick={() => void botFlow.send()}
               >
                 {botFlow.sendStatus === "working"
-                  ? "Sending..."
+                  ? tx("Sending...")
                   : botFlow.sendStatus === "done"
-                    ? "✅ Sent to bot"
-                    : "Send current post to bot"}
+                    ? tx("✅ Sent to bot")
+                    : tx("Send current post to bot")}
               </Button>
             ) : null
           ) : null}
@@ -85,7 +87,7 @@ export function AdSaleSharedPost({
               className="h-8 px-3 text-xs"
               onClick={() => setExpanded((value) => !value)}
             >
-              {draftHasContent ? "✅ Edit shared post" : "Create shared post"}
+              {draftHasContent ? tx("✅ Edit shared post") : tx("Create shared post")}
             </Button>
           ) : null}
           {mode === "individual" ? (
@@ -94,7 +96,7 @@ export function AdSaleSharedPost({
               onClick={onConfigureSeparatePosts}
               className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-blue-200 transition hover:border-blue-700 hover:bg-blue-950/40"
             >
-              Configure posts per channel
+              {tx("Configure posts per channel")}
             </a>
           ) : null}
           {mode === "shared" && systemBotConnected === true ? (
@@ -108,26 +110,26 @@ export function AdSaleSharedPost({
               }
               aria-label={
                 botFlow.importStatus === "working"
-                  ? "Sending to bot"
+                  ? tx("Sending to bot")
                   : botFlow.importStatus === "waiting" ||
                       botFlow.importStatus === "done"
-                    ? "Sent to bot"
-                    : "Add new post from bot"
+                    ? tx("Sent to bot")
+                    : tx("Add new post from bot")
               }
               onClick={() => void botFlow.startImport()}
             >
               {botFlow.importStatus === "working" ? (
                 <span className="inline-flex min-w-[4.5rem] items-center justify-center gap-1">
-                  Sending{".".repeat(botFlow.dots)}
+                  {tx("Sending")}{".".repeat(botFlow.dots)}
                 </span>
               ) : botFlow.importStatus === "waiting" ? (
-                <span className="text-blue-100">Waiting for bot…</span>
+                <span className="text-blue-100">{tx("Waiting for bot…")}</span>
               ) : botFlow.importStatus === "done" ? (
                 <span className="inline-flex items-center gap-1 text-emerald-300">
-                  ✅ Added from bot
+                  {tx("✅ Added from bot")}
                 </span>
               ) : (
-                "Add new post from bot"
+                tx("Add new post from bot")
               )}
             </Button>
           ) : null}
@@ -140,7 +142,7 @@ export function AdSaleSharedPost({
               rel="noreferrer"
               className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 transition hover:border-neutral-600 hover:bg-neutral-800"
             >
-              Connect bot
+              {tx("Connect bot")}
             </a>
           ) : null}
         </div>
@@ -151,7 +153,7 @@ export function AdSaleSharedPost({
       {mode === "shared" && expanded ? (
         <div className="mt-3">
           <PlacementPostComposer
-            channelTitle={channel?.title ?? "Network"}
+            channelTitle={channel?.title ?? tx("Network")}
             channelPhotoUrl={channel?.photoUrl}
             draft={draft}
             existingPostId={null}
@@ -164,7 +166,7 @@ export function AdSaleSharedPost({
               draft ? (
                 <AdSalePostLinkReplacer
                   draft={draft}
-                  label="Replace links for all channels"
+                  label={tx("Replace links for all channels")}
                   onReplace={(nextDraft) =>
                     updateSharedDraft(nextDraft as PlacementManagedPostDraft, true)
                   }

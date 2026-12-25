@@ -9,6 +9,7 @@ import {
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
 import { useQualificationText } from "./qualification-copy";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadPreparationProducts({
   workspace,
   value,
@@ -20,6 +21,7 @@ export function LeadPreparationProducts({
   onChange: (v: string[]) => void;
   selected: CrmPackageProduct[];
 }) {
+  const tx = useUiText();
   const t = useQualificationText();
   const [open, setOpen] = useState(false);
   const query = useInfiniteQuery({
@@ -47,11 +49,11 @@ export function LeadPreparationProducts({
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >
-        {t("Choose real products / packages")}
+        {t(tx("Choose real products / packages"))}
       </Button>
       {open ? (
         <>
-          <FormField label={t("Selected products (up to 5)")}>
+          <FormField label={t(tx("Selected products (up to 5)"))}>
             <MultiSelect
               value={value}
               onChange={(v) => {
@@ -59,17 +61,17 @@ export function LeadPreparationProducts({
               }}
               options={choices.map((v) => ({
                 value: v.id,
-                label: `${v.name} · ${v.channel.title} · ${v.fixedPrice ?? t("Quote required")} ${v.currency ?? ""}`,
+                label: `${v.name} · ${v.channel.title} · ${v.fixedPrice ?? t(tx("Quote required"))} ${v.currency ?? ""}`,
               }))}
-              placeholder={t("Select products")}
+              placeholder={t(tx("Select products"))}
             />
           </FormField>
           {query.isLoading ? (
-            <p role="status">{t("Loading products…")}</p>
+            <p role="status">{t(tx("Loading products…"))}</p>
           ) : null}
           {query.isError ? (
             <p role="alert">
-              {t("Products unavailable. Check Sales permissions.")}{" "}
+              {t(tx("Products unavailable. Check Sales permissions."))}{" "}
               <button
                 className="text-blue-300 underline"
                 onClick={() => void query.refetch()}
@@ -84,14 +86,14 @@ export function LeadPreparationProducts({
               disabled={query.isFetchingNextPage}
               onClick={() => void query.fetchNextPage()}
             >
-              {t("Load more products")}
+              {t(tx("Load more products"))}
             </Button>
           ) : null}
         </>
       ) : null}
       <p className="text-xs text-neutral-400">
         {t(
-          "Only selected current products prove prices. Package totals and audience claims need verified facts.",
+          tx("Only selected current products prove prices. Package totals and audience claims need verified facts."),
         )}
       </p>
     </div>

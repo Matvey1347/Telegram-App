@@ -3,6 +3,8 @@ import type {
   TelegramAdSalePlacement,
 } from "@telegram-system/shared";
 import { formatDateTime } from "@/lib/date-format";
+import type { UiText } from "@/i18n/ui-text";
+import { interpolateTranslation } from "@/i18n/types";
 
 type LifecyclePlacement = TelegramAdSalePlacement | TelegramAdSaleListPlacement;
 
@@ -27,13 +29,14 @@ function durationLabel(remaining: number) {
 export function placementTimer(
   placement: LifecyclePlacement,
   now: number,
+  tx: UiText = (text, values) => interpolateTranslation(text, values),
 ): { phase: "publication" | "deletion" | "complete"; label: string } | null {
   if (!hasLinkedPlacementPost(placement)) return null;
   if (placement.deletedAt) {
-    return { phase: "complete", label: "Automatically deleted" };
+    return { phase: "complete", label: tx("Automatically deleted") };
   }
   if (placement.managedPost?.telegramRemoteStatus === "AUTO_DELETED") {
-    return { phase: "complete", label: "Automatically deleted" };
+    return { phase: "complete", label: tx("Automatically deleted") };
   }
   if (
     !placement.publishedAt &&
@@ -42,7 +45,7 @@ export function placementTimer(
   ) {
     return {
       phase: "publication",
-      label: "Publication failed. Try again.",
+      label: tx("Publication failed. Try again."),
     };
   }
   if (!placement.publishedAt) {
@@ -51,8 +54,8 @@ export function placementTimer(
       phase: "publication",
       label:
         remaining > 0
-          ? `Publishes in ${durationLabel(remaining)}`
-          : "Publication pending",
+          ? tx("Publishes in {time}", { time: durationLabel(remaining) })
+          : tx("Publication pending"),
     };
   }
   if (!placement.plannedDeleteAt) return null;
@@ -61,8 +64,8 @@ export function placementTimer(
     phase: "deletion",
     label:
       remaining > 0
-        ? `Auto-delete in ${durationLabel(remaining)}`
-        : "Automatic deletion pending",
+        ? tx("Auto-delete in {time}", { time: durationLabel(remaining) })
+        : tx("Automatic deletion pending"),
   };
 }
 

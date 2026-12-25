@@ -29,6 +29,7 @@ import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { PublishedPostOption, SalePlacementDraft } from "./ad-sale-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export function defaultAdSaleAccountId(
   accounts: Account[],
@@ -75,6 +76,7 @@ export function useAdSaleModalSession(
     networkPricing,
   }: AdSalePlacementSession,
 ) {
+  const tx = useUiText();
   const [leads, setLeads] = useState(false);
   const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "", currency: "" });
   const [externalSale, setExternalSale] = useState(false);
@@ -280,8 +282,8 @@ export function useAdSaleModalSession(
     isMeaningful: (draft) =>
       hasMeaningfulAdSaleDraft(draft, initialDraftRef.current),
     previewFor: (draft) => ({
-      title: draft.advertiserContact || "Unfinished Ad Sale draft",
-      subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
+      title: draft.advertiserContact || tx("Unfinished Ad Sale draft"),
+      subtitle: draft.externalSale ? draft.externalChannelOwner || tx("External channels") : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
       avatars: channels
         .filter((channel) =>
           (draft.selectedChannelIds.length

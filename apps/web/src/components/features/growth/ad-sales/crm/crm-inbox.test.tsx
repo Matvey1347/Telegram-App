@@ -205,8 +205,8 @@ describe("CrmInbox", () => {
       <CrmInbox canManage canSendManual canViewSales conversationId={null} peerId={null} />
     </QueryClientProvider>);
     expect(await screen.findByRole("link", { name: /Inbox 2/ })).toContainElement(screen.getByTitle("Unread conversations"));
-    expect(screen.getByRole("button", { name: /Непрочитанные 2/ })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Непрочитанные 2/ }));
+    expect(screen.getByRole("button", { name: /Unread 2/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Unread 2/ }));
     await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(expect.objectContaining({ filter: "UNREAD" }), null, expect.any(AbortSignal)));
     expect(await screen.findAllByRole("option")).toHaveLength(2);
   });
@@ -220,13 +220,13 @@ describe("CrmInbox", () => {
 
   it("labels status filters and puts Saved Messages beside tags", async () => {
     renderInbox(null, null);
-    const status = await screen.findByRole("button", { name: "Все 5" });
-    expect(within(status).getByText("Все")).toBeInTheDocument();
+    const status = await screen.findByRole("button", { name: "All 5" });
+    expect(within(status).getByText("All")).toBeInTheDocument();
     expect(within(status).getByText("5")).toBeInTheDocument();
-    const saved = screen.getByRole("button", { name: "Сохранённые сообщения" });
+    const saved = screen.getByRole("button", { name: "Saved messages" });
     expect(saved).toHaveClass("!size-8", "bg-blue-600");
-    expect(saved.parentElement).toContainElement(screen.getByRole("searchbox", { name: "Поиск по чатам" }));
-    expect(saved.parentElement).toContainElement(screen.getByRole("button", { name: "Фильтр по тегам CRM" }));
+    expect(saved.parentElement).toContainElement(screen.getByRole("searchbox", { name: "Search chats" }));
+    expect(saved.parentElement).toContainElement(screen.getByRole("button", { name: "Filter by CRM tags" }));
   });
 
   it("shows a client status next to the full accessible conversation name", async () => {
@@ -237,15 +237,15 @@ describe("CrmInbox", () => {
       hasMore: false,
     });
     renderInbox(null, null);
-    const row = await screen.findByRole("option", { name: /A very long customer name.*Не ответил/ });
-    expect(row.querySelector('[title="Не ответил"]')).toHaveTextContent("Не ответил");
-    expect(row.querySelector('[title="Не ответил"] svg')).toBeInTheDocument();
-    expect(row.querySelector('[title="Не ответил"]')?.previousElementSibling).toHaveTextContent(title);
+    const row = await screen.findByRole("option", { name: /A very long customer name.*No reply/ });
+    expect(row.querySelector('[title="No reply"]')).toHaveTextContent("No reply");
+    expect(row.querySelector('[title="No reply"] svg')).toBeInTheDocument();
+    expect(row.querySelector('[title="No reply"]')?.previousElementSibling).toHaveTextContent(title);
   });
 
   it("filters by the CRM status and ignores Telegram folders", async () => {
     renderInbox(null, null);
-    const button = screen.getByRole("button", { name: /Не ответил/ });
+    const button = screen.getByRole("button", { name: /No reply/ });
     await userEvent.click(button);
     await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(
       expect.objectContaining({ clientStatus: "NO_REPLY" }), null, expect.any(AbortSignal),
@@ -253,20 +253,20 @@ describe("CrmInbox", () => {
     expect(button).toHaveAttribute("aria-pressed", "true");
     expect(listCrmInboxFolders).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "AI Leads" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Все 5/ }));
+    await userEvent.click(screen.getByRole("button", { name: /All 5/ }));
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
   it("puts VIP and VP immediately before unclassified conversations", async () => {
     renderInbox(null, null);
-    await screen.findByRole("button", { name: "Без статуса 2" });
-    const toolbar = screen.getByRole("group", { name: "Статусы клиентов" });
+    await screen.findByRole("button", { name: "No status 2" });
+    const toolbar = screen.getByRole("group", { name: "Client statuses" });
     expect(within(toolbar).getAllByRole("button").slice(1, 4).map((button) => button.getAttribute("aria-label")))
-      .toEqual(["VIP 0", "ВП 0", "Без статуса 2"]);
+      .toEqual(["VIP 0", "Cross-promo 0", "No status 2"]);
   });
 
   it("keeps editing tabs open during successive tag and status writes", async () => {
-    const tag = { id: "test-tag", name: "Внешний", color: null, systemKey: null, isSystem: false, assignmentMode: "MANUAL" as const };
+    const tag = { id: "test-tag", name: "External", color: null, systemKey: null, isSystem: false, assignmentMode: "MANUAL" as const };
     vi.mocked(telegramCrmApi.listTags).mockResolvedValue([tag]);
     vi.mocked(setCrmConversationTags).mockResolvedValueOnce([tag]).mockResolvedValueOnce([]);
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...listed("bot-actions", "Bot actions"), contact: null,
@@ -278,8 +278,8 @@ describe("CrmInbox", () => {
     });
     renderInbox(null, null);
     fireEvent.contextMenu(await screen.findByRole("option", { name: /Bot actions/ }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Назначить теги" }));
-    const checkbox = await screen.findByRole("checkbox", { name: "Внешний" });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Assign tags" }));
+    const checkbox = await screen.findByRole("checkbox", { name: "External" });
     await userEvent.click(checkbox);
     await waitFor(() => { expect(checkbox).toBeEnabled(); expect(checkbox).toBeChecked(); });
     await userEvent.click(checkbox);
@@ -290,20 +290,20 @@ describe("CrmInbox", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "VIP" }));
     await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VIP" }));
     expect(menu).toBeVisible();
-    expect(screen.queryByRole("menu", { name: "Назначить теги" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu", { name: "Assign tags" })).not.toBeInTheDocument();
   });
 
   it("opens the compact Archive list and returns to active conversations", async () => {
     renderInbox(null, null);
-    const archive = screen.getByRole("button", { name: "Архив чатов" });
+    const archive = screen.getByRole("button", { name: "Archived chats" });
     await userEvent.click(archive);
     await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(
       expect.objectContaining({ filter: "ARCHIVED" }), null, expect.any(AbortSignal),
     ));
-    const back = screen.getByRole("button", { name: "Вернуться к чатам" });
+    const back = screen.getByRole("button", { name: "Back to chats" });
     expect(back).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(back);
-    expect(screen.getByRole("button", { name: "Архив чатов" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Archived chats" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("warns that the chat leaves Nexeloq but stays in Telegram, then removes it after confirmation", async () => {
@@ -436,7 +436,7 @@ describe("CrmInbox", () => {
       two();
       renderInbox(null, null);
       await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
-      await userEvent.click(screen.getByRole("button", { name: /^Непрочитанные/ }));
+      await userEvent.click(screen.getByRole("button", { name: /^Unread/ }));
       await waitFor(() => expect(screen.queryAllByRole("checkbox")).toHaveLength(0));
     });
   });
@@ -471,11 +471,11 @@ describe("CrmInbox", () => {
       nextCursor: null, hasMore: false,
     });
     renderInbox(null, null);
-    await userEvent.click(screen.getByRole("button", { name: "Архив чатов" }));
+    await userEvent.click(screen.getByRole("button", { name: "Archived chats" }));
     const row = await screen.findByRole("option", { name: /Archived customer/ });
-    expect(row).not.toHaveTextContent(/VIP|Без статуса/);
+    expect(row).not.toHaveTextContent(/VIP|No status/);
     fireEvent.contextMenu(row);
-    expect(screen.getByRole("menuitem", { name: "Вернуть из архива" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Unarchive" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: "Move to status" })).not.toBeInTheDocument();
   });
 
@@ -485,7 +485,7 @@ describe("CrmInbox", () => {
     });
     renderInbox(null, null);
     fireEvent.contextMenu(await screen.findByRole("option", { name: /Preview contact/ }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Предпросмотр" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Preview" }));
     expect(await screen.findByRole("dialog", { name: "Preview contact" })).toBeInTheDocument();
     expect(telegramCrmApi.listMessages).toHaveBeenCalledWith("chat-preview", null, 50, expect.any(AbortSignal));
     expect(window.history.pushState).not.toHaveBeenCalled();
@@ -505,11 +505,11 @@ describe("CrmInbox", () => {
     renderInbox(null, null);
     const chat = await screen.findByRole("option", { name: /Action contact/ });
     fireEvent.contextMenu(chat);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Выключить уведомления" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Бессрочно" }));
-    expect(await screen.findByRole("menuitem", { name: "Включить уведомления" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Mute" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Forever" }));
+    expect(await screen.findByRole("menuitem", { name: "Unmute" })).toBeInTheDocument();
     expect(setCrmChatNotifications).toHaveBeenCalledWith("chat-actions", 2_147_483_647);
-    await userEvent.click(screen.getByRole("menuitem", { name: "Отметить прочитанным" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }));
     await waitFor(() => expect(mark).toHaveBeenCalledWith("chat-actions"));
     expect(importHistory).not.toHaveBeenCalled();
     expect(window.history.pushState).not.toHaveBeenCalled();
@@ -530,7 +530,7 @@ describe("CrmInbox", () => {
       expect.any(AbortSignal),
     );
     expect(
-      screen.getByRole("searchbox", { name: "Поиск по чатам" }),
+      screen.getByRole("searchbox", { name: "Search chats" }),
     ).toBeInTheDocument();
   });
 
@@ -641,11 +641,11 @@ describe("CrmInbox", () => {
     );
     const view = renderInbox(null, null);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Не удалось загрузить чаты",
+      "Could not load chats",
     );
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByText("Чатов с такими параметрами нет."),
+      await screen.findByText("No chats match these filters."),
     ).toBeInTheDocument();
     expect(listCrmInboxConversations).toHaveBeenCalledTimes(2);
     view.unmount();
@@ -660,7 +660,7 @@ describe("CrmInbox", () => {
     await screen.findByText("Exact thread conversation-exact");
     expect(telegramCrmApi.getChatContext).not.toHaveBeenCalled();
     await userEvent.click(
-      screen.getByRole("button", { name: "Показать данные клиента" }),
+      screen.getByRole("button", { name: "Show client details" }),
     );
     expect(window.history.pushState).toHaveBeenCalledWith(
       null, "", "/ad-sales/inbox?conversationId=conversation-exact&details=1",
@@ -673,7 +673,7 @@ describe("CrmInbox", () => {
       expect.any(AbortSignal),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Скрыть данные клиента" }),
+      screen.getByRole("button", { name: "Hide client details" }),
     );
     expect(window.history.back).toHaveBeenCalledOnce();
     await waitFor(() =>
@@ -689,9 +689,9 @@ describe("CrmInbox tab switching", () => {
     vi.mocked(listCrmInboxConversations).mockImplementation(async (params) => params.filter === "UNREAD"
       ? new Promise(() => {}) : { items: [], nextCursor: null, hasMore: false });
     renderInbox(null, null);
-    await screen.findByText("Чатов с такими параметрами нет.");
-    await userEvent.click(await screen.findByRole("button", { name: /Непрочитанные/ }));
+    await screen.findByText("No chats match these filters.");
+    await userEvent.click(await screen.findByRole("button", { name: /Unread/ }));
     expect(await screen.findByLabelText("Loading conversations")).toBeInTheDocument();
-    expect(screen.queryByText("Чатов с такими параметрами нет.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No chats match these filters.")).not.toBeInTheDocument();
   });
 });

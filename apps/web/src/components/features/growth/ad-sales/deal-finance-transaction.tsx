@@ -16,6 +16,7 @@ import {
 } from "./register-payment-form";
 
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
+import { useUiText } from "@/i18n/ui-text";
 
 export type DealCurrencyChange = { currency: string; accountId: string };
 
@@ -52,6 +53,7 @@ export function DealFinanceTransaction({
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
 }) {
+  const tx = useUiText();
   const dealCurrency = sale.settlementCurrency;
   const [pending, setPending] = useState<DealCurrencyChange | null>(null);
   const [changing, setChanging] = useState(false);
@@ -68,7 +70,7 @@ export function DealFinanceTransaction({
     try {
       await onChangeCurrency(pending);
     } catch (cause) {
-      setChangeError(cause instanceof Error ? cause.message : "Could not change the deal currency.");
+      setChangeError(cause instanceof Error ? cause.message : tx("Could not change the deal currency."));
     } finally {
       setChanging(false);
     }
@@ -77,8 +79,8 @@ export function DealFinanceTransaction({
     <ToggleRow
       checked={freeDeal}
       onChange={onFreeDeal}
-      label="Free"
-      description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
+      label={tx("Free")}
+      description={refundsPaidDeal ? tx("Payments will be set to 0 and placement prices become 0. Money and accounts are not converted.") : tx("Placement prices become 0, no payment needed.")}
     />
   ) : null;
   return (
@@ -87,7 +89,7 @@ export function DealFinanceTransaction({
         <div className="flex items-center gap-3">
           <CreditCard size={20} className="text-neutral-400" />
           <div>
-            <h4 className="font-medium text-white">Finance transaction</h4>
+            <h4 className="font-medium text-white">{tx("Finance transaction")}</h4>
             <p className="text-sm text-neutral-500">
               {payments.map((payment, index) => (
                 <Fragment key={payment.id}>
@@ -95,13 +97,13 @@ export function DealFinanceTransaction({
                   <DisplayMoneyAmount money={sale.displayPaymentAmounts?.[payment.id] ?? payment} />
                 </Fragment>
               ))}
-              {payments.length ? " linked" : "No finance transaction linked"}
+              {payments.length ? tx(" linked") : tx("No finance transaction linked")}
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
         {onDeletePayment && payments.length === 1 ? (
-          <button type="button" aria-label="Delete transaction" title="Delete transaction"
+          <button type="button" aria-label={tx("Delete transaction")} title={tx("Delete transaction")}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300 hover:bg-rose-950 focus-visible:outline focus-visible:outline-blue-500"
             onClick={() => onDeletePayment(payments[0].id)}>
             <Trash2 size={16} />
@@ -110,7 +112,7 @@ export function DealFinanceTransaction({
         <IconButton
           type="button"
           aria-label={
-            payments.length ? "Edit transaction" : "Create finance transaction"
+            payments.length ? tx("Edit transaction") : tx("Create finance transaction")
           }
           onClick={onToggle}
         />
@@ -119,23 +121,23 @@ export function DealFinanceTransaction({
       {open && payments.length ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
           <p className="text-xs text-neutral-400">{onChangeCurrency
-            ? `The deal is in ${dealCurrency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.`
-            : `Use an account in the deal currency (${dealCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.`}</p>
+            ? tx("The deal is in {currency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.", { currency: dealCurrency })
+            : tx("Use an account in the deal currency ({currency}). Cross-currency allocations require separate review; there is no implicit currency conversion.", { currency: dealCurrency })}</p>
           {freeToggle}
           {pending ? (
             <div className="space-y-3 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
-              <p>Change the deal currency from {dealCurrency} to {pending.currency}? Amounts stay the same; there is no conversion.</p>
+              <p>{tx("Change the deal currency from")}{" "}{dealCurrency}{" "}{tx("to")}{" "}{pending.currency}{tx("? Amounts stay the same; there is no conversion.")}</p>
               {changeError ? <p role="alert" className="text-rose-300">{changeError}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>Change currency to {pending.currency}</Button>
-                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>Keep {dealCurrency}</Button>
+                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>{tx("Change currency to")}{" "}{pending.currency}</Button>
+                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>{tx("Keep")}{" "}{dealCurrency}</Button>
               </div>
             </div>
           ) : null}
           {payments.map((payment) => (
             <div key={payment.id} className="space-y-3">
-              <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone ?? "UTC"}), independent of the placement schedule.</p>
-              {payment.currency !== sale.settlementCurrency && <p className="text-xs text-amber-300">This historical payment differs from the deal currency. Review its amount and allocations before changing the financial record.</p>}
+              <p className="text-xs text-neutral-400">{tx("Actual payment time (")}{paymentTimezone ?? tx("UTC")}{tx("), independent of the placement schedule.")}</p>
+              {payment.currency !== sale.settlementCurrency && <p className="text-xs text-amber-300">{tx("This historical payment differs from the deal currency. Review its amount and allocations before changing the financial record.")}</p>}
               <PaymentEditor
                 payment={payment}
                 accounts={editorAccounts}
@@ -152,7 +154,7 @@ export function DealFinanceTransaction({
             </div>
           ))}
           {onDeletePayment && payments.length > 1 ? payments.map((payment) => (
-            <button key={payment.id} type="button" aria-label={`Delete transaction ${payment.amount} ${payment.currency}`}
+            <button key={payment.id} type="button" aria-label={tx("Delete transaction {amount} {currency}", { amount: payment.amount, currency: payment.currency })}
               className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300"
               onClick={() => onDeletePayment(payment.id)}>
               <Trash2 size={16} />

@@ -60,7 +60,7 @@ describe("CRM message composer drafts", () => {
     render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: commonRu }}>
       {composer(vi.fn())}
     </I18nProvider>);
-    expect(screen.getByRole("textbox", { name: "Message text" })).toHaveAttribute(
+    expect(screen.getByRole("textbox", { name: "Текст сообщения" })).toHaveAttribute(
       "data-placeholder", "Написать сообщение…",
     );
   });

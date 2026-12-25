@@ -12,6 +12,7 @@ import { allocateTelegramAdSalesTotalPrice } from "@telegram-system/shared";
 import { FormField } from "@/components/ui/primitives";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import type { SalePlacementDraft } from "./ad-sale-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AdSalePriceAllocation = {
   mode: "PROPORTIONAL_BY_AUDIENCE";
@@ -186,12 +187,13 @@ export function AdSaleNetworkPricing({
   quotesReady: boolean;
   onTotalPriceChange: (value: string) => void;
 }) {
+  const tx = useUiText();
   return (
     <section className="min-w-0">
-      <FormField label="Sale total" required>
+      <FormField label={tx("Sale total")} required>
           <CurrencyAmountInput
             currency={currency}
-            aria-label="Sale total"
+            aria-label={tx("Sale total")}
             value={mode === "per-placement" ? allocatedTotal.toFixed(2) : totalPrice}
             inputMode="decimal"
             disabled={!placementCount || !quotesReady}
@@ -199,10 +201,10 @@ export function AdSaleNetworkPricing({
           />
         <p className="mt-1 text-xs text-neutral-500" aria-live="polite">
           {!placementCount
-            ? "Select placements to set the sale total."
+            ? tx("Select placements to set the sale total.")
             : quotesReady
-              ? `Recommended price for ${placementCount} placement${placementCount === 1 ? "" : "s"}: ${recommendedTotal.toFixed(2)} ${currency}`
-              : "Calculating recommended price…"}
+              ? tx(placementCount === 1 ? "Recommended price for {count} placement: {total} {currency}" : "Recommended price for {count} placements: {total} {currency}", { count: placementCount, total: recommendedTotal.toFixed(2), currency })
+              : tx("Calculating recommended price…")}
         </p>
       </FormField>
     </section>

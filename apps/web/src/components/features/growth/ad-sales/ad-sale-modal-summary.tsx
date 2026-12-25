@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdSaleModalSummary({
   advertiser,
@@ -32,8 +33,9 @@ export function AdSaleModalSummary({
   currency: string;
   submissionError: string | null;
 }) {
+  const tx = useUiText();
   const visibleScheduleGroups = scheduleGroups ?? (dateLabel
-    ? [{ date: dateLabel, time: "Not set" }]
+    ? [{ date: dateLabel, time: tx("Not set") }]
     : []);
   const formattedAmount = new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -43,22 +45,22 @@ export function AdSaleModalSummary({
   return (
     <aside className="hidden lg:sticky lg:top-2 lg:block lg:rounded-2xl lg:border lg:border-neutral-800 lg:bg-neutral-950/70 lg:p-5">
       <div className="hidden items-center justify-between gap-2 lg:flex">
-        <h3 className="text-base font-semibold text-white">Sale summary</h3>
+        <h3 className="text-base font-semibold text-white">{tx("Sale summary")}</h3>
         <span className="inline-flex items-center gap-2 rounded-full border border-neutral-800 px-2 py-1 text-[11px] text-neutral-400">
           <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-          Live preview
+          {tx("Live preview")}
         </span>
       </div>
       <dl className="hidden space-y-3 text-sm lg:mt-4 lg:block">
         <SummaryRow
           icon={Users}
           avatar={<TelegramEntityAvatar imageUrl={clientAvatarUrl} kind="person" size="xs" alt="" />}
-          label="Client"
-          value={advertiser || "Not selected"}
+          label={tx("Client")}
+          value={advertiser || tx("Not selected")}
         />
       </dl>
       {externalChannelOwner !== undefined ? (
-        <div className="lg:mt-3"><SummaryRow icon={Users} label="Channel owner" value={externalChannelOwner || "Not selected"} /></div>
+        <div className="lg:mt-3"><SummaryRow icon={Users} label={tx("Channel owner")} value={externalChannelOwner || tx("Not selected")} /></div>
       ) : (
       <div className="hidden space-y-2 lg:mt-3 lg:block">
         {visibleScheduleGroups.length ? visibleScheduleGroups.map((group) => (
@@ -69,28 +71,28 @@ export function AdSaleModalSummary({
             </div>
             <dl className={`ml-[23px] mt-1 grid gap-x-3 text-xs ${group.format ? "grid-cols-2" : "grid-cols-1"}`}>
               <div className="min-w-0">
-                <dt className="text-neutral-500">Time</dt>
+                <dt className="text-neutral-500">{tx("Time")}</dt>
                 <dd className="truncate text-neutral-200">{group.time}</dd>
               </div>
               {group.format ? (
                 <div className="min-w-0">
-                  <dt className="text-neutral-500">Format</dt>
+                  <dt className="text-neutral-500">{tx("Format")}</dt>
                   <dd className="truncate text-neutral-200" title={group.format}>{group.format}</dd>
                 </div>
               ) : null}
             </dl>
           </div>
         )) : (
-          <SummaryRow icon={CalendarDays} label="Date" value="Not selected" />
+          <SummaryRow icon={CalendarDays} label={tx("Date")} value={tx("Not selected")} />
         )}
       </div>
       )}
       <div className="hidden border-t border-neutral-800 pt-4 lg:mt-5 lg:block">
         {!financeSkipped ? (
-          <p className="text-xs text-neutral-500">Sale total</p>
+          <p className="text-xs text-neutral-500">{tx("Sale total")}</p>
         ) : null}
         <p className="mt-1 text-2xl font-semibold text-white">
-          {financeSkipped ? leadsLabel ?? "Free" : formattedAmount}
+          {financeSkipped ? leadsLabel ?? tx("Free") : formattedAmount}
         </p>
       </div>
       {submissionError ? (

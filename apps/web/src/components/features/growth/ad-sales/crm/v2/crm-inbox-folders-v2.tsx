@@ -3,6 +3,7 @@
 import { Folder, Inbox, type LucideIcon } from "lucide-react";
 import { crmStatusColumns } from "../crm-status-presentation";
 import styles from "../crm-inbox.module.css";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CrmInboxFolder = { key: string; label: string; count?: number; Icon: LucideIcon; iconClass?: string };
 
@@ -30,13 +31,17 @@ export function CrmInboxFoldersV2({ label, folders, active, onSelect }: {
   active?: string;
   onSelect: (key: string) => void;
 }) {
+  const tx = useUiText();
   return <nav aria-label={label} className={styles.folders}>
-    {folders.map(({ key, label: name, count, Icon, iconClass }) => (
+    {folders.map(({ key, label: source, count, Icon, iconClass }) => {
+      const name = tx(source);
+      return (
       <button key={key} type="button" title={name} aria-pressed={active === key} onClick={() => onSelect(key)}>
         <Icon size={20} aria-hidden className={iconClass} />
         <span className={styles.folderLabel}>{name}</span>
         {count !== undefined && <span className={styles.folderCount}>{count}</span>}
       </button>
-    ))}
+      );
+    })}
   </nav>;
 }

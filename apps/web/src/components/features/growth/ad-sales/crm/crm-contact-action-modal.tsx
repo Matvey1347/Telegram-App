@@ -35,6 +35,7 @@ import { CrmContactChannels } from "./crm-contact-channels";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CrmContactAction =
   | "conversations"
@@ -96,6 +97,7 @@ function CrmContactDetailActionModal({
   onClose,
   initialContact,
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId),
@@ -194,10 +196,10 @@ function CrmContactDetailActionModal({
       }
     >
       {detail.isLoading && !initialContact ? (
-        <LoadingState text="Loading contact…" />
+        <LoadingState text={tx("Loading contact…")} />
       ) : null}
       {detail.error || (!detail.isLoading && !contact && !initialContact) ? (
-        <ErrorState text="Contact could not be loaded." onRetry={() => void detail.refetch()} />
+        <ErrorState text={tx("Contact could not be loaded.")} onRetry={() => void detail.refetch()} />
       ) : null}
       {action === "tags" && initialContact ? (
         <CrmContactTagsEditor contact={initialContact} canEdit={canEdit} />
@@ -245,6 +247,7 @@ function ContactActionContent({
   onInfoSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
 }) {
+  const tx = useUiText();
   const [ownerMemberId, setOwnerMemberId] = useState(
     () => contact.ownerMemberId ?? "",
   );
@@ -253,7 +256,7 @@ function ContactActionContent({
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
     ) : (
-      <EmptyState text="You do not have access to Deals." />
+      <EmptyState text={tx("You do not have access to Deals.")} />
     );
   if (action === "tags")
     return <CrmContactTagsEditor contact={contact} canEdit={canEdit} />;
@@ -269,11 +272,11 @@ function ContactActionContent({
               allowImages
               iconId={avatarIconId || null}
               icon={contact.avatarPresentation}
-              buttonLabel="Contact avatar"
+              buttonLabel={tx("Contact avatar")}
               onChange={(value) => setAvatarIconId(value || "")}
             />
             <span className="text-xs text-neutral-400">
-              Custom contact avatar
+              {tx("Custom contact avatar")}
             </span>
           </div>
           {canEditAll ? (
@@ -284,12 +287,12 @@ function ContactActionContent({
             />
           ) : (
             <span className="self-center text-sm text-neutral-500">
-              Owner: {contact.ownerMember?.name || "Unassigned"}
+              {tx("Owner:")}{" "}{contact.ownerMember?.name || tx("Unassigned")}
             </span>
           )}
           {updateError ? (
             <p className="text-xs text-rose-300 sm:col-span-2">
-              Contact changes could not be saved.
+              {tx("Contact changes could not be saved.")}
             </p>
           ) : null}
         </div>

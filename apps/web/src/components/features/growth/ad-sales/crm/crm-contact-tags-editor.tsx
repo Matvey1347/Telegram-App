@@ -16,6 +16,7 @@ import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "./crm-tag-presenta
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { CrmTagMultiSelect } from "./crm-tag-multi-select";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmContactTagsEditor({
   contact,
@@ -33,6 +34,7 @@ export function CrmContactTagsEditor({
   /** Inbox dialog whose cached tags mirror this contact's edits while the request is in flight. */
   inboxConversationId?: string;
 }) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const queryClient = useQueryClient();
   const create = useCrmTagCreation();
@@ -86,7 +88,7 @@ export function CrmContactTagsEditor({
         <Checkbox checked={value.includes(tag.id)} disabled={disabled}
           onChange={(event) => save.mutate(event.target.checked ? [...value, tag.id] : value.filter((id) => id !== tag.id))} />
         <CrmTagIcon tag={tag} />
-        {crmTagDisplayName(tag)}
+        {crmTagDisplayName(tag, tx)}
       </label>) : <CrmTagMultiSelect
         value={value}
         onChange={(ids) => save.mutate(ids)}

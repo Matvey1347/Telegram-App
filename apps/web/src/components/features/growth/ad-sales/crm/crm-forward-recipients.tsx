@@ -13,6 +13,7 @@ import { Forward, Inbox, Search } from "lucide-react";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmConversationTitle, toChatConversation } from "./crm-chat-adapter";
 import { crmStatusColumns } from "./crm-status-presentation";
+import { useUiText } from "@/i18n/ui-text";
 
 type RecipientProps = {
   workspaceId: string;
@@ -36,8 +37,10 @@ function Recipient({ item, disabled, onSelect, menu }: {
   onSelect: RecipientProps["onSelect"];
   menu?: boolean;
 }) {
+  const tx = useUiText();
   const title = crmConversationTitle(item);
-  const status = crmStatusColumns.find(({ key }) => key === item.clientStatus)?.label;
+  const statusLabel = crmStatusColumns.find(({ key }) => key === item.clientStatus)?.label;
+  const status = statusLabel && tx(statusLabel);
   return <button type="button" role={menu ? "menuitem" : undefined} disabled={disabled}
     onClick={() => onSelect(item.id)}
     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50">
@@ -53,6 +56,7 @@ function Recipient({ item, disabled, onSelect, menu }: {
 }
 
 export function CrmQuickForwardRecipients({ onBrowse, ...props }: RecipientProps & { onBrowse?: () => void }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const rows = client.getQueriesData<CrmInboxData>({ queryKey: telegramCrmKeys.inboxConversations() })
     .flatMap(([, data]) => data?.pages.flatMap(({ items }) => items) ?? []);
@@ -63,13 +67,14 @@ export function CrmQuickForwardRecipients({ onBrowse, ...props }: RecipientProps
     )}
     {onBrowse && <div className={recipients.length ? "mt-1 border-t border-neutral-700 pt-1" : undefined}>
       <ActionMenuItem disabled={props.disabled} icon={<Forward size={16} aria-hidden />} onClick={onBrowse}>
-        Search all chats
+        {tx("Search all chats")}
       </ActionMenuItem>
     </div>}
   </>;
 }
 
 export function CrmForwardRecipients(props: RecipientProps) {
+  const tx = useUiText();
   const { accountId, sourceId, workspaceId, disabled, onSelect } = props;
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<CrmBoardStatus>();
@@ -81,8 +86,8 @@ export function CrmForwardRecipients(props: RecipientProps) {
   ), [accountId, query.data, sourceId, workspaceId]);
   const items = useMemo(() => eligible
     .filter((item) => inboxItemMatches(item, { ...crmAllInboxParams, clientStatus: status, search: search.trim() || undefined }))
-    .map((item) => ({ ...toChatConversation(item), tags: undefined, unreadCount: 0 })),
-  [eligible, search, status]);
+    .map((item) => ({ ...toChatConversation(item, tx), tags: undefined, unreadCount: 0 })),
+  [eligible, search, status, tx]);
   const selection = items.find((item) => item.id === selected);
   const retry = () => query.isFetchNextPageError
     ? void query.fetchNextPage({ cancelRefetch: false })
@@ -92,25 +97,25 @@ export function CrmForwardRecipients(props: RecipientProps) {
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-center gap-2">
       <label className="relative min-w-0">
         <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-        <Input aria-label="Search clients and chats" placeholder="Search chats" maxLength={100}
+        <Input aria-label={tx("Search clients and chats")} placeholder={tx("Search chats")} maxLength={100}
           className="w-full !pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
       </label>
       <CustomSelect value={status ?? ""} onChange={(value) => setStatus((value || undefined) as CrmBoardStatus | undefined)}
-        ariaLabel="Filter by status" searchable={false} fitMenuContent options={[
-          { value: "", label: "All statuses", icon: <Inbox size={15} className="text-blue-300" aria-hidden /> },
-          ...crmStatusColumns.map(({ key, label, Icon, iconClass }) => ({ value: key, label, icon: <Icon size={15} className={iconClass} aria-hidden /> })),
+        ariaLabel={tx("Filter by status")} searchable={false} fitMenuContent options={[
+          { value: "", label: tx("All statuses"), icon: <Inbox size={15} className="text-blue-300" aria-hidden /> },
+          ...crmStatusColumns.map(({ key, label, Icon, iconClass }) => ({ value: key, label: tx(label), icon: <Icon size={15} className={iconClass} aria-hidden /> })),
         ]} />
     </div>
     <div className="flex h-[min(20rem,50dvh)] flex-col overflow-hidden rounded-lg border border-neutral-800">
       <ConversationList compact items={items} selectedId={selection?.id} loading={query.isPending || query.isFetchingNextPage} error={query.isError}
-        emptyText="No matching conversations." onRetry={retry} onSelect={(id) => { if (!disabled) setSelected(id); }} />
+        emptyText={tx("No matching conversations.")} onRetry={retry} onSelect={(id) => { if (!disabled) setSelected(id); }} />
     </div>
     <div className="flex min-h-9 items-center justify-between gap-2">
       <span className="text-xs text-neutral-400" role="status">
-        {(query.isPending || query.isFetchingNextPage) && "Loading conversations…"}
+        {(query.isPending || query.isFetchingNextPage) && tx("Loading conversations…")}
       </span>
       <Button disabled={disabled || !selection} onClick={() => { if (selection) onSelect(selection.id); }}>
-        <Forward size={15} aria-hidden /> Forward
+        <Forward size={15} aria-hidden />{" "}{tx("Forward")}
       </Button>
     </div>
   </div>;

@@ -15,6 +15,7 @@ import { MetricPreviewLabel } from "@/lib/metric-preview-icons";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { formatDateTime } from "@/lib/date-format";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 function renderMoney(value: string | number | null | undefined, display?: DisplayMoney[]) {
   if (display) return <DisplayMoneyAmounts compact={false} amounts={display} />;
@@ -34,6 +35,7 @@ export function TelegramChannelAdSalesSection({
 }: {
   channelId: string;
 }) {
+  const tx = useUiText();
   const displayCurrency = useFinanceValuationCurrency();
   const params = { rangeDays: 30, displayCurrency };
   const query = useQuery({
@@ -41,11 +43,11 @@ export function TelegramChannelAdSalesSection({
     queryFn: () => telegramAdSalesApi.channelAnalytics(channelId, params),
   });
 
-  if (query.isLoading) return <LoadingState text="Loading ad-sales metrics…" />;
+  if (query.isLoading) return <LoadingState text={tx("Loading ad-sales metrics…")} />;
   if (query.error)
-    return <ErrorState text="Could not load channel ad-sales analytics." />;
+    return <ErrorState text={tx("Could not load channel ad-sales analytics.")} />;
   if (!query.data)
-    return <EmptyState text="No ad-sales analytics for this channel yet." />;
+    return <EmptyState text={tx("No ad-sales analytics for this channel yet.")} />;
 
   const analytics = query.data;
   const display = analytics.displayMoney;
@@ -57,50 +59,50 @@ export function TelegramChannelAdSalesSection({
     >
       <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-100">Ad sales</h2>
+          <h2 className="text-base font-semibold text-slate-100">{tx("Ad sales")}</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Current pricing, revenue, and inventory snapshot
+            {tx("Current pricing, revenue, and inventory snapshot")}
           </p>
         </div>
         <Link
           href="/ad-sales/sales"
           className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900/30 px-3 py-1.5 text-xs font-medium text-blue-300 transition hover:border-slate-600 hover:bg-slate-900/60 hover:text-blue-200"
         >
-          Open full module
+          {tx("Open full module")}
         </Link>
       </div>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(136px,100%),1fr))] gap-2">
         <SectionStat
-          label="Recommended price"
+          label={tx("Recommended price")}
           value={renderMoney(analytics.pricing.currentRecommendedPrice, display && [display.recommendedPrice])}
         />
         <SectionStat
-          label="Paid revenue"
+          label={tx("Paid revenue")}
           value={renderMoney(analytics.revenue.totalPaidRevenue, display?.paidRevenue)}
         />
         <SectionStat
-          label="Placements"
+          label={tx("Placements")}
           value={String(analytics.placements.sold)}
         />
         <SectionStat
-          label="Fill rate"
+          label={tx("Fill rate")}
           value={`${analytics.placements.slotFillRate}%`}
         />
         <SectionStat
-          label="Actual CPM"
+          label={tx("Actual CPM")}
           value={renderMoney(analytics.performance.actualCpm, display?.actualCpm)}
         />
         <SectionStat
-          label="Underpricing"
+          label={tx("Underpricing")}
           value={renderMoney(analytics.pricing.underpricingAmount, display?.underpricing)}
         />
         <SectionStat
-          label="Upcoming"
+          label={tx("Upcoming")}
           value={String(analytics.operations.upcomingPlacements)}
         />
         <SectionStat
-          label="Free slots"
+          label={tx("Free slots")}
           value={String(analytics.placements.slotsAvailable)}
         />
       </div>
@@ -108,16 +110,16 @@ export function TelegramChannelAdSalesSection({
       <div className="mt-3 grid gap-3 xl:grid-cols-[1.2fr_1fr]">
         <div className="min-w-0">
           <h3 className="mb-2 text-sm font-semibold text-slate-200">
-            Recent sales
+            {tx("Recent sales")}
           </h3>
           <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/20">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-900/45 text-xs text-slate-400">
                 <tr>
-                  <th className="px-3 py-2">Advertiser</th>
-                  <th className="px-3 py-2">Scheduled</th>
-                  <th className="px-3 py-2">Agreed</th>
-                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">{tx("Advertiser")}</th>
+                  <th className="px-3 py-2">{tx("Scheduled")}</th>
+                  <th className="px-3 py-2">{tx("Agreed")}</th>
+                  <th className="px-3 py-2">{tx("Status")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-slate-300">
@@ -143,7 +145,7 @@ export function TelegramChannelAdSalesSection({
                       colSpan={4}
                       className="px-3 py-4 text-center text-xs text-slate-500"
                     >
-                      No recent sales.
+                      {tx("No recent sales.")}
                     </td>
                   </tr>
                 ) : null}
@@ -154,17 +156,16 @@ export function TelegramChannelAdSalesSection({
 
         <div className="space-y-2">
           <div className={channelAdSalesTileClass}>
-            <p className="text-xs text-slate-400">Expected vs actual views</p>
+            <p className="text-xs text-slate-400">{tx("Expected vs actual views")}</p>
             <p className="mt-1 text-sm font-semibold text-slate-100">
-              {analytics.performance.expectedViews.toLocaleString()} expected
+              {analytics.performance.expectedViews.toLocaleString()}{" "}{tx("expected")}
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
-              {analytics.performance.actualViewsFinal.toLocaleString()} actual
-              final
+              {analytics.performance.actualViewsFinal.toLocaleString()}{" "}{tx("actual final")}
             </p>
           </div>
           <div className={channelAdSalesTileClass}>
-            <p className="text-xs text-slate-400">Outstanding revenue</p>
+            <p className="text-xs text-slate-400">{tx("Outstanding revenue")}</p>
             <p className="mt-1 text-sm font-semibold text-slate-100">
               {renderMoney(analytics.revenue.outstandingRevenue, display?.outstanding)}
             </p>

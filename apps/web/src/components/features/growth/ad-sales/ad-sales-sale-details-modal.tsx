@@ -23,6 +23,7 @@ import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { DealOverviewV2 } from "./v2/deal-overview-v2";
+import { useUiText } from "@/i18n/ui-text";
 
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
@@ -105,9 +106,10 @@ type SaleDetailsModalProps = {
 };
 
 export function SaleDetailsModal(props: SaleDetailsModalProps) {
+  const tx = useUiText();
   if (!props.open) return null;
   if (!props.sale) return (
-    <Modal open onClose={props.onClose} title="Deal" size="xl">
+    <Modal open onClose={props.onClose} title={tx("Deal")} size="xl">
       <DealDetailsSkeleton />
     </Modal>
   );
@@ -123,6 +125,7 @@ function saleRevision(sale: TelegramAdSale) {
 }
 
 function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {
+  const tx = useUiText();
   const Overview = useIsV2() ? DealOverviewV2 : DealOverview;
   // Hold the exact revision the operator began editing. Background query
   // refreshes must not overwrite the draft or silently advance its version.
@@ -229,7 +232,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   }, [sourceSale, sourceTimezone]);
   if (initializedSaleId !== sourceSale.id) {
     return (
-      <Modal open={props.open} onClose={props.onClose} title="Deal" size="xl">
+      <Modal open={props.open} onClose={props.onClose} title={tx("Deal")} size="xl">
         <DealDetailsSkeleton />
       </Modal>
     );
@@ -298,7 +301,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       setError("");
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Could not apply changes.",
+        cause instanceof Error ? cause.message : tx("Could not apply changes."),
       );
     }
   };
@@ -338,20 +341,20 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       if (pricing.pricing && (freeDeal || paymentsToSave.length || placementsToSave.some((draft) =>
         toNumber(draft.agreedPrice) !== toNumber(sale.placements.find(p => p.id === draft.id)?.agreedPrice)
       ))) throw new Error(pricing.conflict);
-      if (stale) throw new Error("This deal changed while you were editing. Reload the latest deal before saving.");
+      if (stale) throw new Error(tx("This deal changed while you were editing. Reload the latest deal before saving."));
       if (placementsToSave.some((item) => !isValidZonedDateTimeInput(item.date, item.time)) ||
           paymentsToSave.some((item) => !resolvePaymentTime(item.paidDate, item.paidTime, paymentTimezone))) {
-        throw new Error("Choose a valid date and time before saving.");
+        throw new Error(tx("Choose a valid date and time before saving."));
       }
       // A recorded positive payment is never zeroed by a blank or malformed amount; historical zero payments stay editable.
       if (!freeDeal && paymentsToSave.some((item) => !AMOUNT_PATTERN.test(item.amount.trim()) ||
           (Number(item.amount) <= 0 && toNumber(sale.payments?.find((original) => original.id === item.id)?.amount) > 0))) {
-        throw new Error("Enter a payment amount greater than zero, using digits and a dot for decimals.");
+        throw new Error(tx("Enter a payment amount greater than zero, using digits and a dot for decimals."));
       }
       // The server stores money to 30 decimal places and rejects finer values.
       if (paymentsToSave.some((item) => finerThanMoneyColumn(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) ||
           placementsToSave.some((item) => !fitsMoneyColumn(sent(item.agreedPrice)))) {
-        throw new Error("Amounts can have at most 30 digits after the decimal point.");
+        throw new Error(tx("Amounts can have at most 30 digits after the decimal point."));
       }
       // Stored shares that this edit keeps as they are (a time or text change) are the server's to judge.
       const financiallyChanged = (item: PaymentDraft) => {
@@ -359,14 +362,14 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         return !original || toNumber(item.amount) !== toNumber(original.amount) || !equalPaymentAllocations(item, original);
       };
       if (paymentsToSave.some((item) => (financiallyChanged(item) && allocationsExceedAmount(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
-        throw new Error("Allocation amounts must be nonnegative and cannot exceed the received payment.");
+        throw new Error(tx("Allocation amounts must be nonnegative and cannot exceed the received payment."));
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
         throw new Error(`Payment and account currency must match the deal currency (${sale.settlementCurrency}). Resolve any historical mismatch before editing cash fields.`);
       }
       if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).some((allocation) =>
         sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {
-        throw new Error("Allocations must use the deal currency. Clear any historical mismatched allocation before saving.");
+        throw new Error(tx("Allocations must use the deal currency. Clear any historical mismatched allocation before saving."));
       }
       const overbooked = firstOverbookedPlacement(
         sale,
@@ -381,7 +384,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         const prior = sale.placements.find((placement) => placement.id === draft.id);
         return prior && toNumber(prior.agreedPrice) !== toNumber(draft.agreedPrice) && priceBelowAllocations(sale, draft.id, toNumber(draft.agreedPrice));
       })) {
-        throw new Error("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first.");
+        throw new Error(tx("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first."));
       }
       const result = await run(() => props.onSave(sale, {
         origin,
@@ -429,11 +432,11 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             allocations: normalizedPaymentAllocations(p),
           };
         }),
-      }), { successMessage: "Deal changes saved." });
+      }), { successMessage: tx("Deal changes saved.") });
       if (result.status === "success") props.onClose();
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Could not save changes.",
+        cause instanceof Error ? cause.message : tx("Could not save changes."),
       );
     }
   };
@@ -450,16 +453,16 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       onClose={props.onClose}
       title={
         sharedPostOpen
-          ? "Edit shared post"
+          ? tx("Edit shared post")
           : placement
-            ? "Edit placement"
-            : `Deal · ${adSaleClientName(sale)}`
+            ? tx("Edit placement")
+            : tx("Deal · {name}", { name: adSaleClientName(sale) })
       }
       size="xl"
       leadingHeaderAction={
         placement || sharedPostOpen ? (
           <ModalBackButton
-            label="Back to deal"
+            label={tx("Back to deal")}
             onClick={() => {
               setSelectedId(null);
               setSharedPostOpen(false);
@@ -470,24 +473,24 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     >
       {stale && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-100" role="status">
-          This deal was updated elsewhere. Your draft is preserved, but cannot be saved until you reload the latest deal.
-          <button type="button" onClick={reload} className="underline">Reload latest deal (discard draft)</button>
+          {tx("This deal was updated elsewhere. Your draft is preserved, but cannot be saved until you reload the latest deal.")}
+          <button type="button" onClick={reload} className="underline">{tx("Reload latest deal (discard draft)")}</button>
         </div>
       )}
       {sharedPostOpen ? (
         <AdSaleSharedPostEditor
           sale={sale}
-          channelTitle="Advertising post"
+          channelTitle={tx("Advertising post")}
           onSave={async (nextDraft) => {
             const update = props.onUpdateSharedPost;
-            if (!update) throw new Error("Shared post editing is unavailable.");
-            const result = await run(() => update(sale, nextDraft), { successMessage: "Shared post updated." });
+            if (!update) throw new Error(tx("Shared post editing is unavailable."));
+            const result = await run(() => update(sale, nextDraft), { successMessage: tx("Shared post updated.") });
             if (result.status === "success") props.onClose();
           }}
           onRecreateViaBot={() =>
             props.onRecreateSharedPostViaBot
               ? props.onRecreateSharedPostViaBot(sale)
-              : Promise.reject(new Error("Bot recreation is unavailable."))
+              : Promise.reject(new Error(tx("Bot recreation is unavailable.")))
           }
         />
       ) : placement && draft ? (
@@ -499,7 +502,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           currency={currency}
           channelName={
             channels.get(placement.telegramChannelId)?.title ??
-            "Telegram channel"
+            tx("Telegram channel")
           }
           channelPhotoUrl={
             channels.get(placement.telegramChannelId)?.photoUrl ?? null
@@ -589,7 +592,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           onCreatePayment={
             props.onCreatePayment
               ? async (payload) => {
-                  if (stale) throw new Error("Reload the latest deal before creating a payment.");
+                  if (stale) throw new Error(tx("Reload the latest deal before creating a payment."));
                   await props.onCreatePayment?.(sale, payload);
                   props.onClose();
                 }
@@ -598,7 +601,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           onChangeCurrency={
             props.onChangeCurrency
               ? async (payload) => {
-                  if (stale) throw new Error("Reload the latest deal before changing its currency.");
+                  if (stale) throw new Error(tx("Reload the latest deal before changing its currency."));
                   await props.onChangeCurrency?.(sale, payload);
                   props.onClose();
                 }
@@ -610,14 +613,14 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           }
           onAction={async (action, placement) => {
             if (stale) {
-              setError("Reload the latest deal before changing its publications.");
+              setError(tx("Reload the latest deal before changing its publications."));
               return;
             }
             try {
               await props.onAction(sale, action, placement);
               if (action === "delete-publications") props.onClose();
             } catch (cause) {
-              setError(cause instanceof Error ? cause.message : "Publication update failed.");
+              setError(cause instanceof Error ? cause.message : tx("Publication update failed."));
             }
           }}
           onSave={save}
@@ -633,7 +636,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           onConfirm={async (clearDealAmount) => {
             if (!props.onDeletePayment) return;
             // Failures propagate: the delete window shows the alert and stays open.
-            if (stale) throw new Error("Reload the latest deal before deleting a payment.");
+            if (stale) throw new Error(tx("Reload the latest deal before deleting a payment."));
             await props.onDeletePayment(sale, paymentToDelete, {
               clearDealAmount,
               expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,

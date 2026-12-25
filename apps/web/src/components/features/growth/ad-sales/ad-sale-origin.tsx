@@ -1,4 +1,5 @@
 import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
+import { useUiText } from "@/i18n/ui-text";
 import Image from "next/image";
 
 export const adSaleOriginOptions: Array<{
@@ -48,6 +49,7 @@ export function AdSaleOriginPreview({
 }: {
   origin: TelegramAdSaleOrigin;
 }) {
+  const tx = useUiText();
   const option =
     adSaleOriginOptions.find((item) => item.value === origin) ??
     adSaleOriginOptions[0];
@@ -67,10 +69,10 @@ export function AdSaleOriginPreview({
           {option.iconEmoji}
         </span>
       )}
-      <span>{option.label}</span>
+      <span>{tx(option.label)}</span>
       {option.meta ? (
         <span className="rounded-md bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
-          {option.meta}
+          {tx(option.meta)}
         </span>
       ) : null}
     </span>

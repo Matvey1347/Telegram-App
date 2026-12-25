@@ -6,7 +6,7 @@ import type { CrmCopilotProofreadInput } from "@telegram-system/shared";
 import { Button, Textarea } from "@/components/ui/primitives";
 import { crmCopilotApi } from "@/lib/features/growth/crm-copilot-api";
 import { aiKeys } from "@/lib/features/operations/ai-query-keys";
-import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmProofreadEditor({ conversationId, workspaceId, source, onApply }: {
   conversationId: string;
@@ -14,7 +14,7 @@ export function CrmProofreadEditor({ conversationId, workspaceId, source, onAppl
   source: string;
   onApply: (result: string) => boolean;
 }) {
-  const locale = useOptionalI18n()?.locale;
+  const tx = useUiText();
   const [result, setResult] = useState<string>();
   const [stale, setStale] = useState(false);
   const queryClient = useQueryClient();
@@ -37,19 +37,19 @@ export function CrmProofreadEditor({ conversationId, workspaceId, source, onAppl
   };
   return (
     <div className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-950/60 p-3">
-      <Textarea aria-label={locale === "en" ? "Corrected message" : "Текст сообщения"} rows={5} value={result ?? source}
+      <Textarea aria-label={tx("Corrected message")} rows={5} value={result ?? source}
         readOnly={result === undefined} maxLength={4096} onChange={(event) => setResult(event.target.value)} />
       <div className="flex flex-wrap gap-2">
         {result === undefined ? <Button disabled={proofread.isPending} onClick={run}>
-          {proofread.isPending ? (locale === "en" ? "Correcting…" : "Исправляю…") : proofread.isError
-            ? (locale === "en" ? "Check request" : "Проверить запрос")
-            : (locale === "en" ? "Correct text" : "Исправить текст")}
+          {proofread.isPending ? (tx("Correcting…")) : proofread.isError
+            ? (tx("Check request"))
+            : (tx("Correct text"))}
         </Button> : <Button disabled={!result.trim()} onClick={() => setStale(!onApply(result))}>
-          {locale === "en" ? "Replace draft" : "Заменить черновик"}
+          {tx("Replace draft")}
         </Button>}
       </div>
-      {proofread.isError && <p role="alert" className="text-sm text-amber-300">{locale === "en" ? "Correction is unavailable. Check the request before trying again." : "Исправленный текст недоступен. Проверьте запрос перед повтором."}</p>}
-      {stale && <p role="alert" className="text-sm text-amber-300">{locale === "en" ? "The composer draft changed. Reopen the editor to correct it." : "Черновик изменился. Откройте редактор заново."}</p>}
+      {proofread.isError && <p role="alert" className="text-sm text-amber-300">{tx("Correction is unavailable. Check the request before trying again.")}</p>}
+      {stale && <p role="alert" className="text-sm text-amber-300">{tx("The composer draft changed. Reopen the editor to correct it.")}</p>}
     </div>
   );
 }

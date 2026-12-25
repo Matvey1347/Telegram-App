@@ -16,6 +16,7 @@ import {
   CrmContactChannelMark,
   type CrmContactChannelName,
 } from "./crm-contact-channel-mark";
+import { useUiText } from "@/i18n/ui-text";
 
 const channels = [
   { label: "Telegram", type: "TELEGRAM_USERNAME" },
@@ -49,6 +50,7 @@ export function CrmContactChannels({
   peerUsername?: string | null;
   initialChannels?: CrmContactDetail["contactChannels"];
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const [channelLabel, setChannelLabel] = useState("Instagram");
   const [value, setValue] = useState("");
@@ -129,9 +131,9 @@ export function CrmContactChannels({
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
       <div>
-        <h3 className="text-sm font-semibold text-white">Contact channels</h3>
+        <h3 className="text-sm font-semibold text-white">{tx("Contact channels")}</h3>
         <p className="text-xs text-neutral-500">
-          Keep every place where you contacted this client; mark one as active.
+          {tx("Keep every place where you contacted this client; mark one as active.")}
         </p>
       </div>
       <div className="space-y-2">
@@ -171,7 +173,7 @@ export function CrmContactChannels({
                 disabled={!canEdit || contact.isPrimary || setPrimary.isPending}
                 onClick={() => setPrimary.mutate(contact.id)}
               >
-                {contact.isPrimary ? "Active" : "Set active"}
+                {contact.isPrimary ? tx("Active") : tx("Set active")}
               </Button>
             </div>
           );
@@ -192,13 +194,12 @@ export function CrmContactChannels({
             })
           }
         >
-          Add detected Telegram explicitly
+          {tx("Add detected Telegram explicitly")}
         </Button>
       ) : null}
       {add.isError || setPrimary.isError ? (
         <p role="alert" className="text-xs text-amber-200">
-          Contact change failed. Review identity conflicts, workspace
-          permissions and retry.
+          {tx("Contact change failed. Review identity conflicts, workspace permissions and retry.")}
         </p>
       ) : null}
       {canEdit && selected ? (
@@ -206,7 +207,7 @@ export function CrmContactChannels({
           <CustomSelect
             value={selected.label}
             onChange={setChannelLabel}
-            ariaLabel="Contact channel"
+            ariaLabel={tx("Contact channel")}
             searchable={false}
             options={availableChannels.map((item) => ({
               value: item.label,
@@ -222,8 +223,8 @@ export function CrmContactChannels({
           <Input
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder="Profile link or username"
-            aria-label="Contact channel link"
+            placeholder={tx("Profile link or username")}
+            aria-label={tx("Contact channel link")}
           />
           <Button
             type="button"
@@ -237,7 +238,7 @@ export function CrmContactChannels({
               })
             }
           >
-            {add.isPending ? "Adding…" : "Add"}
+            {add.isPending ? tx("Adding…") : tx("Add")}
           </Button>
         </div>
       ) : null}

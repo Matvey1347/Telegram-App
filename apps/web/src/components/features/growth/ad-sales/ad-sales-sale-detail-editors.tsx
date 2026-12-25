@@ -26,6 +26,7 @@ import {
   PlacementPostComposer,
   type PlacementManagedPostDraft,
 } from "./placement-post/placement-post-composer";
+import { useUiText } from "@/i18n/ui-text";
 
 export type PlacementDraft = {
   id: string;
@@ -77,6 +78,7 @@ export function PlacementEditor(props: {
   systemBotUsername?: string | null;
   systemBotConnected?: boolean;
 }) {
+  const tx = useUiText();
   const [postEditorOpen, setPostEditorOpen] = useState(() => false);
   const [postUrl, setPostUrl] = useState("");
   const [postSaving, setPostSaving] = useState(false);
@@ -128,7 +130,7 @@ export function PlacementEditor(props: {
       setPostOptions(await props.onLoadPosts());
     } catch (cause) {
       setPostError(
-        cause instanceof Error ? cause.message : "Could not load posts.",
+        cause instanceof Error ? cause.message : tx("Could not load posts."),
       );
     } finally {
       setPostOptionsLoading(false);
@@ -138,7 +140,7 @@ export function PlacementEditor(props: {
   const saveChanges = async () => {
     if (creatingPost) {
       if (!managedPostDraft) {
-        setPostError("Choose Write by hand or import a post from the bot.");
+        setPostError(tx("Choose Write by hand or import a post from the bot."));
         return;
       }
       await props.onSave(
@@ -165,7 +167,7 @@ export function PlacementEditor(props: {
         await props.onSave();
         return;
       }
-      setPostError("Select a post or paste its Telegram link.");
+      setPostError(tx("Select a post or paste its Telegram link."));
       return;
     }
     setPostSaving(true);
@@ -177,7 +179,7 @@ export function PlacementEditor(props: {
       setPostEditorOpen(false);
     } catch (cause) {
       setPostError(
-        cause instanceof Error ? cause.message : "Could not save post.",
+        cause instanceof Error ? cause.message : tx("Could not save post."),
       );
     } finally {
       setPostSaving(false);
@@ -201,30 +203,30 @@ export function PlacementEditor(props: {
           </div>
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <FormField label="Date">
+          <FormField label={tx("Date")}>
             <DateInput
-              aria-label="Publication date"
+              aria-label={tx("Publication date")}
               value={props.draft.date}
               onChange={(e) => props.onChange({ date: e.target.value })}
             />
           </FormField>
-          <FormField label="Time">
+          <FormField label={tx("Time")}>
             <TimeInput
               value={props.draft.time}
               onChange={(e) => props.onChange({ time: e.target.value })}
             />
           </FormField>
-          <FormField label="Format">
+          <FormField label={tx("Format")}>
             <CustomSelect
               value={props.draft.telegramAdProductId}
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
-                { value: "", label: "No format selected" },
+                { value: "", label: tx("No format selected") },
                 ...props.products.map((p) => ({ value: p.id, label: p.name })),
               ]}
             />
           </FormField>
-          <FormField label={`Price (${props.currency})`}>
+          <FormField label={tx("Price ({currency})", { currency: props.currency })}>
             <CurrencyAmountInput
               currency={props.currency}
               value={props.draft.agreedPrice}
@@ -243,13 +245,13 @@ export function PlacementEditor(props: {
               <Link2 size={20} className="text-neutral-500" />
             )}
             <div>
-              <h4 className="font-medium text-white">Advertising post</h4>
+              <h4 className="font-medium text-white">{tx("Advertising post")}</h4>
               <p className="text-sm text-neutral-500">
                 {props.draft.telegramPostId
-                  ? "Published post linked"
+                  ? tx("Published post linked")
                   : props.placement.managedPostId
-                    ? "Managed post linked"
-                    : "No post linked yet"}
+                    ? tx("Managed post linked")
+                    : tx("No post linked yet")}
               </p>
               {hasLinkedPost ? (
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -258,7 +260,7 @@ export function PlacementEditor(props: {
                       href={systemPostUrl}
                       className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                     >
-                      Open in system <ExternalLink size={12} />
+                      {tx("Open in system")}{" "}<ExternalLink size={12} />
                     </a>
                   ) : null}
                   {!props.placement.deletedAt && telegramPostUrl ? (
@@ -268,7 +270,7 @@ export function PlacementEditor(props: {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 hover:underline"
                     >
-                      Open in Telegram <ExternalLink size={12} />
+                      {tx("Open in Telegram")}{" "}<ExternalLink size={12} />
                     </a>
                   ) : null}
                 </div>
@@ -276,10 +278,10 @@ export function PlacementEditor(props: {
               <PlacementCountdown placement={props.placement} className="mt-2" />
               {props.placement.telegramPost ? (
                 <p className="mt-2 text-xs text-neutral-400">
-                  {props.placement.telegramPost.viewsCount ?? 0} views ·{" "}
-                  {props.placement.telegramPost.reactionsCount ?? 0} reactions ·{" "}
-                  {props.placement.telegramPost.commentsCount ?? 0} comments ·{" "}
-                  {props.placement.telegramPost.forwardsCount ?? 0} forwards
+                  {props.placement.telegramPost.viewsCount ?? 0}{" "}{tx("views ·")}{" "}
+                  {props.placement.telegramPost.reactionsCount ?? 0}{" "}{tx("reactions ·")}{" "}
+                  {props.placement.telegramPost.commentsCount ?? 0}{" "}{tx("comments ·")}{" "}
+                  {props.placement.telegramPost.forwardsCount ?? 0}{" "}{tx("forwards")}
                 </p>
               ) : null}
             </div>
@@ -289,14 +291,14 @@ export function PlacementEditor(props: {
               variant="secondary"
               onClick={() => void openPostEditor("select")}
             >
-              Change post
+              {tx("Change post")}
             </Button>
           ) : null}
         </div>
         <div
           className="mt-4 inline-grid grid-cols-3 rounded-md border border-neutral-700 bg-neutral-950 p-px"
           role="tablist"
-          aria-label="Advertising post options"
+          aria-label={tx("Advertising post options")}
         >
           {(["select", "link", "create"] as const).map((mode) => {
             const selected =
@@ -305,10 +307,10 @@ export function PlacementEditor(props: {
                 : !creatingPost && postInputMode === mode;
             const label =
               mode === "select"
-                ? "Select post"
+                ? tx("Select post")
                 : mode === "link"
-                  ? "Paste link"
-                  : "Create new post";
+                  ? tx("Paste link")
+                  : tx("Create new post");
             return (
               <button
                 key={mode}
@@ -345,7 +347,7 @@ export function PlacementEditor(props: {
                   setManagedPostDraft(
                     (current) =>
                       current ?? {
-                        title: "Advertising post",
+                        title: tx("Advertising post"),
                         text: "",
                         imageUrls: [],
                         buttonRows: [],
@@ -353,7 +355,7 @@ export function PlacementEditor(props: {
                   )
                 }
               >
-                {managedPostDraft ? "Continue writing" : "Write by hand"}
+                {managedPostDraft ? tx("Continue writing") : tx("Write by hand")}
               </Button>
               <AdSalePlacementBotActions
                 placementKey={props.placement.id}
@@ -403,17 +405,17 @@ export function PlacementEditor(props: {
         {postEditorOpen && !creatingPost ? (
           <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
             {postInputMode === "select" ? (
-              <FormField label="Published post">
+              <FormField label={tx("Published post")}>
                 <Select
                   value={selectedPostId}
                   onChange={(event) => {
                     setSelectedPostId(event.target.value);
                     setPostError("");
                   }}
-                  searchPlaceholder="Search all posts in this channel"
+                  searchPlaceholder={tx("Search all posts in this channel")}
                 >
                   <option value="" data-icon-emoji="📄">
-                    {postOptionsLoading ? "Loading posts…" : "Select a post"}
+                    {postOptionsLoading ? tx("Loading posts…") : tx("Select a post")}
                   </option>
                   {postOptions.map((post) => (
                     <option key={post.id} value={post.id} data-icon-emoji="📄">
@@ -423,7 +425,7 @@ export function PlacementEditor(props: {
                 </Select>
               </FormField>
             ) : (
-              <FormField label="Telegram post link">
+              <FormField label={tx("Telegram post link")}>
                 <Input
                   value={postUrl}
                   onChange={(event) => {
@@ -454,6 +456,7 @@ export function PaymentEditor(props: {
   showNotes?: boolean;
   showDateTime?: boolean;
 }) {
+  const tx = useUiText();
   const options = useMemo(
     () =>
       props.accounts
@@ -468,7 +471,7 @@ export function PaymentEditor(props: {
   );
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <FormField label="Account">
+      <FormField label={tx("Account")}>
         <CustomSelect
           value={props.payment.accountId}
           onChange={(accountId) => {
@@ -480,13 +483,13 @@ export function PaymentEditor(props: {
           }}
           options={options}
           placeholder={
-            options.length ? "Select account" : "No accounts available"
+            options.length ? tx("Select account") : tx("No accounts available")
           }
         />
       </FormField>
-      <FormField label="Amount">
+      <FormField label={tx("Amount")}>
         <CurrencyAmountInput
-          aria-label={`Amount (${props.payment.currency})`}
+          aria-label={tx("Amount ({currency})", { currency: props.payment.currency })}
           value={props.payment.amount}
           inputMode="decimal"
           currency={props.payment.currency}
@@ -495,13 +498,13 @@ export function PaymentEditor(props: {
       </FormField>
       {props.showDateTime !== false ? (
         <>
-          <FormField label="Paid date">
+          <FormField label={tx("Paid date")}>
             <DateInput
               value={props.payment.paidDate}
               onChange={(e) => props.onChange({ paidDate: e.target.value })}
             />
           </FormField>
-          <FormField label="Paid time">
+          <FormField label={tx("Paid time")}>
             <TimeInput
               value={props.payment.paidTime}
               onChange={(e) => props.onChange({ paidTime: e.target.value })}
@@ -511,7 +514,7 @@ export function PaymentEditor(props: {
       ) : null}
       {props.showNotes !== false ? (
         <div className="md:col-span-2 lg:col-span-4">
-          <FormField label="Notes">
+          <FormField label={tx("Notes")}>
             <Input
               value={props.payment.notes}
               onChange={(e) => props.onChange({ notes: e.target.value })}
@@ -536,6 +539,7 @@ export function SaveFooter({
   onDeletePublications?: () => Promise<void>;
   deletingPublications?: boolean;
 }) {
+  const tx = useUiText();
   return (
     <div className="space-y-3 border-t border-neutral-800 pt-4">
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
@@ -549,7 +553,7 @@ export function SaveFooter({
             disabled={saving || deletingPublications}
           >
             <Trash2 size={16} aria-hidden="true" />
-            {deletingPublications ? "Deleting…" : "Delete publications"}
+            {deletingPublications ? tx("Deleting…") : tx("Delete publications")}
           </Button>
         ) : null}
         <Button
@@ -560,7 +564,7 @@ export function SaveFooter({
           disabled={deletingPublications}
         >
           <Save size={16} aria-hidden="true" />
-          Save changes
+          {tx("Save changes")}
         </Button>
       </div>
     </div>

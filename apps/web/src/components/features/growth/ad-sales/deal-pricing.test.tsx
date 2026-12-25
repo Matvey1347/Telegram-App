@@ -39,7 +39,7 @@ describe("existing deal pricing", () => {
     const { save, workflow, close, invalidate } = open("ru");
     expect(screen.getByRole("button", { name: "Размещение", pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Заявки" }));
-    const submit = screen.getByRole("button", { name: "Save changes" });
+    const submit = screen.getByRole("button", { name: /Save changes|Сохранить изменения/ });
     fireEvent.click(submit);
     expect(save).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Цена за заявку").nextElementSibling).toHaveTextContent("UAH");
@@ -67,7 +67,7 @@ describe("existing deal pricing", () => {
     expect(screen.queryByTestId("lead-balance")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Placement" }));
     expect(screen.queryByLabelText("Lead count")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(screen.getByRole("button", { name: /Save changes|Сохранить изменения/ }));
     await waitFor(() => expect(close).toHaveBeenCalledWith(null));
     expect(workflow).not.toHaveBeenCalled();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramAdSalesKeys.listRoot() });

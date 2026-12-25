@@ -22,9 +22,11 @@ import { SaveFooter } from "../ad-sales-sale-detail-editors";
 import { DealFinanceTransaction } from "../deal-finance-transaction";
 import { DealPlacements, useDeletePublications } from "../deal-placements";
 import { PaymentStatus } from "./payment-status";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The deal card of the v2 design: the same fields and handlers as DealOverview, rare actions folded. */
 export function DealOverviewV2(props: DealOverviewProps) {
+  const tx = useUiText();
   const { sale } = props;
   const i18n = useOptionalI18n();
   const publications = useDeletePublications(sale, props.onAction);
@@ -40,7 +42,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
     if (id && id === sale.advertiserId) return props.selectedClient?.displayName || adSaleClientLabel(listed);
     if (id && picked) return picked.displayName || picked.telegramUsername || props.buyerContact;
     const typed = props.buyerContact.trim().replace(/^@+/, "");
-    return typed || (sale.advertiserId ? (ru ? "Клиент не выбран" : "No client") : adSaleClientLabel(listed));
+    return typed || (sale.advertiserId ? (ru ? "Клиент не выбран" : tx("No client")) : adSaleClientLabel(listed));
   })();
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
   const storedSeller = sale.sellerMemberId ?? sale.assignedMemberId ?? "";
@@ -62,7 +64,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
     <div className="min-w-0 space-y-5">
       {editing && <div className="space-y-4">
         <Button variant="secondary" onClick={() => setEditing(false)}>
-          <ArrowLeft size={18} aria-hidden="true" />{ru ? "К сделке" : "Back to the deal"}
+          <ArrowLeft size={18} aria-hidden="true" />{ru ? "К сделке" : tx("Back to the deal")}
         </Button>
         {props.kindSwitch}
         <CrmClientField
@@ -74,11 +76,11 @@ export function DealOverviewV2(props: DealOverviewProps) {
           onSelect={props.onSelectAdvertiser}
           onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
         />
-        {props.leadFields ?? <FormField label="Sale origin">
+        {props.leadFields ?? <FormField label={tx("Sale origin")}>
           <CustomSelect value={props.origin} options={adSaleOriginOptions}
             onChange={(value) => props.onOrigin(value as DealOverviewProps["origin"])} />
         </FormField>}
-        <FormField label="Sold by">
+        <FormField label={tx("Sold by")}>
           <MemberSelect value={props.sellerMemberId} onChange={props.onSellerMember} />
         </FormField>
       </div>}
@@ -89,17 +91,17 @@ export function DealOverviewV2(props: DealOverviewProps) {
           <p className="text-[32px] font-bold tabular-nums"><DisplayMoneyAmounts amounts={value} /></p>
           <PaymentStatus sale={listed} ru={ru} />
           {owed && received > 0 && <p className="text-sm text-neutral-500">
-            {ru ? "пришло " : "received "}<NativeMoney amount={sale.totalPaidAmount} currency={sale.settlementCurrency} displayMode="code" />
-            {ru ? ", осталось " : ", left "}<NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
+            {ru ? "пришло " : tx("received ")}<NativeMoney amount={sale.totalPaidAmount} currency={sale.settlementCurrency} displayMode="code" />
+            {ru ? ", осталось " : tx(", left ")}<NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
           </p>}
           <AdSalePostMetrics className="justify-center" sale={sale} />
-          {sale.externalChannelOwner && <p className="text-sm text-neutral-500">External channels · {sale.externalChannelOwner}</p>}
+          {sale.externalChannelOwner && <p className="text-sm text-neutral-500">{tx("External channels ·")}{" "}{sale.externalChannelOwner}</p>}
         </header>
         {owed && <Button className="w-full" onClick={recordPayment}>
-          {received > 0 ? (ru ? "Изменить оплату" : "Edit payment") : ru ? "Записать оплату" : "Record payment"}
+          {received > 0 ? (ru ? "Изменить оплату" : tx("Edit payment")) : ru ? "Записать оплату" : tx("Record payment")}
         </Button>}
         <section className="space-y-3">
-          <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? "External sale" : "Placements"}</h4>
+          <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? tx("External sale") : tx("Placements")}</h4>
           <DealPlacements sale={sale} drafts={props.drafts} channels={props.channels}
             productsByChannelId={props.productsByChannelId} onPlacement={props.onPlacement} />
         </section>
@@ -124,7 +126,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
         <button type="button" onClick={() => setEditing(true)}
           className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-neutral-800 px-4 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block font-[640] [overflow-wrap:anywhere]">{ru ? "Клиент" : "Client"}: {client}</span>
+            <span className="block font-[640] [overflow-wrap:anywhere]">{ru ? "Клиент" : tx("Client")}: {client}</span>
             <span className="block text-sm text-neutral-500">
               {[props.leadFields ? (ru ? "заявки" : "leads") : origin, seller].filter(Boolean).join(" · ")}
             </span>
@@ -132,7 +134,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
           <ChevronRight size={18} aria-hidden="true" />
         </button>
         <details className="rounded-2xl border border-neutral-800 px-4">
-          <summary className="flex min-h-11 cursor-pointer items-center font-[640]">More actions</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center font-[640]">{tx("More actions")}</summary>
           <div className="space-y-3 pb-4">
             {!sale.externalChannelOwner && <AdSaleDealPlacementActions
               key={sale.id}
@@ -144,17 +146,17 @@ export function DealOverviewV2(props: DealOverviewProps) {
               onSharedPost={props.onSharedPost}
               onOperatorAction={props.onAction}
             />}
-            <Button variant="secondary" onClick={() => setEditing(true)}>{ru ? "Изменить сделку" : "Edit deal"}</Button>
+            <Button variant="secondary" onClick={() => setEditing(true)}>{ru ? "Изменить сделку" : tx("Edit deal")}</Button>
             {sale.placements.length > 0 && (
               <Link href={`/ad-sales/campaigns/${encodeURIComponent(sale.id)}`} prefetch={false} target="_blank" rel="noopener"
                 className="flex min-h-11 items-center text-sm font-medium text-sky-300">
-                {i18n?.t("adTracking.title") ?? "Campaign tracking"}
+                {i18n?.t("adTracking.title") ?? tx("Campaign tracking")}
               </Link>
             )}
             {publications.remove && (
               <Button variant="danger" disabled={props.saving || publications.deleting} onClick={() => void publications.remove?.()}>
                 <Trash2 size={16} aria-hidden="true" />
-                {publications.deleting ? "Deleting…" : "Delete publications"}
+                {publications.deleting ? tx("Deleting…") : tx("Delete publications")}
               </Button>
             )}
           </div>

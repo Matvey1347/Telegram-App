@@ -17,10 +17,12 @@ import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 import { DealPlacements, useDeletePublications } from "./deal-placements";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function DealDetailsSkeleton() {
+  const tx = useUiText();
   return (
-    <div aria-label="Loading deal" className="space-y-5">
+    <div aria-label={tx("Loading deal")} className="space-y-5">
       <section className="grid gap-3 rounded-xl border border-neutral-800 bg-neutral-950/45 p-4 xl:grid-cols-3 xl:items-end">
         {Array.from({ length: 3 }, (_, index) => (
           <div key={index} className="space-y-2">
@@ -127,6 +129,7 @@ export type DealOverviewProps = {
 };
 
 export function DealOverview(props: DealOverviewProps) {
+  const tx = useUiText();
   const dealValue = props.sale.displayAgreedAmount ?? {
     amount: props.sale.totalAgreedAmount ?? "0",
     currency: props.sale.settlementCurrency,
@@ -147,14 +150,14 @@ export function DealOverview(props: DealOverviewProps) {
             onSelect={props.onSelectAdvertiser}
             onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
           />
-          {props.leadFields ?? <FormField label="Sale origin">
+          {props.leadFields ?? <FormField label={tx("Sale origin")}>
             <CustomSelect
               value={props.origin}
               onChange={(v) => props.onOrigin(v as TelegramAdSale["origin"])}
               options={adSaleOriginOptions}
             />
           </FormField>}
-          <FormField label="Sold by">
+          <FormField label={tx("Sold by")}>
             <MemberSelect
               value={props.sellerMemberId}
               onChange={props.onSellerMember}
@@ -162,7 +165,7 @@ export function DealOverview(props: DealOverviewProps) {
           </FormField>
         </div>
         {props.sale.externalChannelOwner && (
-          <p className="text-sm text-neutral-300">External channels · {props.sale.externalChannelOwner}</p>
+          <p className="text-sm text-neutral-300">{tx("External channels ·")}{" "}{props.sale.externalChannelOwner}</p>
         )}
         {!props.sale.externalChannelOwner && <AdSaleDealPlacementActions
           key={props.sale.id}
@@ -177,19 +180,19 @@ export function DealOverview(props: DealOverviewProps) {
       <section>
         <div className="mb-3 mt-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h4 className="font-semibold text-white">{props.sale.externalChannelOwner ? "External sale" : "Placements"}</h4>
+            <h4 className="font-semibold text-white">{props.sale.externalChannelOwner ? tx("External sale") : tx("Placements")}</h4>
             {!props.sale.externalChannelOwner && <p className="text-sm text-neutral-500">
-              Choose the placement you want to edit.
+              {tx("Choose the placement you want to edit.")}
             </p>}
             {props.sale.placements.length > 0 && (
               <Link href={`/ad-sales/campaigns/${encodeURIComponent(props.sale.id)}`} prefetch={false} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center text-sm font-medium text-sky-300 hover:underline">
-                {i18n?.t("adTracking.title") ?? "Campaign tracking"}
+                {i18n?.t("adTracking.title") ?? tx("Campaign tracking")}
               </Link>
             )}
           </div>
           <div className="text-left sm:text-right">
             <span className="block text-[10px] font-medium uppercase tracking-wider text-neutral-600">
-              Deal value
+              {tx("Deal value")}
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
               <DisplayMoneyAmounts amounts={props.pricingTotal ? [{ amount: props.pricingTotal, currency: props.sale.settlementCurrency }] : props.sale.displayAgreedByCurrency ?? [dealValue]} />

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmInboxFoldersV2, crmInboxFolders } from "./crm-inbox-folders-v2";
 
 const counts = { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 15, VP: 12 };
@@ -19,7 +20,7 @@ describe("v2 chat list folders", () => {
 
   it("shows an icon, the name and the count of every folder and reports the chosen one", () => {
     const onSelect = vi.fn();
-    render(<CrmInboxFoldersV2 label="Статусы чатов" folders={crmInboxFolders("Все", counts)} active="UNCLASSIFIED" onSelect={onSelect} />);
+    render(<I18nProvider initialLocale="ru"><CrmInboxFoldersV2 label="Статусы чатов" folders={crmInboxFolders("Все", counts)} active="UNCLASSIFIED" onSelect={onSelect} /></I18nProvider>);
     const nav = screen.getByRole("navigation", { name: "Статусы чатов" });
     expect(within(nav).getByRole("button", { name: "Все 178" })).toHaveAttribute("aria-pressed", "true");
     const waiting = within(nav).getByRole("button", { name: "Подвешенное состояние 0" });

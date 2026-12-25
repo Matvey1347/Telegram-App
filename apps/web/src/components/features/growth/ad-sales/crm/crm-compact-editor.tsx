@@ -13,6 +13,7 @@ import { customEmojiToken } from "@/components/features/telegram/telegram/telegr
 import { renderCrmDraft, serializeCrmDraft } from "./crm-rich-text";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { Button, Input } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 const emptyPacks: TelegramCustomEmojiPackSummary[] = [];
 
@@ -31,6 +32,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
   expanded?: boolean;
   focusOnMount?: boolean;
 }) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const placeholder = t("crmThread.writeMessage");
   const editor = useRef<HTMLDivElement>(null);
@@ -153,15 +155,15 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
     commit();
   };
   return <div>
-    {expanded || formatOpen ? <div role="toolbar" aria-label="Message formatting" className="mb-1 flex flex-wrap gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-1">
-      <Action label="Bold" disabled={disabled} onClick={() => format("bold")}><Bold size={17} /></Action>
-      <Action label="Italic" disabled={disabled} onClick={() => format("italic")}><Italic size={17} /></Action>
-      <Action label="Underline" disabled={disabled} onClick={() => format("underline")}><Underline size={17} /></Action>
-      <Action label="Strikethrough" disabled={disabled} onClick={() => format("strike")}><Strikethrough size={17} /></Action>
-      <Action label="Spoiler" disabled={disabled} onClick={() => format("spoiler")}><EyeOff size={17} /></Action>
-      <Action label="Code" disabled={disabled} onClick={() => format("code")}><Code size={17} /></Action>
-      <Action label="Code block" disabled={disabled} onClick={() => format("codeBlock")}><FileCode2 size={17} /></Action>
-      <Action label="Quote" disabled={disabled} onClick={() => format("quote")}><Quote size={17} /></Action>
+    {expanded || formatOpen ? <div role="toolbar" aria-label={tx("Message formatting")} className="mb-1 flex flex-wrap gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-1">
+      <Action label={tx("Bold")} disabled={disabled} onClick={() => format("bold")}><Bold size={17} /></Action>
+      <Action label={tx("Italic")} disabled={disabled} onClick={() => format("italic")}><Italic size={17} /></Action>
+      <Action label={tx("Underline")} disabled={disabled} onClick={() => format("underline")}><Underline size={17} /></Action>
+      <Action label={tx("Strikethrough")} disabled={disabled} onClick={() => format("strike")}><Strikethrough size={17} /></Action>
+      <Action label={tx("Spoiler")} disabled={disabled} onClick={() => format("spoiler")}><EyeOff size={17} /></Action>
+      <Action label={tx("Code")} disabled={disabled} onClick={() => format("code")}><Code size={17} /></Action>
+      <Action label={tx("Code block")} disabled={disabled} onClick={() => format("codeBlock")}><FileCode2 size={17} /></Action>
+      <Action label={tx("Quote")} disabled={disabled} onClick={() => format("quote")}><Quote size={17} /></Action>
       <Action label={t("crmThread.insertLink")} disabled={disabled} onClick={() => {
         remember();
         const range = selection.current;
@@ -170,7 +172,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
         const element = ancestor instanceof HTMLElement ? ancestor : ancestor.parentElement;
         setLink(element?.closest<HTMLElement>("[data-link]")?.dataset.link ?? "");
       }}><Link size={17} /></Action>
-      {onExpand && <Action label="More formatting" disabled={disabled} onClick={onExpand}><ChevronsUpDown size={17} /></Action>}
+      {onExpand && <Action label={tx("More formatting")} disabled={disabled} onClick={onExpand}><ChevronsUpDown size={17} /></Action>}
     </div> : null}
     {link !== null && <div className="mb-2 flex items-center gap-2">
       <Input type="url" aria-label={t("crmThread.linkAddress")} value={link} onChange={(event) => setLink(event.target.value)}
@@ -183,7 +185,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
     <div className="flex min-w-0 items-end gap-0.5 [&>button]:max-lg:!size-8">
       {leading}
       <div className={`order-1 flex min-w-0 flex-1 items-end rounded-3xl border px-1 [&_button]:max-lg:!size-8 ${colors.editor}`}>
-      <div ref={editor} role="textbox" aria-label="Message text" tabIndex={disabled ? -1 : 0} aria-multiline="true" aria-placeholder={placeholder} aria-disabled={disabled || undefined} contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} onInput={() => { if (!composing.current) commit(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; commit(); }} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onContextMenu={() => { remember(); if (selection.current && !selection.current.collapsed) setFormatOpen(true); }} onPaste={(event) => {
+      <div ref={editor} role="textbox" aria-label={tx("Message text")} tabIndex={disabled ? -1 : 0} aria-multiline="true" aria-placeholder={placeholder} aria-disabled={disabled || undefined} contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} onInput={() => { if (!composing.current) commit(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; commit(); }} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onContextMenu={() => { remember(); if (selection.current && !selection.current.collapsed) setFormatOpen(true); }} onPaste={(event) => {
         event.preventDefault(); remember();
         const text = event.clipboardData.getData("text/plain");
         insert(text);
@@ -202,7 +204,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
         }
         if ((event.metaKey || event.ctrlKey) && !event.shiftKey && ["b", "i"].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); format(event.key.toLowerCase() === "b" ? "bold" : "italic"); }
       }} className={`telegram-preview-text ${expanded ? "min-h-40 max-h-[45dvh]" : "min-h-10 max-h-28"} min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-[color:var(--chat-editor-text,#fff)] outline-none empty:before:block empty:before:truncate empty:before:pointer-events-none empty:before:text-[color:var(--chat-editor-placeholder,#737373)] empty:before:content-[attr(data-placeholder)] lg:text-sm`} />
-      {!expanded && <Action label="Formatting" disabled={disabled} onClick={() => { remember(); setFormatOpen(!formatOpen); }}><Type size={18} /></Action>}
+      {!expanded && <Action label={tx("Formatting")} disabled={disabled} onClick={() => { remember(); setFormatOpen(!formatOpen); }}><Type size={18} /></Action>}
       <CrmEmojiPicker disabled={disabled} onOpenChange={(open) => { if (open) remember(); }}
         onSelect={(choice) => {
           if (!choice) return;

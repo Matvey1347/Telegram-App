@@ -41,6 +41,10 @@ import { CRM_UNSORTED_STATUS, CrmInboxFoldersV2, crmInboxFolders } from "./v2/cr
 import { CrmInboxHeaderV2 } from "./v2/crm-inbox-header-v2";
 import { useHideOnScroll } from "./use-hide-on-scroll";
 import styles from "./crm-inbox.module.css";
+import { useUiText } from "@/i18n/ui-text";
+
+/** The classic design stays exactly as it was: its empty right side is English in any language. */
+const CLASSIC_EMPTY = { title: "Your conversations, in one place", hint: "Choose a conversation to read or reply." };
 
 export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEditOwn = false, currentMemberId, conversationId, peerId, regionalControls }: {
   canManage: boolean;
@@ -52,6 +56,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   peerId: string | null;
   regionalControls?: React.ReactNode;
 }) {
+  const tx = useUiText();
   const v2 = useIsV2();
   const createTag = useCrmTagCreation();
   const t = useCrmSalesCopy();
@@ -119,7 +124,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
   }, [list.data]);
   const selectedItems = useMemo(() => items.filter((item) => selection.ids.has(item.id)), [items, selection.ids]);
-  const chatItems = useMemo(() => items.map(toChatConversation), [items]);
+  const chatItems = useMemo(() => items.map((item) => toChatConversation(item, tx)), [items, tx]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
     queryFn: ({ signal }) => telegramCrmApi.getConversation(conversationId!, signal),
@@ -175,9 +180,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const preview = previewId && previewTitle ? <CrmInboxPreview conversationId={previewId} title={previewTitle}
     onClose={() => setPreviewId(null)} onOpen={() => { setPreviewId(null); if (previewId === conversationId) closeDetails(); else select(previewId); }} /> : null;
   const toggleArchived = () => { setArchived(!archived); setUnread(false); if (!v2) setStatus(undefined); setTagId(""); setSearch(""); };
-  const tagName = tagId ? tagOptions.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) })).find((tag) => tag.id === tagId)?.name ?? t("crmInbox.filter.tag") : undefined;
-  const tagSelect = <CustomSelect ariaLabel="Фильтр по тегам CRM" value={tagId} onChange={setTagId} searchable fitMenuContent
-      allowEmptyCreate createOptionLabel={() => "Добавить тег"}
+  const tagName = tagId ? tagOptions.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag, tx) })).find((tag) => tag.id === tagId)?.name ?? t("crmInbox.filter.tag") : undefined;
+  const tagSelect = <CustomSelect ariaLabel={tx("Filter by CRM tags")} value={tagId} onChange={setTagId} searchable fitMenuContent
+      allowEmptyCreate createOptionLabel={() => tx("Add tag")}
       onCreateOption={createTag && (canManage || canEditOwn) ? (name) => createTag({ name }) : undefined}
       onEditOption={createTag && canManage ? (id) => {
         const tag = tagOptions.find((option) => option.id === id);
@@ -187,28 +192,28 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         const tag = tagOptions.find((option) => option.id === id);
         if (tag) createTag({ remove: tag, onDeleted: () => setTagId((current) => current === id ? "" : current) });
       } : undefined}
-      options={[{ value: "", label: "Теги", icon: <CrmTagIcon /> }, ...tagOptions.map((tag) => {
-        const name = crmTagDisplayName(tag);
+      options={[{ value: "", label: tx("Tags"), icon: <CrmTagIcon /> }, ...tagOptions.map((tag) => {
+        const name = crmTagDisplayName(tag, tx);
         return {
           value: tag.id,
           label: "count" in tag ? `${name} · ${tag.count}` : name,
-          editLabel: `Редактировать тег ${name}`,
-          deleteLabel: `Удалить тег ${name}`,
+          editLabel: tx("Edit tag {name}", { name }),
+          deleteLabel: tx("Delete tag {name}", { name }),
           icon: <CrmTagIcon tag={tag} />,
         };
       })]} />;
   return <div ref={viewport} className={styles.inbox} data-selected={Boolean(conversationId)} data-v2={v2 || undefined}>
     {(!v2 || regionalControls) && <div className={styles.toolbar}>
-      {!v2 && <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
-        {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass, ...option }) => (
-          <InboxStatusButton key={key ?? "all"} label={label}
-            compactLabel={"compactLabel" in option ? option.compactLabel : undefined}
+      {!v2 && <div className={styles.statusBar} role="group" aria-label={tx("Client statuses")}>
+        {[{ key: undefined, label: tx("All"), compactLabel: tx("All"), Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass, ...option }) => (
+          <InboxStatusButton key={key ?? "all"} label={tx(label)}
+            compactLabel={"compactLabel" in option && option.compactLabel ? tx(option.compactLabel) : undefined}
             count={(key ? facets.data?.statuses[key] : facets.data?.total) ?? (facets.isError ? "—" : "…")}
             active={!archived && !unread && status === key} onClick={() => { setStatus(key); setUnread(false); setArchived(false); }}>
             <Icon size={16} aria-hidden className={iconClass} />
           </InboxStatusButton>
         ))}
-        <InboxStatusButton label="Непрочитанные" compactLabel="Непрочит."
+        <InboxStatusButton label={tx("Unread")} compactLabel={tx("Unread")}
           count={facets.data?.unread ?? (facets.isError ? "—" : "…")}
           active={unread} onClick={() => { setStatus(undefined); setArchived(false); setUnread((active) => !active); }}>
           <Mail size={16} aria-hidden className="text-blue-400" />
@@ -231,8 +236,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           onSelect={(key) => { setStatus(key as CrmBoardStatus); setUnread(false); setArchived(false); setSearch(""); setDebouncedSearch(""); }} />
       </> : <>
       <div className={styles.listToolbar}>
-        <Link href="/ad-sales" aria-label="К клиентам" className="hidden size-9 shrink-0 lg:grid place-items-center rounded-lg border border-neutral-800 hover:bg-neutral-800"><ChevronLeft size={18} /></Link>
-        <div className="relative min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" /><Input className="pl-9 max-lg:!text-base" type="search" aria-label="Поиск по чатам" placeholder="Поиск по чатам" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+        <Link href="/ad-sales" aria-label={tx("Back to clients")} className="hidden size-9 shrink-0 lg:grid place-items-center rounded-lg border border-neutral-800 hover:bg-neutral-800"><ChevronLeft size={18} /></Link>
+        <div className="relative min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" /><Input className="pl-9 max-lg:!text-base" type="search" aria-label={tx("Search chats")} placeholder={tx("Search chats")} maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
         <div className={styles.tagFilter}>{tagSelect}</div>
         <CrmSavedMessages />
       </div>
@@ -240,7 +245,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       <button type="button" className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
         aria-expanded={archived} onClick={toggleArchived}>
         {archived ? <ChevronLeft size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
-        {archived ? "Вернуться к чатам" : "Архив чатов"}
+        {archived ? tx("Back to chats") : tx("Archived chats")}
         {!archived && typeof facets.data?.archived === "number" && <span className="text-xs tabular-nums text-neutral-400">{facets.data.archived}</span>}
         {!archived && <ChevronRight size={15} aria-hidden />}
       </button>
@@ -260,7 +265,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
           else void list.refetch();
         }}
-        emptyText="Чатов с такими параметрами нет." errorText="Не удалось загрузить чаты."
+        emptyText={tx("No chats match these filters.")} errorText={tx("Could not load chats.")}
         hasMore={!loadAll && list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage({ cancelRefetch: false })} />
       {selection.active && <CrmBulkBar selectedCount={selectedItems.length}
         readTargets={(selectedItems.length ? selectedItems : items).filter((item) => item.unreadCount > 0).map((item) => item.id)}
@@ -268,11 +273,11 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       </div>
       </div>
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
-      canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">{v2 ? t("crmInbox.empty.title") : "Your conversations, in one place"}</h2><p className="mt-2 text-sm text-neutral-500">{v2 ? t("crmInbox.empty.hint") : "Choose a conversation to read or reply."}</p></div>}
-      details={detailsOpen ? <ChatDetailsPanel hideTitle title={selectedItem ? crmConversationTitle(selectedItem) : "Client details"} onClose={closeDetails}>
+      canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">{v2 ? t("crmInbox.empty.title") : CLASSIC_EMPTY.title}</h2><p className="mt-2 text-sm text-neutral-500">{v2 ? t("crmInbox.empty.hint") : CLASSIC_EMPTY.hint}</p></div>}
+      details={detailsOpen ? <ChatDetailsPanel hideTitle title={selectedItem ? crmConversationTitle(selectedItem) : tx("Client details")} onClose={closeDetails}>
         {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : detail.error
-          ? <ErrorState text="Не удалось загрузить данные клиента." onRetry={() => void detail.refetch()} />
-          : <p className="text-sm text-neutral-400">Загружаем данные клиента…</p>}
+          ? <ErrorState text={tx("Could not load the client details.")} onRetry={() => void detail.refetch()} />
+          : <p className="text-sm text-neutral-400">{tx("Loading client details…")}</p>}
         {preview}
       </ChatDetailsPanel> : undefined} />
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}

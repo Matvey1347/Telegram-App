@@ -16,6 +16,7 @@ import {
   PaymentEditor,
   type PaymentDraft,
 } from "./ad-sales-sale-detail-editors";
+import { useUiText } from "@/i18n/ui-text";
 
 export type RegisterPaymentPayload = {
   accountId: string;
@@ -44,6 +45,7 @@ export function RegisterPaymentForm({
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
 }) {
+  const tx = useUiText();
   const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
   const preferredAccount = matchingAccounts.find((account) => account.isActive);
   const initialAmount = toNumber(
@@ -79,8 +81,8 @@ export function RegisterPaymentForm({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone}), independent of the placement schedule.</p>
-      {!preferredAccount && <p className="text-sm text-amber-300" role="status">No active account in the deal currency ({sale.settlementCurrency}). Select or create a matching account in Finance. Cross-currency allocations are not supported.</p>}
+      <p className="text-xs text-neutral-400">{tx("Actual payment time (")}{paymentTimezone}{tx("), independent of the placement schedule.")}</p>
+      {!preferredAccount && <p className="text-sm text-amber-300" role="status">{tx("No active account in the deal currency (")}{sale.settlementCurrency}{tx("). Select or create a matching account in Finance. Cross-currency allocations are not supported.")}</p>}
       <PaymentEditor
         payment={payment}
         accounts={matchingAccounts}
@@ -89,19 +91,17 @@ export function RegisterPaymentForm({
         }
       />
       <div className="rounded-lg border border-sky-900/60 bg-sky-950/25 px-3 py-2.5 text-sm text-sky-100">
-        The payment will be split automatically across the unpaid channel
-        placements.
+        {tx("The payment will be split automatically across the unpaid channel placements.")}
         {allocation.allocations.length ? (
           <span className="ml-1 text-sky-300">
-            {allocation.allocations.length} placement
-            {allocation.allocations.length === 1 ? "" : "s"} covered.
+            {allocation.allocations.length}{" "}{tx("placement")}
+            {allocation.allocations.length === 1 ? "" : "s"}{" "}{tx("covered.")}
           </span>
         ) : null}
       </div>
       {allocation.unallocatedAmount !== "0" ? (
         <p className="text-sm text-sky-300">
-          {allocation.unallocatedAmount} {payment.currency} will be recorded as
-          an unallocated payment amount, not attributed to a placement.
+          {allocation.unallocatedAmount} {payment.currency}{" "}{tx("will be recorded as an unallocated payment amount, not attributed to a placement.")}
         </p>
       ) : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
@@ -112,7 +112,7 @@ export function RegisterPaymentForm({
           onClick={onCancel}
           disabled={isBusy}
         >
-          Cancel
+          {tx("Cancel")}
         </Button>
         <Button
           type="button"
@@ -127,11 +127,11 @@ export function RegisterPaymentForm({
           onClick={async () => {
             const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
             if (!paidAt) {
-              setError("Choose a valid payment date and time.");
+              setError(tx("Choose a valid payment date and time."));
               return;
             }
             if (!fitsMoneyColumn(sent(amount))) {
-              setError("Amounts can have at most 30 digits after the decimal point.");
+              setError(tx("Amounts can have at most 30 digits after the decimal point."));
               return;
             }
             setSubmitting(true);
@@ -150,14 +150,14 @@ export function RegisterPaymentForm({
               setError(
                 cause instanceof Error
                   ? cause.message
-                  : "Could not create the finance transaction.",
+                  : tx("Could not create the finance transaction."),
               );
             } finally {
               setSubmitting(false);
             }
           }}
         >
-          {isBusy ? "Saving…" : "Create transaction"}
+          {isBusy ? tx("Saving…") : tx("Create transaction")}
         </Button>
       </div>
     </div>

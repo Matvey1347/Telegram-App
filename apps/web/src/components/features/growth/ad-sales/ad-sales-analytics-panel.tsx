@@ -29,6 +29,7 @@ import type { CurrencySettings, ExchangeRate } from "@/lib/api";
 import { telegramAdSalesApi } from "@/lib/api";
 import { MetricPreviewLabel } from "@/lib/metric-preview-icons";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { useUiText } from "@/i18n/ui-text";
 
 type Props = {
   selectedChannelIds: string[];
@@ -73,6 +74,7 @@ export function AdSalesAnalyticsPanel({
   settings,
   rates,
 }: Props) {
+  const tx = useUiText();
   const scopedParams = useMemo(
     () => ({
       allTime: true,
@@ -96,7 +98,7 @@ export function AdSalesAnalyticsPanel({
   if (selectedChannelIds.length > TELEGRAM_AD_ANALYTICS_MAX_SELECTED_CHANNELS) {
     return (
       <ErrorState
-        text={`Analytics supports up to ${TELEGRAM_AD_ANALYTICS_MAX_SELECTED_CHANNELS} channels. Open Inventory and reduce the selection.`}
+        text={tx("Analytics supports up to {count} channels. Open Inventory and reduce the selection.", { count: TELEGRAM_AD_ANALYTICS_MAX_SELECTED_CHANNELS })}
       />
     );
   }
@@ -157,23 +159,23 @@ export function AdSalesAnalyticsPanel({
   return (
     <div className="space-y-5">
       {overviewQuery.error ? (
-        <ErrorState text="Could not load ad-sales analytics." />
+        <ErrorState text={tx("Could not load ad-sales analytics.")} />
       ) : null}
       <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-4">
         <AnalyticsKpi
-          label="Paid revenue"
+          label={tx("Paid revenue")}
           tip={analyticsMetricTips["Paid revenue"]}
           value={summary ? moneyPreview(summary.paidRevenue) : loadingValue}
         />
         <AnalyticsKpi
-          label="Outstanding"
+          label={tx("Outstanding")}
           tip={analyticsMetricTips.Outstanding}
           value={
             summary ? moneyPreview(summary.accountsReceivable) : loadingValue
           }
         />
         <AnalyticsKpi
-          label="Upcoming placements"
+          label={tx("Upcoming placements")}
           tip={analyticsMetricTips["Upcoming placements"]}
           value={
             summary ? (
@@ -184,7 +186,7 @@ export function AdSalesAnalyticsPanel({
           }
         />
         <AnalyticsKpi
-          label="Leads"
+          label={tx("Leads")}
           tip={analyticsMetricTips.Leads}
           value={
             summary ? (
@@ -195,7 +197,7 @@ export function AdSalesAnalyticsPanel({
           }
         />
         <AnalyticsKpi
-          label="Ad placements"
+          label={tx("Ad placements")}
           tip={analyticsMetricTips["Ad placements"]}
           value={
             summary ? (
@@ -206,7 +208,7 @@ export function AdSalesAnalyticsPanel({
           }
         />
         <AnalyticsKpi
-          label="Fill rate"
+          label={tx("Fill rate")}
           tip={analyticsMetricTips["Fill rate"]}
           value={
             summary ? (
@@ -217,12 +219,12 @@ export function AdSalesAnalyticsPanel({
           }
         />
         <AnalyticsKpi
-          label="Average CPM"
+          label={tx("Average CPM")}
           tip={analyticsMetricTips["Average CPM"]}
           value={summary ? moneyPreview(summary.averageCpm) : loadingValue}
         />
         <AnalyticsKpi
-          label="Underpricing loss"
+          label={tx("Underpricing loss")}
           tip={analyticsMetricTips["Underpricing loss"]}
           value={
             summary ? moneyPreview(summary.underpricingLoss) : loadingValue
@@ -236,14 +238,14 @@ export function AdSalesAnalyticsPanel({
         <Card className={analyticsPanelClass}>
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h3 className="font-semibold text-white">Revenue over time</h3>
+              <h3 className="font-semibold text-white">{tx("Revenue over time")}</h3>
               <p className="text-sm text-neutral-500">
-                Agreed, paid, and outstanding revenue
+                {tx("Agreed, paid, and outstanding revenue")}
               </p>
             </div>
           </div>
           {overviewQuery.error ? (
-            <RecoverableBlock text="Revenue series is unavailable for this range." />
+            <RecoverableBlock text={tx("Revenue series is unavailable for this range.")} />
           ) : overviewQuery.isLoading ? (
             <ChartSkeleton />
           ) : revenueSeries.length ? (
@@ -280,7 +282,7 @@ export function AdSalesAnalyticsPanel({
               </ResponsiveContainer>
             </div>
           ) : (
-            <EmptyState text="No revenue data for the selected range." />
+            <EmptyState text={tx("No revenue data for the selected range.")} />
           )}
         </Card>
 
@@ -289,15 +291,15 @@ export function AdSalesAnalyticsPanel({
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 className="font-semibold text-white">
-                  Inventory fill rate
+                  {tx("Inventory fill rate")}
                 </h3>
                 <p className="text-sm text-neutral-500">
-                  Booking vs published utilisation
+                  {tx("Booking vs published utilisation")}
                 </p>
               </div>
             </div>
             {overviewQuery.error ? (
-              <RecoverableBlock text="Inventory analytics are unavailable for this range." />
+              <RecoverableBlock text={tx("Inventory analytics are unavailable for this range.")} />
             ) : overviewQuery.isLoading ? (
               <ChartSkeleton />
             ) : (
@@ -334,32 +336,32 @@ export function AdSalesAnalyticsPanel({
         <Card className={analyticsPanelClass}>
           <div className="mb-4">
             <div>
-              <h3 className="font-semibold text-white">Channel performance</h3>
+              <h3 className="font-semibold text-white">{tx("Channel performance")}</h3>
               <p className="text-sm text-neutral-500">
-                Backend aggregates by channel
+                {tx("Backend aggregates by channel")}
               </p>
             </div>
           </div>
           {overviewQuery.error ? (
-            <RecoverableBlock text="Some channel analytics could not be loaded." />
+            <RecoverableBlock text={tx("Some channel analytics could not be loaded.")} />
           ) : null}
           <div className="overflow-hidden rounded-[18px] border border-slate-800/80 bg-[#0b1220]">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#09111e] text-xs uppercase text-neutral-400">
                 <tr>
-                  <th className="px-3 py-2">Channel</th>
-                  <th className="px-3 py-2">Revenue</th>
-                  <th className="px-3 py-2">Paid</th>
+                  <th className="px-3 py-2">{tx("Channel")}</th>
+                  <th className="px-3 py-2">{tx("Revenue")}</th>
+                  <th className="px-3 py-2">{tx("Paid")}</th>
                   <th className="px-3 py-2">
                     <TableHeaderWithTooltip
-                      label="Fill rate"
-                      tip="Sold eligible slots divided by total eligible slots in the selected period."
+                      label={tx("Fill rate")}
+                      tip={tx("Sold eligible slots divided by total eligible slots in the selected period.")}
                     />
                   </th>
                   <th className="px-3 py-2">
                     <TableHeaderWithTooltip
-                      label="Plan / sold"
-                      tip="Plan uses minimum price only for elapsed placements in the selected period. Sold is the agreed revenue for those same elapsed placements."
+                      label={tx("Plan / sold")}
+                      tip={tx("Plan uses minimum price only for elapsed placements in the selected period. Sold is the agreed revenue for those same elapsed placements.")}
                     />
                   </th>
                 </tr>
@@ -412,7 +414,7 @@ export function AdSalesAnalyticsPanel({
                       {overviewQuery.isLoading ? (
                         <ChannelRowsSkeleton />
                       ) : (
-                        <EmptyState text="No channel analytics for the selected channels." />
+                        <EmptyState text={tx("No channel analytics for the selected channels.")} />
                       )}
                     </td>
                   </tr>
@@ -425,14 +427,14 @@ export function AdSalesAnalyticsPanel({
         {showAlertsPanel ? (
           <Card className={analyticsPanelClass}>
             <div className="mb-4">
-              <h3 className="font-semibold text-white">Active alerts</h3>
+              <h3 className="font-semibold text-white">{tx("Active alerts")}</h3>
               <p className="text-sm text-neutral-500">
-                Overdue payments, deletions, and unused inventory
+                {tx("Overdue payments, deletions, and unused inventory")}
               </p>
             </div>
             <div className="space-y-3">
               {overviewQuery.error ? (
-                <RecoverableBlock text="Alerts are unavailable for this range." />
+                <RecoverableBlock text={tx("Alerts are unavailable for this range.")} />
               ) : overviewQuery.isLoading ? (
                 <AlertsSkeleton />
               ) : (
@@ -465,6 +467,7 @@ function AnalyticsKpi({
   tip: string;
   value: ReactNode;
 }) {
+  const tx = useUiText();
   return (
     <Card className={analyticsTileClass}>
       <div className="flex items-start justify-between gap-2">
@@ -485,7 +488,7 @@ function AnalyticsKpi({
           <button
             type="button"
             className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-700 text-slate-400 transition hover:border-slate-500 hover:text-slate-200"
-            aria-label={`Explain ${label}`}
+            aria-label={tx("Explain {label}", { label })}
           >
             <Info size={10} />
           </button>
@@ -503,6 +506,7 @@ function TableHeaderWithTooltip({
   label: string;
   tip: string;
 }) {
+  const tx = useUiText();
   return (
     <span className="inline-flex items-center gap-1.5">
       <span>{label}</span>
@@ -518,7 +522,7 @@ function TableHeaderWithTooltip({
         <button
           type="button"
           className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-700 text-slate-400 transition hover:border-slate-500 hover:text-slate-200"
-          aria-label={`Explain ${label}`}
+          aria-label={tx("Explain {label}", { label })}
         >
           <Info size={10} />
         </button>
@@ -548,11 +552,12 @@ function FillRateCell({
   eligible: number;
   percent: number;
 }) {
+  const tx = useUiText();
   return (
     <div>
       <div className="font-medium text-white">{percent}%</div>
       <div className="mt-1 text-xs text-neutral-500">
-        {sold} / {eligible} slots
+        {sold} / {eligible}{" "}{tx("slots")}
       </div>
     </div>
   );
@@ -572,17 +577,18 @@ function PlanSoldMoney({
     currency?: string | null,
   ) => ReactNode;
 }) {
+  const tx = useUiText();
   return (
     <div className="space-y-2">
       <div>
         <div className="text-[10px] font-semibold uppercase text-neutral-500">
-          Plan
+          {tx("Plan")}
         </div>
         {renderMoney(planned, currency)}
       </div>
       <div>
         <div className="text-[10px] font-semibold uppercase text-neutral-500">
-          Sold
+          {tx("Sold")}
         </div>
         {renderMoney(sold, currency)}
       </div>
@@ -591,8 +597,9 @@ function PlanSoldMoney({
 }
 
 function MetricValueSkeleton() {
+  const tx = useUiText();
   return (
-    <div className="mt-3 space-y-2" role="status" aria-label="Loading metric">
+    <div className="mt-3 space-y-2" role="status" aria-label={tx("Loading metric")}>
       <Skeleton className="h-7 w-28" />
       <Skeleton className="h-4 w-20" />
     </div>
@@ -600,16 +607,18 @@ function MetricValueSkeleton() {
 }
 
 function ChartSkeleton() {
+  const tx = useUiText();
   return (
-    <div className="h-72 space-y-4" role="status" aria-label="Loading chart">
+    <div className="h-72 space-y-4" role="status" aria-label={tx("Loading chart")}>
       <Skeleton className="h-full w-full rounded-[18px]" />
     </div>
   );
 }
 
 function ChannelRowsSkeleton() {
+  const tx = useUiText();
   return (
-    <div className="space-y-3" role="status" aria-label="Loading channel rows">
+    <div className="space-y-3" role="status" aria-label={tx("Loading channel rows")}>
       {Array.from({ length: 2 }, (_, index) => (
         <div key={index} className="grid grid-cols-5 gap-4">
           <Skeleton className="h-5 w-full" />
@@ -624,8 +633,9 @@ function ChannelRowsSkeleton() {
 }
 
 function AlertsSkeleton() {
+  const tx = useUiText();
   return (
-    <div className="space-y-3" role="status" aria-label="Loading alerts">
+    <div className="space-y-3" role="status" aria-label={tx("Loading alerts")}>
       {Array.from({ length: 2 }, (_, index) => (
         <div key={index} className={analyticsTileClass}>
           <Skeleton className="h-5 w-40" />

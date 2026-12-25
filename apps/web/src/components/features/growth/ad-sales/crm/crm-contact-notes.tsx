@@ -7,6 +7,7 @@ import { Button, Textarea } from "@/components/ui/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { formatDateTime } from "@/lib/date-format";
+import { useUiText } from "@/i18n/ui-text";
 
 const activityKey = (contactId: string) =>
   ["telegram-ad-sales", "crm-contact", contactId, "activities"] as const;
@@ -18,6 +19,7 @@ export function CrmContactNotes({
   contact: Pick<CrmContactDetail, "id">;
   canEdit: boolean;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const [note, setNote] = useState("");
   const query = useQuery({
@@ -59,39 +61,39 @@ export function CrmContactNotes({
           <Textarea
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="Add a note about this client…"
-            aria-label="New contact note"
+            placeholder={tx("Add a note about this client…")}
+            aria-label={tx("New contact note")}
             rows={2}
             required
           />
           <div className="mt-3 flex items-center justify-between gap-3">
             {create.error ? (
-              <p className="text-sm text-rose-300">Note could not be added.</p>
+              <p className="text-sm text-rose-300">{tx("Note could not be added.")}</p>
             ) : (
               <span />
             )}
             <Button type="submit" disabled={create.isPending || !note.trim()}>
-              {create.isPending ? "Adding…" : "Add note"}
+              {create.isPending ? tx("Adding…") : tx("Add note")}
             </Button>
           </div>
         </form>
       ) : null}
       {query.isLoading ? (
-        <p className="py-6 text-sm text-neutral-500">Loading activity…</p>
+        <p className="py-6 text-sm text-neutral-500">{tx("Loading activity…")}</p>
       ) : null}
       {query.error ? (
         <div className="py-4">
           <p className="mb-2 text-sm text-rose-300">
-            Activity could not be loaded.
+            {tx("Activity could not be loaded.")}
           </p>
           <Button variant="secondary" onClick={() => query.refetch()}>
-            Retry
+            {tx("Retry")}
           </Button>
         </div>
       ) : null}
       {!query.isLoading && !query.error && !query.data?.items.length ? (
         <p className="rounded-lg border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-500">
-          No notes or activity yet.
+          {tx("No notes or activity yet.")}
         </p>
       ) : null}
       {query.data?.items.length ? (

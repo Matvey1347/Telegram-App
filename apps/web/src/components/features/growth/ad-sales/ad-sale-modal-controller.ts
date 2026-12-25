@@ -39,7 +39,9 @@ function channelKey(channelId: string, date: string) {
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
+import { useUiText } from "@/i18n/ui-text";
 export function useAdSaleModalController(options: AdSaleModalProps) {
+  const tx = useUiText();
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -328,11 +330,11 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   const background = useOptionalBackgroundModal();
   async function submit() {
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
-      setSubmissionError("Switch back to the original workspace to submit this sale.");
+      setSubmissionError(tx("Switch back to the original workspace to submit this sale."));
       return false;
     }
     const workspaceId = background?.workspaceId || getAdSaleCheckoutWorkspace();
-    if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId));
+    if (background) return background.run({ title: advertiserContact.trim() || tx("Ad sale"), type: "ad-sale" }, () => performSubmit(workspaceId));
     return performSubmit(workspaceId);
   }
   async function performSubmit(workspaceId: string) {
@@ -343,7 +345,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
         normalizedContact || selectedAdvertiserId,
       );
       const derivedAdvertiserName =
-        selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
+        selectedAdvertiser?.displayName || normalizedContact || tx("Direct sale");
       const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
         advertiserId: selectedAdvertiserId,
@@ -419,11 +421,11 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
             ...placement,
             conflict:
               byPlacementId.get(placement.key) ??
-              "Scheduling conflict detected",
+              tx("Scheduling conflict detected"),
           })),
         );
         setSubmissionError(
-          "Some placements conflict with existing reservations.",
+          tx("Some placements conflict with existing reservations."),
         );
         return false;
       }
@@ -433,7 +435,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     } catch (error) {
       if (!background && !isAdSaleCheckoutWorkspace(workspaceId)) return false;
       setSubmissionError(
-        error instanceof Error ? error.message : "Could not create sale",
+        error instanceof Error ? error.message : tx("Could not create sale"),
       );
       return false;
     }

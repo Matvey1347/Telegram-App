@@ -4,6 +4,7 @@ import { renderAdSaleBotPreview } from "./ad-sale-invite-template";
 import type { SalePlacementDraft } from "./ad-sale-types";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The one post of the whole sale and its exchange with the system bot; both designs draw it. */
 export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, systemBotUsername, onImported, enabled }: {
@@ -14,6 +15,7 @@ export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, sy
   onImported?: () => void;
   enabled?: boolean;
 }) {
+  const tx = useUiText();
   const [pendingSharedDraft, setPendingSharedDraft] =
     useState<PlacementManagedPostDraft | null>(null);
   const placementDraft = placements.find(
@@ -66,9 +68,9 @@ export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, sy
       ? renderAdSaleBotPreview(draft, previewInviteLink)
       : null,
     errorCopy: {
-      read: "Could not load the post from Telegram. Try again.",
-      start: "Could not prepare the bot workspace. Try again.",
-      preview: "Could not send the post to the bot. Try again.",
+      read: tx("Could not load the post from Telegram. Try again."),
+      start: tx("Could not prepare the bot workspace. Try again."),
+      preview: tx("Could not send the post to the bot. Try again."),
     },
   });
   return { draft, draftHasContent, updateSharedDraft, botFlow };

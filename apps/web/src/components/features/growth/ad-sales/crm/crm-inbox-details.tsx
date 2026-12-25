@@ -9,6 +9,7 @@ import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmInboxPurchases } from "./crm-inbox-purchases";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmInboxDetails({
   conversation,
@@ -23,6 +24,7 @@ export function CrmInboxDetails({
   canEditOwn?: boolean;
   currentMemberId?: string;
 }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const contactId = conversation.contactId;
   const contact = useQuery({
@@ -77,12 +79,12 @@ export function CrmInboxDetails({
       <section className="space-y-2">
         {contact.error ? (
           <p role="alert" className="text-xs text-amber-200">
-            Не удалось обновить данные клиента.{" "}
+            {tx("Could not refresh the client details.")}{" "}
             <button
               className="text-blue-300"
               onClick={() => void contact.refetch()}
             >
-              Повторить
+              {tx("Retry")}
             </button>
           </p>
         ) : null}
@@ -90,27 +92,27 @@ export function CrmInboxDetails({
       {!contactId ? (
         <div className="space-y-3">
           <p className="text-xs text-neutral-400">
-            Свяжите переписку с клиентом, чтобы назначать теги.
+            {tx("Link the chat to a client to assign tags.")}
           </p>
           {canManage ? (
             <Button
               disabled={promote.isPending}
               onClick={() => promote.mutate()}
             >
-              Create CRM client
+              {tx("Create CRM client")}
             </Button>
           ) : null}
           {promote.error ? (
             <p role="alert" className="text-xs text-rose-300">
-              Client could not be created. Try again.
+              {tx("Client could not be created. Try again.")}
             </p>
           ) : null}
         </div>
       ) : (
         <>
           {tagContact.data ? <CrmContactTagsEditor key={tagContact.data.id} contact={tagContact.data} canEdit={canEdit} inline />
-            : tagContact.error ? <ErrorState text="Не удалось загрузить теги" onRetry={() => void tagContact.refetch()} />
-            : <p role="status">Загрузка тегов…</p>}
+            : tagContact.error ? <ErrorState text={tx("Could not load tags")} onRetry={() => void tagContact.refetch()} />
+            : <p role="status">{tx("Loading tags…")}</p>}
           {canViewSales ? (
             <CrmInboxPurchases
                 contactId={contactId}

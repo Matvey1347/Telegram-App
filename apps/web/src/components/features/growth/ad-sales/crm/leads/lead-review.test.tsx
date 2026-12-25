@@ -308,10 +308,10 @@ describe("lead discovery contact workflow", () => {
     ];
     vi.spyOn(leadDiscoveryApi, "candidate").mockResolvedValue(candidate);
     mount(<LeadCandidateDetails workspace="workspace-one" id={candidate.id} canReview onClose={() => {}} />);
-    expect(await screen.findByText(/Контакт для рекламы · @ads_contact · Требует ручной проверки/)).toBeTruthy();
-    expect(screen.getByText(/Ссылка на проект, не бизнес-контакт/)).toBeTruthy();
-    expect(screen.getAllByRole("link", { name: "Открыть публичную ссылку" }).some((link) => link.getAttribute("href") === "https://t.me/ads_contact")).toBe(true);
-    expect(screen.getAllByText("Открыть источник контакта")).toHaveLength(2);
+    expect(await screen.findByText(/Advertising contact · @ads_contact · Needs manual check/)).toBeTruthy();
+    expect(screen.getByText(/Project link, not a business contact/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Open public link" }).some((link) => link.getAttribute("href") === "https://t.me/ads_contact")).toBe(true);
+    expect(screen.getAllByText("Open contact source")).toHaveLength(2);
   });
   it("searches candidates on the server without fetching details", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);

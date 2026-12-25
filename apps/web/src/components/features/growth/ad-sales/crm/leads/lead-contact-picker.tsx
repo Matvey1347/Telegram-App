@@ -8,6 +8,7 @@ import {
   leadKeys,
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadContactPicker({
   workspace,
   value,
@@ -17,6 +18,7 @@ export function LeadContactPicker({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
@@ -42,10 +44,10 @@ export function LeadContactPicker({
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <Input
-          aria-label="Search existing CRM clients"
+          aria-label={tx("Search existing CRM clients")}
           value={draft}
           maxLength={100}
-          placeholder={t("Client name or business identifier")}
+          placeholder={t(tx("Client name or business identifier"))}
           onChange={(e) => setDraft(e.target.value)}
         />
         <Button
@@ -54,17 +56,17 @@ export function LeadContactPicker({
           variant="secondary"
           onClick={() => setSearch(draft.trim())}
         >
-          {t("Search clients")}
+          {t(tx("Search clients"))}
         </Button>
       </div>
       <Select
-        aria-label="Existing CRM client"
+        aria-label={tx("Existing CRM client")}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
-        <option value="">{t("Choose an existing client")}</option>
+        <option value="">{t(tx("Choose an existing client"))}</option>
         {value && !items.some((v) => v.id === value) ? (
-          <option value={value}>{t("Selected client")}</option>
+          <option value={value}>{t(tx("Selected client"))}</option>
         ) : null}
         {items.map((v) => (
           <option key={v.id} value={v.id}>
@@ -86,7 +88,7 @@ export function LeadContactPicker({
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          {t("Load more clients")}
+          {t(tx("Load more clients"))}
         </Button>
       ) : null}
     </div>

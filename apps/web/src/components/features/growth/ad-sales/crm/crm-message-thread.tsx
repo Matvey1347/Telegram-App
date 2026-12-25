@@ -25,6 +25,7 @@ import type { ChatActionAnchor, ChatMessage } from "@/components/chat/types";
 import { CrmQuickForwardRecipients } from "./crm-forward-recipients";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { messageEditorMarkup } from "./crm-chat-entities";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 type ThreadProps = {
   conversation: CrmConversationListItem;
@@ -53,6 +54,8 @@ function CrmThreadSession({
   header,
   accountAvatar,
 }: ThreadProps) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
   const thread = useCrmThread(conversation);
   const t = useCrmSalesCopy();
   const messages = thread.messages;
@@ -70,8 +73,8 @@ function CrmThreadSession({
       account: accountAvatar,
       peer: peerId && peerPhoto ? { type: "image" as const, id: peerId, url: peerPhoto } : undefined,
     };
-    return messages.map((message) => toChatMessage(message, originals, readOutboxMax, reactionAssets, avatars));
-  }, [messages, originals, readOutboxMax, reactionAssets, accountAvatar, peerId, peerPhoto]);
+    return messages.map((message) => toChatMessage(message, originals, readOutboxMax, reactionAssets, avatars, tx));
+  }, [messages, originals, readOutboxMax, reactionAssets, accountAvatar, peerId, peerPhoto, tx]);
   const copilot = useRef<CrmCopilotHandle>(null);
   const composer = useRef<CrmMessageComposerHandle>(null);
   const [approvalSource, setApprovalSource] = useState<CrmComposerApprovalSource>();
@@ -106,7 +109,7 @@ function CrmThreadSession({
     if (message) setSelection({ kind, message, anchor });
   };
   return (
-    <ChatThread presentation="telegram" formatDayLabel={crmChatDayLabel}
+    <ChatThread presentation="telegram" formatDayLabel={(day) => crmChatDayLabel(day, undefined, tx, uiLocale)}
       contextMenuOnly
       threadId={conversation.id}
       onNearBottomChange={onNearBottomChange}
@@ -144,13 +147,13 @@ function CrmThreadSession({
                 disabled={thread.markRead.isPending}
                 onClick={() => thread.markRead.mutate(undefined)}
               >
-                {thread.markRead.isPending ? "Marking…" : "Mark read"}
+                {thread.markRead.isPending ? tx("Marking…") : tx("Mark read")}
               </Button>
             </div>
           ) : null}
           {thread.markRead.error ? (
             <p role="alert" className="text-xs text-rose-500">
-              Could not mark this conversation read. Try again.
+              {tx("Could not mark this conversation read. Try again.")}
             </p>
           ) : null}
         </>
@@ -185,17 +188,17 @@ function CrmThreadSession({
         <>
           {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} workspaceId={conversation.workspaceId} accountId={conversation.mtprotoAccountId} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
           {chat.receipt && chat.receipt.status !== "CONFIRMED" ? <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-neutral-800 px-3 py-2 text-xs">
-            <span>{chat.receipt.status === "UNKNOWN" ? "Result unknown. Do not repeat the operation; check its result." : `Operation failed: ${chat.receipt.errorCode ?? "Telegram rejected the action"}`}</span>
-            {chat.receipt.status === "UNKNOWN" ? <Button variant="secondary" disabled={chat.pending} onClick={() => { void chat.check().then((confirmed) => { if (confirmed && edit) setEdit((current) => current === edit ? null : current); }); }}>Check result</Button> : <Button variant="secondary" onClick={chat.dismiss}>Dismiss</Button>}
+            <span>{chat.receipt.status === "UNKNOWN" ? tx("Result unknown. Do not repeat the operation; check its result.") : tx("Operation failed: {reason}", { reason: chat.receipt.errorCode ?? tx("Telegram rejected the action") })}</span>
+            {chat.receipt.status === "UNKNOWN" ? <Button variant="secondary" disabled={chat.pending} onClick={() => { void chat.check().then((confirmed) => { if (confirmed && edit) setEdit((current) => current === edit ? null : current); }); }}>{tx("Check result")}</Button> : <Button variant="secondary" onClick={chat.dismiss}>{tx("Dismiss")}</Button>}
           </div> : null}
-          {thread.unknownSend ? <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-amber-300"><span>Send result is unknown. Do not resend the text. A missing receipt does not prove that Telegram rejected it.</span><Button variant="secondary" disabled={thread.checkSend.isPending} onClick={() => {
+          {thread.unknownSend ? <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-amber-300"><span>{tx("Send result is unknown. Do not resend the text. A missing receipt does not prove that Telegram rejected it.")}</span><Button variant="secondary" disabled={thread.checkSend.isPending} onClick={() => {
             const key = thread.send.variables?.key;
             void thread.checkSend.mutateAsync().then((result) => { if (result && key) composer.current?.clearSent(key); }).catch(() => undefined);
-          }}>Check send result</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => { setRefreshRequested(true); thread.refreshRecent.mutate(undefined); }}>Refresh Telegram history</Button></div> : null}
-          {reply && !edit ? <div className="flex items-center gap-2 border-t border-blue-800 px-3 py-2 text-xs text-blue-200"><span className="min-w-0 flex-1 truncate">Reply: {reply.text || "Attachment"}</span><Button variant="secondary" onClick={() => setReply(null)} disabled={thread.send.isPending}>Cancel reply</Button></div> : null}
+          }}>{tx("Check send result")}</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => { setRefreshRequested(true); thread.refreshRecent.mutate(undefined); }}>{tx("Refresh Telegram history")}</Button></div> : null}
+          {reply && !edit ? <div className="flex items-center gap-2 border-t border-blue-800 px-3 py-2 text-xs text-blue-200"><span className="min-w-0 flex-1 truncate">{tx("Reply:")}{" "}{reply.text || tx("Attachment")}</span><Button variant="secondary" onClick={() => setReply(null)} disabled={thread.send.isPending}>{tx("Cancel reply")}</Button></div> : null}
           {thread.importHistory.error ? (
             <div role="alert" className="px-3 py-2 text-xs text-rose-300">
-              Telegram history could not be loaded. Use Load older to retry.
+              {tx("Telegram history could not be loaded. Use Load older to retry.")}
             </div>
           ) : null}
           {refreshRequested && thread.refreshRecent.isError ? (
@@ -249,7 +252,7 @@ function CrmThreadSession({
                 const sent = await chat.upload(body, signal);
                 if (sent) setReply(null);
                 return sent;
-              }} /><button type="button" aria-label="AI-редактор" title="AI-редактор" className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-blue-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onClick={() => copilot.current?.activate(composer.current?.text() ?? "")}><Sparkles size={18} aria-hidden /></button></>}
+              }} /><button type="button" aria-label={tx("AI editor")} title={tx("AI editor")} className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-blue-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onClick={() => copilot.current?.activate(composer.current?.text() ?? "")}><Sparkles size={18} aria-hidden /></button></>}
               onReviewAiEdit={(id, text) => {
                 setApprovalSource({ aiDraftId: id, text });
                 copilot.current?.review(id, text);
@@ -258,7 +261,7 @@ function CrmThreadSession({
           ) : (
             <p className="shrink-0 border-t border-neutral-800 p-3 text-xs text-neutral-400">
               {sendDisabledReason ||
-                "You do not have permission to send manual CRM messages."}
+                tx("You do not have permission to send manual CRM messages.")}
             </p>
           )}
         </>
