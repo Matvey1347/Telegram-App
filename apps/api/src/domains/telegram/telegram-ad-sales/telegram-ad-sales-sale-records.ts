@@ -25,7 +25,12 @@ import {
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
-import { holdPostForRemoval, PostAlreadySoldException, releaseHeldPosts } from './telegram-ad-sales-sold-post';
+import {
+  holdPostForRemoval,
+  PostAlreadySoldException,
+  releaseHeldPosts,
+  type RemovalHold,
+} from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -342,9 +347,12 @@ export async function deleteSale(
   // A post sold again after this deal was over stays with its new ad. The others
   // cannot be sold until they are removed.
   const placements: typeof existing.placements = [];
+  const holds = new Map<string, RemovalHold>();
   const hold = async (placement: (typeof existing.placements)[number]) => {
     try {
-      await holdPostForRemoval(operations.prisma, { workspaceId, saleId: id }, placement);
+      const mine = holds.get(placement.id);
+      const held = await holdPostForRemoval(operations.prisma, { workspaceId, saleId: id }, placement, mine);
+      holds.set(placement.id, mine ? { ...held, before: mine.before } : held);
       return true;
     } catch (error) {
       if (error instanceof PostAlreadySoldException) return false;
@@ -391,7 +399,7 @@ export async function deleteSale(
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
   } catch (error) {
-    await releaseHeldPosts(operations.prisma, placements.map((placement) => placement.id));
+    await releaseHeldPosts(operations.prisma, [...holds.values()]);
     throw error;
   }
   operations.invalidateAvailabilityCache(workspaceId);

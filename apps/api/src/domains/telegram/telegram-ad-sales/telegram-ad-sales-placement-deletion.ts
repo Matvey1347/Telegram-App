@@ -204,12 +204,12 @@ export async function retryDeletion(
   if (placement.isPermanentSnapshot) {
     throw new BadRequestException('Permanent placement cannot use automatic deletion retry');
   }
-  await holdPostForRemoval(operations.prisma, { workspaceId, placementId }, placement);
+  const hold = await holdPostForRemoval(operations.prisma, { workspaceId, placementId }, placement);
   try {
     await operations.deletePublishedPlacement(workspaceId, placement.id);
   } catch (error) {
-    await operations.prisma.telegramAdSalePlacement.update({
-      where: { id: placement.id },
+    await operations.prisma.telegramAdSalePlacement.updateMany({
+      where: { id: placement.id, lastDeletionAttemptAt: hold.since },
       data: {
         lastDeletionAttemptAt: new Date(),
         lastDeletionError: error instanceof Error ? error.message : 'Deletion failed',
@@ -248,6 +248,13 @@ export async function processDueDeletionBatch(
   let deferred = 0;
   for (const item of items) {
     try {
+      // An ad that was cancelled or prolonged since it was read is not removed:
+      // its post may be sold again. The mark holds the post until the end.
+      const { count } = await operations.prisma.telegramAdSalePlacement.updateMany({
+        where: { id: item.id, ...adDeletionReadyWhere(now) },
+        data: { lastDeletionAttemptAt: new Date(), lastDeletionError: null },
+      });
+      if (!count) continue;
       const effectivePlannedDeleteAt = calculateAdPlacementDeleteAt({
         scheduledAt: item.scheduledAt,
         publishedAt: item.publishedAt,
