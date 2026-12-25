@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+import { isPublisherCheckout, launchdPlist, refreshCheckout, watchTick } from "./progress-publisher.mjs";
 
 const cli = fileURLToPath(new URL("./progress.mjs", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -37,7 +37,7 @@ test("watch tick: unchanged SHA is idle, moved SHA and pending publish, offline 
 test("launchd plist polls every 5 minutes, runs once per start and keeps no logs", () => {
   const plist = launchdPlist({ node: "/n/node", script: "/r/tools/agents/progress.mjs", root: "/r", home: "/h" });
   assert.match(plist, /<integer>300<\/integer>/);
-  assert.match(plist, /<string>watch<\/string><string>--once<\/string>/);
+  assert.match(plist, /<string>\/bin\/sh<\/string><string>\/r\/tools\/agents\/progress-publisher-main.sh<\/string>/);
   assert.match(plist, /StandardOutPath<\/key><string>\/dev\/null/);
   assert.doesNotMatch(plist, /TOKEN|SECRET|KeepAlive/);
 });
@@ -56,7 +56,7 @@ test("deploy runs only from the publisher; unchanged SHA does not collect or dep
   const fakeHost = join(dir, "fake-host.mjs");
   writeFileSync(fakeHost, `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");`);
   const sha = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: fakeHost, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: fakeHost, PROGRESS_PUBLISH_SECRET: "fixture", NEXELOQ_SKIP_CHECKOUT_REFRESH: "1" };
   delete base.NEXELOQ_PUBLISHER_ROOT;
   const run = (args, extra = {}) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env: { ...base, ...extra } });
   const worktree = execFileSync("git", ["-C", repo, "rev-parse", "--git-dir"], { encoding: "utf8" }).trim() !== execFileSync("git", ["-C", repo, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
@@ -90,4 +90,63 @@ test("progress host publisher pushes the newest snapshots, never throws and skip
   assert.equal(calls[0].secret, "s3cret");
   const failing = progressHostPublisher({ env: { PROGRESS_PUBLISH_SECRET: "x" }, run: () => { throw Object.assign(new Error("boom"), { stderr: "publish failed: HTTP 502\nstack" }); } });
   assert.equal(failing("/site"), "host-failed: publish failed: HTTP 502");
+});
+
+test("refreshCheckout fast-forwards a clean checkout, and reports a dirty or unreachable one", (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "nexeloq-refresh-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = ["-c", "user.email=t@t", "-c", "user.name=t"];
+  const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...id, ...a], { stdio: "pipe", encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "--bare", join(dir, "origin.git")]);
+  execFileSync("git", ["-C", join(dir, "origin.git"), "symbolic-ref", "HEAD", "refs/heads/main"]);
+  execFileSync("git", ["init", "-q", join(dir, "seed")]);
+  git(join(dir, "seed"), "commit", "-q", "--allow-empty", "-m", "one");
+  git(join(dir, "seed"), "branch", "-M", "main");
+  git(join(dir, "seed"), "remote", "add", "origin", join(dir, "origin.git"));
+  git(join(dir, "seed"), "push", "-q", "origin", "main");
+  execFileSync("git", ["clone", "-q", "-b", "main", join(dir, "origin.git"), join(dir, "pub")]);
+  git(join(dir, "seed"), "commit", "-q", "--allow-empty", "-m", "two");
+  git(join(dir, "seed"), "push", "-q", "origin", "main");
+  const newSha = git(join(dir, "seed"), "rev-parse", "HEAD");
+
+  const pub = join(dir, "pub");
+  const moved = refreshCheckout(pub);
+  assert.equal(moved.ok, true);
+  assert.equal(moved.moved, true);
+  assert.equal(git(pub, "rev-parse", "HEAD"), newSha);
+  assert.equal(refreshCheckout(pub).moved, false);
+
+  writeFileSync(join(dir, "seed", "extra.txt"), "x");
+  git(join(dir, "seed"), "add", "extra.txt");
+  git(join(dir, "seed"), "commit", "-q", "-m", "three");
+  git(join(dir, "seed"), "push", "-q", "origin", "main");
+  const latest = git(join(dir, "seed"), "rev-parse", "HEAD");
+  writeFileSync(join(pub, "local.txt"), "dirty");
+  writeFileSync(join(pub, "README-tracked.txt"), "x");
+  git(pub, "add", "README-tracked.txt");
+  git(pub, "commit", "-q", "-m", "local");
+  const dirtyBefore = git(pub, "rev-parse", "HEAD");
+  const diverged = refreshCheckout(pub);
+  assert.equal(diverged.ok, false);
+  assert.match(diverged.reason, /update/);
+  assert.equal(git(pub, "rev-parse", "HEAD"), dirtyBefore);
+  assert.notEqual(dirtyBefore, latest);
+
+  const unreachable = refreshCheckout(join(dir, "missing"));
+  assert.equal(unreachable.ok, false);
+  assert.match(unreachable.reason, /^fetch:/);
+});
+
+test("the launchd wrapper still starts the watcher when the checkout cannot be fetched", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "wrapper-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, "checkout");
+  execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+  execFileSync("git", ["-C", checkout, "remote", "add", "origin", join(dir, "missing.git")]);
+  const stub = join(dir, "node-stub");
+  writeFileSync(stub, "#!/bin/sh\necho started\n", { mode: 0o755 });
+  const wrapper = fileURLToPath(new URL("./progress-publisher-main.sh", import.meta.url));
+  const res = spawnSync("sh", [wrapper, checkout, stub], { encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "started\n");
 });
