@@ -1162,6 +1162,31 @@ it("keeps an edit made after the window was opened again, when the bot was asked
   expect(sentPlacements(third.props).map(item => item.managedPostDraft?.text)).toEqual(["My words"]);
 });
 
+it("holds Next, the progress bar and the record while the typed link of the client is not accepted", async () => {
+  const { props } = renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  const type = (value: string) => { const link = screen.getByRole("textbox", { name: /Link in the post/ }); fireEvent.change(link, { target: { value } }); fireEvent.blur(link); };
+  type("https://example.com/client");
+  await next();
+  await question("Where is the post?");
+  expect(screen.getByText(/The new link is not in the post yet/)).toBeVisible();
+  // Back and over the progress bar to the review: the same question stops it.
+  await next("Back"); await question("How much per lead?");
+  fireEvent.click(button("Step 6"));
+  await question("Where is the post?");
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toHaveValue("https://example.com/client");
+  type("https://t.me/+client");
+  await next(); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [{ managedPostDraft }] = sentPlacements(props);
+  expect(managedPostDraft).toMatchObject({ text: "Join https://t.me/+client" });
+  expect(JSON.stringify(managedPostDraft)).not.toContain("openLink");
+});
+
 it("says in the review where the post came from: the last one chosen", async () => {
   const user = userEvent.setup();
   renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],

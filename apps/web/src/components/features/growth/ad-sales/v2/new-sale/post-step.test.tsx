@@ -228,6 +228,61 @@ it("forgets a link that comes after the step was left", async () => {
   expect(state()).toBe("individual,Join t.me/+old now,Join t.me/+old now");
 });
 
+it("does not go on while the link of a channel is being created, and never takes the previous one for it", async () => {
+  let answer!: (link: { url: string }) => void, refuse!: (reason: Error) => void;
+  flows.createInviteLink.mockImplementation(() => new Promise((resolve, reject) => { answer = resolve; refuse = reject; }));
+  renderWithI18n(<Step items={[placement("c1", "Go https://t.me/+own")]} leads />);
+  const lead = async () => { fireEvent.click(screen.getByRole("button", { name: "Where the ad leads" })); fireEvent.click(await screen.findByRole("option", { name: /Client channel/ })); };
+  await lead();
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  await act(async () => refuse(new Error("no")));
+  expect(screen.getByRole("alert")).toHaveTextContent(/did not create the link/);
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  // The post is edited meanwhile: the link comes into it as it is now.
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Come https://t.me/+own" } });
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  await act(async () => answer({ url: "https://t.me/+ours" }));
+  expect(state()).toBe("shared,Come https://t.me/+ours");
+  expect(problem()).toBe("");
+});
+
+it("does not go on with a link that was typed but not accepted, until it is right or the previous one is kept", () => {
+  renderWithI18n(<Step items={[placement("c1", "Go https://t.me/+own"), placement("c2", "Go https://t.me/+own")]} leads />);
+  const type = (value: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: /Link in the post/ }), { target: { value } });
+    fireEvent.blur(screen.getByRole("textbox", { name: /Link in the post/ }));
+  };
+  for (const value of ["https://example.com/client", ""]) {
+    type(value);
+    expect(problem()).toBe("newSale.problem.linkOpen");
+    expect(screen.getByRole("alert")).toHaveTextContent(/is needed/);
+  }
+  type("https://example.com/client");
+  // It is not lost, and not forgiven, by hiding the field: separate posts, then no post and back.
+  fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));
+  fireEvent.click(screen.getByRole("switch", { name: "No post" }));
+  expect(problem()).toBe("");
+  fireEvent.click(screen.getByRole("switch", { name: "No post" }));
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toHaveValue("https://example.com/client");
+  fireEvent.click(screen.getByRole("button", { name: "Keep the previous link" }));
+  expect(problem()).toBe("");
+  expect(state()).toBe("shared,Go https://t.me/+own,Go https://t.me/+own");
+  // A tap elsewhere accepts the link, also where it leaves the cursor in the field.
+  const link = screen.getByRole("textbox", { name: /Link in the post/ });
+  act(() => link.focus());
+  fireEvent.change(link, { target: { value: "t.me/+client" } });
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  fireEvent.pointerDown(document.body);
+  expect(problem()).toBe("");
+  expect(state()).toBe("shared,Go https://t.me/+client,Go https://t.me/+client");
+});
+
 it("asks which link is the client's when the post has several", async () => {
   renderWithI18n(<Step items={[placement("c1", "Go https://t.me/client or https://t.me/partner")]} leads />);
   expect(screen.queryByRole("textbox", { name: /Link in the post/ })).toBeNull();

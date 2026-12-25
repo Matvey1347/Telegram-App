@@ -397,10 +397,10 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           managedPostDraft:
             postMode !== "none" &&
             hasPlacementPostContent(placement.managedPostDraft)
-              ? renderAdSaleInviteLink(
+              ? { ...renderAdSaleInviteLink(
                   placement.managedPostDraft!,
                   placement.inviteLinkUrl ?? "",
-                )
+                ), openLink: undefined }
               : null,
           inviteLinkUrl:
             postMode === "none"

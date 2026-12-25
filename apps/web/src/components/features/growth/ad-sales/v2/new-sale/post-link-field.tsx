@@ -1,16 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Select } from "@/components/ui/v2/primitives";
+import { Button, Select } from "@/components/ui/v2/primitives";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { telegramChannelsApi, type TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { useI18n } from "@/providers/i18n-provider";
 import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
-import { isPostLink, postLinks, sameLink, withPostLink } from "./post-link";
-
-type Request = { channelId: string; draft: PlacementManagedPostDraft };
+import { isPostLink, openPostLink, postLinks, sameLink, withPostLink } from "./post-link";
 
 /** The link the requests come through. A channel we manage gives its own new one, with approval of requests. */
 export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
@@ -20,51 +18,62 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
 }) {
   const { t } = useI18n();
   const links = postLinks(draft);
-  const [typed, setTyped] = useState<string | null>(null), [chosen, setChosen] = useState("");
-  const [created, setCreated] = useState<Record<string, string>>({});
-  const [request, setRequest] = useState<Request | null>(null), [failed, setFailed] = useState<PlacementManagedPostDraft | null>(null);
-  const latest = useRef<{ draft: PlacementManagedPostDraft | null; request: Request | null }>({ draft, request: null });
+  const [chosen, setChosen] = useState(""), [created, setCreated] = useState<Record<string, string>>({});
+  const [request, setRequest] = useState<{ channelId: string } | null>(null);
+  const latest = useRef<{ draft: PlacementManagedPostDraft | null; request: object | null }>({ draft, request: null });
   useEffect(() => {
     const now = latest.current;
     now.draft = draft;
     return () => { now.draft = null; };
   }, [draft]);
+  const open = openPostLink(draft), typed = open?.typed;
   // Only the user knows which of several links is the client's.
-  const current = links.length > 1 ? links.find(link => sameLink(link, chosen)) : links[0];
+  const current = links.length > 1 ? links.find(link => sameLink(link, open?.link ?? chosen)) : links[0];
   const shown = !current || current === PROMO_INVITE_LINK_TOKEN ? "" : current;
-  const working = request?.draft === draft;
-  const channelId = working ? request.channelId : channels.find(channel => shown && created[channel.id] === shown)?.id ?? "";
-  const put = (value: string) => {
-    const link = value.trim();
-    if (link && link !== shown && !isPostLink(link)) return;
-    setTyped(null);
-    if (!current || !link || link === shown) return;
-    const next = /^https?:/i.test(link) ? link : `https://${link}`;
+  const working = Boolean(request && open?.channelId === request.channelId), failed = Boolean(open?.channelId) && !working;
+  const channelId = working ? open?.channelId : channels.find(channel => !open && shown && created[channel.id] === shown)?.id ?? "";
+  const put = (post: PlacementManagedPostDraft, link: string, value: string) => {
+    const next = /^https?:/i.test(value) ? value : `https://${value}`;
     setChosen(next);
-    onChange(withPostLink(draft, current, next));
+    onChange({ ...withPostLink(post, link, next), openLink: undefined });
+  };
+  /** The user says that the link the post has is the right one. */
+  const keep = () => { setChosen(current ?? ""); onChange({ ...draft, openLink: undefined }); };
+  const leave = () => {
+    const value = typed?.trim();
+    if (value === undefined || !current) return;
+    if (value === shown) keep(); else if (isPostLink(value)) put(draft, current, value);
   };
   const choose = async (id: string) => {
-    setFailed(null);
-    if (!id) return;
+    if (!id || !current) return;
     onEdit();
-    if (created[id]) return put(created[id]);
-    const mine: Request = { channelId: id, draft };
+    if (created[id]) return put(draft, current, created[id]);
+    const mine = { channelId: id };
     latest.current.request = mine;
     setRequest(mine);
-    // The answer belongs to the post it was asked for: after another post, an edit or a move it is only remembered.
-    const stillHere = () => latest.current.request === mine && latest.current.draft === mine.draft;
+    onChange({ ...draft, openLink: { link: current, channelId: id } });
     try {
       const { url } = await telegramChannelsApi.createInviteLink(id, { title: linkName.slice(0, 32), requestNeeded: true });
       setCreated(known => ({ ...known, [id]: url }));
-      if (stillHere()) put(url);
-    } catch { if (stillHere()) setFailed(draft); }
+      // The answer belongs to the post that waits for it, also after an edit; for another post it is only remembered.
+      const { draft: now, request: last } = latest.current, asked = now && openPostLink(now);
+      if (last === mine && now && asked?.channelId === id) put(now, asked.link, url);
+    } catch { /* The post still waits for the link, and the field says so. */ }
     setRequest(active => active === mine ? null : active);
   };
+  const field = useRef<HTMLInputElement>(null), typing = typed !== undefined;
+  useEffect(() => {
+    if (!typing) return;
+    // On a phone a tap on "Next" may leave the cursor in the field, and the right link would still wait to be accepted.
+    const end = (event: Event) => { if (event.target !== field.current) field.current?.blur(); };
+    document.addEventListener("pointerdown", end);
+    return () => document.removeEventListener("pointerdown", end);
+  }, [typing]);
   if (!links.length) return <p role="status" className="mt-3 text-[13px] text-amber-300">{t("newSale.postHasNoLink")}</p>;
-  const wrong = typed !== null && typed.trim() !== "" && !isPostLink(typed.trim());
+  const wrong = typed !== undefined && typed.trim() !== shown && !isPostLink(typed.trim());
   return <div className="pt-3">
     {links.length > 1 && <StepField label={t("newSale.clientLink")} plain hint={t("newSale.clientLinkHint")}>
-      <Select aria-label={t("newSale.clientLink")} value={current ?? ""} disabled={working} onChange={event => { setTyped(null); setChosen(event.target.value); }}>
+      <Select aria-label={t("newSale.clientLink")} value={current ?? ""} disabled={Boolean(open)} onChange={event => setChosen(event.target.value)}>
         <option value="" disabled hidden>{t("newSale.clientLinkChoose")}</option>
         {links.map(link => <option key={link} value={link}>{link}</option>)}
       </Select>
@@ -75,10 +84,14 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
         {channels.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}
       </Select>
     </StepField>}
-    {failed === draft && <p role="alert" className="mb-2.5 text-sm text-rose-300">{t("newSale.linkFailed")}</p>}
+    {failed && <p role="alert" className="mb-2.5 text-sm text-rose-300">{t("newSale.linkFailed")}</p>}
     {current && <StepField label={t("newSale.postLink")} hint={wrong && <span role="alert" className="text-rose-300">{t("newSale.linkWrong")}</span>}>
-      <input type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? shown} disabled={working}
-        onChange={event => { onEdit(); setTyped(event.target.value); }} onBlur={event => put(event.target.value)} />
+      <input ref={field} type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? shown} disabled={working}
+        onChange={event => { onEdit(); onChange({ ...draft, openLink: { link: current, typed: event.target.value } }); }} onBlur={leave} />
     </StepField>}
+    {(failed || wrong) && <div className="flex flex-wrap gap-2">
+      {failed && <Button variant="secondary" onClick={() => void choose(open!.channelId!)}>{t("newSale.linkRetry")}</Button>}
+      {shown && <Button variant="secondary" onClick={keep}>{t("newSale.linkKeep")}</Button>}
+    </div>}
   </div>;
 }
