@@ -80,7 +80,7 @@ function renderWhen(repeatable = true, locale: "en" | "ru" = "en", early: "AVAIL
 it("shows only slots free in every channel and offers to move from a taken one", async () => {
   const user = userEvent.setup(), last = renderWhen();
   expect(await screen.findByRole("alert")).toHaveTextContent("Sample ad");
-  expect(screen.getByRole("button", { name: "18:00" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^18:00/ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "Move to 20:00" }));
   expect(exitSlots(last()).map(({ time }) => time)).toEqual(["20:00", "20:00"]);
   expect(screen.getByText("The time is free.")).toBeVisible();
@@ -105,7 +105,7 @@ it("replaces the day and asks for no format when own channels are promoted", asy
 it("never offers a time that has passed, even if its slot is free", async () => {
   vi.setSystemTime(new Date("2030-01-10T19:00:00Z"));
   renderWhen(true, "en", "AVAILABLE");
-  expect(await screen.findByRole("button", { name: "20:00" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^20:00/ })).toBeVisible();
   // The chosen 18:00 is shown as an own time with a warning, not among the slots.
   expect(screen.queryByRole("button", { name: "Custom" })).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent("This time has passed");
@@ -129,4 +129,47 @@ it("shows the avatar of every channel in the per-channel settings", async () => 
   const headers = screen.getAllByText(/^Channel [ab]$/).map((title) => title.closest("header")).filter(Boolean);
   expect(headers).toHaveLength(2);
   for (const header of headers) expect(header!.querySelector("[aria-hidden]")).toHaveTextContent(/^C[AB]$/);
+});
+
+it("marks every saved slot free or taken and never lets a taken one be chosen", async () => {
+  const user = userEvent.setup(), last = renderWhen();
+  const free = await screen.findByRole("button", { name: /^20:00/ }), taken = screen.getByRole("button", { name: /^18:00/ });
+  expect(taken).toBeDisabled();
+  expect(taken).toHaveTextContent("taken");
+  expect(free).toHaveTextContent("free");
+  await user.click(free);
+  expect(exitSlots(last()).map(({ time }) => time)).toEqual(["20:00", "20:00"]);
+});
+
+it("asks the main time only about the days that follow it", async () => {
+  const slot = (date: string, state: "AVAILABLE" | "OCCUPIED") => ({
+    slotId: date, scheduledAt: `${date}T10:00:00.000Z`, title: "", kind: "AD" as const, time: "10:00", timezone: "UTC", state,
+  });
+  // Monday is free, Tuesday is taken, but the Tuesday repeat already has its own 15:00.
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({ a: [slot("2030-01-14", "AVAILABLE"), slot("2030-01-15", "OCCUPIED")] });
+  const settings = (date: string, time: string) => ({ formatIds: {}, dates: { a: date }, times: { a: time } });
+  const exits: Exits = { publisherIds: ["a"], date: "2030-01-14", time: "18:00", post: emptyCrossPromotionPost(), publisherSettings: settings("2030-01-14", "18:00"),
+    additionalPublisherPosts: [{ id: "tue", timeChosen: true, post: emptyCrossPromotionPost(), settings: settings("2030-01-15", "15:00") }] };
+  render(<I18nProvider initialLocale="en" preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}>
+    <WhenStep exits={exits} onChange={() => {}} channels={channels} products={products} timezone="UTC" repeatable suggestTime={false} onSuggest={() => {}} onTimeChosen={() => {}} />
+  </QueryClientProvider></I18nProvider>);
+  expect(await screen.findByRole("button", { name: /^10:00/ })).toBeEnabled();
+});
+
+it("asks each channel about its own day", async () => {
+  const slot = (date: string, time: string, state: "AVAILABLE" | "OCCUPIED") => ({
+    slotId: date + time, scheduledAt: `${date}T${time}:00.000Z`, title: "", kind: "AD" as const, time, timezone: "UTC", state,
+  });
+  // Channel b goes out on Tuesday: 10:00 is free for it on Monday only, 12:00 is taken only where nobody goes.
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({
+    a: [slot("2030-01-14", "10:00", "AVAILABLE"), slot("2030-01-14", "12:00", "AVAILABLE"), slot("2030-01-15", "12:00", "OCCUPIED")],
+    b: [slot("2030-01-14", "10:00", "AVAILABLE"), slot("2030-01-15", "10:00", "OCCUPIED"), slot("2030-01-15", "12:00", "AVAILABLE")],
+  });
+  const exits: Exits = { publisherIds: ["a", "b"], date: "2030-01-14", time: "18:00", post: emptyCrossPromotionPost(), additionalPublisherPosts: [],
+    publisherSettings: { formatIds: {}, dates: { a: "2030-01-14", b: "2030-01-15" }, times: { a: "18:00", b: "18:00" } } };
+  render(<I18nProvider initialLocale="en" preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}>
+    <WhenStep exits={exits} onChange={() => {}} channels={channels} products={products} timezone="UTC" repeatable suggestTime={false} onSuggest={() => {}} onTimeChosen={() => {}} />
+  </QueryClientProvider></I18nProvider>);
+  expect(await screen.findByRole("button", { name: /^10:00/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^12:00/ })).toBeEnabled();
 });
