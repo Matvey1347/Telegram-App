@@ -22,7 +22,7 @@ export function overLimitCoordinators(spend, { limit = COORDINATOR_CONTEXT_LIMIT
     const at = s.contextAt ?? s.at;
     if (!Number.isFinite(Date.parse(at)) || now - Date.parse(at) > activeMs) continue;
     if (classifyCwd(s.cwd, { prompt: s.prompt }).role !== "coordination") continue;
-    out.push({ cwd: s.cwd, model: s.model, context: s.context, at });
+    out.push({ session: s.session, cwd: s.cwd, model: s.model, context: s.context, at });
   }
   return out.sort((a, b) => b.context - a.context);
 }
