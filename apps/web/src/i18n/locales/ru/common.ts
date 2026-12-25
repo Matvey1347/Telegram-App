@@ -1,6 +1,7 @@
 import workspaceSettings from "./workspace-settings";
 import workspaceRoles from "./workspace-roles";
 import channelWindows from "./channel-windows";
+import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
 import messageTemplates from "./message-templates";
@@ -22,6 +23,7 @@ const common = {
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
   ...channelWindows,
+  ...botsV2,
   ...channelsV2,
   "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
   "adSale.unpaidBalance": "Получено {received}, не оплачено {outstanding}",
