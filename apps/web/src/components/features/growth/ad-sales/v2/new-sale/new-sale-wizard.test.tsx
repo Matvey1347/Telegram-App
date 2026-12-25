@@ -69,6 +69,8 @@ const priced = (value?: string) => waitFor(() => {
   expect(amount).toBeEnabled();
   if (value !== undefined) expect(amount).toHaveValue(value);
 });
+/** An earlier message may still be on the screen: the alert is read until it says this one. */
+const alertSays = (text: string) => waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(text));
 async function sellExternal(user: ReturnType<typeof userEvent.setup>) {
   await user.click(button("What was sold"));
   await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
@@ -263,7 +265,7 @@ it("keeps the answers and the reason after a refused sale, and saves the draft o
   await priced("100");
   await next(); await next();
   await next("Record the sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("The slot is taken");
+  await alertSays("The slot is taken");
   expect(button("Try again")).toBeEnabled();
   await user.click(button("Cancel"));
   await user.click(button("Save draft"));
@@ -892,7 +894,7 @@ it("lets a sale with a lost answer go again without a warning about a possible c
   const server = saleServer(), { props } = await toRecord(server);
   server.link = "late";
   await next("Record the sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("the server has no deal yet");
+  await alertSays("the server has no deal yet");
   expect(screen.queryByText(/may have been created/)).toBeNull();
   server.link = "ok";
   await next("Try again");
@@ -917,12 +919,12 @@ it("keeps its suggested time while it is not known what became of the sale", asy
   const server = saleServer(), { client } = await toRecord(server);
   server.link = "silent";
   await next("Record the sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+  await alertSays("The server did not answer");
   soldNow();
   await act(async () => { await client.invalidateQueries(); await new Promise(resolve => setTimeout(resolve)); });
   expect(screen.getByText("Today 14:00 · 1/24")).toBeVisible();
   await next("Try again");
-  expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+  await alertSays("The server did not answer");
   expect(server.onSubmit).toHaveBeenCalledOnce();
 });
 
@@ -967,7 +969,7 @@ it("does not call a sale done while its post is not scheduled, and the next pres
   await next(); await next();
   server.link = "lost"; server.postsWork = false;
   await next("Record the sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("The deal is recorded, but its post is not scheduled");
+  await alertSays("The deal is recorded, but its post is not scheduled");
   expect(props.onClose).not.toHaveBeenCalled();
   server.link = "ok"; server.postsWork = true;
   await next("Try again");
@@ -1001,7 +1003,7 @@ it.each([["the same answers", "100"], ["other answers", "150"]])("records one de
   one.unmount();
   const two = await tab(sum);
   if (sum === "100") await waitFor(() => expect(two.props.onClose).toHaveBeenCalled());
-  else expect(await screen.findByRole("alert")).toHaveTextContent("already recorded with the earlier answers");
+  else await alertSays("already recorded with the earlier answers");
   expect(server.paid()).toEqual([100]);
 });
 
@@ -1054,7 +1056,7 @@ it.each(["asked at once", "asked when the window opens again"])("does not take t
   });
   await next("Try again");
   if (when !== "asked at once") {
-    expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+    await alertSays("The server did not answer");
     first.unmount();
     server.link = "ok";
     renderSale();
@@ -1287,7 +1289,7 @@ it.each(["fails", "is silent", "answers too late"])("does not record the sale no
   let answer: (value: unknown) => void = () => undefined;
   if (how !== "fails") schedule.occurrencesByChannels.mockReturnValue(new Promise(resolve => { answer = resolve; }));
   await next("Record the sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not check whether the time is still free");
+  await alertSays("Could not check whether the time is still free");
   expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
   expect(props.onSubmit).not.toHaveBeenCalled();
   wait.mockRestore();
