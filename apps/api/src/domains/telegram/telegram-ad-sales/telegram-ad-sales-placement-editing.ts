@@ -27,6 +27,10 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
+import {
+  currentAdSalesProduct,
+  soldAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -53,7 +57,7 @@ export async function addPlacement(
       throw new BadRequestException('Selected network does not contain chosen channel');
     }
   }
-  const product = dto.telegramAdProductId
+  const storedProduct = dto.telegramAdProductId
     ? await operations.prisma.telegramAdProduct.findFirst({
         where: {
           id: dto.telegramAdProductId,
@@ -62,9 +66,13 @@ export async function addPlacement(
         },
       })
     : null;
-  if (dto.telegramAdProductId && !product) {
+  if (dto.telegramAdProductId && !storedProduct) {
     throw new NotFoundException('Telegram ad product not found');
   }
+  const product = soldAdSalesProduct(
+    storedProduct && currentAdSalesProduct(storedProduct),
+    dto.topDurationMinutes,
+  );
   const snapshot = dto.pricingSnapshotId
     ? await operations.prisma.telegramAdPriceSnapshot.findFirst({
         where: {
@@ -180,7 +188,7 @@ export async function updatePlacement(
   // Validate before any Telegram reschedule. Recheck in the write transaction
   // to reject allocations added concurrently with this financial edit.
   await guardFinance(operations.prisma);
-  const product =
+  const storedProduct =
     dto.telegramAdProductId === undefined || dto.telegramAdProductId === null
       ? null
       : await operations.prisma.telegramAdProduct.findFirst({
@@ -191,6 +199,7 @@ export async function updatePlacement(
             isActive: true,
           },
         });
+  const product = storedProduct && currentAdSalesProduct(storedProduct);
   if (dto.telegramAdProductId && !product) {
     throw new NotFoundException('Telegram ad product not found');
   }
@@ -200,15 +209,17 @@ export async function updatePlacement(
     operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.MISSED);
   }
   const nextScheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
-  const nextDeleteAfterHours =
-    dto.telegramAdProductId === undefined
-      ? placement.deleteAfterHoursSnapshot
-      : (product?.deleteAfterHours ?? null);
-  const nextIsPermanent =
-    dto.telegramAdProductId === undefined ? placement.isPermanentSnapshot : (product?.isPermanent ?? false);
+  // Sending the same format again is not a new sale: the deal keeps the hours,
+  // the deletion time and "no auto-delete" it was sold with.
   const formatChanged =
     dto.telegramAdProductId !== undefined &&
     (product?.id ?? null) !== placement.telegramAdProductId;
+  const nextDeleteAfterHours = formatChanged
+    ? (product?.deleteAfterHours ?? null)
+    : placement.deleteAfterHoursSnapshot;
+  const nextIsPermanent = formatChanged
+    ? (product?.isPermanent ?? false)
+    : placement.isPermanentSnapshot;
   const scheduleChanged = nextScheduledAt.getTime() !== placement.scheduledAt.getTime();
   const managedPostScheduleIsOutOfSync =
     placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -259,7 +270,7 @@ export async function updatePlacement(
           scheduledAt: new Date(dto.scheduledAt),
         }),
     ...(reschedulesManagedPost ? { scheduledManagedAt: nextScheduledAt } : {}),
-    ...(dto.telegramAdProductId === undefined
+    ...(!formatChanged
       ? {}
       : {
           telegramAdProductId: product?.id ?? null,

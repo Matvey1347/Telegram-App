@@ -66,7 +66,7 @@ describe('CRM client status', () => {
         data: expect.objectContaining({ manualSalesStatus: 'INTERESTED' }),
         where: expect.objectContaining({
           workspaceId: 'workspace', id: 'client',
-          OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } }],
+          OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP', 'LEADS'] } }],
         }),
       }));
     }

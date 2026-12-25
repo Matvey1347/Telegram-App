@@ -289,6 +289,8 @@ enum TelegramCrmManualSalesStatus {
   HUMAN_REVIEW
   VIP
   VP
+  /// Clients we run leads deals for ("Заливы"): their own CRM tab.
+  LEADS
 }
 
 enum TelegramCrmConversationState {
@@ -2925,6 +2927,10 @@ model TelegramAdSalePlacement {
   /// Chosen while there is no post: LATER asks for one, NONE does not. Null on older placements and once a post is linked.
   postPlan                   TelegramAdPlacementPostPlan?
   managedPostId              String?
+  /// The leads creative its post was copied from.
+  promoId                    String?
+  /// The client's link this placement advertises (leads deals).
+  advertiserLinkId           String?
   attachmentIdempotencyKey   String?
   telegramPostId             String?
   creativeKey                String?
@@ -2951,6 +2957,8 @@ model TelegramAdSalePlacement {
   pricingSnapshot      TelegramAdPriceSnapshot?                @relation("TelegramAdPlacementPricingSnapshot", fields: [pricingSnapshotId], references: [id], onDelete: SetNull)
   managedPost          TelegramManagedPost?                    @relation("TelegramAdPlacementManagedPost", fields: [managedPostId], references: [id], onDelete: SetNull)
   telegramPost         TelegramPost?                           @relation("TelegramAdPlacementTelegramPost", fields: [telegramPostId], references: [id], onDelete: SetNull)
+  promo                Promo?                                  @relation("PlacementPromo", fields: [promoId], references: [id], onDelete: SetNull)
+  advertiserLink       TelegramAdvertiserLink?                 @relation(fields: [advertiserLinkId], references: [id], onDelete: SetNull)
   paymentAllocations   TelegramAdSalePaymentAllocation[]
   advertiserActivities TelegramAdvertiserActivity[]
   tasks                TelegramAdvertiserTask[]
@@ -2964,6 +2972,8 @@ model TelegramAdSalePlacement {
   @@index([telegramChannelId, scheduledAt])
   @@index([workspaceId, telegramChannelId, scheduledAt], map: "TelegramAdSalePlacement_calendar_idx")
   @@index([managedPostId])
+  @@index([advertiserLinkId])
+  @@index([promoId])
   @@index([telegramAdSaleId])
   @@index([status, scheduledAt])
   @@index([workspaceId, status, scheduledAt])
@@ -3029,6 +3039,7 @@ model TelegramAdvertiser {
   crmConversations     TelegramCrmConversation[]
   crossPromotionPlans  CrossPromotionPlan[]
   discoveryCandidates TelegramLeadCandidate[]
+  links                TelegramAdvertiserLink[]
   promos               Promo[]
 
   @@unique([id, workspaceId])
@@ -3037,6 +3048,29 @@ model TelegramAdvertiser {
   @@index([avatarIconId])
   @@index([workspaceId, lastPurchaseAt])
   @@index([workspaceId, nextContactAt])
+}
+
+/// A link a client gave us to advertise (their channel). Archived, never
+/// deleted, so placements keep knowing what they advertised.
+model TelegramAdvertiserLink {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  advertiserId    String
+  channelName     String    @db.VarChar(160)
+  addedOn         DateTime  @db.Date
+  url             String    @db.VarChar(512)
+  /// `normalizeClientLink(url)`: one link per client, however it is written.
+  normalizedUrl   String    @db.VarChar(600)
+  archivedAt      DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  advertiser TelegramAdvertiser        @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  placements TelegramAdSalePlacement[]
+
+  @@unique([workspaceId, advertiserId, normalizedUrl])
+  @@index([advertiserId, workspaceId])
 }
 
 model TelegramAdvertiserContact {
@@ -3622,6 +3656,9 @@ model Promo {
   createdByUserId     String?
   /// The CRM client a client promo is made for. Optional.
   advertiserId        String?
+  /// A «Заливы» creative: sold in leads deals, by type or to its pinned client.
+  isLeads             Boolean     @default(false)
+  leadTypes           String[]    @default([])
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
@@ -3630,6 +3667,7 @@ model Promo {
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
   createdByUser     User?               @relation("PromoCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  salePlacements    TelegramAdSalePlacement[] @relation("PlacementPromo")
 
   primaryAdCampaigns AdCampaign[]      @relation("AdCampaignPrimaryPromo")
   campaignLinks      AdCampaignPromo[]

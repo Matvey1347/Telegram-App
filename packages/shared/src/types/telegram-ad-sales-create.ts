@@ -9,6 +9,8 @@ export type TelegramAdSaleCheckoutPlacement = {
   telegramChannelId: string;
   telegramChannelNetworkId?: string | null;
   telegramAdProductId?: string | null;
+  /** 120 sells 1/48 as 2/48 (LONG_TOP_AD_FORMAT); without it the format's own time on top. */
+  topDurationMinutes?: number | null;
   inventoryOpportunityKey?: string | null;
   scheduledAt: string;
   timezone: string;

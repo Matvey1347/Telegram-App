@@ -88,8 +88,8 @@ test("the limit is the growth since the first request, never above the ceiling",
   const over = (start, context) => overLimitCoordinators([{ ...row(coord, context), start }], { now }).map((o) => o.limit);
   assert.deepEqual(over(52_000, 123_000), [], "the end of a normal first turn");
   assert.deepEqual(over(52_000, 160_000), [152_000]);
-  assert.deepEqual(over(90_000, 180_000), [], "exactly at the ceiling");
-  assert.deepEqual(over(90_000, 185_000), [180_000]);
+  assert.deepEqual(over(110_000, 200_000), [], "exactly at the ceiling");
+  assert.deepEqual(over(110_000, 205_000), [200_000]);
   for (const start of [undefined, null, 0, NaN]) assert.equal(contextLimit(start), 100_000, String(start));
   assert.match(contextLine(overLimitCoordinators([{ ...row(coord, 160_000), start: 52_000 }], { now })), /160k > 152k/);
 });
@@ -126,6 +126,36 @@ test("the start is the first request of the session, also after a day, a model s
   };
   assert.deepEqual(codexOver(139_000), []);
   assert.deepEqual(codexOver(141_000).map((o) => o.limit), [140_000]);
+});
+
+test("the start is taken once the tool list has arrived, whichever command asks", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "context-tools-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const projects = join(home, ".claude", "projects", "p");
+  mkdirSync(projects, { recursive: true });
+  const at = Date.now();
+  const iso = (i) => new Date(at - 60_000 + i * 1000).toISOString();
+  const request = (id, input) => JSON.stringify({ type: "assistant", cwd: coord, timestamp: iso(id), message: { id: String(id), model: "claude-opus-4-6", usage: { input_tokens: input, output_tokens: 1 } } });
+  const tools = (type = "deferred_tools_delta") => JSON.stringify({ type: "attachment", cwd: coord, attachment: { type } });
+  const limits = (...lines) => {
+    writeFileSync(join(projects, "s1.jsonl"), lines.join("\n"));
+    const { over } = coordinatorContext({ projectsDir: projects, sessionsDir: join(home, "none"), now: at });
+    const blocked = handoffBlock({ tier: "standard", env: { CLAUDE_CODE_SESSION_ID: "s1" }, home });
+    assert.equal(blocked !== null, over.length > 0, "delegate.mjs agrees with the dispatcher and progress.mjs context");
+    return over.map((o) => o.limit);
+  };
+  // The evening of 2026-12-25: coordinators were told to hand off at 163k after 8 and 16 minutes.
+  assert.deepEqual(limits(tools(), request(1, 52_000), tools(), request(2, 95_000), request(3, 163_000)), []);
+  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 80_000), request(3, 181_000)), [180_000]);
+  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), request(2, 80_000), request(3, 181_000)), [152_000], "connector instructions alone are not the tool list");
+  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), tools(), request(2, 80_000), request(3, 181_000)), [180_000]);
+  assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), request(3, 181_000)), [152_000], "files read at once are work, not start");
+  assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), tools(), request(3, 120_000), request(4, 181_000)), [152_000], "a later list does not move the start");
+  assert.deepEqual(limits(request(1, 52_000), request(1, 52_000), tools(), request(1, 52_000), request(2, 80_000), request(3, 181_000)), [180_000], "one request is written as several lines");
+  assert.deepEqual(limits(request(1, 0), tools(), request(2, 80_000), request(3, 181_000)), [180_000], "the second request is the start whatever the first one was");
+  assert.deepEqual(limits(request(1, 0), request(2, 80_000), request(3, 181_000)), [100_000], "without a tool list an unknown first request stays unknown");
+  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 0), request(3, 151_000)), [100_000], "an unknown second request leaves the start unknown");
+  assert.deepEqual(limits(request(1, 80_000), tools(), request(2, 60_000), request(3, 170_000)), [160_000], "the second request is the start even when it is smaller");
 });
 
 test("a first request of unknown size is not replaced by a later one: the plain limit stays", (t) => {
@@ -193,7 +223,7 @@ test("a coordinator that has only read its handoff can start executors", (t) => 
   const env = { CLAUDE_CODE_SESSION_ID: "s1" };
   assert.equal(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 52_000, context: 123_000 }) }), null);
   assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 52_000, context: 160_000 }) }), /160k > 152k/);
-  assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 90_000, context: 185_000 }) }), /185k > 180k/);
+  assert.match(handoffBlock({ tier: "standard", env, home: fakeHome(t, { start: 110_000, context: 205_000 }) }), /205k > 200k/);
 });
 
 test("review, quick and critical launches, small coordinators, executors and unknown callers pass", (t) => {

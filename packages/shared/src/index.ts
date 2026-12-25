@@ -44,9 +44,12 @@ export * from "./types/finance-investment-list";
 export * from "./types/telegram-ad-sales-create";
 export * from "./types/telegram-ad-sales-bulk";
 export * from "./types/telegram-workspace-sync";
+export * from "./telegram-ad-long-top-format";
 export * from "./telegram-ad-sales-price-allocation";
+export * from "./telegram-ad-sales-lead-payment";
 export * from "./types/resolved-emoji";
 export * from "./channel-ending-signature";
+export * from './client-link';
 export * from "./types/account-shell";
 export * from "./types/appearance";
 export * from "./types/telegram-custom-emoji";
@@ -67,6 +70,7 @@ export * from "./i18n/locales";
 export * from "./i18n/contracts";
 
 export * from "./types/telegram-crm-sales-workflow";
+export * from "./types/telegram-advertiser-links";
 
 export * from "./types/ai-configuration";
 export * from "./types/ad-funnel";

@@ -15,7 +15,7 @@ const link = (id: string) => ({ promos: [], link: { id: `l-${id}`, name: `Link $
 const post = { ...emptyCrossPromotionPost(), text: "Text" };
 
 const review = (direct: boolean, exits: Partial<Exits>, targets: CrossPromotionTargetInput[] = []) => promotionReview({
-  copy, channels, networks: [], products, sources: { a: link("a"), b: link("b") }, postMode: "write",
+  copy, channels, networks: [], products, sources: { a: link("a"), b: link("b") }, modeOf: () => "write",
   form: { direct, contact: "@partner", targets, usesOwnPost: false, ownPost: post,
     exits: { publisherIds: [], date: "2030-01-10", time: "18:00", post, publisherSettings: { formatIds: {}, times: {} }, additionalPublisherPosts: [], ...exits } } as unknown as PromotionForm,
 });
@@ -30,7 +30,7 @@ it("lists every placement next to its channel, repeated and different ones inclu
     ["Channel a", "Thu 10 Jan 18:00 · 1/24\nThu 10 Jan 18:00 · 1/24"],
     ["Channel b", "Fri 11 Jan 20:00 · 1/48\nSat 12 Jan 09:00 · 1/48"],
   ]);
-  expect(posts[0].rows[1]).toEqual(["One more post 1", "differs per channel"]);
+  expect(posts[0].rows).toEqual([["Publication 1", "differs per channel\nText"], ["Publication 2", "differs per channel\nText"]]);
 });
 
 it("shows the links that are sent, not the shared one they replace", () => {

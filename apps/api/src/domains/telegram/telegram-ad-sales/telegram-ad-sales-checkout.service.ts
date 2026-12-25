@@ -12,6 +12,11 @@ import {
   normalizeCheckoutPayment,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
+import type {
+  CreatedPlacement,
+  TelegramAdSalesPaymentlessReservationInput,
+  TelegramAdSalesReservationInput,
+} from './telegram-ad-sales-checkout.types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
@@ -40,10 +45,15 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
+import {
+  currentAdSalesProduct,
+  soldAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
+import { assertPlacementChoices } from './telegram-ad-sales-placement-choices';
 
 type CheckoutProduct = Prisma.TelegramAdProductGetPayload<
   Record<string, never>
@@ -56,30 +66,6 @@ type CheckoutPost = {
 type CheckoutNetwork = Prisma.TelegramChannelNetworkGetPayload<{
   include: { channels: { select: { telegramChannelId: true } } };
 }>;
-type CreatedPlacement = {
-  id: string;
-  telegramChannelId: string;
-  agreedPrice: Prisma.Decimal;
-  status: TelegramAdPlacementStatus;
-  publishedAt: Date | null;
-};
-
-export type TelegramAdSalesPaymentlessReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey: string;
-  financeSkipped: true;
-};
-
-type TelegramAdSalesReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey?: string | null;
-  financeSkipped?: boolean;
-  payment?: CreateTelegramAdSaleCheckoutPaymentDto;
-};
 
 @Injectable()
 export class TelegramAdSalesCheckoutService {
@@ -443,13 +429,13 @@ export class TelegramAdSalesCheckoutService {
     }
 
     const productById = new Map(
-      products.map((item) => [item.id, item] as const),
+      products.map((item) => [item.id, currentAdSalesProduct(item)] as const),
     );
     const postById = new Map(posts.map((item) => [item.id, item] as const));
     const networkById = new Map(
       networks.map((item) => [item.id, item] as const),
     );
-    for (const placement of dto.placements) {
+    const soldProducts = dto.placements.map((placement) => {
       const product = placement.telegramAdProductId
         ? productById.get(placement.telegramAdProductId)
         : null;
@@ -486,7 +472,8 @@ export class TelegramAdSalesCheckoutService {
           'Selected network does not contain chosen channel',
         );
       }
-    }
+      return soldAdSalesProduct(product, placement.topDurationMinutes);
+    });
 
     const agreedPrices = checkoutAgreedPrices(dto);
     if (payment) assertFitsMoneyColumns([payment.amount]);
@@ -615,11 +602,10 @@ export class TelegramAdSalesCheckoutService {
             });
           }
 
+          await assertPlacementChoices(tx, workspaceId, advertiserId, dto.placements);
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
-            const product = input.telegramAdProductId
-              ? productById.get(input.telegramAdProductId)
-              : null;
+            const product = soldProducts[inputIndex];
             const scheduledAt = new Date(input.scheduledAt);
             const linkedPublishedAt = input.telegramPostId
               ? (postById.get(input.telegramPostId)?.postDate ?? null)
@@ -667,6 +653,8 @@ export class TelegramAdSalesCheckoutService {
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
                 postPlan: input.telegramPostId ? null : input.postPlan ?? null,
+                advertiserLinkId: input.advertiserLinkId || null,
+                promoId: input.promoId || null,
                 publishedAt: linkedPublishedAt,
                 plannedDeleteAt,
               },

@@ -74,6 +74,8 @@ async function addPromo(user: UserEvent, id: string) {
   await user.click(await screen.findByRole("radio", { name: `Promo ${id}` }));
   expect(await screen.findByText(`https://t.me/+${id}`)).toBeVisible();
 }
+/** Opens the post of the only publication. */
+const openPost = (user: UserEvent) => user.click(screen.getByRole("button", { name: /^Add the post for this placement/ }));
 const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Warsaw" });
 
 it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
@@ -116,6 +118,7 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel.");
   await chooseMine(user, "a");
   await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await openPost(user);
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
   await next(user);
   expect(screen.getByRole("alert")).toHaveTextContent("Add a text or at least one picture.");
@@ -138,6 +141,36 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
 });
 
+it("schedules every publication with its own time, format and post, and names the one still without a post", async () => {
+  const user = userEvent.setup(), { onSubmit } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  await chooseMine(user, "a");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await user.click(day(3));
+  const inRow = (number: number) => within(screen.getByRole("region", { name: `Publication ${number}` }));
+  for (const number of [1, 2]) {
+    await user.click(inRow(number).getByRole("button", { name: /^Add the post for this placement/ }));
+    await user.click(inRow(number).getByRole("radio", { name: /Write here/ }));
+    if (number === 2) {
+      await next(user);
+      expect(screen.getByRole("alert")).toHaveTextContent("Publication 2. Add a text or at least one picture.");
+    }
+    await user.type(inRow(number).getByPlaceholderText("Write or edit the Telegram post…"), `Text ${number}`);
+  }
+  await openRow(user, 2);
+  await user.click(inRow(2).getByRole("button", { name: "1/48" }));
+  fireEvent.change(screen.getByLabelText("Time: Publication 2"), { target: { value: "09:15" } });
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  const sent = onSubmit.mock.calls[0][0].publicationPost.publisherPublications!;
+  expect(sent.map((item) => [item.post.text, item.placements[0].telegramAdProductId])).toEqual([["Text 1", "a-124"], ["Text 2", "a-148"]]);
+  expect(sent[1].placements[0].scheduledAt).toBe(zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString());
+});
+
 it("keeps a hosted V2 promotion open after partial save and retries the same entered data", async () => {
   const user = userEvent.setup();
   localStorage.setItem("selected-workspace-id", "workspace-a");
@@ -149,6 +182,7 @@ it("keeps a hosted V2 promotion open after partial save and retries the same ent
   await next(user);
   await chooseMine(user, "a");
   await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await openPost(user);
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
   await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
   await next(user);
@@ -313,11 +347,14 @@ async function withRepeatByHand(user: UserEvent) {
   await user.click(day(2));
   await suggests("21:01");
   await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
-  fireEvent.change(screen.getByLabelText("Time: One more post 1"), { target: { value: "18:01" } });
+  await openRow(user, 2);
+  fireEvent.change(screen.getByLabelText("Time: Publication 2"), { target: { value: "18:01" } });
   await suggests("21:01");
 }
+const row = (number: number) => screen.getByRole("button", { name: new RegExp(`^Publication ${number}`) });
+const openRow = (user: UserEvent, number: number) => user.click(row(number));
 const day = (index: number) => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[index];
-/** The time of the main publication: every repeat lists the slots of its own day below. */
+/** The common time: an opened row lists the slots of its own day below. */
 const main = () => within(screen.getByRole("group", { name: "Time" }));
 const suggests = (time: string) => waitFor(() => expect(main().getByRole("button", { name: new RegExp(`^${time}`) })).toHaveAttribute("aria-pressed", "true"));
 
@@ -328,7 +365,7 @@ it("never moves the time of a repeat set by hand, even after the suggestion was 
   await suggests("18:01");
   await user.click(day(4));
   await suggests("12:01");
-  expect([1, 2, 3].map((index) => screen.getByLabelText<HTMLInputElement>(`Time: One more post ${index}`).value)).toEqual(["18:01", "12:01", "12:01"]);
+  expect([1, 2, 3, 4].map((number) => row(number).textContent!.match(/\d\d:\d\d/)![0])).toEqual(["12:01", "18:01", "12:01", "12:01"]);
 });
 
 it("keeps the time set by hand when the repeat takes the place of the first day", async () => {
@@ -340,8 +377,9 @@ it("keeps the time set by hand when the repeat takes the place of the first day"
   await user.click(day(1));
   await user.click(day(4));
   await waitFor(() => expect(screen.getByText("Goes out on these days: 3")).toBeVisible());
-  expect(await main().findByRole("button", { name: /^12:01/ })).toHaveAttribute("aria-pressed", "false");
-  expect(main().getByRole("button", { name: /^18:01/ })).toHaveAttribute("aria-pressed", "true");
+  // The common time goes on without it.
+  await suggests("12:01");
+  expect([1, 2, 3].map((number) => row(number).textContent!.match(/\d\d:\d\d/)![0])).toEqual(["18:01", "12:01", "12:01"]);
 });
 
 it("keeps the time copied from the last promotion although another slot is free", async () => {

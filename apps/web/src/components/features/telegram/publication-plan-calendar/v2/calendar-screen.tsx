@@ -98,7 +98,7 @@ export function CalendarScreen() {
     <div className={s.plans}>
       <Select aria-label={copy.plan} value={scheduleId} onChange={e=>{setSchedule(e.target.value);setIds([]);}}>
         <option value="">{copy.all}</option>
-        {schedules.map(plan=><option data-icon-fallback="🗓️" key={plan.id} value={plan.id}>{plan.name}</option>)}
+        {schedules.map(plan=><option data-icon={plan.iconPresentation} data-icon-fallback="🗓️" key={plan.id} value={plan.id}>{plan.name}</option>)}
       </Select>
       {workspaceCan(workspace?.access,"channels.editAny") &&
         <Button variant="secondary" onClick={()=>setPanel("plans")}>{copy.schedules}</Button>}

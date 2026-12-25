@@ -1,9 +1,12 @@
 import { Prisma } from '@prisma/client';
 import {
   CRM_BOARD_STATUSES,
+  CRM_PRIORITY_STATUSES,
   CRM_NO_REPLY_DELAY_MS,
   type CrmInboxFacets,
 } from '@telegram-system/shared';
+
+const PRIORITY = [...CRM_PRIORITY_STATUSES];
 import type { PrismaService } from '../../../prisma/prisma.service';
 
 export async function readCrmInboxFacets(
@@ -48,7 +51,7 @@ export async function readCrmInboxFacets(
       WHERE t."workspaceId" = ${workspaceId} AND t."systemKey" IS NULL
     ), statuses AS (
       SELECT CASE
-        WHEN p.manual IN ('VIP', 'VP') THEN p.manual::text
+        WHEN p.manual::text IN (${Prisma.join(PRIORITY)}) THEN p.manual::text
         WHEN p.manual IN ('CLOSED','DO_NOT_CONTACT') THEN 'CLOSED'
         WHEN EXISTS (SELECT 1 FROM "TelegramCrmConversation" s WHERE s."workspaceId" = ${workspaceId}
           AND (s."contactId" = p."contactId" OR (s."contactId" IS NULL AND s."telegramCrmPeerId" = p.peer))
@@ -70,7 +73,7 @@ export async function readCrmInboxFacets(
     SELECT 'status' AS kind, key, NULL::text AS name, NULL::text AS color, NULL::text AS emoji, count(*)::int AS count
     FROM statuses GROUP BY key
     UNION ALL
-    SELECT 'unread', '', NULL, NULL, NULL, count(*)::int FROM statuses WHERE unread AND key NOT IN ('VIP','VP')
+    SELECT 'unread', '', NULL, NULL, NULL, count(*)::int FROM statuses WHERE unread AND key NOT IN (${Prisma.join(PRIORITY)})
     UNION ALL
     SELECT 'archived', '', NULL, NULL, NULL, count(*)::int FROM visible WHERE state = 'ARCHIVED'
     UNION ALL

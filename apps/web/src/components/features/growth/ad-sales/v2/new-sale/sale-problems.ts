@@ -6,6 +6,7 @@ import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
 import { isTimeUnanswered } from "../../ad-sale-placement-time";
 import type { SalePlacementDraft } from "../../ad-sale-types";
+import { openPostLink } from "./post-link";
 import type { NewSale } from "./shared";
 
 export type SaleStepId = "who" | "lead" | "owner" | "where" | "when" | "price" | "post";
@@ -50,6 +51,8 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
       if (!sale.accountId) return "newSale.problem.account";
       return isValidZonedDateTimeInput(sale.paymentDate, sale.paymentTime) ? null : "newSale.problem.paidAt";
     case "post":
+      // The post still has the previous link of the client: it must not go out unnoticed instead of the asked one.
+      if (sale.leads && sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft && openPostLink(item.managedPostDraft))) return "newSale.problem.linkOpen";
       return sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft &&
         promoContainsInviteToken(item.managedPostDraft) && !item.inviteLinkUrl?.trim()) ? "newSale.problem.link" : null;
   }
