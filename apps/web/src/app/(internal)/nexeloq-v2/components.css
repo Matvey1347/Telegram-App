@@ -26,7 +26,7 @@ html[data-design="v2"] :has(> [data-app-modal]) { background: #07190f66; backdro
 html[data-design="v2"] .nx-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 92%; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 12px 48px #07190f26; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] { height: 92%; }
 /* Close on the left, the title in the middle of the window, an action of the window on the right. */
-html[data-design="v2"] .nx-head { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto) minmax(72px, 1fr); align-items: center; gap: 12px; min-height: 52px; }
+html[data-design="v2"] .nx-head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); align-items: center; gap: 12px; min-height: 52px; }
 html[data-design="v2"] .nx-head:has(> fieldset:first-child) { display: flex; }
 html[data-design="v2"] .nx-head > button { justify-self: start; }
 html[data-design="v2"] .nx-head > h2 + fieldset > * { justify-self: end; }
@@ -37,7 +37,7 @@ html[data-design="v2"] .nx-head h2 { font-size: 18px; font-weight: 640; line-hei
 html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
 html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; min-width: 0; }
 /* Step window: title in the middle, steps as thin bars, a footer that never scrolls away. */
-html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
+html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-self: start; font-weight: 560; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
 /* Parts of a question: a labelled box, a line of a list, a fold. */
@@ -124,6 +124,8 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
   html[data-design="v2"] .nx-sheet { max-width: 560px; max-height: 88%; border-radius: 22px; padding: 16px 24px 24px; }
   html[data-design="v2"] .nx-sheet[data-tall="true"] { max-width: 600px; height: min(760px, 90%); max-height: none; padding: 8px 26px 16px; }
   html[data-design="v2"] .nx-sheet[data-tall="true"] :is(.nx-body, .nx-footer) { margin-inline: -26px; padding-inline: 26px; }
+  /* A step with the post editor and its preview side by side. */
+  html[data-design="v2"] .nx-sheet:has([data-nx-wide]) { max-width: 980px; }
   html[data-design="v2"] .nx-layer[data-menu]::backdrop { background: transparent; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-head { display: none; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-sheet { padding: 8px; border-radius: 16px; border: 1px solid var(--nx-line); max-width: none; }

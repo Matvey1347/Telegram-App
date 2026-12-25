@@ -87,10 +87,13 @@ export function normalizeAdSaleModalDraft(
   };
 }
 
-/** A half-typed time comes back as the default one, and then nobody has chosen it. */
-function restoredTime({ time, autoTime }: SalePlacementDraft): Pick<SalePlacementDraft, "time" | "autoTime"> {
+/**
+ * A half-typed time comes back as the default one, and then nobody has chosen it. A draft older than the mark
+ * stays without it, see `isTimeUnconfirmed`: opening a draft must not rewrite it.
+ */
+function restoredTime({ time }: SalePlacementDraft): Partial<SalePlacementDraft> {
   const valid = normalizeDraftTime(time);
-  return valid ? { time: valid, ...(autoTime ? { autoTime } : {}) } : { time: "12:00", autoTime: { time: "12:00", free: false } };
+  return valid ? { time: valid } : { time: "12:00", autoTime: { time: "12:00", free: false } };
 }
 
 function normalizeDraftTime(value: string | null | undefined) {

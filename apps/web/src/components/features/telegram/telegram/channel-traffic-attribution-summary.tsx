@@ -5,6 +5,7 @@ import { useState } from "react";
 import { UsersRound, UserMinus } from "lucide-react";
 import { Tooltip } from "@/components/ui/primitives";
 import type { TelegramChannel } from "@/lib/api";
+import { audienceBalance } from "./audience-balance";
 import { formatTrafficAttributionPeriod } from "./traffic-attribution-period";
 
 const loadTrafficAttributionModal = () =>
@@ -129,24 +130,8 @@ export function ChannelTrafficAttributionSummary({
         endsAt: audienceTrend.currentAt,
       })
     : attributionPeriod;
-  const subscriberChange = trendMetrics?.subscribers?.absoluteChange ?? null;
-  const currentRequests =
-    trendMetrics?.pendingJoinRequests?.current ??
-    channel.preview?.bookingSchedule?.pendingJoinRequests ??
-    null;
-  // Historical snapshots made before request tracking store no counter. Use
-  // the agreed zero baseline so Total and Difference remain visible.
-  const baselineRequests = trendMetrics?.pendingJoinRequests?.previous ?? 0;
-  const joinRequestChange =
-    currentRequests == null ? null : currentRequests - baselineRequests;
-  const totalPrevious =
-    trendMetrics?.subscribers
-      ? trendMetrics.subscribers.previous + baselineRequests
-      : null;
-  const totalCurrent =
-    trendMetrics?.subscribers && currentRequests != null
-      ? trendMetrics.subscribers.current + currentRequests
-      : null;
+  const { subscriberChange, currentRequests, baselineRequests, joinRequestChange, totalPrevious, totalCurrent } =
+    audienceBalance(audienceTrend, channel.preview?.bookingSchedule?.pendingJoinRequests);
   const targetCpa = Number(channel.targetCpa);
   const periodRow = periodRows(channelSnapshotPeriod);
   const meetsKpi =

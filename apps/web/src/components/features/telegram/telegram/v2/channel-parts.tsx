@@ -1,16 +1,20 @@
 "use client";
 
+import Link from "@/components/navigation/link";
+import type { CSSProperties, ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { nameHue } from "@/components/features/operations/dashboard/v2/name-avatar";
 import { TelegramEntityAvatar } from "../telegram-entity-avatar";
 import { type ChannelFigures, type Payback, PRICE_SAMPLE } from "./channel-figures";
 import styles from "./channels-v2.module.css";
 import type { ChannelText } from "./use-channel-text";
 
-/** The real photo, or two letters until there is one. The name is always written next to it. */
-export function ChannelAvatarV2({ channel, large }: { channel: { title: string; photoUrl?: string | null }; large?: boolean }) {
+/** The real photo, or letters on the colour of the name until there is one. The name is always written next to it. */
+export function ChannelAvatarV2({ channel }: { channel: { title: string; photoUrl?: string | null } }) {
   const letters = channel.title.match(/[\p{L}\p{N}]+/gu)?.slice(0, 2).map((word) => word[0].toUpperCase()).join("");
   return (
-    <span aria-hidden className={styles.avatar} data-large={large}>
-      <TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt="" size="md" fallback={letters} />
+    <span aria-hidden className={styles.avatar} style={{ "--h": nameHue(channel.title) } as CSSProperties}>
+      <TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt="" size="md" fallback={<span className={styles.letters}>{letters}</span>} />
     </span>
   );
 }
@@ -24,6 +28,12 @@ export function Meter({ payback, label }: { payback: Payback; label: string }) {
     </span>
   );
 }
+
+/** The short form of the payback for one-line rows; `done` is said of one channel that has paid back. */
+export const paidBackSay = (payback: Payback, { say, num }: ChannelText, done = false) =>
+  payback.state === "percent"
+    ? say(done && payback.percent >= 100 ? "channelsV2.paidBackDone" : "channelsV2.paidBack", { percent: num(payback.percent) })
+    : say(payback.state === "none" ? "channelsV2.nothingInvested" : "channelsV2.noData");
 
 export function PaybackBar({ payback, currency, text }: { payback: Payback; currency: string; text: ChannelText }) {
   const { t, money, num, plural } = text;
@@ -47,15 +57,16 @@ export function PaybackBar({ payback, currency, text }: { payback: Payback; curr
   );
 }
 
-export function PriceGrid({ figures, text }: { figures: Pick<ChannelFigures, "prices" | "priceCurrency">; text: ChannelText }) {
-  const { t, money, num } = text;
+/** `format` is `text.price` for a channel and `text.money` for a network: each rounds like its classic card. */
+export function PriceGrid({ figures, text, format }: { figures: Pick<ChannelFigures, "prices" | "priceCurrency">; text: ChannelText; format: ChannelText["price"] }) {
+  const { say, t, num } = text;
   if (!figures.prices.length) return null;
   return (
     <span className={styles.prices}>
       {figures.prices.map(({ key, label, price, views, posts }) => (
         <span key={key}>
-          <small>{label ?? t("Навсегда", "Forever")}</small>
-          <b>{price ? money(price, figures.priceCurrency) : t("нет цены", "no price")}</b>
+          <small>{say(label)}</small>
+          <b>{price ? format(price, figures.priceCurrency) : t("нет цены", "no price")}</b>
           <small>
             {views != null
               ? `${num(views)} ${t("просм.", "views")}`
@@ -73,14 +84,41 @@ export function MonthChange({ month, text }: { month: ChannelFigures["month"]; t
   return <span data-tone={change < 0 ? "bad" : change > 0 ? "good" : undefined}>{text.month(change)}</span>;
 }
 
-export function contentSay({ contentUntil }: ChannelFigures, { t, day }: ChannelText) {
-  if (!contentUntil) return t("контента нет", "no content");
+export function contentSay({ contentUntil }: ChannelFigures, { say, day }: ChannelText) {
+  if (!contentUntil) return say("channelsV2.noContent");
   const over = Date.parse(contentUntil) < Date.now();
-  return `${over ? t("контент кончился", "content ran out") : t("контент до", "content until")} ${day(contentUntil)}`;
+  return say(over ? "channelsV2.contentOver" : "channelsV2.contentUntil", { day: day(contentUntil) });
 }
 
-export const autopilotSay = ({ autopilot, botMissing }: ChannelFigures, { t }: ChannelText) =>
-  botMissing ? t("бот не подключён", "bot not connected")
-    : autopilot === "ON" ? t("автопилот вкл", "autopilot on")
-    : autopilot === "REVIEW" ? t("автопилот на проверке", "autopilot in review")
-    : autopilot === "OFF" ? t("автопилот выкл", "autopilot off") : "";
+export function autopilotSay({ autopilot, botMissing }: ChannelFigures, { say }: ChannelText) {
+  if (botMissing) return say("channelsV2.botMissing");
+  if (autopilot === "ON") return say("channelsV2.autopilotOn");
+  if (autopilot === "REVIEW") return say("channelsV2.autopilotReview");
+  return autopilot === "OFF" ? say("channelsV2.autopilotOff") : "";
+}
+
+export type Tone = "good" | "bad" | "low" | undefined;
+export const toneOf = (value: number | null | undefined): Tone => (!value ? undefined : value > 0 ? "good" : "bad");
+
+/** One "name: value" line of a block; an unknown value is said in words. */
+export function Fact({ label, tone, children }: { label: string; tone?: Tone; children: ReactNode }) {
+  return <div className={styles.kv}><span>{label}</span><span data-tone={tone}>{children}</span></div>;
+}
+
+export function Block({ title, children }: { title: string; children: ReactNode }) {
+  return <section><h3 className={styles.heading}>{title}</h3><div className={styles.block}>{children}</div></section>;
+}
+
+/** A line that opens another window (`onClick`) or page (`href`). */
+export function ActionRow({ title, caption, danger, href, onClick }: { title: string; caption?: ReactNode; danger?: boolean; href?: string; onClick?: () => void }) {
+  const content = <>
+    <span className={styles.grow}>
+      <span className={styles.name} data-tone={danger ? "bad" : undefined}>{title}</span>
+      {caption ? <small className={styles.caption}>{caption}</small> : null}
+    </span>
+    {danger ? null : <ChevronRight size={18} aria-hidden />}
+  </>;
+  return href
+    ? <Link href={href} className={styles.row}>{content}</Link>
+    : <button type="button" onClick={onClick} className={styles.row}>{content}</button>;
+}

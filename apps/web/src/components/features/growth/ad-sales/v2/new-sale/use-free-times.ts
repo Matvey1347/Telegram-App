@@ -22,23 +22,29 @@ export const saleDays = ({ placementDates, placements }: Pick<NewSale, "placemen
 
 type Slot = { at: number; free: Map<string, boolean> };
 
-/** Advertising slots by day and time. Counted once per answer: a network has thousands of them, too many for every key press. */
+/**
+ * Advertising slots by day and time, and the places of a channel that are taken by a post of any kind or by a sold ad.
+ * Counted once per answer: a network has thousands of them, too many for every key press.
+ */
 function slotsByDay(answers: (TelegramPublicationSlotOccurrencesByChannel | undefined)[], timezone: string) {
-  const days = new Map<string, Map<string, Slot>>(), places = new Map<string, [string, string]>();
+  const days = new Map<string, Map<string, Slot>>(), places = new Map<string, [string, string]>(), taken = new Set<string>();
   const place = (at: string) => places.get(at) ?? places.set(at, [channelLocalDateKey(at, timezone), channelLocalTime(at, timezone)]).get(at)!;
   for (const answer of answers) for (const [channel, items] of Object.entries(answer ?? {})) for (const item of items) {
-    if (item.kind !== "AD") continue;
+    const busy = item.state === "OCCUPIED" || Boolean(item.adSold);
+    if (item.kind !== "AD" && !busy) continue;
     const [date, time] = place(item.scheduledAt);
+    if (busy) taken.add([channel, date, time].join());
+    if (item.kind !== "AD") continue;
     const day = days.get(date) ?? days.set(date, new Map()).get(date)!;
     const slot = day.get(time) ?? day.set(time, { at: Date.parse(item.scheduledAt), free: new Map() }).get(time)!;
     slot.free.set(channel, item.state === "AVAILABLE" && !item.adSold && slot.free.get(channel) !== false);
   }
-  return days;
+  return { days, taken };
 }
 
 /** Times of one day that are free in every channel. The answer may be old: a time that has passed since is not free. */
-const freeTimes = (slots: ReturnType<typeof slotsByDay>, date: string, ids: string[]) =>
-  [...slots.get(date) ?? []].filter(([, slot]) => slot.at > Date.now() && ids.every(id => slot.free.get(id))).map(([time]) => time).sort();
+const freeTimes = ({ days }: ReturnType<typeof slotsByDay>, date: string, ids: string[]) =>
+  [...days.get(date) ?? []].filter(([, slot]) => slot.at > Date.now() && ids.every(id => slot.free.get(id))).map(([time]) => time).sort();
 
 export type FreeTimes = ReturnType<typeof useFreeTimes>;
 
@@ -96,7 +102,11 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
     const fresh = slotsByDay(answers, timezone);
     return open.every(({ date, time }) => freeTimes(fresh, date, ids).includes(time));
   };
-  return { today, timezone, free, nearest, status, missing, pending, stillFree };
+  /** Why a time cannot be free in this channel, as far as its schedule tells. */
+  const problemAt = (channelId: string, date: string, time: string) =>
+    slots.taken.has([channelId, date, time].join()) ? "taken" as const
+      : zonedDateTimeToUtc(date, time, timezone).getTime() <= Date.now() ? "past" as const : null;
+  return { today, timezone, free, nearest, status, missing, problemAt, pending, stillFree };
 }
 
 /**

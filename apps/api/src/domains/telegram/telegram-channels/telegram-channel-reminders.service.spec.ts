@@ -206,13 +206,12 @@ describe('publication notification settings', () => {
       'Второй канал · вышло 4 из 4',
     ]);
     for (const confirmation of [preview.scheduledConfirmation, preview.publishedConfirmation]) {
+      expect(confirmation[0]).toEqual({ text: 'Пост «Зразок публікації»:', strong: true });
       expect(confirmation).toContainEqual(expect.objectContaining({
         icon: expect.objectContaining({ telegramCustomEmojiId: '42' }),
         parts: expect.arrayContaining([{ text: 'One', href: 'https://t.me/one', strong: true }]),
       }));
     }
-    expect(preview.scheduledConfirmation[0].parts?.[0].text).toBe('Пост заплановано');
-    expect(preview.publishedConfirmation[0].parts?.[0].text).toBe('Пости опубліковано');
     expect(prisma.workspace.update).not.toHaveBeenCalled();
   });
 });

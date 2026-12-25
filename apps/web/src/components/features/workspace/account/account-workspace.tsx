@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Send, UserRound } from "lucide-react";
+import { KeyRound, UserRound } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import {
   Button,
   Card,
-  CustomSelect,
   ErrorState,
   FormError,
   FormField,
@@ -17,16 +16,13 @@ import {
   LoadingState,
   PageHeader,
 } from "@/components/ui/primitives";
-import { accountApi, telegramUserAccountsApi } from "@/lib/api";
+import { accountApi } from "@/lib/api";
 import {
   accountKeys,
   authKeys,
   memberKeys,
-  telegramAccountKeys,
 } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { SettingRows } from "@/components/ui/v2/setting-rows";
 import { AppearanceSettings } from "./appearance-settings";
 import { localizedAccountError } from "@/lib/features/workspace/account-error";
 
@@ -35,38 +31,19 @@ const IconPicker = dynamic(() =>
 );
 
 type AccountTab = "profile" | "password";
-type IdentityMode = "username" | "account";
 type ProfileValues = {
   name: string;
   email: string;
-  telegramUsername: string;
-  telegramUserAccountIds: string[];
 };
 type PasswordValues = {
   currentPassword: string;
   newPassword: string;
   confirmNewPassword: string;
 };
-type ProfileTelegramAccount = {
-  id: string;
-  label: string;
-  username?: string | null;
-  firstName?: string | null;
-  lastName?: string | null;
-  photoUrl?: string | null;
-  assignedMember?: { userId: string } | null;
-};
-
-const accountTitle = (account: ProfileTelegramAccount) =>
-  [account.firstName, account.lastName].filter(Boolean).join(" ") ||
-  account.label;
-
 export function AccountWorkspace() {
   const { t } = useI18n();
-  const isV2 = useIsV2();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<AccountTab>("profile");
-  const [identityMode, setIdentityMode] = useState<IdentityMode>("username");
   const [profileError, setProfileError] = useState<unknown>(null);
   const [passwordError, setPasswordError] = useState<unknown>(null);
   const [avatarIconId, setAvatarIconId] = useState<string | null>(null);
@@ -74,18 +51,10 @@ export function AccountWorkspace() {
     queryKey: accountKeys.me(),
     queryFn: accountApi.me,
   });
-  const telegramAccounts = useQuery({
-    queryKey: telegramAccountKeys.accounts(),
-    queryFn: telegramUserAccountsApi.list,
-    enabled: tab === "profile" && identityMode === "account",
-  });
   const profileForm = useForm<ProfileValues>({
     values: {
       name: account.data?.name ?? "",
       email: account.data?.email ?? "",
-      telegramUsername: account.data?.telegramUsername ?? "",
-      telegramUserAccountIds:
-        account.data?.assignedTelegramUserAccounts?.map(({ id }) => id) ?? [],
     },
   });
   const passwordForm = useForm<PasswordValues>();
@@ -93,42 +62,11 @@ export function AccountWorkspace() {
   useEffect(() => {
     if (!account.data) return;
     // Async account data hydrates controls outside react-hook-form.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setAvatarIconId(
       account.data.avatarIconId ?? account.data.avatarIcon?.id ?? null,
     );
-    setIdentityMode(
-      account.data.assignedTelegramUserAccounts?.length
-        ? "account"
-        : "username",
-    );
   }, [account.data]);
-
-  const availableAccounts = useMemo(() => {
-    const profileAccounts = account.data?.assignedTelegramUserAccounts ?? [];
-    const assignedIds = new Set(profileAccounts.map(({ id }) => id));
-    const workspaceAccounts = (telegramAccounts.data ?? []).filter(
-      (item) =>
-        !item.assignedMember ||
-        item.assignedMember.userId === account.data?.id ||
-        assignedIds.has(item.id),
-    );
-    return [
-      ...profileAccounts,
-      ...workspaceAccounts.filter(({ id }) => !assignedIds.has(id)),
-    ];
-  }, [
-    account.data?.id,
-    account.data?.assignedTelegramUserAccounts,
-    telegramAccounts.data,
-  ]);
-  const selectedAccountId =
-    useWatch({
-      control: profileForm.control,
-      name: "telegramUserAccountIds",
-    })?.[0] ?? "";
-  const selectedAccount = availableAccounts.find(
-    ({ id }) => id === selectedAccountId,
-  );
 
   const updateProfile = useMutation({
     mutationFn: accountApi.updateMe,
@@ -139,9 +77,6 @@ export function AccountWorkspace() {
         queryClient.invalidateQueries({ queryKey: authKeys.me() }),
         queryClient.invalidateQueries({ queryKey: accountKeys.shell() }),
         queryClient.invalidateQueries({ queryKey: memberKeys.members() }),
-        queryClient.invalidateQueries({
-          queryKey: telegramAccountKeys.accounts(),
-        }),
       ]);
     },
     onError: setProfileError,
@@ -155,7 +90,6 @@ export function AccountWorkspace() {
     onError: setPasswordError,
   });
 
-  // Hoisted: both designs render the same forms. account.data is set wherever they are called.
   function renderProfile() {
     return account.data ? (
       <ProfileForm
@@ -163,14 +97,6 @@ export function AccountWorkspace() {
         form={profileForm}
         avatarIconId={avatarIconId}
         setAvatarIconId={setAvatarIconId}
-        identityMode={identityMode}
-        setIdentityMode={setIdentityMode}
-        accounts={availableAccounts}
-        accountsLoading={telegramAccounts.isLoading}
-        accountsError={telegramAccounts.isError}
-        retryAccounts={() => void telegramAccounts.refetch()}
-        selectedAccount={selectedAccount}
-        selectedAccountId={selectedAccountId}
         error={
           profileError
             ? localizedAccountError(
@@ -186,14 +112,6 @@ export function AccountWorkspace() {
             name: values.name,
             email: values.email,
             avatarIconId,
-            telegramUsername:
-              identityMode === "username"
-                ? values.telegramUsername.trim() || null
-                : null,
-            telegramUserAccountIds:
-              identityMode === "account" && selectedAccountId
-                ? [selectedAccountId]
-                : [],
           })
         }
       />
@@ -229,7 +147,7 @@ export function AccountWorkspace() {
         title={t("account.page.title")}
         subtitle={t("account.page.subtitle")}
       />
-      {isV2 ? null : <div
+      <div
         className="mb-4 inline-flex w-full rounded-xl border border-neutral-800 bg-neutral-900/60 p-1 sm:w-auto"
         role="tablist"
         aria-label={t("account.sections")}
@@ -246,7 +164,7 @@ export function AccountWorkspace() {
           icon={<KeyRound size={16} />}
           label={t("account.tabs.password")}
         />
-      </div>}
+      </div>
       {account.isError && !account.data ? (
         <Card className="max-w-3xl space-y-3">
           <ErrorState text={t("account.errors.loadProfile")} />
@@ -256,16 +174,6 @@ export function AccountWorkspace() {
         </Card>
       ) : account.isLoading || !account.data ? (
         <LoadingState />
-      ) : isV2 ? (
-        <>
-          <SettingRows
-            rows={[
-              { id: "profile", title: t("account.tabs.profile"), caption: account.data.email, content: renderProfile() },
-              { id: "password", title: t("account.tabs.password"), content: renderPassword() },
-            ]}
-          />
-          <AppearanceSettings />
-        </>
       ) : tab === "profile" ? (
         <>
           {renderProfile()}
@@ -283,14 +191,6 @@ function ProfileForm({
   form,
   avatarIconId,
   setAvatarIconId,
-  identityMode,
-  setIdentityMode,
-  accounts,
-  accountsLoading,
-  accountsError,
-  retryAccounts,
-  selectedAccount,
-  selectedAccountId,
   error,
   pending,
   onSubmit,
@@ -299,14 +199,6 @@ function ProfileForm({
   form: ReturnType<typeof useForm<ProfileValues>>;
   avatarIconId: string | null;
   setAvatarIconId: (id: string | null) => void;
-  identityMode: IdentityMode;
-  setIdentityMode: (mode: IdentityMode) => void;
-  accounts: ProfileTelegramAccount[];
-  accountsLoading: boolean;
-  accountsError: boolean;
-  retryAccounts: () => void;
-  selectedAccount?: ProfileTelegramAccount;
-  selectedAccountId: string;
   error: string;
   pending: boolean;
   onSubmit: (values: ProfileValues) => void;
@@ -321,7 +213,8 @@ function ProfileForm({
             iconId={avatarIconId}
             icon={data.avatarPresentation}
             onChange={setAvatarIconId}
-            buttonLabel={t("account.avatar.change")}
+            iconOnly
+            ariaLabel={t("account.avatar.change")}
             className="!h-14 !w-14 !overflow-hidden !rounded-xl !border-neutral-700 !bg-neutral-950 text-xl"
             iconClassName="!h-full !w-full !rounded-xl !border-0 !bg-transparent"
           />
@@ -367,96 +260,6 @@ function ProfileForm({
             />
           </FormField>
         </div>
-        <section
-          className="space-y-3 border-t border-neutral-800 pt-4"
-          aria-labelledby="telegram-title"
-        >
-          <div>
-            <h3 id="telegram-title" className="font-semibold text-white">
-              {t("account.telegram.title")}
-            </h3>
-            <p className="mt-0.5 text-xs text-neutral-500">
-              {t("account.telegram.description")}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-neutral-800 bg-neutral-950/60 p-1">
-            <Mode
-              active={identityMode === "username"}
-              label={t("account.telegram.usernameMode")}
-              onClick={() => {
-                setIdentityMode("username");
-                form.setValue("telegramUserAccountIds", [], {
-                  shouldDirty: true,
-                });
-              }}
-            />
-            <Mode
-              active={identityMode === "account"}
-              label={t("account.telegram.accountMode")}
-              onClick={() => {
-                setIdentityMode("account");
-                form.setValue("telegramUsername", "", { shouldDirty: true });
-              }}
-            />
-          </div>
-          {identityMode === "username" ? (
-            <FormField label={t("account.telegram.username")}>
-              <Input
-                aria-label={t("account.telegram.username")}
-                autoComplete="off"
-                placeholder="@username"
-                {...form.register("telegramUsername")}
-              />
-              <p className="mt-1.5 text-xs text-neutral-500">
-                {t("account.telegram.usernameHelp")}
-              </p>
-            </FormField>
-          ) : (
-            <div className="space-y-2">
-              <FormField label={t("account.telegram.account")}>
-                <CustomSelect
-                  value={selectedAccountId}
-                  onChange={(id) =>
-                    form.setValue("telegramUserAccountIds", id ? [id] : [], {
-                      shouldDirty: true,
-                    })
-                  }
-                  placeholder={
-                    accountsLoading
-                      ? t("account.telegram.loadingAccounts")
-                      : t("account.telegram.selectAccount")
-                  }
-                  disabled={accountsLoading || !accounts.length}
-                  options={accounts.map((item) => ({
-                    value: item.id,
-                    label: accountTitle(item),
-                    meta: item.username
-                      ? `@${item.username.replace(/^@/, "")}`
-                      : item.label,
-                    iconUrl: item.photoUrl ?? undefined,
-                    iconFallback: accountTitle(item),
-                  }))}
-                />
-              </FormField>
-              {accountsError ? (
-                <div className="space-y-2">
-                  <ErrorState text={t("account.errors.loadTelegramAccounts")} />
-                  <Button variant="secondary" onClick={retryAccounts}>
-                    {t("account.actions.retry")}
-                  </Button>
-                </div>
-              ) : selectedAccount ? (
-                <SelectedAccount account={selectedAccount} />
-              ) : (
-                <p className="rounded-lg border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
-                  {accounts.length
-                    ? t("account.telegram.selectPrompt")
-                    : t("account.telegram.noneAvailable")}
-                </p>
-              )}
-            </div>
-          )}
-        </section>
         <FormError message={error} />
         <div className="flex justify-end">
           <Button type="submit" disabled={pending}>
@@ -589,54 +392,5 @@ function Tab({
       {icon}
       {label}
     </button>
-  );
-}
-function Mode({
-  active,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`rounded-md px-3 py-2 text-sm font-medium ${active ? "bg-neutral-700 text-white" : "text-neutral-400 hover:text-neutral-200"}`}
-    >
-      {label}
-    </button>
-  );
-}
-function SelectedAccount({ account }: { account: ProfileTelegramAccount }) {
-  const { t } = useI18n();
-  return (
-    <div className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-neutral-700 bg-neutral-800">
-        {account.photoUrl ? (
-          <img
-            src={account.photoUrl}
-            alt=""
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <Send size={18} className="text-sky-300" />
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{accountTitle(account)}</p>
-        <p className="truncate text-xs text-neutral-500">
-          {account.username
-            ? `@${account.username.replace(/^@/, "")}`
-            : account.label}
-        </p>
-      </div>
-      <span className="rounded-full border border-emerald-800 bg-emerald-950/40 px-2 py-1 text-xs text-emerald-300">
-        {t("account.telegram.connected")}
-      </span>
-    </div>
   );
 }

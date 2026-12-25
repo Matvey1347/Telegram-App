@@ -7,6 +7,9 @@ import { invalidateTelegramAdSaleReads } from "@/lib/features/growth/telegram-ad
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
 import { useId, useState } from "react";
 import type { Transaction } from "@/lib/api";
+import rowTexts from "@/i18n/locales/en/workspace-roles";
+import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatDate } from "@/lib/date-format";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
@@ -33,21 +36,25 @@ export function paymentNeedsReview(payment: LinkedPayment, ledgerDate: string) {
   return payment.kind === "payment" && Date.parse(ledgerDate) !== Date.parse(payment.paidAt);
 }
 
-function allocationDates(payment: LinkedPayment, timezone?: string) {
+function allocationDates(payment: LinkedPayment, timezone?: string, locale?: string) {
   return [...new Set(payment.allocations
     .filter((allocation) => allocation.recognized)
-    .map((allocation) => formatDate(allocation.date, undefined, timezone)))];
+    .map((allocation) => formatDate(allocation.date, locale, timezone)))];
 }
 
 export function LinkedAdSaleDateSummary({ transaction, timezone }: {
   transaction: Transaction;
   timezone?: string;
 }) {
+  const i18n = useOptionalI18n();
+  const text = (key: keyof typeof rowTexts, values?: TranslationValues) =>
+    i18n ? i18n.t(key, values) : interpolateTranslation(rowTexts[key], values);
   const payment = transaction.adSalePayment;
   if (!payment) return null;
+  const day = (value: string) => formatDate(value, i18n?.locale, timezone);
   const dates = payment.externalCashDateRecognition
-    ? [formatDate(payment.paidAt, undefined, timezone)]
-    : allocationDates(payment, timezone);
+    ? [day(payment.paidAt)]
+    : allocationDates(payment, timezone, i18n?.locale);
   const active = linkedAdSaleEditable(payment);
   const ledgerDateDiffers = paymentNeedsReview(payment, transaction.date);
   return (
@@ -58,16 +65,16 @@ export function LinkedAdSaleDateSummary({ transaction, timezone }: {
       <p className="break-words">
         {active
           ? dates.length > 0
-            ? `Revenue: ${dates.join(", ")}`
-            : "No recognized advertising revenue"
-          : payment.kind === "reversal" ? "Payment reversal" : "Voided payment"}
+            ? text("common.financeRow.revenue", { dates: dates.join(", ") })
+            : text("common.financeRow.noRevenue")
+          : text(payment.kind === "reversal" ? "common.financeRow.reversal" : "common.financeRow.voided")}
       </p>
       <p>
-        {payment.kind === "reversal" ? "Reversed" : "Paid"}: {formatDate(payment.kind === "reversal" ? transaction.date : payment.paidAt, undefined, timezone)}
-        {active && payment.allocations.some((allocation) => allocation.recognized && !allocation.confirmed) ? " · Includes scheduled revenue" : ""}
-        {active && payment.unallocatedAmount > 0 ? " · Unrecognized cash" : ""}
+        {text(payment.kind === "reversal" ? "common.financeRow.reversed" : "common.financeRow.paid")}: {day(payment.kind === "reversal" ? transaction.date : payment.paidAt)}
+        {active && payment.allocations.some((allocation) => allocation.recognized && !allocation.confirmed) ? ` · ${text("common.financeRow.scheduled")}` : ""}
+        {active && payment.unallocatedAmount > 0 ? ` · ${text("common.financeRow.unrecognized")}` : ""}
       </p>
-      {ledgerDateDiffers && <p className="text-amber-300">Ledger date: {formatDate(transaction.date, undefined, timezone)} · Requires review</p>}
+      {ledgerDateDiffers && <p className="text-amber-300">{text("common.financeRow.ledger", { date: day(transaction.date) })}</p>}
     </div>
   );
 }
