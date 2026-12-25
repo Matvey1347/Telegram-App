@@ -1,4 +1,5 @@
 import { readDashboardCalendar } from './telegram-dashboard-calendar';
+import { readAdTopAt, readPostsUnderTops } from './telegram-ad-tops';
 import {
   BadRequestException,
   Injectable,
@@ -250,6 +251,23 @@ export class TelegramPublicationSchedulesService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
   }
+  async adTop(userId: string, channelId: string, at: string) {
+    const workspaceId = await this.workspaceId(userId);
+    await this.channel(workspaceId, channelId);
+    return readAdTopAt(
+      this.prisma,
+      { workspaceId, telegramChannelId: channelId },
+      new Date(at),
+    );
+  }
+
+  async postsUnderTops(
+    userId: string,
+    ads: { channelId: string; at: string; minutes: number }[],
+  ) {
+    return readPostsUnderTops(this.prisma, await this.workspaceId(userId), ads);
+  }
+
   async assignment(userId: string, channelId: string) {
     const workspaceId = await this.workspaceId(userId);
     await this.channel(workspaceId, channelId);

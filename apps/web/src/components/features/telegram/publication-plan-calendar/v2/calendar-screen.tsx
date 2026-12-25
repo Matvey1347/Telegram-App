@@ -135,7 +135,7 @@ export function CalendarScreen() {
     {typeof panel==="object" && ("day" in panel ?
       <Modal open onClose={close} closeLabel={ru?"Закрыть":"Close"} title={heading(panel.day,today,ru)}
         footer={panel.day>=today && <Button className="w-full" onClick={()=>setPanel({add:panel.day})}>{ru?"Добавить на ":"Add on "}{dateLabel(panel.day,ru)}</Button>}>
-        {!partial && kind!=="CONTENT" && data.get(panel.day)?.slots.some(slot=>isOpenSlot(slot,now)) && <p className="mb-2 text-sm text-neutral-500">{ru?"Серое время свободно. Нажми, чтобы занять.":"Grey time is free. Press it to fill it."}</p>}
+        {!partial && kind!=="CONTENT" && data.get(panel.day)?.slots.some(slot=>!slot.top && isOpenSlot(slot,now)) && <p className="mb-2 text-sm text-neutral-500">{ru?"Серое время свободно. Нажми, чтобы занять.":"Grey time is free. Press it to fill it."}</p>}
         <ChannelDay d={panel.day} p={p} inWindow/></Modal> :
       "add" in panel ? <AddWindow day={panel.add} slot={panel.slot} channel={channels.find(c=>c.id===panel.slot?.channelId)}
         today={today} ru={ru} access={workspace?.access} close={close}/> :

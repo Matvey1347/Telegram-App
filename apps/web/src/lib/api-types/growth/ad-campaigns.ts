@@ -37,6 +37,9 @@ export type Promo = {
   status: "draft" | "active" | "archived";
   archivedAt?: string | null;
   isClient?: boolean;
+  /** The CRM client a client promo is made for; its avatar stands on the card. */
+  advertiserId?: string | null;
+  advertiser?: { id: string; displayName: string; photoUrl?: string | null } | null;
   telegramChannel?: TelegramChannel | null;
   createdByUser?: { id: string; name?: string | null } | null;
 };

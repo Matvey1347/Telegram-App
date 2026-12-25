@@ -10,7 +10,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useI18n } from "@/providers/i18n-provider";
 import { productPrice } from "../../ad-sale-placement-draft";
-import { counted, type NewSale } from "./shared";
+import { counted, subscribers, type NewSale } from "./shared";
 import { channelName } from "@/lib/channel-name";
 
 const SEARCH_FROM = 12;
@@ -36,7 +36,7 @@ export function WhereStep({ sale, channels, networks }: { sale: NewSale; channel
     for (const id of ids) if (remove) next.delete(id); else next.add(id);
     choose(next);
   };
-  const people = (count: number) => t("newSale.subscribers", { count: count.toLocaleString(locale) });
+  const people = (count: number) => subscribers(i18n, count);
   const groups = networks.filter(network => network.systemKey !== "ALL")
     .map(network => ({ id: network.id, name: network.name, icon: network.iconPresentation, ids: network.channels.map(channel => channel.id).filter(id => all.includes(id)) }))
     .filter(group => group.ids.length > 0);

@@ -26,6 +26,10 @@ export function TelegramPostMediaUpload({
   browseLabel,
   sizeHint,
   removeLabel = "Remove media",
+  uploadingLabel = "Uploading media…",
+  urlPlaceholder = "Direct image, video or GIF URL",
+  addLabel = "Add",
+  limitHint = (count) => `Up to ${count} photos/videos; GIF is sent separately.`,
   showUrlInput = true,
   onUploadingChange,
 }: {
@@ -43,6 +47,10 @@ export function TelegramPostMediaUpload({
   browseLabel?: string;
   sizeHint?: string;
   removeLabel?: string;
+  uploadingLabel?: string;
+  urlPlaceholder?: string;
+  addLabel?: string;
+  limitHint?: (count: number) => string;
   showUrlInput?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
 }) {
@@ -181,7 +189,7 @@ export function TelegramPostMediaUpload({
                 <FileUp size={18} />
               )}
               {uploading
-                ? "Uploading media…"
+                ? uploadingLabel
                 : (dropPrompt ?? "Drop or paste photos, video or GIF")}
             </span>
             <button
@@ -217,7 +225,7 @@ export function TelegramPostMediaUpload({
               <Input
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
-                placeholder="Direct image, video or GIF URL"
+                placeholder={urlPlaceholder}
                 disabled={locked}
               />
               <Button
@@ -228,7 +236,7 @@ export function TelegramPostMediaUpload({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Link2 size={15} />
-                  Add
+                  {addLabel}
                 </span>
               </Button>
             </div>
@@ -266,7 +274,7 @@ export function TelegramPostMediaUpload({
       {!readOnly && value.length < itemLimit ? (
         <p className="mt-1 text-xs text-neutral-500">
           <Plus size={11} className="mr-1 inline" />
-          Up to {itemLimit} photos/videos; GIF is sent separately.
+          {limitHint(itemLimit)}
         </p>
       ) : null}
     </FormField>
