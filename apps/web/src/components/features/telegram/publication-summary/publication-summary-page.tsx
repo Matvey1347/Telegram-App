@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import type { PublicationSummaryChannel } from "@telegram-system/shared";
 import Link from "@/components/navigation/link";
 import { AppShell } from "@/components/layout/app-shell";
@@ -67,6 +67,9 @@ function ChannelRow({ channel, costDays }: { channel: PublicationSummaryChannel;
     : <div className={styles.row}>{content}</div>;
 }
 
+const watchOnline = (notify: () => void) => onlineManager.subscribe(notify);
+const isOnline = () => onlineManager.isOnline();
+
 /** Every channel at once: what is in stock, until when the bot has posts, and what a post costs. */
 function PublicationSummary() {
   const { t } = useI18n();
@@ -79,10 +82,13 @@ function PublicationSummary() {
     gcTime: 0,
     placeholderData: undefined,
   });
+  const online = useSyncExternalStore(watchOnline, isOnline, () => true);
   const loaded = summary.data?.channels;
   const { channels, settling } = useChannelOrder(useMemo(() => loaded ?? [], [loaded]));
-  // Prices need the right as it is now and an answer the last refresh did not fail to replace.
-  const cost = canSeeCost && !summary.isError ? summary.data?.cost : undefined;
+  // Prices need the right as it is now and a server that can still take them back: offline, a paused
+  // or a failed refresh would leave them on screen for as long as the page stays open.
+  const fresh = online && summary.fetchStatus !== "paused" && !summary.isError;
+  const cost = canSeeCost && fresh ? summary.data?.cost : undefined;
   if (summary.isPending || (settling && channels.length > 1)) return <LoadingState />;
   if (!loaded) return <ErrorState text={t("telegram.posts.summary.error")} onRetry={() => void summary.refetch()} />;
   if (!channels.length) return <EmptyState text={t("telegram.posts.summary.empty")} />;

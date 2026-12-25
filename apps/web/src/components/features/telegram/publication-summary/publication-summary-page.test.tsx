@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PublicationSummary, PublicationSummaryChannel } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -138,6 +138,34 @@ describe("publications summary", () => {
     render(page(client));
     expect(await screen.findByRole("alert")).toBeVisible();
     expect(screen.queryByText(price)).toBeNull();
+  });
+
+  it.each([["kept", reader], ["taken away", { isOwner: false, permissionKeys: [] }]])("shows no price offline with the right %s", async (_, access) => {
+    const client = newClient();
+    mocks.get.mockResolvedValue({ data: priced });
+    const view = render(page(client));
+    expect((await rows())[0]).toMatch(price);
+    try {
+      act(() => onlineManager.setOnline(false));
+      mocks.access = access;
+      view.rerender(page(client));
+      // The refresh waits for the network, so nothing fails and nothing replaces the answer.
+      act(() => { void client.invalidateQueries(); });
+      await waitFor(() => expect(screen.queryByText(price)).toBeNull());
+    } finally { act(() => onlineManager.setOnline(true)); }
+  });
+
+  it("keeps the rows in place when a refresh changes the subscribers", async () => {
+    const client = newClient();
+    const summary = (a: number, b: number) => ({ data: { channels: [channel("a", { currentSubscribersCount: a }), channel("b", { currentSubscribersCount: b, drafts: b })] } });
+    mocks.get.mockResolvedValue(summary(9, 5));
+    render(page(client));
+    const names = async () => (await rows()).map((text) => text?.match(/Канал (\w)/)?.[1]);
+    expect(await names()).toEqual(["a", "b"]);
+    mocks.get.mockResolvedValue(summary(9, 50));
+    await act(() => client.invalidateQueries());
+    await waitFor(async () => expect((await rows())[1]).toContain("Черновики 50"));
+    expect(await names()).toEqual(["a", "b"]);
   });
 
   it("has no price column when the server sends no price", async () => {
