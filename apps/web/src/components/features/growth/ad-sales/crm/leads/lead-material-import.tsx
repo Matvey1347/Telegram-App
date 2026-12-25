@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { invalidateLeadResults } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 type MaterialRow = {
   externalMessageId: string;
   text: string;
@@ -58,6 +59,7 @@ export function LeadMaterialImport({
   source: string;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const client = useQueryClient();
   const [rows, setRows] = useState([empty()]);
@@ -82,9 +84,9 @@ export function LeadMaterialImport({
       },
       {
         successMessage: (data) =>
-          `${t("Materials imported.")} Changed ${data.changed} · Unchanged ${data.unchanged} · Filtered ${data.filtered} · ${data.gap ? "Coverage gap remains" : "No gap reported"}`,
+          `${t(tx("Materials imported."))} Changed ${data.changed} · Unchanged ${data.unchanged} · Filtered ${data.filtered} · ${data.gap ? tx("Coverage gap remains") : tx("No gap reported")}`,
         errorMessage: t(
-          "Materials were not imported. Check source grants, limits and original identities.",
+          tx("Materials were not imported. Check source grants, limits and original identities."),
         ),
       },
     );
@@ -93,7 +95,7 @@ export function LeadMaterialImport({
   return (
     <Modal
       open
-      title={t("Import permitted materials")}
+      title={t(tx("Import permitted materials"))}
       onClose={onClose}
       loading={action.pending}
       footer={
@@ -102,7 +104,7 @@ export function LeadMaterialImport({
           loading={action.pending}
           onClick={() => void submit()}
         >
-          {t("Import materials")}
+          {t(tx("Import materials"))}
         </Button>
       }
     >
@@ -115,7 +117,7 @@ export function LeadMaterialImport({
       >
         <p className="text-sm text-neutral-400">
           {t(
-            "Up to 20 text materials from an approved source. No media downloads, AI calls or messages are triggered.",
+            tx("Up to 20 text materials from an approved source. No media downloads, AI calls or messages are triggered."),
           )}
         </p>
         {rows.map((row, i) => (
@@ -123,10 +125,10 @@ export function LeadMaterialImport({
             key={i}
             className="space-y-3 border-t border-neutral-800 pt-3"
           >
-            <legend className="text-sm">Material {i + 1}</legend>
-            <FormField label={t("External message ID")}>
+            <legend className="text-sm">{tx("Material")}{" "}{i + 1}</legend>
+            <FormField label={t(tx("External message ID"))}>
               <Input
-                aria-label={`Material ${i + 1} message ID`}
+                aria-label={tx("Material {n} message ID", { n: i + 1 })}
                 value={row.externalMessageId}
                 maxLength={120}
                 onChange={(e) =>
@@ -134,9 +136,9 @@ export function LeadMaterialImport({
                 }
               />
             </FormField>
-            <FormField label={t("Permitted source text")}>
+            <FormField label={t(tx("Permitted source text"))}>
               <Textarea
-                aria-label={`Material ${i + 1} text`}
+                aria-label={tx("Material {n} text", { n: i + 1 })}
                 value={row.text}
                 maxLength={4096}
                 rows={4}
@@ -144,24 +146,24 @@ export function LeadMaterialImport({
               />
             </FormField>
             <div className="grid grid-cols-2 gap-3">
-              <FormField label={t("Published date (UTC)")}>
+              <FormField label={t(tx("Published date (UTC)"))}>
                 <DateInput
-                  aria-label={`Material ${i + 1} date`}
+                  aria-label={tx("Material {n} date", { n: i + 1 })}
                   value={row.date}
                   onChange={(e) => update(i, { date: e.target.value })}
                 />
               </FormField>
-              <FormField label={t("Time (UTC)")}>
+              <FormField label={t(tx("Time (UTC)"))}>
                 <TimeInput
-                  aria-label={`Material ${i + 1} time`}
+                  aria-label={tx("Material {n} time", { n: i + 1 })}
                   value={row.time}
                   onChange={(e) => update(i, { time: e.target.value })}
                 />
               </FormField>
             </div>
-            <FormField label={t("Original message link (optional)")}>
+            <FormField label={t(tx("Original message link (optional)"))}>
               <Input
-                aria-label={`Material ${i + 1} original link`}
+                aria-label={tx("Material {n} original link", { n: i + 1 })}
                 value={row.messageUrl}
                 maxLength={500}
                 onChange={(e) => update(i, { messageUrl: e.target.value })}
@@ -174,7 +176,7 @@ export function LeadMaterialImport({
                 type="button"
                 onClick={() => setRows(rows.filter((_, n) => n !== i))}
               >
-                {t("Remove material")}
+                {t(tx("Remove material"))}
               </Button>
             ) : null}
           </fieldset>
@@ -187,13 +189,13 @@ export function LeadMaterialImport({
             disabled={rows.length >= 20}
             onClick={() => setRows([...rows, empty()])}
           >
-            {t("Add material")}
+            {t(tx("Add material"))}
           </Button>
         </div>
         {validation ? (
           <p role="alert">
             {t(
-              "Provide a valid message ID, text and UTC publication date for every material.",
+              tx("Provide a valid message ID, text and UTC publication date for every material."),
             )}
           </p>
         ) : null}

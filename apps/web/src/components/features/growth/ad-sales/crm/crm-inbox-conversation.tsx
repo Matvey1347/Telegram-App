@@ -14,6 +14,7 @@ import { useCrmSalesWorkflow } from "@/lib/features/growth/use-crm-sales-workflo
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useCrmConversationActivity } from "./use-crm-conversation-activity";
 import { CrmMessageThread } from "./crm-message-thread";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmInboxConversation({ conversationId, peerId, canSendManual, onBack, onOpenDetails, displayName, photoUrl, detailsOpen }: {
   conversationId: string;
@@ -25,6 +26,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   photoUrl?: string | null;
   detailsOpen?: boolean;
 }) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const client = useQueryClient();
   useEffect(() => {
@@ -46,20 +48,20 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   [account, peerTelegramUserId]);
   const doNotContact = workflow.data?.outreachBlockedReason === "DO_NOT_CONTACT";
   const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && account.crmSendEnabled);
-  const disabledReason = doNotContact ? t("crmSales.dnc") : workflow.isLoading ? t("crmSales.loading") : workflow.error ? t("crmSales.loadError") : !canSendManual ? "You do not have permission to send manual CRM messages."
-    : accounts.error ? "Telegram account status could not be loaded. Sending is unavailable."
-    : accounts.isLoading ? "Loading Telegram account…" : "The Telegram account is disconnected, inactive or CRM Send is off.";
+  const disabledReason = doNotContact ? t("crmSales.dnc") : workflow.isLoading ? t("crmSales.loading") : workflow.error ? t("crmSales.loadError") : !canSendManual ? tx("You do not have permission to send manual CRM messages.")
+    : accounts.error ? tx("Telegram account status could not be loaded. Sending is unavailable.")
+    : accounts.isLoading ? tx("Loading Telegram account…") : tx("The Telegram account is disconnected, inactive or CRM Send is off.");
   const name = displayName || (selected ? [selected.peer.firstName, selected.peer.lastName].filter(Boolean).join(" ") ||
-    (selected.peer.username ? `@${selected.peer.username}` : "Telegram contact") : "Conversation");
-  const back = <button type="button" aria-label="Back to inbox" onClick={onBack}
+    (selected.peer.username ? `@${selected.peer.username}` : tx("Telegram contact")) : "Conversation");
+  const back = <button type="button" aria-label={tx("Back to inbox")} onClick={onBack}
     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--chat-icon,#d4d4d4)] hover:bg-[var(--chat-icon-hover,#262626)]"><ChevronLeft size={20} /></button>;
   if (query.isLoading) return <div className="flex h-full min-h-0 flex-col">
     <header className="flex shrink-0 items-center gap-2 border-b border-neutral-800 bg-neutral-900/95 px-3 py-2">{back}<IconAvatar label={name} size="md" className="!rounded-full" icon={photoUrl ? { type: "image", id: conversationId, url: photoUrl, name } : null} /><h2 className="truncate text-sm font-semibold text-white">{name}</h2></header>
-    <p role="status" className="m-auto text-sm text-neutral-400">Loading messages…</p>
-    <div className="shrink-0 border-t border-neutral-800 bg-neutral-900/95 p-3"><textarea disabled aria-label="Message" placeholder="Write a message…" rows={2} className="block w-full resize-none rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm" /></div>
+    <p role="status" className="m-auto text-sm text-neutral-400">{tx("Loading messages…")}</p>
+    <div className="shrink-0 border-t border-neutral-800 bg-neutral-900/95 p-3"><textarea disabled aria-label={tx("Message")} placeholder={tx("Write a message…")} rows={2} className="block w-full resize-none rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm" /></div>
   </div>;
-  if (query.error || !selected) return <div className="flex h-full min-h-0 flex-col"><div className="p-2">{back}</div><div className="m-auto w-full"><ErrorState text="Не удалось загрузить переписку" onRetry={() => void query.refetch()} /></div></div>;
-  if (peerId && selected.telegramCrmPeerId !== peerId) return <div className="p-4">{back}<p role="alert" className="mt-4 text-sm text-amber-300">This link no longer matches the selected Telegram contact.</p></div>;
+  if (query.error || !selected) return <div className="flex h-full min-h-0 flex-col"><div className="p-2">{back}</div><div className="m-auto w-full"><ErrorState text={tx("Could not load the chat")} onRetry={() => void query.refetch()} /></div></div>;
+  if (peerId && selected.telegramCrmPeerId !== peerId) return <div className="p-4">{back}<p role="alert" className="mt-4 text-sm text-amber-300">{tx("This link no longer matches the selected Telegram contact.")}</p></div>;
   const cachedPhoto = photoUrl?.startsWith("data:image/webp;") &&
     !selected.peer.photoUrl?.startsWith("data:image/webp;") ? photoUrl : null;
   const selectedPhoto = cachedPhoto ?? selected.peer.photoUrl ?? photoUrl;
@@ -70,13 +72,13 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
     accountAvatar={accountAvatar}
     header={<div className="flex min-w-0 items-center gap-2">
       {back}
-      <button type="button" aria-label={detailsOpen ? "Закрыть профиль" : "Открыть профиль"} aria-expanded={Boolean(detailsOpen)} onClick={onOpenDetails} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 text-left hover:bg-[var(--chat-icon-hover)]">
+      <button type="button" aria-label={detailsOpen ? tx("Close profile") : tx("Open profile")} aria-expanded={Boolean(detailsOpen)} onClick={onOpenDetails} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 text-left hover:bg-[var(--chat-icon-hover)]">
         <IconAvatar label={name} size="md" className="!rounded-full" icon={avatar} />
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-[var(--chat-text)]">{name}</span>
           {activity && <span className="block truncate text-xs text-[var(--chat-details)]">{activity}</span>}
         </span>
       </button>
-      <button type="button" onClick={onOpenDetails} aria-label={detailsOpen ? "Скрыть данные клиента" : "Показать данные клиента"} aria-expanded={Boolean(detailsOpen)} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--chat-icon)] hover:bg-[var(--chat-icon-hover)]"><Info size={20} /></button>
+      <button type="button" onClick={onOpenDetails} aria-label={detailsOpen ? tx("Hide client details") : tx("Show client details")} aria-expanded={Boolean(detailsOpen)} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--chat-icon)] hover:bg-[var(--chat-icon-hover)]"><Info size={20} /></button>
     </div>} />;
 }

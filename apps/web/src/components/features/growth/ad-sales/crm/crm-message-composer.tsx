@@ -24,6 +24,7 @@ import {
   normalizeComposerDraft as normalizeDraft,
   type ComposerDraft,
 } from "./crm-composer-draft";
+import { useUiText } from "@/i18n/ui-text";
 export type CrmComposerApprovalSource = { text: string; aiDraftId: string };
 
 export type CrmMessageComposerHandle = {
@@ -67,6 +68,7 @@ export const CrmMessageComposer = forwardRef<
   },
   ref,
 ) {
+  const tx = useUiText();
   const t = useCopilotText();
   const crmCopy = useCrmSalesCopy();
   const [value, setValue] = useState<ComposerDraft>(emptyDraft);
@@ -152,7 +154,7 @@ export const CrmMessageComposer = forwardRef<
     <CrmInlineMessageEditor key={edit.messageId} edit={edit} disabled={disabled || sending} />
   </div>;
   return (
-    <div role="group" aria-label="Message composer" className={`mx-2 mb-[max(0.5rem,var(--chat-safe-bottom,env(safe-area-inset-bottom)))] mt-1 shrink-0 p-1.5 md:mx-3 ${colors.glass}`}>
+    <div role="group" aria-label={tx("Message composer")} className={`mx-2 mb-[max(0.5rem,var(--chat-safe-bottom,env(safe-area-inset-bottom)))] mt-1 shrink-0 p-1.5 md:mx-3 ${colors.glass}`}>
       {context}
       <div onKeyDown={(event) => {
         if (event.key === "Escape" && templateToken !== undefined) {
@@ -171,7 +173,7 @@ export const CrmMessageComposer = forwardRef<
         )}
         <CrmCompactEditor value={value.text} onChange={updateText} disabled={sending || disabled} onSubmit={() => void submit()} onExpand={() => setEditorOpen(true)}
           leading={extraControls?.(Boolean(value.text))}
-          trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label="Send message" title="Send message" disabled={disabled || sending || dirtyAi || templateToken !== undefined || !value.text.trim() || value.text.length > 4096} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
+          trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label={tx("Send message")} title={tx("Send message")} disabled={disabled || sending || dirtyAi || templateToken !== undefined || !value.text.trim() || value.text.length > 4096} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
         <CrmExpandedMessageEditor open={editorOpen} value={value.text} onChange={updateText}
           disabled={sending || disabled} onClose={() => setEditorOpen(false)} />
       </div>
@@ -190,7 +192,7 @@ export const CrmMessageComposer = forwardRef<
               disabled={sending}
               onClick={() => onReviewAiEdit(value.ai!.aiDraftId, value.text)}
             >
-              {t("Review edited AI text")}
+              {t(tx("Review edited AI text"))}
             </Button>
           ) : null}
         </div>
@@ -198,24 +200,24 @@ export const CrmMessageComposer = forwardRef<
       <Modal
         open={!!pendingInsert}
         onClose={() => setPendingInsert(null)}
-        title={t("Insert approved AI text?")}
+        title={t(tx("Insert approved AI text?"))}
         size="sm"
       >
         <p className="mb-4 text-sm text-neutral-300">
-          {t("Replace the current draft with the approved AI text?")}
+          {t(tx("Replace the current draft with the approved AI text?"))}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => pendingInsert && insert(pendingInsert)}>
-            {t("Replace message draft")}
+            {t(tx("Replace message draft"))}
           </Button>
           <Button variant="secondary" onClick={() => setPendingInsert(null)}>
-            {t("Keep current draft")}
+            {t(tx("Keep current draft"))}
           </Button>
         </div>
       </Modal>
       {value.text.length > 4096 ? (
         <p role="alert" className="text-xs text-rose-300">
-          Telegram messages can contain at most 4096 characters.
+          {tx("Telegram messages can contain at most 4096 characters.")}
         </p>
       ) : null}
     </div>

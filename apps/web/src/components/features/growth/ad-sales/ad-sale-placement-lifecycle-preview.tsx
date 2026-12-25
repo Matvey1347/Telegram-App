@@ -12,6 +12,7 @@ import {
   placementTimer,
 } from "./ad-placement-lifecycle";
 import { countdownDeadline, useCountdownNow } from "./placement-countdown";
+import { useUiText } from "@/i18n/ui-text";
 
 type Placement = TelegramAdSaleListItem["placements"][number];
 
@@ -73,11 +74,12 @@ function ChannelPreview({
   placements: Placement[];
   channelsById: Map<string, TelegramChannel>;
 }) {
+  const tx = useUiText();
   const channels = placements.map((placement) => {
     const channel = channelsById.get(placement.telegramChannelId);
     return {
       id: placement.telegramChannelId,
-      title: channel?.title ?? "Telegram channel",
+      title: channel?.title ?? tx("Telegram channel"),
       photoUrl: channel?.photoUrl ?? null,
     };
   });
@@ -98,6 +100,7 @@ function Status({
   transitionTick: number;
   observedPublishedAt?: number;
 }) {
+  const tx = useUiText();
   const now = Math.max(
     useCountdownNow(countdownDeadline(placement, { animatesPending: true })),
     transitionTick,
@@ -108,12 +111,12 @@ function Status({
   if (justPublished)
     return (
       <p className="mt-0.5 text-xs font-medium text-emerald-300">
-        Published ✅
+        {tx("Published ✅")}
       </p>
     );
-  const timer = placementTimer(placement, now);
+  const timer = placementTimer(placement, now, tx);
   if (!timer) return null;
-  const pending = timer.label === "Publication pending";
+  const pending = timer.label === tx("Publication pending");
   return (
     <p
       className={`mt-0.5 inline-flex items-center gap-1.5 font-mono text-xs tabular-nums ${pending || timer.phase === "deletion" ? "text-amber-300" : "text-neutral-500"}`}
@@ -126,8 +129,8 @@ function Status({
         <Hourglass size={13} aria-hidden="true" />
       )}
       {pending ? (
-        <span aria-label="Publication pending">
-          Publication pending{".".repeat((Math.floor(now / 1_000) % 3) + 1)}
+        <span aria-label={tx("Publication pending")}>
+          {tx("Publication pending")}{".".repeat((Math.floor(now / 1_000) % 3) + 1)}
         </span>
       ) : (
         timer.label
@@ -143,6 +146,7 @@ export function AdSalePlacementLifecyclePreview({
   placements: Placement[];
   channelsById: Map<string, TelegramChannel>;
 }) {
+  const tx = useUiText();
   const previousPublishedRef = useRef(
     new Map(placements.map((item) => [item.id, Boolean(item.publishedAt)])),
   );
@@ -215,7 +219,7 @@ export function AdSalePlacementLifecyclePreview({
             </p>
             {sameChannel ? (
               <p className="mt-0.5 text-xs text-neutral-500">
-                {group.length} placements
+                {group.length}{" "}{tx("placements")}
               </p>
             ) : null}
             {statusPlacement ? (

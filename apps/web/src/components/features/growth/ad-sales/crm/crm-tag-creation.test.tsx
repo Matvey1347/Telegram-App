@@ -16,7 +16,7 @@ async function setup() {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><ToastProvider><CrmTagCreationProvider><Opener /></CrmTagCreationProvider></ToastProvider></QueryClientProvider>);
   await userEvent.click(screen.getByText("open"));
-  await userEvent.type(screen.getByLabelText("Название"), "VIP");
+  await userEvent.type(screen.getByLabelText("Name"), "VIP");
 }
 beforeEach(() => vi.clearAllMocks());
 
@@ -25,9 +25,9 @@ describe("CRM tag modal UX", () => {
     let finish!: () => void;
     vi.mocked(telegramCrmApi.createTag).mockReturnValue(new Promise((resolve) => { finish = () => resolve({ id: "t", name: "VIP", color: "#38bdf8" } as never); }));
     await setup();
-    await userEvent.click(screen.getByRole("button", { name: "Создать тег" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create tag" }));
     expect(await screen.findByRole("dialog")).toHaveAttribute("aria-busy", "true");
-    expect(screen.getByRole("button", { name: "Создать тег" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create tag" })).toBeDisabled();
     expect(screen.queryByText(/Processing|Обработка/)).not.toBeInTheDocument();
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -35,10 +35,10 @@ describe("CRM tag modal UX", () => {
   it("keeps the window open with the typed name and no loader on failure", async () => {
     vi.mocked(telegramCrmApi.createTag).mockRejectedValue(new Error("boom"));
     await setup();
-    await userEvent.click(screen.getByRole("button", { name: "Создать тег" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create tag" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Создать тег" })).toBeEnabled();
-    expect(screen.getByLabelText("Название")).toHaveValue("VIP");
+    expect(screen.getByRole("button", { name: "Create tag" })).toBeEnabled();
+    expect(screen.getByLabelText("Name")).toHaveValue("VIP");
     expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
   });
 });

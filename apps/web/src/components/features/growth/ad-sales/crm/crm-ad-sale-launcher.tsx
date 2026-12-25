@@ -22,6 +22,7 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
 import type { AdSaleModal } from "../ad-sale-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 type SubmitPayload = Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0];
 
@@ -32,6 +33,7 @@ export function CrmAdSaleLauncher({
   open: boolean;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
   const { channels } = useAdSalesChannels(open);
@@ -157,10 +159,10 @@ export function CrmAdSaleLauncher({
       systemBotWorkspaceId={systemBotQuery.data?.currentWorkspaceId}
       submitAdSale={async (payload, workspaceId) => {
         const result = await saleAction.run(() => checkout.mutateAsync({ payload, workspaceId }), {
-          successMessage: `${payload.advertiserName || "Ad sale"}: sale created.`,
+          successMessage: `${payload.advertiserName || tx("Ad sale")}: sale created.`,
           rethrow: true,
         });
-        if (result.status !== "success") throw new Error("Could not create the ad sale.");
+        if (result.status !== "success") throw new Error(tx("Could not create the ad sale."));
         return result.value;
       }}
       submitting={saleAction.pending}

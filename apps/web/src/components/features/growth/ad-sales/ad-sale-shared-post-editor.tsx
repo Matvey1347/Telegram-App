@@ -9,6 +9,7 @@ import {
   type PlacementManagedPostDraft,
 } from "./placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdSaleSharedPostEditor({
   sale,
@@ -23,6 +24,7 @@ export function AdSaleSharedPostEditor({
   onSave: (draft: PlacementManagedPostDraft) => Promise<void>;
   onRecreateViaBot?: () => Promise<void>;
 }) {
+  const tx = useUiText();
   const source = sale.placements.find(
     (placement) => placement.managedPost,
   )?.managedPost;
@@ -30,7 +32,7 @@ export function AdSaleSharedPostEditor({
     (placement) => placement.managedPost?.sourceType === "MTPROTO",
   );
   const [draft, setDraft] = useState<PlacementManagedPostDraft>(() => ({
-    title: source?.title ?? "Advertising post",
+    title: source?.title ?? tx("Advertising post"),
     text: source?.text ?? "",
     imageUrls: source?.imageUrls ?? [],
     mediaItems: source?.mediaItems,
@@ -42,10 +44,10 @@ export function AdSaleSharedPostEditor({
   const botFlow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: `ad-sale-shared-post-${sale.id}`,
-    importContext: "Shared ad sale post",
+    importContext: tx("Shared ad sale post"),
     previewDraft: draft,
     errorCopy: {
-      preview: "Could not send the shared post to the System Bot.",
+      preview: tx("Could not send the shared post to the System Bot."),
     },
   });
 
@@ -58,7 +60,7 @@ export function AdSaleSharedPostEditor({
       setError(
         cause instanceof Error
           ? cause.message
-          : "Could not update the shared post.",
+          : tx("Could not update the shared post."),
       );
     } finally {
       setSaving(false);
@@ -69,10 +71,10 @@ export function AdSaleSharedPostEditor({
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-blue-900/60 bg-blue-950/20 p-4">
-        <h4 className="font-semibold text-white">Shared advertising post</h4>
+        <h4 className="font-semibold text-white">{tx("Shared advertising post")}</h4>
         <p className="mt-1 text-sm text-neutral-400">
-          One save updates the existing post in all {sale.placements.length}{" "}
-          channels. No post is detached, deleted, or recreated.
+          {tx("One save updates the existing post in all")}{" "}{sale.placements.length}{" "}
+          {tx("channels. No post is detached, deleted, or recreated.")}
         </p>
       </div>
       <PlacementPostComposer
@@ -93,8 +95,7 @@ export function AdSaleSharedPostEditor({
       {hasMtprotoPost ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-800/60 bg-amber-950/20 px-3 py-2 text-sm text-amber-200">
           <span>
-            Inline buttons require Bot API. Recreate the scheduled posts through
-            the bot to enable button editing in every channel.
+            {tx("Inline buttons require Bot API. Recreate the scheduled posts through the bot to enable button editing in every channel.")}
           </span>
           <Button
             variant="secondary"
@@ -109,14 +110,14 @@ export function AdSaleSharedPostEditor({
                 setError(
                   cause instanceof Error
                     ? cause.message
-                    : "Could not recreate posts through the bot.",
+                    : tx("Could not recreate posts through the bot."),
                 );
               } finally {
                 setRecreating(false);
               }
             }}
           >
-            {recreating ? "Recreating via bot…" : "Recreate via bot"}
+            {recreating ? tx("Recreating via bot…") : tx("Recreate via bot")}
           </Button>
         </div>
       ) : null}
@@ -129,17 +130,17 @@ export function AdSaleSharedPostEditor({
           onClick={() => void botFlow.send(draft)}
         >
           {botFlow.sendStatus === "working"
-            ? "Sending…"
+            ? tx("Sending…")
             : botFlow.sendStatus === "done"
-              ? "✅ Sent to bot"
-              : "Send post to bot"}
+              ? tx("✅ Sent to bot")
+              : tx("Send post to bot")}
         </Button>
         <Button
           onClick={() => void save()}
           loading={saving}
           disabled={!draft.title.trim()}
         >
-          Update in all channels
+          {tx("Update in all channels")}
         </Button>
       </div>
     </div>

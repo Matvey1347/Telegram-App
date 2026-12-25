@@ -3,6 +3,7 @@ import { NativeMoney } from "@/components/ui/native-money";
 import { StatusPill } from "@/components/ui/v2/primitives";
 import { paymentLabel } from "../ad-sales-sales-tab";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
+import { useUiText } from "@/i18n/ui-text";
 
 const PAYMENT_RU: Record<string, string> = {
   Free: "бесплатно", "Not paid": "не оплачено", "Partially received": "получено частично", "Money received": "получено",
@@ -10,10 +11,11 @@ const PAYMENT_RU: Record<string, string> = {
 
 /** The payment pill of the v2 list row and deal card header. */
 export function PaymentStatus({ sale, ru }: { sale: TelegramAdSaleListItem; ru: boolean }) {
+  const tx = useUiText();
   if (sale.status === "CANCELLED") return <StatusPill value={ru ? "отменена" : "Cancelled"} />;
   if (isUnpaidLeadsDeal(sale)) {
     return <>
-      <StatusPill tone="waiting" value={ru ? "заявки не оплачены" : "Not paid"} />
+      <StatusPill tone="waiting" value={ru ? "заявки не оплачены" : tx("Not paid")} />
       {Number(sale.totalPaidAmount || 0) > 0 && <span data-testid="leads-outstanding" className="block text-[13px]">
         <NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
       </span>}

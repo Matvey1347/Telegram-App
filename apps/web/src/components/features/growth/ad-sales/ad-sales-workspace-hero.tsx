@@ -11,6 +11,7 @@ import {
   type TelegramAdSalesCalendarRangeMode,
 } from "@/lib/features/growth/telegram-ad-sales";
 import { DateRangeInput } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 const rangeModes = [
   { id: "week", label: "Week", icon: CalendarRange },
@@ -47,6 +48,7 @@ export function AdSalesWorkspaceHero({
   onShiftRange: (direction: -1 | 1) => void;
   onToday: () => void;
 }) {
+  const tx = useUiText();
   return (
     <section className="mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]">
       <div className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center xl:justify-between">
@@ -63,7 +65,7 @@ export function AdSalesWorkspaceHero({
                 )}`}
               >
                 <Icon size={15} />
-                {mode.label}
+                {tx(mode.label)}
               </button>
             );
           })}
@@ -72,7 +74,7 @@ export function AdSalesWorkspaceHero({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              aria-label="Previous slot period"
+              aria-label={tx("Previous slot period")}
               onClick={() => onShiftRange(-1)}
               className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${secondaryButton()}`}
             >
@@ -83,11 +85,11 @@ export function AdSalesWorkspaceHero({
               onClick={onToday}
               className={`inline-flex h-10 items-center rounded-xl border px-4 text-sm font-medium ${secondaryButton()}`}
             >
-              Today
+              {tx("Today")}
             </button>
             <button
               type="button"
-              aria-label="Next slot period"
+              aria-label={tx("Next slot period")}
               onClick={() => onShiftRange(1)}
               className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${secondaryButton()}`}
             >

@@ -22,6 +22,7 @@ import {
 } from "@/lib/features/growth/telegram-ad-sales";
 import { productPrice } from "./ad-sale-placement-draft";
 import type { QuoteRequestDraft, SalePlacementDraft } from "./ad-sale-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export function buildQuotePreviewRequests(
   placements: QuoteRequestDraft[],
@@ -136,6 +137,7 @@ export function useAdSaleQuotePreview({
   ) => Promise<TelegramAdQuotePreviewBatchResponse>;
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
 }) {
+  const tx = useUiText();
   const [errors, setErrors] = useState<string[]>([]);
   const [completedRequestKey, setCompletedRequestKey] = useState("");
   const quoteRequestsRef = useRef(quoteRequests);
@@ -209,7 +211,7 @@ export function useAdSaleQuotePreview({
         }
       }
       if (current) {
-        setErrors(["Could not refresh channel prices. Please try again."]);
+        setErrors([tx("Could not refresh channel prices. Please try again.")]);
       }
     })();
 
@@ -219,6 +221,7 @@ export function useAdSaleQuotePreview({
     };
   }, [
     currency,
+    tx,
     limitExceeded,
     requestKey,
     setPlacements,

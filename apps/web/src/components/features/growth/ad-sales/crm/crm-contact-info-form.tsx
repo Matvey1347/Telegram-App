@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import type { CrmContactDetail } from "@telegram-system/shared";
 import type { UpdateCrmContactPayload } from "@/lib/features/growth/telegram-crm-api";
 import { Button, FormField, Input, Textarea } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type ContactInfoValues = {
   displayName: string;
@@ -41,6 +42,7 @@ export function CrmContactInfoForm({
   onSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
 }) {
+  const tx = useUiText();
   const [values, setValues] = useState(() => valuesFromContact(contact));
   const field = (key: keyof ContactInfoValues) => ({
     value: values[key],
@@ -63,31 +65,31 @@ export function CrmContactInfoForm({
   return (
     <form className="space-y-4" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Name" required>
-          <Input {...field("displayName")} aria-label="Name" required />
+        <FormField label={tx("Name")} required>
+          <Input {...field("displayName")} aria-label={tx("Name")} required />
         </FormField>
-        <FormField label="Telegram username">
+        <FormField label={tx("Telegram username")}>
           <div className="flex gap-2">
-            <Input {...field("telegramUsername")} aria-label="Telegram username" placeholder="username" />
-            <Button type="button" variant="secondary" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title="Sync profile from Telegram">
-              <RefreshCw size={15} /> Sync
+            <Input {...field("telegramUsername")} aria-label={tx("Telegram username")} placeholder={tx("username")} />
+            <Button type="button" variant="secondary" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title={tx("Sync profile from Telegram")}>
+              <RefreshCw size={15} />{" "}{tx("Sync")}
             </Button>
           </div>
         </FormField>
-        <FormField label="Phone">
-          <Input {...field("phone")} aria-label="Phone" />
+        <FormField label={tx("Phone")}>
+          <Input {...field("phone")} aria-label={tx("Phone")} />
         </FormField>
-        <FormField label="Email">
-          <Input {...field("email")} aria-label="Email" type="email" />
+        <FormField label={tx("Email")}>
+          <Input {...field("email")} aria-label={tx("Email")} type="email" />
         </FormField>
-        <FormField label="Website">
-          <Input {...field("website")} aria-label="Website" />
+        <FormField label={tx("Website")}>
+          <Input {...field("website")} aria-label={tx("Website")} />
         </FormField>
         <div className="sm:col-span-2">
-          <FormField label="Description">
+          <FormField label={tx("Description")}>
             <Textarea
               {...field("description")}
-              aria-label="Description"
+              aria-label={tx("Description")}
               rows={3}
             />
           </FormField>
@@ -95,18 +97,18 @@ export function CrmContactInfoForm({
       </div>
       {error ? (
         <p className="text-sm text-rose-300">
-          Contact changes could not be saved.
+          {tx("Contact changes could not be saved.")}
         </p>
       ) : null}
       {canEdit ? (
         <div className="flex justify-end">
           <Button type="submit" loading={pending}>
-            Save changes
+            {tx("Save changes")}
           </Button>
         </div>
       ) : (
         <p className="text-sm text-neutral-500">
-          You do not have permission to edit this contact.
+          {tx("You do not have permission to edit this contact.")}
         </p>
       )}
     </form>

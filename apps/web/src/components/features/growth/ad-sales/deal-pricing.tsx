@@ -6,6 +6,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DealPricing } from "@/lib/features/growth/telegram-ad-sales-api";
 import { payLeadsSummary } from "./pay-leads-model";
+import { useUiText } from "@/i18n/ui-text";
 
 export function pricingDraft(sale: TelegramAdSale) {
   return {
@@ -62,6 +63,7 @@ export function useRememberedLeadPrice<D extends { kind: string; price: string }
 }
 
 export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const summary = payLeadsSummary(draft.price, { [sale.id]: draft.count });
   const price = Number(draft.price.replace(",", "."));
@@ -79,8 +81,8 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
     pricing, leads,
     received: leads && !summary.invalid ? received : 0,
     total: leads && !summary.invalid ? summary.total : null,
-    error: invalid ? i18n?.t("adSale.invalidPricing") ?? "Enter a positive price and whole lead count." : "",
-    conflict: i18n?.t("adSale.separatePricing") ?? "Save payment or placement price edits separately.",
+    error: invalid ? i18n?.t("adSale.invalidPricing") ?? tx("Enter a positive price and whole lead count.") : "",
+    conflict: i18n?.t("adSale.separatePricing") ?? tx("Save payment or placement price edits separately."),
   };
 }
 
@@ -88,10 +90,11 @@ type FieldProps = { draft: Draft; onChange: (draft: Draft) => void; disabled: bo
 
 /** Compact «Placement / Leads» switch for the very top of the deal modal. */
 export function DealKindSwitch({ draft, onChange, disabled }: FieldProps) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   return (
     <SegmentedControl
-      ariaLabel={i18n?.t("adSale.dealKind") ?? "Deal type"}
+      ariaLabel={i18n?.t("adSale.dealKind") ?? tx("Deal type")}
       value={draft.kind}
       disabled={disabled}
       onChange={(kind) => onChange({ ...draft, kind })}
@@ -110,9 +113,10 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
   /** Money already received for the deal; repricing never changes it. */
   received: number;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
-  const price = i18n?.t("adSale.pricePerLead") ?? "Price per lead";
-  const count = i18n?.t("adSale.leadCount") ?? "Lead count";
+  const price = i18n?.t("adSale.pricePerLead") ?? tx("Price per lead");
+  const count = i18n?.t("adSale.leadCount") ?? tx("Lead count");
   return (
     <div className="min-w-0 space-y-1 xl:col-span-2">
       <div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
@@ -132,8 +136,8 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
         <p data-testid="lead-balance" className="break-words text-right text-sm text-amber-300">
           {Number(total) > received
             ? (i18n?.t("adSale.unpaidBalance", { received: `${received.toFixed(2)} ${currency}`, outstanding: `${(Number(total) - received).toFixed(2)} ${currency}` })
-              ?? `Received ${received.toFixed(2)} ${currency}, not paid ${(Number(total) - received).toFixed(2)} ${currency}`)
-            : (i18n?.t("adSale.belowReceived") ?? "Less than already received: edit the payment first.")}
+              ?? tx("Received {received} {currency}, not paid {left} {currency}", { received: received.toFixed(2), currency, left: (Number(total) - received).toFixed(2) }))
+            : (i18n?.t("adSale.belowReceived") ?? tx("Less than already received: edit the payment first."))}
         </p>
       )}
     </div>

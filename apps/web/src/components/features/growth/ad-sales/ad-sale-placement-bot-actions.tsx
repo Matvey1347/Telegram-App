@@ -6,6 +6,7 @@ import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-po
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { renderAdSaleBotPreview } from "./ad-sale-invite-template";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdSalePlacementBotActions({
   placementKey,
@@ -26,6 +27,7 @@ export function AdSalePlacementBotActions({
   inviteLinkUrl?: string;
   onImported: (draft: PlacementManagedPostDraft) => void;
 }) {
+  const tx = useUiText();
   const flow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: `ad-sale-placement:${placementKey}`,
@@ -36,9 +38,9 @@ export function AdSalePlacementBotActions({
     previewDraft: draft ? renderAdSaleBotPreview(draft, inviteLinkUrl) : null,
     onImported,
     errorCopy: {
-      read: "Could not load the post from Telegram. Try again.",
-      start: "Could not prepare the bot workspace. Try again.",
-      preview: "Could not send the post to the bot. Try again.",
+      read: tx("Could not load the post from Telegram. Try again."),
+      start: tx("Could not prepare the bot workspace. Try again."),
+      preview: tx("Could not send the post to the bot. Try again."),
     },
   });
 
@@ -51,7 +53,7 @@ export function AdSalePlacementBotActions({
         rel="noreferrer"
         className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
       >
-        Connect bot
+        {tx("Connect bot")}
       </a>
     ) : null;
   }
@@ -69,10 +71,10 @@ export function AdSalePlacementBotActions({
       >
         <Bot size={14} />
         {flow.sendStatus === "working"
-          ? "Sending…"
+          ? tx("Sending…")
           : flow.sendStatus === "done"
-            ? "✅ Sent to bot"
-            : "Send current post to bot"}
+            ? tx("✅ Sent to bot")
+            : tx("Send current post to bot")}
       </Button>
       <Button
         type="button"
@@ -84,12 +86,12 @@ export function AdSalePlacementBotActions({
         onClick={() => void flow.startImport()}
       >
         {flow.importStatus === "working"
-          ? "Sending…"
+          ? tx("Sending…")
           : flow.importStatus === "waiting"
-            ? "Waiting for bot…"
+            ? tx("Waiting for bot…")
             : flow.importStatus === "done"
-              ? "✅ Added from bot"
-              : "Send from bot"}
+              ? tx("✅ Added from bot")
+              : tx("Send from bot")}
       </Button>
       {flow.error ? (
         <p className="basis-full text-xs text-rose-300" role="alert">

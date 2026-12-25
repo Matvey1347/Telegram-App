@@ -14,6 +14,7 @@ import {
   AdSaleScopeModeToggle,
   type AdSaleScopeMode,
 } from "./ad-sale-placement-scope";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdSalesInventoryModal({
   open,
@@ -44,6 +45,7 @@ export function AdSalesInventoryModal({
   onChannelsChange: (channelIds: string[]) => void;
   maxSelectedChannels?: number;
 }) {
+  const tx = useUiText();
   const [selectionLimitError, setSelectionLimitError] = useState(false);
   const allNetwork = networks.find((network) => network.systemKey === "ALL");
   const networkOptions = [
@@ -64,20 +66,19 @@ export function AdSalesInventoryModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Inventory"
+      title={tx("Inventory")}
       size="md"
       allowOverflow
     >
       <div className="space-y-5 pt-1">
         <p className="text-sm text-neutral-400">
-          Choose which channels or network to use for inventory, slots, and
-          analytics.
+          {tx("Choose which channels or network to use for inventory, slots, and analytics.")}
         </p>
 
         {loading && !channels.length && !networks.length ? (
-          <LoadingState text="Loading inventory…" />
+          <LoadingState text={tx("Loading inventory…")} />
         ) : error ? (
-          <ErrorState text="Could not load inventory options." />
+          <ErrorState text={tx("Could not load inventory options.")} />
         ) : (
           <div className="space-y-3">
             <AdSaleScopeModeToggle
@@ -97,7 +98,7 @@ export function AdSalesInventoryModal({
                     setSelectionLimitError(false);
                     onNetworkChange(networkId);
                   }}
-                  placeholder="All networks"
+                  placeholder={tx("All networks")}
                   dropdownClassName="z-[70]"
                   options={networkOptions.map((network) => ({
                     value: network.id,
@@ -125,7 +126,7 @@ export function AdSalesInventoryModal({
                     setSelectionLimitError(false);
                     onChannelsChange(channelIds);
                   }}
-                  placeholder="Choose channels"
+                  placeholder={tx("Choose channels")}
                   allSelectedLabel="All channels"
                   className="z-[60]"
                   options={channels.map((channel) => ({
@@ -140,15 +141,14 @@ export function AdSalesInventoryModal({
             </div>
             {maxSelectedChannels ? (
               <p className={`text-xs ${selectionLimitError ? "text-amber-300" : "text-neutral-500"}`}>
-                Analytics supports up to {maxSelectedChannels} channels. Remove a
-                channel before selecting another.
+                {tx("Analytics supports up to")}{" "}{maxSelectedChannels}{" "}{tx("channels. Remove a channel before selecting another.")}
               </p>
             ) : null}
           </div>
         )}
 
         <div className="flex justify-end border-t border-neutral-800 pt-4">
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{tx("Done")}</Button>
         </div>
       </div>
     </Modal>

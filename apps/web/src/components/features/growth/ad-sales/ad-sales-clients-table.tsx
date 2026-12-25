@@ -18,6 +18,7 @@ import {
 import { useModalAction } from "@/hooks/use-modal-action";
 import type { TelegramAdCrmAdvertiserListItem } from "@/lib/api";
 import { formatDate as formatDisplayDate } from "@/lib/date-format";
+import { useUiText } from "@/i18n/ui-text";
 
 const cardClass =
   "rounded-lg border border-neutral-800 bg-neutral-950 p-3 transition-colors";
@@ -36,10 +37,11 @@ export function AdSalesClientsTable({
   ) => Promise<unknown>;
   onOpenOrders?: (client: TelegramAdCrmAdvertiserListItem) => void;
 }) {
+  const tx = useUiText();
   if (!clients.length) {
     return (
       <div>
-        <EmptyState text="No clients matched the current filters." />
+        <EmptyState text={tx("No clients matched the current filters.")} />
       </div>
     );
   }
@@ -48,8 +50,7 @@ export function AdSalesClientsTable({
     <div className="space-y-4">
       {overdueTaskCount ? (
         <div className="rounded-lg border border-amber-900/50 bg-amber-950/30 px-4 py-3 text-sm text-amber-200">
-          {overdueTaskCount} client{overdueTaskCount === 1 ? "" : "s"} have
-          overdue next tasks on this page.
+          {overdueTaskCount}{" "}{tx("client")}{overdueTaskCount === 1 ? "" : "s"}{" "}{tx("have overdue next tasks on this page.")}
         </div>
       ) : null}
       <MasonryGrid>
@@ -75,6 +76,7 @@ function ClientCard({
   onUpdate?: (id: string, payload: Record<string, unknown>) => Promise<unknown>;
   onOpenOrders?: (client: TelegramAdCrmAdvertiserListItem) => void;
 }) {
+  const tx = useUiText();
   const unspecified = isUnspecifiedClient(client);
   const [editing, setEditing] = useState(false);
   const [channelsOpen, setChannelsOpen] = useState(false);
@@ -108,7 +110,7 @@ function ClientCard({
                     {client.displayName}
                   </a>
                 ) : unspecified ? (
-                  "No client"
+                  tx("No client")
                 ) : (
                   client.displayName
                 )}
@@ -133,7 +135,7 @@ function ClientCard({
         {!unspecified && onUpdate ? (
           <button
             type="button"
-            aria-label={`Edit ${client.displayName}`}
+            aria-label={tx("Edit {name}", { name: client.displayName })}
             className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-900 hover:text-white"
             onClick={() => setEditing(true)}
           >
@@ -151,17 +153,17 @@ function ClientCard({
       {!unspecified || hasClientStats(client) ? (
         <div className="mt-3 grid grid-cols-2 gap-3 border-t border-neutral-900 pt-3 text-sm sm:grid-cols-4">
           <Metric
-            label="Revenue"
+            label={tx("Revenue")}
             value={<ClientRevenue amounts={client.revenueByCurrency} />}
           />
           <Metric
-            label="Orders"
+            label={tx("Orders")}
             value={
               onOpenOrders && client.totalSalesCount > 0 ? (
                 <button
                   type="button"
                   className="rounded text-left text-sky-400 underline-offset-2 hover:text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  aria-label={`View ${client.totalSalesCount} orders for ${unspecified ? "No client" : client.displayName}`}
+                  aria-label={tx("View {count} orders for {name}", { count: client.totalSalesCount, name: unspecified ? tx("No client") : client.displayName })}
                   onClick={() => onOpenOrders(client)}
                 >
                   {client.totalSalesCount}
@@ -172,13 +174,13 @@ function ClientCard({
             }
           />
           <Metric
-            label="Paid"
+            label={tx("Paid")}
             value={
               onOpenOrders && client.totalSalesCount > 0 ? (
                 <button
                   type="button"
                   className="rounded text-left underline-offset-2 hover:text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  aria-label={`View paid orders for ${unspecified ? "No client" : client.displayName}`}
+                  aria-label={tx("View paid orders for {name}", { name: unspecified ? tx("No client") : client.displayName })}
                   onClick={() => onOpenOrders(client)}
                 >
                   {client.paidSalesCount ?? 0} / {client.totalSalesCount}
@@ -189,7 +191,7 @@ function ClientCard({
             }
           />
           <Metric
-            label="Placements"
+            label={tx("Placements")}
             value={String(client.totalPlacementsCount ?? 0)}
           />
         </div>
@@ -202,7 +204,7 @@ function ClientCard({
             {purchasedChannels.length ? (
               <button
                 type="button"
-                aria-label={`View channels purchased by ${client.displayName}`}
+                aria-label={tx("View channels purchased by {name}", { name: client.displayName })}
                 onClick={() => setChannelsOpen(true)}
                 className="flex items-center gap-2 rounded-lg px-1 py-0.5 text-neutral-400 transition hover:bg-neutral-900 hover:text-white"
               >
@@ -222,7 +224,7 @@ function ClientCard({
                   ))}
                 </span>
                 <span>
-                  {purchasedChannels.length} channel
+                  {purchasedChannels.length}{" "}{tx("channel")}
                   {purchasedChannels.length === 1 ? "" : "s"}
                 </span>
               </button>
@@ -230,31 +232,31 @@ function ClientCard({
           </div>
           {client.lastPurchaseAt ? (
             <InfoRow
-              label="Last deal"
+              label={tx("Last deal")}
               value={formatDate(client.lastPurchaseAt)}
             />
           ) : null}
           {client.lastContactAt ? (
             <InfoRow
-              label="Last contact"
+              label={tx("Last contact")}
               value={formatDate(client.lastContactAt)}
             />
           ) : null}
           {client.nextContactAt ? (
             <InfoRow
-              label="Next contact"
+              label={tx("Next contact")}
               value={formatDate(client.nextContactAt)}
             />
           ) : null}
           {client.nextOpenTask ? (
             <InfoRow
-              label="Next task"
+              label={tx("Next task")}
               value={`${client.nextOpenTask.title} · ${formatEnum(client.nextOpenTask.type)} · ${formatDate(client.nextOpenTask.dueAt)}`}
             />
           ) : null}
           {client.lostReason || client.lostAt ? (
             <p className="mt-2 text-rose-300">
-              Lost {formatDate(client.lostAt)}
+              {tx("Lost")}{" "}{formatDate(client.lostAt)}
               {client.lostReason ? `: ${client.lostReason}` : ""}
             </p>
           ) : null}
@@ -272,7 +274,7 @@ function ClientCard({
       <Modal
         open={channelsOpen}
         onClose={() => setChannelsOpen(false)}
-        title={`${client.displayName} · Channels`}
+        title={tx("{name} · Channels", { name: client.displayName })}
         size="sm"
       >
         <div className="space-y-2">
@@ -307,6 +309,7 @@ function ClientEditModal({
   onClose: () => void;
   onSave: (payload: Record<string, unknown>) => Promise<void>;
 }) {
+  const tx = useUiText();
   const [description, setDescription] = useState(client.description ?? "");
   const [companyName, setCompanyName] = useState(client.companyName ?? "");
   const [phone, setPhone] = useState(client.phone ?? "");
@@ -317,7 +320,7 @@ function ClientEditModal({
   const save = async () => {
     const result = await action.run(
       () => onSave({ description, companyName, phone, email, website }),
-      { successMessage: "Client saved." },
+      { successMessage: tx("Client saved.") },
     );
     if (result.status === "success") onClose();
   };
@@ -329,10 +332,10 @@ function ClientEditModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button loading={action.pending} onClick={() => void save()}>
-            Save
+            {tx("Save")}
           </Button>
         </div>
       }
@@ -348,46 +351,46 @@ function ClientEditModal({
             kind="person"
             size="sm"
           />
-          <span className="truncate">Client · {client.displayName}</span>
+          <span className="truncate">{tx("Client ·")}{" "}{client.displayName}</span>
         </span>
       }
     >
       <div className="space-y-3">
-        <FormField label="Description">
+        <FormField label={tx("Description")}>
           <Textarea
-            aria-label="Description"
+            aria-label={tx("Description")}
             rows={4}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Who this client is, interests, agreements and useful context"
+            placeholder={tx("Who this client is, interests, agreements and useful context")}
           />
         </FormField>
-        <FormField label="Company">
+        <FormField label={tx("Company")}>
           <Input
-            aria-label="Company"
+            aria-label={tx("Company")}
             value={companyName}
             onChange={(event) => setCompanyName(event.target.value)}
           />
         </FormField>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FormField label="Phone">
+          <FormField label={tx("Phone")}>
             <Input
-              aria-label="Phone"
+              aria-label={tx("Phone")}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
             />
           </FormField>
-          <FormField label="Email">
+          <FormField label={tx("Email")}>
             <Input
-              aria-label="Email"
+              aria-label={tx("Email")}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
           </FormField>
         </div>
-        <FormField label="Website">
+        <FormField label={tx("Website")}>
           <Input
-            aria-label="Website"
+            aria-label={tx("Website")}
             value={website}
             onChange={(event) => setWebsite(event.target.value)}
           />
@@ -439,7 +442,8 @@ function OwnerRow({
 }: {
   owner: TelegramAdCrmAdvertiserListItem["ownerMember"];
 }) {
-  if (!owner) return <span className="text-neutral-500">Unassigned</span>;
+  const tx = useUiText();
+  if (!owner) return <span className="text-neutral-500">{tx("Unassigned")}</span>;
   return (
     <span className="inline-flex min-w-0 items-center gap-2 text-neutral-300">
       <IconAvatar

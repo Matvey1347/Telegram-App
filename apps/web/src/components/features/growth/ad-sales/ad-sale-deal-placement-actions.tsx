@@ -7,6 +7,7 @@ import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/prim
 import { publicWebEnvironment } from "@/config/public-env";
 import { commonAdSaleFormats } from "./ad-sale-placement-draft";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AdSaleApplyAllChanges = {
   formatName?: string;
@@ -33,6 +34,7 @@ export function AdSaleDealPlacementActions({
   onSharedPost?: () => void;
   onOperatorAction?: (action: OperatorPlacementAction, placement: TelegramAdSale["placements"][number]) => Promise<void>;
 }) {
+  const tx = useUiText();
   const firstPlacement = sale.placements[0];
   const [operatorError, setOperatorError] = useState("");
   const [operatorBusy, setOperatorBusy] = useState(false);
@@ -74,16 +76,16 @@ export function AdSaleDealPlacementActions({
       try {
         await onOperatorAction(action, firstPlacement);
       } catch (error) {
-        setOperatorError(error instanceof Error ? error.message : "Operator action failed.");
+        setOperatorError(error instanceof Error ? error.message : tx("Operator action failed."));
       } finally {
         setOperatorBusy(false);
       }
     };
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {editable && onSharedPost && <Button onClick={onSharedPost}>Edit selected post</Button>}
+        {editable && onSharedPost && <Button onClick={onSharedPost}>{tx("Edit selected post")}</Button>}
         <Button disabled={operatorBusy} onClick={() => void submit()}>
-          {editable ? "Publish selected placement" : "Reconcile publication"}
+          {editable ? tx("Publish selected placement") : tx("Reconcile publication")}
         </Button>
         {operatorError && <p role="alert">{operatorError}</p>}
       </div>
@@ -95,14 +97,14 @@ export function AdSaleDealPlacementActions({
       <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3 lg:items-end">
         {formats.length ? (
           <div className="min-w-0">
-            <span className="mb-1 block text-xs text-neutral-400">Format</span>
+            <span className="mb-1 block text-xs text-neutral-400">{tx("Format")}</span>
             <CustomSelect
-              aria-label="Format for all placements"
+              aria-label={tx("Format for all placements")}
               value={commonSelectedFormat}
               onChange={(formatName) => { if (formatName) onApplyAll({ formatName }); }}
               disabled={saving}
               options={[
-                { value: "", label: "Format for all" },
+                { value: "", label: tx("Format for all") },
                 ...formats.map((format) => ({
                   value: format.name,
                   label: format.name,
@@ -112,10 +114,10 @@ export function AdSaleDealPlacementActions({
           </div>
         ) : null}
         <label className="min-w-0 space-y-1">
-          <span className="block text-xs text-neutral-400">Date for all</span>
+          <span className="block text-xs text-neutral-400">{tx("Date for all")}</span>
           <DateInput
             id={`ad-sale-date-for-all-${sale.id}`}
-            aria-label="Date for all"
+            aria-label={tx("Date for all")}
             value={date}
             disabled={saving}
             onChange={(event) => onApplyAll({ date: event.target.value })}
@@ -123,9 +125,9 @@ export function AdSaleDealPlacementActions({
           />
         </label>
         <label className="min-w-0 space-y-1">
-          <span className="block text-xs text-neutral-400">Time for all</span>
+          <span className="block text-xs text-neutral-400">{tx("Time for all")}</span>
           <TimeInput
-            aria-label="Time for all"
+            aria-label={tx("Time for all")}
             value={time}
             disabled={saving}
             onChange={(event) => onApplyAll({ time: event.target.value })}
@@ -136,7 +138,7 @@ export function AdSaleDealPlacementActions({
           <Button className="w-full lg:w-auto" onClick={onSharedPost}>
             <span className="inline-flex items-center gap-2">
               <Pencil size={16} aria-hidden="true" />
-              Edit shared post
+              {tx("Edit shared post")}
             </span>
           </Button>
         ) : null}

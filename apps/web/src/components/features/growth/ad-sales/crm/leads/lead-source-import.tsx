@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadSourceImport({
   workspace,
   onClose,
@@ -21,6 +22,7 @@ export function LeadSourceImport({
   workspace: string;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const client = useQueryClient();
   const [text, setText] = useState("");
@@ -44,7 +46,7 @@ export function LeadSourceImport({
       () => leadDiscoveryApi.preview({ text, format }),
       {
         errorMessage: t(
-          "Import preview failed. Check format and the 100-source limit.",
+          tx("Import preview failed. Check format and the 100-source limit."),
         ),
       },
     );
@@ -72,7 +74,7 @@ export function LeadSourceImport({
         successMessage: (data) =>
           data.errors.length
             ? ""
-            : `${t("Sources imported.")} Created ${data.created} · Existing ${data.existing} · Errors ${data.errors.length}`,
+            : `${t(tx("Sources imported."))} Created ${data.created} · Existing ${data.existing} · Errors ${data.errors.length}`,
         errorMessage: t(
           "Import failed. Existing sources remain unchanged; retry explicitly.",
         ),
@@ -90,7 +92,7 @@ export function LeadSourceImport({
   return (
     <Modal
       open
-      title={t("Import source list")}
+      title={t(tx("Import source list"))}
       onClose={onClose}
       loading={action.pending}
       footer={
@@ -101,7 +103,7 @@ export function LeadSourceImport({
             disabled={!text.trim()}
             onClick={() => void runPreview()}
           >
-            {t("Preview sources")}
+            {t(tx("Preview sources"))}
           </Button>
           {previewData ? (
             <Button
@@ -110,7 +112,7 @@ export function LeadSourceImport({
               loading={action.pending}
               onClick={() => void commit()}
             >
-              {t("Import valid new sources")}
+              {t(tx("Import valid new sources"))}
             </Button>
           ) : null}
         </div>
@@ -124,20 +126,20 @@ export function LeadSourceImport({
         </p>
         <FormField label={t("Format")}>
           <Select
-            aria-label="Source import format"
+            aria-label={tx("Source import format")}
             value={format}
             onChange={(e) => {
               setFormat(e.target.value as "TEXT" | "CSV");
               setPreviewData(null);
             }}
           >
-            <option value="TEXT">{t("Text list")}</option>
-            <option value="CSV">CSV</option>
+            <option value="TEXT">{t(tx("Text list"))}</option>
+            <option value="CSV">{tx("CSV")}</option>
           </Select>
         </FormField>
-        <FormField label={t("Source list")}>
+        <FormField label={t(tx("Source list"))}>
           <Textarea
-            aria-label={t("Source list")}
+            aria-label={t(tx("Source list"))}
             rows={6}
             maxLength={32000}
             value={text}
@@ -145,9 +147,9 @@ export function LeadSourceImport({
             onChange={(e) => changeText(e.target.value)}
           />
         </FormField>
-        <FormField label={t("Approved processing reference")}>
+        <FormField label={t(tx("Approved processing reference"))}>
           <Input
-            aria-label="Import processing reference"
+            aria-label={tx("Import processing reference")}
             value={reference}
             placeholder="policy:approved-source-record"
             maxLength={90}
@@ -165,7 +167,7 @@ export function LeadSourceImport({
         ) : null}
         {previewData ? (
           <div className="space-y-2">
-            <p className="text-sm">Valid rows: {previewData.validCount}</p>
+            <p className="text-sm">{tx("Valid rows:")}{" "}{previewData.validCount}</p>
             <ol className="max-h-64 space-y-2 overflow-y-auto text-xs">
               {previewData.rows.map((v, i) => (
                 <li
@@ -176,8 +178,8 @@ export function LeadSourceImport({
                   <p className={v.error ? "text-rose-300" : "text-neutral-400"}>
                     {v.error ??
                       (v.existingId
-                        ? "Already exists — skipped"
-                        : "Ready for import")}
+                        ? tx("Already exists — skipped")
+                        : tx("Ready for import"))}
                   </p>
                 </li>
               ))}

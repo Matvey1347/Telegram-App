@@ -3,6 +3,7 @@ import type {
   TelegramAdSaleListItem,
 } from "@telegram-system/shared";
 import { Eye, Forward, MessageCircle, Smile } from "lucide-react";
+import { useUiText } from "@/i18n/ui-text";
 
 type PostMetricKey =
   | "viewsCount"
@@ -42,6 +43,7 @@ export function PostMetrics(props: {
   forwards: number | null;
   className?: string;
 }) {
+  const tx = useUiText();
   const metrics = [
     { label: "Views", value: props.views ?? 0, icon: Eye },
     { label: "Reactions", value: props.reactions ?? 0, icon: Smile },
@@ -52,13 +54,13 @@ export function PostMetrics(props: {
   return (
     <div
       className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400 ${props.className ?? ""}`}
-      aria-label="Ad activity"
+      aria-label={tx("Ad activity")}
     >
       {metrics.map((metric) => (
           <span
             key={metric.label}
-            title={metric.label}
-            aria-label={`${metric.label}: ${metric.value}`}
+            title={tx(metric.label)}
+            aria-label={`${tx(metric.label)}: ${metric.value}`}
             className="inline-flex items-center gap-1 tabular-nums"
           >
             <metric.icon size={13} aria-hidden="true" />

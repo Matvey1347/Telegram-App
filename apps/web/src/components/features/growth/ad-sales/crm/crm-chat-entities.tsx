@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useUiText } from "@/i18n/ui-text";
 
 type Entity = { type: string; offset: number; length: number; url?: string; language?: string; documentId?: string };
 export function chatEntities(value: unknown, text: string): Entity[] {
@@ -8,6 +9,10 @@ export function chatEntities(value: unknown, text: string): Entity[] {
   return value.slice(0, 100).filter((item): item is Entity => !!item && typeof item === "object" && typeof item.type === "string" && Number.isSafeInteger(item.offset) && Number.isSafeInteger(item.length) && item.offset >= 0 && item.length > 0 && item.offset + item.length <= text.length);
 }
 const safeLink = (value: string) => /^(https?:\/\/|mailto:)/i.test(value) && !/[\u0000-\u001f]/.test(value);
+function Spoiler({ children }: { children: ReactNode }) {
+  const tx = useUiText();
+  return <span tabIndex={0} aria-label={tx("Spoiler; focus or hover to reveal")} className="rounded bg-neutral-600 text-transparent hover:text-neutral-100 focus:text-neutral-100">{children}</span>;
+}
 function wrap(entity: Entity, content: ReactNode, original: string, icon?: ResolvedEmoji): ReactNode {
   switch (entity.type) {
     case "customEmoji": return icon
@@ -19,7 +24,7 @@ function wrap(entity: Entity, content: ReactNode, original: string, icon?: Resol
     case "strike": return <s>{content}</s>;
     case "code": case "pre": return <code className="rounded bg-black/20 px-1 font-mono">{content}</code>;
     case "blockquote": return <span className="border-l-2 border-blue-400 pl-2">{content}</span>;
-    case "spoiler": return <span tabIndex={0} aria-label="Spoiler; focus or hover to reveal" className="rounded bg-neutral-600 text-transparent hover:text-neutral-100 focus:text-neutral-100">{content}</span>;
+    case "spoiler": return <Spoiler>{content}</Spoiler>;
     case "textUrl": case "url": { const url = entity.type === "url" ? original : entity.url; return url && safeLink(url) ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">{content}</a> : content; }
     default: return content;
   }

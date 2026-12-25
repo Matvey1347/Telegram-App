@@ -7,17 +7,18 @@ import { Button, ErrorState } from "@/components/ui/primitives";
 import { useChatLongPress } from "./use-chat-long-press";
 import { ConversationSwipeRow, type ConversationSwipeActions } from "./conversation-swipe-row";
 import type { ChatConversation } from "./types";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 const ROW_HEIGHT = 88;
 const OVERSCAN = 4;
 const INITIAL_HEIGHT = 640;
 
-function activityTime(value?: string | null) {
+function activityTime(value?: string | null, locale?: string) {
   if (!value) return "";
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    : date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
 function ConversationTags({ tags }: { tags: NonNullable<ChatConversation["tags"]> }) {
@@ -56,10 +57,10 @@ export function ConversationList({
   onContextMenu,
   onPreview,
   swipeActions,
-  emptyText = "No conversations found.",
+  emptyText: emptyTextProp,
   loading = false,
   error = false,
-  errorText = "Conversations could not be loaded.",
+  errorText: errorTextProp,
   onRetry,
   onLoadMore,
   hasMore = false,
@@ -90,6 +91,10 @@ export function ConversationList({
   /** Telegram-style edit mode: rows become checkable and swipe/menu give way. */
   selection?: ConversationSelection;
 }) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
+  const emptyText = emptyTextProp ?? tx("No conversations found.");
+  const errorText = errorTextProp ?? tx("Conversations could not be loaded.");
   const selecting = Boolean(selection?.active);
   const rowHeight = compact ? 64 : ROW_HEIGHT;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -205,18 +210,18 @@ export function ConversationList({
       }}
     >
       {loading && !items.length ? (
-        <div aria-label="Loading conversations" aria-busy="true" className="space-y-3 p-3">
+        <div aria-label={tx("Loading conversations")} aria-busy="true" className="space-y-3 p-3">
           {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-[76px] animate-pulse rounded-lg bg-neutral-800/60" />)}
         </div>
       ) : null}
       {error && !items.length && <div className="grid min-h-full place-items-center p-3"><ErrorState text={errorText} onRetry={onRetry} /></div>}
-      {error && items.length > 0 && <div className="p-3"><ErrorState text="Could not load more conversations." onRetry={onRetry} /></div>}
+      {error && items.length > 0 && <div className="p-3"><ErrorState text={tx("Could not load more conversations.")} onRetry={onRetry} /></div>}
       {!loading && !error && !items.length ? <p role="status" className="px-4 py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
       {items.length ? (
         <div
           ref={listRef}
           role={selecting ? "group" : "listbox"}
-          aria-label="Conversation list"
+          aria-label={tx("Conversation list")}
           aria-activedescendant={!selecting && activeIndex >= start && activeIndex < end ? `${listId}-${activeIndex}` : undefined}
           tabIndex={selecting && activeIndex >= start && activeIndex < end ? -1 : 0}
           onKeyDown={navigate}
@@ -272,12 +277,12 @@ export function ConversationList({
                       <span title={item.title} className="min-w-[1ch] shrink-[3] truncate text-sm font-semibold text-neutral-100">{item.title}</span>
                       {item.status && item.statusIcon && <span title={item.status} className="inline-flex min-w-0 max-w-[52%] shrink-0 items-center gap-1 rounded-full bg-neutral-700/55 px-1.5 py-0.5 text-[10px] leading-none text-neutral-200">{item.statusIcon}<span className="truncate">{item.status}</span></span>}
                       {item.tags?.length ? <ConversationTags tags={item.tags} /> : null}
-                      {item.muted && <BellOff size={13} className="shrink-0 text-neutral-400" aria-label="Уведомления выключены" />}
-                      <time dateTime={item.lastActivityAt ?? undefined} className="ml-auto shrink-0 text-[10px] text-neutral-400">{activityTime(item.lastActivityAt)}</time>
+                      {item.muted && <BellOff size={13} className="shrink-0 text-neutral-400" aria-label={tx("Notifications muted")} />}
+                      <time dateTime={item.lastActivityAt ?? undefined} className="ml-auto shrink-0 text-[10px] text-neutral-400">{activityTime(item.lastActivityAt, uiLocale)}</time>
                     </span>
                     <span className="mt-1 flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{item.preview || "No message preview"}</span>
-                      {item.unreadCount > 0 ? <span className="grid size-5 shrink-0 place-items-center rounded-full bg-blue-500 tabular-nums text-[10px] font-semibold text-white" aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
+                      <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{item.preview || tx("No message preview")}</span>
+                      {item.unreadCount > 0 ? <span className="grid size-5 shrink-0 place-items-center rounded-full bg-blue-500 tabular-nums text-[10px] font-semibold text-white" aria-label={tx("{count} unread", { count: item.unreadCount })}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
                     </span>
                     {Boolean((!item.statusIcon && item.status) || item.subtitle) && (
                       <span className="mt-0.5 block truncate text-[10px] text-neutral-400">
@@ -293,7 +298,7 @@ export function ConversationList({
           </div>
         </div>
       ) : null}
-      {hasMore && onLoadMore && !preloadPages ? <div className="p-3"><Button variant="secondary" className="w-full" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? "Loading…" : "Load older conversations"}</Button></div> : null}
+      {hasMore && onLoadMore && !preloadPages ? <div className="p-3"><Button variant="secondary" className="w-full" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? tx("Loading…") : tx("Load older conversations")}</Button></div> : null}
     </div>
   );
 }

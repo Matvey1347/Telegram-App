@@ -2,11 +2,13 @@
 import type { LeadQualificationView } from "@telegram-system/shared";
 import { aiMoney } from "@/components/features/operations/ai/ai-format";
 import { useQualificationText } from "./qualification-copy";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadPreparationScore({
   value,
 }: {
   value: LeadQualificationView;
 }) {
+  const tx = useUiText();
   const t = useQualificationText();
   const score = value.score;
   return (
@@ -17,7 +19,7 @@ export function LeadPreparationScore({
         </span>
         <span>
           {aiMoney(value.operation?.actualCost ?? null)} ·{" "}
-          {value.operation?.pricingStatus ?? "UNKNOWN"}
+          {value.operation?.pricingStatus ?? tx("UNKNOWN")}
         </span>
       </div>
       {score ? (
@@ -26,23 +28,23 @@ export function LeadPreparationScore({
             <div>
               <dt className="text-neutral-400">{t("Relevance")}</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums">
-                {score.relevance ?? t("Insufficient evidence")}
+                {score.relevance ?? t(tx("Insufficient evidence"))}
               </dd>
             </div>
             <div>
-              <dt className="text-neutral-400">{t("Evidence quality")}</dt>
+              <dt className="text-neutral-400">{t(tx("Evidence quality"))}</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums">
                 {score.evidenceQuality ?? "—"}
               </dd>
             </div>
             <div>
-              <dt className="text-neutral-400">{t("Overall priority")}</dt>
+              <dt className="text-neutral-400">{t(tx("Overall priority"))}</dt>
               <dd className="mt-1">
                 {score.priority} · {score.overall ?? "—"}
               </dd>
             </div>
             <div>
-              <dt className="text-neutral-400">{t("Risk level")}</dt>
+              <dt className="text-neutral-400">{t(tx("Risk level"))}</dt>
               <dd className="mt-1 break-words text-amber-200">
                 {score.riskLevel}
               </dd>
@@ -55,7 +57,7 @@ export function LeadPreparationScore({
           </p>
           <details>
             <summary className="min-h-10 cursor-pointer py-2 text-blue-300">
-              {t("Explain score factors")}
+              {t(tx("Explain score factors"))}
             </summary>
             <ul className="space-y-2 text-xs">
               {score.factors.map((v) => (
@@ -72,7 +74,7 @@ export function LeadPreparationScore({
       ) : (
         <p className="text-xs text-amber-200">
           {t(
-            "No usable qualification result yet. Unknown usage must be reconciled before another paid attempt.",
+            tx("No usable qualification result yet. Unknown usage must be reconciled before another paid attempt."),
           )}
         </p>
       )}
@@ -90,7 +92,7 @@ export function LeadPreparationScore({
                   className="inline-flex min-h-10 items-center text-blue-300"
                   href={`#lead-evidence-${encodeURIComponent(v.observationId)}`}
                 >
-                  {t("View cited evidence")}
+                  {t(tx("View cited evidence"))}
                 </a>
               </li>
             ))}
@@ -98,7 +100,7 @@ export function LeadPreparationScore({
           {value.output.riskSignals.length ? (
             <section className="space-y-2 rounded-lg border border-amber-900/60 bg-amber-950/10 p-3">
               <h4 className="font-semibold text-amber-200">
-                {t("Risk signals require human verification")}
+                {t(tx("Risk signals require human verification"))}
               </h4>
               {value.output.riskSignals.map((v, i) => (
                 <div key={i} className="text-xs">
@@ -115,7 +117,7 @@ export function LeadPreparationScore({
           ) : null}
           {value.output.missingFacts.length ? (
             <div className="text-xs">
-              <h4 className="font-semibold">{t("Missing information")}</h4>
+              <h4 className="font-semibold">{t(tx("Missing information"))}</h4>
               <ul className="mt-1 list-inside list-disc text-neutral-400">
                 {value.output.missingFacts.map((v, i) => (
                   <li key={i}>{v}</li>

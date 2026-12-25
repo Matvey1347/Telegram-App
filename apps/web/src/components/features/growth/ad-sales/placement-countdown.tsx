@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { placementTimer } from "./ad-placement-lifecycle";
+import { useUiText } from "@/i18n/ui-text";
 
 type Placement = Parameters<typeof placementTimer>[0];
 
@@ -54,8 +55,9 @@ export function PlacementCountdown({
   placement: TelegramAdSale["placements"][number];
   className?: string;
 }) {
+  const tx = useUiText();
   const now = useCountdownNow(countdownDeadline(placement));
-  const timer = placementTimer(placement, now);
+  const timer = placementTimer(placement, now, tx);
   if (!timer) return null;
   return <LifecycleCountdown value={timer} className={className} />;
 }

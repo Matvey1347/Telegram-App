@@ -18,6 +18,7 @@ import {
 import { formatDisplayMoney } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 const adSalesPanelClass =
   "rounded-[22px] border border-neutral-800 bg-[#171717]";
@@ -155,6 +156,7 @@ export function CalendarTab(props: {
   onCreateFromSlot: (slot: TelegramAdAvailabilitySlot) => void;
   onOpenSale: (saleId: string) => void;
 }) {
+  const tx = useUiText();
   const { filteredSlots } = props;
   const loadingChannelIds = useMemo(
     () => new Set(props.loadingChannelIds),
@@ -179,7 +181,7 @@ export function CalendarTab(props: {
     [filteredSlots],
   );
   const i18n = useOptionalI18n();
-  const rateNote = i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable";
+  const rateNote = i18n?.t("ads.exchangeRateUnavailable") ?? tx("Exchange rate unavailable");
   const displayRates = useFinanceDisplay().rates;
   const amountLabel = ({ amount, currency, rateUnavailable }: CalendarAmount) => {
     const formatted = formatCalendarTransactionMoney(amount, currency, props.settings, displayRates);
@@ -353,7 +355,7 @@ export function CalendarTab(props: {
                             </span>
                             {dayDateKey === todayKey ? (
                               <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-                                Today
+                                {tx("Today")}
                               </span>
                             ) : null}
                           </div>
@@ -381,7 +383,7 @@ export function CalendarTab(props: {
                             className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-700/70 bg-emerald-950/80 px-2 py-1 text-[10px] font-semibold text-emerald-100 opacity-0 shadow-sm transition hover:border-emerald-500 focus-visible:opacity-100 group-hover/day:opacity-100"
                           >
                             <Plus size={11} aria-hidden="true" />
-                            Add slot
+                            {tx("Add slot")}
                           </button>
                         ) : null}
                       </div>
@@ -401,13 +403,13 @@ export function CalendarTab(props: {
                           const dealLabel =
                             details.placement?.advertiserName ||
                             details.placement?.title ||
-                            "Direct sale";
+                            tx("Direct sale");
                           return (
                             <button
                               key={deal.saleId}
                               type="button"
                               onClick={() => props.onOpenSale(deal.saleId)}
-                              title={`${dealLabel} · ${deal.entries.length} placement${deal.entries.length === 1 ? "" : "s"} · ${dealRevenue}`}
+                              title={tx("{deal} · placements: {count} · {revenue}", { deal: dealLabel, count: deal.entries.length, revenue: dealRevenue })}
                               className="flex w-full items-center gap-1.5 rounded-md border border-sky-800/70 bg-sky-950/20 px-1.5 py-1 text-left text-[10px] font-medium text-sky-100 transition hover:border-sky-500"
                             >
                               {details.placement
@@ -451,7 +453,7 @@ export function CalendarTab(props: {
                             }
                             className="w-full rounded-md border border-neutral-800 bg-neutral-950/70 px-2 py-1 text-left text-[10px] font-medium text-neutral-300 transition hover:border-neutral-600"
                           >
-                            +{soldDeals.length - 3} more deal
+                            +{soldDeals.length - 3}{" "}{tx("more deal")}
                             {soldDeals.length - 3 === 1 ? "" : "s"}
                           </button>
                         ) : null}
@@ -480,7 +482,7 @@ export function CalendarTab(props: {
                 }}
               >
                 <div className="border-r border-slate-800/80 px-4 py-3 text-sm font-semibold text-white">
-                  Channels
+                  {tx("Channels")}
                 </div>
                 {props.calendarDays.map((day) => (
                   <div
@@ -544,13 +546,13 @@ export function CalendarTab(props: {
                             <Skeleton className="h-10 w-full" />
                           </>
                         ) : failedChannelIds.has(channel.id) ? (
-                          <ErrorState text="Could not load slots." />
+                          <ErrorState text={tx("Could not load slots.")} />
                         ) : (
                           <>
                             <div className="mb-1.5 flex items-start justify-between gap-2">
                               <div className="min-w-0 text-[10px] uppercase tracking-wide text-neutral-500">
                                 <p>
-                                  {organicCount} organic · {adSlotsCount} slots
+                                  {organicCount}{" "}{tx("organic ·")}{" "}{adSlotsCount}{" "}{tx("slots")}
                                 </p>
                                 {revenue.length ? (
                                   <div className="mt-0.5 space-y-0.5 font-semibold normal-case tracking-normal text-emerald-300">
@@ -570,7 +572,7 @@ export function CalendarTab(props: {
                                 className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-700/70 bg-emerald-950/80 px-2 py-1 text-[10px] font-semibold text-emerald-100 opacity-0 transition hover:border-emerald-500 focus-visible:opacity-100 group-hover/day:opacity-100"
                               >
                                 <Plus size={11} aria-hidden="true" />
-                                Add slot
+                                {tx("Add slot")}
                               </button>
                             </div>
                             <div className="space-y-1.5">

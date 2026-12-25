@@ -18,6 +18,7 @@ import {
   patchLeadEntity,
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadSourceSettings({
   source,
   onClose,
@@ -25,6 +26,7 @@ export function LeadSourceSettings({
   source: LeadSourceView;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const client = useQueryClient();
   const [reference, setReference] = useState(source.processingReference);
@@ -56,8 +58,8 @@ export function LeadSourceSettings({
         );
       },
       {
-        successMessage: t("Source settings saved."),
-        errorMessage: t("Source settings could not be saved."),
+        successMessage: t(tx("Source settings saved.")),
+        errorMessage: t(tx("Source settings could not be saved.")),
       },
     );
     if (result.status === "success") onClose();
@@ -65,7 +67,7 @@ export function LeadSourceSettings({
   return (
     <Modal
       open
-      title={t("Source processing settings")}
+      title={t(tx("Source processing settings"))}
       onClose={onClose}
       loading={action.pending}
       footer={
@@ -75,7 +77,7 @@ export function LeadSourceSettings({
           loading={action.pending}
           onClick={() => void submit()}
         >
-          {t("Save source settings")}
+          {t(tx("Save source settings"))}
         </Button>
       }
     >
@@ -85,29 +87,29 @@ export function LeadSourceSettings({
             "A reference does not create a grant. Deployment-reviewed source/workspace/account permissions and expiry remain authoritative.",
           )}
         </p>
-        <FormField label={t("Approved processing reference")}>
+        <FormField label={t(tx("Approved processing reference"))}>
           <Input
-            aria-label="Source processing reference"
+            aria-label={tx("Source processing reference")}
             value={reference}
             maxLength={90}
             onChange={(e) => setReference(e.target.value)}
           />
         </FormField>
         {source.type === "TELEGRAM_CHANNEL" ? (
-          <FormField label="Existing live account">
+          <FormField label={tx("Existing live account")}>
             <Select
-              aria-label="Source account"
+              aria-label={tx("Source account")}
               value={account}
               disabled={source.monitoringState === "ACTIVE"}
               onChange={(e) => setAccount(e.target.value)}
             >
-              <option value="">No account selected</option>
+              <option value="">{tx("No account selected")}</option>
               {account && !accounts.data?.some((v) => v.id === account) ? (
                 <option
                   value={account}
-                  {...presentationOptionIcon("Current account")}
+                  {...presentationOptionIcon(tx("Current account"))}
                 >
-                  Current account
+                  {tx("Current account")}
                 </option>
               ) : null}
               {accounts.data?.map((v) => (
@@ -118,13 +120,12 @@ export function LeadSourceSettings({
                   {...presentationOptionIcon(v.label)}
                 >
                   {v.label}
-                  {v.live ? "" : " · not live"}
+                  {v.live ? "" : tx(" · not live")}
                 </option>
               ))}
             </Select>
             <p className="mt-2 text-xs text-neutral-400">
-              Pause the source before changing its account. Validate access
-              again before enabling monitoring.
+              {tx("Pause the source before changing its account. Validate access again before enabling monitoring.")}
             </p>
           </FormField>
         ) : null}

@@ -77,15 +77,15 @@ describe("source pipeline controls", () => {
     expect(leadDiscoveryApi.pipelineProgress).not.toHaveBeenCalled();
     open();
     expect(
-      await screen.findByText("Сбор ещё не запускался"),
+      await screen.findByText("Collection has not been started yet"),
     ).toBeInTheDocument();
     vi.mocked(leadDiscoveryApi.pipelineProgress).mockResolvedValue(
       progress(job("RUNNING")),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Проанализировать 90 дней" }),
+      screen.getByRole("button", { name: "Analyze 90 days" }),
     );
-    expect(await screen.findByText("Собираем историю")).toBeInTheDocument();
+    expect(await screen.findByText("Collecting history")).toBeInTheDocument();
     expect(leadDiscoveryApi.historyAction).toHaveBeenCalledWith(
       "source-1",
       "start",
@@ -108,20 +108,20 @@ describe("source pipeline controls", () => {
     vi.mocked(leadDiscoveryApi.pipelineProgress).mockResolvedValue(running);
     mount();
     open();
-    expect(await screen.findByText("Сбор завершён")).toBeInTheDocument();
-    expect(screen.getByText("Анализ продолжается")).toBeInTheDocument();
+    expect(await screen.findByText("Collection finished")).toBeInTheDocument();
+    expect(screen.getByText("Analysis continues")).toBeInTheDocument();
     expect(
-      screen.queryByText("Анализ завершён, кандидаты готовы"),
+      screen.queryByText("Analysis finished, candidates are ready"),
     ).not.toBeInTheDocument();
     vi.mocked(leadDiscoveryApi.pipelineProgress).mockResolvedValue({
       ...running,
       analysisEnabled: false,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Пауза" }));
-    expect(await screen.findByText("Анализ на паузе")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(await screen.findByText("Analysis paused")).toBeInTheDocument();
     vi.mocked(leadDiscoveryApi.pipelineProgress).mockResolvedValue(running);
     fireEvent.click(
-      screen.getByRole("button", { name: "Продолжить обработку" }),
+      screen.getByRole("button", { name: "Resume processing" }),
     );
     await waitFor(() =>
       expect(leadDiscoveryApi.historyAction).toHaveBeenLastCalledWith(
@@ -148,11 +148,11 @@ describe("source pipeline controls", () => {
     mount();
     open();
     expect(
-      await screen.findByText("Есть публикации, требующие внимания"),
+      await screen.findByText("Some publications need attention"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Нужны метаданные: 2 · нужен анализ медиа: 0 · ошибки: 1 · неизвестный результат: 3/,
+        /Need metadata: 2 · need media analysis: 0 · errors: 1 · unknown result: 3/,
       ),
     ).toBeInTheDocument();
   });
@@ -174,9 +174,9 @@ describe("source pipeline controls", () => {
     mount();
     open();
     expect(
-      await screen.findByText("Есть публикации, требующие внимания"),
+      await screen.findByText("Some publications need attention"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/нужен анализ медиа: 2/)).toBeInTheDocument();
+    expect(screen.getByText(/need media analysis: 2/)).toBeInTheDocument();
   });
   it("shows admitted operations while paused", async () => {
     vi.mocked(leadDiscoveryApi.pipelineProgress).mockResolvedValue(
@@ -188,11 +188,11 @@ describe("source pipeline controls", () => {
     mount();
     open();
     expect(
-      await screen.findByText("Допущенные AI-операции: 1"),
+      await screen.findByText("Admitted AI operations: 1"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Уже допущенный AI-запрос/)).toBeInTheDocument();
+    expect(screen.getByText(/already admitted AI request/)).toBeInTheDocument();
     expect(
-      screen.queryByText("Анализ завершён, кандидаты готовы"),
+      screen.queryByText("Analysis finished, candidates are ready"),
     ).not.toBeInTheDocument();
   });
   it("declares completion only when collection and analysis are finished", async () => {
@@ -202,7 +202,7 @@ describe("source pipeline controls", () => {
     mount();
     open();
     expect(
-      await screen.findByText("Анализ завершён, кандидаты готовы"),
+      await screen.findByText("Analysis finished, candidates are ready"),
     ).toBeInTheDocument();
   });
   it("shows a recoverable error", async () => {
@@ -212,11 +212,11 @@ describe("source pipeline controls", () => {
     mount();
     open();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Не удалось загрузить",
+      "Could not load",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByText("Сбор ещё не запускался"),
+      await screen.findByText("Collection has not been started yet"),
     ).toBeInTheDocument();
   });
   it("refreshes source, feed and candidate caches", async () => {
@@ -227,7 +227,7 @@ describe("source pipeline controls", () => {
     const invalidate = vi.spyOn(client, "invalidateQueries");
     open();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Обновить состояние" }),
+      await screen.findByRole("button", { name: "Refresh state" }),
     );
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3));
   });

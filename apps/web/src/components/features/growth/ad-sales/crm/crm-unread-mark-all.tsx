@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { listCrmInboxConversations } from "@/lib/features/growth/crm-inbox-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { useUiText } from "@/i18n/ui-text";
 
 /** Collect a snapshot first: removing unread rows while paging would skip entries. */
 export async function markAllCrmUnread(onProgress: (done: number, total: number) => void, signal?: AbortSignal) {
@@ -47,6 +48,7 @@ export async function markAllCrmUnread(onProgress: (done: number, total: number)
 }
 
 export function CrmUnreadMarkAll({ workspaceId }: { workspaceId: string | undefined }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -59,9 +61,9 @@ export function CrmUnreadMarkAll({ workspaceId }: { workspaceId: string | undefi
     setResult(null);
     try {
       const outcome = await markAllCrmUnread((done, total) => setProgress({ done, total }), operation.signal);
-      setResult(outcome.failed ? `Could not mark ${outcome.failed} of ${outcome.total} chats. Try again.` : `Marked ${outcome.total} chats read.`);
+      setResult(outcome.failed ? tx("Could not mark {failed} of {total} chats. Try again.", { failed: outcome.failed, total: outcome.total }) : tx("Marked {total} chats read.", { total: outcome.total }));
     } catch {
-      if (!operation.signal.aborted) setResult("Could not load all unread chats. Try again.");
+      if (!operation.signal.aborted) setResult(tx("Could not load all unread chats. Try again."));
     } finally {
       if (operation.signal.aborted) return;
       controller.current = null;
@@ -73,7 +75,7 @@ export function CrmUnreadMarkAll({ workspaceId }: { workspaceId: string | undefi
   };
   return <div className="flex flex-wrap items-center gap-2 text-xs">
     <button type="button" disabled={!!progress} onClick={() => void run()} className="rounded-md px-2 py-1 text-blue-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">
-      {progress ? `Marking ${progress.done}/${progress.total}…` : "Mark all read"}
+      {progress ? tx("Marking {done}/{total}…", { done: progress.done, total: progress.total }) : tx("Mark all read")}
     </button>
     {result ? <span role="status" className="text-neutral-400">{result}</span> : null}
   </div>;

@@ -21,6 +21,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleModalDraft } from "./ad-sale-modal-draft";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
+import { useUiText } from "@/i18n/ui-text";
 
 export function telegramMessageIdFromUrl(value?: string) {
   if (!value) return undefined;
@@ -70,6 +71,7 @@ export function AdSalesCheckoutDialogs({
   submitting?: boolean;
   initialAdvertiser?: ComponentProps<typeof AdSaleModal>["initialAdvertiser"];
 }) {
+  const tx = useUiText();
   const workspaceId = typeof window === "undefined" ? undefined : localStorage.getItem("selected-workspace-id") ?? undefined;
   const draftsQuery = useQuery({
     queryKey: telegramAdSalesKeys.drafts(),
@@ -105,7 +107,7 @@ export function AdSalesCheckoutDialogs({
         systemBotWorkspaceId={systemBotWorkspaceId}
         savedDrafts={draftsQuery.data ?? []}
         onSaveDraft={async (draft: AdSaleModalDraft, existingDraftId) => {
-          const title = draft.advertiserContact.trim() || "Unfinished ad sale";
+          const title = draft.advertiserContact.trim() || tx("Unfinished ad sale");
           const saved = existingDraftId
             ? await telegramAdSalesApi.updateDraft(existingDraftId, {
                 title,
@@ -185,7 +187,7 @@ export function AdSalesCheckoutDialogs({
             id: post.id,
             title:
               post.text?.trim().split("\n").find(Boolean)?.slice(0, 90) ||
-              "Telegram post",
+              tx("Telegram post"),
             publishedAt: post.postDate,
             telegramPostUrl: post.primaryTelegramMessageUrl ?? telegramPostUrl ?? null,
             viewsCount: post.viewsCount ?? null,

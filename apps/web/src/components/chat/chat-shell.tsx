@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import styles from "./chat.module.css";
+import { useUiText } from "@/i18n/ui-text";
 
 /** Layout only: the host owns selection, URL navigation and data. */
 export function ChatShell({
@@ -13,12 +14,13 @@ export function ChatShell({
   details?: ReactNode;
   selected: boolean;
 }) {
+  const tx = useUiText();
   return (
     <div className={styles.shell} data-chat-selected={selected}>
-      <aside className={styles.conversations} aria-label="Conversations">
+      <aside className={styles.conversations} aria-label={tx("Conversations")}>
         {list}
       </aside>
-      <section className={styles.threadPane} aria-label="Conversation">
+      <section className={styles.threadPane} aria-label={tx("Conversation")}>
         {thread}
       </section>
       {details}

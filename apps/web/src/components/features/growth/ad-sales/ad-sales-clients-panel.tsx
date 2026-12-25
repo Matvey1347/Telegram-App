@@ -24,6 +24,7 @@ import type { TelegramAdCrmAdvertiserListItem } from "@/lib/api";
 import { telegramAdSalesApi } from "@/lib/api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 const panelClass = "rounded-[22px] border border-neutral-800 bg-[#171717]";
 const clientsCacheOptions = {
@@ -66,6 +67,7 @@ const clientSortOptions: Array<{ label: string; value: ClientSort }> = [
 ];
 
 export function AdSalesClientsPanel() {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const displayCurrency = useFinanceValuationCurrency();
   const [page, setPage] = useState(1);
@@ -170,13 +172,13 @@ export function AdSalesClientsPanel() {
       <Card className={`${panelClass} p-3`}>
         <div className="flex flex-col gap-2 lg:flex-row lg:items-end">
           <div className="min-w-0 flex-1">
-            <FormField label="Search">
+            <FormField label={tx("Search")}>
               <Input
                 value={search}
                 onChange={(event) =>
                   resetPage(() => setSearch(event.target.value))
                 }
-                placeholder="Name, company, Telegram, contact"
+                placeholder={tx("Name, company, Telegram, contact")}
               />
             </FormField>
           </div>
@@ -198,9 +200,9 @@ export function AdSalesClientsPanel() {
           <button
             type="button"
             className="relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg text-neutral-300 transition hover:bg-neutral-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            aria-label="Filters"
+            aria-label={tx("Filters")}
             aria-expanded={filtersOpen}
-            title="Filters"
+            title={tx("Filters")}
             onClick={() => setFiltersOpen((current) => !current)}
           >
             <SlidersHorizontal size={20} />
@@ -213,8 +215,8 @@ export function AdSalesClientsPanel() {
           {activeFilterCount ? (
             <button
               type="button"
-              aria-label="Clear filters"
-              title="Clear filters"
+              aria-label={tx("Clear filters")}
+              title={tx("Clear filters")}
               className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               onClick={clearFilters}
             >
@@ -224,7 +226,7 @@ export function AdSalesClientsPanel() {
         </div>
         {filtersOpen ? (
           <div className="mt-3 grid gap-3 border-t border-neutral-800 pt-3 sm:grid-cols-2 xl:grid-cols-4">
-            <FormField label="Status">
+            <FormField label={tx("Status")}>
               <Select
                 value={status}
                 onChange={(event) =>
@@ -233,12 +235,12 @@ export function AdSalesClientsPanel() {
               >
                 {statusOptions.map((option) => (
                   <option key={option.value || "all"} value={option.value}>
-                    {option.label}
+                    {tx(option.label)}
                   </option>
                 ))}
               </Select>
             </FormField>
-            <FormField label="Lifecycle">
+            <FormField label={tx("Lifecycle")}>
               <Select
                 value={lifecycleStage}
                 onChange={(event) =>
@@ -247,19 +249,19 @@ export function AdSalesClientsPanel() {
               >
                 {lifecycleOptions.map((option) => (
                   <option key={option.value || "all"} value={option.value}>
-                    {option.label}
+                    {tx(option.label)}
                   </option>
                 ))}
               </Select>
             </FormField>
-            <FormField label="Owner">
+            <FormField label={tx("Owner")}>
               <MemberSelect
                 value={ownerMemberId}
                 onChange={(value) => resetPage(() => setOwnerMemberId(value))}
                 includeAll
               />
             </FormField>
-            <FormField label="Archive">
+            <FormField label={tx("Archive")}>
               <Select
                 value={archived}
                 onChange={(event) =>
@@ -268,9 +270,9 @@ export function AdSalesClientsPanel() {
                   )
                 }
               >
-                <option value="active">Active only</option>
-                <option value="archived">Archived only</option>
-                <option value="all">All clients</option>
+                <option value="active">{tx("Active only")}</option>
+                <option value="archived">{tx("Archived only")}</option>
+                <option value="all">{tx("All clients")}</option>
               </Select>
             </FormField>
           </div>
@@ -281,7 +283,7 @@ export function AdSalesClientsPanel() {
         <ClientsCardSkeleton count={clients.length || pageSize} />
       ) : null}
       {clientsQuery.error ? (
-        <ErrorState text="Could not load ad-sales clients." />
+        <ErrorState text={tx("Could not load ad-sales clients.")} />
       ) : null}
       {!clientsLoading && !clientsQuery.error ? (
         <AdSalesClientsTable
@@ -320,8 +322,9 @@ export function AdSalesClientsPanel() {
 }
 
 function ClientsCardSkeleton({ count }: { count: number }) {
+  const tx = useUiText();
   return (
-    <div aria-label="Loading clients">
+    <div aria-label={tx("Loading clients")}>
       <div className="columns-1 gap-4 md:columns-2 xl:columns-3">
         {Array.from({ length: count }, (_, index) => (
           <div

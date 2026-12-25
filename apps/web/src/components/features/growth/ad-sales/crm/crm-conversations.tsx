@@ -17,12 +17,14 @@ import { authKeys, telegramAccountKeys } from "@/lib/query-keys";
 import { crmPermissions } from "./crm-permissions";
 import { CrmMessageThread } from "./crm-message-thread";
 import { TelegramTextEditor } from "@/components/features/telegram/telegram/telegram-text-editor";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmConversationsSkeleton() {
+  const tx = useUiText();
   return (
     <div
       className="flex h-full min-h-0 flex-col"
-      aria-label="Loading conversation"
+      aria-label={tx("Loading conversation")}
     >
       <div className="mb-3 space-y-2 border-b border-neutral-800 pb-3">
         <div className="h-5 w-40 animate-pulse rounded bg-neutral-800" />
@@ -40,8 +42,8 @@ export function CrmConversationsSkeleton() {
           disabled
           rows={3}
           singleRowToolbar
-          placeholder="Write a message…"
-          characterCountLabel={(count) => `${count} characters`}
+          placeholder={tx("Write a message…")}
+          characterCountLabel={(count) => tx("{count} characters", { count })}
         />
       </div>
     </div>
@@ -57,6 +59,7 @@ export function CrmConversations({
   canEditContact: boolean;
   initialConversationId?: string;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
@@ -126,7 +129,7 @@ export function CrmConversations({
   const create = useMutation({
     mutationFn: () => {
       const peer = contact.peers.find((item) => item.id === peerId);
-      if (!peer) throw new Error("Select a Telegram peer.");
+      if (!peer) throw new Error(tx("Select a Telegram peer."));
       return telegramCrmApi.createConversation({
         telegramCrmPeerId: peer.id,
         contactId: contact.id,
@@ -187,23 +190,23 @@ export function CrmConversations({
     selectedAccount.crmSendEnabled,
   );
   const sendDisabledReason = !permissions.canSendManual
-    ? "You do not have permission to send manual CRM messages."
+    ? tx("You do not have permission to send manual CRM messages.")
     : !selectedAccount
-      ? "The fixed Telegram account is unavailable."
+      ? tx("The fixed Telegram account is unavailable.")
       : selectedAccount.status !== "connected"
-        ? "The fixed Telegram account session is disconnected."
+        ? tx("The fixed Telegram account session is disconnected.")
         : !selectedAccount.isActive
-          ? "The fixed Telegram account is inactive."
+          ? tx("The fixed Telegram account is inactive.")
           : !selectedAccount.crmSendEnabled
             ? "CRM Send is off for the fixed Telegram account."
             : undefined;
   const senderPlaceholder = accounts.isLoading
-    ? "Loading CRM Send accounts…"
+    ? tx("Loading CRM Send accounts…")
     : !connectedAccounts.length
-      ? "No connected MTProto account"
+      ? tx("No connected MTProto account")
       : settings.isLoading
-        ? "Loading workspace default…"
-        : "Select an MTProto account";
+        ? tx("Loading workspace default…")
+        : tx("Select an MTProto account");
   const contactAvatarUrl =
     contact.peers[0]?.photoUrl ??
     (contact.telegramUsername
@@ -217,7 +220,7 @@ export function CrmConversations({
             <Select
               value={peerId}
               onChange={(event) => setPeerId(event.target.value)}
-              aria-label="Contact Telegram peer"
+              aria-label={tx("Contact Telegram peer")}
             >
               {contact.peers.map((peer) => (
                 <option key={peer.id} value={peer.id}>
@@ -233,8 +236,8 @@ export function CrmConversations({
             <Input
               value={reference}
               onChange={(event) => setReference(event.target.value)}
-              placeholder="@username or phone number"
-              aria-label="Telegram username or phone number"
+              placeholder={tx("@username or phone number")}
+              aria-label={tx("Telegram username or phone number")}
             />
           )}
           <CustomSelect
@@ -273,23 +276,21 @@ export function CrmConversations({
               contact.peers.length ? create.mutate() : attach.mutate()
             }
           >
-            {create.isPending || attach.isPending ? "Connecting…" : "Connect"}
+            {create.isPending || attach.isPending ? tx("Connecting…") : tx("Connect")}
           </Button>
           {create.error || attach.error ? (
             <p className="text-xs text-rose-300 sm:col-span-3">
-              Conversation could not be connected. Check the account and
-              Telegram username or phone number.
+              {tx("Conversation could not be connected. Check the account and Telegram username or phone number.")}
             </p>
           ) : null}
           {accounts.error ? (
             <p className="text-xs text-rose-300 sm:col-span-3">
-              CRM Send accounts could not be loaded.
+              {tx("CRM Send accounts could not be loaded.")}
             </p>
           ) : null}
           {settings.error ? (
             <p className="text-xs text-rose-300 sm:col-span-3">
-              Workspace sender preference could not be loaded. Choose an account
-              explicitly or retry.
+              {tx("Workspace sender preference could not be loaded. Choose an account explicitly or retry.")}
             </p>
           ) : null}
         </div>
@@ -298,16 +299,16 @@ export function CrmConversations({
       {conversations.error ? (
         <div className="py-5">
           <p className="mb-2 text-sm text-rose-300">
-            Conversations could not be loaded.
+            {tx("Conversations could not be loaded.")}
           </p>
           <Button variant="secondary" onClick={() => conversations.refetch()}>
-            Retry
+            {tx("Retry")}
           </Button>
         </div>
       ) : null}
       {selectedConversationId && directConversation.isLoading ? (
         <p className="py-6 text-sm text-neutral-500">
-          Loading selected conversation…
+          {tx("Loading selected conversation…")}
         </p>
       ) : null}
       {conversations.data?.items.length || directMismatch || selected ? (
@@ -315,7 +316,7 @@ export function CrmConversations({
           {(conversations.data?.items.length ?? 0) > 1 ? (
             <ol
               className="flex gap-2 overflow-x-auto pb-1"
-              aria-label="Account-specific conversations"
+              aria-label={tx("Account-specific conversations")}
             >
               {(conversations.data?.items ?? []).map((conversation) => (
                 <li key={conversation.id}>
@@ -350,7 +351,7 @@ export function CrmConversations({
           ) : null}
           {directMismatch ? (
             <div className="rounded-xl border border-rose-900 bg-rose-950/20 p-4 text-sm text-rose-200">
-              This conversation does not belong to this contact.
+              {tx("This conversation does not belong to this contact.")}
             </div>
           ) : selected ? (
             <div className="min-h-0 flex-1">

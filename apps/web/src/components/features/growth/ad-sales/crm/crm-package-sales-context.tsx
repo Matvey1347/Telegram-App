@@ -6,8 +6,10 @@ import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-ap
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { formatDateTime } from "@/lib/date-format";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmPackageSalesContext() {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const query = useInfiniteQuery({ queryKey: telegramCrmKeys.packageSalesContext(),
     queryFn: ({ pageParam, signal }) => crmSalesWorkflowApi.packages(pageParam, signal),
@@ -26,7 +28,7 @@ export function CrmPackageSalesContext() {
     {products.map((product) => <article key={product.id} className="space-y-2 border-t border-neutral-800 pt-3">
       <p className="break-words font-medium text-neutral-200">{product.name} · {product.channel.title}</p>
       <p>{t("crmSales.price")}: {product.fixedPrice === null ? t("crmSales.notRecorded") : `${product.fixedPrice} ${product.currency}`}</p>
-      {product.cpm !== null ? <p>CPM: {product.cpm} {product.currency}</p> : null}
+      {product.cpm !== null ? <p>{tx("CPM:")}{" "}{product.cpm} {product.currency}</p> : null}
       {product.minimumPrice !== null ? <p>{t("crmSales.minimum")}: {product.minimumPrice} {product.currency}</p> : null}
       {product.quoteRequired ? <p className="text-amber-300">{t("crmSales.quoteRequired")}</p> : null}
       {product.constraints ? <p className="break-words text-neutral-400">{t("crmSales.constraints", { ads: product.constraints.maxAdsPerDay, hours: product.constraints.minHoursBetweenAds, days: product.constraints.minDaysBetweenAds })} · {product.constraints.timezone}</p> : <p className="text-neutral-500">{t("crmSales.noConstraints")}</p>}

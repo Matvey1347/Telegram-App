@@ -1,3 +1,4 @@
+import type { UiText } from "@/i18n/ui-text";
 import { CRM_AUDIENCE_TAG_NAMES, type CrmTagSummary } from "@telegram-system/shared";
 import type { CSSProperties } from "react";
 import { Send, Tag } from "lucide-react";
@@ -14,9 +15,9 @@ export function isCrmLocalTag(tag: CrmTagSummary) {
   return !tag.systemKey && tag.assignmentMode === "MANUAL";
 }
 
-export function crmLocalTagName(name: string) {
-  if (name === CRM_AUDIENCE_TAG_NAMES[0]) return "Внешний";
-  if (name === CRM_AUDIENCE_TAG_NAMES[1]) return "Внутренний";
+export function crmLocalTagName(name: string, tx: UiText = (text) => text) {
+  if (name === CRM_AUDIENCE_TAG_NAMES[0]) return tx("External");
+  if (name === CRM_AUDIENCE_TAG_NAMES[1]) return tx("Internal");
   return name;
 }
 
@@ -25,14 +26,14 @@ export function crmTagColorStyle(tag: CrmTagSummary): CSSProperties {
   return { borderColor: `${color}80`, backgroundColor: `${color}22`, color };
 }
 
-export function crmTagDisplayName(tag: Pick<CrmTagSummary, "name"> & { emojiPresentation?: CrmTagSummary["emojiPresentation"] }) {
+export function crmTagDisplayName(tag: Pick<CrmTagSummary, "name"> & { emojiPresentation?: CrmTagSummary["emojiPresentation"] }, tx?: UiText) {
   if (!tag.emojiPresentation || tag.emojiPresentation.type !== "unicode") {
-    return crmLocalTagName(tag.name);
+    return crmLocalTagName(tag.name, tx);
   }
   const [firstToken, ...rest] = tag.name.trim().split(/\s+/);
   return normalizeEmoji(firstToken) === normalizeEmoji(tag.emojiPresentation.value)
     ? rest.join(" ") || tag.name
-    : crmLocalTagName(tag.name);
+    : crmLocalTagName(tag.name, tx);
 }
 
 export function CrmTagIcon({ tag }: { tag?: Pick<CrmTagSummary, "name" | "color"> & { emojiPresentation?: CrmTagSummary["emojiPresentation"] } }) {

@@ -39,6 +39,7 @@ import {
 
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmContactCard({
   contact,
@@ -192,6 +193,7 @@ export function CrmContactCard({
 }
 
 function ContactTag({ tag }: { tag: CrmTagSummary }) {
+  const tx = useUiText();
   const color = tag.color ?? "#737373";
   return (
     <span
@@ -204,7 +206,7 @@ function ContactTag({ tag }: { tag: CrmTagSummary }) {
       title={tag.name}
     >
       {tag.emojiPresentation && <CrmTagIcon tag={tag} />}
-      <span className="truncate">{crmTagDisplayName(tag)}</span>
+      <span className="truncate">{crmTagDisplayName(tag, tx)}</span>
     </span>
   );
 }

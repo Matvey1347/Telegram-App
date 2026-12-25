@@ -67,7 +67,7 @@ function mount() {
   };
 }
 const generate = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Сгенерировать ответ" }));
+  fireEvent.click(screen.getByRole("button", { name: "Generate reply" }));
 describe("compact one-click CRM suggestions", () => {
   it("opens generation from the compact composer control", async () => {
     const { wrapper } = setup();
@@ -75,12 +75,12 @@ describe("compact one-click CRM suggestions", () => {
     render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one" contactId="client-one" canSend onInsert={vi.fn()} />, { wrapper });
     expect(screen.queryByLabelText("AI Sales Copilot")).not.toBeInTheDocument();
     act(() => ref.current?.activate());
-    const modal = await screen.findByRole("dialog", { name: "AI-редактор" });
+    const modal = await screen.findByRole("dialog", { name: "AI editor" });
     expect(crmCopilotApi.suggest).not.toHaveBeenCalled();
-    fireEvent.click(within(modal).getByRole("button", { name: "Сгенерировать ответ" }));
+    fireEvent.click(within(modal).getByRole("button", { name: "Generate reply" }));
     expect(await screen.findByRole("textbox", { name: "AI suggested message" })).toHaveValue(copilotDraft.text);
     expect(crmCopilotApi.suggest).toHaveBeenCalledOnce();
-    fireEvent.click(within(modal).getByRole("button", { name: "Перегенерировать ответ" }));
+    fireEvent.click(within(modal).getByRole("button", { name: "Regenerate reply" }));
     await waitFor(() => expect(crmCopilotApi.suggest).toHaveBeenCalledTimes(2));
     const [initial, retry] = vi.mocked(crmCopilotApi.suggest).mock.calls;
     expect(initial[1].operationId).not.toBe(retry[1].operationId);
@@ -97,28 +97,28 @@ describe("compact one-click CRM suggestions", () => {
       contactId="client-one" canSend onInsert={onInsert} onInsertCandidate={onInsertCandidate} />, { wrapper });
     act(() => ref.current?.activate());
     const input = await screen.findByRole("textbox", { name: "AI suggested message" });
-    expect(screen.queryByText(/Проверьте цену/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Перегенерировать ответ" })
+    expect(screen.queryByText(/Check the price/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Regenerate reply" })
       .querySelector("svg")).toHaveClass("lucide-rotate-cw");
     fireEvent.change(input, { target: { value: "Уточню условия." } });
-    fireEvent.click(screen.getByRole("button", { name: "Заменить черновик" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace draft" }));
     expect(onInsertCandidate).toHaveBeenCalledWith(expect.objectContaining({ text: "Уточню условия.", id: draft.id }));
     expect(onInsert).not.toHaveBeenCalled();
     expect(crmCopilotApi.update).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "AI-редактор" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "AI editor" })).not.toBeInTheDocument());
 
     act(() => ref.current?.review(draft.id, "Уточню условия."));
     vi.mocked(crmCopilotApi.update).mockRejectedValueOnce({
       isAxiosError: true,
       response: { status: 409, data: { message: "COPILOT_UNVERIFIED_ASSERTIONS" } },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Одобрить для отправки" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Уточните неподтверждённые условия");
+    fireEvent.click(await screen.findByRole("button", { name: "Approve for sending" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Clarify the unconfirmed terms");
     expect(onInsert).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole("textbox", { name: "AI suggested message" }),
       { target: { value: "Расскажу подробнее." } });
-    fireEvent.click(screen.getByRole("button", { name: "Одобрить для отправки" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve for sending" }));
     await waitFor(() => expect(onInsert).toHaveBeenCalledWith(expect.objectContaining({ status: "APPROVED", text: "Расскажу подробнее." })));
     expect(crmCopilotApi.update).toHaveBeenCalledTimes(2);
   });
@@ -144,14 +144,14 @@ describe("compact one-click CRM suggestions", () => {
     const apply = vi.fn().mockReturnValue(true);
     render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one" contactId="client-one" canSend onInsert={vi.fn()} onCorrect={apply} />, { wrapper });
     act(() => ref.current?.activate("Привт!"));
-    const modal = await screen.findByRole("dialog", { name: "AI-редактор" });
-    fireEvent.click(within(modal).getByRole("button", { name: "Исправить ошибки" }));
-    expect(within(modal).queryByText("Язык исправления")).not.toBeInTheDocument();
-    fireEvent.click(within(modal).getByRole("button", { name: "Исправить текст" }));
+    const modal = await screen.findByRole("dialog", { name: "AI editor" });
+    fireEvent.click(within(modal).getByRole("button", { name: "Fix mistakes" }));
+    expect(within(modal).queryByText("Correction language")).not.toBeInTheDocument();
+    fireEvent.click(within(modal).getByRole("button", { name: "Correct text" }));
     expect(await within(modal).findByDisplayValue("Привіт!")).toBeVisible();
     expect(fix).toHaveBeenCalledWith("chat-one", expect.objectContaining({ text: "Привт!", language: "AUTO" }));
     expect(apply).not.toHaveBeenCalled();
-    fireEvent.click(within(modal).getByRole("button", { name: "Заменить черновик" }));
+    fireEvent.click(within(modal).getByRole("button", { name: "Replace draft" }));
     expect(apply).toHaveBeenCalledWith("Привт!", "Привіт!");
   });
 
@@ -188,8 +188,8 @@ describe("compact one-click CRM suggestions", () => {
     });
     mount();
     generate();
-    expect(await screen.findByText(/лимит одновременных запросов к ИИ/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Проверить запрос" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Too many AI requests at once/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check request" })).not.toBeInTheDocument();
   });
 
   it("shows a definitive processing denial without offering to recover a receipt", async () => {
@@ -200,8 +200,8 @@ describe("compact one-click CRM suggestions", () => {
     });
     mount();
     generate();
-    expect(await screen.findByText(/не настроено разрешение на обработку/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Проверить запрос" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/processing of this chat is not allowed/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check request" })).not.toBeInTheDocument();
     generate();
     expect(await screen.findByRole("textbox", { name: "AI suggested message" })).toHaveValue(copilotDraft.text);
     expect(suggest.mock.calls[0][1].operationId).not.toBe(suggest.mock.calls[1][1].operationId);
@@ -216,9 +216,9 @@ describe("compact one-click CRM suggestions", () => {
     mount();
     generate();
     await waitFor(() => expect(signal).toBeDefined());
-    fireEvent.click(screen.getByRole("button", { name: "Скрыть ответ ИИ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide AI reply" }));
     expect(signal?.aborted).toBe(true);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Сгенерировать ответ" })).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate reply" })).not.toBeDisabled());
   });
   it("approves the reviewed edited text and inserts it without sending", async () => {
     const { insert } = mount();
@@ -227,7 +227,7 @@ describe("compact one-click CRM suggestions", () => {
       await screen.findByRole("textbox", { name: "AI suggested message" }),
       { target: { value: "Уточню актуальні умови." } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Использовать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
     await waitFor(() =>
       expect(insert).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -252,7 +252,7 @@ describe("compact one-click CRM suggestions", () => {
     act(() => ref.current?.activate());
     generate();
     await screen.findByRole("textbox", { name: "AI suggested message" });
-    fireEvent.click(screen.getByRole("button", { name: "Заменить черновик" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace draft" }));
     expect(await screen.findByRole("status", { name: "Processing" })).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
     finish(undefined);
@@ -262,10 +262,10 @@ describe("compact one-click CRM suggestions", () => {
     mount();
     generate();
     await screen.findByRole("textbox", { name: "AI suggested message" });
-    fireEvent.click(screen.getByRole("button", { name: "Не подходит" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Что не так с ответом" }), { target: { value: "Учти бюджет клиента" } });
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить замечание" }));
-    expect(await screen.findByText(/Учтём эту оценку/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Not suitable" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "What is wrong with the reply" }), { target: { value: "Учти бюджет клиента" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save feedback" }));
+    expect(await screen.findByText(/rating will be used/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(crmCopilotApi.update).toHaveBeenCalledWith("chat-one", "draft-one", {
       revision: 1,
@@ -285,12 +285,12 @@ describe("compact one-click CRM suggestions", () => {
     mount();
     generate();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "проверить ключ сервиса",
+      "check the service key",
     );
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByText("PROVIDER_AUTH_FAILED")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Сгенерировать ответ" }),
+      screen.getByRole("button", { name: "Generate reply" }),
     ).not.toBeDisabled();
   });
   it("never inserts an answer if current authorization or facts reject approval", async () => {
@@ -300,9 +300,9 @@ describe("compact one-click CRM suggestions", () => {
     const { insert } = mount();
     generate();
     await screen.findByRole("textbox", { name: "AI suggested message" });
-    fireEvent.click(screen.getByRole("button", { name: "Использовать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "изменились переписка",
+      "The chat, terms or access rights may have changed",
     );
     expect(insert).not.toHaveBeenCalled();
   });
@@ -324,9 +324,9 @@ describe("compact one-click CRM suggestions", () => {
     );
     await act(async () => finish(copilotDraft));
     expect(
-      await screen.findByText(/Переписка или условия изменились/),
+      await screen.findByText(/The chat or terms have changed/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Использовать" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Use" })).toBeDisabled();
   });
   it("guards double taps and checks uncertainty with the same operation ID", async () => {
     vi.mocked(crmCopilotApi.suggest)
@@ -364,15 +364,15 @@ describe("compact one-click CRM suggestions", () => {
       vi.mocked(crmCopilotApi.list).mockResolvedValue({ items: [unresolved] });
       mount();
       generate();
-      await screen.findByText(/Ответ ещё готовится/);
-      fireEvent.click(screen.getByRole("button", { name: "Скрыть ответ ИИ" }));
+      await screen.findByText(/reply is still being prepared/);
+      fireEvent.click(screen.getByRole("button", { name: "Hide AI reply" }));
       expect(
-        screen.getByText(/Результат предыдущего запроса/),
+        screen.getByText(/previous request is not confirmed/),
       ).toBeInTheDocument();
       fireEvent.click(
-        screen.getByRole("button", { name: "Проверить генерацию" }),
+        screen.getByRole("button", { name: "Check generation" }),
       );
-      await screen.findByText(/Ответ ещё готовится/);
+      await screen.findByText(/reply is still being prepared/);
       expect(crmCopilotApi.suggest).toHaveBeenCalledTimes(1);
       expect(crmCopilotApi.list).toHaveBeenCalledTimes(2);
     },
@@ -383,12 +383,12 @@ describe("compact one-click CRM suggestions", () => {
       .mockResolvedValue(copilotDraft);
     mount();
     generate();
-    await screen.findByText(/Не удалось получить результат запроса/);
+    await screen.findByText(/Could not get the request result/);
     const original = vi.mocked(crmCopilotApi.suggest).mock.calls[0][1]
       .operationId;
-    fireEvent.click(screen.getByRole("button", { name: "Скрыть ответ ИИ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide AI reply" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Проверить генерацию" }),
+      screen.getByRole("button", { name: "Check generation" }),
     );
     expect(
       await screen.findByRole("textbox", { name: "AI suggested message" }),
@@ -411,8 +411,8 @@ describe("compact one-click CRM suggestions", () => {
       name: "AI suggested message",
     });
     expect(
-      await screen.findByText(/Проверьте цену и условия/),
-    ).toHaveTextContent("неподтверждённые суммы нужно убрать или уточнить");
+      await screen.findByText(/Check the price and terms/),
+    ).toHaveTextContent("remove or clarify unconfirmed amounts");
     expect(editor).not.toBeDisabled();
     fireEvent.change(editor, {
       target: { value: "Уточню актуальные условия полного пакета." },
@@ -422,7 +422,7 @@ describe("compact one-click CRM suggestions", () => {
     expect(
       screen.queryByText("UNVERIFIED_FINANCIAL_ASSERTION"),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Использовать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
     await waitFor(() =>
       expect(insert).toHaveBeenCalledWith(
         expect.objectContaining({

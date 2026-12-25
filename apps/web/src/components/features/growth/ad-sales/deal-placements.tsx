@@ -15,6 +15,7 @@ import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { PlacementCountdown } from "./placement-countdown";
 import { allowedSaleActions, type SaleActionKey } from "./sale-status-actions";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
+import { useUiText } from "@/i18n/ui-text";
 
 export function useDeletePublications(sale: TelegramAdSale, onAction: (action: SaleActionKey) => Promise<void>) {
   const [deleting, setDeleting] = useState(false);
@@ -38,6 +39,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
   productsByChannelId: Record<string, TelegramAdProduct[]>;
   onPlacement: (placementId: string) => void;
 }) {
+  const tx = useUiText();
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
       {sale.placements.map((placement) => {
@@ -78,19 +80,19 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                   kind="channel"
                   alt={
                     channels.get(p.telegramChannelId)?.title ??
-                    "Telegram channel"
+                    tx("Telegram channel")
                   }
                   size="sm"
                 />
                 <span className="truncate">
                   {channels.get(p.telegramChannelId)?.title ??
-                    "Telegram channel"}
+                    tx("Telegram channel")}
                 </span>
               </div>
             </div>
             <IconButton
               type="button"
-              aria-label={`Edit placement ${channels.get(p.telegramChannelId)?.title ?? "Telegram channel"}`}
+              aria-label={tx("Edit placement {name}", { name: channels.get(p.telegramChannelId)?.title ?? tx("Telegram channel") })}
               onClick={(event) => {
                 event.stopPropagation();
                 onPlacement(p.id);
@@ -101,16 +103,16 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
             <span className="inline-flex items-center gap-1.5 text-neutral-500">
               <CalendarDays size={13} className="shrink-0" aria-hidden="true" />
               {placementRunWindow(p) ??
-                `Scheduled ${formatDateTime(p.scheduledAt, undefined, p.timezone)}`}
+                tx("Scheduled {time}", { time: formatDateTime(p.scheduledAt, undefined, p.timezone) })}
             </span>
-            {format ? <span className="text-neutral-400">Format {format}</span> : null}
+            {format ? <span className="text-neutral-400">{tx("Format")}{" "}{format}</span> : null}
             {linked ? <PlacementCountdown placement={p} /> : null}
           </div>
           {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
-                  <span className="text-emerald-400">Post published</span>
+                  <span className="text-emerald-400">{tx("Post published")}</span>
                 ) : null}
                 {p.managedPostId ||
                 p.telegramPostUrl ||
@@ -126,7 +128,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         onClick={(event) => event.stopPropagation()}
                         className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                       >
-                        Open in system <ExternalLink size={12} />
+                        {tx("Open in system")}{" "}<ExternalLink size={12} />
                       </a>
                     ) : null}
                     {phase !== "complete" &&
@@ -142,7 +144,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         onClick={(event) => event.stopPropagation()}
                         className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                       >
-                        Open in Telegram <ExternalLink size={12} />
+                        {tx("Open in Telegram")}{" "}<ExternalLink size={12} />
                       </a>
                     ) : null}
                   </div>

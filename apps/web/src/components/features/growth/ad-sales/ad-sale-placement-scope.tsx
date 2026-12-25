@@ -11,6 +11,7 @@ import {
 } from "@/components/features/telegram/telegram/telegram-channel-scope-selector";
 import { CommonAdSlotOptions } from "../common-ad-slot-options";
 import type { SalePlacementDraft } from "./ad-sale-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AdSaleScopeMode = TelegramChannelScopeMode;
 
@@ -89,6 +90,7 @@ export function AdSalePlacementScope({
   onSeparateTimesByDateChange: (separate: boolean) => void;
   onSeparateFormatsByDateChange: (separate: boolean) => void;
 }) {
+  const tx = useUiText();
   const [multipleDates, setMultipleDates] = useState(placementDates.length > 1);
 
   return (
@@ -104,7 +106,7 @@ export function AdSalePlacementScope({
             onModeChange={onModeChange}
             onNetworkChange={onNetworkChange}
             onChannelsChange={onChannelsChange}
-            label="Placement source"
+            label={tx("Placement source")}
           />
         </div>
         <div className="space-y-1">
@@ -112,7 +114,7 @@ export function AdSalePlacementScope({
             className="flex h-7 items-center text-sm text-neutral-300"
             htmlFor="ad-sale-date-to-add"
           >
-            {multipleDates ? "Placement dates" : "Placement date"}
+            {multipleDates ? tx("Placement dates") : tx("Placement date")}
           </label>
           <div className="flex gap-2">
             <div className="min-w-0 flex-1">
@@ -132,8 +134,8 @@ export function AdSalePlacementScope({
                 type="button"
                 onClick={onAddDate}
                 disabled={!dateToAdd || placementDates.includes(dateToAdd)}
-                aria-label="Add date"
-                title="Add date"
+                aria-label={tx("Add date")}
+                title={tx("Add date")}
                 className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-100 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus size={17} />
@@ -150,7 +152,7 @@ export function AdSalePlacementScope({
                   {date}
                   <button
                     type="button"
-                    aria-label={`Remove ${date}`}
+                    aria-label={tx("Remove {date}", { date })}
                     onClick={() => onRemoveDate(date)}
                     className="text-blue-300 hover:text-white"
                   >
@@ -167,7 +169,7 @@ export function AdSalePlacementScope({
                 }}
                 className="px-1 text-xs text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline"
               >
-                Use one date
+                {tx("Use one date")}
               </button>
             </div>
           ) : (
@@ -176,16 +178,16 @@ export function AdSalePlacementScope({
               onClick={() => setMultipleDates(true)}
               className="mt-1 text-xs text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline"
             >
-              Add multiple dates
+              {tx("Add multiple dates")}
             </button>
           )}
         </div>
         <div className="min-w-0 space-y-2">
           {placementDates.length > 1 ? (
             <div className="flex h-7 items-center justify-between gap-2">
-              <span className="text-sm text-neutral-300">Time</span>
+              <span className="text-sm text-neutral-300">{tx("Time")}</span>
               <button type="button" onClick={() => onSeparateTimesByDateChange(!separateTimesByDate)} className="px-1 text-xs text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline">
-                {separateTimesByDate ? "Use one time" : "Set by date"}
+                {separateTimesByDate ? tx("Use one time") : tx("Set by date")}
               </button>
             </div>
           ) : null}
@@ -197,7 +199,7 @@ export function AdSalePlacementScope({
                   <div key={date} className="space-y-1">
                     <label className="block space-y-1">
                       <span className="sr-only">{date}</span>
-                      <TimeInput aria-label={`Time ${date}`} value={selectedTime} onChange={(event) => onDateTimeChange(date, event.target.value)} className="h-[42px]" />
+                      <TimeInput aria-label={tx("Time {date}", { date })} value={selectedTime} onChange={(event) => onDateTimeChange(date, event.target.value)} className="h-[42px]" />
                     </label>
                     <CommonAdSlotOptions channelIds={effectiveChannelIds} date={date} selectedTime={selectedTime} onSelect={(time) => onDateTimeChange(date, time)} />
                   </div>
@@ -207,8 +209,8 @@ export function AdSalePlacementScope({
           ) : (
             <>
               <label className="block space-y-1">
-                {placementDates.length <= 1 ? <span className="flex h-7 items-center text-sm text-neutral-300">Time</span> : <span className="sr-only">Time</span>}
-                <TimeInput aria-label="Time" value={commonTime} onChange={(event) => onCommonTimeChange(event.target.value)} className="h-[42px]" />
+                {placementDates.length <= 1 ? <span className="flex h-7 items-center text-sm text-neutral-300">{tx("Time")}</span> : <span className="sr-only">{tx("Time")}</span>}
+                <TimeInput aria-label={tx("Time")} value={commonTime} onChange={(event) => onCommonTimeChange(event.target.value)} className="h-[42px]" />
               </label>
               <CommonAdSlotOptions
                 channelIds={effectiveChannelIds}
@@ -222,9 +224,9 @@ export function AdSalePlacementScope({
         <div className="min-w-0 space-y-2">
           {placementDates.length > 1 ? (
             <div className="flex h-7 items-center justify-between gap-2">
-              <span className="text-sm text-neutral-300">Format</span>
+              <span className="text-sm text-neutral-300">{tx("Format")}</span>
               <button type="button" onClick={() => onSeparateFormatsByDateChange(!separateFormatsByDate)} className="px-1 text-xs text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline">
-                {separateFormatsByDate ? "Use one format" : "Set by date"}
+                {separateFormatsByDate ? tx("Use one format") : tx("Set by date")}
               </button>
             </div>
           ) : null}
@@ -236,8 +238,8 @@ export function AdSalePlacementScope({
                 return (
                   <label key={date} className="block space-y-1">
                     <span className="sr-only">{date}</span>
-                    <Select aria-label={`Format ${date}`} value={value} onChange={(event) => onDateFormatChange(date, event.target.value)} className="h-[42px]">
-                      <option value="">Mixed / default</option>
+                    <Select aria-label={tx("Format {date}", { date })} value={value} onChange={(event) => onDateFormatChange(date, event.target.value)} className="h-[42px]">
+                      <option value="">{tx("Mixed / default")}</option>
                       {commonFormats.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}
                     </Select>
                   </label>
@@ -246,9 +248,9 @@ export function AdSalePlacementScope({
             </div>
           ) : (
             <label className="block space-y-1">
-              {placementDates.length <= 1 ? <span className="flex h-7 items-center text-sm text-neutral-300">Format</span> : <span className="sr-only">Format</span>}
-              <Select aria-label="Format" value={commonFormatName} onChange={(event) => onCommonFormatChange(event.target.value)} className="h-[42px]">
-                <option value="">Mixed / default</option>
+              {placementDates.length <= 1 ? <span className="flex h-7 items-center text-sm text-neutral-300">{tx("Format")}</span> : <span className="sr-only">{tx("Format")}</span>}
+              <Select aria-label={tx("Format")} value={commonFormatName} onChange={(event) => onCommonFormatChange(event.target.value)} className="h-[42px]">
+                <option value="">{tx("Mixed / default")}</option>
                 {commonFormats.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}
               </Select>
             </label>

@@ -3,13 +3,13 @@ import { BriefcaseBusiness, CalendarClock, CircleDashed, CirclePause, MessageCir
 
 export const crmStatusColumns = [
   { key: "VIP", label: "VIP", Icon: Gem, iconClass: "text-violet-300" },
-  { key: "VP", label: "ВП", Icon: Handshake, iconClass: "text-emerald-300" },
-  { key: "UNCLASSIFIED", label: "Без статуса", Icon: CircleDashed, iconClass: "text-neutral-400" },
-  { key: "INTERESTED", label: "В работе", Icon: BriefcaseBusiness, iconClass: "text-sky-300" },
-  { key: "CLOSED", label: "Отказался покупать", compactLabel: "Отказ", Icon: XCircle, iconClass: "text-red-400" },
-  { key: "HUMAN_REVIEW", label: "Подвешенное состояние", compactLabel: "На паузе", Icon: CirclePause, iconClass: "text-amber-300" },
-  { key: "NO_REPLY", label: "Не ответил", Icon: MessageCircleOff, iconClass: "text-neutral-400" },
-  { key: "SCHEDULED", label: "Запланированные", compactLabel: "По плану", Icon: CalendarClock, iconClass: "text-blue-300" },
+  { key: "VP", label: "Cross-promo", Icon: Handshake, iconClass: "text-emerald-300" },
+  { key: "UNCLASSIFIED", label: "No status", Icon: CircleDashed, iconClass: "text-neutral-400" },
+  { key: "INTERESTED", label: "In progress", Icon: BriefcaseBusiness, iconClass: "text-sky-300" },
+  { key: "CLOSED", label: "Declined to buy", compactLabel: "Declined", Icon: XCircle, iconClass: "text-red-400" },
+  { key: "HUMAN_REVIEW", label: "Pending", compactLabel: "On hold", Icon: CirclePause, iconClass: "text-amber-300" },
+  { key: "NO_REPLY", label: "No reply", Icon: MessageCircleOff, iconClass: "text-neutral-400" },
+  { key: "SCHEDULED", label: "Scheduled", compactLabel: "Planned", Icon: CalendarClock, iconClass: "text-blue-300" },
 ] as const satisfies Array<{ key: CrmBoardStatus; label: string; compactLabel?: string; Icon: typeof BriefcaseBusiness; iconClass: string }>;
 
 

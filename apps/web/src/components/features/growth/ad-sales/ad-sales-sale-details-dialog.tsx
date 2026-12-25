@@ -21,6 +21,7 @@ import {
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useAppToast } from "@/providers/toast-provider";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
 
@@ -67,6 +68,7 @@ export function AdSalesSaleDetailsDialog({
     finance?: boolean,
   ) => Promise<void>;
 }) {
+  const tx = useUiText();
   const { startOperation } = useAppToast();
   return (
     <SaleDetailsModal
@@ -185,7 +187,7 @@ export function AdSalesSaleDetailsDialog({
             ),
           );
           if (!datesSaved) {
-            throw new Error("The server did not save the requested publication date or format.");
+            throw new Error(tx("The server did not save the requested publication date or format."));
           }
           if (draft.pricing) {
             await telegramAdSalesApi.convertDeal(sale.id, draft.pricing);
@@ -227,7 +229,7 @@ export function AdSalesSaleDetailsDialog({
         );
         if (linkedPlacements.length !== sale.placements.length) {
           throw new Error(
-            "Every placement must have a configured post before the shared post can be updated.",
+            tx("Every placement must have a configured post before the shared post can be updated."),
           );
         }
         await Promise.all(
@@ -297,8 +299,8 @@ export function AdSalesSaleDetailsDialog({
         } else if (action === "delete-publications") {
           const operation = startOperation({
             id: `delete-sale-publications-${sale.id}`,
-            title: "Deleting publications",
-            message: "Preparing publication deletion…",
+            title: tx("Deleting publications"),
+            message: tx("Preparing publication deletion…"),
           });
           try {
             const result = await telegramAdSalesApi.cancelSalePublications(
@@ -331,7 +333,7 @@ export function AdSalesSaleDetailsDialog({
               message:
                 error instanceof Error
                   ? error.message
-                  : "Could not delete publications",
+                  : tx("Could not delete publications"),
             });
             throw error;
           }

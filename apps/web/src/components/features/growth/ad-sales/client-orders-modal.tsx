@@ -14,6 +14,7 @@ import {
   type TelegramAdCrmAdvertiserListItem,
 } from "@/lib/api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { useUiText } from "@/i18n/ui-text";
 
 export function ClientOrdersModal({
   client,
@@ -22,6 +23,7 @@ export function ClientOrdersModal({
   client: TelegramAdCrmAdvertiserListItem | null;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const displayCurrency = useFinanceValuationCurrency();
@@ -50,9 +52,9 @@ export function ClientOrdersModal({
       }}
     >
       {ordersQuery.error ? (
-        <ErrorState text="Could not load client orders." />
+        <ErrorState text={tx("Could not load client orders.")} />
       ) : !ordersQuery.isLoading && orders.length === 0 ? (
-        <EmptyState text="This client has no orders." />
+        <EmptyState text={tx("This client has no orders.")} />
       ) : (
         <SalesTab
           embedded

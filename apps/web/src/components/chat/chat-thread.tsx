@@ -5,9 +5,10 @@ import { Button, ErrorState } from "@/components/ui/primitives";
 import colors from "./telegram-chat-colors.module.css";
 import { MessageBubble } from "./message-bubble";
 import type { ChatCapabilities, ChatMessage, ChatMessageActions } from "./types";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
-function defaultDayLabel(day: Date) {
-  return day.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+function defaultDayLabel(day: Date, locale?: string) {
+  return day.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
 }
 
 export function ChatThread({
@@ -16,7 +17,7 @@ export function ChatThread({
   composer,
   messages,
   contextMenuOnly = false,
-  formatDayLabel = defaultDayLabel,
+  formatDayLabel: formatDayLabelProp,
   presentation,
   capabilities,
   actions,
@@ -27,7 +28,7 @@ export function ChatThread({
   onLoadOlder,
   hasOlder = false,
   loadingOlder = false,
-  emptyText = "No messages yet.",
+  emptyText: emptyTextProp,
   threadId,
   onNearBottomChange,
 }: {
@@ -51,6 +52,10 @@ export function ChatThread({
   threadId?: string;
   onNearBottomChange?: (nearBottom: boolean, visibleMessageIds: string[]) => void;
 }) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
+  const formatDayLabel = formatDayLabelProp ?? ((day: Date) => defaultDayLabel(day, uiLocale));
+  const emptyText = emptyTextProp ?? tx("No messages yet.");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
   const nearBottomRef = useRef(true);
@@ -138,7 +143,7 @@ export function ChatThread({
       <div
         ref={scrollRef}
         role="region"
-        aria-label="Message history"
+        aria-label={tx("Message history")}
         tabIndex={0}
         onScroll={(event) => {
           const element = event.currentTarget;
@@ -146,11 +151,11 @@ export function ChatThread({
         }}
         className="app-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4 md:px-5"
       >
-        {hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? "Loading…" : "Load older messages"}</Button></div> : null}
-        {loading && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">Loading messages…</p> : null}
-        {error && <ErrorState text="Messages could not be loaded." onRetry={onRetry} />}
+        {hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? tx("Loading…") : tx("Load older messages")}</Button></div> : null}
+        {loading && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">{tx("Loading messages…")}</p> : null}
+        {error && <ErrorState text={tx("Messages could not be loaded.")} onRetry={onRetry} />}
         {!loading && !error && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
-        <ol aria-label="Messages" className="space-y-3">
+        <ol aria-label={tx("Messages")} className="space-y-3">
           {groups.map((group, index) => {
             const first = group[0];
             const day = new Date(first.sentAt);
@@ -178,7 +183,7 @@ export function ChatThread({
             return <Fragment key={first.id}>
               {showDay ? <li className="py-2 text-center text-xs text-neutral-400"><time className={presentation === "telegram" ? colors.details : contextMenuOnly ? "rounded-full bg-neutral-800 px-3 py-1 text-neutral-200" : undefined} dateTime={first.sentAt}>{formatDayLabel(day)}</time></li> : null}
               {group.length > 1 ? <li className={`flex ${first.direction === "outgoing" ? "justify-end" : "justify-start"}`}>
-                <ol aria-label="Media album" className="flex min-w-0 max-w-full flex-wrap gap-2 rounded-xl border border-neutral-700 p-1.5">
+                <ol aria-label={tx("Media album")} className="flex min-w-0 max-w-full flex-wrap gap-2 rounded-xl border border-neutral-700 p-1.5">
                   {bubbles}
                 </ol>
               </li> : bubbles}
