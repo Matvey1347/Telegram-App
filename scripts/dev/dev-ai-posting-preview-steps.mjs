@@ -10,8 +10,9 @@ import { PREVIEW_BRANCH, classifyChanges, git, targetLabel } from "./dev-ai-post
  * Runs the follow-up steps of a merge. They are recorded as pending in the
  * state before they run and struck off one by one, so a failure is retried by
  * the next preview command instead of being forgotten because the merge itself
- * is already in place. `restartApi` returns a check of the new build: once the
- * API is restarted a failed build is reported, not answered by more restarts.
+ * is already in place. Returns the check of the new API build when there is one,
+ * to be awaited after the preview lock is released: once the API is restarted a
+ * failed build is reported, not answered by more restarts.
  */
 export async function settle(state, files, { save, install, buildShared, restartApi, restart }) {
   const changes = classifyChanges(files);
@@ -21,7 +22,7 @@ export async function settle(state, files, { save, install, buildShared, restart
     api: Boolean(state.pending?.api || state.pending?.shared || changes.shared),
     restart: Boolean(state.pending?.restart || changes.install || changes.prisma),
   };
-  if (!Object.values(pending).some(Boolean)) return;
+  if (!Object.values(pending).some(Boolean)) return undefined;
   state.pending = pending;
   save(state);
   const done = (step) => {
@@ -37,11 +38,11 @@ export async function settle(state, files, { save, install, buildShared, restart
     done("shared");
   }
   let confirmBuild;
-  if (pending.restart) await restart();
+  if (pending.restart) confirmBuild = await restart();
   else if (pending.api) confirmBuild = await restartApi();
   delete state.pending;
   save(state);
-  await confirmBuild?.();
+  return confirmBuild;
 }
 
 /** Loud lines about tracked branches whose latest version is NOT in the preview; empty when there are none. */

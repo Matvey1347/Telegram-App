@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -58,13 +58,14 @@ process.on("SIGTERM", async () => {
 
 /** Stands in for `nest start --watch`: like the real type checker it knows packages/shared only as it was when it started. */
 const FAKE_NEST = `
-const { readFileSync, appendFileSync, watch } = require("node:fs");
+const { existsSync, readFileSync, appendFileSync, watch } = require("node:fs");
 const { createServer } = require("node:http");
 const shared = readFileSync("../../packages/shared/src/index.ts", "utf8").trim();
 appendFileSync("../../../nest.log", shared + "\\n");
 let server;
 const build = () => {
   console.log(" Info  Webpack is building your sources...");
+  if (existsSync("../../../hold")) return void setTimeout(build, 50);
   const needed = readFileSync("src/main.ts", "utf8").match(/needs (\\w+)/)?.[1];
   if (needed && !shared.includes(needed)) {
     console.log("\\x1b[31mERROR\\x1b[39m in \\x1b[1m./src/main.ts:1:1\\x1b[22m\\nTS2305: Module '@telegram-system/shared' has no exported member '" + needed + "'.");
@@ -243,6 +244,37 @@ test("a failed API build is named by the merge and by --status until a build suc
   run(worktree, "commit", "-am", "fixed");
   await phase("ready");
   assert.equal(preview("--status").status, 0);
+});
+
+test("other preview commands work while a merge waits for the API build", { concurrency: true, skip: noLsof }, async (t) => {
+  const { root, worktree, ports, env, preview, push, withApi, nestStarts, phase } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  withApi();
+  assert.equal(preview("--start").status, 0);
+  await phase("ready");
+  push("feat-shared", "packages/shared/src/index.ts", "one two\n");
+  put(root, "home/hold", "");
+  const merging = spawn(process.execPath, [join(here, "dev-ai-posting-preview.mjs"), "feat-shared"], { env, stdio: "ignore" });
+  const merged = new Promise((done) => merging.once("exit", done));
+  while (nestStarts().length < 2) await new Promise((done) => setTimeout(done, 50));
+  assert.equal(preview("--status").status, 0);
+  assert.equal(merging.exitCode, null, "the merge still waits for its build");
+  rmSync(join(root, "home/hold"));
+  assert.equal(await merged, 0);
+});
+
+test("a full restart for dependencies also confirms the API build", { concurrency: true, skip: noLsof }, async (t) => {
+  const { worktree, ports, preview, push, withApi, phase } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  withApi();
+  assert.equal(preview("--start").status, 0);
+  await phase("ready");
+  push("feat-deps", "pnpm-lock.yaml", "lock\n");
+  put(worktree, "apps/api/src/main.ts", "needs three\n");
+  run(worktree, "commit", "-am", "local");
+  const merged = preview("feat-deps");
+  assert.equal(merged.status, 1);
+  assert.match(merged.stderr, /!!! СБОРКА API УПАЛА/u);
 });
 
 test("a stack started before the API could report its build is not touched, and --start resolves it", { concurrency: true, skip: noLsof }, async (t) => {

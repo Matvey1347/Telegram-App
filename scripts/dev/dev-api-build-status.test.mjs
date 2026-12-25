@@ -26,6 +26,29 @@ test("a build goes from building through failed with its errors to ready", () =>
   assert.equal(read().phase, "ready");
 });
 
+test("a watcher that crashed after a failed build keeps the failure until a build succeeds, warnings included", () => {
+  const file = statusFile();
+  const status = createApiBuildStatus(file, "/w");
+  status.watcherStarted();
+  lines(status, "ERROR in ./src/b.ts", "webpack 5.1.0 compiled with 1 error and 1 warning in 5 ms");
+  status.watcherStarted();
+  assert.deepEqual([readApiBuild(file, "/w").phase, readApiBuild(file, "/w").errors], ["building", ["./src/b.ts"]]);
+  lines(status, "webpack 5.1.0 compiled with 1 warning in 5 ms");
+  assert.deepEqual([readApiBuild(file, "/w").phase, readApiBuild(file, "/w").errors], ["compiled", []]);
+});
+
+test("a stack that is being restarted meanwhile is waited for, a stopped one is an error", async () => {
+  const file = statusFile();
+  const options = { since: Date.now(), timeoutMs: 2_000, intervalMs: 5 };
+  await assert.rejects(waitForApiBuild(file, "/w", { ...options, goneMs: 20 }), /остановился/u);
+  const waiting = waitForApiBuild(file, "/w", options);
+  const status = createApiBuildStatus(file, "/w");
+  status.watcherStarted();
+  lines(status, "webpack 5.1.0 compiled successfully in 5 ms");
+  status.settled("ready");
+  await waiting;
+});
+
 test("the readiness of an older build does not hide a newer failure", () => {
   const file = statusFile();
   const status = createApiBuildStatus(file, "/w");

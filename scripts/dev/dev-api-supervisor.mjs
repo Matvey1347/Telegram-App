@@ -28,7 +28,7 @@ const maximumAutomaticRecoveries = 3;
 export function isSuccessfulCompilationLine(line) {
   const message = stripVTControlCharacters(line);
   return /Found 0 errors\. Watching for file changes\./u.test(message) ||
-    /webpack \S+ compiled successfully/u.test(message);
+    /webpack \S+ compiled (?:successfully|with \d+ warnings?)/u.test(message);
 }
 
 export function isBackendReadyLine(line) {

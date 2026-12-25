@@ -25,7 +25,7 @@ export function createApiBuildStatus(file, workspace) {
   return {
     watcherStarted() {
       found = [];
-      update({ phase: "building", errors: [], watcherStartedAt: Date.now() });
+      update({ phase: "building", watcherStartedAt: Date.now() });
     },
     /** Follows the watcher's output. The errors of the last finished build stay until a build succeeds. */
     line(raw) {
@@ -39,7 +39,7 @@ export function createApiBuildStatus(file, workspace) {
       } else if (/webpack \S+ compiled with \d+ errors?/u.test(line)) {
         update({ phase: "failed", errors: found.length ? found.slice(0, MAX_ERRORS) : [line] });
         found = [];
-      } else if (/webpack \S+ compiled successfully/u.test(line)) update({ phase: "compiled", errors: [] });
+      } else if (/webpack \S+ compiled (?:successfully|with \d+ warnings?)/u.test(line)) update({ phase: "compiled", errors: [] });
     },
     /** The health check of a compiled build ended; it says nothing about a build that came after it. */
     settled(phase) {
@@ -76,17 +76,23 @@ export function apiBuildProblem(status) {
   return [];
 }
 
-/** Resolves once a watcher started at or after `since` has built the API without errors and the new process answers. */
-export async function waitForApiBuild(file, workspace, { since, timeoutMs = 4 * 60_000, intervalMs = 500 }) {
+/**
+ * Resolves once a watcher started at or after `since` has built the API without
+ * errors and the new process answers. A later restart by another command counts
+ * too, also of the whole stack, during which the status is briefly gone.
+ */
+export async function waitForApiBuild(file, workspace, { since, timeoutMs = 4 * 60_000, intervalMs = 500, goneMs = 60_000 }) {
   const deadline = Date.now() + timeoutMs;
+  let seenAt = Date.now();
   for (;;) {
     const status = readApiBuild(file, workspace);
-    if (!status) throw new Error("API превью остановился во время сборки, подробности в stack.log");
-    if (status.watcherStartedAt >= since) {
+    if (status) seenAt = Date.now();
+    else if (Date.now() - seenAt >= goneMs) throw new Error("API превью остановился во время сборки, подробности в stack.log");
+    if (status?.watcherStartedAt >= since) {
       if (status.phase === "ready") return;
       if (["failed", "unhealthy"].includes(status.phase)) throw new Error(apiBuildProblem(status).join("\n"));
     }
-    if (Date.now() >= deadline) throw new Error(`Сборка API не закончилась за ${Math.round(timeoutMs / 1000)} с (${status.phase}), итог покажет --status`);
+    if (Date.now() >= deadline) throw new Error(`Сборка API не закончилась за ${Math.round(timeoutMs / 1000)} с (${status?.phase ?? "API не запущен"}), итог покажет --status`);
     await delay(intervalMs);
   }
 }
