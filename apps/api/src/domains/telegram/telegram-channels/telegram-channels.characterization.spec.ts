@@ -53,7 +53,9 @@ describe('TelegramChannelsService characterization seams', () => {
       });
       service['syncSelectionHasAnyEnabled'] = jest.fn().mockReturnValue(true);
       service['syncSelectionTotalSteps'] = jest.fn().mockReturnValue(4);
-      service['verifiedSyncAccount'] = jest.fn(async (_workspace, _channel, type) => ({ id: String(type) }));
+      service['verifiedSyncAccount'] = jest.fn(
+        async (_workspace, _channel, type) => ({ id: String(type) }),
+      );
       service['connectedAccount'] = jest
         .fn()
         .mockResolvedValue({ id: 'account' });
@@ -64,19 +66,25 @@ describe('TelegramChannelsService characterization seams', () => {
     it('continues optional failures in order and reports a partial sync', async () => {
       const { service, clearByPrefix } = setupSync();
       const calls: string[] = [];
-      service['syncHistorical'] = jest.fn().mockImplementation(async (_user, _channel, dto) => {
-        calls.push(dto.telegramUserAccountId);
-        return {
-          imported: 1,
-          updated: 2,
-          postsUpdated: 3,
-          inviteLinksScope: dto.syncInviteLinks ? 'PARTIAL_ADMINS' : undefined,
-        };
-      });
-      service['syncBroadcastStats'] = jest.fn().mockImplementation(async (_user, _channel, dto) => {
-        calls.push(dto.telegramUserAccountId);
-        throw new Error('stats unavailable');
-      });
+      service['syncHistorical'] = jest
+        .fn()
+        .mockImplementation(async (_user, _channel, dto) => {
+          calls.push(dto.telegramUserAccountId);
+          return {
+            imported: 1,
+            updated: 2,
+            postsUpdated: 3,
+            inviteLinksScope: dto.syncInviteLinks
+              ? 'PARTIAL_ADMINS'
+              : undefined,
+          };
+        });
+      service['syncBroadcastStats'] = jest
+        .fn()
+        .mockImplementation(async (_user, _channel, dto) => {
+          calls.push(dto.telegramUserAccountId);
+          throw new Error('stats unavailable');
+        });
       service['syncManagedPosts'] = jest.fn().mockImplementation(async () => {
         calls.push('managed');
         throw new Error('managed unavailable');
@@ -84,7 +92,12 @@ describe('TelegramChannelsService characterization seams', () => {
 
       const result = await service.syncNow('user', 'channel');
 
-      expect(calls).toEqual([TelegramChannelDataType.POSTS, TelegramChannelDataType.INVITE_LINKS, TelegramChannelDataType.STATS, 'managed']);
+      expect(calls).toEqual([
+        TelegramChannelDataType.POSTS,
+        TelegramChannelDataType.INVITE_LINKS,
+        TelegramChannelDataType.STATS,
+        'managed',
+      ]);
       expect(result.status).toBe('partial');
       expect(result.steps.map((step) => [step.step, step.status])).toEqual([
         ['historical_posts', 'success'],
@@ -103,7 +116,9 @@ describe('TelegramChannelsService characterization seams', () => {
       service['syncBroadcastStats'] = jest.fn();
       service['syncManagedPosts'] = jest.fn();
 
-      expect(await service.syncNow('user', 'channel')).toMatchObject({ status: 'partial' });
+      expect(await service.syncNow('user', 'channel')).toMatchObject({
+        status: 'partial',
+      });
       expect(service['syncBroadcastStats']).toHaveBeenCalled();
       expect(service['syncManagedPosts']).toHaveBeenCalled();
       expect(clearByPrefix).toHaveBeenCalled();
@@ -235,7 +250,9 @@ describe('TelegramChannelsService characterization seams', () => {
       });
 
       expect(updateChannel).not.toHaveBeenCalled();
-      expect(Object.values(saved).filter((value) => value === true)).toHaveLength(8);
+      expect(
+        Object.values(saved).filter((value) => value === true),
+      ).toHaveLength(8);
       expect(service['syncHistorical']).toHaveBeenCalledWith(
         'user',
         'channel',
@@ -610,7 +627,14 @@ describe('TelegramChannelsService characterization seams', () => {
     expect(service['moveManagedPostInternal'].mock.calls).toEqual([
       ['workspace', 'first', 'target', true, 'user'],
       ['workspace', 'second', 'target', true, 'user'],
-      ['workspace', 'first', 'source', true, 'user'],
+      [
+        'workspace',
+        'first',
+        'source',
+        true,
+        'user',
+        { telegramChannelId: 'target', groupId: 'group' },
+      ],
     ]);
   });
 });

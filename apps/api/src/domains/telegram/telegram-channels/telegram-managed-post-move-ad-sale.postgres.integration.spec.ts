@@ -117,6 +117,9 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       },
     });
     const cancelScheduledManagedPost = jest.fn();
+    const publishManagedPost = jest.fn(() =>
+      Promise.resolve({ status: 'SCHEDULED' }),
+    );
     const service = new TelegramManagedPostMoveService(
       db as never,
       {} as never,
@@ -129,7 +132,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       } as never,
       {
         cancelScheduledManagedPost,
-        publishManagedPost: () => Promise.resolve({ status: 'SCHEDULED' }),
+        publishManagedPost,
       } as never,
       {} as never,
     );
@@ -163,7 +166,13 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       message,
       placement,
       cancelScheduledManagedPost,
+      publishManagedPost,
+      plain,
       move: () => service.moveManagedPost(userId, source.id, soldPost.id, dto),
+      moveTo: (postId: string, from: string, to: string) =>
+        service.moveManagedPost(userId, from, postId, {
+          targetTelegramChannelId: to,
+        }),
       moveGroup: (onProgress?: () => Promise<void>) =>
         service.movePostGroup(userId, group.id, dto, onProgress),
       posts: () =>
@@ -245,21 +254,59 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
     expect((await stored()).managedPostId).toBeNull();
   });
 
-  it('drops a link made while the schedule was being cancelled', async () => {
-    const { cancelScheduledManagedPost, move, placement, soldPost, stored } =
-      await world(
-        { status: 'SCHEDULED', managedPostId: null },
-        { status: 'SCHEDULED', scheduledAt: new Date('2026-12-03T10:00:00Z') },
-      );
-    cancelScheduledManagedPost.mockImplementation(async () => {
-      await db.telegramAdSalePlacement.update({
-        where: { id: placement.id },
-        data: { managedPostId: soldPost.id },
+  it.each(['native-cancel-acked:synthetic', undefined])(
+    'keeps the schedule of a post sold while it was being cancelled (claim %s)',
+    async (claim) => {
+      const at = new Date('2026-12-28T10:00:00Z');
+      const { cancelScheduledManagedPost, move, placement, ...rest } =
+        await world(
+          { status: 'SCHEDULED', managedPostId: null },
+          { status: 'SCHEDULED', scheduledAt: at },
+        );
+      const { publishManagedPost, soldPost, source, stored, workspaceId } =
+        rest;
+      cancelScheduledManagedPost.mockImplementation(async () => {
+        await db.telegramManagedPost.update({
+          where: { id: soldPost.id },
+          data: { deliveryClaimOwner: claim ?? null },
+        });
+        await db.telegramAdSalePlacement.update({
+          where: { id: placement.id },
+          data: { managedPostId: soldPost.id },
+        });
+        return claim;
       });
-    });
-    await move();
-    expect((await stored()).managedPostId).toBeNull();
-  });
+      await expect(move()).rejects.toThrow(ConflictException);
+      expect((await stored()).managedPostId).toBe(soldPost.id);
+      expect(
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: soldPost.id },
+        }),
+      ).toMatchObject({
+        telegramChannelId: source.id,
+        groupId: soldPost.groupId,
+        // `publishManagedPost` is a stub here: it makes the draft scheduled.
+        status: claim ? 'DRAFT' : 'SCHEDULED',
+        scheduledAt: at,
+        deliveryClaimOwner: null,
+      });
+      // Telegram lost the message only when there was a native schedule.
+      expect(publishManagedPost.mock.calls).toEqual(
+        claim
+          ? [
+              [
+                workspaceId,
+                source.id,
+                soldPost.id,
+                at,
+                'IMAGES_THEN_TEXT',
+                userId,
+              ],
+            ]
+          : [],
+      );
+    },
+  );
 
   it('moves a group back when a post in it is sold meanwhile', async () => {
     const { moveGroup, placement, posts, soldPost, source } = await world({
@@ -280,6 +327,40 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
     ]);
   });
 
+  it('leaves a post where somebody else has moved it when the group goes back', async () => {
+    const { moveGroup, moveTo, placement, plain, soldPost, target } =
+      await world({ status: 'RESERVED', managedPostId: null });
+    const third = await db.telegramChannel.create({
+      data: { workspaceId: plain.workspaceId, title: 'Third' },
+    });
+    await expect(
+      moveGroup(async () => {
+        await moveTo(plain.id, target.id, third.id);
+        await db.telegramAdSalePlacement.update({
+          where: { id: placement.id },
+          data: { managedPostId: soldPost.id },
+        });
+      }),
+    ).rejects.toThrow(/Rollback also failed.*moved or regrouped/);
+    expect(
+      await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: plain.id },
+      }),
+    ).toMatchObject({ telegramChannelId: third.id });
+  });
+
+  /** Waits until another session is blocked by this transaction. */
+  async function untilBlocked(tx: Prisma.TransactionClient) {
+    for (let tries = 0; tries < 100; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const [{ blocked }] = await tx.$queryRaw<[{ blocked: bigint }]>`
+        SELECT count(*) AS blocked FROM pg_stat_activity
+        WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+      if (blocked) return;
+    }
+    throw new Error('Nothing waits for this transaction');
+  }
+
   it('does not deadlock with the deletion of its sale', async () => {
     const { move, sale, soldPost } = await world({ status: 'COMPLETED' });
     let moved: Promise<unknown> = Promise.resolve();
@@ -287,12 +368,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       async (tx) => {
         await tx.telegramAdSale.delete({ where: { id: sale.id } });
         moved = move().catch((error: unknown) => error);
-        for (let blocked = 0n, tries = 0; !blocked && tries < 100; tries += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          [{ blocked }] = await tx.$queryRaw<[{ blocked: bigint }]>`
-            SELECT count(*) AS blocked FROM pg_stat_activity
-            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
-        }
+        await untilBlocked(tx);
         await tx.telegramManagedPost.delete({ where: { id: soldPost.id } });
       },
       { timeout: 15_000 },
@@ -384,15 +460,14 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       },
     );
 
-    it('does not mark the moved post deleted with the old message', async () => {
-      const { move, placement, sales, soldPost, workspaceId } = await world(
-        finished,
-        { ...republished, publishedAt: new Date() },
-      );
-      await deletePublishedPlacement(
+    const removeAd = (
+      { placement, sales, workspaceId }: Awaited<ReturnType<typeof world>>,
+      deleteMessages: () => Promise<unknown>,
+    ) =>
+      deletePublishedPlacement(
         {
           ...sales,
-          deletePlacementMessagesWithMtproto: move as never,
+          deletePlacementMessagesWithMtproto: deleteMessages as never,
           sourceAccessService: {
             sourcesForChannel: () =>
               Promise.resolve([
@@ -409,11 +484,82 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
         workspaceId,
         placement.id,
       );
-      expect(
-        await db.telegramManagedPost.findUniqueOrThrow({
-          where: { id: soldPost.id },
-        }),
-      ).toMatchObject({ status: 'DRAFT', telegramRemoteStatus: 'NONE' });
-    });
+
+    it.each([
+      ['an ad', false],
+      ['a sale with a cancelled schedule', true],
+    ])(
+      'deletes %s without a deadlock with a move',
+      async (_name, scheduled) => {
+        const sold = await world(
+          scheduled ? { status: 'SCHEDULED' } : finished,
+          scheduled
+            ? { status: 'SCHEDULED', telegramScheduledMessageIds: ['81'] }
+            : republished,
+        );
+        const { placement, sale, sales, soldPost } = sold;
+        const claim = 'native-cancel-acked:synthetic';
+        const remove = () =>
+          scheduled
+            ? deleteSale(
+                {
+                  ...sales,
+                  deletePublishedPlacement: jest.fn(),
+                  telegramManagedPostPublicationService: {
+                    cancelScheduledManagedPost: async () => {
+                      await db.telegramManagedPost.update({
+                        where: { id: soldPost.id },
+                        data: { deliveryClaimOwner: claim },
+                      });
+                      return claim;
+                    },
+                  } as never,
+                },
+                userId,
+                sale.id,
+              )
+            : removeAd(sold, () => Promise.resolve());
+        let removed: Promise<unknown> = Promise.resolve();
+        // Takes its locks in the order of a move: the placement, then the post.
+        await db.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM "TelegramAdSalePlacement"
+            WHERE "id" = ${placement.id} FOR UPDATE`;
+            removed = remove().then(
+              () => 'removed',
+              (error: unknown) => String(error),
+            );
+            await untilBlocked(tx);
+            await tx.$queryRaw`SELECT 1 FROM "TelegramManagedPost"
+            WHERE "id" = ${soldPost.id} FOR UPDATE`;
+          },
+          { timeout: 15_000 },
+        );
+        expect(await removed).toBe('removed');
+      },
+    );
+
+    it.each([
+      ['moved', false],
+      ['moved there and back', true],
+    ])(
+      'does not mark a post %s deleted with the old message',
+      async (_name, back) => {
+        const sold = await world(finished, {
+          ...republished,
+          publishedAt: new Date(),
+        });
+        const { move, moveTo, soldPost, source, target } = sold;
+        await removeAd(sold, async () => {
+          await move();
+          if (back) await moveTo(soldPost.id, target.id, source.id);
+        });
+        expect(
+          await db.telegramManagedPost.findUniqueOrThrow({
+            where: { id: soldPost.id },
+          }),
+        ).toMatchObject({ status: 'DRAFT', telegramRemoteStatus: 'NONE' });
+      },
+    );
   });
 });

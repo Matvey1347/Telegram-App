@@ -1119,8 +1119,9 @@ describe('TelegramAdSalesService', () => {
     telegramChannelsService.cancelScheduledManagedPost.mockResolvedValue(claim);
     prisma.telegramManagedPost.update.mockRejectedValueOnce(new Error('Claim changed'));
 
+    // The failure is inside the transaction, so the sale stays.
     await expect(service.deleteSale('user-1', 'sale-1')).rejects.toThrow('Claim changed');
-    expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
+    expect(prisma.telegramManagedPost.deleteMany).not.toHaveBeenCalled();
 
     await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject({ id: 'sale-1' });
     expect(prisma.telegramManagedPost.update).toHaveBeenLastCalledWith({

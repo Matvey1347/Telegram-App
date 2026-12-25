@@ -155,12 +155,6 @@ export async function deleteAdSaleRecords(
   },
 ) {
   const { workspaceId, saleId } = input;
-  for (const [id, claim] of input.cancellationClaims ?? []) {
-    await tx.telegramManagedPost.update({
-      where: { id, workspaceId, deliveryClaimOwner: claim },
-      data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
-    });
-  }
   // Read the linked receipts/reversals inside the final Serializable transaction.
   // A payment created while Telegram cancellation was in flight must not leave
   // an unlinked monetary receipt when the sale is cascade-deleted.
@@ -193,6 +187,13 @@ export async function deleteAdSaleRecords(
     (placement) => withOwnPosts(placement).managedPostId ?? [],
   );
   await tx.telegramAdSale.delete({ where: { id: saleId, workspaceId } });
+  // Only now the posts: everybody locks the placements before their posts.
+  for (const [id, claim] of input.cancellationClaims ?? []) {
+    await tx.telegramManagedPost.update({
+      where: { id, workspaceId, deliveryClaimOwner: claim },
+      data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+    });
+  }
   if (transactionIds.length) {
     await tx.transaction.deleteMany({
       where: {

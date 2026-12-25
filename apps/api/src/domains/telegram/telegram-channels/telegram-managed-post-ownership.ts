@@ -64,10 +64,10 @@ const FINISHED_AD_PLACEMENT = {
 
 /**
  * A sold ad stays in the channel it was sold for: without its post the sale
- * could neither publish nor remove the ad there.
+ * could neither publish nor remove the ad there. Returns the refusal, if any.
  */
-export async function assertNoActiveAdSale(
-  prisma: PrismaService,
+export async function activeAdSaleRefusal(
+  prisma: Pick<PrismaService, 'telegramAdSalePlacement'>,
   workspaceId: string,
   telegramChannelId: string,
   managedPostIds: string[],
@@ -81,26 +81,39 @@ export async function assertNoActiveAdSale(
     },
     select: { managedPost: { select: { title: true } } },
   });
-  if (sold)
-    throw new ConflictException(
-      `The post «${sold.managedPost?.title ?? ''}» belongs to an ad sale in this channel. Detach it from the sale, or wait until the ad is removed, and then move it.`,
-    );
+  return sold
+    ? new ConflictException(
+        `The post «${sold.managedPost?.title ?? ''}» belongs to an ad sale in this channel. Detach it from the sale, or wait until the ad is removed, and then move it.`,
+      )
+    : null;
+}
+
+export async function assertNoActiveAdSale(
+  ...args: Parameters<typeof activeAdSaleRefusal>
+) {
+  const refusal = await activeAdSaleRefusal(...args);
+  if (refusal) throw refusal;
 }
 
 /**
- * No ad keeps a post that leaves its channel: a link that stayed would hand the
- * ad the message numbers of another channel, now or after a later move. Active
- * ads are refused before, so these are finished ones, which keep their own
- * message and results, links to another channel, and links made meanwhile.
+ * A finished ad keeps its own message and results, not a post that leaves. A
+ * link from another channel goes too: it would come alive with the message
+ * numbers of the post when the post arrives there.
  * Call it before anything locks the post: ads are locked before their posts.
  */
-export async function detachAdSales(
+export async function detachLeavingPost(
   tx: Pick<PrismaService, 'telegramAdSalePlacement'>,
-  workspaceId: string,
-  managedPostId: string,
+  post: { id: string; workspaceId: string; telegramChannelId: string },
 ) {
   await tx.telegramAdSalePlacement.updateMany({
-    where: { workspaceId, managedPostId },
+    where: {
+      workspaceId: post.workspaceId,
+      managedPostId: post.id,
+      OR: [
+        { telegramChannelId: { not: post.telegramChannelId } },
+        ...FINISHED_AD_PLACEMENT.OR,
+      ],
+    },
     data: { managedPostId: null },
   });
 }
