@@ -79,8 +79,9 @@ export function FinanceFigures({ botId, environment, metrics }: {
     queryFn: () => botBillingApi.overview(botId, environment),
   });
   const data = overview.data?.analytics;
-  const registered = metrics?.registeredUsers ?? data?.registeredUsers;
-  const paid = metrics?.paidUsers ?? data?.paidUsers;
+  // The overview is read when the card opens; the list numbers may be older and only fill the wait.
+  const registered = data?.registeredUsers ?? metrics?.registeredUsers;
+  const paid = data?.paidUsers ?? metrics?.paidUsers;
   const conversion = registered === undefined || paid === undefined
     ? undefined
     : `${(registered ? (paid / registered) * 100 : 0).toFixed(1)}%`;
