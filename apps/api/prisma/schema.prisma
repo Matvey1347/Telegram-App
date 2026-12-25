@@ -1646,6 +1646,8 @@ model Investment {
   exchangeRateToPrimary      Decimal
   date                       DateTime
   notes                      String?
+  /// The server wrote the transaction description (no note was given); it stays recognized after renames.
+  descriptionGenerated       Boolean                @default(false)
   createdByUserId            String?
   assignedMemberId           String?
   origin                     InvestmentOrigin       @default(EXTERNAL)

@@ -1,4 +1,6 @@
 import "@/components/ui/v2/dialog-test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +11,7 @@ import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
 import { paybackOf, sortChannels } from "./channel-figures";
 import { testChannel } from "./channel-fixture";
 import { ChannelListV2 } from "./channel-list-v2";
+import { ChannelAvatarV2 } from "./channel-parts";
 import { ChannelsHeadV2 } from "./channels-head-v2";
 
 vi.mock("./channel-windows-v2", () => ({
@@ -223,6 +226,20 @@ describe("ChannelListV2", () => {
     expect(sortChannels(channels, "payback").map((c) => c.id)).toEqual(["high", "low", "none"]);
     expect(sortChannels(channels, "content")[0].id).toBe("low");
   });
+});
+
+it("shows a channel as a circle: its photo alone, letters only while there is none", () => {
+  const { container, rerender } = render(<ChannelAvatarV2 channel={{ title: "Good News", photoUrl: "https://cdn.test/a.jpg" }} />);
+  expect(container.querySelector("[data-entity-avatar]")).toHaveAttribute("data-entity-avatar", "photo");
+  rerender(<ChannelAvatarV2 channel={{ title: "Good News", photoUrl: null }} />);
+  expect(container.querySelector("[data-entity-avatar]")).toHaveAttribute("data-entity-avatar", "fallback");
+  expect(container).toHaveTextContent("GN");
+  const css = readFileSync(resolve(__dirname, "channels-v2.module.css"), "utf8");
+  expect(css).toMatch(/\.avatar > div \{[^}]*border-radius: 50%;/);
+  // In every v2 avatar the placeholder goes away under a photo.
+  const shared = readFileSync(resolve(__dirname, "../../../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] \{ border: 0; background: none; \}/);
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] > div \{ display: none; \}/);
 });
 
 it("ranks payback by its exact value and rounds it only on the screen", () => {

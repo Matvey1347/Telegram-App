@@ -11,11 +11,13 @@ import feedback from "./common-feedback";
 import money from "./money";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
 
 const common = {
   ...agents,
   ...newSale,
+  ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
   "scheduledTasks.inviteName": "Telegram invite links sync",

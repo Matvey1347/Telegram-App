@@ -30,6 +30,8 @@ const messages = {
   "ads.peak": "Peak",
   "ads.exchangeRateUnavailable": "Exchange rate unavailable",
   "ads.drop_from_peak": "Drop from peak",
+  "ads.counted_since": "Counted since",
+  "ads.total_on_links": "total on links",
   "ads.kpi_hit": "KPI hit",
   "ads.kpi_ok": "KPI ok",
   "ads.kpi_missed": "KPI missed",

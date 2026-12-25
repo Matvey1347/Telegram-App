@@ -4,6 +4,7 @@ import { publicWebEnvironment } from "@/config/public-env";
 import {
   markSession,
   isAuthPath,
+  leaveForLogin,
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
@@ -327,12 +328,13 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       typeof window !== "undefined"
     ) {
-      markSession("signed-out");
-      clearPersistedQueryCache();
-      if (!isAuthPath(window.location.pathname)) {
+      if (isAuthPath(window.location.pathname)) {
+        markSession("signed-out");
+      } else {
         rememberAuthReturnTo();
-        window.location.href = getAuthRedirectPath();
+        leaveForLogin(getAuthRedirectPath());
       }
+      clearPersistedQueryCache();
     }
     if (isStaleWorkspaceDenied(error)) {
       // The stored workspace is no longer accessible to this user (membership
