@@ -170,7 +170,7 @@ describe('Autopilot Bot API scheduling', () => {
         configuration: { autopilotStockOnly: true, autopilotScheduleViaBot: true },
       }) };
       h.postTable.findMany.mockImplementation(async ({ where, take, select }) => {
-        if (where.id.in) {
+        if (where.id?.in) {
           if (outcome === 'lease lost') settings.findFirst.mockResolvedValue(null);
           return [failed, ...drafts].filter(({ id }) => where.id.in.includes(id));
         }
@@ -254,7 +254,7 @@ describe('Autopilot Bot API scheduling', () => {
         expect(h.prisma.telegramManagedPostScheduleAdmission.create).not.toHaveBeenCalled();
       } else {
         await expect(run()).resolves.toMatchObject({ scheduled: 0, refillThrough: expect.any(String) });
-        const linkChecks = h.postTable.findMany.mock.calls.filter(([{ where }]) => where.id.in);
+        const linkChecks = h.postTable.findMany.mock.calls.filter(([{ where }]) => where.id?.in);
         expect(linkChecks).toHaveLength(40);
         expect(h.prisma.telegramManagedPostScheduleAdmission.create).not.toHaveBeenCalled();
       }
@@ -281,7 +281,10 @@ describe('Autopilot Bot API scheduling', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(h.post)
       .mockResolvedValueOnce(null);
-    h.postTable.findMany.mockResolvedValueOnce([{ id: 'post' }]);
+    h.postTable.findMany.mockImplementation(
+      ({ select }: { select: { revisions?: unknown } }) =>
+        Promise.resolve(select.revisions ? [] : [{ id: 'post' }]),
+    );
     const prisma = Object.assign(h.prisma, {
       telegramManagedPost: Object.assign(h.postTable, { count: jest.fn().mockResolvedValue(1) }),
       telegramAiPostingSettings: {

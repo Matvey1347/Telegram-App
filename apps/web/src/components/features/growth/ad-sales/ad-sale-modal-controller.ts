@@ -21,7 +21,9 @@ import {
   createPlacementDraft,
   productPrice,
   resolveAdSaleCurrency,
+  placementKey,
 } from "./ad-sale-placement-draft";
+import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
 import {
   defaultAdSaleAccountId,
@@ -34,19 +36,17 @@ import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
 import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template";
-function channelKey(channelId: string, date: string) {
-  return `placement:${channelId}:${date}`;
-}
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
-/** `clientByName`: a new client may be typed by name, phone or email, not only by @username. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false } = {}) {
+/** `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ. */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
     productsByChannelId: providedProductsByChannelId,
-    defaultCurrency, workspaceTimezone, initialTime,
+    defaultCurrency, workspaceTimezone, initialTime, initialChannelId, initialScheduledAt,
     onLoadPublishedPosts, onRequestQuotePreview, onSubmit,
   } = options;
   const [postMode, setPostMode] = useState<"shared" | "individual" | "none">(
@@ -77,7 +77,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
-    placementDates, setPlacementDates,
+    placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
     pendingDrafts, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
@@ -202,10 +202,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         )
           ? currentFormatNames[0]
           : undefined;
-      const inheritedTime =
-        current.length && current.every((item) => item.time === current[0].time)
-          ? current[0].time
-          : (initialTime ?? "12:00");
+      const slot = { channelId: initialChannelId, date: initialScheduledAt?.slice(0, 10), time: initialTime };
       const sharedDraft =
         postMode === "shared"
           ? current.find((placement) => placement.managedPostDraft)
@@ -218,7 +215,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           : "";
       return effectiveChannelIds.flatMap((channelId) =>
         selectedPlacementDates.map((date) => {
-          const key = channelKey(channelId, date);
+          const key = placementKey(channelId, date);
           const existing = byPlacementKey.get(key);
           const channelProducts = productsByChannelId[channelId] ?? [];
           const defaultProduct =
@@ -245,7 +242,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
             channelId,
             product: defaultProduct,
             date,
-            time: inheritedTime,
+            ...inheritedPlacementTime({ current, channelId, date, slot, byDay: timeByDay }),
             timezone: workspaceTimezone,
             ...(sharedDraft
               ? {
@@ -265,6 +262,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     postMode,
     workspaceTimezone,
     initialTime,
+    initialChannelId,
+    initialScheduledAt,
+    timeByDay,
   ]);
 
   const { loadPublishedPosts } = useAdSalePlacementLoaders({
@@ -463,7 +463,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
-    placementDates, setPlacementDates,
+    placementDates, setPlacementDates, dayChosen, setDayChosen,
     postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,

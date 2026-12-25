@@ -3,7 +3,7 @@ import { Banknote, Bot, CalendarCheck, CalendarClock, FileClock, FileText, Gift,
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, ResolvedEmoji, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
@@ -32,7 +32,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   timezone: string; choice: PostChoice; member?: Member; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
-  const money = (value: number) => formatCompactMoney(value, sale.paymentCurrency);
+  const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
   const client = [sale.selectedAdvertiser, initialAdvertiser].find(item => item && item.id === sale.selectedAdvertiserId);
   const type = sale.leads ? "adSale.leads" : sale.externalSale ? "newSale.externalChannels" : "newSale.ownChannels";
   const chosen = channels.filter(channel => sale.effectiveChannelIds.includes(channel.id));

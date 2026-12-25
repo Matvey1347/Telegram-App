@@ -66,6 +66,20 @@ describe("exits of a promotion", () => {
     expect(exitSlots(withDay(exits, "2030-02-01"))[0].date).toBe("2030-02-01");
   });
 
+  it("never moves a repeat whose time was set by hand, even when it equals the main time", () => {
+    let exits = addExit(addExit(withPublishers(start, ["a"]), "2030-01-11", "own"), "2030-01-12", "follows");
+    exits = withTime(changeExit(exits, "own", { time: "18:00" }), "21:00");
+    const times = (value: Exits) => exitSlots(value).map(({ time }) => time);
+    expect(times(exits)).toEqual(["21:00", "18:00", "21:00"]);
+    // The main time comes to the same hour and leaves it again: only the repeat nobody touched follows.
+    exits = withTime(withTime(exits, "18:00"), "12:00");
+    expect(times(exits)).toEqual(["12:00", "18:00", "12:00"]);
+    // Other channels, another day or another post do not make the time anybody's but the person's.
+    exits = withPublishers(withPublishers(withPublishers(exits, ["a", "b"]), []), ["c"]);
+    exits = changeExit(exits, "own", { date: "2030-01-13", post: post("own") });
+    expect(times(withTime(withTime(exits, "18:00"), "09:00"))).toEqual(["09:00", "18:00", "09:00"]);
+  });
+
   it("copies the main post to repeats until a repeat has its own", () => {
     let exits = addExit(addExit(withPublishers(start, ["a"]), "2030-01-11", "one"), "2030-01-12", "two");
     exits = withPost(changeExit(exits, "two", { post: post("own") }), post("main"));

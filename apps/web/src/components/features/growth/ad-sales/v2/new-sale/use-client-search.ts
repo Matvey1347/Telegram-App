@@ -4,6 +4,9 @@ import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { advertiserContact, canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { NewSale } from "./shared";
 
+/** How long a finished sale waits for the client search, in ms. */
+const MAX_WAIT = 3_000;
+
 /**
  * The client of the sale: typed, found in the base or picked from a list. It lives in the window, not in the
  * first question, so a client found after "Next" is still that client and not a duplicate.
@@ -68,8 +71,11 @@ export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, ini
     latest.current = sale;
     if (!pending) waiting.current.splice(0).forEach(resolve => resolve(sale));
   });
-  /** The form once the typed client is looked up. */
-  const settle = () => pending ? new Promise<NewSale>(resolve => { waiting.current.push(resolve); }) : Promise.resolve(latest.current);
+  /** The form once the typed client is looked up, or as it is when the answer does not come. */
+  const settle = () => pending ? new Promise<NewSale>(resolve => {
+    const timer = window.setTimeout(() => resolve(latest.current), MAX_WAIT);
+    waiting.current.push(found => { window.clearTimeout(timer); resolve(found); });
+  }) : Promise.resolve(latest.current);
   const preset = enabled && initial && initial.id === selectedAdvertiserId ? initial : undefined;
   useEffect(() => {
     if (preset) select(preset);
