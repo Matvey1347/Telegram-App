@@ -254,13 +254,9 @@ describe('photo Telegram cannot take by link', () => {
     },
   );
 
-  it.each([
-    ['the photo is gone', { status: 404, headers: {}, body: Buffer.from('x') }],
-    ['the photo cannot be downloaded', new Error('timeout')],
-  ])('keeps the reason from Telegram when %s', async (_, outcome) => {
+  it('keeps the reason from Telegram when the photo is gone', async () => {
     const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(refusal(linkFailed));
-    if (outcome instanceof Error) download.mockRejectedValue(outcome);
-    else download.mockResolvedValue(outcome);
+    download.mockResolvedValue({ status: 404, headers: {}, body: Buffer.from('x') });
     await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow(linkFailed);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

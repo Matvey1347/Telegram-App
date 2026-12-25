@@ -1,12 +1,15 @@
 import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.client';
-import { fetchPublicMedia } from '@api/telegram/shared/core/public-http-fetch';
+import {
+  fetchPublicMedia,
+  PublicFetchError,
+} from '@api/telegram/shared/core/public-http-fetch';
 
 /** Telegram takes a photo of at most 5 MB by link and 10 MB as an upload. */
 const UPLOAD_LIMIT_BYTES = 10_000_000;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
 
 /** Telegram said for certain that it could not take the photo by its link: nothing was sent. */
-function isPhotoLinkRefusal(error: unknown) {
+function isPhotoLinkRefusal(error: unknown): error is TelegramBotApiError {
   return (
     error instanceof TelegramBotApiError &&
     error.explicitRejected &&
@@ -15,6 +18,34 @@ function isPhotoLinkRefusal(error: unknown) {
       error.message,
     )
   );
+}
+
+/** Telegram refused the link and no upload began: the journal retries it instead of blocking the post. */
+function photoNotSent(refusal: Error, cause: unknown) {
+  return Object.assign(new Error(refusal.message, { cause }), {
+    explicitRejected: true,
+    notSent: true,
+    errorCode: 408,
+  });
+}
+
+/** The photo's bytes, or null when another attempt cannot help: it is gone, too large or not public. */
+async function downloadPhoto(url: string): Promise<Buffer | null> {
+  try {
+    const { status, body } = await fetchPublicMedia(url, {
+      limitBytes: UPLOAD_LIMIT_BYTES,
+      timeoutMs: DOWNLOAD_TIMEOUT_MS,
+      allowHttp: true,
+    });
+    if (status === 200) return body.length ? body : null;
+    if (status >= 500 || status === 408 || status === 429)
+      throw new Error(`Photo host answered ${status}`);
+    return null;
+  } catch (error) {
+    if (error instanceof PublicFetchError && error.code !== 'TIMEOUT')
+      return null;
+    throw error;
+  }
 }
 
 /**
@@ -32,18 +63,16 @@ export async function sendBotPhotoWithUpload<TAck>(
   } catch (error) {
     const { photo, ...fields } = body;
     if (typeof photo !== 'string' || !isPhotoLinkRefusal(error)) throw error;
-    const bytes = await fetchPublicMedia(photo, {
-      limitBytes: UPLOAD_LIMIT_BYTES,
-      timeoutMs: DOWNLOAD_TIMEOUT_MS,
-      allowHttp: true,
-    })
-      .then(({ status, body: content }) =>
-        status === 200 && content.length ? content : null,
-      )
-      .catch(() => null);
+    let bytes: Buffer | null;
+    try {
+      bytes = await downloadPhoto(photo);
+      // The claim may have ended during the download.
+      if (bytes) await beforeUpload();
+    } catch (cause) {
+      throw photoNotSent(error, cause);
+    }
     // The photo is really gone: the owner sees Telegram's own reason.
     if (!bytes) throw error;
-    await beforeUpload();
     return upload(fields, bytes);
   }
 }
