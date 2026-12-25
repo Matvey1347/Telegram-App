@@ -33,6 +33,7 @@ export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldow
 // mentions these words in a third of all tasks) and trivial tasks go to the
 // cheapest tier. Sol is never chosen here; the router keeps it as last resort.
 export const isCritical = (task) => /публикац|расписан|финанс|миграц|деньг/i.test(task.title ?? "");
+export const criticalArgs = (task) => isCritical(task) ? ["--critical"] : [];
 // Owner 2026-12-15 (ENGINEERING_RULES.md#acceptance-local-first): prod acceptance
 // only for these classes; everything else closes after local acceptance and a smoke check.
 export const needsProdAcceptance = (task) =>
@@ -198,6 +199,7 @@ export function launchAll({ launch, state, start, save, now = Date.now, warn = c
     try { outcome = start({ lane, task, index, attempts: state[`n:${entry}`] ?? 0 }); } catch (e) { outcome = { started: false, reason: oneLine(e.message) }; }
     if (!outcome.started) warn(`${new Date(now()).toISOString()} launch ${entry} not started: ${outcome.reason}`);
     if (outcome.reason === "limits") return { planned, started, reason: "limits" };
+    if (outcome.reason === "pace") continue;
     if (outcome.started) {
       state[entry] = now();
       state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1;
@@ -336,7 +338,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     writeFileSync(file, brief(lane, task, sha, attempts));
     const critical = isCritical(task);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
-      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, attempts, Date.now(), pace),
+      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...pass.args];
     return launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));

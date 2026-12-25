@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -313,7 +313,14 @@ test("pace-blocked ordinary work does not stop a later critical launch", () => {
   const launch = [{ lane: "build", task: t(1, "queued") }, { lane: "build", task: t(2, "queued", { title: "публикация" }) }];
   const result = launchAll({ launch, state, start: ({ task }) => task.id === 1 ? blocked : { started: true }, save: () => {}, now: () => 9, warn: () => {} });
   assert.deepEqual(result.started, ["build:2"]);
-  assert.equal(state["fail:build:1"], 9);
+  assert.equal(state["fail:build:1"], undefined);
+});
+
+test("critical verification forwards the critical flag to the router", () => {
+  const task = { title: "публикация" };
+  assert.equal(tierFor("verify", task), "standard");
+  assert.deepEqual(criticalArgs(task), ["--critical"]);
+  assert.deepEqual(criticalArgs({ title: "иконки" }), []);
 });
 
 test("pace warning is not mistaken for a provider failure", () => {
