@@ -20,7 +20,7 @@ import { adSaleClientLabel } from "../ad-sales-sales-tab";
 import { AdSalePostMetrics } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { SaveFooter } from "../ad-sales-sale-detail-editors";
-import { DealFinanceTransaction } from "../deal-finance-transaction";
+import { DealFinanceTransaction, owesMore } from "../deal-finance-transaction";
 import { DealPlacements, useDeletePublications } from "../deal-placements";
 import { PaymentStatus } from "./payment-status";
 import { channelName } from "@/lib/channel-name";
@@ -34,6 +34,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
   const publications = useDeletePublications(sale, props.onAction);
   const ru = i18n?.locale === "ru";
   const [editing, setEditing] = useState(false);
+  const [addingPayment, setAddingPayment] = useState(false);
   const payments = useRef<HTMLDivElement>(null);
   // A sale is a list item with richer relations; the list helpers read only the shared fields.
   const listed = sale as unknown as Parameters<typeof adSaleClientLabel>[0];
@@ -56,7 +57,9 @@ export function DealOverviewV2(props: DealOverviewProps) {
   const owed = !sale.financeSkipped && !props.freeDeal && sale.status !== "CANCELLED" && outstanding > 0;
   const chosen = origins.find((option) => option.value === props.origin);
   const origin = chosen && (chosen.meta ? `${chosen.label} (${chosen.meta})` : chosen.label);
+  const addsReceipt = Boolean(props.onCreatePayment) && owesMore(sale, props.freeDeal);
   const recordPayment = () => {
+    setAddingPayment(addsReceipt);
     if (!props.paymentOpen) props.onTogglePayment();
     payments.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
@@ -101,7 +104,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
           {sale.externalChannelOwner && <p className="text-sm text-neutral-500">{ru ? "Чужие каналы" : "External channels"} · {sale.externalChannelOwner}</p>}
         </header>
         {owed && <Button className="w-full" onClick={recordPayment}>
-          {received > 0 ? (ru ? "Изменить оплату" : "Edit payment") : ru ? "Записать оплату" : "Record payment"}
+          {received > 0 && !addsReceipt ? (ru ? "Изменить оплату" : "Edit payment") : ru ? "Записать оплату" : "Record payment"}
         </Button>}
         <section className="space-y-3">
           <h4 className="text-[17px] font-[640]">{sale.externalChannelOwner ? (ru ? "Реклама в чужом канале" : "External sale") : ru ? "Размещения" : "Placements"}</h4>
@@ -115,6 +118,9 @@ export function DealOverviewV2(props: DealOverviewProps) {
             accounts={props.accounts}
             open={props.paymentOpen}
             onToggle={props.onTogglePayment}
+            adding={addingPayment}
+            onAdding={setAddingPayment}
+            hideAdd
             onPayment={props.onPayment}
             onCreatePayment={props.onCreatePayment}
             onChangeCurrency={props.onChangeCurrency}

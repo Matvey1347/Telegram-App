@@ -49,6 +49,7 @@ const dealCard = {
   "dealCard.finance.delete": "Удалить оплату",
   "dealCard.finance.deleteAmount": "Удалить оплату {amount}",
   "dealCard.finance.edit": "Изменить оплату",
+  "dealCard.finance.add": "Записать оплату",
   "dealCard.finance.create": "Записать оплату",
   "dealCard.finance.currencyHint": "Сделка в {currency}. Если выбрать счёт в другой валюте, после подтверждения сменится валюта всей сделки. Суммы не пересчитываются.",
   "dealCard.finance.sameCurrencyHint": "Нужен счёт в валюте сделки ({currency}). Суммы сами в другую валюту не пересчитываются.",

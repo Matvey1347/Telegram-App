@@ -48,6 +48,7 @@ const dealCard = {
   "dealCard.finance.delete": "Delete transaction",
   "dealCard.finance.deleteAmount": "Delete transaction {amount}",
   "dealCard.finance.edit": "Edit transaction",
+  "dealCard.finance.add": "Record payment",
   "dealCard.finance.create": "Create finance transaction",
   "dealCard.finance.currencyHint": "The deal is in {currency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.",
   "dealCard.finance.sameCurrencyHint": "Use an account in the deal currency ({currency}). Cross-currency allocations require separate review; there is no implicit currency conversion.",

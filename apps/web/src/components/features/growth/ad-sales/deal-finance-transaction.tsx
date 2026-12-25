@@ -21,12 +21,20 @@ import { useDealCurrencyChange, type DealCurrencyChange } from "./use-deal-curre
 
 export type { DealCurrencyChange };
 
+/** A live deal that has receipts and still owes money takes one more receipt; the recorded ones stay as they are. */
+export function owesMore(sale: TelegramAdSale, freeDeal = false) {
+  return !freeDeal && !sale.financeSkipped && sale.status !== "CANCELLED" &&
+    Number(sale.totalPaidAmount || 0) > 0 && Number(sale.outstandingAmount || 0) > 0;
+}
+
 export function DealFinanceTransaction({
   sale,
   payments,
   accounts,
   open,
   onToggle,
+  adding,
+  onAdding,
   onPayment,
   onCreatePayment,
   onDeletePayment,
@@ -36,12 +44,16 @@ export function DealFinanceTransaction({
   freeDeal = false,
   refundsPaidDeal = false,
   onFreeDeal,
+  hideAdd = false,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
   accounts: Account[];
   open: boolean;
   onToggle: () => void;
+  /** The open block shows a new receipt for the debt instead of the recorded ones. */
+  adding: boolean;
+  onAdding: (adding: boolean) => void;
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
   onDeletePayment?: (id: string) => void;
@@ -53,11 +65,19 @@ export function DealFinanceTransaction({
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  /** The card already has its own «Record payment» button. */
+  hideAdd?: boolean;
 }) {
   const { t } = useDealText();
   const dealCurrency = sale.settlementCurrency;
   const { pending, changing, changeError, editorAccounts, confirmCurrencyChange, keepCurrency, patchPayment } =
     useDealCurrencyChange({ sale, accounts, onChangeCurrency, onPayment });
+  const canAdd = Boolean(onCreatePayment) && payments.length > 0 && owesMore(sale, freeDeal);
+  const showNew = open && canAdd && adding;
+  const toggle = () => {
+    onAdding(false);
+    onToggle();
+  };
   const freeToggle = onFreeDeal ? (
     <ToggleRow
       checked={freeDeal}
@@ -97,11 +117,17 @@ export function DealFinanceTransaction({
           aria-label={
             payments.length ? t("dealCard.finance.edit") : t("dealCard.finance.create")
           }
-          onClick={onToggle}
+          onClick={showNew ? () => onAdding(false) : toggle}
         />
         </div>
       </div>
-      {open && payments.length ? (
+      {canAdd && !showNew && !hideAdd ? (
+        <Button type="button" className="mt-4 w-full" onClick={() => {
+          onAdding(true);
+          if (!open) onToggle();
+        }}>{t("dealCard.finance.add")}</Button>
+      ) : null}
+      {open && payments.length && !showNew ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
           <p className="text-xs text-neutral-400">{onChangeCurrency
             ? t("dealCard.finance.currencyHint", { currency: dealCurrency })
@@ -140,13 +166,13 @@ export function DealFinanceTransaction({
         </div>
       ) : open && (onCreatePayment || onFreeDeal) ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
-          {freeToggle}
+          {showNew ? null : freeToggle}
           {onCreatePayment ? <RegisterPaymentForm
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
             paymentTimezone={paymentTimezone}
-            onCancel={onToggle}
+            onCancel={toggle}
             onSubmit={onCreatePayment}
           /> : null}
         </div>
