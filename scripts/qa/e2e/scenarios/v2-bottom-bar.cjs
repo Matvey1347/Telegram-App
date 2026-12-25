@@ -13,7 +13,7 @@ const moneyWindow = async (page) => {
   }
 };
 
-/** Menu label of every "＋" row, in the menu's order, and how to identify its window. */
+/** Menu label of every "＋" row, in the menu's order, how to identify its window, and whether it opens over the current page. */
 const ACTIONS = [
   ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/],
   ['Leads paid', /Leads paid/],
@@ -29,14 +29,16 @@ module.exports = {
     await page.setViewportSize({ width: 390, height: 844 });
     const bar = page.getByRole('navigation', { name: 'Quick navigation' });
 
-    for (const [action, expected] of ACTIONS) {
+    for (const [action, expected, inPlace] of ACTIONS) {
       // Not "/": it sends the member back to the remembered page.
       await page.goto(ORIGIN + '/telegram-channels');
       await bar.getByRole('link', { name: 'Posts' }).waitFor({ timeout: 60000 });
       await bar.getByRole('button', { name: 'Add' }).click({ timeout: 60000 });
       const menu = page.getByRole('dialog', { name: 'Add' });
-      assert.deepEqual(await menu.getByRole('link').allInnerTexts(), ACTIONS.map(([label]) => label), 'rows of the menu');
-      await menu.getByRole('link', { name: action, exact: true }).click();
+      // The first button of the sheet closes it; every other button or link is a row.
+      assert.deepEqual((await menu.locator('a, button').allInnerTexts()).slice(1), ACTIONS.map(([label]) => label), 'rows of the menu');
+      const here = page.url();
+      await menu.getByRole(inPlace ? 'button' : 'link', { name: action, exact: true }).click();
       if (typeof expected === 'function') {
         await expected(page);
       } else {
@@ -44,6 +46,7 @@ module.exports = {
         await eventually(() => opened.innerText({ timeout: 1000 }).catch(() => ''), (text) => expected.test(text), 'the window of "' + action + '"');
       }
       await page.waitForURL((url) => !url.searchParams.has('create-new'));
+      if (inPlace) assert.equal(page.url(), here, 'the address under the window of "' + action + '"');
     }
 
     await page.goto(ORIGIN + '/finance');
