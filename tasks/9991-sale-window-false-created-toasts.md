@@ -3,7 +3,7 @@ id: 9991
 title: "Мастер продажи рекламы: лишние «Created successfully.» и «4 подписчиков»"
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 9991
 depends: []
 origin: agent
@@ -18,3 +18,9 @@ estimate: 1
 
 Приёмка: в `/new/ad-sales/sales?create-new=sale` сменить день и время несколько раз, уведомлений нет;
 у канала с 4 подписчиками написано «4 подписчика», с 5 «5 подписчиков». Регрессионный тест на оба случая.
+
+## Сделано
+
+- `postsUnderTops` (web-клиент расписания) отправляет `silentFeedbackConfig`: POST только читает данные, тост не нужен.
+- `newSale.subscribers` разбит по формам (`one/few/many/other`), подсчёт через `subscribers()` в `shared.ts`.
+- Тесты: `telegram-publication-schedules-api.test.ts` (silent POST), `shared-subscribers.test.ts` (ru 1/4/5/21, en).

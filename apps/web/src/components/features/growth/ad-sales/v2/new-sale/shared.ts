@@ -11,6 +11,12 @@ export function counted({ t, locale }: I18n, noun: "channels" | "placements" | "
   return t(`newSale.${noun}.${form === "one" || form === "few" || form === "many" ? form : "other"}`, { count });
 }
 
+/** "4 подписчика" / "5 подписчиков": the form follows the number, the digits keep the locale grouping. */
+export function subscribers({ t, locale }: I18n, count: number) {
+  const form = new Intl.PluralRules(locale).select(count);
+  return t(`newSale.subscribers.${form === "one" || form === "few" || form === "many" ? form : "other"}`, { count: count.toLocaleString(locale) });
+}
+
 /** Why the price could not be counted; the request explains itself only in English. */
 export const quoteProblem = ({ t, locale }: I18n, { quotePreview }: Pick<NewSale, "quotePreview">) =>
   quotePreview.errors.length && locale === "ru" ? t("newSale.problem.quote") : quotePreview.errors[0];
