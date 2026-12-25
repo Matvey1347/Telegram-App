@@ -106,7 +106,6 @@ const newSale = {
   "newSale.postPast": "Время уже прошло, поэтому пост отсюда не выйдет. Сделка сохранится без поста.",
   "newSale.postReady": "Пост есть",
   "newSale.postExisting": "Готовый пост",
-  "newSale.postMissing": "поста ещё нет",
   "newSale.detachPost": "Убрать",
   "newSale.clientLink": "Какая ссылка ведёт к клиенту",
   "newSale.clientLinkChoose": "Выбери, если её нужно заменить",

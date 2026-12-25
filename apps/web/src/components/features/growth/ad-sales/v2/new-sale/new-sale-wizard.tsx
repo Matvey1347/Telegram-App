@@ -42,7 +42,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const { accounts, channels, networks, workspaceTimezone: timezone, savedDrafts = [], open } = props;
   const i18n = useI18n(), { t } = i18n;
   const background = useOptionalBackgroundModal();
-  const sale = useAdSaleModalController(props, { clientByName: true, timeByDay: true });
+  const sale = useAdSaleModalController(props, { clientByName: true, timeByDay: true, asksForPost: true });
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);
   const [startAt, setStartAt] = useState<SaleStepId>();
@@ -57,7 +57,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const { placements, setPlacements } = sale;
   const bot = usePostChoiceBot({
     workspaceId: props.systemBotWorkspaceId, botUsername: props.systemBotUsername, connected: props.systemBotConnected, context: "Ad sale",
-    scope: sale.draftId && saleImportOwner(sale.draftId), enabled: open && !sale.externalSale && !sale.pendingDrafts.length && placements.length > 0,
+    scope: sale.draftId && saleImportOwner(sale.draftId), wholeRow: ALL_PLACEMENTS, enabled: open && !sale.externalSale && !sale.pendingDrafts.length && placements.length > 0,
     onImported: (owner, draft) => setPlacements(current => current.map(item => item.telegramPostId || owner !== ALL_PLACEMENTS && owner !== item.key ? item
       : withPostValue(item, withBotPost(postValue(item), draft)))),
   });

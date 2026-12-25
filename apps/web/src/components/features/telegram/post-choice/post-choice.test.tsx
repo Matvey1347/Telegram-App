@@ -24,11 +24,11 @@ let rows: Record<string, PostValue>;
 const empty = (): PostValue => ({ source: "bot", draft: null });
 
 /** Two rows of one window; a row can be closed, with its value kept, or deleted. */
-function Rows({ scope = "draft-1", sources = ALL }: { scope?: string; sources?: PostSource[] }) {
+function Rows({ scope = "draft-1", sources = ALL, wholeRow }: { scope?: string; sources?: PostSource[]; wholeRow?: string }) {
   const [values, setValues] = useState<Record<string, PostValue>>({ a: empty(), b: empty() }), [closed, setClosed] = useState<string[]>([]);
   useEffect(() => { rows = values; });
   const change = (row: string, update: (current: PostValue) => PostValue) => setValues(all => all[row] ? { ...all, [row]: update(all[row]) } : all);
-  const bot = usePostChoiceBot({ workspaceId: "w1", botUsername: "@sys_bot", connected: true, scope, onImported: (owner, draft) => change(owner, value => withBotPost(value, draft)) });
+  const bot = usePostChoiceBot({ workspaceId: "w1", botUsername: "@sys_bot", connected: true, scope, wholeRow, onImported: (owner, draft) => change(owner, value => withBotPost(value, draft)) });
   return <>{Object.keys(values).map(row => <section key={row} aria-label={row}>
     <button type="button" onClick={() => setClosed(all => all.includes(row) ? all.filter(item => item !== row) : [...all, row])}>fold {row}</button>
     <button type="button" onClick={() => { bot.cancel(row); setValues(all => Object.fromEntries(Object.entries(all).filter(([name]) => name !== row))); }}>delete {row}</button>
@@ -70,17 +70,21 @@ it("shows only the sources of the place, and the post with its editor closed", a
   expect(row("a").getByRole("button", { name: "Get another post" })).toBeVisible();
   expect(row("a").queryByRole("textbox")).toBeNull();
   // The text and the media open one by one, and each is brought into view.
-  const shown: unknown[] = [];
-  Element.prototype.scrollIntoView = function () { shown.push(this.getAttribute("data-editor-part")); };
+  const box = screen.getByRole("region", { name: "a" });
+  box.style.overflowY = "auto";
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return (this.hasAttribute("data-editor-part") ? { top: 300, bottom: 500 } : { top: 0, bottom: 400 }) as DOMRect;
+  });
   fireEvent.click(row("a").getByRole("button", { name: "Edit" }));
   expect(row("a").getByRole("textbox", { name: "Text" })).toBeVisible();
+  expect(box.scrollTop).toBe(100);
   expect(row("a").queryByText("Choose files")).toBeNull();
   fireEvent.click(row("a").getByRole("button", { name: "Done" }));
   fireEvent.click(row("a").getByRole("button", { name: "Edit media" }));
   expect(row("a").queryByRole("textbox", { name: "Text" })).toBeNull();
   expect(row("a").getByRole("region", { name: /edia/ })).toBeVisible();
-  expect(shown).toEqual(["text", "media"]);
-  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  expect(box.scrollTop).toBe(200);
+  vi.restoreAllMocks();
   unmount();
 });
 
@@ -162,6 +166,47 @@ it("goes on waiting after a reload, for the same row and only in the same draft"
   await waitFor(() => expect(rows.b.draft?.text).toBe("After reload"), { timeout: 3_000 });
   expect(rows.a.draft).toBeNull();
   expect(localStorage).toHaveLength(0);
+});
+
+const BASE = "telegram-system-bot-post-import:w1:single:draft-1";
+const result = (status: string, text?: string) => ({ status, ready: Boolean(text), drafts: text ? [{ title: "x", text, imageUrls: [], buttonRows: [] }] : [] });
+const stored = (...rowsWaiting: string[]) => rowsWaiting.forEach(name => {
+  localStorage.setItem(`${BASE}:${name}`, `old-${name}`); localStorage.setItem(`${BASE}:${name}:owner`, `draft-1:${name}`); });
+
+it("gives a post asked for before the update to the row it was for", async () => {
+  // One wait for the whole window had no row, a separate one had the row in its key.
+  localStorage.setItem(BASE, "old-whole"); localStorage.setItem(`${BASE}:owner`, "draft-1");
+  api.readPostImport.mockResolvedValue(result("COMPLETED", "For all"));
+  const whole = renderWithI18n(<Rows wholeRow="a" />);
+  await waitFor(() => expect(rows.a.draft?.text).toBe("For all"), { timeout: 3_000 });
+  expect(localStorage).toHaveLength(0);
+  whole.unmount();
+
+  stored("a", "b");
+  api.readPostImport.mockImplementation(async (id: string) => id === "old-a" ? result("COMPLETED", "For a") : result("ACTIVE"));
+  renderWithI18n(<Rows wholeRow="all" />);
+  await waitFor(() => expect(rows.a.draft?.text).toBe("For a"));
+  expect(await row("b").findByRole("status")).toHaveTextContent("Waiting for the post");
+  api.readPostImport.mockResolvedValue(result("COMPLETED", "For b"));
+  await waitFor(() => expect(rows.b.draft?.text).toBe("For b"), { timeout: 3_000 });
+  expect(rows.a.draft?.text).toBe("For a");
+  expect(localStorage).toHaveLength(0);
+});
+
+it("does not take a post from the bot while it is not known whose it is, and keeps what it could not read", async () => {
+  localStorage.setItem(BASE, "old-whole"); localStorage.setItem(`${BASE}:owner`, "draft-1");
+  const unknown = renderWithI18n(<Rows />);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(api.readPostImport).not.toHaveBeenCalled();
+  expect(localStorage.getItem(BASE)).toBe("old-whole");
+  unknown.unmount();
+  localStorage.clear();
+
+  stored("a");
+  api.readPostImport.mockRejectedValue(new Error("offline"));
+  renderWithI18n(<Rows />);
+  await waitFor(() => expect(api.readPostImport).toHaveBeenCalledWith("old-a"));
+  expect(localStorage.getItem(`${BASE}:a`)).toBe("old-a");
 });
 
 const photo = (url: string): TelegramPostMediaItem => ({ kind: "PHOTO", url });

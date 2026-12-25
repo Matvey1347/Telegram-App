@@ -106,7 +106,6 @@ const newSale = {
   "newSale.postPast": "The time has passed, so the post will not go out from here. The sale is saved without a post.",
   "newSale.postReady": "Post added",
   "newSale.postExisting": "Published post",
-  "newSale.postMissing": "no post yet",
   "newSale.detachPost": "Remove",
   "newSale.clientLink": "Which link leads to the client",
   "newSale.clientLinkChoose": "Choose it to replace it",

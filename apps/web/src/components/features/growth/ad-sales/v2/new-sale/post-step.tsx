@@ -3,7 +3,7 @@
 import { FileText } from "lucide-react";
 import { useState } from "react";
 import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
-import { hasPost, titledPost, type PostSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { hasPost, titledPost, withSource, type PostSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepGroup, StepHint, StepIcon, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
@@ -51,10 +51,18 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
   const state = (item: SalePlacementDraft) => {
     if (item.telegramPostId) return t("newSale.postExisting");
     const { source, draft } = postValue(item);
-    return hasPost(draft) ? t("newSale.postReady") : source === "later" || source === "none" ? t(`postChoice.${source}`) : t("newSale.postMissing");
+    return hasPost(draft) ? t("newSale.postReady") : t(source === "none" ? "postChoice.none" : "postChoice.later");
   };
 
-  if (past) return <StepHint>{t("newSale.postPast")}</StepHint>;
+  // The sale is written down afterwards: the only thing left to say is that another service has published the post.
+  if (past) return <>
+    <StepHint>{t("newSale.postPast")}</StepHint>
+    <div className="pt-3"><StepSwitch label={t("postChoice.none")} caption={t("postChoice.noneHint")} checked={placements.every(item => postValue(item).source === "none")}
+      onChange={checked => {
+        onEdit(); bot.cancel();
+        setPlacements(current => current.map(item => withPostValue(item, withSource(postValue(item), checked ? "none" : "bot"))));
+      }} /></div>
+  </>;
   return <>
     {!separate && placements.length > 0 && choice(ALL_PLACEMENTS, sharedPost(placements), channelOf(placements[0]), update =>
       setPlacements(current => { const next = update(sharedPost(current)); return current.map(item => withPostValue(item, next)); }))}

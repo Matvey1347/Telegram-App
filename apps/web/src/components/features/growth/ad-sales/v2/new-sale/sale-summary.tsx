@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Banknote, Bot, CalendarCheck, CalendarClock, FileClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { Ban, Banknote, Bot, CalendarCheck, CalendarClock, FileClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, ResolvedEmoji, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -9,6 +9,7 @@ import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
 import { adSaleOriginOptions } from "../../ad-sale-origin";
 import { payLeadsSummary } from "../../pay-leads-model";
+import type { SalePlacementDraft } from "../../ad-sale-types";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { postValue } from "./sale-post";
 import type { SaleStepId } from "./sale-problems";
@@ -51,13 +52,23 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
   const account = accounts.find(item => item.id === sale.accountId);
-  const ready = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft)).length;
-  // One answer for all of them is named by itself; an untouched question has none, only a post or no post.
-  const [source, ...others] = [...new Set(sale.placements.map(item => item.telegramPostId ? "published" : item.postSource && postValue(item).source))];
+  // Without a post a placement is either left without one on purpose, or gets it later: also when nothing was chosen.
+  const total = sale.placements.length, given = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft));
+  const none = sale.placements.filter(item => !given.includes(item) && item.postSource === "none"), later = sale.placements.filter(item => !given.includes(item) && !none.includes(item));
+  const [source, ...others] = [...new Set(given.map(item => item.telegramPostId ? "published" : item.postSource && postValue(item).source))];
   const only = others.length || source === "write" ? undefined : source;
-  const posts = ready && ready < sale.placements.length ? t("newSale.ofTotal", { count: ready, total: sale.placements.length })
-    : ready ? t(only === "published" ? "newSale.postExisting" : only ? `postChoice.${only}` : "newSale.postReady")
-      : t(only === "later" || only === "none" ? `postChoice.${only}` : "newSale.postMissing");
+  const outing = (item: SalePlacementDraft) => `${channelName(channels.find(channel => channel.id === item.channelId)?.title) || item.channelId}, ${dayLabel(i18n, item.date, today)} ${item.time}`;
+  /** Which placements it is about, when not all of them have the same answer. */
+  const which = (label: string, items: SalePlacementDraft[]) => {
+    const shown = items.slice(0, items.length > 4 ? 3 : 4), names = shown.map(outing).join("; ");
+    return items.length === total ? label : `${label}: ${shown.length < items.length ? t("newSale.andMore", { names, count: items.length - shown.length }) : names}`;
+  };
+  const postLabel = t(only === "published" ? "newSale.postExisting" : only ? `postChoice.${only}` : "newSale.postReady");
+  const posts = [
+    { Icon: only === "bot" ? Bot : FileText, count: given.length, text: given.length === total ? postLabel : `${postLabel}: ${t("newSale.ofTotal", { count: given.length, total })}` },
+    { Icon: FileClock, count: later.length, text: which(t("postChoice.later"), later) },
+    { Icon: Ban, count: none.length, text: which(t("postChoice.none"), none) },
+  ].filter(item => item.count);
   const named = (icon: ReactNode, value: ReactNode) => <SummaryValue icon={icon}>{value}</SummaryValue>;
   const clientName = client?.displayName ?? sale.advertiserContact.trim();
   const origin = originIcon(sale.saleOrigin);
@@ -82,6 +93,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
         [t("newSale.account"), account ? named(account.iconPresentation ? <SummaryEmoji icon={account.iconPresentation} name={account.name} />
           : <SummaryIcon Icon={Wallet} />, accountDisplayName(account)) : "—"],
         [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
-    post: [[t("newSale.post"), named(<SummaryIcon Icon={!ready ? FileClock : only === "bot" ? Bot : FileText} />, posts)]],
+    post: [[t("newSale.post"), <div key="post" className="grid gap-1.5">{posts.map(({ text, Icon }) =>
+      <SummaryValue key={text} icon={<SummaryIcon Icon={Icon} />}>{text}</SummaryValue>)}</div>]],
   };
 }

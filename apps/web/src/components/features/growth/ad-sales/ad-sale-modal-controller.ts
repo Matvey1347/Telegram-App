@@ -40,8 +40,9 @@ export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 /** `clientByName`: a new client may be typed by name, phone or email, not only by @username.
- * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false } = {}) {
+ * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
+ * `asksForPost`: a placement without a post is sent as "add later", or as "no post" if that was chosen. */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, asksForPost = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -405,9 +406,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
                   placement.inviteLinkUrl ?? "",
                 ), openLink: undefined }
               : null,
-          // Only what was chosen by hand: a post that is simply not there yet reminds of nothing.
-          postPlan: placement.telegramPostId || hasPlacementPostContent(placement.managedPostDraft) ? undefined
-            : placement.postSource === "later" ? "LATER" : placement.postSource === "none" ? "NONE" : undefined,
+          postPlan: !asksForPost || postMode !== "none" && (placement.telegramPostId || hasPlacementPostContent(placement.managedPostDraft)) ? undefined
+            : placement.postSource === "none" ? "NONE" : "LATER",
           inviteLinkUrl:
             postMode === "none"
               ? undefined

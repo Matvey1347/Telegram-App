@@ -145,7 +145,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
 });
 
-it("sends exactly what the classic window sends for the same answers", async () => {
+it("sends what the classic window sends for the same answers, and only adds that the post comes later", async () => {
   api.availability.mockResolvedValue({ slots: [] });
   schedule.occurrencesByChannels.mockResolvedValue({});
   const seed = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" };
@@ -178,7 +178,8 @@ it("sends exactly what the classic window sends for the same answers", async () 
   await question("Review");
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual(vi.mocked(classic.props.onSubmit).mock.calls[0][0]);
+  const old = vi.mocked(classic.props.onSubmit).mock.calls[0][0];
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({ ...old, placements: old.placements.map(item => ({ ...item, postPlan: "LATER" })) });
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
@@ -268,6 +269,29 @@ it.each([["Add later", "LATER"], ["No post", "NONE"]])("sends %s as it was chose
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(sentPlacements(props)).toEqual([expect.objectContaining({ postPlan, managedPostDraft: null })]);
   expect(JSON.stringify(sentPlacements(props))).not.toContain("My words");
+});
+
+it("records every placement that got no post as added later, and never sends a post together with the plan", async () => {
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@first" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  // Next asks for nothing here.
+  await next(); await question("Review");
+  expect(screen.getByText("Add later")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props)).toEqual([expect.objectContaining({ postPlan: "LATER", managedPostDraft: null, telegramPostId: null })]);
+  cleanup();
+
+  const some = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [savedPlacement("channel-1", "a-24", "Own post"), { ...savedPlacement("channel-2", "b-24"), postSource: "write" }] }) });
+  await openSaved();
+  await toPost("100"); await next(); await question("Review");
+  expect(screen.getByText("Post added: 1 of 2")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(some.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(some.props).map(item => [item.managedPostDraft?.text, item.postPlan])).toEqual([["Own post", undefined], [undefined, "LATER"]]);
 });
 
 it("keeps /new in the link to the sales of an unconfirmed checkout", async () => {

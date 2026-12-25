@@ -66,7 +66,7 @@ it("offers an ordinary sale everything but the saved creatives, and one post for
 
 it("gives every placement an answer of its own, and says it in the list", () => {
   renderWithI18n(<Step items={[placement("c1", "first"), placement("c2", null)]} mode="individual" />);
-  expect(screen.getByRole("button", { name: /News/ })).toHaveTextContent("no post yet");
+  expect(screen.getByRole("button", { name: /News/ })).toHaveTextContent("Add later");
   fireEvent.click(screen.getByRole("button", { name: /News/ }));
   fireEvent.click(screen.getByRole("button", { name: "Get the post from the bot" }));
   expect(flows.take).toHaveBeenCalledExactlyOnceWith("c2");
@@ -165,6 +165,17 @@ it("does not take a new post for a time that has passed, but keeps the one the s
   unmount();
   renderWithI18n(<Step items={[placement("c1", "late", { date: "2020-01-01" })]} />);
   expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+});
+
+it("lets a sale written down afterwards say that another service has published the post", () => {
+  renderWithI18n(<Step items={[placement("c1", null, { date: "2020-01-01" }), placement("c2", null, { date: "2020-01-01" })]} />);
+  const none = screen.getByRole("switch", { name: /No post/ });
+  expect(none).not.toBeChecked();
+  fireEvent.click(none);
+  expect(state()).toBe("shared,none,none");
+  expect(none).toBeChecked();
+  fireEvent.click(none);
+  expect(state()).toBe("shared,bot,bot");
 });
 
 it("gives up the post still on its way from the bot when another choice is made", async () => {

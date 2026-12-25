@@ -16,8 +16,15 @@ import type { PostChoiceBot } from "./use-post-choice-bot";
 const ICONS = { bot: Bot, write: PencilLine, later: Clock, none: Ban, creative: Sparkles };
 const mediaOf = ({ draft }: PostValue) => normalizeTelegramPostMediaItems(draft?.mediaItems, draft?.imageUrls ?? []);
 
-const show = (root: HTMLElement | null, part: "text" | "media") =>
-  root?.querySelector(`[data-editor-part=${part}]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+/** Scrolls only the window's content: scrollIntoView would also move its frame and hide the header. */
+function show(root: HTMLElement | null, part: "text" | "media") {
+  const target = root?.querySelector(`[data-editor-part=${part}]`);
+  let box = target?.parentElement;
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  if (!target || !box) return;
+  const at = target.getBoundingClientRect(), view = box.getBoundingClientRect();
+  if (at.bottom > view.bottom) box.scrollTop += Math.min(at.bottom - view.bottom, at.top - view.top);
+}
 
 /**
  * Where the post of one row comes from, and the post itself: the same everywhere a post is asked for. It writes nothing

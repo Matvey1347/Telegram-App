@@ -46,3 +46,15 @@ it("shows the network's own icon instead of its channels, and initials of a clie
   expect(pictures("Channels")).toEqual(["local"]);
   expect(within(row("Client")).getByText("BK")).toBeInTheDocument();
 });
+
+it.each([
+  ["all left open", [{}, { postSource: "bot" }], ["Add later"]],
+  ["a source without its post", [{ postSource: "write", managedPostDraft: { text: " ", imageUrls: [], buttonRows: [] } }, { postSource: "creative" }], ["Add later"]],
+  ["all without a post on purpose", [{ postSource: "none" }, { postSource: "none" }], ["No post"]],
+  ["different answers", [{ postSource: "later" }, { postSource: "none" }], [/^Add later: City, .*18:10$/, /^No post: News, .*18:10$/]],
+  ["one post of two", [{ managedPostDraft: { text: "Post", imageUrls: [], buttonRows: [] } }, {}], ["Post added: 1 of 2", /^Add later: News, .*18:10$/]],
+])("says about the post what will be recorded: %s", (_name, answers, lines) => {
+  renderWithI18n(<Review networks={[]} sale={{ ...base, placements: base.placements.map((item, index) => ({ ...item, ...answers[index] })) } as unknown as NewSale} />);
+  const shown = [...row("Post").querySelectorAll("svg")].map(icon => icon.parentElement?.textContent?.trim());
+  expect(shown).toEqual(lines.map(line => typeof line === "string" ? line : expect.stringMatching(line)));
+});
