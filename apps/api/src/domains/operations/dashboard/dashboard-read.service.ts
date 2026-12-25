@@ -252,8 +252,12 @@ export class DashboardReadService {
               },
               promo: { select: { title: true } },
             },
-          }), loadEffectiveWindowsForPeriod(this.prisma, workspaceId, period.gte, period.lte)])
-          .then(([rows, windows]) => countCampaignLinks(this.prisma, workspaceId, rows, windows))
+          }), loadEffectiveWindowsForPeriod(this.prisma, workspaceId, period.gte, period.lte),
+          this.prisma.adCampaignBotInviteLink.findMany({
+            where: { adCampaign: campaignPeriodWhere(workspaceId, period.gte, period.lte) },
+            select: { inviteLinkId: true },
+          })])
+          .then(([rows, windows, botLinks]) => countCampaignLinks(this.prisma, workspaceId, rows, windows, botLinks))
         : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({
