@@ -108,8 +108,13 @@ export async function deletePublishedPlacement(
   await operations.prisma.$transaction([
     ...(placement.managedPost
       ? [
-          operations.prisma.telegramManagedPost.update({
-            where: { id: placement.managedPost.id },
+          // A post that moved meanwhile is not the one that was removed.
+          operations.prisma.telegramManagedPost.updateMany({
+            where: {
+              id: placement.managedPost.id,
+              workspaceId,
+              telegramChannelId: placement.telegramChannelId,
+            },
             data: completedAdvertisingPostUpdate(placement, new Date()),
           }),
         ]

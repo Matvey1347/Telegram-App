@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import type { TelegramManagedPostPublicationService } from '../telegram-channels/telegram-managed-post-publication.service';
 import type { UpdateTelegramAdSaleDto } from './dto';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 export function isDedicatedSaleCancellation(dto: UpdateTelegramAdSaleDto) {
   if (dto.status !== TelegramAdSaleStatus.CANCELLED) return false;
@@ -172,6 +173,25 @@ export async function deleteAdSaleRecords(
       (id): id is string => id !== null,
     ),
   );
+  // A post can move to another channel while Telegram is asked: it left the sale.
+  const linked = input.managedPostIds.length
+    ? await tx.telegramAdSalePlacement.findMany({
+        where: {
+          workspaceId,
+          telegramAdSaleId: saleId,
+          managedPostId: { in: [...new Set(input.managedPostIds)] },
+        },
+        select: {
+          workspaceId: true,
+          telegramChannelId: true,
+          managedPostId: true,
+          managedPost: { select: { workspaceId: true, telegramChannelId: true } },
+        },
+      })
+    : [];
+  const managedPostIds = linked.flatMap(
+    (placement) => withOwnPosts(placement).managedPostId ?? [],
+  );
   await tx.telegramAdSale.delete({ where: { id: saleId, workspaceId } });
   if (transactionIds.length) {
     await tx.transaction.deleteMany({
@@ -181,9 +201,9 @@ export async function deleteAdSaleRecords(
       },
     });
   }
-  if (input.managedPostIds.length) {
+  if (managedPostIds.length) {
     await tx.telegramManagedPost.deleteMany({
-      where: { workspaceId, id: { in: [...new Set(input.managedPostIds)] } },
+      where: { workspaceId, id: { in: [...new Set(managedPostIds)] } },
     });
   }
   if (input.telegramPostIds.length) {

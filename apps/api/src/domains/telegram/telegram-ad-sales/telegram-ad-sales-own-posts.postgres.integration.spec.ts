@@ -19,6 +19,7 @@ import {
   cancelPlacement,
   reconcileSale,
 } from './telegram-ad-sales-publication-lifecycle';
+import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
 import { assertOwnPosts } from './telegram-ad-sales-own-posts';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
@@ -392,6 +393,48 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
       { id: placement.id, hasPost: false },
     ]);
     expectNothingForeign(calendar, foreign);
+  });
+
+  it('counts a post as organic when only a foreign ad points at it', async () => {
+    const { foreign } = await world('foreign');
+    const organic: string[] = [];
+    const remember = async ({
+      args,
+      query,
+    }: {
+      args: unknown;
+      query: (args: never) => Promise<unknown>;
+    }) => {
+      const rows = (await query(args as never)) as Array<{ id: string }>;
+      organic.push(...rows.map((row) => row.id));
+      return rows as never;
+    };
+    const watched = db.$extends({
+      query: {
+        telegramManagedPost: { findMany: remember },
+        telegramPost: { findMany: remember },
+      },
+    });
+    await new TelegramAdSalesAvailabilityReader(
+      watched as never,
+      {
+        sourcesForChannels: () =>
+          Promise.resolve(new Map([[foreign.telegramChannelId, {}]])),
+        previewFromSource: () => ({}),
+      } as never,
+      () => Promise.resolve(),
+      {} as never,
+    ).read(
+      foreign.workspaceId,
+      {
+        from: '2026-03-01T00:00:00.000Z',
+        to: '2026-03-02T00:00:00.000Z',
+      } as never,
+      [foreign.telegramChannelId],
+    );
+    expect(organic).toEqual(
+      expect.arrayContaining([foreign.managedPost.id, foreign.telegramPost.id]),
+    );
   });
 
   it('opens a sale with its own post as before', async () => {

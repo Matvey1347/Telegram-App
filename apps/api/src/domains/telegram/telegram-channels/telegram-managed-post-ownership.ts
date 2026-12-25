@@ -87,20 +87,20 @@ export async function assertNoActiveAdSale(
     );
 }
 
-/** A finished ad keeps its own message and results, not a post that leaves. */
-export async function detachFinishedAdSales(
+/**
+ * No ad keeps a post that leaves its channel: a link that stayed would hand the
+ * ad the message numbers of another channel, now or after a later move. Active
+ * ads are refused before, so these are finished ones, which keep their own
+ * message and results, links to another channel, and links made meanwhile.
+ * Call it before anything locks the post: ads are locked before their posts.
+ */
+export async function detachAdSales(
   tx: Pick<PrismaService, 'telegramAdSalePlacement'>,
   workspaceId: string,
   managedPostId: string,
-  targetTelegramChannelId: string,
 ) {
   await tx.telegramAdSalePlacement.updateMany({
-    where: {
-      workspaceId,
-      managedPostId,
-      telegramChannelId: { not: targetTelegramChannelId },
-      ...FINISHED_AD_PLACEMENT,
-    },
+    where: { workspaceId, managedPostId },
     data: { managedPostId: null },
   });
 }

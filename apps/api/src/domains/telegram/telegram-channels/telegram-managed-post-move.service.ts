@@ -25,7 +25,7 @@ import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-pos
 import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
 import {
   assertNoActiveAdSale,
-  detachFinishedAdSales,
+  detachAdSales,
   nonBatchPost,
   liveVpPlacementGuard,
 } from './telegram-managed-post-ownership';
@@ -114,17 +114,12 @@ export class TelegramManagedPostMoveService {
         : undefined;
 
     await this.prisma.$transaction(async (tx) => {
+      await detachAdSales(tx, workspaceId, post.id);
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
         post,
         'before_move',
         actorUserId,
-      );
-      await detachFinishedAdSales(
-        tx,
-        workspaceId,
-        post.id,
-        targetTelegramChannelId,
       );
       await tx.telegramManagedPost.update({
         where: {
@@ -374,20 +369,35 @@ export class TelegramManagedPostMoveService {
     }> = [];
     const movedPostIds: string[] = [];
     for (const [index, post] of group.posts.entries()) {
-      const moved = await this.moveManagedPostInternal(
-        workspaceId,
-        post.id,
-        targetChannel.id,
-        true,
-        userId,
-      );
-      rawResults.push(moved.result);
-      await onProgress?.(
-        this.moveBulkResultItem(moved.result, index + 1, group.posts.length),
-        index + 1,
-        group.posts.length,
-      );
-      if (moved.result.success) {
+      // A refusal can also be thrown, when the post was sold after the check.
+      let refusal: { error: unknown } | undefined;
+      let moveError: string;
+      try {
+        const { result } = await this.moveManagedPostInternal(
+          workspaceId,
+          post.id,
+          targetChannel.id,
+          true,
+          userId,
+        );
+        rawResults.push(result);
+        moveError = result.success ? '' : result.error || 'Could not move post';
+      } catch (error) {
+        refusal = { error };
+        moveError =
+          (error instanceof Error && error.message) || 'Could not move post';
+      }
+      if (!refusal)
+        await onProgress?.(
+          this.moveBulkResultItem(
+            rawResults[index],
+            index + 1,
+            group.posts.length,
+          ),
+          index + 1,
+          group.posts.length,
+        );
+      if (!moveError) {
         movedPostIds.push(post.id);
         continue;
       }
@@ -414,12 +424,12 @@ export class TelegramManagedPostMoveService {
         }
       }
 
-      const moveError = moved.result.error || 'Could not move post';
       if (rollbackFailures.length) {
         throw new InternalServerErrorException(
           `Could not move group. ${moveError}. Rollback also failed for: ${rollbackFailures.join('; ')}`,
         );
       }
+      if (refusal) throw refusal.error;
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_FAILED',
         `Could not move group. ${moveError}. The group was left in the original channel.`,
