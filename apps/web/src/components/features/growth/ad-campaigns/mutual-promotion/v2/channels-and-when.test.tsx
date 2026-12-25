@@ -124,7 +124,7 @@ it("speaks Russian: the zone in words, short days and the seeded format", async 
 
 it("shows the avatar of every channel in the per-channel settings", async () => {
   const user = userEvent.setup();
-  renderWhen();
+  renderWhen(false);
   await user.click(screen.getByText("Different per channel"));
   const headers = screen.getAllByText(/^Channel [ab]$/).map((title) => title.closest("header")).filter(Boolean);
   expect(headers).toHaveLength(2);

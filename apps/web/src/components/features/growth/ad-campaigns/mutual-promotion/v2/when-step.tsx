@@ -6,13 +6,13 @@ import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
-import { Button, Select } from "@/components/ui/v2/primitives";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
-import { chosenFormat, commonFormats, exitDate, exitSlots, followingSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
+import { ChannelDifferences } from "./channel-differences";
+import { changeChannel, commonFormat, commonFormats, commonTime, everyTimeChosen, exitSlots, followingSlots, publications, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
-import { Avatar, Fold, SlotChips, useCopy, Warning } from "./wizard-parts";
+import { SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
@@ -44,7 +44,8 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const copy = useCopy(), { say, locale } = copy;
   const [ownTime, setOwnTime] = useState(false);
   const today = channelLocalDateKey(new Date(), timezone);
-  const dates = [exits.date, ...exits.additionalPublisherPosts.map(exitDate)].filter(Boolean);
+  const [main] = publications(exits), time = commonTime(exits);
+  const dates = publications(exits).map(({ date }) => date).filter(Boolean);
   const week = [0, 1, 2, 3, 4, 5].map((days) => addDays(today, days));
   const days = [...week, ...new Set(dates.filter((date) => !week.includes(date)))];
   // A channel may have a day of its own, so the slots are asked for every day anything goes out.
@@ -52,25 +53,15 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const planned = exitSlots(exits), taken = slots.takenAt(planned);
   const past = planned.some((slot) => isPastSlot(slot, timezone));
   const following = followingSlots(exits), options = slots.options(following), free = slots.freeOn(following);
-  const custom = !options.some(({ time }) => time === exits.time), single = dates.length === 1;
-  const later = single ? free.find((time) => time > exits.time) : undefined;
-  const formats = commonFormats(exits.publisherIds, products), format = chosenFormat(exits.publisherIds, exits.publisherSettings, products);
+  const custom = !options.some((option) => option.time === time), single = dates.length === 1;
+  const later = single ? free.find((option) => option > time) : undefined;
+  const formats = commonFormats(exits.publisherIds, products), format = commonFormat(exits, products);
   const product = Object.values(products).flat().find(({ name }) => name === format);
   const kept = product?.deleteAfterHours ?? product?.feedDurationHours;
-  const suggested = suggestTime ? free.at(-1) : undefined;
-  useEffect(() => { if (suggested && suggested !== exits.time) onSuggest(withTime(exits, suggested)); });
-  const chooseTime = (time: string) => { onTimeChosen(); onChange(withTime(exits, time)); };
-  const pick = (date: string) => {
-    const next = repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date);
-    // Without the first day its repeat takes over, with the time a person may have set for it.
-    const first = date === exits.date ? exits.additionalPublisherPosts[0] : undefined;
-    if (first?.timeChosen || next.time !== exits.time) onTimeChosen();
-    onChange(next);
-  };
-  const override = (id: string, key: "dates" | "times" | "formatIds", value: string) => {
-    if (key === "times") onTimeChosen();
-    onChange({ ...exits, publisherSettings: { ...exits.publisherSettings, [key]: { ...exits.publisherSettings[key], [id]: value } } });
-  };
+  const suggested = suggestTime && !everyTimeChosen(exits) ? free.at(-1) : undefined;
+  useEffect(() => { if (suggested && suggested !== time) onSuggest(withTime(exits, suggested)); });
+  const chooseTime = (next: string) => { onTimeChosen(); onChange(withTime(exits, next)); };
+  const pick = (date: string) => onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
 
   return <>
     <h4 className={styles.title}>{say("День", "Day")}</h4>
@@ -86,12 +77,12 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
 
     <h4 className={styles.title}>{say("Время", "Time")}, {zoneLabel(timezone, locale === "ru")}</h4>
     <div role="group" aria-label={say("Время", "Time")} className={styles.chips}>
-      <SlotChips options={options} value={exits.time} onPick={(time) => { setOwnTime(false); chooseTime(time); }} />
+      <SlotChips options={options} value={time} onPick={(next) => { setOwnTime(false); chooseTime(next); }} />
       <button type="button" aria-pressed={custom} onClick={() => setOwnTime(true)}>
-        <Clock size={18} aria-hidden />{custom && exits.time ? exits.time : say("Своё", "Custom")}
+        <Clock size={18} aria-hidden />{custom && time ? time : say("Своё", "Custom")}
       </button>
     </div>
-    {ownTime && <TimeInput value={exits.time} aria-label={say("Своё время", "Custom time")}
+    {ownTime && <TimeInput value={time} aria-label={say("Своё время", "Custom time")}
       onChange={(event) => chooseTime(event.target.value)} />}
     {slots.failed
       ? <Warning title={say("Не удалось загрузить слоты", "Could not load slots")} action={say("Повторить", "Retry")} onAction={slots.retry} />
@@ -121,27 +112,8 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
       : past ? <Warning title={say("Это время уже прошло", "This time has passed")}>{say("Выбери другое время или день.", "Pick another time or day.")}</Warning>
         : !custom && <p className={styles.ok}>{say("Время свободно.", "The time is free.")}</p>}
 
-    {exits.publisherIds.length > 1 && exits.date && <Fold title={say("Разное по каналам", "Different per channel")}>
-      {exits.publisherIds.map((id) => {
-        const channel = channels.find((item) => item.id === id), title = channel?.title ?? "—", settings = exits.publisherSettings;
-        return <div key={id} className={styles.exit}>
-          <header><Avatar channel small name={title} photoUrl={channel?.photoUrl} /><b>{title}</b></header>
-          <div className={styles.fields}>
-            <DateInput value={settings.dates?.[id] || exits.date} aria-label={`${say("Дата", "Date")}: ${title}`}
-              onChange={(event) => override(id, "dates", event.target.value)} />
-            <TimeInput value={settings.times[id] || exits.time} aria-label={`${say("Время", "Time")}: ${title}`}
-              onChange={(event) => override(id, "times", event.target.value)} />
-            {repeatable && !!products[id]?.length && <Select value={settings.formatIds[id] ?? ""} aria-label={`${say("Формат", "Format")}: ${title}`}
-              onChange={(event) => override(id, "formatIds", event.target.value)}>
-              <option value="" hidden>{say("Формат", "Format")}</option>
-              {products[id].map((item) => <option key={item.id} value={item.id}>{adProductLabel(item.name, locale === "ru")}</option>)}
-            </Select>}
-          </div>
-        </div>;
-      })}
-      <Button variant="secondary" className="mt-2 w-full" onClick={() => onChange(withDay(withTime(exits, exits.time), exits.date))}>
-        {say("Сделать одинаковым", "Make them the same")}
-      </Button>
-    </Fold>}
+    {!repeatable && exits.publisherIds.length > 1 && exits.date && <ChannelDifferences item={main} ids={exits.publisherIds} channels={channels}
+      onChange={(id, key, value) => { if (key === "times") onTimeChosen(); onChange(changeChannel(exits, main.id, id, key, value)); }}
+      onSame={() => onChange(withDay(withTime(exits, exits.time), exits.date))} />}
   </>;
 }
