@@ -68,6 +68,13 @@ describe("＋ actions", () => {
     ]));
   });
 
+  it("carries only a day when the channel and time are still to choose", () => {
+    const href = (kind: string) => createHrefForSlot(createActionsFor({ isOwner: true, permissionKeys: [] }).find((action) => action.kind === kind)!, { channelId: null, day: "2026-12-26" });
+    expect(href("sale")).toBe("/ad-sales/sales?create-new=sale&create-day=2026-12-26");
+    expect(href("mutual-promotion")).toBe("/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion&create-day=2026-12-26");
+    expect(href("post")).toBe("/telegram-posts?postView=editor&create-new=post");
+  });
+
   it("has exactly four rows, links to the page that owns the window and closes on Escape", () => {
     const onClose = vi.fn();
     render(<CreateSheet open actions={createMenuFor({ isOwner: true, permissionKeys: [] })} onClose={onClose} />);
