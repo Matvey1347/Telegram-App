@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Save } from "lucide-react";
 import type {
@@ -49,6 +50,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { TelegramChannelMessageTemplateSettings } from "./telegram-channel-message-template-settings";
 import { TelegramChannelMessageTemplatePreviewSkeleton } from "./telegram-channel-message-template-preview-skeleton";
 import { useTelegramChannelMessageTemplatePriceMode } from "./use-telegram-channel-message-template-price-mode";
+import { useMessageTemplateText } from "./use-message-template-text";
 
 type TemplateEditorLocalDraft = TelegramChannelMessageTemplateDraftForm & {
   iconPresentation?: ResolvedEmoji | null;
@@ -58,6 +60,7 @@ export function TelegramChannelMessageTemplateEditor({
   channels,
   networks,
   initial,
+  footerHost,
   onDraftChange,
   onClearDraft,
   onSaved,
@@ -68,6 +71,8 @@ export function TelegramChannelMessageTemplateEditor({
     | TelegramChannelMessageTemplate
     | WorkspaceFormDraft<TelegramChannelMessageTemplateDraftForm>
     | TemplateEditorLocalDraft;
+  /** The window footer: the Send and Save buttons are drawn there. */
+  footerHost?: HTMLElement | null;
   onDraftChange: (
     value: TelegramChannelMessageTemplateDraftForm,
     preview: WorkspaceDraftPreview,
@@ -190,6 +195,7 @@ export function TelegramChannelMessageTemplateEditor({
   const [sendError, setSendError] = useState("");
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
+  const { say, v2 } = useMessageTemplateText();
   const selectedNetwork = networks.find((network) => network.id === networkId);
   const resolvedChannelIds = useMemo(() => {
     const valid = new Set(channels.map((channel) => channel.id));
@@ -396,12 +402,12 @@ export function TelegramChannelMessageTemplateEditor({
     onDraftChange(
       { payload, savedTemplateId },
       {
-        title: payload.title || "Untitled template",
+        title: payload.title || say("messageTemplates.untitled"),
         icon: iconPresentation,
-        badge: "Local draft",
+        badge: say("messageTemplates.localDraft"),
       },
     );
-  }, [iconPresentation, onDraftChange, payload, savedTemplateId]);
+  }, [iconPresentation, onDraftChange, payload, savedTemplateId, say]);
 
   const save = useMutation({
     mutationFn: () =>
@@ -413,33 +419,59 @@ export function TelegramChannelMessageTemplateEditor({
       await queryClient.invalidateQueries({
         queryKey: telegramMessageTemplateKeys.all,
       });
-      pushToast("Message template saved", "success");
+      pushToast(say("messageTemplates.savedToast"), "success");
       onSaved();
     },
   });
   const send = useMutation({
     mutationFn: () =>
       telegramSystemBotApi.sendPostPreview({
-        title: title.trim() || "Channel list",
+        title: title.trim() || say("messageTemplates.previewTitle"),
         text: renderedText,
         imageUrls: [],
         buttonRows: [],
       }),
     onMutate: () => setSendError(""),
-    onSuccess: () => pushToast("Preview sent to System Bot", "success"),
-    onError: () =>
-      setSendError(
-        "Could not send the preview. Check the System Bot connection.",
-      ),
+    onSuccess: () => pushToast(say("messageTemplates.sent"), "success"),
+    onError: () => setSendError(say("messageTemplates.sendFailed")),
   });
   const canUse = stableSourceIds.length > 0 && bodyTemplate.trim().length > 0;
+  const actions = (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={!canUse || sourceQuery.isFetching || send.isPending}
+        onClick={() => send.mutate()}
+      >
+        <Bot size={16} />
+        {say(
+          send.isPending
+            ? "messageTemplates.footer.sending"
+            : "messageTemplates.footer.send",
+        )}
+      </Button>
+      <Button
+        type="button"
+        disabled={!canUse || save.isPending}
+        onClick={() => save.mutate()}
+      >
+        <Save size={16} />
+        {say(
+          save.isPending
+            ? "messageTemplates.footer.saving"
+            : "messageTemplates.footer.save",
+        )}
+      </Button>
+    </>
+  );
 
   return (
     <div className="min-w-0 space-y-4">
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
         <Card className="min-w-0 space-y-4">
           <div className="grid items-end gap-2 sm:grid-cols-[40px_minmax(0,1fr)]">
-            <FormField label="Emoji">
+            <FormField label={say("messageTemplates.editor.emoji")}>
               <IconPicker
                 compact
                 iconId={iconId || null}
@@ -451,15 +483,15 @@ export function TelegramChannelMessageTemplateEditor({
                   setIconPresentation(presentation ?? null);
                 }}
                 allowImages={false}
-                buttonLabel="Choose emoji"
+                buttonLabel={say("messageTemplates.editor.chooseEmoji")}
                 iconOnly
               />
             </FormField>
-            <FormField label="Name (optional)">
+            <FormField label={say("messageTemplates.editor.name")}>
               <Input
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="All channels price list"
+                placeholder={say("messageTemplates.editor.namePlaceholder")}
               />
             </FormField>
           </div>
@@ -535,7 +567,7 @@ export function TelegramChannelMessageTemplateEditor({
           />
           {activeSection === "prices" ? (
             <div className="grid gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3 sm:grid-cols-2">
-              <FormField label="Display currency">
+              <FormField label={say("messageTemplates.prices.currency")}>
                 <Input
                   value={priceCurrency}
                   maxLength={8}
@@ -545,7 +577,7 @@ export function TelegramChannelMessageTemplateEditor({
                   placeholder="грн"
                 />
               </FormField>
-              <FormField label="Target total (optional)">
+              <FormField label={say("messageTemplates.prices.target")}>
                 <CurrencyAmountInput
                   currency={priceCurrency || "UAH"}
                   inputMode="decimal"
@@ -559,11 +591,13 @@ export function TelegramChannelMessageTemplateEditor({
                   }
                   placeholder="1150"
                 />
-                <p className="mt-1 text-xs text-neutral-400">
-                  Prices are proportionally adjusted in the preview; actual
-                  total: {targetTotal || "channel prices"}{" "}
-                  {priceCurrency || "UAH"}.
-                </p>
+                {v2 ? null : (
+                  <p className="mt-1 text-xs text-neutral-400">
+                    Prices are proportionally adjusted in the preview; actual
+                    total: {targetTotal || "channel prices"}{" "}
+                    {priceCurrency || "UAH"}.
+                  </p>
+                )}
               </FormField>
             </div>
           ) : null}
@@ -571,8 +605,7 @@ export function TelegramChannelMessageTemplateEditor({
             (channel) => !channel.inviteLinks.length,
           ) ? (
             <p className="text-sm text-amber-300">
-              Some channels have no invite link. Add one in the channel menu
-              before sending.
+              {say("messageTemplates.editor.noInviteLink")}
             </p>
           ) : null}
           {sendError ? (
@@ -580,8 +613,7 @@ export function TelegramChannelMessageTemplateEditor({
           ) : null}
           {save.isError ? (
             <p className="text-sm text-rose-300">
-              Could not save this template. Check the selected channels and
-              invite links.
+              {say("messageTemplates.editor.saveFailed")}
             </p>
           ) : null}
         </Card>
@@ -589,40 +621,27 @@ export function TelegramChannelMessageTemplateEditor({
           {sourceQuery.isFetching ? (
             <TelegramChannelMessageTemplatePreviewSkeleton />
           ) : sourceQuery.isError ? (
-            <ErrorState text="Could not load current channel data for the preview." />
+            <ErrorState text={say("messageTemplates.editor.previewFailed")} />
           ) : stableSourceIds.length ? (
             <TelegramPostPreview
-              channelTitle={title.trim() || "Generated channel list"}
+              channelTitle={title.trim() || say("messageTemplates.editor.previewName")}
               text={renderedText}
               imageUrls={[]}
               customEmojiPacks={channelAvatarEmojiPacks.data?.packs ?? []}
             />
           ) : (
             <Card className="text-sm text-neutral-400">
-              Select channels or a network to build the Telegram preview.
+              {say("messageTemplates.editor.previewEmpty")}
             </Card>
           )}
-          <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-neutral-800 bg-neutral-900/95 py-3 backdrop-blur-sm">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!canUse || sourceQuery.isFetching || send.isPending}
-              onClick={() => send.mutate()}
-            >
-              <Bot size={16} />
-              {send.isPending ? "Sending…" : "Send to System Bot"}
-            </Button>
-            <Button
-              type="button"
-              disabled={!canUse || save.isPending}
-              onClick={() => save.mutate()}
-            >
-              <Save size={16} />
-              {save.isPending ? "Saving…" : "Save template"}
-            </Button>
-          </div>
+          {v2 ? null : (
+            <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-neutral-800 bg-neutral-900/95 py-3 backdrop-blur-sm">
+              {actions}
+            </div>
+          )}
         </div>
       </div>
+      {v2 && footerHost ? createPortal(actions, footerHost) : null}
     </div>
   );
 }

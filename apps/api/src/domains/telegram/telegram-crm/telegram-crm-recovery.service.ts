@@ -1,3 +1,4 @@
+import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
 import { Injectable, Optional } from '@nestjs/common';
@@ -302,7 +303,15 @@ export class TelegramCrmRecoveryService {
       select: { peer: { select: { telegramUserId: true } } },
     });
     const knownIds = new Set(known.map((row) => row.peer.telegramUserId));
-    const unresolved = userIds.filter((id) => !knownIds.has(id));
+    // A chat removed for good is not even looked up in Telegram.
+    const { blocked } = await readCrmBlockedChats(
+      this.prisma,
+      { workspaceId: account.workspaceId, accountId: account.id },
+      userIds,
+    );
+    const unresolved = userIds.filter(
+      (id) => !knownIds.has(id) && !blocked.has(id),
+    );
     const peers: TelegramCrmMtprotoPeer[] = [];
     for (
       let index = 0;

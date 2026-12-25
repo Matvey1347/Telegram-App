@@ -1282,6 +1282,7 @@ model TelegramUserAccountIntegration {
 
   crmChatOperations TelegramCrmChatOperation[]
   crmDeletedMessages TelegramCrmDeletedMessage[]
+  crmBlockedChats    TelegramCrmBlockedChat[]
 
   @@unique([id, workspaceId])
   @@index([workspaceId, assignedMemberId])
@@ -2991,6 +2992,9 @@ model TelegramAdvertiser {
   salesStatusChangedAt               DateTime?
   ownerMemberId                      String?
   avatarIconId                       String?
+  /// Telegram photo kept for a client whose CRM peer has none: copied from a peer with the same username or loaded once from Telegram (task 9889).
+  telegramPhotoUrl                   String?
+  telegramPhotoCheckedAt             DateTime?
   createdByUserId                    String?
   lastContactAt                      DateTime?
   lastInboundAt                      DateTime?
@@ -3295,6 +3299,8 @@ model TelegramCrmConversation {
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
   historyDeletedThroughMessageId  Int?
+  /// A chat allowed again after removal never takes back messages sent before this moment.
+  messagesHiddenBefore            DateTime?
   historyCursorTelegramMessageId  Int?
   historyExhausted                Boolean                      @default(false)
   lastMessageAt                   DateTime?
@@ -7555,6 +7561,26 @@ model TelegramCrmDeletedMessage {
   account TelegramUserAccountIntegration @relation(fields: [mtprotoAccountId], references: [id], onDelete: Cascade)
   @@id([mtprotoAccountId, telegramMessageId])
   @@index([workspaceId, mtprotoAccountId])
+}
+
+/// A chat removed from the CRM for good: nothing from this Telegram user is stored for this account again.
+model TelegramCrmBlockedChat {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  mtprotoAccountId String
+  telegramUserId   String
+  title            String
+  username         String?
+  /// The removed conversation, so a repeated delete request gets the same answer.
+  conversationId   String
+  createdByUserId  String?
+  createdAt        DateTime @default(now())
+  /// Set by "allow again": sync resumes, messages sent before this moment stay out.
+  allowedAt        DateTime?
+  account TelegramUserAccountIntegration @relation(fields: [mtprotoAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramCrmBlockedChat_account_workspace_fkey")
+  @@unique([mtprotoAccountId, telegramUserId])
+  @@index([workspaceId, createdAt, id])
+  @@index([workspaceId, conversationId])
 }
 
 /// System-owned global sets, deliberately separate from workspace-imported packs.
