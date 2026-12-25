@@ -47,7 +47,8 @@ export function normalizeAdSaleModalDraft(
     leadPrice: draft.leadPrice ?? "",
     leadCount: draft.leadCount ?? "",
     leadCurrency: draft.leadCurrency ?? "",
-    clientLink: draft.clientLink ?? null,
+    // Left out when there is none, as the window writes it: otherwise opening a draft would save it again.
+    clientLink: draft.clientLink ?? undefined,
     externalSale: draft.externalSale === true,
     externalChannelOwner: draft.externalChannelOwner ?? "",
     externalAmount: draft.externalAmount ?? "",
