@@ -394,7 +394,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           expectedViews: placement.expectedViews ?? 0,
           pricingMode: placement.pricingMode,
           manualPriceReason: placement.manualPriceReason.trim() || undefined,
-          advertiserLinkId: leads ? placementLinkId(clientLink, selectedAdvertiserId, placement.key) : undefined,
+          advertiserLinkId: leads ? placementLinkId(clientLink, selectedAdvertiserId, placement.key, placements.length) : undefined,
           promoId: leads && postMode !== "none" ? placement.managedPostDraft?.promoId : undefined,
           telegramPostId:
             postMode === "none" ? null : (placement.telegramPostId ?? null),

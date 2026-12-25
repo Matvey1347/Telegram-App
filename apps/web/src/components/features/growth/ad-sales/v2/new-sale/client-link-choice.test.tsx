@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
-import { placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
+import { creativeClient, creativeKey, hasStaleCreative, ownLinkCount, placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
 import { ClientLinkChoice } from "./client-link-choice";
 import type { NewSale } from "./shared";
 
@@ -59,7 +59,27 @@ describe("the client's link of a leads deal", () => {
 
   it("sends the placement's own link, else the deal's, and never another client's", () => {
     const choice = { ...chosen, own: { p2: "b", p3: "" } };
-    expect(["p1", "p2", "p3"].map(key => placementLinkId(choice, "client-1", key))).toEqual(["a", "b", undefined]);
-    expect(placementLinkId(choice, "client-2", "p1")).toBeUndefined();
+    expect(["p1", "p2", "p3"].map(key => placementLinkId(choice, "client-1", key, 3))).toEqual(["a", "b", undefined]);
+    expect(placementLinkId(choice, "client-2", "p1", 3)).toBeUndefined();
   });
+
+  it("drops a publication's own link once it is the only one and the switch is gone", () => {
+    const override = { ...chosen, own: { p1: "b" } };
+    expect(placementLinkId(override, "client-1", "p1", 2)).toBe("b");
+    expect(placementLinkId(override, "client-1", "p1", 1)).toBe("a");
+    expect(placementLinkId({ ...override, linkId: "" }, "client-1", "p1", 1)).toBeUndefined();
+    expect(ownLinkCount(override, ["p1"])).toBe(0);
+    expect(ownLinkCount({ ...override, own: { p1: "b", gone: "b" } }, ["p1", "p2"])).toBe(1);
+  });
+});
+
+it("holds a creative's post to the buyer and link it was written for", () => {
+  const written = creativeKey(creativeClient(chosen, "client-1", ["p1", "p2"], 2));
+  const placement = (key: string) => ({ key, managedPostDraft: { promoId: "cr", creativeFor: written } });
+  const sale = { leads: true, clientLink: chosen, selectedAdvertiserId: "client-1", postMode: "shared", placements: [placement("p1"), placement("p2")] } as never as Parameters<typeof hasStaleCreative>[0];
+  expect(hasStaleCreative(sale)).toBe(false);
+  expect(hasStaleCreative({ ...sale, selectedAdvertiserId: "client-2" })).toBe(true);
+  expect(hasStaleCreative({ ...sale, clientLink: { ...chosen, linkId: "b" } })).toBe(true);
+  expect(hasStaleCreative({ ...sale, clientLink: { ...chosen, linkId: "b" }, postMode: "none" })).toBe(false);
+  expect(hasStaleCreative({ ...sale, clientLink: { ...chosen, linkId: "b" }, leads: false })).toBe(false);
 });

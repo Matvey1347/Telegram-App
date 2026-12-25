@@ -23,14 +23,18 @@ beforeEach(() => {
     promo("sport", "Sport", "Run https://t.me/+one or https://t.me/two", { leadTypes: ["Спорт"] }),
     promo("own", "Dima only", "Own https://t.me/+own", { advertiserId: "dima" }),
   ] });
-  api.links.mockResolvedValue([{ id: "link-1", url: "t.me/+client", channelName: "Client" }]);
+  api.links.mockResolvedValue([{ id: "link-1", url: "t.me/+client", channelName: "Client" },
+    { id: "link-2", url: "t.me/+second", channelName: "Second" }]);
 });
 
 function Picker({ mixed = false }: { mixed?: boolean }) {
   const [draft, setDraft] = useState<PlacementManagedPostDraft | null>(null);
-  return <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  const [linkId, setLinkId] = useState("link-1");
+  const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  return <QueryClientProvider client={queries}>
+    <button type="button" onClick={() => setLinkId("link-2")}>Other link</button>
     <output data-testid="post">{`${draft?.promoId ?? ""}|${draft?.text ?? ""}`}</output>
-    <CreativePost workspaceId="workspace-1" client={{ advertiserId: "dima", linkId: "link-1", mixed }} draft={draft} onChoose={setDraft} />
+    <CreativePost workspaceId="workspace-1" client={{ advertiserId: "dima", linkId, mixed }} draft={draft} onChoose={setDraft} />
   </QueryClientProvider>;
 }
 const post = () => screen.getByTestId("post").textContent;
@@ -78,4 +82,36 @@ it("leaves the creative's link in a post shared by placements with different lin
 it("never sends the creative's id as part of the post", () => {
   const draft = { title: "t", text: "x", imageUrls: [], buttonRows: [], promoId: "food" };
   expect(renderAdSaleInviteLink(draft, "")).not.toHaveProperty("promoId");
+});
+
+it("asks for the creative again after the client's link changes, and then puts the new one", async () => {
+  renderWithI18n(<Picker />);
+  await choose("Food");
+  fireEvent.click(screen.getByRole("button", { name: "Other link" }));
+  expect(screen.getByText(/choose the creative again/)).toBeVisible();
+  await choose("Food");
+  await waitFor(() => expect(post()).toBe("food|Join https://t.me/+second"));
+  expect(screen.queryByText(/choose the creative again/)).toBeNull();
+});
+
+it("copies no creative before the client's link is read", async () => {
+  api.links.mockReturnValue(new Promise(() => {}));
+  renderWithI18n(<Picker />);
+  await waitFor(() => expect(api.list).toHaveBeenCalled());
+  expect(screen.getByRole("button", { name: "Saved creative" })).toBeDisabled();
+});
+
+it("says so and copies nothing when the client's link could not be read", async () => {
+  api.links.mockRejectedValue(new Error("offline"));
+  renderWithI18n(<Picker />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
+  expect(screen.getByRole("button", { name: "Saved creative" })).toBeDisabled();
+});
+
+it("reads every page, so a creative pinned to the client is never left out", async () => {
+  api.list.mockImplementation(async ({ page }: { page: number }) => ({ pagination: { totalPages: 2 },
+    items: page === 1 ? [promo("food", "Food", "Join https://t.me/+old")] : [promo("late", "Dima late", "Own https://t.me/+own", { advertiserId: "dima" })] }));
+  renderWithI18n(<Picker />);
+  await open();
+  expect(options()).toContain("Dima late");
 });
