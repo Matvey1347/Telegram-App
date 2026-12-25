@@ -48,16 +48,20 @@ export function createApiBuildStatus(file, workspace) {
   };
 }
 
-/** The status written by the live supervisor of `workspace`, or null (not running, another checkout, a reused PID). */
-export function readApiBuild(file, workspace) {
-  let status;
+/** What the latest supervisor of `workspace` wrote, running or not: a failure must outlive a launcher that gave up on it. */
+export function readLastApiBuild(file, workspace) {
   try {
-    status = JSON.parse(readFileSync(file, "utf8"));
+    const status = JSON.parse(readFileSync(file, "utf8"));
+    return status.workspace === workspace ? status : null;
   } catch {
     return null;
   }
-  const live = status.workspace === workspace && status.startedAt && processStartedAt(status.pid) === status.startedAt;
-  return live ? status : null;
+}
+
+/** The same status when its supervisor is alive, or null (not running, another checkout, a reused PID). */
+export function readApiBuild(file, workspace) {
+  const status = readLastApiBuild(file, workspace);
+  return status?.startedAt && processStartedAt(status.pid) === status.startedAt ? status : null;
 }
 
 /** Asks the supervisor for a new watcher; returns the moment to wait from, or null when there is no one to ask. */
@@ -74,6 +78,15 @@ export function apiBuildProblem(status) {
   if (status?.errors.length) return [`!!! СБОРКА API УПАЛА (${status.since}), отвечает прежняя сборка или никакая:`, ...status.errors.map((error) => `!!!   ${error}`)];
   if (status?.phase === "unhealthy") return [`!!! API НЕ ОТВЕЧАЕТ после сборки (${status.since}), подробности в stack.log`];
   return [];
+}
+
+/** Rejects as soon as a build started at or after `since` fails; stops quietly when `signal` is aborted. */
+export async function rejectOnApiFailure(file, workspace, { since, signal, intervalMs = 500 }) {
+  while (!signal.aborted) {
+    const status = readLastApiBuild(file, workspace);
+    if (status?.watcherStartedAt >= since && ["failed", "unhealthy"].includes(status.phase)) throw new Error(apiBuildProblem(status).join("\n"));
+    await delay(intervalMs);
+  }
 }
 
 /**

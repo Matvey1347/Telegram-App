@@ -35,13 +35,22 @@ registerDevLauncher(ports, process.cwd());
 mkdirSync("apps/web/.next", { recursive: true });
 process.chdir("apps/web");
 writeFileSync("../../../boot.json", JSON.stringify({ cached, syncHours: process.env.NEXELOQ_LOCAL_SYNC_HOURS }));
-const server = createServer((_, response) => response.end("ok")).listen(ports[1]);
+const server = createServer((_, response) => response.end("ok"));
+if (!existsSync("../../../api-first")) server.listen(ports[1]);
 // With a "with-api" file the real API supervisor runs too, as in the real launcher ("old" is one without build status).
 const api = existsSync("../../../with-api") && spawn(process.execPath, ["../../scripts/dev/dev-api-supervisor.mjs"], {
   stdio: "ignore", detached: true,
   env: { ...process.env, PORT: String(ports[0]), TELEGRAM_DEV_MANAGED_LAUNCH: "1", API_DEV_STATUS_FILE: readFileSync("../../../with-api", "utf8") },
 });
 if (api) process.on("SIGTERM", () => { api.once("exit", () => process.exit(0)); api.kill("SIGTERM"); });
+// With "api-first" the web waits for the API and everything stops when it never answers, as in the real launcher.
+if (existsSync("../../../api-first")) {
+  const deadline = Date.now() + 5000;
+  const answers = () => fetch("http://127.0.0.1:" + ports[0] + "/api/health").then(() => true, () => false);
+  while (!(await answers()) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
+  if (await answers()) server.listen(ports[1]);
+  else { api.once("exit", () => process.exit(1)); api.kill("SIGTERM"); }
+}
 // With a "takeover" file another checkout grabs the port the moment this stack stops.
 process.on("SIGTERM", async () => {
   if (api) return;
@@ -264,17 +273,24 @@ test("other preview commands work while a merge waits for the API build", { conc
 });
 
 test("a full restart for dependencies also confirms the API build", { concurrency: true, skip: noLsof }, async (t) => {
-  const { worktree, ports, preview, push, withApi, phase } = await previewFixture();
+  const { root, worktree, ports, preview, push, withApi, phase } = await previewFixture();
   t.after(() => stopRegisteredDevLaunchers(ports, worktree));
   withApi();
+  put(root, "home/api-first", "");
   assert.equal(preview("--start").status, 0);
   await phase("ready");
   push("feat-deps", "pnpm-lock.yaml", "lock\n");
   put(worktree, "apps/api/src/main.ts", "needs three\n");
   run(worktree, "commit", "-am", "local");
   const merged = preview("feat-deps");
+  const failure = /!!! СБОРКА API УПАЛА[^]*TS2305[^\n]*three/u;
   assert.equal(merged.status, 1);
-  assert.match(merged.stderr, /!!! СБОРКА API УПАЛА/u);
+  assert.match(merged.stderr, failure);
+  // The launcher gives up and stops the supervisor; the reason must outlive it.
+  while (findRegisteredDevLaunchers(ports, worktree).length) await new Promise((done) => setTimeout(done, 100));
+  const status = preview("--status");
+  assert.equal(status.status, 2);
+  assert.match(status.stdout, failure);
 });
 
 test("a stack started before the API could report its build is not touched, and --start resolves it", { concurrency: true, skip: noLsof }, async (t) => {

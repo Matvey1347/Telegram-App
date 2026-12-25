@@ -22,7 +22,7 @@ import {
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
 import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps } from "./dev-ai-posting-preview-steps.mjs";
-import { apiBuildProblem, readApiBuild, requestApiRestart, waitForApiBuild } from "./dev-api-build-status.mjs";
+import { apiBuildProblem, readApiBuild, readLastApiBuild, rejectOnApiFailure, requestApiRestart, waitForApiBuild } from "./dev-api-build-status.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 import { waitForHttpReady } from "./dev-service-readiness.mjs";
 
@@ -114,6 +114,7 @@ async function startStack({ takeover = false } = {}) {
   await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
   const left = runningStackRoot();
   if (left) throw new Error(`Порт ${ports.web} всё ещё занят (${left}), стек превью не запущен. Останови этот процесс и повтори --start`);
+  const since = Date.now();
   const log = openSync(join(HOME, "stack.log"), "a");
   const child = spawn(process.execPath, ["scripts/dev/dev-ai-posting.mjs"], {
     cwd: WORKTREE,
@@ -130,10 +131,12 @@ async function startStack({ takeover = false } = {}) {
   });
   child.unref();
   say(`стек запускается из превью (лог ${join(HOME, "stack.log")})`);
-  await waitForHttpReady(webUrl, { timeoutMs: 8 * 60_000 }).catch((error) => {
-    // The launcher starts the web only after the API answers.
-    throw new Error([error.message, ...apiBuildProblem(apiBuild())].join("\n"));
-  });
+  // The launcher starts the web only after the API answers, so a failed API build ends the wait.
+  const waiting = new AbortController();
+  await Promise.race([
+    waitForHttpReady(webUrl, { timeoutMs: 8 * 60_000 }),
+    rejectOnApiFailure(apiBuildStatusFile(), worktree, { since, signal: waiting.signal }),
+  ]).finally(() => waiting.abort());
   assertPortNotForeign("стек превью не запустился");
   say(`стек готов: ${webUrl}`);
 }
@@ -214,7 +217,7 @@ async function main() {
       const merged = state.refs.filter((target) => !target.conflict);
       console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${merged.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
       printConflicts(state);
-      const problem = apiBuildProblem(apiBuild());
+      const problem = apiBuildProblem(readLastApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE)));
       for (const line of problem) console.log(`[preview] ${line}`);
       if (problem.length || state.held || merged.length < state.refs.length) process.exitCode = 2;
       return settle(state, []);
