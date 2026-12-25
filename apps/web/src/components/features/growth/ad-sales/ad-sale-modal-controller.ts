@@ -21,6 +21,7 @@ import {
   createPlacementDraft,
   productPrice,
   resolveAdSaleCurrency,
+  placementKey,
 } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
@@ -35,9 +36,6 @@ import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
 import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template";
-function channelKey(channelId: string, date: string) {
-  return `placement:${channelId}:${date}`;
-}
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
@@ -79,7 +77,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
-    placementDates, setPlacementDates,
+    placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
     pendingDrafts, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
@@ -218,7 +216,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           : "";
       return effectiveChannelIds.flatMap((channelId) =>
         selectedPlacementDates.map((date) => {
-          const key = channelKey(channelId, date);
+          const key = placementKey(channelId, date);
           const existing = byPlacementKey.get(key);
           const channelProducts = productsByChannelId[channelId] ?? [];
           const defaultProduct =
@@ -466,7 +464,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
-    placementDates, setPlacementDates,
+    placementDates, setPlacementDates, dayChosen, setDayChosen,
     postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,

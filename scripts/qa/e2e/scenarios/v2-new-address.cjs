@@ -27,14 +27,29 @@ module.exports = {
     }
 
     // Menu, reload, back, a server redirect and a page with an id in its address.
-    await menu.getByRole('link', { name: 'Trash' }).click();
+    await menu.getByRole('link', { name: 'Settings', exact: true }).click();
+    await at('/new/settings');
+    assert.equal(await menu.locator('a[href="/new/trash"], a[href="/new/scheduled-tasks"]').count(), 0);
+    const settings = page.locator('main');
+    const tasks = settings.getByRole('link', { name: 'Scheduled tasks', exact: true });
+    assert.equal(await tasks.getAttribute('href'), '/new/scheduled-tasks');
+    await settings.getByRole('link', { name: 'Trash', exact: true }).click();
     await at('/new/trash');
     await page.reload();
     await at('/new/trash');
     await page.goBack();
+    await at('/new/settings');
+    await page.goBack();
     await at('/new/account');
     await page.goto(ORIGIN + '/new/ai?from=link');
+    await at('/new/ai?from=link');
+    const tabs = page.getByRole('navigation', { name: 'AI sections' });
+    await tabs.getByRole('link', { name: 'Limits' }).click();
+    await at('/new/ai?from=link&tab=limits');
+    assert.deepEqual(await lostLinks(page), [], 'links without /new on the AI page');
+    await page.goto(ORIGIN + '/new/settings/ai-usage?from=link');
     await at('/new/ai/usage?from=link');
+    await tabs.getByRole('link', { name: 'Spending' }).and(tabs.locator('[aria-current="page"]')).waitFor();
     const editor = '/new/telegram-posts/' + channels[0].id + '/editor';
     await page.goto(ORIGIN + editor);
     await at(editor);

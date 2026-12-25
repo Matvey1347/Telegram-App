@@ -8,6 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramUserAccountsApi } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications, setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
@@ -184,6 +185,14 @@ describe("CrmInbox", () => {
       nextCursor: null,
       hasMore: false,
     });
+  });
+
+  it("keeps the classic design's empty right side as it was, in any language", () => {
+    render(<I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient()}>
+      <CrmInbox canManage canSendManual conversationId={null} peerId={null} />
+    </QueryClientProvider></I18nProvider>);
+    expect(screen.getByRole("heading", { name: "Your conversations, in one place" })).toBeInTheDocument();
+    expect(screen.getByText("Choose a conversation to read or reply.")).toBeInTheDocument();
   });
 
   it("shows the same unread conversation count in navigation and the inbox filter", async () => {

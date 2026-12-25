@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import { Injectable } from '@nestjs/common';
 import type {
   DisplayMoney,
@@ -22,6 +23,7 @@ import { buildTelegramAdSaleListWhere } from './telegram-ad-sales-sale-list-quer
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
 import { settleSale } from './domain/sale-settlement';
+import { ownAdSalesOnly } from './own-ad-sales-only';
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -103,6 +105,7 @@ const SALE_LIST_SELECT = {
           imageUrl: true,
         },
       },
+      telegramPhotoUrl: true,
       crmPeers: {
         where: { photoUrl: { not: null } },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -228,10 +231,7 @@ export class TelegramAdSalesSaleReadService {
       query,
       advertiser?.telegramUsername,
     );
-    if (
-      (await this.authorization.can(userId, 'adSales.sales.editOwn')) &&
-      !(await this.authorization.can(userId, 'adSales.sales.editAny'))
-    )
+    if (await ownAdSalesOnly(this.authorization, userId))
       where.assignedMemberId = access.memberId;
     const [sales, totalItems] = await this.prisma.$transaction([
       this.prisma.telegramAdSale.findMany({
@@ -372,7 +372,7 @@ export class TelegramAdSalesSaleReadService {
         ? {
             displayName: sale.advertiser.displayName,
             telegramUsername: sale.advertiser.telegramUsername,
-            photoUrl: sale.advertiser.crmPeers?.[0]?.photoUrl ?? null,
+            photoUrl: advertiserPhotoUrl(sale.advertiser),
             avatarPresentation: iconToResolvedEmoji(sale.advertiser.avatarIcon),
           }
         : null,

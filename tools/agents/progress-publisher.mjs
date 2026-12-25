@@ -21,6 +21,23 @@ export function isPublisherCheckout(root, env = process.env) {
   } catch { return false; }
 }
 
+const firstLine = (e) => String(e.stderr ?? e.message).split("\n")[0].slice(0, 160);
+
+// The watcher runs from a checkout that nothing else updates, so it fast-forwards
+// origin/main itself. A dirty tree or a diverged branch is never touched: the result
+// says why, and the caller records it so the stale checkout is visible.
+export function refreshCheckout(root, { ref = "origin/main" } = {}) {
+  const run = (args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 }).trim();
+  try { run(["fetch", "--quiet", "origin", "main"]); } catch (e) { return { ok: false, reason: `fetch: ${firstLine(e)}` }; }
+  try {
+    const target = run(["rev-parse", ref]);
+    if (run(["rev-parse", "HEAD"]) === target) return { ok: true, sha: target, moved: false };
+    if (run(["status", "--porcelain", "--untracked-files=no"]) !== "") return { ok: false, reason: "dirty: uncommitted changes, update skipped" };
+    run(["merge", "--ff-only", "--quiet", ref]);
+    return { ok: true, sha: target, moved: true };
+  } catch (e) { return { ok: false, reason: `update: ${firstLine(e)}` }; }
+}
+
 // One watcher tick. The ref poll is the only work when nothing moved: no collection, no deploy.
 // New SHAs coalesce (publish always uses the latest); pending (failed/capped) is retried.
 export function watchTick({ sha, handledSha, pending, publish }) {
@@ -31,7 +48,9 @@ export function watchTick({ sha, handledSha, pending, publish }) {
 
 export function launchdPlist({ node, script, root, home = homedir() }) {
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const args = [node, script, "watch", "--once"].map((a) => `<string>${esc(a)}</string>`).join("");
+  // The wrapper updates the checkout first (best effort), then runs the watcher once.
+  const wrapper = join(root, "tools", "agents", "progress-publisher-main.sh");
+  const args = ["/bin/sh", wrapper, root, node].map((a) => `<string>${esc(a)}</string>`).join("");
   // No log files: output goes to /dev/null so nothing is collected on disk.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

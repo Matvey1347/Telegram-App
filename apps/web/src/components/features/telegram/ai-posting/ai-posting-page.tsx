@@ -38,6 +38,7 @@ import {
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 import { AiPostingReviewQueue } from "./ai-posting-review-queue";
 import { AiPostingAutopilot } from "./ai-posting-autopilot";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { AiPostingSettingsTransfer } from "./ai-posting-settings-transfer";
 import { RenderedPreviewText } from "@/components/features/telegram/telegram/telegram-post-preview-content";
@@ -181,7 +182,10 @@ export function AiPostingPage({
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
   const { t } = useI18n();
-  const [settingsTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
+  const [requestedTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
+  // The new design has no import/export section; an old link to it opens the first one.
+  const v2 = useAppearance().appearance.design === "v2";
+  const settingsTab = v2 && requestedTab === "transfer" ? "autopilot" : requestedTab;
   useEffect(() => {
     const syncTabFromUrl = () => {
       const requested = new URLSearchParams(window.location.search).get(
