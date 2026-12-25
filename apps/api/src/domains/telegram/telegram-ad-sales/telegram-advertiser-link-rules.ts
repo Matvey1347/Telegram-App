@@ -35,6 +35,33 @@ export async function assertClientLinks(
     throw new BadRequestException('The link does not belong to this client');
 }
 
+type MergedLink = {
+  archivedAt: Date | null;
+  channelName: string;
+  channel: { id: string; archivedAt: Date | null } | null;
+};
+
+const inUse = (link: MergedLink) =>
+  !link.archivedAt && !link.channel?.archivedAt;
+
+/**
+ * What the kept link takes from its copy. Live at either client means live after
+ * the merge, so a live link never ends up in an archived channel.
+ */
+function joinedLink(kept: MergedLink, copy: MergedLink) {
+  if (!inUse(kept) && !inUse(copy))
+    return { advertiserChannelId: (kept.channel ?? copy.channel)?.id };
+  const channel = [kept.channel, copy.channel].find(
+    (item) => item && !item.archivedAt,
+  );
+  return {
+    archivedAt: null,
+    advertiserChannelId: channel?.id ?? null,
+    // Without a channel the link shows its own name: that of the live one.
+    channelName: (inUse(kept) ? kept : copy).channelName,
+  };
+}
+
 /**
  * Carries a merged client's links over. A link both had becomes one: the
  * placements of the source's copy move to the target's.
@@ -53,7 +80,8 @@ export async function moveClientLinks(
       advertiserId: true,
       normalizedUrl: true,
       archivedAt: true,
-      advertiserChannelId: true,
+      channelName: true,
+      channel: { select: { id: true, archivedAt: true } },
     },
   });
   const kept = new Map(
@@ -68,19 +96,10 @@ export async function moveClientLinks(
       where: { workspaceId, advertiserLinkId: link.id },
       data: { advertiserLinkId: twin.id },
     });
-    // Live at either client means live after the merge.
-    const revived = twin.archivedAt && !link.archivedAt;
-    const channelId = twin.advertiserChannelId
-      ? null
-      : link.advertiserChannelId;
-    if (revived || channelId)
-      await tx.telegramAdvertiserLink.update({
-        where: { id: twin.id },
-        data: {
-          ...(revived ? { archivedAt: null } : {}),
-          ...(channelId ? { advertiserChannelId: channelId } : {}),
-        },
-      });
+    await tx.telegramAdvertiserLink.update({
+      where: { id: twin.id },
+      data: joinedLink(twin, link),
+    });
     await tx.telegramAdvertiserLink.delete({ where: { id: link.id } });
   }
   return tx.telegramAdvertiserLink.updateMany({

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TelegramAdvertiserLinkInput } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -73,12 +77,21 @@ export class TelegramAdvertiserLinksService {
     input: Partial<TelegramAdvertiserLinkInput>,
   ) {
     const workspaceId = await this.client(userId, advertiserId);
-    await this.write(
-      workspaceId,
-      advertiserId,
-      linkId,
-      await linkValues(this.prisma, { workspaceId, advertiserId }, input),
+    const data = await linkValues(
+      this.prisma,
+      { workspaceId, advertiserId },
+      input,
     );
+    if (data.channelName && !data.advertiserChannelId) {
+      const link = await this.prisma.telegramAdvertiserLink.findFirst({
+        where: { id: linkId, workspaceId, advertiserId },
+        select: { channel: { select: { title: true } } },
+      });
+      // The link shows its channel's name: another one here would vanish.
+      if (link?.channel && link.channel.title !== data.channelName)
+        throw new BadRequestException('Rename the channel itself');
+    }
+    await this.write(workspaceId, advertiserId, linkId, data);
     return this.one(workspaceId, advertiserId, linkId);
   }
 
