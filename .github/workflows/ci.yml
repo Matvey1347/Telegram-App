@@ -161,6 +161,7 @@ jobs:
       - run: pnpm --filter web build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      - run: node scripts/qa/e2e/login-hydration.cjs
       - run: pnpm --filter @telegram-system/finance-web build
       - run: pnpm test:e2e
 
