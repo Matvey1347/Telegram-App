@@ -73,6 +73,22 @@ it("does not call grey time free on a day whose slots are all occupied",async()=
   } finally {unmount(); read.mockRestore();}
 });
 
+it("does not call grey time free on a day with only slots under a running ad",async()=>{
+  vi.useFakeTimers({toFake:["Date"],now:new Date("2026-12-24T12:00:00Z")});
+  const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
+  const read=vi.spyOn(api,"dashboardCalendar").mockResolvedValue({publications:[],carriedTops:[],placements:[
+    {id:"ad",channelId:"a",adSaleId:"s",title:"Shop",paid:true,hasPost:true,scheduledAt:"2026-12-24T17:30:00.000Z",publishedAt:null,topMinutes:120,feedHours:24,
+      permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,violation:null,reason:null}],adSlotsByChannel:{a:[
+    {slotId:"s",title:"Evening",time:"18:00",scheduledAt:"2026-12-24T18:00:00.000Z",kind:"AD",timezone:"UTC",state:"AVAILABLE"}]}});
+  const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  try {
+    await screen.findByRole("button",{name:/18:00.*On top 1/});
+    fireEvent.click(within(screen.getByRole("region",{name:"24 December"})).getByRole("button"));
+    expect(screen.getByRole("button",{name:"18:00 top"})).toBeEnabled();
+    expect(screen.queryByText(/^Grey time is free/)).toBeNull();
+  } finally {unmount(); read.mockRestore(); vi.useRealTimers();}
+});
+
 it("hands the day of \"Add on\" to creation, with the channel and time still to choose",async()=>{
   vi.useFakeTimers({toFake:["Date"],now:new Date("2026-12-24T12:00:00Z")});
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
