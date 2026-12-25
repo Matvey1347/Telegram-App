@@ -48,11 +48,11 @@ afterEach(() => { vi.useRealTimers(); });
 describe("day board", () => {
   it("shows the posts at once and narrows to ads only when asked", () => {
     show({}, undefined, undefined, "as is");
-    expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ads" }));
-    expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /morning/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
-    expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeInTheDocument();
   });
 
   it("narrows to ad slots and shows every publication of the day on a tap", () => {
@@ -62,10 +62,10 @@ describe("day board", () => {
     expect(screen.getByRole("img", { name: "City, 08:00: the time has passed" })).toHaveAttribute("data-tone", "past");
     expect(screen.queryByRole("button", { name: /08:00/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /morning/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:00"]);
-    expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toHaveAttribute("href", "/telegram-posts/city/editor?postId=morning");
+    expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeEnabled();
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
   });
 
@@ -105,7 +105,7 @@ describe("day board", () => {
     expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post");
     // A free place of the same minute stands in the same column.
     expect(screen.getByRole("button", { name: "Sea, 12:00: free" }).closest("div")).toHaveStyle({ gridColumn: "3" });
-    expect(screen.getByRole("link", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
+    expect(screen.getByRole("button", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
   });
 
   // Times are stored in UTC and the schedule is in Kyiv: ads at 10:10, 14:10 and 18:10, content in between.
@@ -127,7 +127,7 @@ describe("day board", () => {
 
   it("keeps a VP in the slot it was planned for when it came out a little later", () => {
     show({ slots: { city: [slot("10:00", "PAST"), slot("18:30")] } }, [], [{ ...post("swap", "10:03", "VP"), scheduledAt: at("10:00") }]);
-    expect(screen.getByRole("link", { name: "City, 10:03, VP swap" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "City, 10:03, VP swap" })).toBeVisible();
     expect(columns()).toEqual(["10:00", "18:30"]);
   });
 
@@ -153,7 +153,7 @@ describe("day board", () => {
     show({ slots: {} }, [ad()], [post("swap", "15:00", "VP")]);
     expect(columns()).toEqual(["10:00", "15:00"]);
     expect(screen.getByRole("button", { name: /10:04, Ad Anna Kim/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /15:00, VP swap/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /15:00, VP swap/ })).toBeVisible();
   });
 
   it("does not offer a hidden deal or a post this app does not manage", () => {
@@ -208,7 +208,7 @@ describe("day board", () => {
       expect(block).toHaveTextContent("Anna Kim₴1,650≈ 5.1k1/24");
       fireEvent.click(block);
       expect(onOpenSale).toHaveBeenCalledWith("sale-1");
-      const vp = screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, VP Koby, ≈ 1.6k views$/ });
+      const vp = screen.getByRole("button", { name: /^NEWS, CARDS, 15:00, VP Koby, ≈ 1.6k views$/ });
       expect(vp.closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(vp).toHaveTextContent("+13");
     });
@@ -219,11 +219,11 @@ describe("day board", () => {
       const slots = Object.fromEntries(channels.map(({ id }) => [id, [slot("10:10", "PAST")]]));
       show({ now: new Date(at("09:00", 23)), channels: channels as never, slots }, [], [out("news", "03.485"), out("cards", "03.648")]);
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(screen.getAllByRole("img", { name: /the time has passed/ })).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
     });
 
     it("has its own column among all publications, so posts of the same hour do not tear it", () => {
@@ -247,7 +247,7 @@ describe("day board", () => {
         [{ ...other, scheduledAt: at("15:00") }], channels.map(({ id }) => swap(id)));
       if (mode === "All slots") fireEvent.click(screen.getByRole("button", { name: mode }));
       expect(columns()).toEqual(["15:00", mode === "Ads" ? "18:30" : "18:00"]);
-      const vp = screen.getByRole("link", { name: /^CITY, NEWS, CARDS, 15:00, VP Koby/ }).closest("div")!;
+      const vp = screen.getByRole("button", { name: /^CITY, NEWS, CARDS, 15:00, VP Koby/ }).closest("div")!;
       expect(vp).toHaveStyle({ gridColumn: "2", gridRow: "2 / span 3" });
       // The other sale stands beside it under the same time, and the next column makes room.
       expect(screen.getByRole("button", { name: /^NEWS, 15:00, Ad Oleg/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 1" });
@@ -263,8 +263,8 @@ describe("day board", () => {
       show({ channels: [...channels, { id: "sea", title: "SEA" }] as never, slots: { sea: [slot("15:00")] } }, [],
         [swap("city"), swap("news"), second("news"), second("cards")]);
       expect(columns()).toEqual(["15:00"]);
-      expect(screen.getByRole("link", { name: /^CITY, NEWS, 15:00, VP Koby/ }).closest("div")).toHaveStyle({ gridColumn: "2", gridRow: "2 / span 2" });
-      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, VP Lena/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 2" });
+      expect(screen.getByRole("button", { name: /^CITY, NEWS, 15:00, VP Koby/ }).closest("div")).toHaveStyle({ gridColumn: "2", gridRow: "2 / span 2" });
+      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 15:00, VP Lena/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 2" });
       expect(screen.getByRole("button", { name: "SEA, 15:00: free" }).closest("div")).toHaveStyle({ gridColumn: "2 / span 2" });
     });
 
@@ -273,7 +273,7 @@ describe("day board", () => {
         [swap("city"), swap("news"), { ...post("tea", "15:00"), channelId: "cards" }, { ...post("late", "15:40"), channelId: "news" }]);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
       expect(columns()).toEqual(["15:00", "15:40"]);
-      const place = (name: RegExp) => screen.getByRole("link", { name }).closest("div")!.style.gridColumn;
+      const place = (name: RegExp) => screen.getByRole("button", { name }).closest("div")!.style.gridColumn;
       expect([place(/VP Koby/), place(/post tea/), place(/post late/)]).toEqual(["2", "2", "3"]);
     });
 
@@ -361,7 +361,7 @@ describe("day board", () => {
     const [label, column] = mode === "Ads" ? ["03:30", "3"] : ["03:00", "3"];
     expect(screen.getByText(label, { selector: "span" })).toBeInTheDocument();
     expect(screen.getByText(`${label} (2)`)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "City, 03:30, VP first" }).closest("div")).toHaveStyle({ gridColumn: "2" });
+    expect(screen.getByRole("button", { name: "City, 03:30, VP first" }).closest("div")).toHaveStyle({ gridColumn: "2" });
     expect(screen.getByRole("button", { name: "City, 03:30: free" }).closest("div")).toHaveStyle({ gridColumn: column });
     expect(screen.getByRole("heading", { name: "Free: 1 slot" })).toBeInTheDocument();
   });
@@ -398,7 +398,7 @@ describe("day board", () => {
     expect(screen.queryByRole("img", { name: /passed/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(screen.getAllByText("taken")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "City, 20:20, post tea" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 20:20, post tea" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "No free slots" })).toBeInTheDocument();
   });
 
