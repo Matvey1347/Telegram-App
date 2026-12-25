@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, Eye, ImageIcon, MessageCircle } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   TelegramPreviewChat,
   TelegramPreviewMessage,
@@ -26,6 +26,7 @@ import {
   TELEGRAM_PREVIEW_TEXT_CLASS,
   useRetainedCustomEmojiPacks,
 } from "./telegram-post-preview-content";
+import { hasPremiumEmoji, PreviewEmojiPacks } from "./telegram-preview-emoji-packs";
 export { EditableTelegramPreviewText } from "./editable-telegram-preview-text";
 
 type TelegramPostPreviewProps = {
@@ -49,6 +50,7 @@ type TelegramPostPreviewProps = {
   captionLengthMax?: number;
   messageLengthMax?: number;
   buttonRows?: TelegramPostButtonRows;
+  /** Without them the preview reads the packs itself, and only for a post with Premium emoji. */
   customEmojiPacks?: TelegramCustomEmojiPackSummary[];
   compact?: boolean;
   fitContent?: boolean;
@@ -85,8 +87,11 @@ export function TelegramPostPreview({
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
   }, [ensureNamespaces]);
-  const resolvedCustomEmojiPacks =
-    useRetainedCustomEmojiPacks(customEmojiPacks);
+  const [loadedPacks, setLoadedPacks] =
+    useState<TelegramCustomEmojiPackSummary[]>();
+  const resolvedCustomEmojiPacks = useRetainedCustomEmojiPacks(
+    customEmojiPacks ?? loadedPacks,
+  );
   const resolvedMediaItems = normalizeTelegramPostMediaItems(
     mediaItems,
     imageUrls,
@@ -137,6 +142,9 @@ export function TelegramPostPreview({
 
   return (
     <aside className="min-w-0">
+      {!customEmojiPacks && hasPremiumEmoji(text, buttonRows) ? (
+        <PreviewEmojiPacks onPacks={setLoadedPacks} />
+      ) : null}
       <div className={compact ? undefined : "sticky top-4"}>
         <TelegramPreviewChat
           channelTitle={channelTitle}
