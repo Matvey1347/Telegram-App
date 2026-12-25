@@ -1,19 +1,21 @@
 "use client";
 
-import { ArrowDownWideNarrow, Plus } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Plus } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { Button, PageHeader, Select } from "@/components/ui/v2/primitives";
 import type { TelegramChannelsTab } from "../telegram-channels-route-state";
-import type { ChannelSort } from "./channel-figures";
+import { type ChannelSort, DEFAULT_DIRECTION, type SortDirection } from "./channel-figures";
 import styles from "./channels-v2.module.css";
 import { useChannelText } from "./use-channel-text";
 
 /** Title with the sorting, section tabs and the one main button. A missing handler hides its action. */
-export function ChannelsHeadV2({ tab, onTab, sort, onSort, onAdd }: {
+export function ChannelsHeadV2({ tab, onTab, sort, direction = DEFAULT_DIRECTION[sort], onSort, onAdd }: {
   tab: TelegramChannelsTab;
   onTab: (tab: TelegramChannelsTab) => void;
   sort: ChannelSort;
-  onSort: (sort: ChannelSort) => void;
+  direction?: SortDirection;
+  /** Without a direction the field keeps the one it had last. */
+  onSort: (sort: ChannelSort, direction?: SortDirection) => void;
   /** Adds what the open tab lists: a channel, a network or an account. */
   onAdd?: () => void;
 }) {
@@ -25,19 +27,29 @@ export function ChannelsHeadV2({ tab, onTab, sort, onSort, onAdd }: {
     decline: say("channelsV2.decline"),
     content: say("channelsV2.fewPosts"),
   };
+  const orders: Record<SortDirection, string> = { desc: say("channelsV2.descending"), asc: say("channelsV2.ascending") };
+  const next = direction === "desc" ? "asc" : "desc";
+  const Arrow = direction === "desc" ? ArrowDownWideNarrow : ArrowUpNarrowWide;
+  const usual = sort === "subscribers" && direction === DEFAULT_DIRECTION.subscribers;
   const list = tab === "channels";
   return (
     <>
       <PageHeader
         title={say("channelsV2.channels")}
-        filter={list && sort !== "subscribers"
-          ? { label: say("channelsV2.first", { what: sorts[sort].toLowerCase() }), clear: () => onSort("subscribers") }
+        filter={list && !usual
+          ? { label: say("channelsV2.sortedBy", { what: sorts[sort].toLowerCase(), order: orders[direction] }), clear: () => onSort("subscribers", DEFAULT_DIRECTION.subscribers) }
           : undefined}
         action={list ? (
-          <Select className={styles.sort} aria-label={sorting} value={sort} onChange={(event) => onSort(event.target.value as ChannelSort)}
-            trigger={<><ArrowDownWideNarrow size={18} aria-hidden />{sorting}</>}>
-            {(Object.keys(sorts) as ChannelSort[]).map((value) => <option key={value} value={value}>{sorts[value]}</option>)}
-          </Select>
+          <>
+            <button type="button" className={styles.direction} title={orders[direction]}
+              aria-label={say("channelsV2.changeOrder", { now: orders[direction], next: orders[next] })} onClick={() => onSort(sort, next)}>
+              <Arrow size={18} aria-hidden />
+            </button>
+            <Select className={styles.sort} aria-label={sorting} value={sort} onChange={(event) => onSort(event.target.value as ChannelSort)}
+              trigger={sorting}>
+              {(Object.keys(sorts) as ChannelSort[]).map((value) => <option key={value} value={value}>{sorts[value]}</option>)}
+            </Select>
+          </>
         ) : undefined}
       />
       <SectionTabs

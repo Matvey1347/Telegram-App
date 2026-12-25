@@ -79,15 +79,23 @@ export function channelFigures(channel: TelegramChannel) {
 export type ChannelFigures = ReturnType<typeof channelFigures>;
 export type ChannelSort = "subscribers" | "payback" | "decline" | "content";
 
-export function sortChannels(channels: readonly TelegramChannel[], sort: ChannelSort) {
-  const rank = ({ subscribers, payback, month, contentUntil }: ChannelFigures) => ({
-    subscribers: subscribers == null ? 1 : -subscribers,
-    payback: payback.state === "percent" ? -payback.percent : 1,
-    decline: month?.percentChange ?? Number.MAX_SAFE_INTEGER,
+export type SortDirection = "asc" | "desc";
+/** The order a field opens with: the biggest audience, payback and decline first, the shortest stock of posts first. */
+export const DEFAULT_DIRECTION: Record<ChannelSort, SortDirection> = { subscribers: "desc", payback: "desc", decline: "desc", content: "asc" };
+
+/** A channel whose figure is unknown stays at the end in both directions. */
+export function sortChannels(channels: readonly TelegramChannel[], sort: ChannelSort, direction = DEFAULT_DIRECTION[sort]) {
+  const value = ({ subscribers, payback, month, contentUntil }: ChannelFigures) => ({
+    subscribers,
+    payback: payback.state === "percent" ? payback.percent : null,
+    decline: month?.percentChange == null ? null : -month.percentChange,
     content: contentUntil ? Date.parse(contentUntil) : 0,
   })[sort];
+  const sign = direction === "asc" ? 1 : -1;
   return channels
-    .map((channel) => ({ channel, rank: rank(channelFigures(channel)) }))
-    .sort((a, b) => a.rank - b.rank || a.channel.title.localeCompare(b.channel.title))
+    .map((channel) => ({ channel, value: value(channelFigures(channel)) }))
+    .sort((a, b) => (a.value == null || b.value == null
+      ? Number(a.value == null) - Number(b.value == null)
+      : sign * (a.value - b.value)) || a.channel.title.localeCompare(b.channel.title))
     .map(({ channel }) => channel);
 }
