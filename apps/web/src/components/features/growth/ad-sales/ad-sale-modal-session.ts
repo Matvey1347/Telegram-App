@@ -362,6 +362,7 @@ export function useAdSaleModalSession(
     submissionError,
     setSubmissionError,
     pendingDrafts: drafts.pendingDrafts,
+    draftId: drafts.currentDraft?.id ?? null,
     publishedPostsByPlacement,
     setPublishedPostsByPlacement,
     postsLoadingByPlacement,

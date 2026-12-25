@@ -236,6 +236,21 @@ export function localReadonlyMtprotoEnvironment(envFileContents, environment = p
   };
 }
 
+/**
+ * Lets the owner's stand show the production system bot from the database copy: the workspace it belongs to and
+ * its public name. The bot token is never passed, so the stand cannot act as that bot. A server, or any stand
+ * but the owner's preview, gives nothing.
+ */
+export function shownSystemBotEnvironment(envFileContents, environment = process.env) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID = value("TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID");
+  const TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME = value("TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME");
+  const server = environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_"));
+  if (server || environment.NEXELOQ_LOCAL_PREVIEW !== "1") return {};
+  if (!TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID || !TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME) return {};
+  return { TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME };
+}
+
 export function aiPostingEnvironment({
   ports,
   databaseUrl,
@@ -245,6 +260,7 @@ export function aiPostingEnvironment({
   testBucket = {},
   systemBot = {},
   mtproto = {},
+  shownSystemBot = {},
   secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
 }) {
   const apiOrigin = `http://localhost:${ports.api}`;
@@ -286,6 +302,7 @@ export function aiPostingEnvironment({
       PRODUCTION_RECOVERY_ENABLED: "false",
       ...systemBot,
       ...mtproto,
+      ...shownSystemBot,
       ...testBucket,
     },
     web: {
