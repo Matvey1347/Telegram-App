@@ -35,19 +35,11 @@ export async function moveClientChannels(
       data: { advertiserChannelId: twin.id },
     });
     await tx.telegramAdvertiserChannel.delete({ where: { id: row.id } });
-    // The later answer about the access is the one that still holds.
-    const fresher =
-      (row.accessCheckedAt?.getTime() ?? 0) >
-      (twin.accessCheckedAt?.getTime() ?? 0)
-        ? row
-        : twin;
     // What only the copy knew is kept; live at either client stays live.
     const known = {
       telegramChatId: twin.telegramChatId ?? row.telegramChatId,
       telegramChannelId: twin.telegramChannelId ?? row.telegramChannelId,
       photoUrl: twin.photoUrl ?? row.photoUrl,
-      access: fresher.access,
-      accessCheckedAt: fresher.accessCheckedAt,
       archivedAt: row.archivedAt ? twin.archivedAt : null,
     };
     await tx.telegramAdvertiserChannel.update({

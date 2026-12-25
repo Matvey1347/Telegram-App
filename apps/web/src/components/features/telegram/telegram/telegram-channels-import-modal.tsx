@@ -9,20 +9,18 @@ export function ImportChannelModal({
   onClose,
   onSubmit,
   isSubmitting,
-  initialInput = "",
 }: {
   open: boolean;
   onClose: () => void;
   onSubmit: (input: string) => void;
   isSubmitting: boolean;
-  initialInput?: string;
 }) {
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<{ input: string }>({ defaultValues: { input: initialInput } });
+  } = useForm<{ input: string }>({ defaultValues: { input: "" } });
   // Typed input stays after a failed import; it is cleared only once the modal closes.
   useEffect(() => {
     if (!open) reset({ input: "" });

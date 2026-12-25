@@ -17,7 +17,6 @@ const design = vi.hoisted(() => ({ value: "v2" }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: design.value } }) }));
 
 vi.mock("@/lib/api", () => ({
-  telegramChannelsApi: {},
   telegramAdSalesApi: {
     listAdvertiserChannels: mocks.channels,
     listAdvertiserLinks: mocks.list,

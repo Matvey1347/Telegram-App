@@ -65,7 +65,7 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
       ) : null}
       {loose.length ? (
         <>
-          {plain ? null : <h4 className="text-xs font-semibold text-neutral-400">{t("crmClients.channels.loose")}</h4>}
+          {plain ? null : <h4 className="text-xs font-semibold text-neutral-400">{t(archived ? "crmClients.links.title" : "crmClients.channels.loose")}</h4>}
           <ul className="space-y-2">
             {loose.map((link) => (
               <li key={link.id} className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2">

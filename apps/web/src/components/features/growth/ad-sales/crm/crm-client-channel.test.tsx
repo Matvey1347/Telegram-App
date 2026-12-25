@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { TelegramAdvertiserChannel, TelegramAdvertiserLink } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmClientLinks } from "./crm-client-links";
@@ -11,17 +11,11 @@ const api = vi.hoisted(() => ({
   listAdvertiserChannels: vi.fn(),
   createAdvertiserChannel: vi.fn(),
   renameAdvertiserChannel: vi.fn(),
-  checkAdvertiserChannel: vi.fn(),
   archiveAdvertiserChannel: vi.fn(),
   restoreAdvertiserChannel: vi.fn(),
 }));
-const importChannel = vi.hoisted(() => vi.fn());
-const access = vi.hoisted(() => ({ isOwner: true }));
-vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api, telegramChannelsApi: { import: importChannel } }));
+vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
-vi.mock("@/providers/auth-provider", () => ({
-  useAuth: () => ({ workspace: { access: { isOwner: access.isOwner, permissionKeys: [] } } }),
-}));
 
 const link = (over: Partial<TelegramAdvertiserLink> = {}): TelegramAdvertiserLink => ({
   id: "link-1", advertiserId: "client-1", channelName: "Cooking", channelId: "channel-1", name: "Morning",
@@ -29,7 +23,7 @@ const link = (over: Partial<TelegramAdvertiserLink> = {}): TelegramAdvertiserLin
 });
 const channel = (over: Partial<TelegramAdvertiserChannel> = {}): TelegramAdvertiserChannel => ({
   id: "channel-1", advertiserId: "client-1", title: "🍳 Cooking", photoUrl: null, telegramChannelId: null,
-  access: null, accessCheckedAt: null, archivedAt: null, lastUsedAt: null, plannedAt: null, links: [link()], ...over,
+  archivedAt: null, lastUsedAt: null, plannedAt: null, links: [link()], ...over,
 });
 
 const show = (canEdit = true) =>
@@ -44,7 +38,6 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 describe("the client's channels", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    access.isOwner = true;
     api.listAdvertiserLinks.mockResolvedValue([link()]);
     api.listAdvertiserChannels.mockResolvedValue([channel()]);
   });
@@ -66,12 +59,10 @@ describe("the client's channels", () => {
   });
 
   it.each([
-    [{ access: "NONE" as const, accessCheckedAt: "2026-12-05T10:00:00.000Z" }, /No access given · checked 5 Dec/],
-    [{ access: "ADMIN" as const, telegramChannelId: "own" }, /^Our admin is there$/],
-    [{ access: "ADMIN" as const }, /but the channel is not in Nexeloq/],
-    [{ access: null, accessCheckedAt: null }, /^Access not checked$/],
-  ])("says what is known about the access: %#", async (over, text) => {
-    api.listAdvertiserChannels.mockResolvedValue([channel(over)]);
+    ["own", "Our channel in Nexeloq"],
+    [null, "Access not checked"],
+  ])("never says there is no access: %s", async (telegramChannelId, text) => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId })]);
     show();
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
@@ -86,15 +77,15 @@ describe("the client's channels", () => {
     await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenCalledWith("client-1", { url: "t.me/+new" }));
   });
 
-  it("asks for the name, and says why, when Telegram did not show the channel", async () => {
+  it("asks for the name of a channel that is not ours", async () => {
     api.createAdvertiserChannel
-      .mockRejectedValueOnce({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED", problem: "ACCOUNTS_PUBLISH" } } })
+      .mockRejectedValueOnce({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } })
       .mockResolvedValue(channel());
     show();
     await screen.findByText("Cooking");
     type("Link to the channel", "t.me/+new");
     press("Add channel");
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Every connected account publishes.*Type the channel name/);
+    expect(await screen.findByRole("status")).toHaveTextContent("type its name");
     type("Channel name", "Books");
     press("Add channel");
     await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenLastCalledWith("client-1", { url: "t.me/+new", title: "Books" }));
@@ -124,39 +115,23 @@ describe("the client's channels", () => {
     await waitFor(() => expect(api.updateAdvertiserLink).toHaveBeenCalledWith("client-1", "link-1", { url: "t.me/+fixed" }));
   });
 
-  it("checks again and tells why there was no answer", async () => {
-    api.checkAdvertiserChannel.mockResolvedValue({ channel: channel(), problem: "LIMITED" });
-    show();
-    await screen.findByText("Cooking");
-    press("Check Cooking again");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Telegram asks to wait");
-  });
-
-  it("adds a channel to Nexeloq only by a press, in the usual window", async () => {
-    api.listAdvertiserChannels.mockResolvedValue([channel({ access: "ADMIN" })]);
-    api.checkAdvertiserChannel.mockResolvedValue({ channel: channel(), problem: null });
-    importChannel.mockResolvedValue({});
-    show();
-    fireEvent.click(await screen.findByRole("button", { name: "Add channel to Nexeloq" }));
-    expect(importChannel).not.toHaveBeenCalled();
-    const window = await screen.findByRole("dialog");
-    expect(within(window).getByDisplayValue("t.me/+one")).toBeInTheDocument();
-    fireEvent.click(within(window).getByRole("button", { name: "Import" }));
-    await waitFor(() => expect(importChannel).toHaveBeenCalledWith({ input: "t.me/+one" }));
-    await waitFor(() => expect(api.checkAdvertiserChannel).toHaveBeenCalledWith("client-1", "channel-1"));
-  });
-
-  it("does not offer that to someone who may not add channels", async () => {
-    access.isOwner = false;
-    api.listAdvertiserChannels.mockResolvedValue([channel({ access: "ADMIN" })]);
-    show();
-    await screen.findByText("Cooking");
-    expect(screen.queryByRole("button", { name: "Add channel to Nexeloq" })).toBeNull();
-  });
-
   it("offers no changes to a reader", async () => {
     show(false);
     await screen.findByText("Cooking");
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Show archive"]);
+  });
+
+  it("shows archived channels and links apart, and brings a channel back", async () => {
+    show();
+    await screen.findByText("Cooking");
+    api.listAdvertiserChannels.mockResolvedValue([channel({ id: "gone", title: "Gone", archivedAt: "2026-12-20T00:00:00.000Z", links: [link({ id: "g", channelId: "gone" })] })]);
+    api.listAdvertiserLinks.mockResolvedValue([link({ id: "g", channelId: "gone" }), link({ id: "paused", url: "t.me/+paused", archivedAt: "2026-12-20T00:00:00.000Z" })]);
+    press("Show archive");
+    expect(await screen.findByText("Gone")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "t.me/+paused" })).toBeInTheDocument();
+    expect(screen.queryByText("Links without a channel")).toBeNull();
+    press("Restore Gone");
+    await waitFor(() => expect(api.restoreAdvertiserChannel).toHaveBeenCalledWith("client-1", "gone"));
   });
 });

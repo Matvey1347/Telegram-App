@@ -7,15 +7,10 @@ import { Prisma } from '@prisma/client';
 import {
   CLIENT_CHANNEL_NAME_REQUIRED,
   type TelegramAdvertiserChannel,
-  type TelegramAdvertiserChannelCheck,
   type TelegramAdvertiserChannelInput,
 } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
-import {
-  TelegramAdvertiserChannelLookupService,
-  type FoundClientChannel,
-} from './telegram-advertiser-channel-lookup.service';
 import {
   compareByFreshness,
   linkUsage,
@@ -28,6 +23,7 @@ import {
   refuseSavedLink,
   saveLink,
 } from './telegram-advertiser-link-values';
+import { findOwnChannel } from './telegram-advertiser-own-channel';
 
 const channelSelect = {
   id: true,
@@ -35,8 +31,6 @@ const channelSelect = {
   title: true,
   photoUrl: true,
   telegramChannelId: true,
-  access: true,
-  accessCheckedAt: true,
   archivedAt: true,
   links: {
     select: linkSelect,
@@ -59,8 +53,6 @@ function present(row: ChannelRow, now: Date) {
     title: row.title,
     photoUrl: row.photoUrl,
     telegramChannelId: row.telegramChannelId,
-    access: row.access,
-    accessCheckedAt: row.accessCheckedAt?.toISOString() ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
     plannedAt: usage.plannedAt?.toISOString() ?? null,
@@ -73,19 +65,6 @@ function present(row: ChannelRow, now: Date) {
   return { channel, usage };
 }
 
-/** A repeated click within a minute asks Telegram nothing. */
-const CHECK_PAUSE_MS = 60_000;
-/** An expired link says nothing about the channel's other links. */
-const CHECK_LINKS = 3;
-
-const known = (found: FoundClientChannel, now = new Date()) => ({
-  photoUrl: found.photoUrl ?? undefined,
-  telegramChatId: found.telegramChatId ?? undefined,
-  telegramChannelId: found.telegramChannelId ?? undefined,
-  // Without an answer the access and the day it was seen stay as they were.
-  ...(found.access ? { access: found.access, accessCheckedAt: now } : {}),
-});
-
 const taken = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === 'P2002';
@@ -96,7 +75,6 @@ export class TelegramAdvertiserChannelsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
-    private readonly lookup: TelegramAdvertiserChannelLookupService,
   ) {}
 
   /** The channel advertised longest ago comes first, as its links do. */
@@ -133,38 +111,49 @@ export class TelegramAdvertiserChannelsService {
     await refuseSavedLink(this.prisma, client, input.url);
     const typed =
       input.title === undefined ? undefined : channelTitle(input.title);
-    const found = await this.lookup.find(
+    const own = await findOwnChannel(
+      this.prisma,
       client.workspaceId,
-      [input.url],
-      !typed,
+      input.url,
     );
-    const title = (typed ?? found.title?.trim())?.slice(0, 160);
+    const title = (typed ?? own?.title.trim())?.slice(0, 160);
     if (!title)
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: CLIENT_CHANNEL_NAME_REQUIRED,
-        problem: found.problem ?? 'UNAVAILABLE',
         message: 'Channel name is required',
       });
+    const known = {
+      photoUrl: own?.photoUrl,
+      telegramChatId: own?.telegramChatId,
+      telegramChannelId: own?.telegramChannelId,
+    };
     const save = () =>
       this.prisma.$transaction(async (tx) => {
-        const { telegramChatId } = found;
-        const same = telegramChatId
+        const same = own
           ? await tx.telegramAdvertiserChannel.findFirst({
-              where: { ...client, telegramChatId },
+              where: {
+                ...client,
+                OR: [
+                  { telegramChannelId: own.telegramChannelId },
+                  ...(own.telegramChatId
+                    ? [{ telegramChatId: own.telegramChatId }]
+                    : []),
+                ],
+              },
               select: { id: true },
             })
           : null;
         const { id } = same
           ? await tx.telegramAdvertiserChannel.update({
               where: { id: same.id },
-              data: { ...known(found), archivedAt: null },
+              data: { ...known, archivedAt: null },
               select: { id: true },
             })
           : await tx.telegramAdvertiserChannel.create({
               data: {
                 ...client,
-                ...known(found),
+                ...known,
                 title,
                 createdByUserId: userId,
               },
@@ -181,73 +170,12 @@ export class TelegramAdvertiserChannelsService {
     try {
       return await save().catch((error: unknown) => {
         // Another link to this chat has just made its channel: go into it.
-        if (found.telegramChatId && taken(error)) return save();
+        if (own && taken(error)) return save();
         throw error;
       });
     } catch (error) {
       throw linkError(error);
     }
-  }
-
-  /** Avatar, chat and access as Telegram shows them now; the saved name stays. */
-  async check(
-    userId: string,
-    advertiserId: string,
-    id: string,
-    now = new Date(),
-  ): Promise<TelegramAdvertiserChannelCheck> {
-    const client = await this.client(userId, advertiserId);
-    const channel = await this.one(this.prisma, client, id);
-    if (await this.foundInOurList(client, id))
-      return {
-        channel: await this.one(this.prisma, client, id),
-        problem: null,
-      };
-    const seen = channel.accessCheckedAt;
-    if (seen && now.getTime() - Date.parse(seen) < CHECK_PAUSE_MS)
-      return { channel, problem: null };
-    const found = await this.lookup.find(
-      client.workspaceId,
-      channel.links.slice(0, CHECK_LINKS).map((link) => link.url),
-    );
-    if (found.title) {
-      const write = (
-        data: Prisma.TelegramAdvertiserChannelUncheckedUpdateInput,
-      ) =>
-        this.prisma.telegramAdvertiserChannel.update({ where: { id }, data });
-      const data = known(found, now);
-      await write(data).catch((error: unknown) => {
-        // The same chat was saved as two channels before we could see it: this one stays without the id.
-        if (!taken(error)) throw error;
-        return write({ ...data, telegramChatId: undefined });
-      });
-    }
-    return {
-      channel: await this.one(this.prisma, client, id),
-      problem: found.problem ?? null,
-    };
-  }
-
-  /** Just added to Nexeloq: seen at once, however recently Telegram was asked. */
-  private async foundInOurList(
-    client: { workspaceId: string; advertiserId: string },
-    id: string,
-  ) {
-    const row = await this.prisma.telegramAdvertiserChannel.findFirst({
-      where: { id, ...client, telegramChannelId: null },
-      select: { telegramChatId: true },
-    });
-    if (!row?.telegramChatId) return false;
-    const own = await this.lookup.ownByChat(
-      client.workspaceId,
-      row.telegramChatId,
-    );
-    if (!own) return false;
-    await this.prisma.telegramAdvertiserChannel.updateMany({
-      where: { id, ...client },
-      data: { telegramChannelId: own.telegramChannelId },
-    });
-    return true;
   }
 
   async rename(userId: string, advertiserId: string, id: string, name: string) {
