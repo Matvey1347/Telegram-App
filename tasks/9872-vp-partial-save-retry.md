@@ -3,7 +3,7 @@ id: 9872
 title: "ВП: после частичного сохранения окно остаётся открытым для повтора"
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 9872
 depends: [9715]
 links: "#2031"

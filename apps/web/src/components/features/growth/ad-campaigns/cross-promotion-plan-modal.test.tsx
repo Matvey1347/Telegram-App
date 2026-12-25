@@ -1,4 +1,4 @@
-import type { CrossPromotionPlan } from "@telegram-system/shared";
+import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan } from "@telegram-system/shared";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -313,7 +313,7 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
 
 // R257: the plan window stays mounted between openings, so the submit lock must
 // be released when the request settles, and must not be released while it runs.
-function renderDraftPlan(onSubmit: () => Promise<void>, hosted = false) {
+function renderDraftPlan(onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>, hosted = false) {
   const client = createQueryClient();
   const props = {
     kind: savedPlan.kind,
@@ -403,5 +403,47 @@ it("reopens a dismissed VP with the original submission after an error", async (
   await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
   expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
   expect(onSubmit.mock.calls[0][1]).toBe("workspace-a");
+  localStorage.removeItem("selected-workspace-id");
+});
+
+// R9872: a partial save (Telegram did not confirm some channels) keeps the window
+// open with the entered data so the same save can be repeated; only a full save closes it.
+it.each([["hosted", true], ["direct", false]])(
+  "R9872: %s partial save keeps the window open and a repeat sends the same payload",
+  async (_name, hosted) => {
+    localStorage.setItem("selected-workspace-id", "workspace-a");
+    const onSubmit = vi.fn()
+      .mockResolvedValueOnce({ saveReport: { failed: [{}], edited: [{}] } })
+      .mockResolvedValue(undefined);
+    renderDraftPlan(onSubmit, hosted);
+    await act(async () => {});
+    await waitFor(() => {
+      fireEvent.click(submitButton());
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {});
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
+    expect(submitButton()).toBeEnabled();
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
+    await act(async () => {});
+    if (hosted) expect(screen.queryByRole("dialog")).toBeNull();
+    localStorage.removeItem("selected-workspace-id");
+  },
+);
+
+it("R9872: a fully saved hosted window closes after submit", async () => {
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  const onSubmit = vi.fn().mockResolvedValue(undefined);
+  renderDraftPlan(onSubmit, true);
+  await act(async () => {});
+  await waitFor(() => {
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
   localStorage.removeItem("selected-workspace-id");
 });
