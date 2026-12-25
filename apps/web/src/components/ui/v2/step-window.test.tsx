@@ -57,6 +57,17 @@ it("shows validation on its question, keeps answers on Back and returns from Edi
   expect(button("Create sale")).toBeEnabled();
 });
 
+it("takes the reason away once the answer is right, without moving the cursor", async () => {
+  const user = userEvent.setup();
+  render(<Sale submit={vi.fn()} />);
+  await advance(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "An");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(client()).toHaveFocus();
+  expect(client()).toHaveValue("An");
+});
+
 it("locks submission, routes a server error to the answer and clears only after success", async () => {
   const user = userEvent.setup();
   let resolveFirst!: (problem: StepProblem) => void;
@@ -287,4 +298,23 @@ it("hides the draft choice together with the window", () => {
     continueDraft: vi.fn(), deleteDraft: vi.fn(), createNewDraft: vi.fn(), clearCurrentDraft: vi.fn() };
   render(<Steps drafts={drafts} hidden />);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens any question from its progress bar, but stops at the first one without an answer", async () => {
+  const user = userEvent.setup();
+  render(<Sale extraStep submit={vi.fn()} />);
+  await user.click(button("Step 3"));
+  expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "Ann");
+  expect(screen.queryByRole("alert")).toBeNull();
+  button("Step 3").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+  await user.click(button("Step 4"));
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  await user.click(button("Step 2"));
+  expect(screen.getByRole("heading", { name: "Where?" })).toBeVisible();
+  expect(button("Step 2")).toHaveAttribute("aria-current", "step");
+  expect(button("Step 2")).toHaveAccessibleDescription("Where?");
 });

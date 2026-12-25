@@ -1,4 +1,6 @@
 import "@/components/ui/v2/dialog-test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +11,7 @@ import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
 import { paybackOf, sortChannels } from "./channel-figures";
 import { testChannel } from "./channel-fixture";
 import { ChannelListV2 } from "./channel-list-v2";
+import { ChannelAvatarV2 } from "./channel-parts";
 import { ChannelsHeadV2 } from "./channels-head-v2";
 
 vi.mock("./channel-windows-v2", () => ({
@@ -225,6 +228,37 @@ describe("ChannelListV2", () => {
   });
 });
 
+it("sorts every field both ways and keeps unknown figures at the end", () => {
+  const channels = [
+    testChannel("none", { currentSubscribersCount: null }, { audience: null, audienceTrend: null }, { paybackPercent: null, adSpend: 0 }),
+    testChannel("low", { currentSubscribersCount: 10 }, { audience: null, bookingSchedule: { lastScheduledAt: "2026-01-02T00:00:00.000Z" } }, { paybackPercent: 5 }),
+    testChannel("high", { currentSubscribersCount: 90 }, { audience: null, bookingSchedule: { lastScheduledAt: "2026-03-02T00:00:00.000Z" } }, { paybackPercent: 90 }),
+  ];
+  const ids = (...order: Parameters<typeof sortChannels> extends [unknown, ...infer Rest] ? Rest : never) => sortChannels(channels, ...order).map((c) => c.id);
+  expect(ids("subscribers")).toEqual(["high", "low", "none"]);
+  expect(ids("subscribers", "asc")).toEqual(["low", "high", "none"]);
+  expect(ids("payback", "desc")).toEqual(["high", "low", "none"]);
+  expect(ids("payback", "asc")).toEqual(["low", "high", "none"]);
+  expect(ids("content").indexOf("low")).toBeLessThan(ids("content").indexOf("high"));
+  expect(ids("content", "desc").indexOf("high")).toBeLessThan(ids("content", "desc").indexOf("low"));
+  render(<ChannelListV2 {...list} channels={channels} direction="asc" />);
+  expect(screen.getAllByRole("article").map((item) => within(item).getAllByRole("button")[0].textContent)).toEqual(["Channel low", "Channel high", "Channel none"]);
+});
+
+it("shows a channel as a circle: its photo alone, letters only while there is none", () => {
+  const { container, rerender } = render(<ChannelAvatarV2 channel={{ title: "Good News", photoUrl: "https://cdn.test/a.jpg" }} />);
+  expect(container.querySelector("[data-entity-avatar]")).toHaveAttribute("data-entity-avatar", "photo");
+  rerender(<ChannelAvatarV2 channel={{ title: "Good News", photoUrl: null }} />);
+  expect(container.querySelector("[data-entity-avatar]")).toHaveAttribute("data-entity-avatar", "fallback");
+  expect(container).toHaveTextContent("GN");
+  const css = readFileSync(resolve(__dirname, "channels-v2.module.css"), "utf8");
+  expect(css).toMatch(/\.avatar > div \{[^}]*border-radius: 50%;/);
+  // In every v2 avatar the placeholder goes away under a photo.
+  const shared = readFileSync(resolve(__dirname, "../../../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] \{ border: 0; background: none; \}/);
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] > div \{ display: none; \}/);
+});
+
 it("ranks payback by its exact value and rounds it only on the screen", () => {
   // Titles are in the opposite order, so a tie after rounding would sort them the wrong way.
   const channels = [testChannel("a", {}, {}, { paybackPercent: 12.6 }), testChannel("b", {}, {}, { paybackPercent: 13.4 })];
@@ -252,8 +286,35 @@ describe("ChannelsHeadV2", () => {
     await open();
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Payback");
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "first: payback" }));
-    expect(head.onSort).toHaveBeenLastCalledWith("subscribers");
+    await userEvent.click(screen.getByRole("button", { name: "payback: descending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "desc");
+  });
+
+  it("turns the order of the chosen field around and says which one it is", async () => {
+    const view = render(<ChannelsHeadV2 {...head} />);
+    expect(screen.queryByRole("button", { name: /^subscribers:/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Order: descending. Change to: ascending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "asc");
+    view.rerender(<ChannelsHeadV2 {...head} direction="asc" />);
+    await userEvent.click(screen.getByRole("button", { name: "Order: ascending. Change to: descending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "desc");
+    // Not the usual order, so the page says it and offers the way back.
+    await userEvent.click(screen.getByRole("button", { name: "subscribers: ascending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "desc");
+    // "Few posts" opens with the shortest stock first.
+    view.rerender(<ChannelsHeadV2 {...head} sort="content" />);
+    expect(screen.getByRole("button", { name: "Order: ascending. Change to: descending" })).toBeInTheDocument();
+  });
+
+  it("puts the one add button into the tabs row, small, for each tab", () => {
+    const onAdd = vi.fn();
+    const view = render(<ChannelsHeadV2 {...head} onAdd={onAdd} />);
+    for (const [tab, name] of [["channels", "Add channel"], ["networks", "Create network"], ["accounts", "Connect account"]] as const) {
+      view.rerender(<ChannelsHeadV2 {...head} tab={tab} onAdd={onAdd} />);
+      const add = screen.getByRole("button", { name });
+      expect(add).toHaveClass("nx-add");
+      expect(add.closest("[data-v2-section-tabs]")).not.toBeNull();
+    }
   });
 
   it("sorts only the list of channels", () => {
