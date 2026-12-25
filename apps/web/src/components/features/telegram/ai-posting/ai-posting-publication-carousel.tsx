@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Button } from "@/components/ui/primitives";
+import { useAppearance } from "@/providers/appearance-provider";
 import { TelegramPostSendToBotButton } from "@/components/features/telegram/telegram/telegram-post-send-to-bot-button";
 import { AiPostingDictation } from "./ai-posting-dictation";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
@@ -110,6 +111,8 @@ export function AiPostingPublicationCarousel({
   onRememberImageRule?: (value: string) => Promise<void>;
 }) {
   const [imageRuleError, setImageRuleError] = useState("");
+  // The new design only shows the post and sends it to the bot.
+  const v2 = useAppearance().appearance.design === "v2";
   const publications = run.publications ?? [];
   const slots = telegramAiPostingRunSlots(run);
   const processing = run.status === "RUNNING" || run.status === "SYNCING";
@@ -230,6 +233,7 @@ export function AiPostingPublicationCarousel({
               customEmojiPacks={customEmojiPacks}
               text={edits[key] ?? post.text}
               longTextMode="CAPTION_THEN_TEXT"
+              fitContent={v2}
               imageUrls={post.imageUrl ? [post.imageUrl] : []}
               mediaPreview={post.imageUrl && watermarkPreview ? (
                 <AiPostingWatermarkPreview
@@ -242,36 +246,38 @@ export function AiPostingPublicationCarousel({
               />
             ) : undefined}
             onTextChange={
-              processing || saved ? undefined : (value) => onTextChange(key, value)
+              v2 || processing || saved ? undefined : (value) => onTextChange(key, value)
             }
             />
           </div>
-          <p className="mt-2 text-xs text-neutral-400">Идея: {post.topic}</p>
+          {!v2 && <p className="mt-2 text-xs text-neutral-400">Идея: {post.topic}</p>}
         </div>
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2 text-xs" aria-label="Редакционная структура публикации">
-            {post.mediaPreference && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-blue-900/70 bg-blue-950/40 px-2 py-1 text-blue-200">
-                <IconAvatar icon={preferenceIcons?.[post.mediaPreference.id] ?? { type: "unicode", value: "🎨" }} size="xs" bordered={false} />
-                Предпочтение: {post.mediaPreference.name}
+            {!v2 && <>
+              {post.mediaPreference && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-blue-900/70 bg-blue-950/40 px-2 py-1 text-blue-200">
+                  <IconAvatar icon={preferenceIcons?.[post.mediaPreference.id] ?? { type: "unicode", value: "🎨" }} size="xs" bordered={false} />
+                  Предпочтение: {post.mediaPreference.name}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-900/70 bg-violet-950/40 px-2 py-1 text-violet-200">
+                <IconAvatar icon={categoryIcons?.[post.category] ?? { type: "unicode", value: post.editorialMetadata?.rubric?.emoji || "💡" }} size="xs" bordered={false} />
+                Рубрика: {post.editorialMetadata?.rubric?.name ?? post.category}
               </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-violet-900/70 bg-violet-950/40 px-2 py-1 text-violet-200">
-              <IconAvatar icon={categoryIcons?.[post.category] ?? { type: "unicode", value: post.editorialMetadata?.rubric?.emoji || "💡" }} size="xs" bordered={false} />
-              Рубрика: {post.editorialMetadata?.rubric?.name ?? post.category}
-            </span>
-            {post.editorialMetadata?.length && (
-              <span className="rounded-full border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-200">
-                Длина: {post.editorialMetadata.length.name}
-                {post.editorialMetadata.length.minCharacters !== undefined &&
-                  ` · ${post.editorialMetadata.length.minCharacters}–${post.editorialMetadata.length.maxCharacters ?? "∞"}`}
-              </span>
-            )}
+              {post.editorialMetadata?.length && (
+                <span className="rounded-full border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-200">
+                  Длина: {post.editorialMetadata.length.name}
+                  {post.editorialMetadata.length.minCharacters !== undefined &&
+                    ` · ${post.editorialMetadata.length.minCharacters}–${post.editorialMetadata.length.maxCharacters ?? "∞"}`}
+                </span>
+              )}
+            </>}
             <span className="px-2 py-1 text-neutral-400">
               {telegramPreviewPlainText(edits[key] ?? post.text).trim().length} символов в публикации
             </span>
           </div>
-          {post.imageUrl && (
+          {!v2 && post.imageUrl && (
             <p className="text-xs text-neutral-400">
               Источник медиа:{" "}
               {post.imageSourceId === "openai-image-generation"
@@ -296,11 +302,11 @@ export function AiPostingPublicationCarousel({
                     : (post.mediaFailureCode && failureMessage[post.mediaFailureCode]) ||
                       "Текст сохранён. Не удалось подготовить медиа.")
                 : failureMessage[post.mediaFailureCode ?? ""] ?? failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED}
-              {" "}Для одобрения, сохранения черновика и отправки нужно изображение.
+              {!v2 && " Для одобрения, сохранения черновика и отправки нужно изображение."}
             </p>
           )}
 
-          {!mediaReady && (
+          {!v2 && !mediaReady && (
             <Button
               variant="primary"
               disabled={disabled || changedText}
@@ -314,14 +320,14 @@ export function AiPostingPublicationCarousel({
           <AiPostingPublicationCosts post={post} />
 
           <div className="flex flex-wrap gap-2 [&>button]:grow">
-            <Button
+            {!v2 && <Button
               variant="primary"
               className="min-h-10 whitespace-normal"
               disabled={disabled || !mediaReady || changedText || post.status === "REJECTED"}
               onClick={() => onAction({ run, index, action: "approve" })}
             >
               <ThumbsUp size={15} /> Одобрить
-            </Button>
+            </Button>}
             <TelegramPostSendToBotButton
               recoveryKey={`ai-posting-preview:${run.id}:${index}`}
               variant="primary"
@@ -343,7 +349,7 @@ export function AiPostingPublicationCarousel({
               } : undefined}
               disabled={processing || pending || !mediaReady}
             />
-            <Button
+            {!v2 && <Button
               type="button"
               variant="secondary"
               className="min-h-10 whitespace-normal"
@@ -352,9 +358,9 @@ export function AiPostingPublicationCarousel({
               onClick={onToggleEdits}
             >
               Написать правки
-            </Button>
+            </Button>}
           </div>
-          <div className="flex flex-wrap gap-2">
+          {!v2 && <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               disabled={disabled || !changedText}
@@ -376,8 +382,8 @@ export function AiPostingPublicationCarousel({
             >
               <Save size={15} /> Сохранить черновик
             </Button>
-          </div>
-          {editsOpen && !processing && (
+          </div>}
+          {!v2 && editsOpen && !processing && (
             <div className="space-y-3">
               <div className="space-y-2 rounded-lg border border-neutral-800 p-3">
                 <AiPostingDictation
