@@ -15,7 +15,8 @@ import styles from "./money.module.css";
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD" } }) }));
 vi.mock("@/hooks/use-create-request", () => ({ useCreateRequest: vi.fn() }));
-vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+const { pushToast } = vi.hoisted(() => ({ pushToast: vi.fn() }));
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
 vi.mock("@/lib/api", () => {
   const page = (items: unknown[]) => async () => ({ items, pagination: { totalItems: items.length, totalPages: 1 } });
   const account = { id: "bank", name: "Bank", balance: 12, currency: "USD", isActive: true };
@@ -267,6 +268,17 @@ it("opens the calendar from any point of the period control", async () => {
   expect(rule("\\.date")).not.toMatch(/padding|height/);
   fireEvent.click(button);
   expect(screen.getByRole("dialog", { name: "Select start date" })).toBeInTheDocument();
+});
+
+it("speaks the language of the interface in the empty period and after saving", async () => {
+  openMoney("transactions", "ru");
+  fireEvent.click(await screen.findByText("Manual income"));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Операция" })).getByRole("button", { name: /^Изменить/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Сохранить изменения" }));
+  await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Сохранено", "success"));
+  fireEvent.click(screen.getByRole("button", { name: "Ещё" }));
+  // Neither end of the period asks for the other one.
+  expect(within(screen.getByRole("dialog", { name: "Операции" })).getAllByText("Любая дата")).toHaveLength(2);
 });
 
 it("filters operations from the window and clears each choice by its own chip", async () => {
