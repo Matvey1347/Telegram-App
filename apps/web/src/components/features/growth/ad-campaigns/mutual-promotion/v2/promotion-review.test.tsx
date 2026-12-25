@@ -20,8 +20,8 @@ afterEach(cleanup);
 const link = (id: string) => ({ promos: [], link: { id: `l-${id}`, name: `Link ${id}`, url: `https://t.me/+${id}` }, loading: false, failed: false }) as unknown as TargetSource;
 const post = { ...emptyCrossPromotionPost(), text: "Text" };
 
-const review = (direct: boolean, exits: Partial<Exits>, targets: CrossPromotionTargetInput[] = []) => promotionReview({
-  copy, channels, networks: [], products, sources: { a: link("a"), b: link("b") }, modeOf: () => "write", onPreview,
+const review = (direct: boolean, exits: Partial<Exits>, targets: CrossPromotionTargetInput[] = [], sources: Record<string, TargetSource> = { a: link("a"), b: link("b") }) => promotionReview({
+  copy, channels, networks: [], products, sources, modeOf: () => "write", onPreview,
   partner: { key: "partner", name: "Partner Name", username: "@partner", advertiserId: null, photoUrl: "https://example.test/partner.jpg", known: true },
   form: { direct, contact: "@partner", targets, usesOwnPost: false, ownPost: post,
     exits: { publisherIds: [], date: "2030-01-10", time: "18:00", post, publisherSettings: { formatIds: {}, times: {} }, additionalPublisherPosts: [], ...exits } } as unknown as PromotionForm,
@@ -74,4 +74,29 @@ it("shows the links that are sent, not the shared one they replace", () => {
   expect(linkRow(["x"], 3)?.[1]).toContain("Channel x: https://t.me/+own-x");
   // Three or more channels are listed compactly, the shared address included.
   expect(linkRow(["x", "y"], 3)?.[1]).toContain("Link a\nhttps://t.me/+a");
+});
+
+const promo = { id: "p", title: "Promo", text: "Read {{invite_link}}", imageUrls: [], buttonRows: [] } as unknown as NonNullable<TargetSource["promo"]>;
+const showPosts = (direct: boolean, publisherIds: string[], target: Partial<CrossPromotionTargetInput>, source: Partial<TargetSource>) => {
+  const { creative } = review(direct, { publisherIds }, [{ telegramChannelId: "a", promoId: "p", inviteLinkId: "l-a", ...target }],
+    { a: { ...link("a"), promos: [promo], promo, ...source } });
+  render(<>{creative[0].rows[0][1]}</>);
+};
+
+it("shows no post as ready while its link is missing", () => {
+  showPosts(true, ["x"], {}, { link: undefined });
+  showPosts(false, ["x"], {}, { link: undefined });
+  expect(screen.queryByRole("button", { name: /Preview/ })).toBeNull();
+});
+
+it("shows the partner the post with the link that is sent", () => {
+  showPosts(true, ["x"], {}, {});
+  fireEvent.click(screen.getByRole("button", { name: "Preview: Channel a" }));
+  expect(onPreview.mock.lastCall?.[0].text).toBe("Read https://t.me/+a");
+});
+
+it("opens one post for channels that get the same one", () => {
+  showPosts(false, ["x", "y"], {}, {});
+  fireEvent.click(screen.getByRole("button", { name: "Preview: Channel a" }));
+  expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Read https://t.me/+a" }), channels[2]);
 });
