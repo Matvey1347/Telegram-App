@@ -4,7 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import {
   notFound,
   StructuredHttpException,
@@ -14,8 +14,12 @@ import { TelegramChannelsService } from '../../telegram/telegram-channels/telegr
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import {
   checkPendingPublication,
+  isOut,
+  type KeptPost,
   OPEN_PENDING,
+  pendingPublications,
   planWithPublication,
+  scheduledAsAsked,
 } from './cross-promotion-pending-placement';
 import {
   assertFuturePublisherTimes,
@@ -36,12 +40,21 @@ const closed = () =>
     code: 'CROSS_PROMOTION_PENDING_CLOSED',
     message: 'This publication is no longer waiting for a post',
   });
+const unconfirmed = () =>
+  new StructuredHttpException(HttpStatus.CONFLICT, {
+    code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
+    message:
+      'A post of this publication could not be taken back and may go out. Check the channel in Telegram.',
+  });
 
 /**
  * Adds the post of a publication that was left for later, or drops it. The
  * post goes the ordinary way of an added placement: under the plan's addition
  * claim, all channels or none. The publication carries the id of the pending
- * one and both are written together, so a repeated request adds nothing.
+ * one and both are written together, so a repeated request adds nothing. A post
+ * is remembered here in the write that creates it, and only while the row is
+ * open; a row is dropped only while it remembers none. So neither can miss the
+ * other, whatever claims the plan.
  */
 @Injectable()
 export class CrossPromotionPendingPlacementsService {
@@ -80,12 +93,12 @@ export class CrossPromotionPendingPlacementsService {
     const mine = pending.side === 'MINE';
     if (mine) {
       await authorize();
-      assertFuturePublisherTimes(
-        dto.placements.map((slot) => Date.parse(slot.scheduledAt)),
-      );
+      // A post left by an earlier attempt may be out: its time has passed.
+      assertFuture(dto, links(pending.placementPostIds));
     }
     const claim = await this.plans.claimAddition(userId, planId);
     const created: ScheduledPost[] = [];
+    let kept: ScheduledPost[] = [];
     try {
       // Under the claim: a request that finished meanwhile has closed it.
       const current = await this.find(workspaceId, planId, pendingId);
@@ -94,31 +107,42 @@ export class CrossPromotionPendingPlacementsService {
         return await this.plan(workspaceId, planId);
       }
       if (current.dismissedAt) throw closed();
-      if (await this.dropInterrupted(userId, workspaceId, current))
-        throw new StructuredHttpException(HttpStatus.CONFLICT, {
-          code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
-          message:
-            'An earlier attempt may have sent this post already. Check the channel in Telegram.',
-        });
       const row = await this.prisma.crossPromotionPlan.findFirst({
         where: { id: planId, workspaceId, claimToken: claim.token },
       });
       if (!row) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
-      const next = planWithPublication(row, pending, dto);
-      await this.plans.validateForScheduling(userId, next);
-      const publication = next.publicationPost.publisherPublications?.find(
-        (item) => item.id === pendingId,
+      const left = await this.settle(userId, workspaceId, current, (post) =>
+        scheduledAsAsked(post, row.title, dto),
       );
-      if (mine && publication) {
+      if (left.stuck) throw unconfirmed();
+      const { publications, links: adopted } = pendingPublications(
+        pendingId,
+        row.title,
+        dto,
+        left.kept,
+      );
+      kept = adopted;
+      created.push(...adopted);
+      if (adopted.length) await this.remember(pendingId, adopted);
+      if (mine) assertFuture(dto, adopted);
+      const next = planWithPublication(row, pending, dto, publications);
+      await this.plans.validateForScheduling(userId, next);
+      const publication = publications.find((item) => item.id === pendingId);
+      const missing = publication?.placements.filter(
+        (slot) =>
+          !adopted.some(
+            (post) => post.telegramChannelId === slot.telegramChannelId,
+          ),
+      );
+      if (mine && publication && missing?.length) {
         await this.plans.preflightAddition(
           userId,
           planId,
           next,
           claim,
-          publication.placements.map((placement) => ({
-            publicationId: pendingId,
-            placement,
-          })),
+          publications.flatMap(({ id, placements }) =>
+            placements.map((placement) => ({ publicationId: id, placement })),
+          ),
         );
         await this.publisher.schedulePosts(
           userId,
@@ -138,7 +162,8 @@ export class CrossPromotionPendingPlacementsService {
           undefined,
           // Remembered with the post itself: a process that stops here leaves
           // a trace, and the next attempt does not schedule a second post.
-          (posts, tx) => this.remember(pendingId, posts, tx),
+          (posts, tx) =>
+            this.remember(pendingId, posts, tx, posts.slice(0, -1)),
         );
       }
       return await this.plans.updateCompleted(userId, planId, next, {
@@ -148,13 +173,19 @@ export class CrossPromotionPendingPlacementsService {
       });
     } catch (error) {
       // The plan may have been written before the failure (a lost answer, a
-      // failed read after it): posts it recorded are not taken back. When even
-      // this cannot be read, the remembered posts wait for the next attempt.
-      const state = await this.find(workspaceId, planId, pendingId).catch(
-        () => null,
-      );
-      if (state && !state.resolvedAt) {
-        await this.takeBack(userId, pendingId, created);
+      // failed read after it), or another request took over a slow one: then
+      // the posts are not ours to take back. When this cannot be read either,
+      // the remembered posts wait for the next attempt.
+      const held = await this.prisma.crossPromotionPlan
+        .count({ where: { id: planId, claimToken: claim.token } })
+        .catch(() => 0);
+      if (held) {
+        await this.takeBack(
+          userId,
+          pendingId,
+          created.filter((post) => !kept.includes(post)),
+          kept,
+        );
         await this.plans
           .releaseAddition(userId, planId, claim)
           .catch(() => undefined);
@@ -174,35 +205,48 @@ export class CrossPromotionPendingPlacementsService {
     if (links(pending.placementPostIds).length) {
       const claim = await this.plans.claimAddition(userId, planId);
       try {
-        await this.dropInterrupted(
+        const left = await this.settle(
           userId,
           workspaceId,
           await this.find(workspaceId, planId, pendingId),
         );
+        if (left.stuck || left.kept.length) throw unconfirmed();
       } finally {
         await this.plans.releaseAddition(userId, planId, claim);
       }
     }
     const { count } =
       await this.prisma.crossPromotionPendingPlacement.updateMany({
-        where: { id: pendingId, planId, workspaceId, ...OPEN_PENDING },
+        where: {
+          id: pendingId,
+          planId,
+          workspaceId,
+          ...OPEN_PENDING,
+          placementPostIds: { equals: [] },
+        },
         data: { dismissedAt: new Date() },
       });
     if (!count) {
       const now = await this.find(workspaceId, planId, pendingId);
-      if (!now.dismissedAt) throw closed();
+      if (now.resolvedAt) throw closed();
+      if (!now.dismissedAt) throw unconfirmed();
     }
     return this.plan(workspaceId, planId);
   }
 
-  private async takeBack(userId: string, id: string, posts: ScheduledPost[]) {
+  private async takeBack(
+    userId: string,
+    id: string,
+    posts: ScheduledPost[],
+    kept: ScheduledPost[],
+  ) {
     if (!posts.length) return;
     const retained = await rollbackPlacements(
       this.telegramChannels,
       userId,
       posts,
     );
-    await this.remember(id, retained).catch(() => undefined);
+    await this.remember(id, [...kept, ...retained]).catch(() => undefined);
     if (retained.length)
       this.logger.error(
         `Posts of an unrecorded pending publication could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
@@ -229,58 +273,87 @@ export class CrossPromotionPendingPlacementsService {
     return this.readService.shape(workspaceId, row);
   }
 
+  /** `before`: what the row must still remember, so a stopped request that wakes up writes nothing. */
   private async remember(
     id: string,
     posts: ScheduledPost[],
     tx: Prisma.TransactionClient = this.prisma,
+    before?: ScheduledPost[],
   ) {
-    await tx.crossPromotionPendingPlacement.update({
-      where: { id },
+    const { count } = await tx.crossPromotionPendingPlacement.updateMany({
+      where: {
+        id,
+        ...OPEN_PENDING,
+        ...(before && { placementPostIds: { equals: before } }),
+      },
       data: { placementPostIds: posts },
     });
+    if (!count) throw closed();
   }
 
   /**
-   * Removes the unsent posts of an attempt that stopped halfway. True when a
-   * post may be out already: it is kept, and nobody sends it again.
+   * Sorts out the posts of an attempt that stopped halfway: an unsent one is
+   * removed, one that is out (or `suits`) is kept as done. `stuck`: Telegram
+   * did not let an unsent one go, or its outcome is not known yet.
    */
-  private async dropInterrupted(
+  private async settle(
     userId: string,
     workspaceId: string,
     pending: { id: string; placementPostIds: unknown },
+    suits: (post: TelegramManagedPost) => boolean = () => false,
   ) {
-    const posts = links(pending.placementPostIds);
-    if (!posts.length) return false;
-    const existing = new Set(
-      (
-        await this.prisma.telegramManagedPost.findMany({
-          where: {
-            workspaceId,
-            id: { in: posts.map((post) => post.managedPostId) },
-          },
-          select: { id: true },
-        })
-      ).map((post) => post.id),
-    );
-    const kept: ScheduledPost[] = [];
-    for (const post of posts.filter((item) =>
-      existing.has(item.managedPostId),
-    )) {
+    const left = links(pending.placementPostIds);
+    const kept: KeptPost[] = [];
+    const stuck: ScheduledPost[] = [];
+    if (!left.length) return { kept, stuck: false };
+    const rows = await this.prisma.telegramManagedPost.findMany({
+      where: {
+        workspaceId,
+        id: { in: left.map((post) => post.managedPostId) },
+      },
+    });
+    for (const link of left) {
+      const post = rows.find((row) => row.id === link.managedPostId);
+      if (!post) continue;
+      const out = isOut(post);
+      if (out || suits(post)) {
+        kept.push({ link, post, out });
+        continue;
+      }
       try {
         await this.telegramChannels.deleteManagedPost(
           userId,
-          post.telegramChannelId,
-          post.managedPostId,
+          link.telegramChannelId,
+          link.managedPostId,
           { onlyUnpublished: true },
         );
       } catch (error) {
-        if (!(error instanceof NotFoundException)) kept.push(post);
+        if (!(error instanceof NotFoundException)) stuck.push(link);
       }
     }
-    await this.remember(pending.id, kept);
-    return kept.length > 0;
+    // As the publisher continues the list from the kept ones.
+    await this.remember(pending.id, [
+      ...kept.map(({ link }) => link),
+      ...stuck,
+    ]);
+    return { kept, stuck: stuck.length > 0 };
   }
 }
+
+const assertFuture = (
+  dto: AddCrossPromotionPendingPublicationDto,
+  except: ScheduledPost[],
+) =>
+  assertFuturePublisherTimes(
+    dto.placements
+      .filter(
+        (slot) =>
+          !except.some(
+            (post) => post.telegramChannelId === slot.telegramChannelId,
+          ),
+      )
+      .map((slot) => Date.parse(slot.scheduledAt)),
+  );
 
 const links = (value: unknown): ScheduledPost[] =>
   Array.isArray(value) ? (value as ScheduledPost[]) : [];

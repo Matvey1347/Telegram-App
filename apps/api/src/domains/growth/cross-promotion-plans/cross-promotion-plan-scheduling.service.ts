@@ -260,6 +260,8 @@ export class CrossPromotionPlanSchedulingService {
 
   async remove(userId: string, id: string) {
     const context = await this.plans.removalContext(userId, id);
+    // A post added later whose request stopped halfway would outlive the plan.
+    if (context.halfAdded) throw removalUnconfirmed();
     for (const post of context.overdueNativePosts ?? []) {
       try {
         await this.telegramChannels.verifyManagedPostTelegramId(

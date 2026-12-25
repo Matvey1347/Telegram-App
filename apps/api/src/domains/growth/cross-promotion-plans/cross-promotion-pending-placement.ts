@@ -1,5 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { CrossPromotionPlan, Prisma } from '@prisma/client';
+import type {
+  CrossPromotionPlan,
+  Prisma,
+  TelegramManagedPost,
+} from '@prisma/client';
 import type {
   CrossPromotionChannelPlacementInput,
   CrossPromotionPendingPlacement,
@@ -7,7 +11,12 @@ import type {
   CrossPromotionTargetInput,
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  managedPostPayload,
+  type ScheduledPost,
+} from './cross-promotion-placement-input';
 import { normalizePlanIds } from './cross-promotion-plan-input';
+import { contentSignature } from './cross-promotion-unsent-slot-guard';
 import type {
   AddCrossPromotionPendingPublicationDto,
   CreateCrossPromotionPlanDto,
@@ -142,14 +151,128 @@ export function checkPendingPublication(
     );
 }
 
+/** A post of an earlier attempt that stays: it is out, or already scheduled as asked. */
+export type KeptPost = {
+  link: ScheduledPost;
+  post: TelegramManagedPost;
+  out: boolean;
+};
+
+export const isOut = (
+  post: Pick<TelegramManagedPost, 'status' | 'telegramMessageIds'>,
+) => post.status === 'PUBLISHED' || post.telegramMessageIds.length > 0;
+
+/** A stored post and one about to be stored are compared as Telegram shows them. */
+const contentOf = (
+  post: TelegramManagedPost | ReturnType<typeof managedPostPayload>,
+) =>
+  contentSignature(post as unknown as Parameters<typeof contentSignature>[0]);
+
+/** Telegram already holds exactly the post and time asked for now. */
+export function scheduledAsAsked(
+  post: TelegramManagedPost,
+  title: string,
+  dto: AddCrossPromotionPendingPublicationDto,
+) {
+  const slot = dto.placements.find(
+    (item) => item.telegramChannelId === post.telegramChannelId,
+  );
+  if (!slot) return false;
+  const asked = managedPostPayload(
+    { title } as CreateCrossPromotionPlanDto,
+    dto.post,
+    slot,
+  );
+  return (
+    post.status === 'SCHEDULED' &&
+    !['UNKNOWN', 'MISSING', 'BROKEN'].includes(post.telegramRemoteStatus) &&
+    post.scheduledAt?.getTime() === Date.parse(slot.scheduledAt) &&
+    (post.deleteAfterHours ?? null) === (asked.deleteAfterHours ?? null) &&
+    contentOf(post) === contentOf(asked)
+  );
+}
+
+/**
+ * The publications a request records: the asked one, and what is already out as
+ * it really went out. A post that is out keeps its own time; with another text
+ * than asked it is a publication of its own, so the plan never claims a text
+ * its channel did not show.
+ */
+export function pendingPublications(
+  pendingId: string,
+  title: string,
+  dto: AddCrossPromotionPendingPublicationDto,
+  kept: KeptPost[],
+) {
+  const post = { ...dto.post, title: dto.post.title?.trim() || title };
+  const asked = contentOf(
+    managedPostPayload({ title } as CreateCrossPromotionPlanDto, dto.post),
+  );
+  const slotOf = (item: KeptPost) => {
+    const slot = dto.placements.find(
+      ({ telegramChannelId }) =>
+        telegramChannelId === item.link.telegramChannelId,
+    )!;
+    const at = item.post.publishedAt ?? item.post.scheduledAt;
+    if (!item.out || !at) return slot;
+    const life = slot.deleteAt
+      ? Date.parse(slot.deleteAt) - Date.parse(slot.scheduledAt)
+      : null;
+    const deleteAt =
+      item.post.deleteAt ??
+      (life === null ? null : new Date(at.getTime() + life));
+    return {
+      ...slot,
+      scheduledAt: at.toISOString(),
+      deleteAt: deleteAt?.toISOString() ?? null,
+    };
+  };
+  const other = kept.filter((item) => contentOf(item.post) !== asked);
+  const own = dto.placements.flatMap((slot) => {
+    const of = (item: KeptPost) =>
+      item.link.telegramChannelId === slot.telegramChannelId;
+    if (other.some(of)) return [];
+    const same = kept.find(of);
+    return [same ? slotOf(same) : slot];
+  });
+  const publications = other.map((item, index) => ({
+    // One of them always carries the id of the pending publication.
+    id:
+      !own.length && !index
+        ? pendingId
+        : `${pendingId}-${item.link.telegramChannelId}`,
+    post: {
+      title: item.post.title,
+      text: item.post.text ?? '',
+      imageUrls: item.post.imageUrls,
+      mediaItems: item.post.mediaItems,
+      buttonRows: item.post.buttonRows ?? [],
+    } as unknown as typeof post,
+    placements: [slotOf(item)],
+  }));
+  if (own.length || !kept.length)
+    publications.push({ id: pendingId, post, placements: own });
+  const links = kept.map(({ link }) => ({
+    ...link,
+    publicationId: publications.find(({ placements }) =>
+      placements.some(
+        (slot) => slot.telegramChannelId === link.telegramChannelId,
+      ),
+    )!.id,
+  }));
+  return { publications, links };
+}
+
 /** The stored plan with the publication added under the id of the pending one. */
 export function planWithPublication(
   row: CrossPromotionPlan,
   pending: { id: string; side: string },
   dto: AddCrossPromotionPendingPublicationDto,
+  publications = pendingPublications(pending.id, row.title, dto, [])
+    .publications,
   now = Date.now(),
 ): CreateCrossPromotionPlanDto {
-  const stored = row.publicationPost as unknown as CrossPromotionPlacementPost;
+  const plan = row.publicationPost as unknown as CrossPromotionPlacementPost;
   const mine = pending.side === 'MINE';
   const targets = json<CrossPromotionTargetInput[]>(row.targets, []);
   const { target } = dto;
@@ -159,17 +282,14 @@ export function planWithPublication(
       item.inviteLinkId === target.inviteLinkId &&
       (item.promoId ?? null) === (target.promoId ?? null),
   );
-  const item = {
-    id: pending.id,
-    post: { ...dto.post, title: dto.post.title?.trim() || row.title },
-    placements: dto.placements,
-  };
+  const [item] = publications;
+  const placements = publications.flatMap((added) => added.placements);
   // As the form counts it: tracked until the last post is deleted. A boundary
   // that has passed would hide a publication that has no end of its own.
-  const ends = dto.placements.flatMap((slot) =>
+  const ends = placements.flatMap((slot) =>
     slot.deleteAt ? [Date.parse(slot.deleteAt)] : [],
   );
-  const endless = !ends.length || ends.length < dto.placements.length;
+  const endless = !ends.length || ends.length < placements.length;
   const boundary = row.trackingEndsAt?.getTime();
   const trackingEndsAt =
     boundary === undefined || (endless && boundary <= now)
@@ -189,17 +309,17 @@ export function planWithPublication(
     targets: mine || !target || known ? targets : [...targets, target],
     publicationPost: mine
       ? {
-          ...stored,
+          ...plan,
           publisherPublications: [
-            ...(stored.publisherPublications ?? []),
-            item,
+            ...(plan.publisherPublications ?? []),
+            ...publications,
           ],
         }
       : {
-          ...stored,
-          partnerPublicationPost: stored.partnerPublicationPost ?? item.post,
+          ...plan,
+          partnerPublicationPost: plan.partnerPublicationPost ?? item.post,
           partnerPublications: [
-            ...(stored.partnerPublications ?? []),
+            ...(plan.partnerPublications ?? []),
             { ...item, target },
           ],
         },

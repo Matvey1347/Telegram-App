@@ -1173,6 +1173,7 @@ model Workspace {
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
   crossPromotionPlans                    CrossPromotionPlan[]
+  crossPromotionPendingPlacements        CrossPromotionPendingPlacement[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -4418,7 +4419,9 @@ model CrossPromotionPendingPlacement {
   dismissedAt      DateTime?
   createdAt        DateTime                  @default(now())
 
-  plan CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  /// NoAction: whoever deletes a plan says what becomes of these first.
+  plan      CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: NoAction)
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([planId, clientId])
 }

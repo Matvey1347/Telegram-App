@@ -559,6 +559,12 @@ export class CrossPromotionPlansService {
       if (await tx.telegramManagedPost.findFirst({ where: linkedPosts, select: { id: true } })) {
         throw new ConflictException('A linked publication is still in progress or awaiting confirmation from Telegram.');
       }
+      // Posts of an addition that stopped halfway would go out without their plan.
+      await tx.crossPromotionPendingPlacement.deleteMany({
+        where: { planId: row.id, workspaceId, placementPostIds: { equals: [] } },
+      });
+      if ((await tx.crossPromotionPendingPlacement.findMany({ where: { planId: row.id }, select: { id: true } })).length)
+        throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
       // A replacement may have linked a new post since the read: keep the plan that leads to it.
       const { count } = await tx.crossPromotionPlan.deleteMany({
         where: { id: row.id, placementPostIds: { equals: row.placementPostIds as Prisma.InputJsonValue } },
@@ -572,7 +578,11 @@ export class CrossPromotionPlansService {
     const workspaceId = await this.workspace(userId);
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
-      select: { id: true, placementPostIds: true },
+      select: {
+        id: true,
+        placementPostIds: true,
+        pendingPlacements: { where: { NOT: { placementPostIds: { equals: [] } } }, select: { id: true }, take: 1 },
+      },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
@@ -602,6 +612,7 @@ export class CrossPromotionPlansService {
       workspaceId,
       remotePostIds: remotePosts.map((post) => post.id),
       cancelledPostIds: remotePosts.filter(cancelledUnsent).map(({ id }) => id),
+      halfAdded: Boolean(row.pendingPlacements?.length),
       overdueNativePosts: remotePosts
         .filter(
           (post) =>

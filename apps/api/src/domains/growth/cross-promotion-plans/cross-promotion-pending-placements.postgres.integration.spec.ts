@@ -89,6 +89,9 @@ integration('publications whose post is added later, on PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    await db.crossPromotionPendingPlacement.deleteMany({
+      where: { workspaceId },
+    });
     await db.crossPromotionPlan.deleteMany({ where: { workspaceId } });
     await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
   });
@@ -412,6 +415,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
           telegramChannelId: channels[0],
           assignedMemberId,
           title: 'left',
+          text: 'left',
           status,
         },
       });
@@ -446,15 +450,52 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       expect(all[0].id).not.toBe(left.id);
     });
 
-    it('sends nothing again when that post may be out', async () => {
-      const { add, left, service, planId, pendingId } =
-        await interrupt('PUBLISHED');
-      await expect(add()).rejects.toMatchObject({
-        response: { code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED' },
-      });
+    it('records the post that is out instead of sending another one', async () => {
+      const { add, left, telegram, planId } = await interrupt('PUBLISHED');
+      await add();
       expect((await posts()).map(({ id }) => id)).toEqual([left.id]);
-      await service.dismiss('user', planId, pendingId);
-      expect(await posts()).toHaveLength(1);
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      const row = await plan(planId);
+      expect(row.pendingPlacements[0].resolvedAt).not.toBeNull();
+      // Its own text, not the one that was asked for now.
+      expect(row.publicationPost).toMatchObject({
+        publisherPublications: [{ id: 'first' }, { post: { title: 'left' } }],
+      });
+      expect(row.placementPostIds).toMatchObject([
+        { managedPostId: 'sent' },
+        { managedPostId: left.id },
+      ]);
+    });
+
+    it('stays open for a drop while its post is out or cannot be removed', async () => {
+      const out = await interrupt('PUBLISHED');
+      const unsure = await interrupt('SCHEDULED');
+      unsure.telegram.deleteManagedPost.mockRejectedValue(new Error('refused'));
+      for (const { service, planId, pendingId, left } of [out, unsure]) {
+        await expect(
+          service.dismiss('user', planId, pendingId),
+        ).rejects.toMatchObject({
+          response: { code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED' },
+        });
+        expect(await plan(planId)).toMatchObject({
+          status: 'SCHEDULED',
+          pendingPlacements: [
+            {
+              dismissedAt: null,
+              resolvedAt: null,
+              placementPostIds: [{ managedPostId: left.id }],
+            },
+          ],
+        });
+      }
+      // Nor does the plan go away and leave that post behind.
+      await expect(out.plans.remove('user', out.planId)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(await out.plans.removalContext('user', out.planId)).toMatchObject({
+        halfAdded: true,
+      });
+      expect(await posts()).toHaveLength(2);
     });
 
     it('takes the unsent post away with a dropped publication', async () => {
@@ -463,6 +504,241 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       expect(await posts()).toHaveLength(0);
       expect((await plan(planId)).status).toBe('SCHEDULED');
     });
+  });
+
+  describe('after a process that stopped between two channels', () => {
+    /** The first channel has its post, the second one none; the first is out if `out`. */
+    const half = async (out: boolean) => {
+      const parts = setup();
+      const ids = await seed();
+      const first = added();
+      const stop = new Error('stopped');
+      parts.telegram.scheduleManagedPost.mockImplementationOnce(
+        async (_user, _channel, id, { scheduledAt }) => {
+          await db.telegramManagedPost.update({
+            where: { id },
+            data: {
+              status: 'SCHEDULED',
+              scheduledAt: new Date(scheduledAt),
+              deleteAfterHours: 24,
+            },
+          });
+          // As if the process died: nothing below may clean up after it.
+          await db.crossPromotionPlan.update({
+            where: { id: ids.planId },
+            data: { claimToken: 'dead' },
+          });
+          throw stop;
+        },
+      );
+      await expect(
+        parts.service.addPublication(
+          'user',
+          ids.planId,
+          ids.pendingId,
+          first,
+          allowed,
+        ),
+      ).rejects.toBe(stop);
+      const [left] = await posts();
+      expect(left.telegramChannelId).toBe(channels[0]);
+      const publishedAt = new Date(Date.now() - 2 * 60_000);
+      if (out)
+        await db.telegramManagedPost.update({
+          where: { id: left.id },
+          data: { status: 'PUBLISHED', publishedAt },
+        });
+      await db.crossPromotionPlan.update({
+        where: { id: ids.planId },
+        data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+      });
+      parts.telegram.createManagedPost.mockClear();
+      return { ...parts, ...ids, first, left, publishedAt };
+    };
+    const channelsOf = (calls: unknown[][]) => calls.map((call) => call[1]);
+
+    it.each([true, false])(
+      'gives only the other channel its post (the first one out: %s)',
+      async (out) => {
+        const h = await half(out);
+        const [one, two] = h.first.placements;
+        // The time of a post that is out has passed; the form sends it as it was.
+        const body = {
+          ...h.first,
+          placements: [out ? { ...one, scheduledAt: at(-1) } : one, two],
+        };
+        await h.service.addPublication(
+          'user',
+          h.planId,
+          h.pendingId,
+          body,
+          allowed,
+        );
+        expect(channelsOf(h.telegram.createManagedPost.mock.calls)).toEqual([
+          channels[1],
+        ]);
+        expect(h.telegram.deleteManagedPost).not.toHaveBeenCalled();
+        const row = await plan(h.planId);
+        expect(await posts()).toHaveLength(2);
+        expect(row.placementPostIds).toMatchObject([
+          { managedPostId: 'sent' },
+          { managedPostId: h.left.id, publicationId: h.pendingId },
+          { telegramChannelId: channels[1], publicationId: h.pendingId },
+        ]);
+        expect(publications(row)[1]).toMatchObject({
+          id: h.pendingId,
+          placements: [
+            {
+              telegramChannelId: channels[0],
+              scheduledAt: out ? h.publishedAt.toISOString() : one.scheduledAt,
+            },
+            two,
+          ],
+        });
+        expect(row.pendingPlacements[0].resolvedAt).not.toBeNull();
+      },
+    );
+
+    it('takes another text for the other channel and keeps what went out', async () => {
+      const h = await half(true);
+      await h.service.addPublication(
+        'user',
+        h.planId,
+        h.pendingId,
+        { ...added(), post: post('Third') },
+        allowed,
+      );
+      const row = await plan(h.planId);
+      expect(row.publicationPost).toMatchObject({
+        publisherPublications: [
+          { id: 'first' },
+          {
+            post: { text: 'Second' },
+            placements: [{ telegramChannelId: channels[0] }],
+          },
+          {
+            id: h.pendingId,
+            post: { text: 'Third' },
+            placements: [{ telegramChannelId: channels[1] }],
+          },
+        ],
+      });
+      expect((await posts()).map(({ text }) => text).sort()).toEqual([
+        'Second',
+        'Third',
+      ]);
+    });
+
+    it('keeps the post that is out when the other channel is refused, and finishes later', async () => {
+      const h = await half(true);
+      h.telegram.scheduleManagedPost.mockRejectedValueOnce(
+        new Error('refused'),
+      );
+      const add = () =>
+        h.service.addPublication(
+          'user',
+          h.planId,
+          h.pendingId,
+          added(),
+          allowed,
+        );
+      await expect(add()).rejects.toThrow('refused');
+      expect((await posts()).map(({ id }) => id)).toEqual([h.left.id]);
+      expect((await plan(h.planId)).pendingPlacements[0]).toMatchObject({
+        resolvedAt: null,
+        placementPostIds: [{ managedPostId: h.left.id }],
+      });
+      await add();
+      expect(await posts()).toHaveLength(2);
+    });
+
+    it('says so while the unsent post cannot be taken back, and works once it can', async () => {
+      const h = await half(false);
+      h.telegram.deleteManagedPost.mockRejectedValueOnce(new Error('refused'));
+      const add = () =>
+        h.service.addPublication(
+          'user',
+          h.planId,
+          h.pendingId,
+          { ...added(), post: post('Third') },
+          allowed,
+        );
+      await expect(add()).rejects.toMatchObject({
+        response: { code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED' },
+      });
+      expect(h.telegram.createManagedPost).not.toHaveBeenCalled();
+      await add();
+      expect((await posts()).map(({ text }) => text)).toEqual([
+        'Third',
+        'Third',
+      ]);
+    });
+  });
+
+  it('never hides a post when a drop and an addition meet', async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const { service } = setup();
+      const { planId, pendingId } = await seed();
+      await Promise.allSettled([
+        service.addPublication('user', planId, pendingId, added(), allowed),
+        new Promise((resolve) => setTimeout(resolve, round * 4)).then(() =>
+          service.dismiss('user', planId, pendingId),
+        ),
+      ]);
+      const row = await plan(planId);
+      const [pending] = row.pendingPlacements;
+      expect(await posts()).toHaveLength(pending.resolvedAt ? 2 : 0);
+      expect(Boolean(pending.resolvedAt)).not.toBe(
+        Boolean(pending.dismissedAt),
+      );
+      expect(row.claimToken).toBeNull();
+      await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
+    }
+  });
+
+  it('does not drop a publication whose failed addition left a post behind', async () => {
+    const { service, telegram } = setup();
+    const { planId, pendingId } = await seed();
+    const before = await db.crossPromotionPendingPlacement.findFirst({
+      where: { id: pendingId },
+    });
+    telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('no'));
+    telegram.deleteManagedPost.mockRejectedValueOnce(new Error('no'));
+    await expect(
+      service.addPublication('user', planId, pendingId, added(), allowed),
+    ).rejects.toThrow('no');
+    // The drop has read the row before the post was there and writes after it.
+    const read = jest
+      .spyOn(db.crossPromotionPendingPlacement, 'findFirst')
+      .mockResolvedValueOnce(before);
+    await expect(
+      service.dismiss('user', planId, pendingId),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED' },
+    });
+    read.mockRestore();
+    expect((await plan(planId)).pendingPlacements[0].dismissedAt).toBeNull();
+    expect(await posts()).toHaveLength(1);
+  });
+
+  it('is not lost with a plan deleted by code that does not know it, and goes with the workspace', async () => {
+    const { planId } = await seed();
+    await expect(
+      db.crossPromotionPlan.delete({ where: { id: planId } }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+    const other = await db.workspace.create({ data: { name: 'gone' } });
+    await db.crossPromotionPendingPlacement.updateMany({
+      where: { planId },
+      data: { workspaceId: other.id },
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { workspaceId: other.id },
+    });
+    await db.workspace.delete({ where: { id: other.id } });
+    expect(
+      await db.crossPromotionPendingPlacement.count({ where: { planId } }),
+    ).toBe(0);
   });
 
   it('keeps recorded posts when only the answer failed', async () => {
