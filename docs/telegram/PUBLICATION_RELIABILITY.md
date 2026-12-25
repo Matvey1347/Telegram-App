@@ -48,26 +48,6 @@ remote operation was not identified. Restart restored service, not the defect.
   as the occurrence claim. Only the current attempt records the outcome, advances the schedule
   and notifies; a superseded executor writes nothing.
 
-- MTProto calls of one account share one physical transport, and a read past its
-  deadline closes it for every caller. Invite-link reads through a publishing
-  account must never make a publication wait: they only join a transport that is
-  already live, as guests. A guest never opens the transport, keeps it open or
-  closes it (`TelegramMtprotoSessionPool.join`).
-- Only the full sync started by its schedule may read links that way, only from
-  20:00 to 05:00 UTC, and only when no other account can. A read waits while the
-  Telegram account has a send, retry, move or removal within two hours in any
-  workspace (`account-publication-work.ts`; add new publication deadlines there).
-- The first rate limit or timeout, however short, ends the account's link reads
-  until the next night in every workspace. The stop is stored before the read
-  returns; while it cannot be stored, the account stays closed.
-- These reads are capped at 800 requests per Telegram account a night, at least
-  500 ms apart. Set `TELEGRAM_PUBLISHING_INVITE_READS_DISABLED=true` on the API
-  service to stop them without a release; the restart also ends a running read.
-- One retry is narrower: a post whose internal link target is not published fails
-  before the first request through an account, so it closes link reads only from three
-  minutes before its next attempt until that attempt ends. Keep link resolution
-  ahead of every account request in the publisher, or remove this exception.
-
 ## Required regression gates
 
 Run the scheduler, due predicate, managed reconciliation, VP lifecycle,

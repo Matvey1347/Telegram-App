@@ -11,7 +11,6 @@ import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-
 import { loadDueCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
 import { AdCampaignInviteWindowsService } from '../../growth/ad-campaigns/ad-campaign-invite-windows.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
-import { PublishingInviteReaders } from '../telegram-channels/publishing-invite-readers';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { InviteLinkDiscoveryBudget } from './invite-link-discovery-budget';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
@@ -81,10 +80,10 @@ describe('TelegramWorkspaceFullSyncService', () => {
 
     expect(canonicalSync).toHaveBeenNthCalledWith(1, 'actor-1', 'channel-1', {
       saveSelection: false,
-    }, undefined, expect.any(PublishingInviteReaders));
+    });
     expect(canonicalSync).toHaveBeenNthCalledWith(2, 'actor-1', 'channel-2', {
       saveSelection: false,
-    }, undefined, expect.any(PublishingInviteReaders));
+    });
     expect(result).toMatchObject({
       total: 3,
       successful: 1,
@@ -160,7 +159,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(canonicalSync).toHaveBeenCalledWith('actor', 'destination', {
       saveSelection: false,
       syncIncludeInviteLinks: true,
-    }, undefined, expect.any(PublishingInviteReaders));
+    });
   });
 
   it('enables invite reconciliation for a channel targeted by a completed VP', async () => {
@@ -195,7 +194,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(syncNow).toHaveBeenCalledWith('actor', 'destination', {
       saveSelection: false,
       syncIncludeInviteLinks: true,
-    }, undefined, expect.any(PublishingInviteReaders));
+    });
   });
 
   it('filters disabled automatic sync channels before canonical sync is invoked', async () => {
@@ -292,7 +291,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(syncNow).toHaveBeenCalledWith('user-1', 'channel-1', {
       ...selection,
       saveSelection: false,
-    }, undefined, undefined);
+    });
   });
 
   it('rejects a manual sync with an empty selection', async () => {
@@ -523,7 +522,7 @@ it('recovers a channel without any source before scheduled selection, without op
   expect(write).toHaveBeenCalledWith(expect.objectContaining({
     workspaceId: 'w', channelId: 'lost', sourceId: 'owner', role: 'OWNER',
   }), prisma, expect.any(Date));
-  expect(syncNow).toHaveBeenCalledWith('actor', 'lost', { saveSelection: false }, undefined, expect.any(PublishingInviteReaders));
+  expect(syncNow).toHaveBeenCalledWith('actor', 'lost', { saveSelection: false });
 });
 
 it('counts channels with a failed section and warns about each without its links', async () => {
@@ -556,24 +555,4 @@ it('counts channels with a failed section and warns about each without its links
     OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: expect.any(Date) } }],
   } });
   warn.mockRestore();
-});
-
-it.each([
-  ['a person started from the task list', false, ''],
-  ['with these reads switched off', true, 'true'],
-])('gives no publishing account to a full sync %s', async (_name, nightly, disabled) => {
-  process.env.TELEGRAM_PUBLISHING_INVITE_READS_DISABLED = disabled;
-  const syncNow = jest.fn().mockResolvedValue({ status: 'success', steps: [] });
-  const service = new TelegramWorkspaceFullSyncService(
-    {
-      workspace: { findUniqueOrThrow: async () => ({ name: 'W' }) },
-      workspaceMember: { findFirst: async () => ({ userId: 'actor' }) },
-      telegramChannel: { findMany: async () => [channel('c', 'One')] },
-    } as never,
-    { registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }) } as never,
-    { recover: jest.fn() } as never,
-  );
-  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK', nightly } });
-  delete process.env.TELEGRAM_PUBLISHING_INVITE_READS_DISABLED;
-  expect(syncNow).toHaveBeenCalledWith('actor', 'c', { saveSelection: false }, undefined, undefined);
 });

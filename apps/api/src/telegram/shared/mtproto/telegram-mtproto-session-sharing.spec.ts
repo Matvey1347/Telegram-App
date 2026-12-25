@@ -76,37 +76,6 @@ describe('MTProto factory shared physical connection', () => {
     expect(physical.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('never opens a connection for a careful read, even when connecting hangs', async () => {
-    const physical = fakeClient();
-    jest.mocked(TelegramClient).mockClear();
-    jest.mocked(TelegramClient).mockImplementation(() => physical as never);
-    const client = new TelegramMtprotoClient();
-    const careful = (session: string) =>
-      client.createClient({
-        ...config(session),
-        carefulRead: {
-          stoppedBy: () => null,
-          pause: async () => undefined,
-          spend: () => undefined,
-          stop: async () => undefined,
-        },
-      });
-    const hung = deferred<boolean>();
-    physical.connect.mockReturnValue(hung.promise);
-    await expect(careful('careful-read')).rejects.toThrow('No live');
-    expect(TelegramClient).not.toHaveBeenCalled();
-    // A publication is the first and only one to connect.
-    const publication = createTelegramMtprotoSession(config('careful-read'));
-    await expect(careful('careful-read')).rejects.toThrow('No live');
-    hung.resolve(true);
-    const publishing = await publication;
-    const reader = await careful('careful-read');
-    await closeTelegramMtprotoSession(publishing);
-    expect(physical.destroy).toHaveBeenCalledTimes(1);
-    await client.closeClient(reader);
-    expect(physical.connect).toHaveBeenCalledTimes(1);
-  });
-
   it('waits for the pooled session before creating an isolated client with no request retries', async () => {
     const pooled = fakeClient();
     const isolated = fakeClient();

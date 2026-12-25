@@ -1,4 +1,3 @@
-import type { TelegramCarefulRead } from './telegram-careful-reader';
 import { Api } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import type { TelegramMtprotoLocalStandUse } from './telegram-mtproto-local-readonly';
@@ -10,8 +9,6 @@ export type ApiCredentials = { apiId: string; apiHash: string };
 export type SessionParams = ApiCredentials & {
   session?: string;
   localStandUse?: TelegramMtprotoLocalStandUse;
-  /** Reads through an account that also publishes: see carefulTelegramReader. */
-  carefulRead?: TelegramCarefulRead;
 };
 
 export type ImportableTelegramEntity = Api.User | Api.Channel | Api.Chat;

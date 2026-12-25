@@ -41,7 +41,6 @@ import {
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { ChannelInlineAccessChecker } from './channel-inline-access-checker';
 import { recoveryPublisherIds } from './channel-recovery-publishers';
-import { isReadCutShort, type PublishingInviteReaders } from './publishing-invite-readers';
 import { ManagedPostSyncMessage } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 
@@ -560,8 +559,6 @@ export class TelegramChannelAccessService {
     dataType: TelegramChannelDataType,
     requestedAccountId?: string,
     accessReads = new Map<string, Promise<ResolvedTelegramEntity>>(),
-    /** Given only by the nightly full sync: lets publishing accounts read links when nobody else can. */
-    publishers?: PublishingInviteReaders,
   ) {
     const sources = (await this.sourceAccessService.sourcesForChannel(workspaceId, channel.id))
       .filter((source) => source.sourceType === TelegramSourceType.MTPROTO);
@@ -581,7 +578,6 @@ export class TelegramChannelAccessService {
     // A verified admin can still see only their own invites after a transfer.
     let fallback: Awaited<ReturnType<TelegramChannelAccessService['connectedAccount']>> | undefined;
     let discovered = false;
-    let readerBusy = false;
     for (let index = 0; index < candidates.length || (discoverInvites && !discovered); index += 1) {
       if (index === candidates.length) {
         discovered = true;
@@ -599,7 +595,7 @@ export class TelegramChannelAccessService {
         if (!observed) {
           observed = this.mtprotoClient.getPublicChannelInfo({
             ...this.accountCredentials(account), channel: this.mtprotoChannelReference(channel),
-            accessOnly: true, ...(dataType === TelegramChannelDataType.INVITE_LINKS && publishers?.readOptions(account)),
+            accessOnly: true,
           });
           accessReads.set(id, observed);
         }
@@ -632,28 +628,12 @@ export class TelegramChannelAccessService {
         }
         if (dataType === TelegramChannelDataType.STATS && info.canViewStats !== true) continue;
         return account;
-      } catch (error) {
+      } catch {
         // A failed lookup does not prove access was revoked.
-        await publishers?.observe(id, error);
-        readerBusy ||= isReadCutShort(error) &&
-          known.some((source) => source.sourceId === id && source.permissions.canManageInviteLinks);
       }
     }
     if (fallback) return fallback;
-    const skipped = new Set<string>();
-    if (discoverInvites && publishers && !readerBusy) {
-      const publishing = ranked.filter((source) =>
-        source.mtprotoPublishingEnabled !== false && source.permissions.canManageInviteLinks);
-      for (const { sourceId } of publishing) {
-        const blocked = await publishers.blockedBy(sourceId);
-        if (blocked) { skipped.add(blocked); continue; }
-        try {
-          return await this.verifiedSyncAccount(workspaceId, channel, dataType, sourceId, accessReads, publishers);
-        } catch { /* The next publishing administrator may still be able to read. */ }
-      }
-    }
-    throw new BadRequestException(`No connected Telegram account verified for ${dataType}${
-      skipped.size ? `; publishing account skipped: ${[...skipped].join('; ')}` : ''}`);
+    throw new BadRequestException(`No connected Telegram account verified for ${dataType}`);
   }
 
   public accountCredentials(account: EncryptedTelegramAccountCredentials) {

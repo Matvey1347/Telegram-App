@@ -16,7 +16,6 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
-import type { PublishingInviteReaders } from './publishing-invite-readers';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
@@ -159,7 +158,6 @@ export class TelegramChannelHistoricalSyncService {
     dto: HistoricalSyncDto,
     onProgress?: BulkProgressCallback,
     progressStep = { current: 2, total: 8 },
-    publishers?: PublishingInviteReaders,
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -204,11 +202,8 @@ export class TelegramChannelHistoricalSyncService {
           >(),
         }
       : null;
-    const careful = dto.syncInviteLinks ? publishers?.readOptions(account) : undefined;
-    const keepCreatorPhoto = Boolean(careful?.carefulRead);
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
-      ...careful,
       channel: channelReference,
       syncPosts: dto.syncPosts === true,
       syncInviteLinks: dto.syncInviteLinks === true,
@@ -230,7 +225,6 @@ export class TelegramChannelHistoricalSyncService {
             if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; return; }
             const persisted =
               await this.telegramInviteSyncService.persistInviteLinkFromRemote({
-                keepCreatorPhoto,
                 workspaceId,
                 channelId,
                 link,
@@ -272,7 +266,6 @@ export class TelegramChannelHistoricalSyncService {
           }
         : undefined,
     });
-    await publishers?.observe(account.id, ...(historical.inviteLinkWarnings ?? []));
     await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
       onProgress,
       progressStep.current,
@@ -316,7 +309,6 @@ export class TelegramChannelHistoricalSyncService {
           if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; continue; }
           const persisted =
             await this.telegramInviteSyncService.persistInviteLinkFromRemote({
-              keepCreatorPhoto,
               workspaceId,
               channelId,
               link,
@@ -369,7 +361,6 @@ export class TelegramChannelHistoricalSyncService {
             account,
             channelReference,
             trackedLinks,
-            publishers,
             remote,
             importedCount: liveInviteLinkSync.importedCount,
             updatedCount: liveInviteLinkSync.updatedCount,
@@ -379,9 +370,6 @@ export class TelegramChannelHistoricalSyncService {
             onProgress,
             progressStep,
           });
-      } else if (keepCreatorPhoto) {
-        // The ordinary fallback would open a connection of its own.
-        throw new BadRequestException('Telegram returned no invite links');
       } else {
         inviteResult =
           await this.telegramInviteSyncService.syncChannelInviteLinks({

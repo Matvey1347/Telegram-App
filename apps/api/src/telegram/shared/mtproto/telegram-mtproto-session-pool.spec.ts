@@ -56,38 +56,6 @@ describe('shared physical Telegram session pool', () => {
     expect(h.close).toHaveBeenCalledTimes(1);
   });
 
-  it('gives a guest only a connection that is already live', async () => {
-    const h = harness();
-    expect(h.pool.join('session', 'identity')).toBeUndefined();
-    const connecting = deferred<typeof h.physical>();
-    h.open.mockReturnValue(connecting.promise);
-    const publication = h.pool.acquire('session', 'identity', h.open);
-    await Promise.resolve();
-    expect(h.pool.join('session', 'identity')).toBeUndefined();
-    connecting.resolve(h.physical);
-    await publication;
-    expect(h.pool.join('session', 'other identity')).toBeUndefined();
-    expect(h.pool.join('session', 'identity')!.read()).toEqual([]);
-    expect(h.open).toHaveBeenCalledTimes(1);
-  });
-
-  it('neither keeps a connection open for a guest nor closes it with one', async () => {
-    const h = harness();
-    const publication = await h.pool.acquire('session', 'identity', h.open);
-    const left = h.pool.join('session', 'identity')!;
-    const reading = h.pool.join('session', 'identity')!;
-    await h.pool.close(left);
-    expect(() => left.read()).toThrow('closed');
-    expect(h.close).not.toHaveBeenCalled();
-    expect(publication.read()).toEqual([]);
-    // The guest is still reading, but the last real user has left.
-    await h.pool.close(publication);
-    expect(h.close).toHaveBeenCalledTimes(1);
-    expect(() => reading.read()).toThrow('closed');
-    await h.pool.acquire('session', 'identity', h.open);
-    expect(h.open).toHaveBeenCalledTimes(2);
-  });
-
   it('deduplicates concurrent connects and closes only after both borrowers finish', async () => {
     const h = harness();
     const connecting = deferred<typeof h.physical>();

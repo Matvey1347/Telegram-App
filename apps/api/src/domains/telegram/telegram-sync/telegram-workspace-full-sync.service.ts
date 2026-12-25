@@ -17,8 +17,6 @@ import type {
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
-import { publishingInviteReadsDisabled } from '../../../config/publishing-invite-reads-config';
-import { PublishingInviteReaders } from '../telegram-channels/publishing-invite-readers';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
@@ -159,13 +157,6 @@ export class TelegramWorkspaceFullSyncService {
     let failed = 0;
     let skipped = 0;
     let channelsWithErrors = 0;
-    // Only the nightly sync may read links through accounts that also publish.
-    const publishers =
-      input.actor.type === 'SCHEDULED_TASK' &&
-      input.actor.nightly &&
-      !publishingInviteReadsDisabled()
-        ? new PublishingInviteReaders(this.prisma)
-        : undefined;
     const failures: TelegramWorkspaceFullSyncResult['failures'] = [];
 
     for (const [index, channel] of channels.entries()) {
@@ -253,13 +244,14 @@ export class TelegramWorkspaceFullSyncService {
                   stepTotal,
               })
           : undefined;
-        const outcome = await channelService.syncNow(
-          actorUserId,
-          channel.id,
-          payload,
-          channelProgress,
-          publishers,
-        );
+        const outcome = channelProgress
+          ? await channelService.syncNow(
+              actorUserId,
+              channel.id,
+              payload,
+              channelProgress,
+            )
+          : await channelService.syncNow(actorUserId, channel.id, payload);
         // An unrelated partial channel section must not block campaign metrics.
         const windows = dueWindows?.get(channel.id) ?? [];
         const byCampaign = new Map<string, string[]>();

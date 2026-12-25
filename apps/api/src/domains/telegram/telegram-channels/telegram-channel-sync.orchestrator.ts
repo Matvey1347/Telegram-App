@@ -15,7 +15,6 @@ import {
   BulkProgressCallback,
   TelegramChannelSyncSelection,
 } from './telegram-channels.internal';
-import type { PublishingInviteReaders } from './publishing-invite-readers';
 import { TelegramManagedPostRemoteSyncService } from './telegram-managed-post-remote-sync.service';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import { TelegramChannelSyncResultService } from './telegram-channel-sync-result.service';
@@ -49,7 +48,6 @@ export class TelegramChannelSyncOrchestrator {
     channelId: string,
     dto: SyncNowDto = {},
     onProgress?: BulkProgressCallback,
-    publishers?: PublishingInviteReaders,
   ) {
     const syncStartedAt = new Date();
     const startedAt = syncStartedAt.getTime();
@@ -77,7 +75,7 @@ export class TelegramChannelSyncOrchestrator {
     const accountFor = (type: TelegramChannelDataType) => {
       let account = verified.get(type);
       if (!account) {
-        account = this.telegramChannelAccessService.verifiedSyncAccount(workspaceId, channel, type, dto.telegramUserAccountId, accessReads, publishers);
+        account = this.telegramChannelAccessService.verifiedSyncAccount(workspaceId, channel, type, dto.telegramUserAccountId, accessReads);
         verified.set(type, account);
       }
       return account;
@@ -167,22 +165,19 @@ export class TelegramChannelSyncOrchestrator {
         inviteLinks ? 'Importing invite links' : 'Importing historical posts',
       );
       const historicalStartedAt = Date.now();
-      let readerId: string | undefined;
       try {
-        readerId = (await accountFor(dataType)).id;
         const stageResult =
           await this.telegramChannelHistoricalSyncService.syncHistorical(
             userId,
             channelId,
             {
-              telegramUserAccountId: readerId,
+              telegramUserAccountId: (await accountFor(dataType)).id,
               syncInviteLinks: inviteLinks,
               syncPosts: !inviteLinks,
               postLimit,
             },
             onProgress,
             { current: currentStep, total: totalSteps },
-            publishers,
           );
         historical = inviteLinks
           ? { ...historical, ...stageResult, postsUpdated: historical?.postsUpdated ?? 0 }
@@ -215,7 +210,6 @@ export class TelegramChannelSyncOrchestrator {
               ),
         );
       } catch (error) {
-        if (readerId) await publishers?.observe(readerId, error);
         steps.push(
           this.telegramChannelsSupportService.syncStepFailure(
             step,

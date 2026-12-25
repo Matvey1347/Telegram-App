@@ -22,7 +22,6 @@ import {
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { unwrapExportedChatInvite } from './telegram-mtproto-values';
-import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 
 type Dependencies = {
   asImportableTelegramEntity: TelegramMtprotoChannelResolution['asImportableTelegramEntity'];
@@ -62,8 +61,6 @@ export type InviteLinkLookup = {
   joinedUntil?: Date | null;
   includePendingSince?: boolean;
   preferLivePending?: boolean;
-  /** Failed requests, including those the result only reports as unobserved. */
-  onReadError?: (error: unknown) => void;
   knownInvite?: Omit<TelegramInviteLinksResult['links'][number], 'usage' | 'requested'>;
 };
 
@@ -181,10 +178,8 @@ export class TelegramMtprotoInviteLinks {
     let partialPages = !Array.isArray(adminsResult?.admins);
     let attemptedAdmins = 0;
     let loadedLinksCount = 0;
-    const rateLimit = () => warnings.find((text) => getTelegramFloodWaitSeconds(text) !== null);
 
     for (const row of adminRows) {
-      if (rateLimit()) { partialPages = true; break; }
       const adminUserId = this.context.inviteAdminUserId(row);
       const counts = this.context.inviteAdminCounts(row);
       const shouldFetch = counts.active > 0 || counts.revoked > 0;
@@ -316,9 +311,8 @@ export class TelegramMtprotoInviteLinks {
         ]);
         const branchResult = (branch: (typeof branches)[number]) => {
           if (branch.status === 'fulfilled') return branch.value;
-          const wait = getTelegramFloodWaitSeconds(branch.reason);
           warnings.push(
-            wait ? `FLOOD_WAIT_${wait}: an administrator's invite links could not be read.` : `Admin ${adminUserId} invite branch failed: ${this.context.getTelegramErrorCode(branch.reason).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
+            `Admin ${adminUserId} invite branch failed: ${this.context.getTelegramErrorCode(branch.reason).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
           );
           return { links: [], pagesLoaded: 0, complete: false };
         };
@@ -359,7 +353,7 @@ export class TelegramMtprotoInviteLinks {
       }
     }
 
-    const shouldTryGlobalFallback = !rateLimit() &&
+    const shouldTryGlobalFallback =
       expectedTotalLinks > linksByUrl.size &&
       (failedAdmins > 0 || linksByUrl.size === 0) &&
       fallbackAdminUser;
@@ -454,7 +448,7 @@ export class TelegramMtprotoInviteLinks {
       !linksByUrl.size
     ) {
       throw new BadRequestException(
-        rateLimit() ?? 'Telegram invite-link sync failed for every expected administrator.',
+        'Telegram invite-link sync failed for every expected administrator.',
       );
     }
 
@@ -464,14 +458,17 @@ export class TelegramMtprotoInviteLinks {
         ? !entity.creator && Boolean(entity.adminRights)
         : !isCreator);
     return {
-      pendingJoinRequestsCount: rateLimit() ? null : await livePending(client, entity, null, (request) =>
-        this.context.withTimeout(
-          request, this.context.telegramMetadataTimeoutMs, 'Telegram pending join requests lookup',
-        ).catch((error: unknown) => {
-          const wait = getTelegramFloodWaitSeconds(error);
-          if (wait) warnings.push(`FLOOD_WAIT_${wait}: pending join requests could not be read.`);
-          throw error;
-        })),
+      pendingJoinRequestsCount: await livePending(
+        client,
+        entity,
+        null,
+        (request) =>
+          this.context.withTimeout(
+            request,
+            this.context.telegramMetadataTimeoutMs,
+            'Telegram pending join requests lookup',
+          ),
+      ),
       scope:
         limitedToAdmin ||
         failedAdmins > 0 ||
@@ -568,7 +565,6 @@ export class TelegramMtprotoInviteLinks {
           response = await fetchInvite();
         }
       } catch (error) {
-        params.onReadError?.(error);
         // After an owner change Telegram can hide another admin's export entry.
         // The exact-link importer queries can still return verified counters.
         const known = params.knownInvite;
@@ -576,7 +572,7 @@ export class TelegramMtprotoInviteLinks {
           const peer = resolved.peer;
           const run = <T>(request: Promise<T>) => this.context.withTimeout(
             request, this.context.telegramResolveTimeoutMs, 'Telegram invite-link importer lookup',
-          ).catch((failure: unknown) => { params.onReadError?.(failure); throw failure; });
+          );
           const read = (requested: boolean) => readInviteImporterCount(client, peer, requested, run, parsed.inviteLink);
           const period = (requested: boolean) => params.joinedFrom
             ? this.countInviteLinkJoinsInPeriod({
@@ -652,7 +648,7 @@ export class TelegramMtprotoInviteLinks {
 
       const runCount = <T>(request: Promise<T>) => this.context.withTimeout(
         request, this.context.telegramResolveTimeoutMs, 'Telegram invite-link counter lookup',
-      ).catch((failure: unknown) => { params.onReadError?.(failure); throw failure; });
+      );
       const usage = this.context.toFiniteNumber(invite.usage) ??
         await readInviteImporterCount(client, resolved.peer, false, runCount, url);
       const exportedPending = this.context.toFiniteNumber(invite.requested);

@@ -1,8 +1,4 @@
 import {
-  carefulTelegramReader,
-  releaseCarefulReader,
-} from './telegram-careful-reader';
-import {
   readTelegramPostComments,
   type TelegramPostCommentsRequest,
 } from './telegram-mtproto-post-comments';
@@ -18,7 +14,6 @@ import type { TelegramAccountProfile } from '@api/telegram/shared/mtproto/telegr
 import {
   closeTelegramMtprotoSession,
   createTelegramMtprotoSession,
-  joinLiveTelegramMtprotoSession,
   type TelegramMtprotoSessionCredentials,
 } from '@api/telegram/shared/mtproto/telegram-mtproto-session.factory';
 import {
@@ -135,17 +130,11 @@ export class TelegramMtprotoClient {
   }
 
   public async createClient(
-    { apiId, apiHash, session, localStandUse, carefulRead }: SessionParams,
+    { apiId, apiHash, session, localStandUse }: SessionParams,
     signal?: AbortSignal,
     singleRequestAttempt = false,
     handoff?: 'operator-withdrawal',
   ) {
-    // Publishing uses this account too, and must never wait for the read.
-    if (carefulRead)
-      return carefulTelegramReader(
-        joinLiveTelegramMtprotoSession({ apiId, apiHash, session }),
-        carefulRead,
-      );
     const startedAt = this.now();
     this.logger.log(
       `Connecting MTProto client: apiId=${apiId} session=${session ? 'present' : 'empty'}`,
@@ -163,7 +152,7 @@ export class TelegramMtprotoClient {
   }
 
   public async closeClient(client: TelegramClient) {
-    await closeTelegramMtprotoSession(releaseCarefulReader(client));
+    await closeTelegramMtprotoSession(client);
   }
 
   public readonly withTimeout = waitTelegramOperationWithTimeout;

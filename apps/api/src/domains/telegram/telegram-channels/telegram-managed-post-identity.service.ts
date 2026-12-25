@@ -28,7 +28,7 @@ import {
 import { publishedIdentityMatches } from './managed-post-identity-sequences';
 import type { NativeScheduleEvidence } from './managed-post-missed-native-schedule';
 import { selectPublishedIdentityMatch } from './managed-post-identity-match';
-import { telegramPostsBadRequest, UNRESOLVED_POST_LINKS_MESSAGE, UnresolvedManagedPostLinksError } from './telegram-posts.errors';
+import { telegramPostsBadRequest, UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 import {
   updateIdentityIfUnchanged,
   type IdentityWritePost,
@@ -258,7 +258,7 @@ export class TelegramManagedPostIdentityService {
     });
     if (errors.length) {
       throw new UnresolvedManagedPostLinksError(
-        `${UNRESOLVED_POST_LINKS_MESSAGE}: ${errors.join('; ')}.`,
+        `Cannot publish post because some internal post links are unresolved: ${errors.join('; ')}.`,
         errors.length,
       );
     }

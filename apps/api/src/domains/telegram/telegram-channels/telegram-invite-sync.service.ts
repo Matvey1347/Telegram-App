@@ -15,7 +15,6 @@ import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegr
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
-import type { PublishingInviteReaders } from './publishing-invite-readers';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
 import { TelegramInviteCampaignService } from './telegram-invite-campaign.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
@@ -64,8 +63,6 @@ export class TelegramInviteSyncService {
     warnings: string[];
     onProgress?: BulkProgressCallback;
     progressStep: { current: number; total: number };
-    /** The reader did not ask for photos, so a missing one means nothing. */
-    keepCreatorPhoto?: boolean;
   }) {
     const existing = await this.prisma.telegramInviteLink.findUnique({
       where: {
@@ -101,7 +98,6 @@ export class TelegramInviteSyncService {
           },
           update: {
             ...payload,
-            ...(params.keepCreatorPhoto ? { creatorPhotoUrl: undefined } : {}),
             ...(preserveCreator ? {
               creatorUsername: undefined, creatorFirstName: undefined,
               creatorLastName: undefined, creatorPhotoUrl: undefined,
@@ -159,7 +155,6 @@ export class TelegramInviteSyncService {
     account: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['account'];
     trackedLinksRefreshed?: boolean;
     trackedLinks?: Awaited<ReturnType<TelegramInviteSyncService['loadTrackedCampaignLinks']>>;
-    publishers?: PublishingInviteReaders;
     channelReference?: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['channelReference'];
     remote: TelegramInviteLinksResult;
     importedCount: number;
@@ -313,18 +308,11 @@ export class TelegramInviteSyncService {
     const loadAlternatives = () => this.prisma.telegramUserAccountIntegration.findMany({
       where: { workspaceId: params.workspaceId, isActive: true,
         status: TelegramUserAccountStatus.connected, sessionEncrypted: { not: null },
-        // The nightly sync never brings in another publishing account.
-        ...(params.publishers ? { mtprotoPublishingEnabled: false } : {}),
         id: { not: params.account.id } },
     });
     let incompleteCount = 0;
-    // Checked again before every link: publications go first, and a rate limit
-    // or timeout ends the account's link reads. Skipped links keep their data.
-    const paused = async () => params.account.mtprotoPublishingEnabled !== false &&
-      Boolean(await params.publishers?.blockedBy(params.account.id));
-    for (const [index, stored] of tracked.entries()) {
+    for (const stored of tracked) {
       const { url } = stored;
-      if (await paused()) { incompleteCount += tracked.length - index; break; }
       const knownInvite = stored.creatorTelegramUserId ? {
         url, title: stored.name, telegramCreatorUserId: stored.creatorTelegramUserId,
         creatorUsername: stored.creatorUsername, creatorFirstName: stored.creatorFirstName,
@@ -338,9 +326,8 @@ export class TelegramInviteSyncService {
         try {
           const result = await this.mtprotoClient.getChannelInviteLink({
             ...this.telegramChannelAccessService.accountCredentials(account),
-            ...params.publishers?.readOptions(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
-            knownInvite, onReadError: (error) => void params.publishers?.observe(account.id, error),
+            knownInvite,
           });
           detail = {
             ...result,
@@ -350,13 +337,11 @@ export class TelegramInviteSyncService {
               ? { requested: detail.requested, requestedObserved: true } : {}),
           };
           return detail.usageObserved !== false && detail.requestedObserved !== false;
-        } catch (error) {
-          await params.publishers?.observe(account.id, error);
+        } catch {
           return false;
         }
       };
       if (!await read(params.account)) {
-        if (await paused()) { incompleteCount += tracked.length - index; break; }
         const accounts = await (alternatives ??= loadAlternatives());
         const ordered = [...accounts].sort((a, b) =>
           Number(b.telegramUserId === stored.creatorTelegramUserId) -
@@ -382,7 +367,6 @@ export class TelegramInviteSyncService {
           workspaceId: params.workspaceId, channelId: params.channelId, maps,
           link: detail,
           processedCount: 1, totalLinks: 1, warnings: [], progressStep: params.progressStep,
-          keepCreatorPhoto: Boolean(params.publishers?.readOptions(params.account).carefulRead),
         });
         await this.recordSingleInviteObservation(params.workspaceId, params.channelId, observation);
         if (observation.upserted.adCampaignId) params.affectedCampaignIds.add(observation.upserted.adCampaignId);
@@ -410,7 +394,6 @@ export class TelegramInviteSyncService {
       sessionEncrypted: string | null;
       sessionIv: string | null;
       sessionAuthTag: string | null;
-      mtprotoPublishingEnabled?: boolean;
     };
     channelReference: {
       username?: string | null;

@@ -172,25 +172,6 @@ async function acquireOperatorSessionLease(
   }
 }
 
-/** No connection is live, so a read that may not open one does not start. */
-export class TelegramLiveConnectionMissing extends Error {
-  constructor() {
-    super('No live Telegram connection to join');
-  }
-}
-
-/** Joins the account's live connection without opening, holding or closing it. */
-export function joinLiveTelegramMtprotoSession({
-  apiId,
-  apiHash,
-  session,
-}: TelegramMtprotoSessionCredentials) {
-  const client =
-    session && sessions.join(digest(session), digest(`${apiId}:${apiHash}`));
-  if (!client) throw new TelegramLiveConnectionMissing();
-  return client;
-}
-
 export async function createTelegramMtprotoSession(
   credentials: SessionRequest,
   signal?: AbortSignal,
