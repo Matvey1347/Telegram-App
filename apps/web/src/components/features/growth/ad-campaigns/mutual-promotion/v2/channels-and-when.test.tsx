@@ -156,3 +156,20 @@ it("asks the main time only about the days that follow it", async () => {
   expect(await screen.findByRole("button", { name: /^10:00/ })).toBeEnabled();
 });
 
+it("asks each channel about its own day", async () => {
+  const slot = (date: string, time: string, state: "AVAILABLE" | "OCCUPIED") => ({
+    slotId: date + time, scheduledAt: `${date}T${time}:00.000Z`, title: "", kind: "AD" as const, time, timezone: "UTC", state,
+  });
+  // Channel b goes out on Tuesday: 10:00 is free for it on Monday only, 12:00 is taken only where nobody goes.
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({
+    a: [slot("2030-01-14", "10:00", "AVAILABLE"), slot("2030-01-14", "12:00", "AVAILABLE"), slot("2030-01-15", "12:00", "OCCUPIED")],
+    b: [slot("2030-01-14", "10:00", "AVAILABLE"), slot("2030-01-15", "10:00", "OCCUPIED"), slot("2030-01-15", "12:00", "AVAILABLE")],
+  });
+  const exits: Exits = { publisherIds: ["a", "b"], date: "2030-01-14", time: "18:00", post: emptyCrossPromotionPost(), additionalPublisherPosts: [],
+    publisherSettings: { formatIds: {}, dates: { a: "2030-01-14", b: "2030-01-15" }, times: { a: "18:00", b: "18:00" } } };
+  render(<I18nProvider initialLocale="en" preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}>
+    <WhenStep exits={exits} onChange={() => {}} channels={channels} products={products} timezone="UTC" repeatable suggestTime={false} onSuggest={() => {}} onTimeChosen={() => {}} />
+  </QueryClientProvider></I18nProvider>);
+  expect(await screen.findByRole("button", { name: /^10:00/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^12:00/ })).toBeEnabled();
+});

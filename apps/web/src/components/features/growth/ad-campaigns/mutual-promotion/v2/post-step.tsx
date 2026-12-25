@@ -7,7 +7,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
-import { addExit, changeExit, exitDate, exitTime, removeExit, withPostOn, type Exits } from "./exits";
+import { addExit, changeExit, exitDate, exitSlots, exitTime, removeExit, withPostOn, type Exits } from "./exits";
 import { BotButton, PostEditorDialog, SendToMeButton, WizardPostComposer, type WizardBot } from "./post-dialogs";
 import { usePromotionSlots } from "./use-promotion-slots";
 import { PickRow, RowIcon, SlotChips, useCopy } from "./wizard-parts";
@@ -27,7 +27,7 @@ export function PostStep({ exits, mode, channel, bot, timezone, onMode, onExits 
   const ready = hasCrossPromotionPostContent(exits.post);
   const repeat = exits.additionalPublisherPosts.find((item) => item.id === editing);
   // The same days as the time above asks for, so both read one answer of the server.
-  const slots = usePromotionSlots(exits.publisherIds, [exits.date, ...exits.additionalPublisherPosts.map(exitDate)].filter(Boolean), timezone);
+  const slots = usePromotionSlots(exits.publisherIds, exitSlots(exits).map(({ date }) => date), timezone);
   const options = [
     { value: "later", icon: Clock, tone: "bg-neutral-800", title: say("Добавить позже", "Add later"), hint: say("сохраним черновиком, в расписание не встанет", "saved as a draft, not scheduled") },
     { value: "bot", icon: Bot, tone: "bg-sky-950 text-sky-300", title: say("Из бота", "From the bot"), hint: say("перешли пост системному боту", "forward the post to the system bot") },
@@ -54,7 +54,7 @@ export function PostStep({ exits, mode, channel, bot, timezone, onMode, onExits 
           <DateInput value={exitDate(item)} aria-label={`${say("Дата", "Date")}: ${name}`} onChange={(event) => onExits((current) => changeExit(current, item.id, { date: event.target.value }))} />
           <TimeInput value={exitTime(item)} aria-label={`${say("Время", "Time")}: ${name}`} onChange={(event) => onExits((current) => changeExit(current, item.id, { time: event.target.value }))} />
         </div>
-        <div role="group" aria-label={`${say("Слоты", "Slots")}: ${name}`} className={styles.chips}><SlotChips options={slots.options([exitDate(item)])} value={exitTime(item)}
+        <div role="group" aria-label={`${say("Слоты", "Slots")}: ${name}`} className={styles.chips}><SlotChips options={slots.options(exits.publisherIds.map((channelId) => ({ channelId, date: item.settings.dates?.[channelId] || exitDate(item) })))} value={exitTime(item)}
           onPick={(time) => onExits((current) => changeExit(current, item.id, { time }))} /></div>
       </div>;
     })}

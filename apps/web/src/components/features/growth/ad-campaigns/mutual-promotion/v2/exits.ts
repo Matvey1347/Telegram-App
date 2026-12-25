@@ -55,9 +55,9 @@ export function withDay(exits: Exits, date: string): Exits {
 const follows = (item: AdditionalCrossPromotionPublisherPost, time: string) =>
   !item.timeChosen && Object.values(item.settings.times).every((value) => value === time);
 
-/** The days the main time is asked for: a repeat with its own time takes no part. */
-export const followingDays = (exits: Exits) =>
-  [exits.date, ...exits.additionalPublisherPosts.filter((item) => follows(item, exits.time)).map(exitDate)].filter(Boolean);
+/** Where the main time goes: every channel on its own day. A repeat with its own time takes no part. */
+export const followingSlots = (exits: Exits) =>
+  exitSlots({ ...exits, additionalPublisherPosts: exits.additionalPublisherPosts.filter((item) => follows(item, exits.time)) }).filter(({ date }) => date);
 
 /** Repeats follow the main time until a person sets their own, even if it is the same hour. */
 export function withTime(exits: Exits, time: string): Exits {

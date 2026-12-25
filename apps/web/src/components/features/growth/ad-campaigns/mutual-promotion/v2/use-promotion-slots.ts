@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
-import { commonAdSlotOptions, commonAdSlotOptionsForDates } from "../../../common-ad-slot-options";
+import { commonAdSlotOptions } from "../../../common-ad-slot-options";
 
 const DAY = 86_400_000;
 type Slot = { channelId: string; date: string; time: string };
@@ -32,23 +32,23 @@ export function usePromotionSlots(channelIds: readonly string[], dates: readonly
       occurrence.time === slot.time && channelLocalDateKey(occurrence.scheduledAt, timezone) === slot.date);
     return item ? [{ ...slot, title: item.postTitle ?? "" }] : [];
   });
+  /** Every saved slot of these channel days that is still ahead: free in all of them, or taken by a post. */
+  const options = (places: readonly Pick<Slot, "channelId" | "date">[]) => {
+    const saved = places.map((place) => ({ ...place, slots: commonAdSlotOptions([place.channelId], place.date, local) }));
+    return [...new Set(saved.flatMap(({ slots }) => slots.map(({ time }) => time)))].sort().flatMap((time) => {
+      const ahead = saved.filter(({ date }) => !isPastSlot({ date, time }, timezone)).map((place) => ({ ...place, state: place.slots.find((item) => item.time === time)?.state }));
+      const busy = ahead.find(({ state }) => state === "OCCUPIED");
+      if (busy) return [{ time, taken: true, title: takenAt([{ channelId: busy.channelId, date: busy.date, time }])[0]?.title ?? "" }];
+      return ahead.length === saved.length && ahead.every(({ state }) => state === "AVAILABLE") ? [{ time, taken: false, title: "" }] : [];
+    });
+  };
   return {
+    options,
+    /** The times of `options` that can be chosen. */
+    freeOn: (places: readonly Pick<Slot, "channelId" | "date">[]) => options(places).filter(({ taken }) => !taken).map(({ time }) => time),
     loading: query.isFetching && !query.data,
     failed: query.isError,
     retry: () => void query.refetch(),
-    /** Times still ahead and free in every chosen channel on each of these days, all of them within `dates`. */
-    freeOn: (asked: readonly string[]) => commonAdSlotOptionsForDates(ids, [...asked], local).map(({ time }) => time)
-      .filter((time) => asked.every((date) => !isPastSlot({ date, time }, timezone))),
-    /** Every saved slot of these days that is still ahead: free in all channels on all of them, or taken by a post. */
-    options: (dates: readonly string[]) => {
-      const perDay = dates.map((date) => ({ date, slots: commonAdSlotOptions(ids, date, local) }));
-      return [...new Set(perDay.flatMap(({ slots }) => slots.map(({ time }) => time)))].sort().flatMap((time) => {
-        const ahead = perDay.filter(({ date }) => !isPastSlot({ date, time }, timezone)).map(({ date, slots }) => ({ date, state: slots.find((item) => item.time === time)?.state }));
-        const busy = ahead.find(({ state }) => state === "OCCUPIED");
-        if (busy) return [{ time, taken: true, title: ids.flatMap((channelId) => takenAt([{ channelId, date: busy.date, time }]))[0]?.title ?? "" }];
-        return ahead.length === perDay.length && ahead.every(({ state }) => state === "AVAILABLE") ? [{ time, taken: false, title: "" }] : [];
-      });
-    },
     /** Who already stands on one of these exact slots. */
     takenAt,
   };

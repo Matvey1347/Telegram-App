@@ -10,7 +10,7 @@ import { Button, Select } from "@/components/ui/v2/primitives";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
-import { chosenFormat, commonFormats, exitDate, exitSlots, followingDays, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
+import { chosenFormat, commonFormats, exitDate, exitSlots, followingSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
 import { Avatar, Fold, SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -47,10 +47,11 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const dates = [exits.date, ...exits.additionalPublisherPosts.map(exitDate)].filter(Boolean);
   const week = [0, 1, 2, 3, 4, 5].map((days) => addDays(today, days));
   const days = [...week, ...new Set(dates.filter((date) => !week.includes(date)))];
-  const slots = usePromotionSlots(exits.publisherIds, dates, timezone);
+  // A channel may have a day of its own, so the slots are asked for every day anything goes out.
+  const slots = usePromotionSlots(exits.publisherIds, exitSlots(exits).map(({ date }) => date), timezone);
   const planned = exitSlots(exits), taken = slots.takenAt(planned);
   const past = planned.some((slot) => isPastSlot(slot, timezone));
-  const following = followingDays(exits), options = slots.options(following), free = slots.freeOn(following);
+  const following = followingSlots(exits), options = slots.options(following), free = slots.freeOn(following);
   const custom = !options.some(({ time }) => time === exits.time), single = dates.length === 1;
   const later = single ? free.find((time) => time > exits.time) : undefined;
   const formats = commonFormats(exits.publisherIds, products), format = chosenFormat(exits.publisherIds, exits.publisherSettings, products);
