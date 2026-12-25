@@ -15,15 +15,12 @@ import {
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import { TelegramPostEngagement } from "./telegram-post-engagement";
 import type { TelegramPostEngagementMetrics } from "@telegram-system/shared";
-import { normalizeTelegramFormattedHtml } from "./telegram-formatted-html";
 import { telegramPreviewPlainText } from "./telegram-post-preview-markup";
 import { useI18n } from "@/providers/i18n-provider";
 import { TelegramPostMediaPreview } from "./telegram-post-media-preview";
 import { EditableTelegramPreviewText } from "./editable-telegram-preview-text";
 import {
-  handlePreviewContentClick,
   RenderedPreviewText,
-  TELEGRAM_PREVIEW_TEXT_CLASS,
   useRetainedCustomEmojiPacks,
 } from "./telegram-post-preview-content";
 import { hasPremiumEmoji, PreviewEmojiPacks } from "./telegram-preview-emoji-packs";
@@ -142,7 +139,7 @@ export function TelegramPostPreview({
 
   return (
     <aside className="min-w-0">
-      {!customEmojiPacks && hasPremiumEmoji(text, buttonRows) ? (
+      {!customEmojiPacks && hasPremiumEmoji(`${text}\n${formattedHtml ?? ""}`, buttonRows) ? (
         <PreviewEmojiPacks onPacks={setLoadedPacks} />
       ) : null}
       <div className={compact ? undefined : "sticky top-4"}>
@@ -274,21 +271,14 @@ function TelegramMessageBubble({
               onUndo={onUndo}
               onRedo={onRedo}
             />
-          ) : formattedHtml &&
-            !/tg-emoji|tg:\/\/emoji/i.test(`${formattedHtml}\n${text}`) ? (
-            <div
-              className={TELEGRAM_PREVIEW_TEXT_CLASS}
-              dangerouslySetInnerHTML={{
-                __html: normalizeTelegramFormattedHtml(
-                  formattedHtml,
-                  t("telegram.posts.editorComponents.preview.copyCode"),
-                ),
-              }}
-              onClick={handlePreviewContentClick}
-            />
           ) : (
             <RenderedPreviewText
               text={text}
+              formattedHtml={
+                /tg:\/\/emoji/i.test(`${formattedHtml}\n${text}`)
+                  ? null
+                  : formattedHtml
+              }
               customEmojiPacks={customEmojiPacks}
             />
           )}

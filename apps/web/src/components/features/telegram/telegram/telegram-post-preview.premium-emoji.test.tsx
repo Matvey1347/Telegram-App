@@ -40,6 +40,29 @@ it("draws the premium icon of a button", async () => {
     .toHaveAttribute("src", "https://cdn.test/star.webp"));
 });
 
+/** Imported from Telegram: the text is plain, the emoji and the formatting are only in the HTML. */
+const imported = {
+  text: "⭐ Big news here",
+  formattedHtml: '<tg-emoji emoji-id="123">⭐</tg-emoji> <b>Big news</b> <a href="https://example.test">here</a><img src=x onerror="alert(1)">',
+};
+
+it("draws the premium emoji of an imported post and keeps its formatting", async () => {
+  const body = preview(imported).querySelector(".telegram-preview-text")!;
+  await waitFor(() => expect(body.querySelector(".tg-custom-emoji > img"))
+    .toHaveAttribute("src", "https://cdn.test/star.webp"));
+  expect(body.querySelector("b")).toHaveTextContent("Big news");
+  expect(body.querySelector("a")).toHaveAttribute("href", "https://example.test");
+  expect(body.querySelector("[onerror]")).toBeNull();
+});
+
+it("keeps the symbol and the formatting of an imported post when its pack is not added", async () => {
+  request.mockResolvedValue({ packs: [] });
+  const body = preview(imported).querySelector(".telegram-preview-text")!;
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(body.querySelector(".tg-custom-emoji")).toHaveTextContent("⭐");
+  expect(body.querySelector("b")).toHaveTextContent("Big news");
+});
+
 it("asks for nothing without premium emoji or when the page passed the packs", () => {
   expect(preview({}).textContent).toContain("Plain news ⭐");
   const passed = preview({ text: "![⭐](tg://emoji?id=123) News", customEmojiPacks: packs });

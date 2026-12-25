@@ -12,7 +12,7 @@ import { workspaceKeys } from "@/lib/query-keys";
 /** Whether the preview needs the packs at all: a post without Premium emoji asks the server nothing. */
 export function hasPremiumEmoji(text: string, buttonRows: TelegramPostButtonRows) {
   return (
-    text.includes("tg://emoji") ||
+    /tg:\/\/emoji|<tg-emoji/i.test(text) ||
     buttonRows.some((row) => row.some((button) => Boolean(button.iconCustomEmojiId)))
   );
 }
