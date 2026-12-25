@@ -95,6 +95,28 @@ describe("post window of the day board", () => {
     expect(!!screen.queryByRole("link", { name: "Open the post" })).toBe(link);
   });
 
+  it.each([
+    ["a refusal, the only draft is gone", refusal("The draft changed"), "gone", "The draft changed"],
+    ["a refusal, the list cannot be read", refusal("The draft changed"), "unread", "The draft changed"],
+    ["a lost answer, the only draft is gone", lost, "gone", "not confirmed"],
+    ["a lost answer, the draft is still listed", lost, "listed", "not confirmed"],
+  ])("keeps the reason on the screen after %s", async (_name, error, list, shown) => {
+    api.slotDrafts.mockResolvedValue({ drafts: [draft("d1")], sameTypeSkipped: 0 });
+    api.replaceScheduledPost.mockRejectedValue(error);
+    show();
+    press("Replace with another post");
+    await screen.findByText("Text of d1");
+    api.managedPost.mockResolvedValue(here);
+    if (list === "unread") api.slotDrafts.mockRejectedValue(new Error("List failed"));
+    else api.slotDrafts.mockResolvedValue({ drafts: list === "gone" ? [] : [draft("d1"), draft("d2")], sameTypeSkipped: 0 });
+    press("Replace");
+    await waitFor(() => expect(api.slotDrafts).toHaveBeenCalledTimes(2));
+    if (list === "unread") await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+    else if (error !== lost) await screen.findByText("No ready posts.");
+    expect((await screen.findAllByRole("alert"))[0]).toHaveTextContent(shown);
+    if (error === lost) expect(screen.queryByRole("button", { name: /^(Replace|Another one)$/ })).toBeNull();
+  });
+
   it("says why ready posts with buttons are missing", async () => {
     api.slotDrafts.mockResolvedValue({ drafts: [draft("d1")], sameTypeSkipped: 0, withButtonsSkipped: 2 });
     show();

@@ -11,6 +11,8 @@ import { isAnsweredRefusal } from "@/lib/http/api-progress";
 import { telegramPostKeys } from "@/lib/query-keys";
 import styles from "./post-window.module.css";
 
+/** Nobody knows yet whether the replacement happened, so it is not offered again. */
+class UnconfirmedReplacement extends Error {}
 const reason = (error: Error) => (isAxiosError(error) ? apiErrorMessage(error) : error.message);
 
 /** Another ready post of the channel takes the time of this one, which returns to drafts. */
@@ -42,17 +44,20 @@ export function ReplacePost({ postId, channelId, at, channel, ru, onBusy, onSett
         const [post, old] = await Promise.all([draft.id, postId].map((id) => telegramChannelsApi.managedPost(channelId, id).catch(() => null)));
         const stands = post && ["SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(post.status) && Date.parse(post.scheduledAt ?? "") === Date.parse(at);
         if (!stands || old?.status !== "DRAFT")
-          throw new Error(t("Ответ сервера не пришёл, замена не подтверждена. Проверьте пост на доске.", "The server did not answer, so the replacement is not confirmed. Check the post on the board."));
+          throw new UnconfirmedReplacement(t("Ответ сервера не пришёл, замена не подтверждена. Проверьте пост на доске.", "The server did not answer, so the replacement is not confirmed. Check the post on the board."));
       }
     },
     onSuccess: onDone,
     onSettled: async () => { onBusy(false); await onSettled(); },
   });
-  if (read.isError) return <p role="alert" className={styles.failure}>{apiErrorMessage(read.error)}</p>;
-  if (!read.data) return <p role="status">{t("Ищу готовые посты…", "Looking for ready posts…")}</p>;
+  // The list is read again after a failure and may lose its last post: the reason stays.
+  const failure = replace.error && <p role="alert" className={styles.failure}>{reason(replace.error)}</p>;
+  if (replace.error instanceof UnconfirmedReplacement) return failure;
+  if (read.isError) return <>{failure}<p role="alert" className={styles.failure}>{apiErrorMessage(read.error)}</p></>;
+  if (!read.data) return <>{failure}<p role="status">{t("Ищу готовые посты…", "Looking for ready posts…")}</p></>;
   const skipped = read.data.withButtonsSkipped;
   const buttons = !!skipped && <p>{t(`Посты с кнопками не показаны (${skipped}): их нельзя поставить на замену.`, `Posts with buttons are not shown (${skipped}): they cannot be a replacement.`)}</p>;
-  if (!draft) return <div className={styles.channel}>{(!skipped || !!read.data.sameTypeSkipped) && <p>{read.data.sameTypeSkipped
+  if (!draft) return <div className={styles.channel}>{failure}{(!skipped || !!read.data.sameTypeSkipped) && <p>{read.data.sameTypeSkipped
     ? t("Нет подходящего поста: готовые того же типа, что соседние.", "No suitable post: the ready ones are of the same type as those next to it.")
     : t("Нет готовых постов.", "No ready posts.")}</p>}{buttons}</div>;
   return <div className={styles.channel}>
@@ -63,7 +68,7 @@ export function ReplacePost({ postId, channelId, at, channel, ru, onBusy, onSett
     </Button>}
     {buttons}
     <p>{t("Этот пост встанет на то же время, а прежний вернётся в черновики.", "This post takes the same time, and the old one returns to drafts.")}</p>
-    {replace.error && <p role="alert" className={styles.failure}>{reason(replace.error)}</p>}
+    {failure}
     <Button loading={replace.isPending} onClick={() => replace.mutate()}>{t("Заменить", "Replace")}</Button>
   </div>;
 }
