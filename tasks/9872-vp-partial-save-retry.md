@@ -3,7 +3,7 @@ id: 9872
 title: "ВП: после частичного сохранения окно остаётся открытым для повтора"
 project: nexeloq
 stage: 1
-status: blocked
+status: accepting
 order: 9872
 depends: [9715]
 links: "#2031"
@@ -25,6 +25,4 @@ estimate: 1
 открытым, данные на месте, повтор отправляет те же данные; полный успех закрывает окно и очищает черновик, как
 раньше. Оба дизайна. Регрессии ВП из `docs/telegram/PUBLICATION_RELIABILITY.md` зелёные.
 
-Статус blocked (ревью, 2 раунда, PR #2287): не покрыто, что окно календаря (publication-calendar-event-editor) ведёт себя так же при частичном сохранении через свой редактор, и что полный успех очищает черновик (проверка не добавлена).
-
-Раунд 2 ревью: полный успех теперь проверяет очистку черновика (spy на clearCurrentDraft). Открыто: V2 PromotionWizard в фоновом сценарии не покрыт. Тест в v2 падает на шаге «Who is the partner?» (валидация имени партнёра, заполнение поля не проходит); нужен готовый фикстур полного черновика для мастера.
+Локальная приёмка: фоновые partial/retry сценарии проверены в классическом окне и V2 PromotionWizard. В обоих случаях окно остаётся открытым, данные сохраняются, повтор отправляет тот же payload; полный успех закрывает окно и очищает черновик. Проверены `cross-promotion-plan-modal.test.tsx`, `promotion-wizard.test.tsx`, а также регрессии due scheduler, managed reconciliation, VP lifecycle, publication send journal и Telegram transport из `PUBLICATION_RELIABILITY.md`. Статус accepting до проверки после деплоя.
