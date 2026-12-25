@@ -3,7 +3,7 @@ id: 9960
 title: "Пост с картинкой выходит, даже если Телеграм не смог взять её по ссылке"
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 9960
 depends: []
 links: ""
@@ -23,3 +23,6 @@ estimate: 1
 Приёмка: в тестовом канале пост с картинкой от 5 до 10 МБ через бота выходит один раз.
 
 Регрессия: `telegram-managed-post-publisher-bot-photo.spec.ts`, `telegram-managed-post-bot-photo-upload.spec.ts`.
+
+Проверено на проде 25.12.2026 (#2318): в «Test 2» пост с картинкой 6,1 МБ вышел через бота один раз с первой
+попытки, следующий номер сообщения в канале не занят. Тестовый пост удалён.
