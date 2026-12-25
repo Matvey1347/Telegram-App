@@ -8,7 +8,7 @@ import {
 } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { CreateTelegramAdSaleCheckoutDto } from './dto';
+import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPlacementDto } from './dto';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 
 function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
@@ -214,6 +214,32 @@ describe('TelegramAdSalesCheckoutService', () => {
     await service.create('user-1', dto);
     expect(tx.transaction.create).not.toHaveBeenCalled();
     expect(tx.telegramAdSale.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['LATER', undefined, 'LATER'],
+    ['NONE', undefined, 'NONE'],
+    [undefined, undefined, null],
+    ['LATER', 'post-1', null],
+  ] as const)('saves the plan %s of a placement with the published post %s as %s', async (postPlan, telegramPostId, saved) => {
+    const { service, prisma, tx } = setup();
+    const dto = checkoutDto();
+    const [placement] = dto.placements;
+    prisma.telegramPost.findMany.mockResolvedValue([
+      { id: 'post-1', telegramChannelId: placement.telegramChannelId, postDate: new Date() },
+    ]);
+    await service.create('user-1', { ...dto, placements: [{ ...placement, postPlan, telegramPostId }] });
+    expect(tx.telegramAdSalePlacement.create.mock.calls[0][0].data.postPlan).toBe(saved);
+  });
+
+  it('accepts only the known plans, or none', () => {
+    const errors = (postPlan?: unknown) =>
+      validateSync(plainToInstance(CreateTelegramAdSaleCheckoutPlacementDto, { ...checkoutDto().placements[0], postPlan }))
+        .map((error) => error.property);
+    expect(errors('LATER')).toEqual([]);
+    expect(errors(null)).toEqual([]);
+    expect(errors()).toEqual([]);
+    expect(errors('SOON')).toEqual(['postPlan']);
   });
 
   it('rejects an external sale that has placements or lacks a client', async () => {

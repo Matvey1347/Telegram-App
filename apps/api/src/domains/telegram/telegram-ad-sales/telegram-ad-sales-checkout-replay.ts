@@ -119,7 +119,10 @@ export function assertCheckoutReplayMatches(
               saved.topDurationMinutesSnapshot ===
                 requested.topDurationMinutes) &&
             (saved.telegramChannelNetworkId ?? null) ===
-              (requested.telegramChannelNetworkId ?? null),
+              (requested.telegramChannelNetworkId ?? null) &&
+            // Older clients do not send it, and a post ends it; otherwise the choice would be lost silently.
+            (!requested.postPlan || Boolean(requested.telegramPostId) || saved.postPlan === requested.postPlan ||
+              (!saved.postPlan && Boolean(saved.managedPostId || saved.telegramPostId))),
         );
         if (match < 0) return false;
         remaining.splice(match, 1);
