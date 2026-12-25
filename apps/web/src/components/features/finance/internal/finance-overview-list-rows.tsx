@@ -28,7 +28,8 @@ export function FinanceTransactionRow({
 }) {
   const i18n = useOptionalI18n();
   const category = i18n && transaction.categoryRef ? categoryName(transaction.categoryRef, i18n.t) : transaction.categoryRef?.name || transaction.category;
-  const title = (i18n ? operationTitle(transaction, i18n.t) : transaction.description) || (transaction.categoryRef && category) || (i18n?.t("common.financeRow.transaction") ?? "Transaction");
+  // Only a server-written description is translated; a deal's own name or a typed text stays as it was.
+  const title = (i18n && transaction.systemDescription ? operationTitle(transaction, i18n.t) : transaction.description) || (transaction.categoryRef && category) || (i18n?.t("common.financeRow.transaction") ?? "Transaction");
   const linkedPayment = transaction.adSalePayment;
   const canEditLinked = linkedPayment && linkedAdSaleEditable(linkedPayment);
   const signed = (amount: number | string) => String(transaction.type === "expense" ? -Number(amount) : amount);
