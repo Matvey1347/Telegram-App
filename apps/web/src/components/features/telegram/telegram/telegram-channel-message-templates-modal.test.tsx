@@ -345,6 +345,26 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(emoji.closest("[class*='grid-cols-[auto_minmax(0,1fr)]']")).not.toBeNull();
   });
 
+  it("draws the default views icon in the new design and keeps a chosen one", async () => {
+    mocks.design = "v2";
+    const user = userEvent.setup();
+    const { unmount } = renderModal({ russian: true });
+    await user.click(await screen.findByText("All Channels"));
+    await user.click(screen.getByRole("tab", { name: "Просмотры" }));
+    const drawn = screen.getByRole("button", { name: "Выбрать значок просмотров" });
+    expect(drawn.querySelector("svg.lucide-eye")).not.toBeNull();
+    expect(drawn.textContent).toBe("");
+    unmount();
+
+    mocks.list.mockResolvedValue([{ ...savedTemplate, viewsEmoji: "👀" }]);
+    renderModal({ russian: true });
+    await user.click(await screen.findByText("All Channels"));
+    await user.click(screen.getByRole("tab", { name: "Просмотры" }));
+    const chosen = screen.getByRole("button", { name: "Выбрать значок просмотров" });
+    expect(chosen.querySelector("svg")).toBeNull();
+    expect(chosen).toHaveTextContent("👀");
+  });
+
   it("speaks Russian on the Prices tab and keeps only the variables hint", async () => {
     mocks.design = "v2";
     const user = userEvent.setup();
@@ -475,5 +495,6 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(
       screen.getByRole("button", { name: "Choose views emoji" }).closest(".sm\\:grid-cols-2"),
     ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Choose views emoji" })).toHaveTextContent("👁");
   });
 });

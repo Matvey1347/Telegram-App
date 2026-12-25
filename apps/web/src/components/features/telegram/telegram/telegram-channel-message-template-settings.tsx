@@ -28,6 +28,7 @@ import { TelegramCustomEmojiPacksModal } from "./telegram-custom-emoji-packs-mod
 import { resolveTemplateInviteLink } from "./telegram-channel-message-template-format";
 import { customEmojiToken } from "./telegram-custom-emoji";
 import { useMessageTemplateText } from "./use-message-template-text";
+import { ViewsEmojiV2 } from "./v2/views-emoji-v2";
 
 type Layout = ReturnType<typeof readTelegramChannelMessageTemplateLayout>;
 type SourceChannels = Awaited<
@@ -410,7 +411,11 @@ export function TelegramChannelMessageTemplateSettings({
                 onClick={() => setPremiumEmojiPickerOpen(true)}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-lg hover:border-blue-500 hover:bg-neutral-800"
               >
-                {displayEmoji(viewsEmoji || "👁")}
+                {v2 ? (
+                  <ViewsEmojiV2 value={displayEmoji(viewsEmoji || "👁")} />
+                ) : (
+                  displayEmoji(viewsEmoji || "👁")
+                )}
               </button>
             </FormField>
             <FormField label={say("messageTemplates.views.round")}>
