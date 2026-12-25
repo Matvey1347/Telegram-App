@@ -34,7 +34,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
     adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
-  const link = sale.clientLink?.advertiserId === sale.selectedAdvertiserId && (sale.clientLink.linkId || Object.keys(sale.clientLink.own).length) ? sale.clientLink : null;
+  const link = sale.clientLink && sale.clientLink.advertiserId === sale.selectedAdvertiserId && (sale.clientLink.linkId || Object.keys(sale.clientLink.own).length) ? sale.clientLink : null;
   const account = accounts.find(item => item.id === sale.accountId);
   const ready = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft)).length;
   const posts = choice === "later" || !ready ? t("newSale.postLater")
