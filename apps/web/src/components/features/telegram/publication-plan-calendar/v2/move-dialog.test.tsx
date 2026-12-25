@@ -5,7 +5,6 @@ import { expect, it, vi } from "vitest";
 import { telegramAdSalesApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
-import type { DashboardAdPlacement } from "@telegram-system/shared";
 import { MoveDialog } from "./move-dialog";
 
 vi.mock("@/hooks/use-auth",()=>({useAuth:()=>({workspace:{id:"w",access:{isOwner:true}}})}));
@@ -18,7 +17,7 @@ vi.mock("@/lib/features/growth/telegram-ad-sales-query",()=>({
 vi.mock("@/lib/api",()=>({telegramAdSalesApi:{
   updatePlacement:vi.fn(),getSale:vi.fn().mockResolvedValue({placements:[{id:"ad",telegramChannelId:"a",
     scheduledAt:"2099-01-02T11:00:00.000Z",status:"RESERVED",updatedAt:"original"}]}),
-},telegramPublicationSchedulesApi:{occurrences:vi.fn().mockResolvedValue([]),dashboardCalendar:vi.fn().mockResolvedValue({
+},telegramPublicationSchedulesApi:{occurrences:vi.fn().mockResolvedValue([]),adTop:vi.fn().mockResolvedValue({startedAt:null}),dashboardCalendar:vi.fn().mockResolvedValue({
   placements:[],adSlotsByChannel:{},publications:[{
     channelId:"b",kind:"CONTENT",id:"busy",at:"2099-01-03T11:00:00.000Z",title:"Other",status:"SCHEDULED",
   }],
@@ -81,9 +80,7 @@ it("resolves dashboard-only placement versions and refreshes recognition and ana
 });
 
 it("says how long an ad stays on top and still lets the person move the post there", async ()=>{
-  vi.mocked(api.dashboardCalendar).mockResolvedValueOnce({ adSlotsByChannel:{},publications:[],carriedTops:[],placements:[{
-    id:"ad",channelId:"a",title:"Ad",scheduledAt:"2099-01-03T10:00:00.000Z",publishedAt:null,deletedAt:null,topMinutes:60,
-  } as DashboardAdPlacement] });
+  vi.mocked(api.adTop).mockResolvedValue({ startedAt:"2099-01-03T10:00:00.000Z" });
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
   render(<QueryClientProvider client={client}><MoveDialog initial="2099-01-03" zone="Europe/Kyiv" close={vi.fn()} done={vi.fn()}
     p={{ru:true,period:"week",today:"2099-01-02",now:0,days:[],day:"2099-01-03",channels:[{id:"a",title:"First"}],

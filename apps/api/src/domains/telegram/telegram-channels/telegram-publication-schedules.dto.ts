@@ -50,6 +50,10 @@ export class TelegramPublicationScheduleAssignmentInputDto {
   selectedSlotIds?: string[];
 }
 
+export class TelegramPublicationAdTopQueryDto {
+  @IsDateString() at!: string;
+}
+
 export class TelegramPublicationOccurrenceQueryDto {
   @IsDateString() from!: string;
   @IsDateString() to!: string;

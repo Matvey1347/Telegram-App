@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { TelegramChannelAdTop } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
 /**
@@ -39,4 +40,20 @@ export async function slotsOutsideAdTops<
     (_, index) =>
       !tops.some((top) => times[index] >= +top.at && times[index] < +top.until),
   );
+}
+
+/**
+ * The ad a post a person puts at `at` would push down. No age cut-off: a sold
+ * promise may last longer than a day.
+ */
+export async function readAdTopAt(
+  db: PrismaService,
+  scope: { workspaceId: string; telegramChannelId: string },
+  at: Date,
+): Promise<TelegramChannelAdTop> {
+  const [row] = await db.$queryRaw<{ at: Date | null }[]>`
+    SELECT max(s.at) AS at ${soldAdTops}
+      AND p."workspaceId" = ${scope.workspaceId} AND p."telegramChannelId" = ${scope.telegramChannelId}
+      AND s.at < ${at} AND ${adTopUntil} > ${at}`;
+  return { startedAt: row?.at?.toISOString() ?? null };
 }
