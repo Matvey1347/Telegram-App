@@ -6,6 +6,18 @@ import { expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 
+const draftSpy = vi.hoisted(() => ({ clearCurrentDraft: vi.fn() }));
+vi.mock("@/hooks/use-workspace-modal-drafts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-workspace-modal-drafts")>();
+  return {
+    ...actual,
+    useWorkspaceModalDrafts: (...args: Parameters<typeof actual.useWorkspaceModalDrafts>) => {
+      const drafts = actual.useWorkspaceModalDrafts(...args);
+      return { ...drafts, clearCurrentDraft: () => { draftSpy.clearCurrentDraft(); drafts.clearCurrentDraft(); } };
+    },
+  };
+});
+
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
 }));
@@ -419,6 +431,7 @@ it.each([["hosted", true], ["direct", false]])(
     await act(async () => {});
     const fieldValues = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).map((field) => field.value);
     const valuesBefore = fieldValues();
+    draftSpy.clearCurrentDraft.mockClear();
     await waitFor(() => {
       fireEvent.click(submitButton());
       expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -426,12 +439,15 @@ it.each([["hosted", true], ["direct", false]])(
     await act(async () => {});
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(fieldValues()).toEqual(valuesBefore);
+    expect(draftSpy.clearCurrentDraft).not.toHaveBeenCalled();
     expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
     expect(submitButton()).toBeEnabled();
+    draftSpy.clearCurrentDraft.mockClear();
     fireEvent.click(submitButton());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
     expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
     await act(async () => {});
+    expect(draftSpy.clearCurrentDraft).toHaveBeenCalledTimes(1);
     if (hosted) expect(screen.queryByRole("dialog")).toBeNull();
     localStorage.removeItem("selected-workspace-id");
   },
@@ -442,11 +458,13 @@ it("R9872: a fully saved hosted window closes after submit", async () => {
   const onSubmit = vi.fn().mockResolvedValue(undefined);
   renderDraftPlan(onSubmit, true);
   await act(async () => {});
+  draftSpy.clearCurrentDraft.mockClear();
   await waitFor(() => {
     fireEvent.click(submitButton());
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
   await act(async () => {});
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(draftSpy.clearCurrentDraft).toHaveBeenCalledTimes(1);
   localStorage.removeItem("selected-workspace-id");
 });
