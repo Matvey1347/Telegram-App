@@ -503,8 +503,9 @@ async function main([cmd, ...rest]) {
         // A failed update is recorded (stderr goes to /dev/null under launchd), not dropped.
         const checkout = refreshCheckout(ROOT);
         recordCheckout(dir, checkout);
-        if (!checkout.ok) console.error(`checkout: ${checkout.reason}`);
-        // This process still runs the code it loaded: publish with the new code on the next run.
+        // A failed update is not published with old code under a new SHA: the reason is recorded
+        // and shown in the digest, and the next tick retries. A moved checkout publishes on the next run.
+        if (!checkout.ok) { console.error(`checkout: ${checkout.reason}`); return; }
         if (checkout.moved) { console.error("site: checkout updated, publishes on the next run"); return; }
         const sha = mainSha();
         const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
