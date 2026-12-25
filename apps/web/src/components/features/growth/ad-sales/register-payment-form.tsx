@@ -25,7 +25,6 @@ export function RegisterPaymentForm({
   onCancel,
   onSubmit,
   busy = false,
-  idempotencyKey,
 }: {
   sale: TelegramAdSale;
   accounts: Account[];
@@ -34,11 +33,10 @@ export function RegisterPaymentForm({
   onCancel: () => void;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
-  idempotencyKey?: string;
 }) {
   const { t } = useDealText();
-  const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change } =
-    useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, idempotencyKey, onSubmit });
+  const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change, unconfirmed } =
+    useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, onSubmit });
 
   return (
     <div className="space-y-4">
@@ -62,6 +60,7 @@ export function RegisterPaymentForm({
           {t("dealCard.payment.unallocated", { amount: `${allocation.unallocatedAmount} ${payment.currency}` })}
         </p>
       ) : null}
+      {unconfirmed ? <p role="status" className="text-sm text-amber-300">{t("dealCard.payment.unconfirmed")}</p> : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
       <div className="flex justify-end gap-2">
         <Button

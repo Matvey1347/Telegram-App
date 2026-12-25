@@ -72,13 +72,11 @@ export function DealFinanceTransaction({
   const dealCurrency = sale.settlementCurrency;
   const { pending, changing, changeError, editorAccounts, confirmCurrencyChange, keepCurrency, patchPayment } =
     useDealCurrencyChange({ sale, accounts, onChangeCurrency, onPayment });
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [sending, setSending] = useState(false);
   const createPayment = async (payload: RegisterPaymentPayload) => {
     setSending(true);
     try {
       await onCreatePayment?.(payload);
-      setIdempotencyKey(crypto.randomUUID());
     } finally {
       setSending(false);
     }
@@ -186,7 +184,6 @@ export function DealFinanceTransaction({
             defaultCurrency={sale.settlementCurrency}
             paymentTimezone={paymentTimezone}
             onCancel={toggle}
-            idempotencyKey={idempotencyKey}
             onSubmit={createPayment}
           /> : null}
         </div>

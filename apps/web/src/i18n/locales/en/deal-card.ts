@@ -83,6 +83,7 @@ const dealCard = {
   "dealCard.payment.cancel": "Cancel",
   "dealCard.payment.invalidTime": "Choose a valid payment date and time.",
   "dealCard.payment.error": "Could not create the finance transaction.",
+  "dealCard.payment.unconfirmed": "The last attempt got no answer. Check the payment and send it again: it will not be recorded twice.",
   "dealCard.payment.saving": "Saving…",
   "dealCard.payment.submit": "Create transaction",
   "dealCard.allocation.pending": "Allocation changes to save: {changes}.",

@@ -84,6 +84,7 @@ const dealCard = {
   "dealCard.payment.cancel": "Отмена",
   "dealCard.payment.invalidTime": "Укажите верные дату и время оплаты.",
   "dealCard.payment.error": "Не удалось записать оплату.",
+  "dealCard.payment.unconfirmed": "Прошлая отправка осталась без ответа. Проверьте оплату и отправьте ещё раз: дважды она не запишется.",
   "dealCard.payment.saving": "Сохраняем…",
   "dealCard.payment.submit": "Записать оплату",
   "dealCard.allocation.pending": "Изменится распределение: {changes}.",
