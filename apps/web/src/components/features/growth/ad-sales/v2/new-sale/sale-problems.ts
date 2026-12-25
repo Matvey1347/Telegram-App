@@ -1,11 +1,21 @@
 import { isExternalAdSaleClientContact } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
-import { isValidZonedDateTimeInput } from "@/lib/features/growth/telegram-ad-sales";
+import { isValidZonedDateTimeInput, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
+import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
+import { isTimeUnanswered } from "../../ad-sale-placement-time";
+import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { NewSale } from "./shared";
 
 export type SaleStepId = "who" | "lead" | "owner" | "where" | "when" | "price" | "post";
+
+/** Nobody has chosen this time yet, or it is not a time at all. */
+export const isTimeWrong = (item: SalePlacementDraft) => isTimeUnanswered(item) || !isValidZonedDateTimeInput(item.date, item.time);
+
+/** The price of this placement is why the sale has no right total. */
+export const isPriceWrong = (sale: NewSale, item: SalePlacementDraft) => sale.networkPricing.mode === "per-placement" &&
+  ["newSale.problem.amount", "newSale.problem.split"].includes(saleProblem(sale, "price") ?? "") && !(toNumber(item.agreedPrice) > 0);
 
 /** The controller's own `canSubmit` rules, split by question, so each one is explained where it is answered. */
 export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | null {
@@ -15,7 +25,7 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
     case "who":
       if (sale.selectedAdvertiserId) return null;
       if (sale.externalSale) return isExternalAdSaleClientContact(contact) ? null : "newSale.problem.contact";
-      return !contact || isValidTelegramUsernameInput(contact) ? null : "newSale.problem.username";
+      return !contact || isValidTelegramUsernameInput(contact) || isAdSaleClientName(contact) || isExternalAdSaleClientContact(contact) ? null : "newSale.problem.username";
     case "lead":
       // The number is never read in a currency it was not given in; an older draft does not say which one that was.
       if (sale.leadPricing.price.trim() && !sale.leadPricing.currency) return "newSale.problem.leadCurrencyUnknown";

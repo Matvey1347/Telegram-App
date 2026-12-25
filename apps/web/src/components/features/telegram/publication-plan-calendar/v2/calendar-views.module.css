@@ -31,14 +31,16 @@
 .event[data-regular=true] { display:flex; border:0; background:transparent; color:var(--gray); min-height:32px; }
 .event[data-regular=true] :is(.time,.mosaic,.info small) { display:none; }
 @media(pointer:coarse) { .slot,.event { min-height:44px; } }
-.avatar { display:block; flex:none; width:40px; height:40px; border-radius:12px; overflow:hidden; font-size:14px; }
+/* A channel is a circle; only the small tiles of a group stay square. */
+.avatar { display:block; flex:none; width:40px; height:40px; border-radius:50%; overflow:hidden; font-size:14px; }
 .avatar>div { width:100%; height:100%; border:none; border-radius:0; }
 .avatar img { border-radius:0; }
 .letter { display:grid; place-items:center; width:100%; height:100%; color:#fff; font-weight:660; }
 .mosaic { display:grid; flex:none; width:40px; height:40px; gap:2px; border-radius:12px; overflow:hidden; }
 .mosaic:has(>span+span) { grid-template-columns:repeat(2,1fr); grid-auto-rows:1fr; }
 .mosaic>span { width:100%; height:100%; min-height:0; border-radius:4px; font-size:8px; }
-.mosaic>span:only-child { font-size:14px; }
+.mosaic>span:only-child { font-size:14px; border-radius:50%; }
+.mosaic:not(:has(>span+span)) { border-radius:50%; }
 .mosaic[data-count="3"]>span:first-child { grid-row:span 2; }
 .extra { display:grid; place-items:center; background:var(--color-neutral-950); color:var(--color-neutral-300); font-weight:640; }
 .channel>a { display:grid; place-items:center; flex:none; width:44px; height:44px; }

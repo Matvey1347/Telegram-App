@@ -7,7 +7,8 @@
 .page [data-v2-section-tabs] nav > *::after { margin-inline: 10px; }
 .page :global(.nx-select).sort { width: auto; gap: 8px; border-color: var(--nx-line); font-size: 14px; font-weight: 560; }
 .page .sort > svg { margin-left: 0; }
-.cta { width: 100%; margin-bottom: 14px; font-weight: 600; }
+.direction { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--nx-line); border-radius: 12px; color: var(--nx-ink); }
+.direction:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .page .tiles b[data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="good"], .sheet [data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="bad"], .sheet [data-tone="bad"] { color: var(--color-rose-300); }
@@ -26,7 +27,8 @@
 .top { display: flex; align-items: center; gap: 12px; }
 .row > svg { flex: none; color: var(--color-neutral-600); }
 .avatar { flex: none; font-size: 14px; font-weight: 660; }
-.avatar > div { width: 40px; height: 40px; border: 0; border-radius: 12px; }
+/* A channel is a circle everywhere, with a photo or with letters. */
+.avatar > div { width: 40px; height: 40px; border: 0; border-radius: 50%; }
 .letters { display: grid; place-items: center; width: 100%; height: 100%; background: hsl(var(--h) 45% 32%); color: #fff; }
 .grow { flex: 1; min-width: 0; }
 .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-ink); font-size: 15px; font-weight: 640; }

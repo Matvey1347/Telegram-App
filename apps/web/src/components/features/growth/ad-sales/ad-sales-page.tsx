@@ -15,6 +15,7 @@ import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-cale
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
+import { SalesHeader } from "@/components/features/growth/ad-sales/v2/sales-header";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
@@ -54,8 +55,10 @@ export function AdSalesPage() {
   return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
+const SUBTITLE = "See every available and booked advertising slot across your Telegram channels.";
+
 function LegacyAdSalesPage() {
-  const SalesView = useIsV2() ? SalesListV2 : SalesTab;
+  const isV2 = useIsV2(), SalesView = isV2 ? SalesListV2 : SalesTab;
   const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
@@ -408,27 +411,29 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     selectedSaleQuery.data?.id === selectedSaleId
       ? selectedSaleQuery.data
       : null;
+  const openNewSale = () => {
+    setAdSaleSeedSlot(null);
+    setAdSaleModalOpen(true);
+  };
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
-      <PageHeader
-        title="Selling"
-        subtitle="See every available and booked advertising slot across your Telegram channels."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap"
-              onClick={() => {
-                setAdSaleSeedSlot(null);
-                setAdSaleModalOpen(true);
-              }}
-            >
-              <Plus size={18} />
-              {t("crmClients.sellAd")}
-            </Button>
-          </div>
-        }
-      />
+      {isV2 ? (
+        <SalesHeader title="Selling" subtitle={SUBTITLE} onCreate={openNewSale} />
+      ) : (
+        <PageHeader
+          title="Selling"
+          subtitle={SUBTITLE}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
+                <Plus size={18} />
+                {t("crmClients.sellAd")}
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       <CrmNavigation />
       {tab === "calendar" ? (
@@ -492,10 +497,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           rates={rates}
           onOpenSale={setSelectedSaleId}
           onPayLeads={() => setPayLeadsOpen(true)}
-          onCreateSale={() => {
-            setAdSaleSeedSlot(null);
-            setAdSaleModalOpen(true);
-          }}
+          onCreateSale={openNewSale}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(
