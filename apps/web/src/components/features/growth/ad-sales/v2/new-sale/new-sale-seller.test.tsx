@@ -41,12 +41,31 @@ it("keeps the current user as the seller when the first question is left before 
   await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
   press(/^Next/);
   await screen.findByRole("textbox", { name: "Channel owner" });
-  await act(async () => { answer([{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }]); });
   type("Channel owner", "@publisher");
   press(/^Next/);
   type("Amount received", "125");
   press(/^Next/);
   press("Record the sale");
-  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
+  await screen.findByRole("alert");
+  await act(async () => { answer([{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }]); });
+  await waitFor(() => { press("Record the sale"); expect(onSubmit).toHaveBeenCalledOnce(); });
   expect(onSubmit.mock.calls[0][0]).toMatchObject({ assignedMemberId: "member-1" });
+});
+
+it("chooses the current seller after resuming a draft saved before members loaded", async () => {
+  let answer!: (list: object[]) => void;
+  members.select.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  const render = () => renderWithI18n(<AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><QueryClientProvider client={new QueryClient()}>
+    <AdSaleModal open onClose={vi.fn()} accounts={[]} channels={[]} networks={[]} productsByChannelId={{}} defaultCurrency="UAH"
+      workspaceTimezone="UTC" onLoadPublishedPosts={vi.fn()} onRequestQuotePreview={vi.fn()} onSearchAdvertisers={vi.fn().mockResolvedValue([])} onSubmit={vi.fn()} />
+  </QueryClientProvider></AppearanceProvider>);
+  const first = render();
+  type(/Client/, "client@example.com");
+  first.unmount();
+  render();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  press("Back");
+  await act(async () => { answer([{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }]); });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Sold by" })).toHaveTextContent("Sam"));
 });

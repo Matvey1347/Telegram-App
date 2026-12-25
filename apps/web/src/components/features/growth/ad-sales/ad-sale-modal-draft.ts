@@ -13,6 +13,7 @@ export type AdSaleModalDraft = {
   advertiserContact: string;
   selectedAdvertiserId: string | null;
   assignedMemberId: string;
+  sellerChosen?: boolean;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
   accountId: string;

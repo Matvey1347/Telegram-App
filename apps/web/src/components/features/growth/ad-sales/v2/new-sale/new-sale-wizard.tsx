@@ -84,8 +84,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
   });
   const resume = (form: AdSaleModalDraft) => {
-    // A draft keeps every answer it has, "nobody" as the seller too.
-    originTouchedRef.current = sellerTouchedRef.current = true;
+    // Older drafts kept no choice marker, so preserve their existing seller answer.
+    originTouchedRef.current = true;
+    sellerTouchedRef.current = form.sellerChosen ?? true;
     setChoice(null);
     setEdited(true);
     setViewingSaved(false);
@@ -124,6 +125,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     if (creating.current || isAdSaleCheckoutUncertain()) return false;
     creating.current = true;
     try {
+      if (!assignedMemberId && !sellerTouchedRef.current) return { message: t("newSale.notReady") };
       // The typed client may still be looked up; the sale goes out with the answer, and then the form stays as sent.
       const ready = await search.settle();
       if (!ready.canSubmit) return { message: t("newSale.notReady") };
@@ -153,7 +155,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
       <WhoStep sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
-        onSeller={id => { sellerTouchedRef.current = true; onEdit(); sale.setAssignedMemberId(id); }}
+        onSeller={id => { sellerTouchedRef.current = true; sale.setSellerChosen(true); onEdit(); sale.setAssignedMemberId(id); }}
         onPayLeads={() => { close(); router.push(PAY_LEADS_PAGE); }}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),

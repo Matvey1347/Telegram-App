@@ -47,6 +47,7 @@ export function defaultAdSaleAccountId(
 }
 
 type AdSalePlacementSession = {
+  trackSellerChoice: boolean;
   postMode: "shared" | "individual" | "none";
   setPostMode: Dispatch<SetStateAction<"shared" | "individual" | "none">>;
   placements: SalePlacementDraft[];
@@ -74,6 +75,7 @@ export function useAdSaleModalSession(
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice,
   }: AdSalePlacementSession,
 ) {
   const [leads, setLeads] = useState(false);
@@ -92,6 +94,7 @@ export function useAdSaleModalSession(
     TelegramAdvertiser[]
   >([]);
   const [assignedMemberId, setAssignedMemberId] = useState("");
+  const [sellerChosen, setSellerChosen] = useState(false);
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
   const [accountId, setAccountId] = useState("");
@@ -145,6 +148,7 @@ export function useAdSaleModalSession(
         "",
       selectedAdvertiserId: initialAdvertiser?.id ?? null,
       assignedMemberId: "",
+      ...(trackSellerChoice ? { sellerChosen: false } : {}),
       saleOrigin: "DIRECT",
       financeSkipped: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
@@ -177,6 +181,7 @@ export function useAdSaleModalSession(
     initialTime,
     productsByChannelId,
     workspaceTimezone,
+    trackSellerChoice,
   ]);
 
   const restoreDraft = useCallback(
@@ -200,6 +205,7 @@ export function useAdSaleModalSession(
       setSelectedAdvertiserId(draft.selectedAdvertiserId);
       setAdvertiserMatches([]);
       setAssignedMemberId(draft.assignedMemberId);
+      setSellerChosen(draft.sellerChosen ?? true);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
       accountManuallySelectedRef.current = Boolean(draft.accountId);
@@ -233,6 +239,7 @@ export function useAdSaleModalSession(
       advertiserContact,
       selectedAdvertiserId,
       assignedMemberId,
+      ...(trackSellerChoice ? { sellerChosen } : {}),
       saleOrigin,
       financeSkipped,
       accountId, paymentDate, paymentTime,
@@ -252,6 +259,8 @@ export function useAdSaleModalSession(
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
+      sellerChosen,
+      trackSellerChoice,
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
@@ -323,6 +332,8 @@ export function useAdSaleModalSession(
     setAdvertiserMatches,
     assignedMemberId,
     setAssignedMemberId,
+    sellerChosen,
+    setSellerChosen,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
