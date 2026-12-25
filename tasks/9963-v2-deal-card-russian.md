@@ -1,9 +1,5 @@
 ---
-<<<<<<<< HEAD:tasks/9882-v2-deal-card-russian.md
-id: 9882
-========
 id: 9963
->>>>>>>> t3/9858-deal-card-hooks:tasks/9963-v2-deal-card-russian.md
 title: "Сделки v2: карточка целиком на русском и инициалы клиентов"
 project: nexeloq
 stage: 2
