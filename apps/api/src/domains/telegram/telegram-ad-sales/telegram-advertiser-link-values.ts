@@ -109,7 +109,7 @@ export const linkError = (error: unknown) =>
     ? duplicateLink()
     : error;
 
-/** Stops a link that is already in a live channel before anything is asked about it. */
+/** Stops a link that is already in a live channel before its name is asked for. */
 export async function refuseSavedLink(
   db: Prisma.TransactionClient,
   client: Client,

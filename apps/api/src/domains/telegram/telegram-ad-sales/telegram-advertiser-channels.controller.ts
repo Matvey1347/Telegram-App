@@ -58,17 +58,6 @@ export class TelegramAdvertiserChannelsController {
     return this.channels.rename(user.sub, id, channelId, dto.title);
   }
 
-  /** Reads the channel from Telegram again, when a person asks. */
-  @Post(':channelId/check')
-  async check(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Param('channelId') channelId: string,
-  ) {
-    await this.authorization.requireEditContact(user.sub, id);
-    return this.channels.check(user.sub, id, channelId);
-  }
-
   @Post(':channelId/archive')
   async archive(
     @CurrentUser() user: JwtUser,

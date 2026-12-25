@@ -35,10 +35,6 @@ export type TelegramAdvertiserChannel = {
   photoUrl: string | null;
   /** The same channel in our own list, when it is there. */
   telegramChannelId: string | null;
-  /** Whether an account of the workspace can make links there; null while unknown. */
-  access: "ADMIN" | "NONE" | null;
-  /** When `access` was last established; a check that failed leaves both as they were. */
-  accessCheckedAt: string | null;
   archivedAt: string | null;
   /** Over all of its links, archived ones too. */
   lastUsedAt: string | null;
@@ -46,28 +42,12 @@ export type TelegramAdvertiserChannel = {
   links: TelegramAdvertiserLink[];
 };
 
-/** Why the link did not show its channel. */
-export type TelegramAdvertiserChannelProblem =
-  | "EXPIRED"
-  | "NOT_FOUND"
-  | "LIMITED"
-  | "UNAVAILABLE"
-  | "NO_ACCOUNT"
-  /** Every connected account publishes, and those are never used to look around. */
-  | "ACCOUNTS_PUBLISH"
-  | "NOT_TELEGRAM";
-
 /** Sent as `code` of the 422 answer: the person has to name the channel. */
 export const CLIENT_CHANNEL_NAME_REQUIRED = "CHANNEL_NAME_REQUIRED";
 
-export type TelegramAdvertiserChannelCheck = {
-  channel: TelegramAdvertiserChannel;
-  problem: TelegramAdvertiserChannelProblem | null;
-};
-
 /** A channel is saved together with its first link. */
 export type TelegramAdvertiserChannelInput = {
-  /** Left out, the name is read from Telegram by the link. */
+  /** Needed unless the link leads to a channel of the workspace. */
   title?: string;
   url: string;
   linkName?: string | null;

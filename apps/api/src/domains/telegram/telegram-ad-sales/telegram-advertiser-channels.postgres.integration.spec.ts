@@ -15,7 +15,6 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
   let workspaceId: string;
   let links: TelegramAdvertiserLinksService;
   let channels: TelegramAdvertiserChannelsService;
-  const lookup = { find: jest.fn() };
   const client = async () =>
     (
       await db.telegramAdvertiser.create({
@@ -44,13 +43,8 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
     } as never;
     links = new TelegramAdvertiserLinksService(db as never, workspace);
-    channels = new TelegramAdvertiserChannelsService(
-      db as never,
-      workspace,
-      lookup as never,
-    );
+    channels = new TelegramAdvertiserChannelsService(db as never, workspace);
   });
-  beforeEach(() => lookup.find.mockReset().mockResolvedValue({}));
   afterAll(async () => {
     if (workspaceId) await db.workspace.delete({ where: { id: workspaceId } });
     await db?.$disconnect();
@@ -219,85 +213,94 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     ]);
   });
 
-  it('names the channel as Telegram does, and asks for a name when it cannot', async () => {
+  const ownChannel = (
+    telegramChatId: string | null,
+    urls: string[] = [],
+    workspace = workspaceId,
+  ) =>
+    db.telegramChannel.create({
+      data: {
+        workspaceId: workspace,
+        title: 'Our channel',
+        photoUrl: 'https://example.com/ours.png',
+        username: `own_${randomUUID().slice(0, 8)}`,
+        telegramChatId,
+        inviteLinks: {
+          create: urls.map((link) => ({
+            workspaceId: workspace,
+            url: link,
+            name: link,
+          })),
+        },
+      },
+    });
+
+  it("knows the workspace's own channel by its public name or an invite link", async () => {
     const dima = await client();
-    lookup.find.mockResolvedValueOnce({
-      title: 'From Telegram',
-      photoUrl: 'data:image/webp;base64,AA',
-      telegramChatId: '501',
-      access: 'NONE',
+    const invite = randomUUID();
+    const own = await ownChannel('-100701', [`https://t.me/+${invite}`]);
+    const byName = await channels.create('user', dima, {
+      url: `https://t.me/${own.username!.toUpperCase()}`,
     });
-    const seen = await channels.create('user', dima, { url: 't.me/+Seen' });
-    expect(seen).toMatchObject({
-      title: 'From Telegram',
-      photoUrl: 'data:image/webp;base64,AA',
-      access: 'NONE',
+    expect(byName).toMatchObject({
+      title: 'Our channel',
+      photoUrl: 'https://example.com/ours.png',
+      telegramChannelId: own.id,
     });
-    lookup.find.mockResolvedValueOnce({ problem: 'EXPIRED' });
-    await expect(
-      channels.create('user', dima, { url: 't.me/+Expired' }),
-    ).rejects.toMatchObject({
-      response: { code: 'CHANNEL_NAME_REQUIRED', problem: 'EXPIRED' },
+    // The second link leads to the same channel, archived or not.
+    await channels.setArchived('user', dima, byName.id, true);
+    const byInvite = await channels.create('user', dima, {
+      url: `t.me/joinchat/${invite}`,
     });
-    expect(await channels.list('user', dima)).toHaveLength(1);
-    // Named by a person: saved without asking Telegram again.
-    await add(dima, 'By hand', 't.me/+Expired');
-    expect(lookup.find).toHaveBeenLastCalledWith(
-      workspaceId,
-      ['t.me/+Expired'],
-      false,
+    expect(byInvite).toMatchObject({ id: byName.id, archivedAt: null });
+    expect(byInvite.links).toHaveLength(2);
+  });
+
+  it('asks for the name of any other channel and saves it as typed', async () => {
+    const dima = await client();
+    const invite = `t.me/+${randomUUID()}`;
+    const { id: other } = await db.workspace.create({
+      data: { name: `foreign-${randomUUID()}` },
+    });
+    try {
+      // Another workspace's channel is not ours to show.
+      await ownChannel('-100702', [`https://${invite}`], other);
+      await expect(
+        channels.create('user', dima, { url: invite }),
+      ).rejects.toMatchObject({ response: { code: 'CHANNEL_NAME_REQUIRED' } });
+      expect(await channels.list('user', dima)).toEqual([]);
+      expect(await add(dima, 'By hand', invite)).toMatchObject({
+        title: 'By hand',
+        photoUrl: null,
+        telegramChannelId: null,
+      });
+    } finally {
+      await db.workspace.delete({ where: { id: other } });
+    }
+  });
+
+  it('puts two links to one chat, added at the same moment, into one channel', async () => {
+    const dima = await client();
+    const invites = Array.from({ length: 4 }, () => `t.me/+${randomUUID()}`);
+    await ownChannel(
+      '-100703',
+      invites.map((link) => `https://${link}`),
     );
+    const saved = await Promise.all(
+      invites.map((link) => channels.create('user', dima, { url: link })),
+    );
+    expect(new Set(saved.map((channel) => channel.id)).size).toBe(1);
+    const [channel, ...rest] = await channels.list('user', dima);
+    expect(rest).toEqual([]);
+    expect(channel.links).toHaveLength(4);
   });
 
-  it('puts a second link to a channel the client has into that channel', async () => {
-    const dima = await client();
-    lookup.find.mockResolvedValue({ title: 'Same', telegramChatId: '502' });
-    const first = await channels.create('user', dima, { url: 't.me/+S1' });
-    await channels.setArchived('user', dima, first.id, true);
-    const second = await channels.create('user', dima, { url: 't.me/+S2' });
-    expect(second).toMatchObject({ id: first.id, archivedAt: null });
-    expect(second.links).toHaveLength(2);
-  });
-
-  it('asks nothing about a link that is already saved', async () => {
+  it('says a saved link is a duplicate before it asks for a name', async () => {
     const dima = await client();
     await add(dima, 'One', 't.me/+Known');
-    lookup.find.mockClear();
     await expect(
       channels.create('user', dima, { url: 't.me/joinchat/Known' }),
     ).rejects.toThrow('This client already has this link');
-    expect(lookup.find).not.toHaveBeenCalled();
-  });
-
-  it('checks the access again once a minute and keeps the name a person gave', async () => {
-    const dima = await client();
-    const channel = await add(dima, 'My name', 't.me/+Check');
-    await links.create('user', dima, {
-      channelId: channel.id,
-      url: 't.me/+Check2',
-    });
-    lookup.find.mockReset().mockResolvedValue({
-      title: 'Telegram name',
-      telegramChatId: '503',
-      access: 'ADMIN',
-    });
-    const at = new Date('2026-12-25T12:00:00Z');
-    const again = await channels.check('user', dima, channel.id, at);
-    expect(again).toMatchObject({
-      problem: null,
-      channel: { title: 'My name', access: 'ADMIN' },
-    });
-    expect(lookup.find).toHaveBeenCalledTimes(1);
-    // Any link of the channel may answer for it.
-    const [[, urls]] = lookup.find.mock.calls as [[string, string[]]];
-    expect([...urls].sort()).toEqual(['t.me/+Check', 't.me/+Check2']);
-    await channels.check('user', dima, channel.id, new Date(+at + 30_000));
-    expect(lookup.find).toHaveBeenCalledTimes(1);
-    await channels.check('user', dima, channel.id, new Date(+at + 61_000));
-    expect(lookup.find).toHaveBeenCalledTimes(2);
-    await expect(
-      channels.check('user', await client(), channel.id),
-    ).rejects.toThrow('Channel not found');
   });
 
   it('keeps a live link in use when its merged copy was in an archived channel', async () => {

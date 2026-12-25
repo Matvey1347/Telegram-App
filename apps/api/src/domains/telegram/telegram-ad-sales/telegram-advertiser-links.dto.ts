@@ -19,7 +19,7 @@ export class UpdateTelegramAdvertiserLinkDto {
 }
 
 export class CreateTelegramAdvertiserChannelDto {
-  /** Left out, the name is read from Telegram by the link. */
+  /** Needed unless the link leads to a channel of the workspace. */
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   /** The link the channel is added by becomes its first one. */
   @IsString() @MaxLength(512) url!: string;

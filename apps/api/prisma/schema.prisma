@@ -3070,11 +3070,6 @@ model TelegramAdvertiserLink {
   @@index([advertiserChannelId])
 }
 
-enum TelegramAdvertiserChannelAccess {
-  ADMIN
-  NONE
-}
-
 /// A channel of a client, mostly private and not ours. Any number of links lead to it.
 model TelegramAdvertiserChannel {
   id                String    @id @default(cuid())
@@ -3086,9 +3081,6 @@ model TelegramAdvertiserChannel {
   telegramChatId    String?
   /// The same channel in our own list, when it is there.
   telegramChannelId String?
-  /// Whether an account of the workspace can make links there; empty while unknown.
-  access            TelegramAdvertiserChannelAccess?
-  accessCheckedAt   DateTime?
   archivedAt        DateTime?
   createdByUserId   String?
   createdAt         DateTime  @default(now())
