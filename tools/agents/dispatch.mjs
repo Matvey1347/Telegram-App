@@ -142,7 +142,7 @@ function sh(cmd, args, opts = {}) {
 // Whole known lines only: an error that merely mentions such a phrase stays.
 const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
   /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
-  /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
+  /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}Claude: недельный темп /, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
 const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|(?:(?:Bearer|Basic)\s+)?[^\s"',;&}]+)/gi;
 const oneLine = (text) => String(text)
   .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
@@ -161,7 +161,7 @@ function failureReason(e) {
   if (line) return oneLine(line);
   if (e.status == null) return oneLine(e.message);
   // Only notices were printed: the last one may still explain the exit.
-  const last = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !/^over budget #/.test(l)).at(-1);
+  const last = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !/^over budget #/.test(l) && !/^ {2}Claude: недельный темп /.test(l)).at(-1);
   return oneLine(`delegate exit code ${e.status}${last ? `: ${last}` : ", no error text"}`);
 }
 
@@ -175,6 +175,7 @@ export function launchOutcome(run) {
     return parsed.threadId && !parsed.error ? { started: true, threadId: parsed.threadId } : { started: false, reason: "no-thread" };
   } catch (e) {
     if (e.status === 75) return { started: false, reason: "limits" };
+    if (e.status === 76) return { started: false, reason: "pace" };
     return { started: false, reason: failureReason(e) };
   }
 }

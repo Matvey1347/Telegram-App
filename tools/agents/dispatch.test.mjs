@@ -305,6 +305,24 @@ test("a started launch clears earlier failures; account limits stop the pass and
   assert.match(warned[0], /finish:2 not started: limits/);
 });
 
+test("pace-blocked ordinary work does not stop a later critical launch", () => {
+  const paceError = Object.assign(new Error("exit"), { status: 76 });
+  const blocked = launchOutcome(() => { throw paceError; });
+  assert.equal(blocked.reason, "pace");
+  const state = {};
+  const launch = [{ lane: "build", task: t(1, "queued") }, { lane: "build", task: t(2, "queued", { title: "публикация" }) }];
+  const result = launchAll({ launch, state, start: ({ task }) => task.id === 1 ? blocked : { started: true }, save: () => {}, now: () => 9, warn: () => {} });
+  assert.deepEqual(result.started, ["build:2"]);
+  assert.equal(state["fail:build:1"], 9);
+});
+
+test("pace warning is not mistaken for a provider failure", () => {
+  const error = Object.assign(new Error("exit"), { status: 1, stderr: "  Claude: недельный темп 75% выше допустимых 60% (цель 87%)\nError: failed\n" });
+  assert.equal(launchOutcome(() => { throw error; }).reason, "Error: failed");
+  error.stderr = "  Claude: недельный темп 75% выше допустимых 60% (цель 87%)\n";
+  assert.equal(launchOutcome(() => { throw error; }).reason, "delegate exit code 1, no error text");
+});
+
 test("a task that failed to start waits like an attempt, without using one up", () => {
   const now = 10_000_000_000;
   const ids = (status, state) => plan({ tasks: [t(1, status)], threads: [], now, state, load: 1 }).launch.length;

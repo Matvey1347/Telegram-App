@@ -462,7 +462,8 @@ async function main() {
   const trial = config.astraTrial;
   const trialState = readJson(TRIAL_STATE, {});
   const pace = weeklyPace(config.accounts?.claude?.pace, usage.accounts?.find(a => a.id === "claude"));
-  if (pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct))
+  const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
+  if (paceBlocked)
     console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
   const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
@@ -538,6 +539,10 @@ async function main() {
   if (rejected) {
     console.log(JSON.stringify(rejected, null, 2));
     process.exit(1);
+  }
+  if (paceBlocked && !opts.critical && opts.tier !== "critical" && opts.tier !== "review" && opts.kind !== "review") {
+    console.error("Claude закрыт по недельному темпу; Codex недоступен.");
+    process.exit(76);
   }
   console.error(
     "Every provider is out of usage. Run `delegate.mjs status` for when they come back.",
