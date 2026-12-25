@@ -630,6 +630,20 @@ connected CRM-sync account (the CRM copy still works with the transport
 closed). At 1000 photo-less clients the backlog drains three per two minutes
 of actual use.
 
+### Client channel preview by link (task 9940)
+
+`TelegramAdvertiserChannelLookupService` has no timer: it runs when a person adds
+a client's channel without typing a name, or presses the check on it. The
+workspace's own channels answer first with two reads and no Telegram call. Only
+then connected accounts are asked one after another, at most five and none after
+eight seconds: one `CheckChatInvite` or `ResolveUsername` and at most one small
+photo each, five seconds per call. It never joins and sends no join request. An
+expired or unknown link and a flood wait stop the pass at once; the first admin
+found ends it. A check tries at most three links of the channel and runs once a
+minute per channel (`accessCheckedAt`). A typed name asks Telegram nothing, so
+the channel is saved with Telegram closed. The photo is a webp of at most 6 KB in
+the row. Nothing is logged: the request holds the invite.
+
 ### CRM conversation history deletion
 
 Deletion uses the connected Telegram account and runs only after explicit
