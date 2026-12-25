@@ -46,6 +46,13 @@ beforeEach(() => {
 });
 
 describe("v2 deal window", () => {
+  it("says that the only placement did not go out, even when its post carries no error", () => {
+    const missed = { ...deal, placements: [{ ...deal.placements[0], status: "MISSED", scheduledAt: "2020-03-01T10:00:00.000Z", managedPostId: "m" }] };
+    render(card(missed as unknown as TelegramAdSale));
+    expect(screen.getByText("not published")).toBeInTheDocument();
+    expect(screen.queryByText("publication pending")).toBeNull();
+  });
+
   it("keeps a payment typed halfway through Back and sends exactly that payment", async () => {
     render(card());
     fireEvent.click(button("Record payment"));

@@ -72,6 +72,7 @@ export function placementStateText(placement: Placement, now: number, ru: boolea
     return say("publication failed", "публикация не удалась");
   }
   const post = hasLinkedPlacementPost(placement);
+  if (post && placement.status === "MISSED" && !placement.publishedAt) return say("not published", "не вышло");
   const until = new Date(placement.scheduledAt).getTime() - now;
   if (!placement.publishedAt && until > 0) {
     return `${post ? say("publishes in", "выйдет через") : say("starts in", "начнётся через")} ${span(until, ru)}`;
