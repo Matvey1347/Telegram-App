@@ -149,7 +149,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const busy = background ? background.pending : props.busy;
   const uncertain = isAdSaleCheckoutUncertain();
   const postChoice = choice ?? postChoiceOf(sale);
-  const member = members.data?.find(item => item.id === sale.assignedMemberId)?.user.name;
+  const member = members.data?.find(item => item.id === sale.assignedMemberId);
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
     initialAdvertiser: props.initialAdvertiser, member });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
