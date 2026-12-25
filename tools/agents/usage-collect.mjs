@@ -26,6 +26,7 @@ export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config"
 export const USAGE_FILE = join(STATE_DIR, "usage-state.json");
 const HISTORY_FILE = join(STATE_DIR, "usage-history.jsonl");
 const WEEK_MS = 7 * 24 * 3600 * 1000;
+const RECENT_DAYS = 7;
 
 // Relative cost of a token kind, close to list-price ratios. Only the ratio
 // matters: spend is converted to percent of the observed weekly window.
@@ -157,7 +158,7 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
 }
 
 // Per ChatGPT account: latest limits and token spend per working directory.
-export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) {
+export function codexSessions(sessionDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const accounts = {};
   const spend = [];
   for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
@@ -172,6 +173,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
     let prompt = "";
     let priority = false;
     let usd = 0;
+    let recentUsd = 0;
     let lastPricedTotal = -1;
     const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
@@ -210,6 +212,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
         });
         if (cost > 0) {
           usd += cost;
+          if (Date.parse(j.timestamp) >= recentSince) recentUsd += cost;
           priced.input += input;
           priced.cacheRead += cacheRead;
           priced.output += output;
@@ -246,6 +249,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
         prompt,
         model: normalizeModel(model),
         usd: cost,
+        // Requests missing from the log are recent only when the whole session is.
+        recentUsd: Date.parse(first) >= recentSince ? cost : recentUsd,
         at: last ?? first,
         context,
         contextAt,
@@ -261,7 +266,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
 
 const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
 
-export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}) {
+export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
   for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
@@ -292,7 +297,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
       };
-      const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
+      const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0, recentUsd: 0 };
       if (newer(j.timestamp, row.at)) {
         row.at = j.timestamp;
         row.context = parts.input + parts.cacheWrite + parts.cacheRead;
@@ -301,7 +306,9 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
       row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
-      row.usd += priceUsd(model, parts);
+      const cost = priceUsd(model, parts);
+      row.usd += cost;
+      if (Date.parse(j.timestamp) >= recentSince) row.recentUsd += cost;
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
@@ -384,12 +391,14 @@ export function attribute({ accounts, spend, tasks }) {
   const coordination = blank();
   const otherProjects = blank();
   const unassignedDev = blank();
+  const recent = { days: RECENT_DAYS, coordUsd: 0, devUsd: 0 };
   for (const s of spend) {
     const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds, prompt: s.prompt });
     const row = task === null ? (role === "other" ? otherProjects : role === "unassigned-dev" ? unassignedDev : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
     const usd = s.usd ?? 0;
+    if (row !== otherProjects) recent[row === coordination ? "coordUsd" : "devUsd"] += s.recentUsd ?? 0;
     row[s.provider] += pct;
     row.tokens += s.tokens;
     if (s.inputTokens != null && s.outputTokens != null) {
@@ -422,6 +431,7 @@ export function attribute({ accounts, spend, tasks }) {
     coordination: round(coordination),
     otherProjects: round(otherProjects),
     unassignedDev: round(unassignedDev),
+    recent: round(recent),
   };
 }
 
@@ -531,13 +541,14 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   // Dollars are kept for the whole history the agents left on disk.
   const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
-  const codex = codexSessions(join(home, ".codex", "sessions"), since);
+  const recentSince = now - RECENT_DAYS * DAY_MS;
+  const codex = codexSessions(join(home, ".codex", "sessions"), since, { recentSince });
   for (const [id, prior] of Object.entries(base?.codexAccounts ?? {}))
     if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
-  const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
+  const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince })];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
-  const { perTask, coordination, otherProjects, unassignedDev } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
-  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), perTask, coordination, otherProjects, unassignedDev };
+  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an
