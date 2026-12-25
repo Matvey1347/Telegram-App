@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { splitLeadsPayment } from '@telegram-system/shared';
 import { PayLeadsDto } from './dto';
-import { decimal } from './domain/decimal';
+import { decimal, exactSum } from './domain/decimal';
 import {
   loadPaymentPlacements,
   rethrowPaymentWriteConflict,
@@ -23,11 +23,12 @@ function paymentLines(dto: PayLeadsDto) {
   const priced = lines.filter((line) => line.unitPrice || line.count);
   if (
     totalAmount === undefined
-      ? lines.some((line) => !line.unitPrice || !line.count)
-      : priced.length > 0
+      ? lines.some((line) => !line.unitPrice || !line.count || line.amount)
+      : priced.length > 0 ||
+        lines.some((l) => l.amount === undefined || l.paidAmount === undefined)
   )
     throw new BadRequestException(
-      'Give either a price and a count for every deal or one total amount',
+      'Give either a price and a count for every deal, or one total amount with the part and the received amount of every deal',
     );
   if (
     totalAmount !== undefined &&
@@ -66,24 +67,55 @@ export async function payLeads(
     'channel_advertising_revenue',
   );
   const advertisers = new Set<string>();
+  const paymentKey = dto.idempotencyKey?.trim();
   const receiptKey = (saleId: string) =>
-    dto.idempotencyKey?.trim()
-      ? `${dto.idempotencyKey.trim()}:${saleId}`
-      : null;
-  const alreadyRecorded = async () => {
-    const keys = dto.sales.flatMap(({ saleId }) => receiptKey(saleId) ?? []);
-    if (!keys.length) return false;
-    const found = await operations.prisma.telegramAdSalePayment.count({
-      where: { workspaceId, idempotencyKey: { in: keys } },
+    paymentKey ? `${paymentKey}:${saleId}` : null;
+  /** The key repeats a payment only with the same deals, amounts, account and currency. */
+  const alreadyRecorded = async (
+    client: Pick<Prisma.TransactionClient, 'telegramAdSalePayment'>,
+  ) => {
+    if (!paymentKey) return false;
+    const found = await client.telegramAdSalePayment.findMany({
+      where: { workspaceId, idempotencyKey: { startsWith: `${paymentKey}:` } },
+      select: {
+        idempotencyKey: true,
+        telegramAdSaleId: true,
+        accountId: true,
+        currency: true,
+        amount: true,
+      },
     });
-    return found === keys.length;
+    const receipts = new Map(
+      found
+        .filter((r) => r.idempotencyKey === receiptKey(r.telegramAdSaleId))
+        .map((r) => [r.telegramAdSaleId, r]),
+    );
+    if (!receipts.size) return false;
+    const same =
+      receipts.size === lines.length &&
+      lines.every((line) => {
+        const receipt = receipts.get(line.saleId);
+        return (
+          receipt?.accountId === accountId &&
+          receipt.currency === currency &&
+          decimal(receipt.amount).eq(
+            line.amount ?? decimal(line.unitPrice!).times(line.count!),
+          )
+        );
+      });
+    if (!same)
+      throw new ConflictException(
+        'This request was already used for another payment',
+      );
+    return true;
   };
   // Repeated submit (double click, client retry): the receipts already exist, so
   // nothing is created and totals and lead counts are not doubled.
-  if (await alreadyRecorded()) return;
+  if (await alreadyRecorded(operations.prisma)) return;
   await operations.prisma
     .$transaction(
       async (tx) => {
+        if (await alreadyRecorded(tx)) return;
         await verifyPaymentAccount(tx, workspaceId, accountId, currency);
         let shares: Record<string, number> | null = null;
         if (totalAmount !== undefined) {
@@ -95,22 +127,9 @@ export async function payLeads(
             throw new ConflictException('Reload lead deals and check currency');
           shares = splitLeadsPayment(totalAmount, plans);
         }
-        for (const { saleId, count, unitPrice, paid } of lines) {
+        for (const line of lines) {
+          const { saleId, count, unitPrice } = line;
           const key = receiptKey(saleId);
-          if (
-            key &&
-            (await tx.telegramAdSalePayment.findFirst({
-              where: { workspaceId, idempotencyKey: key },
-              select: { id: true },
-            }))
-          ) {
-            // A part of another split under this key: the rest would not add up.
-            if (shares)
-              throw new ConflictException(
-                'Reload lead deals and check payments',
-              );
-            continue;
-          }
           // A deal that already has receipts is topped up: the new leads and their
           // price are added on top; earlier receipts are never rewritten.
           const sale = await tx.telegramAdSale.findFirst({
@@ -137,17 +156,17 @@ export async function payLeads(
             workspaceId,
             saleId,
           );
-          const topUp =
-            (await tx.telegramAdSalePayment.count({
-              where: {
-                workspaceId,
-                telegramAdSaleId: saleId,
-                status: 'ACTIVE',
-              },
-            })) > 0;
-          // The same money under another key: a second window or person already
-          // recorded it, so the deal the user saw as unpaid is not topped up.
-          if (paid !== undefined && paid !== topUp)
+          const receipts = await tx.telegramAdSalePayment.findMany({
+            where: { workspaceId, telegramAdSaleId: saleId, status: 'ACTIVE' },
+            select: { amount: true },
+          });
+          const topUp = receipts.length > 0;
+          // The same money under another key: a second window or person has already
+          // recorded it, so the deal is not what the user saw any more.
+          if (
+            line.paidAmount !== undefined &&
+            !exactSum(receipts.map((r) => r.amount)).eq(line.paidAmount)
+          )
             throw new ConflictException('Reload lead deals and check payments');
           const placements = allPlacements
             .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')
@@ -165,6 +184,9 @@ export async function payLeads(
             shares ? shares[saleId] : unitPrice!,
             shares ? 1 : count!,
           );
+          // The agreed prices behind the split have changed since the user saw the parts.
+          if (shares && !decimal(cents / 100).eq(line.amount!))
+            throw new ConflictException('Reload lead deals and check amounts');
           await tx.telegramAdSale.update({
             where: { id: saleId, workspaceId },
             data: {
@@ -241,7 +263,7 @@ export async function payLeads(
         (error instanceof ConflictException ||
           (error instanceof Prisma.PrismaClientKnownRequestError &&
             ['P2002', 'P2034'].includes(error.code))) &&
-        (await alreadyRecorded())
+        (await alreadyRecorded(operations.prisma))
       )
         return;
       rethrowPaymentWriteConflict(error);

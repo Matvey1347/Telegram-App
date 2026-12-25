@@ -230,8 +230,14 @@ class PayLeadsSaleDto {
   @Min(0.01)
   @FitsMoneyColumn()
   unitPrice?: number;
-  /** What the window showed: a deal that has changed since is refused, not paid again. */
-  @IsOptional() @IsBoolean() paid?: boolean;
+  /** Received for the deal when the user saw it: if it has changed since, nothing is recorded. */
+  @IsOptional() @IsNumber() @Min(0) paidAmount?: number;
+  /** The part of `totalAmount` the user saw; the server counts its own and refuses a difference. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  amount?: number;
 }
 
 export class ConvertDealDto {
@@ -263,7 +269,8 @@ export class PayLeadsDto {
   @Min(0.01)
   @FitsMoneyColumn()
   unitPrice?: number;
-  /** One amount for all the deals, instead of prices and counts. */
+  /** One amount for all the deals, instead of prices and counts;
+   * every deal then carries `amount` and `paidAmount`. */
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)

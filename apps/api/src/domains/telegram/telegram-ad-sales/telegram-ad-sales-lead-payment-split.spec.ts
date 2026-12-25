@@ -1,7 +1,10 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { splitLeadsPayment } from '@telegram-system/shared';
+import {
+  allocateTelegramAdSalesTotalPrice,
+  splitLeadsPayment,
+} from '@telegram-system/shared';
 import { PayLeadsDto } from './dto';
 
 const cents = (parts: Record<string, number>) =>
@@ -42,6 +45,18 @@ describe('splitLeadsPayment', () => {
   );
 });
 
+describe('allocateTelegramAdSalesTotalPrice', () => {
+  const split = (total: number) => () =>
+    allocateTelegramAdSalesTotalPrice(total, [{ key: 'a' }, { key: 'b' }]);
+
+  it('reads large amounts in cents and still refuses parts of a cent', () => {
+    for (const total of [1.1, 9999999.97, 12345678901.23])
+      expect(split(total)).not.toThrow();
+    for (const total of [1.005, 9999999.975, 9999999.9701, 12345678901.235])
+      expect(split(total)).toThrow(/two decimal places/);
+  });
+});
+
 describe('PayLeadsDto', () => {
   const errors = (more: object) =>
     validateSync(
@@ -62,7 +77,7 @@ describe('PayLeadsDto', () => {
     ).toEqual([]);
     expect(
       errors({
-        sales: [{ saleId: 's1', count: 4, unitPrice: 2, paid: false }],
+        sales: [{ saleId: 's1', count: 4, unitPrice: 2, paidAmount: 0 }],
       }),
     ).toEqual([]);
   });

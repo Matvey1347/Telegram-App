@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { splitLeadsPayment } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { payLeads } from './telegram-ad-sales-lead-payments';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
@@ -112,7 +114,7 @@ integration('Leads payment of one client in PostgreSQL', () => {
       dto: Omit<
         Parameters<typeof payLeads>[2],
         'accountId' | 'currency' | 'paidAt'
-      >,
+      > & { accountId?: string },
     ) =>
       payLeads(operations, user.id, {
         accountId: account.id,
@@ -140,15 +142,29 @@ integration('Leads payment of one client in PostgreSQL', () => {
     100;
   const receipts = () =>
     db.transaction.findMany({ where: { workspaceId: f.workspaceId } });
-  const unpaid = (...ids: string[]) =>
-    ids.map((saleId) => ({ saleId, paid: false }));
+  /** What a window opened now shows and sends for one total amount. */
+  const seen = async (totalAmount: number, ...ids: string[]) => {
+    const plans = await db.telegramAdSale.findMany({
+      where: { id: { in: ids } },
+    });
+    const parts = splitLeadsPayment(totalAmount, plans);
+    const paid = await Promise.all(ids.map(received));
+    return {
+      totalAmount,
+      sales: ids.map((saleId, i) => ({
+        saleId,
+        amount: parts[saleId] ?? 1,
+        paidAmount: paid[i].reduce((sum, amount) => sum + amount, 0),
+      })),
+    };
+  };
 
   it('takes the price of each deal', async () => {
     const [a, b] = [await f.deal(f.client.id), await f.deal(f.client.id)];
     await f.pay({
       sales: [
-        { saleId: a, count: 3, unitPrice: 1.5, paid: false },
-        { saleId: b, count: 2, unitPrice: 4, paid: false },
+        { saleId: a, count: 3, unitPrice: 1.5, paidAmount: 0 },
+        { saleId: b, count: 2, unitPrice: 4, paidAmount: 0 },
       ],
     });
     expect([await received(a), await received(b)]).toEqual([[4.5], [8]]);
@@ -163,7 +179,7 @@ integration('Leads payment of one client in PostgreSQL', () => {
       await f.deal(f.client.id, {}, 'PLN', 3),
       await f.deal(f.client.id),
     ];
-    await f.pay({ totalAmount: 100, sales: unpaid(...ids) });
+    await f.pay(await seen(100, ...ids));
     const parts = (await Promise.all(ids.map(received))).flat();
     expect([...parts].sort()).toEqual([33.33, 33.33, 33.34]);
     expect(await Promise.all(ids.map(owed))).toEqual(parts);
@@ -177,7 +193,7 @@ integration('Leads payment of one client in PostgreSQL', () => {
   it('splits one amount by the agreed price and count and keeps them', async () => {
     const a = await f.deal(f.client.id, { leadUnitPrice: 2, leadCount: 30 });
     const b = await f.deal(f.client.id, { leadUnitPrice: 1, leadCount: 20 });
-    await f.pay({ totalAmount: 60, sales: unpaid(a, b) });
+    await f.pay(await seen(60, a, b));
     expect([await received(a), await received(b)]).toEqual([[45], [15]]);
     const kept = await db.telegramAdSale.findUniqueOrThrow({
       where: { id: a },
@@ -187,11 +203,7 @@ integration('Leads payment of one client in PostgreSQL', () => {
 
   it('records a repeated or racing submit once', async () => {
     const ids = [await f.deal(f.client.id), await f.deal(f.client.id)];
-    const dto = {
-      totalAmount: 10.01,
-      idempotencyKey: 'once',
-      sales: unpaid(...ids),
-    };
+    const dto = { ...(await seen(10.01, ...ids)), idempotencyKey: 'once' };
     const racing = await Promise.allSettled([1, 2, 3].map(() => f.pay(dto)));
     expect(racing.map((result) => result.status)).toEqual(
       Array(3).fill('fulfilled'),
@@ -200,47 +212,98 @@ integration('Leads payment of one client in PostgreSQL', () => {
     expect(await receipts()).toHaveLength(2);
   });
 
-  it('refuses the same payment from a second window instead of topping up', async () => {
-    const id = await f.deal(f.client.id);
-    const pay = (idempotencyKey: string) =>
-      f.pay({ totalAmount: 10, idempotencyKey, sales: unpaid(id) });
-    const racing = await Promise.allSettled([pay('w-1'), pay('w-2')]);
+  it.each([0, 10])(
+    'records one of two equal payments from two windows on a deal with %d received',
+    async (before) => {
+      const id = await f.deal(f.client.id);
+      if (before) await f.pay(await seen(before, id));
+      const shown = await seen(5, id);
+      const pay = (idempotencyKey: string) =>
+        f.pay({ ...shown, idempotencyKey });
+      const racing = await Promise.allSettled([pay('w-1'), pay('w-2')]);
+      expect(racing.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      await expect(pay('w-3')).rejects.toThrow(ConflictException);
+      expect(await owed(id)).toBe(before + 5);
+      // Price × count is guarded the same way.
+      const byCount = { saleId: id, count: 5, unitPrice: 1 };
+      await expect(
+        f.pay({ sales: [{ ...byCount, paidAmount: before }] }),
+      ).rejects.toThrow(ConflictException);
+      // Seen as it is now, the deal takes a further payment.
+      await f.pay({ sales: [{ ...byCount, paidAmount: before + 5 }] });
+      expect(await owed(id)).toBe(before + 10);
+    },
+  );
+
+  it('takes a used key only for the same deals, amounts and account', async () => {
+    const [a, b] = [await f.deal(f.client.id), await f.deal(f.client.id)];
+    const first = { ...(await seen(10, a)), idempotencyKey: 'k' };
+    const others = [
+      await seen(100, a),
+      await seen(10, b),
+      await seen(20, a, b),
+      { sales: [{ saleId: a, count: 5, unitPrice: 3 }] },
+    ];
+    await f.pay(first);
+    for (const other of others)
+      await expect(f.pay({ ...other, idempotencyKey: 'k' })).rejects.toThrow(
+        ConflictException,
+      );
+    const second = await db.account.create({
+      data: { workspaceId: f.workspaceId, name: 'Second', currency: 'PLN' },
+    });
+    await expect(f.pay({ ...first, accountId: second.id })).rejects.toThrow(
+      ConflictException,
+    );
+    await f.pay(first);
+    // The same amounts asked for as price × count are the same payment.
+    await f.pay({
+      sales: [{ saleId: a, count: 5, unitPrice: 2 }],
+      idempotencyKey: 'k',
+    });
+    expect([await received(a), await received(b)]).toEqual([[10], []]);
+    // Two different payments racing under one new key: only one is recorded.
+    const racing = await Promise.allSettled(
+      [await seen(7, b), await seen(8, a)].map((dto) =>
+        f.pay({ ...dto, idempotencyKey: 'race' }),
+      ),
+    );
     expect(racing.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    await expect(pay('w-3')).rejects.toThrow(/Reload lead deals/);
-    expect(await received(id)).toEqual([10]);
-    // A payment on top of a paid deal is asked for openly.
-    await f.pay({ totalAmount: 5, sales: [{ saleId: id, paid: true }] });
-    expect(await received(id)).toEqual([10, 5]);
-    expect(await owed(id)).toBe(15);
+    expect(await receipts()).toHaveLength(2);
   });
 
-  it('does not reuse a key for another split', async () => {
-    const [a, b] = [await f.deal(f.client.id), await f.deal(f.client.id)];
-    await f.pay({ totalAmount: 10, idempotencyKey: 'k', sales: unpaid(a) });
-    await expect(
-      f.pay({ totalAmount: 30, idempotencyKey: 'k', sales: unpaid(a, b) }),
-    ).rejects.toThrow(/Reload lead deals/);
-    expect(await receipts()).toHaveLength(1);
+  it('refuses a split the user did not see', async () => {
+    const plan = { leadUnitPrice: 1, leadCount: 10 };
+    const a = await f.deal(f.client.id, plan);
+    const b = await f.deal(f.client.id, plan);
+    const shown = await seen(100, a, b);
+    await db.telegramAdSale.update({
+      where: { id: a },
+      data: { leadUnitPrice: 3 },
+    });
+    await expect(f.pay(shown)).rejects.toThrow(ConflictException);
+    expect(await receipts()).toEqual([]);
+    expect([await owed(a), await owed(b)]).toEqual([0, 0]);
+    await f.pay(await seen(100, a, b));
+    expect([await received(a), await received(b)]).toEqual([[75], [25]]);
   });
 
   it('writes nothing for another currency, client, or an unclear amount', async () => {
     const mine = await f.deal(f.client.id);
     const usd = await f.deal(f.client.id, {}, 'USD');
     const foreign = await f.deal(f.other.id);
-    for (const sales of [
-      unpaid(mine, usd),
-      unpaid(mine, foreign),
-      unpaid(mine, 'missing'),
-    ])
-      await expect(f.pay({ totalAmount: 10, sales })).rejects.toThrow(
+    for (const id of [usd, foreign, 'missing'])
+      await expect(f.pay(await seen(10, mine, id))).rejects.toThrow(
         /Reload lead deals/,
       );
     for (const dto of [
-      { sales: unpaid(mine) },
-      { unitPrice: 2, sales: unpaid(mine) },
-      { totalAmount: 10, unitPrice: 2, sales: unpaid(mine) },
-      { totalAmount: 10, sales: [{ saleId: mine, count: 2 }] },
-      { totalAmount: 0.01, sales: unpaid(mine, usd) },
+      { sales: [{ saleId: mine }] },
+      { unitPrice: 2, sales: [{ saleId: mine }] },
+      { ...(await seen(10, mine)), unitPrice: 2 },
+      { totalAmount: 10, sales: [{ saleId: mine, amount: 10, count: 2 }] },
+      { totalAmount: 10, sales: [{ saleId: mine, paidAmount: 0 }] },
+      { totalAmount: 10, sales: [{ saleId: mine, amount: 10 }] },
+      { ...(await seen(1, mine, usd)), totalAmount: 0.01 },
     ])
       await expect(f.pay(dto)).rejects.toThrow(/amount/);
     expect(await receipts()).toEqual([]);
