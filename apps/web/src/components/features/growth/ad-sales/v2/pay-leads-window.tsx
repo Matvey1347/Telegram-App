@@ -16,6 +16,7 @@ import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
 import { usePayLeads } from "../use-pay-leads";
 import { AccountField, PaidAtFields } from "./new-sale/price-step";
 import { dayLabel } from "./new-sale/shared";
+import { channelName } from "@/lib/channel-name";
 
 const paidBefore = (sale: TelegramAdSaleListItem) => Number(sale.totalPaidAmount || 0) > 0;
 
@@ -33,7 +34,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
     // Money for a deal that was already paid is a top-up: the server adds it on top, it closes no debt.
     const first = sale.placements?.[0], agreed = paidBefore(sale) ? 0 : sale.leadCount ?? 0;
     const caption = [
-      [...new Set(sale.placements?.map(item => channels.find(channel => channel.id === item.telegramChannelId)?.title).filter(Boolean))].join(", "),
+      [...new Set(sale.placements?.map(item => channelName(channels.find(channel => channel.id === item.telegramChannelId)?.title)).filter(Boolean))].join(", "),
       first?.scheduledAt && dayLabel(i18n, channelLocalDateKey(first.scheduledAt, first.timezone), channelLocalDateKey(new Date(), first.timezone)),
       sale.leadCount ? t("newSale.pay.agreed", { count: sale.leadCount }) : "",
     ].filter(Boolean).join(", ");

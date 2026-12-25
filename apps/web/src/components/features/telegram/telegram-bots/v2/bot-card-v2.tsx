@@ -139,7 +139,7 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
         {runtime ? (
           <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} ru={ru} />
         ) : (
-          <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} />
+          <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} ru={ru} />
         )}
         {runtime || finance ? (
           <div className="mt-3">

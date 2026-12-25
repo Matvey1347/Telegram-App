@@ -1,11 +1,13 @@
 "use client";
 
 import { Bot, Send } from "lucide-react";
+import type { ReactNode } from "react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { Button, Modal } from "@/components/ui/v2/primitives";
-import { MutualPromotionPostComposer } from "../mutual-promotion-post-composer";
+import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
+import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 import { useCopy } from "./wizard-parts";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
@@ -40,17 +42,27 @@ export function SendToMeButton({ bot, post }: { bot: WizardBot; post: TelegramSy
   </Button>;
 }
 
-export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose }: {
+/** The post editor of the wizard: no title field (the first line names the post) and a place right under the preview. */
+export function WizardPostComposer({ post, channel, underPreview, onChange }: {
+  post: TelegramSystemBotPostDraft; channel?: TelegramChannel; underPreview?: ReactNode; onChange: (post: TelegramSystemBotPostDraft) => void;
+}) {
+  return <TelegramPostDraftEditor draft={post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id}
+    titleField="hidden" previewFooter={underPreview && <div className="mt-3 grid">{underPreview}</div>}
+    onChange={(next) => onChange({ ...next, title: telegramPreviewPlainText(next.text).trim().split("\n").find(Boolean)?.slice(0, 90) ?? "" })} />;
+}
+
+export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose, onDone = onClose }: {
   title: string; post: TelegramSystemBotPostDraft; channel?: TelegramChannel; bot: WizardBot; target: string;
   onChange: (post: TelegramSystemBotPostDraft) => void; onClose: () => void;
+  /** "Done", when it means more than going back. */
+  onDone?: () => void;
 }) {
   const { say } = useCopy();
   return <Modal open stableHeight title={title} onClose={onClose} closeLabel={say("Назад", "Back")}
-    footer={<Button className="w-full" onClick={onClose}>{say("Готово", "Done")}</Button>}>
+    footer={<Button className="w-full" onClick={onDone}>{say("Готово", "Done")}</Button>}>
     <div data-nx-wide className="space-y-3 pt-2">
       <BotButton bot={bot} target={target} className="w-full" />
-      <MutualPromotionPostComposer draft={post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl}
-        channelId={channel?.id} onChange={onChange} />
+      <WizardPostComposer post={post} channel={channel} onChange={onChange} />
     </div>
   </Modal>;
 }

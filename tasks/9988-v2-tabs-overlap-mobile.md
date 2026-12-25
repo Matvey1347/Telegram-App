@@ -3,10 +3,10 @@ id: 9988
 title: "Новый дизайн: вкладки «Аналитики бота» не наезжают друг на друга на телефоне (повтор задачи 9912)"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9
 depends: []
-links:
+links: PR #2409
 origin: agent
 estimate: 1
 ---
