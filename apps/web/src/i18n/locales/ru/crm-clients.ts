@@ -137,6 +137,7 @@ const crmClients = {
   "crmClients.channels.loose": "Ссылки без канала",
   "crmClients.channels.accessUnknown": "Доступ не проверен",
   "crmClients.channels.own": "Наш канал в Nexeloq",
+  "crmClients.channels.checkName": "Это имя со страницы приглашения: поправьте, если нужно, и добавьте канал.",
   "crmClients.channels.typeName": "Это не наш канал: впишите его название.",
 } as const satisfies Record<keyof typeof en, string>;
 

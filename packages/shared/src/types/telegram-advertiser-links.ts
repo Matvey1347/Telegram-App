@@ -42,7 +42,10 @@ export type TelegramAdvertiserChannel = {
   links: TelegramAdvertiserLink[];
 };
 
-/** Sent as `code` of the 422 answer: the person has to name the channel. */
+/**
+ * Sent as `code` of the 422 answer: the person has to name the channel. The
+ * answer's `suggestedTitle` is what the public invite page shows, or null.
+ */
 export const CLIENT_CHANNEL_NAME_REQUIRED = "CHANNEL_NAME_REQUIRED";
 
 /** A channel is saved together with its first link. */

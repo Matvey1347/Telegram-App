@@ -8,15 +8,16 @@ import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage, RowButton } from "./crm-client-link-row";
-import { nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
+import { failureOf, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
 
-/** Our own channel is named by its link; the name of any other is typed. */
+/** Our own channel is named by its link; for any other the invite page suggests a name. */
 export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
   const { t } = useLinkText();
   const change = useClientChange(advertiserId);
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [unknown, setUnknown] = useState(false);
+  const [suggested, setSuggested] = useState("");
   const add = (event: FormEvent) => {
     event.preventDefault();
     change.mutate(
@@ -25,8 +26,15 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
         ...(unknown ? { title: title.trim() } : {}),
       }),
       {
-        onSuccess: () => { setUrl(""); setTitle(""); setUnknown(false); },
-        onError: (error) => { if (nameNeeded(error)) setUnknown(true); },
+        onSuccess: () => { setUrl(""); setTitle(""); setUnknown(false); setSuggested(""); },
+        onError: (error) => {
+          if (!nameNeeded(error)) return;
+          const found = failureOf(error)?.data?.suggestedTitle ?? "";
+          setUnknown(true);
+          setSuggested(found);
+          // What a person has typed stays.
+          setTitle((typed) => typed.trim() ? typed : found);
+        },
       },
     );
   };
@@ -34,7 +42,13 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
     <form className="space-y-2" onSubmit={add}>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Input value={url} maxLength={512} aria-label={t("crmClients.channels.url")} placeholder={t("crmClients.channels.url")}
-          onChange={(event) => { setUrl(event.target.value); setUnknown(false); change.reset(); }} />
+          onChange={(event) => { 
+            setUrl(event.target.value);
+            setUnknown(false);
+            // The name suggested for another link does not fit this one.
+            if (title === suggested) setTitle("");
+            change.reset();
+          }} />
         {unknown ? (
           <Input value={title} maxLength={160} aria-label={t("crmClients.channels.name")} placeholder={t("crmClients.channels.name")}
             className="sm:col-start-1" onChange={(event) => setTitle(event.target.value)} />
@@ -43,7 +57,7 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
           {t("crmClients.channels.add")}
         </Button>
       </div>
-      {unknown ? <p role="status" className="text-xs text-amber-200">{t("crmClients.channels.typeName")}</p> : null}
+      {unknown ? <p role="status" className="text-xs text-amber-200">{t(suggested ? "crmClients.channels.checkName" : "crmClients.channels.typeName")}</p> : null}
       <LinkError errorKey={change.errorKey} />
     </form>
   );

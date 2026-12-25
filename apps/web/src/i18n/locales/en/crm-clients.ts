@@ -137,6 +137,7 @@ const crmClients = {
   "crmClients.channels.loose": "Links without a channel",
   "crmClients.channels.accessUnknown": "Access not checked",
   "crmClients.channels.own": "Our channel in Nexeloq",
+  "crmClients.channels.checkName": "This is the name on the invite page: correct it if needed and add the channel.",
   "crmClients.channels.typeName": "This is not one of our channels: type its name.",
 } as const satisfies TranslationCatalog;
 
