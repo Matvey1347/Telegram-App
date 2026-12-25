@@ -30,7 +30,7 @@ function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values
   const transfer = from.kind === "transfer" ? left.transfer : toTransfer(left, from.values.transaction);
   const chosen = { from: false, to: false, ...left.chosen };
   const transaction = left.transaction;
-  if (from.kind !== "transfer" && transaction?.accountId &&
+  if (from.kind !== "transfer" && left.transactionChosen && transaction?.accountId &&
       (!left.transfer || transaction.accountId !== from.values.transaction?.accountId)) {
     const side = transaction.type === "income" ? "to" : "from";
     const other = side === "from" ? "to" : "from";
@@ -39,9 +39,12 @@ function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values
   }
   if (to === "transfer") return { ...left, transfer, chosen };
   const { [SIDES[to].account]: accountId, date, description } = transfer ?? {};
-  const amount = transfer?.[SIDES[to].amount] || transfer?.fromAmount || 0;
-  const selected = chosen[to === "expense" ? "from" : "to"] ? accountId : undefined;
-  return { transfer, chosen, transaction: { ...left.transaction, type: to, accountId: selected || left.transaction?.accountId || "", amount, date, description } };
+  const selected = chosen[to === "expense" ? "from" : "to"] || !left.transactionChosen ? accountId : undefined;
+  const actualAccount = selected || left.transaction?.accountId || "";
+  const amount = actualAccount === accountId ? transfer?.[SIDES[to].amount] || transfer?.fromAmount
+    : actualAccount === transfer?.toAccountId ? transfer?.toAmount || transfer?.fromAmount
+    : actualAccount === transfer?.fromAccountId ? transfer?.fromAmount : left.transaction?.amount;
+  return { transfer, chosen, transactionChosen: left.transactionChosen, transaction: { ...left.transaction, type: to, accountId: actualAccount, amount: amount || 0, date, description } };
 }
 
 /** "Finance" of the "＋" menu: expense, income and transfer in one window, starting with an expense. */

@@ -124,6 +124,29 @@ it("keeps the automatic destination when returning to a transfer", () => {
   expect(pressed("To account")).toContain("Wallet");
 });
 
+it("keeps an automatic transfer destination paired with the received foreign currency amount", async () => {
+  tab("Transfer");
+  fireEvent.click(group("From account").getByRole("button", { name: /Euro/ }));
+  type("Amount", "100");
+  type("Received", "90");
+  tab("Income");
+  expect(pressed("To account")).toContain("Wallet");
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(90);
+  fireEvent.click(screen.getByRole("button", { name: "Record income" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({ accountId: "Wallet", amount: 90 })));
+});
+
+it("keeps the amount paired with the manually selected account when the other transfer side was automatic", () => {
+  tab("Income");
+  fireEvent.click(screen.getByRole("button", { name: /Wallet/ }));
+  tab("Transfer");
+  type("Amount", "100");
+  type("Received", "90");
+  tab("Expense");
+  expect(pressed("From account")).toContain("Wallet");
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(90);
+});
+
 it("keeps the first foreign-currency income on the received side", () => {
   type("Amount", "");
   tab("Transfer");

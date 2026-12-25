@@ -21,7 +21,7 @@ import styles from "./forms.module.css";
 import { channelName } from "@/lib/channel-name";
 
 export type MoneyKind = "expense" | "income" | "transfer";
-export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues>; chosen?: { from: boolean; to: boolean } };
+export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues>; chosen?: { from: boolean; to: boolean }; transactionChosen?: boolean };
 /** Set when the form is one tab of the "Finance" window: `values` start the form, `leave` takes them to another tab. */
 export type MoneyTab = { values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
@@ -125,6 +125,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const { t } = useI18n();
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
   const f = useTransactionForm({ ...props, draft: tab?.values.transaction });
+  const [transactionChosen, setTransactionChosen] = useState(tab?.values.transactionChosen ?? false);
   const { register, watch, setValue, type, formId, errors } = f;
   const nameOf = categoryNames(f.availableCategories, t);
   const income = type === "income";
@@ -154,14 +155,14 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
     tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
-      ? tab.leave(kind, { ...tab.values, transaction: f.getValues() }) : setValue("type", kind)} />}
+      ? tab.leave(kind, { ...tab.values, transactionChosen, transaction: f.getValues() }) : setValue("type", kind)} />}
     action={initial ? t("moneyForm.save") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
       <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
         {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
       {!income && !initial && <LowBalance account={account} amount={amount} />}
       <input type="hidden" {...register("accountId", { required: true })} />
-      <Accounts accounts={choices} value={f.accountId} choose={id => change("accountId", id)}
+      <Accounts accounts={choices} value={f.accountId} choose={id => { setTransactionChosen(true); change("accountId", id); }}
         label={income ? t("moneyForm.toAccount") : t("moneyForm.fromAccount")} />
       <fieldset><legend>{income ? t("moneyForm.forWhat") : t("moneyForm.spentOn")}</legend>
         <input type="hidden" {...register("categoryId", { required: true })} />
