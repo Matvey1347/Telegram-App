@@ -1,0 +1,72 @@
+import { render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { CalendarViews, type ViewProps } from "./calendar-views";
+import type { Event, Slot } from "./calendar-data";
+
+const day = "2030-01-02", next = "2030-01-03";
+const channels = ["a","b","c"].map(id=>({id,title:"Channel "+id,photoUrl:"/"+id+".jpg"}));
+const uah = (amount: string) => ({amount,currency:"UAH"});
+const ad = (id: string, more: Partial<Event> = {}): Event => ({id,channelId:id,kind:"AD",adSaleId:"s",title:"Shop",slotId:null,time:"10:10",
+  scheduledAt:day+"T10:10:00Z",dealAmount:uah("500"),placementAmount:uah("250"),...more});
+const vp = (d: string, index: number, count: number): Event => ({id:d,channelId:"a",kind:"VP",title:"Partner",crossPromotionPlanId:"plan",
+  publicationId:d,slotId:null,time:"12:00",scheduledAt:d+"T12:00:00Z",crossPromotionDay:{index,count},avatarUrl:"/partner.jpg",
+  observedViews:29200,observedRequests:22,observedSubscribers:5});
+const slot = (state: Slot["state"], more: Partial<Slot> = {}): Slot => ({slotId:"s",kind:"AD",title:"",channelId:"a",time:"14:10",
+  scheduledAt:day+"T14:10:00Z",state,timezone:"UTC",top:false,...more});
+const show = (events: Event[], more: Partial<ViewProps> = {}, slots: Slot[] = []) => render(<CalendarViews period="week" ru now={Date.parse(day)}
+  days={[day,next]} day={day} today={day} channels={channels} data={new Map([day,next].map(d=>[d,
+    {events:events.filter(e=>e.scheduledAt.startsWith(d)),slots:d===day?slots:[]}]))}
+  select={vi.fn()} open={vi.fn()} showDay={vi.fn()} add={vi.fn()} canMove={()=>false} move={vi.fn()} {...more}/>);
+const card = (name: RegExp) => screen.getByRole("button",{name});
+const pictures = (node: HTMLElement) => [...node.querySelectorAll("img")].map(i=>i.getAttribute("src"));
+
+it("shows a VP in each of its days with the day number and the result of the whole VP",()=>{
+  show([vp(day,1,2),vp(next,2,2)]);
+  const cards = screen.getAllByRole("button",{name:/Partner/});
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toHaveTextContent(/12:00Partner.*ВП 1\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
+  expect(cards[1]).toHaveTextContent(/ВП 2\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
+  expect(pictures(cards[0])).toEqual(["/partner.jpg","/a.jpg"]);
+});
+
+it("writes nothing for a result that has not been observed and no day number for a single day",()=>{
+  show([{...vp(day,1,1),observedViews:undefined,observedRequests:undefined,observedSubscribers:undefined}]);
+  expect(card(/Partner/)).not.toHaveTextContent(/1\/1|тыс|заяв|подп/);
+});
+
+it("speaks English about the same numbers",()=>{
+  show([vp(day,1,2)],{ru:false});
+  expect(card(/Partner/)).toHaveTextContent(/VP 1\/2.*29\.2k.*22 requests.*5 subs/);
+});
+
+it("shows how many channels an ad takes and its price, marking a part of the deal",()=>{
+  const {unmount} = show([ad("a"),ad("b")]);
+  expect(card(/Shop/)).toHaveTextContent(/10:10Shop.*2 кан\./);
+  expect(card(/Shop/)).toHaveTextContent(/500/);
+  expect(card(/Shop/)).not.toHaveTextContent("(часть)");
+  unmount();
+  const part = show([ad("a",{dealAmount:uah("900")}),ad("b",{dealAmount:uah("900")})]);
+  expect(card(/Shop/)).toHaveTextContent(/500.*\(часть\)/);
+  part.unmount();
+  show([ad("a")]);
+  expect(card(/Shop/)).toHaveTextContent(/250/);
+  expect(card(/Shop/)).not.toHaveTextContent(/кан\.|часть/);
+});
+
+it("replaces the channels with their network only when the set is exactly that network",()=>{
+  const network = (ids: string[]) => [{id:"n",name:"News network",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:ids.map(id=>({id}))}];
+  const {unmount} = show([ad("a"),ad("b")],{networks:network(["b","a"])});
+  expect(pictures(card(/Shop/))).toEqual(["/network.jpg"]);
+  unmount();
+  show([ad("a"),ad("b")],{networks:network(["a","b","c"])});
+  expect(pictures(card(/Shop/))).toEqual(["/a.jpg","/b.jpg"]);
+});
+
+it("keeps an empty slot to one short line, past or free",()=>{
+  const {unmount} = show([],{},[slot("AVAILABLE"),slot("AVAILABLE",{channelId:"b"}),slot("OCCUPIED",{channelId:"c"})]);
+  expect(card(/14:10/)).toHaveTextContent(/^14:10 Свободно 2$/);
+  unmount();
+  show([],{now:Date.parse(next)},[slot("AVAILABLE")]);
+  expect(card(/14:10.*Время прошло/)).toBeDisabled();
+  expect(card(/14:10/)).toHaveTextContent(/^14:10 Не занято$/);
+});
