@@ -313,6 +313,38 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
   });
 
+  it("speaks Russian in the editor tabs, with only the syntax hint left", async () => {
+    mocks.design = "v2";
+    const user = userEvent.setup();
+    renderModal({
+      russian: true,
+      channels: [{ id: "channel-1", title: "Channel One" } as TelegramChannel],
+    });
+    await user.click(await screen.findByText("All Channels"));
+
+    for (const name of ["Текст", "Каналы", "О канале", "Просмотры", "Цены"])
+      expect(screen.getByRole("tab", { name })).toBeVisible();
+    expect(screen.getByText("Название (необязательно)")).toBeVisible();
+    expect(screen.getByText("Текст после списка")).toBeVisible();
+    expect(screen.getByText(/\{\{total_subscribers\}\} — подписчики/)).toBeVisible();
+    expect(screen.queryByText(/line breaks/)).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: "Каналы" }));
+    expect(screen.getByText("Для кого")).toBeVisible();
+    expect(screen.getByText("Пустая строка между каналами")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "О канале" }));
+    expect(screen.getByText("Своя ссылка для каждого канала")).toBeVisible();
+    expect(screen.queryByText(/public invite link/)).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: "Просмотры" }));
+    expect(screen.getByText("Сумма просмотров")).toBeVisible();
+    expect(screen.getByText("Округление")).toBeVisible();
+    expect(screen.queryByText(/Show estimated totals/)).toBeNull();
+    const emoji = screen.getByRole("button", { name: "Выбрать значок просмотров" });
+    expect(emoji.closest("[class*='grid-cols-[auto_minmax(0,1fr)]']")).not.toBeNull();
+  });
+
   it("keeps the editor's Send and Save buttons in the window footer", async () => {
     mocks.design = "v2";
     const user = userEvent.setup();
@@ -406,5 +438,14 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     await user.click(screen.getByText("All Channels"));
     expect(screen.getByRole("dialog").querySelector("footer")).toBeNull();
     expect(screen.getByRole("button", { name: "Save template" })).toBeVisible();
+    // The long hints stay where they were.
+    expect(screen.getByText(/add line breaks here when\s+you want space before/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Channel info" }));
+    expect(screen.getByText(/public invite link\./)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Views" }));
+    expect(screen.getByText(/Show estimated totals/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Choose views emoji" }).closest(".sm\\:grid-cols-2"),
+    ).not.toBeNull();
   });
 });
