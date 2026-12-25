@@ -1,12 +1,19 @@
 import type { Logger } from '@nestjs/common';
 import { Prisma, type TelegramManagedPost } from '@prisma/client';
+import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { telegramReadFailureClass } from '@api/telegram/shared/mtproto/telegram-read-failure-class';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
-import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-text';
-import { nativePostContentMatch } from './telegram-managed-post-rescheduler-repair';
+import {
+  normalizeManagedPostMarkup,
+  normalizeTelegramPlainText,
+} from './telegram-managed-post-identity-text';
+import {
+  NATIVE_SCHEDULE_MISSING,
+  nativePostContentMatch,
+} from './telegram-managed-post-rescheduler-repair';
 
 /**
  * The live request owns the cancellation this long. Telegram's delete has a
@@ -15,12 +22,16 @@ import { nativePostContentMatch } from './telegram-managed-post-rescheduler-repa
  */
 const LEASE_MS = 90_000;
 const RETRY_MS = 30_000;
-/** Telegram publishes a scheduled message within seconds of its time. */
-const PUBLISH_LAG_MS = 60_000;
-/** A queue read this close to the time may already miss a published message. */
-const QUEUE_MARGIN_MS = 5_000;
-const LATE_MS = 10 * 60_000;
-const LATE_RETRY_MS = 5 * 60_000;
+/**
+ * Read this close to the time or later, an absent message may be going out: it
+ * can have left the queue and not be in the history yet.
+ */
+const QUEUE_MARGIN_MS = 15_000;
+/** Then a person decides; the overdue report goes out at the same moment. */
+const GIVE_UP_MS = 10 * 60_000;
+/** Shown on the post while the system keeps checking. */
+export const REPLACEMENT_UNCONFIRMED =
+  'REPLACEMENT_UNCONFIRMED: the replacement was interrupted and Telegram does not show clearly whether this post is still scheduled. Check the queue and the channel in Telegram; nothing is sent until this is clear.';
 
 export type NativeCancellationReplacement = { sourceId: string };
 
@@ -81,8 +92,9 @@ type Interrupted = Prisma.TelegramManagedPostGetPayload<{
 
 /**
  * Runs beside the ordinary publication pass and never holds it. Every
- * interrupted replacement ends with the old post going out exactly once: from
- * Telegram's queue if the cancellation did not happen, else through the bot.
+ * interrupted replacement with clear evidence ends with the old post going out
+ * once: from Telegram's queue if the cancellation did not happen, else through
+ * the bot. Without it nothing is sent, and the post says so to a person.
  */
 export async function recoverInterruptedReplacements(deps: Dependencies) {
   const posts = await deps.prisma.telegramManagedPost.findMany({
@@ -123,10 +135,7 @@ async function recover(deps: Dependencies, post: Interrupted) {
     scheduledAt,
     deliveryClaimOwner: post.deliveryClaimOwner,
   } satisfies Prisma.TelegramManagedPostWhereInput;
-  const late = Date.now() - +scheduledAt > LATE_MS;
-  const nextAttemptAt = new Date(
-    Date.now() + (late ? LATE_RETRY_MS : RETRY_MS),
-  );
+  const nextAttemptAt = new Date(Date.now() + RETRY_MS);
   // One process per attempt; a failed read is repeated at this time.
   const attempt = await prisma.telegramManagedPost.updateMany({
     where: { ...owned, deliveryNextAttemptAt: post.deliveryNextAttemptAt },
@@ -146,32 +155,52 @@ async function recover(deps: Dependencies, post: Interrupted) {
         post,
         scheduledAt,
         new Date(intent.startedAt),
-      );
+      ).catch((error) => {
+        // The class only: the exception text can carry session material.
+        deps.logger.warn(
+          `Interrupted replacement of post ${post.id} could not be checked: class=${telegramReadFailureClass(error)}`,
+        );
+        return 'UNCLEAR' as const;
+      });
   if (state === 'CANCELLED') await finish(keptByBotData(intent.sourceId));
   // Telegram still has it or has sent it: the native schedule stays the truth.
-  if (state === 'IN_TELEGRAM')
+  else if (state === 'IN_TELEGRAM')
+    await finish({ ...released, lastError: null });
+  else if (Date.now() < +scheduledAt + GIVE_UP_MS)
+    await finish({ lastError: REPLACEMENT_UNCONFIRMED });
+  // A held post is never reported as overdue and cannot be rescheduled: hand it
+  // over as an ordinary missing native schedule, whose restore checks Telegram.
+  else
     await finish({
-      deliveryClaimOwner: null,
-      deliveryClaimExpiresAt: null,
-      ...noReplacementIntent,
-    });
-  if (state === 'TOO_CLOSE')
-    await finish({
-      deliveryNextAttemptAt: new Date(+scheduledAt + PUBLISH_LAG_MS),
+      ...released,
+      status: 'FAILED',
+      lastError: NATIVE_SCHEDULE_MISSING,
+      telegramRemoteStatus: 'MISSING',
+      telegramIdVerificationStatus: 'MISSING',
+      lastTelegramSyncNote: REPLACEMENT_UNCONFIRMED,
     });
 }
 
-/**
- * Only the original sender sees its queue. The queue is read before the
- * history: a message leaves the queue only by deletion or by going out, and
- * what goes out between the two reads is still seen in the history.
- */
+const released = {
+  deliveryClaimOwner: null,
+  deliveryClaimExpiresAt: null,
+  ...noReplacementIntent,
+};
+
+type RemoteMessage = {
+  id: string;
+  text: string;
+  hasMedia: boolean;
+  date: string | null;
+};
+
+/** Only the original sender sees its queue, so it is the one that is read. */
 async function nativeCopyState(
   { prisma, mtproto, access }: Dependencies,
   post: Interrupted,
   scheduledAt: Date,
   startedAt: Date,
-) {
+): Promise<'CANCELLED' | 'IN_TELEGRAM' | 'UNCLEAR'> {
   if (!post.sourceId) throw new Error('The original sender is unknown.');
   const account = await access.connectedAccount(
     post.workspaceId,
@@ -186,44 +215,65 @@ async function nativeCopyState(
   const queueReadAt = Date.now();
   const ids = new Set(post.telegramScheduledMessageIds);
   if (queue.some(({ id }) => ids.has(id))) return 'IN_TELEGRAM';
-  if (
-    queueReadAt > +scheduledAt - QUEUE_MARGIN_MS &&
-    queueReadAt < +scheduledAt + PUBLISH_LAG_MS
-  )
-    return 'TOO_CLOSE';
   const history = await mtproto.getManagedPostMessages({
     ...remote,
     publishedMessageIds: [],
     scheduledMessageIds: [],
-    recentPublishedFrom: new Date(+startedAt - PUBLISH_LAG_MS),
+    recentPublishedFrom: startedAt,
   });
   if (!history.recentPublishedComplete)
     throw new Error('The channel history could not be read completely.');
-  // Sent at once or moved by a person in Telegram, it has another ID.
-  const matches = nativePostContentMatch(
-    normalizeManagedPostMarkup(post.text ?? ''),
-  );
-  const alike = {
-    telegramScheduledMessageIds: queue.filter(matches),
-    telegramMessageIds: history.recentPublished.filter(matches),
-  };
-  for (const field of [
+
+  // Sent at once or moved by a person in Telegram, the post has another ID.
+  // Only the same content proves that; a merely similar message proves nothing
+  // either way, so the post is neither released nor sent.
+  const text = normalizeManagedPostMarkup(post.text ?? '');
+  const hasMedia =
+    normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls).length > 0;
+  const same = (message: RemoteMessage) =>
+    Boolean(text) &&
+    normalizeTelegramPlainText(message.text || '') === text &&
+    Boolean(message.hasMedia) === hasMedia;
+  const similar = nativePostContentMatch(text);
+  const queued = await unowned(
+    prisma,
+    post,
     'telegramScheduledMessageIds',
+    queue.filter(similar),
+  );
+  const published = await unowned(
+    prisma,
+    post,
     'telegramMessageIds',
-  ] as const) {
-    if (await hasUnowned(prisma, post, field, alike[field]))
-      return 'IN_TELEGRAM';
-  }
+    history.recentPublished.filter(similar),
+  );
+  const second = (date: Date | string | null) =>
+    date ? Math.floor(+new Date(date) / 1_000) : null;
+  if (
+    published.some(same) ||
+    queued.some(
+      (message) =>
+        same(message) && second(message.date) === second(scheduledAt),
+    )
+  )
+    return 'IN_TELEGRAM';
+  if (
+    queued.length ||
+    published.length ||
+    queueReadAt > +scheduledAt - QUEUE_MARGIN_MS
+  )
+    return 'UNCLEAR';
   return 'CANCELLED';
 }
 
-async function hasUnowned(
+/** The messages that no other post of the channel owns. */
+async function unowned<T extends { id: string }>(
   prisma: PrismaService,
   post: Pick<TelegramManagedPost, 'id' | 'workspaceId' | 'telegramChannelId'>,
   field: 'telegramScheduledMessageIds' | 'telegramMessageIds',
-  messages: Array<{ id: string }>,
+  messages: T[],
 ) {
-  if (!messages.length) return false;
+  if (!messages.length) return messages;
   const owners = await prisma.telegramManagedPost.findMany({
     where: {
       id: { not: post.id },
@@ -234,5 +284,5 @@ async function hasUnowned(
     select: { telegramScheduledMessageIds: true, telegramMessageIds: true },
   });
   const known = new Set(owners.flatMap((owner) => owner[field]));
-  return messages.some(({ id }) => !known.has(id));
+  return messages.filter(({ id }) => !known.has(id));
 }

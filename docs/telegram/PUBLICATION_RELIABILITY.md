@@ -107,11 +107,20 @@ The intent (`botApiConversionIntent.replacement`) and a 90-second lease
 delete anything. If the API dies or loses Telegram's answer, `publish_due` wakes
 at the end of the lease and settles the old post without a person
 (`telegram-managed-post-replacement-recovery.ts`): an acknowledged cancellation,
-or a message absent from the original sender's complete queue and from the
-channel history, makes it a bot post at the same time; a message still in the
-queue or already published stays Telegram's, and the claim is released. Within a
-minute after the time an absent message may be going out, so it is read again
-after that minute. The draft stays a draft. The recovery reads run beside the
+or, before the time, a message absent from the original sender's complete queue
+and from the channel history, makes it a bot post at the same time. The message
+itself in the queue, or the same content published or queued for the same second
+under another ID, stays Telegram's, and the claim is released. The draft stays a
+draft.
+
+Anything else proves nothing: a merely similar message, an unreadable account or
+history, or absence read from 15 seconds before the time on (a message may have
+left the queue and not be in the history yet; nothing we know excludes it). The
+claim then stays, nothing is sent, the post shows `REPLACEMENT_UNCONFIRMED`, and
+Telegram is read again every 30 seconds. Ten minutes after the time the post
+becomes an ordinary `NATIVE_SCHEDULE_MISSING` failure: the overdue report goes
+out, and a person restores it (the restore checks Telegram first) or deletes it.
+The recovery reads run beside the
 publication pass and never hold it. The same crash in a plain return to drafts
 or a bot conversion is still finished by a person.
 Ads, VP, batch, imported and already started posts are refused. Regression:
@@ -759,6 +768,36 @@ Regression: `telegram-managed-post-sender-failover.postgres.integration.spec.ts`
 Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. If the claim ends before the reserve sends anything, the operation returns to the paused bot with the same `retryAt` and time of the 429, and the next claim comes after the ordinary backoff and may choose the reserve again (task 9578); after any other hand-over it becomes `REJECTED`/408, which any sender may take. A process that dies between the hand-over and the start of the send leaves `READY`: the next claim may then ask the paused bot once, early, and gets another 429. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
 
 The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
+
+## Rollback after an interrupted replacement
+
+An API without `telegram-managed-post-replacement-recovery.ts` never finishes a
+replacement interrupted between Telegram and the database, and such a post does
+not go out. Before the rollback, and once more right after it, read:
+
+```sql
+SELECT "id", "workspaceId", "telegramChannelId", "scheduledAt",
+       "deliveryClaimOwner" LIKE 'native-cancel-acked:%' AS "cancelled",
+       "deliveryNextAttemptAt", "lastError"
+FROM "TelegramManagedPost"
+WHERE "status" = 'SCHEDULED'
+  AND "deliveryClaimOwner" LIKE 'native-cancel%'
+  AND "botApiConversionIntent" ->> 'replacement' = 'true'
+ORDER BY "scheduledAt";
+```
+
+- No rows: roll back.
+- Rows before the rollback: wait. The running API settles them within about two
+  minutes; ask people not to replace posts meanwhile, and read again.
+- A row that stays has `lastError`: check the queue of its sender account and the
+  channel in Telegram. Roll back only after it is settled or its time is far
+  enough to do the next step by hand.
+- Rows after the rollback, `cancelled` true: return the post to drafts in the
+  app (the old code finishes an acknowledged cancellation) and schedule it again
+  for the same time.
+- Rows after the rollback, `cancelled` false: the old code cannot settle them.
+  Deploy the newer API again; if the time is closer than that, check Telegram
+  and publish a copy by hand only if the post is in neither place.
 
 ## Rollback after Rich photo scheduling
 

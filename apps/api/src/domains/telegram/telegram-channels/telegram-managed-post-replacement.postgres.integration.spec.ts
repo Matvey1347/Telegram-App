@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
@@ -123,7 +125,7 @@ integration('A ready draft takes the time of a scheduled post', () => {
       botTokenForSource: () => Promise.resolve('fixture'),
     } as never;
     const queue = [{ id: '812', date: at.toISOString(), text: 'Text of old' }];
-    const history: Array<{ id: string; text: string }> = [];
+    const history: Array<{ id: string; text: string; date: string }> = [];
     const mtproto = {
       getScheduledHistory: () => Promise.resolve([...queue]),
       getManagedPostMessages: () =>
@@ -356,7 +358,7 @@ integration('A ready draft takes the time of a scheduled post', () => {
   it.each([
     ['before the acknowledgement was saved', false, 0],
     ['after the acknowledgement was saved', true, 0],
-    ['and the API came back only after the time', false, 61_000],
+    ['and the API came back only after the time', true, 61_000],
   ] as const)(
     'sends the old post once through the bot after a crash %s',
     async (_name, acknowledged, lateMs) => {
@@ -405,6 +407,22 @@ integration('A ready draft takes the time of a scheduled post', () => {
     expect(await read(old.id)).toEqual(before);
   });
 
+  it('is found by the documented query before an API rollback', async () => {
+    const { old } = await crashed(true);
+    const doc = readFileSync(
+      join(
+        __dirname,
+        '../../../../../../docs/telegram/PUBLICATION_RELIABILITY.md',
+      ),
+      'utf8',
+    );
+    const [, sql] = doc
+      .split('## Rollback after an interrupted replacement')[1]
+      .split(/```(?:sql)?/);
+    const rows = await db.$queryRawUnsafe<Array<{ id: string }>>(sql);
+    expect(rows).toMatchObject([{ id: old.id, cancelled: false }]);
+  });
+
   it('leaves the post to Telegram when the crash came before the cancellation', async () => {
     const { old, pass, lease, botApi } = await crashed(false);
     await pass(lease, async () => !(await read(old.id)).deliveryClaimOwner);
@@ -422,7 +440,7 @@ integration('A ready draft takes the time of a scheduled post', () => {
 
   it('never repeats a post that Telegram already sent', async () => {
     const { old, pass, history, botApi } = await crashed(true);
-    history.push({ id: '900', text: 'Text of old' });
+    history.push({ id: '900', text: 'Text of old', date: at.toISOString() });
     const late = new Date(+at + 61_000);
     await pass(late, async () => !(await read(old.id)).deliveryClaimOwner);
     expect((await read(old.id)).scheduleMode).toBe('TELEGRAM_NATIVE');
@@ -430,18 +448,84 @@ integration('A ready draft takes the time of a scheduled post', () => {
     expect(botApi).not.toHaveBeenCalled();
   });
 
-  it('waits out the seconds in which Telegram may be publishing', async () => {
-    const { old, pass } = await crashed(true);
-    const safe = new Date(+at + 60_000);
-    await pass(
-      new Date(+at + 1_000),
-      async () => +(await read(old.id)).deliveryNextAttemptAt! === +safe,
-    );
-    expect(await read(old.id)).toMatchObject({
-      scheduleMode: 'TELEGRAM_NATIVE',
-      deliveryNextAttemptAt: safe,
-    });
+  it('recognises the same post at the same time under another ID', async () => {
+    const { old, pass, lease, queue } = await crashed(true);
+    queue.push({ id: '813', date: at.toISOString(), text: 'Text of old' });
+    await pass(lease, async () => !(await read(old.id)).deliveryClaimOwner);
+    expect((await read(old.id)).scheduleMode).toBe('TELEGRAM_NATIVE');
   });
+
+  const other = new Date(+at + 3_600_000).toISOString();
+  it.each([
+    ['a longer one in the queue', 'queue', 'Text of old and more', other],
+    [
+      'the same one at another time in the queue',
+      'queue',
+      'Text of old',
+      other,
+    ],
+    ['a shorter one in the channel', 'history', 'Text of', at.toISOString()],
+  ] as const)(
+    'neither releases nor sends the post over a similar message: %s',
+    async (_name, place, text, date) => {
+      const { old, draft, lease, pass, botApi, ...remote } =
+        await crashed(true);
+      const claim = (await read(old.id)).deliveryClaimOwner;
+      const message = { id: '900', text, date };
+      remote[place].push(message);
+      const told = async () => Boolean((await read(old.id)).lastError);
+      await pass(lease, told);
+      const held = await read(old.id);
+      expect(held).toMatchObject({
+        status: 'SCHEDULED',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        deliveryClaimOwner: claim,
+        lastError: expect.stringContaining('REPLACEMENT_UNCONFIRMED') as string,
+      });
+      expect(+held.deliveryNextAttemptAt!).toBeGreaterThan(+lease);
+
+      // Once the similar message is explained, the next look settles the post.
+      remote[place].length = 0;
+      await pass(
+        new Date(+held.deliveryNextAttemptAt! + 1),
+        async () => (await read(old.id)).scheduleMode === 'LOCAL',
+      );
+      expect(await read(old.id)).toMatchObject({
+        scheduleMode: 'LOCAL',
+        scheduledAt: at,
+        lastError: null,
+      });
+      expect(botApi).not.toHaveBeenCalled();
+      expect((await read(draft.id)).status).toBe('DRAFT');
+    },
+  );
+
+  it.each([1_000, 61_000, 5 * 60_000])(
+    'leaves an unconfirmed post to a person %i ms after its time',
+    async (lateMs) => {
+      const { old, pass, botApi } = await crashed(true);
+      const told = async () => Boolean((await read(old.id)).lastError);
+      await pass(new Date(+at + lateMs), told);
+      expect(await read(old.id)).toMatchObject({
+        status: 'SCHEDULED',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        lastError: expect.stringContaining('REPLACEMENT_UNCONFIRMED') as string,
+      });
+
+      const given = async () => (await read(old.id)).status === 'FAILED';
+      await pass(new Date(+at + 10 * 60_000), given);
+      // The state the overdue report and the checked restore already know.
+      expect(await read(old.id)).toMatchObject({
+        status: 'FAILED',
+        lastError: 'NATIVE_SCHEDULE_MISSING',
+        telegramRemoteStatus: 'MISSING',
+        deliveryClaimOwner: null,
+        deliveryNextAttemptAt: null,
+      });
+      expect(await wakeAt()).toBeNull();
+      expect(botApi).not.toHaveBeenCalled();
+    },
+  );
 
   it("recovers after Telegram's answer was lost in a live process", async () => {
     const old = await create('old', native);
