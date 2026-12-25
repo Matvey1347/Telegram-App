@@ -37,6 +37,7 @@ function fakePrisma(
                   adCampaigns: camps.map((c) => ({
                     id: c.id,
                     sourcePostViews: c.views,
+                    excludeFromAnalytics: false,
                     startedAt: c.from ?? null,
                     placementDate: c.placement ?? null,
                     createdAt: d(1),
@@ -84,7 +85,7 @@ describe('campaignBotRequestShares', () => {
       [{ id: 'vp1', views: 6000, at: d(5) }],
     );
     const read = jest.fn(async () => [{ requests: 219 }]);
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
       ['ad1', 'ad2'],
@@ -105,7 +106,7 @@ describe('campaignBotRequestShares', () => {
       ],
       [],
     );
-    const shares = await campaignBotRequestShares(prisma as never, 'w', ['ad1'], {
+    const { shares } = await campaignBotRequestShares(prisma as never, 'w', ['ad1'], {
       now,
       readPeriod: readPeriod(219),
     });
@@ -117,17 +118,20 @@ describe('campaignBotRequestShares', () => {
       [
         { id: 'ad1', views: 100, placement: d(1) },
         { id: 'planned', views: 900, placement: new Date(+now + 86_400_000) },
+        // start and end both in the future
+        { id: 'booked', views: 900, placement: new Date(+now + 86_400_000), to: new Date(+now + 2 * 86_400_000) },
       ],
       [],
     );
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
-      ['ad1', 'planned'],
+      ['ad1', 'planned', 'booked'],
       { now, readPeriod: readPeriod(40) },
     );
     expect(shares.get('ad1')).toBe(40);
     expect(shares.get('planned') ?? 0).toBe(0);
+    expect(shares.get('booked') ?? 0).toBe(0);
   });
 
   it('splits a legacy tracked link between all ads of its period, no loss', async () => {
@@ -140,7 +144,7 @@ describe('campaignBotRequestShares', () => {
       null,
     );
     const read = jest.fn(async () => [{ requests: 40 }]);
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
       ['ad1', 'other'],
@@ -162,7 +166,7 @@ describe('campaignBotRequestShares', () => {
       ],
     );
     const read = jest.fn(async () => [{ requests: 40 }]);
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
       ['early', 'late'],
@@ -182,7 +186,7 @@ describe('campaignBotRequestShares', () => {
       ],
       [{ id: 'vp1', views: 6000, at: d(5) }],
     );
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
       ['ad1', 'ad2'],
@@ -205,7 +209,7 @@ describe('campaignBotRequestShares', () => {
       ],
       [{ id: 'vp-late', views: 100000, at: d(22) }],
     );
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
       ['ad1'],
@@ -225,7 +229,7 @@ describe('campaignBotRequestShares', () => {
         { id: 'vp1', views: 0, at: d(2) },
       ],
     );
-    const shares = await campaignBotRequestShares(
+    const { shares } = await campaignBotRequestShares(
       prisma as never,
       'w',
       ['ad1'],
@@ -240,7 +244,7 @@ describe('campaignBotRequestShares', () => {
   it('is empty when the channel has no bot link', async () => {
     const prisma = fakePrisma([{ id: 'x', views: 5, placement: d(1) }], [], null);
     const read = jest.fn();
-    const shares = await campaignBotRequestShares(prisma as never, 'w', ['x'], {
+    const { shares } = await campaignBotRequestShares(prisma as never, 'w', ['x'], {
       now,
       readPeriod: read,
     });
@@ -309,7 +313,6 @@ describe('campaignDetailMetrics bot requests', () => {
     const { analytics } = await campaignDetailMetrics(prisma as never, {
       id: 'ad1',
       workspaceId: 'w',
-      telegramChannel: { botInviteLinkId: 'bot-link' },
       // The bot link is the only attached link; stored counters mirror it.
       requestedCount: 219,
       joinedCount: 50,
@@ -321,6 +324,33 @@ describe('campaignDetailMetrics bot requests', () => {
     // Only the reach share: neither the link nor the stored counters come back.
     expect(analytics.requestedCount).toBe(100);
     expect(analytics.joinedCount).toBe(0);
+  });
+});
+
+describe('legacy bot link attached to the ad as an ordinary link', () => {
+  it('is split by reach and not counted as the ad own link as well', async () => {
+    const prisma = {
+      ...fakePrisma(
+        [
+          { id: 'ad1', views: 100, from: d(1), to: d(10), legacy: true },
+          { id: 'ad2', views: 119, from: d(1), to: d(10) },
+        ],
+        [],
+        null,
+      ),
+      adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ requests: 219 }]),
+    };
+    const { analytics } = await campaignDetailMetrics(prisma as never, {
+      id: 'ad1',
+      workspaceId: 'w',
+      inviteLinks: [
+        { id: 'legacy-link', name: 'bot', joinedCount: 0, requestedCount: 219, lastSyncedAt: d(2) },
+      ],
+      price: 0,
+    });
+    expect(analytics.requestedCount).toBe(100);
   });
 });
 

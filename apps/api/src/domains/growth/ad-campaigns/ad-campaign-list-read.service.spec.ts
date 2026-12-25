@@ -53,13 +53,13 @@ describe('AdCampaignListReadService', () => {
   it('credits a list row with its reach share of the channel bot link, not the whole link', async () => {
     const placementDate = new Date('2026-07-14T12:00:00Z');
     const ad = (id: string, sourcePostViews: number) => ({
-      id, sourcePostViews, startedAt: null, placementDate, createdAt: placementDate, endedAt: null, botInviteLinks: [],
+      id, sourcePostViews, excludeFromAnalytics: false, startedAt: null, placementDate, createdAt: placementDate, endedAt: null, botInviteLinks: [],
     });
     const row = {
       ...ad('campaign', 100),
       price: 0,
       currency: 'USD',
-      telegramChannel: { botInviteLinkId: 'bot' },
+      telegramChannel: {},
       // The app writes no bot tracking rows; the bot link is also attached as an ordinary link.
       inviteLinks: [
         { id: 'bot', joinedCount: 0, requestedCount: 219, lastSyncedAt: placementDate },
@@ -85,7 +85,6 @@ describe('AdCampaignListReadService', () => {
     );
     const result = await service.findAll('user-1', { page: 1 });
     expect(result.items[0].analytics.requestedCount).toBe(105); // 5 own + 100 of 219
-    expect(result.items[0].telegramChannel).not.toHaveProperty('botInviteLinkId');
   });
 
   it.each([

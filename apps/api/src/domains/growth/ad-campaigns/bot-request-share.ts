@@ -32,19 +32,26 @@ function mergePeriods(windows: Window[]) {
 }
 
 /**
- * The channel bot link collects applications (pending and approved) from every
- * source. Attached to an ad as an ordinary link it is still not the ad's own:
- * its counters reach the ad only through the reach split below, so callers
- * count own requests and joins without it.
+ * A bot link collects applications (pending and approved) from every source.
+ * Attached to an ad as an ordinary link it is still not the ad's own: its
+ * counters reach the ad only through the reach split below, so callers count
+ * own requests and joins without it.
  */
-export function withoutBotLink<T extends { id: string }>(
+export function withoutBotLinks<T extends { id: string }>(
   links: T[],
-  botInviteLinkId: string | null | undefined,
+  botLinkIds: ReadonlySet<string> | undefined,
 ): T[] {
-  return botInviteLinkId
-    ? links.filter((link) => link.id !== botInviteLinkId)
+  return botLinkIds?.size
+    ? links.filter((link) => !botLinkIds.has(link.id))
     : links;
 }
+
+export type BotRequestShares = {
+  /** Bot requests credited to a campaign; absent when its channel has no bot link. */
+  shares: Map<string, number>;
+  /** Every bot link of the channels of the requested campaigns. */
+  botLinkIds: Set<string>;
+};
 
 /**
  * Bot requests credited to each campaign. The bot links of a channel are its
@@ -56,7 +63,8 @@ export function withoutBotLink<T extends { id: string }>(
  * (post views) and every published VP delivery (post views). Ads of other
  * periods and ads that have not started yet do not take part. One shared
  * formula for list, detail and creative verdicts; a share does not depend on
- * which ads of the period were requested.
+ * which ads of the period were requested. `botLinkIds` lets the callers keep
+ * those links out of the ads' own counters (`withoutBotLinks`).
  *
  * Cost: one read of the channels with their ads, then per channel one read of
  * VP deliveries and one snapshot read per period that holds a requested ad.
@@ -66,9 +74,10 @@ export async function campaignBotRequestShares(
   workspaceId: string,
   campaignIds: string[],
   options: { now?: Date; readPeriod?: PeriodReader } = {},
-): Promise<Map<string, number>> {
+): Promise<BotRequestShares> {
   const shares = new Map<string, number>();
-  if (!campaignIds.length) return shares;
+  const botLinkIds = new Set<string>();
+  if (!campaignIds.length) return { shares, botLinkIds };
   const now = options.now ?? new Date();
   const readPeriod: PeriodReader =
     options.readPeriod ??
@@ -80,9 +89,10 @@ export async function campaignBotRequestShares(
       id: true,
       botInviteLinkId: true,
       adCampaigns: {
-        where: { workspaceId, excludeFromAnalytics: false },
+        where: { workspaceId },
         select: {
           id: true,
+          excludeFromAnalytics: true,
           sourcePostViews: true,
           startedAt: true,
           placementDate: true,
@@ -107,13 +117,16 @@ export async function campaignBotRequestShares(
       ]),
     ];
     if (!linkIds.length) continue;
-    // The app sets placementDate, not startedAt; a future start is not live yet.
+    for (const linkId of linkIds) botLinkIds.add(linkId);
+    // The app sets placementDate, not startedAt. An ad that has not started
+    // yet is not a source, whatever its planned end.
     const ads = channel.adCampaigns
+      .filter((ad) => !ad.excludeFromAnalytics)
       .map((ad) => ({
         id: ad.id,
         reach: ad.sourcePostViews,
         from: ad.startedAt ?? ad.placementDate ?? ad.createdAt,
-        to: ad.endedAt ?? now,
+        to: ad.endedAt && ad.endedAt < now ? ad.endedAt : now,
       }))
       .filter((ad) => ad.from <= ad.to);
     const reachByAd = new Map(ads.map((ad) => [ad.id, ad.reach]));
@@ -170,5 +183,5 @@ export async function campaignBotRequestShares(
       }
     }
   }
-  return shares;
+  return { shares, botLinkIds };
 }

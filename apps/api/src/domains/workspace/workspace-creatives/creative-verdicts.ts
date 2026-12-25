@@ -1,5 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { campaignBotRequestShares, withoutBotLink } from '../../growth/ad-campaigns/bot-request-share';
+import { campaignBotRequestShares, withoutBotLinks } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
 import {
   MIN_BENCHMARK_PEERS,
@@ -32,7 +32,7 @@ export async function creativeVerdicts(
       id: true,
       workspaceCreativeId: true,
       telegramChannelId: true,
-      telegramChannel: { select: { title: true, botInviteLinkId: true } },
+      telegramChannel: { select: { title: true } },
       price: true,
       currency: true,
       sourcePostViews: true,
@@ -64,13 +64,13 @@ export async function creativeVerdicts(
       },
     },
   });
-  const botShares = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
+  const bot = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
   type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
   const byCreative = new Map<string, Array<Funnel & { retention7d: number | null; channelId: string; channelTitle: string }>>();
   for (const row of campaigns) {
     if (!row.workspaceCreativeId) continue;
     const counts = campaignInviteWindowMetrics(
-      withoutBotLink(row.inviteLinks, row.telegramChannel?.botInviteLinkId),
+      withoutBotLinks(row.inviteLinks, bot.botLinkIds),
       row.inviteLinkWindows,
       row.startedAt ?? row.placementDate,
     );
@@ -84,7 +84,7 @@ export async function creativeVerdicts(
       currency: row.currency,
       views: row.sourcePostViews ?? null,
       retention7d: retentionShare(row.retention7d),
-      requests: totalApplications(counts.pending == null ? null : counts.pending + (botShares.get(row.id) ?? 0), subscribers),
+      requests: totalApplications(counts.pending == null ? null : counts.pending + (bot.shares.get(row.id) ?? 0), subscribers),
       subscribers,
     });
     byCreative.set(row.workspaceCreativeId, list);

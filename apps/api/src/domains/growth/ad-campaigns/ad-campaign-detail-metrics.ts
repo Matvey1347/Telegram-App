@@ -2,21 +2,20 @@ import { buildCampaignFunnel, retainedAfterAdmission, totalApplications } from '
 import { detectFunnelBottleneck, retentionShare } from '../campaign-bottleneck';
 import { evaluateCreativePerformance } from '../creative-performance';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { campaignBotRequestShares, withoutBotLink } from './bot-request-share';
+import { campaignBotRequestShares, withoutBotLinks } from './bot-request-share';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 import { campaignLinkFunnels } from './ad-campaign-link-funnels';
 
 export async function campaignDetailMetrics(prisma: PrismaService, campaign: any) {
   const attachedLinks: Array<{ id: string }> = Array.isArray(campaign.inviteLinks) ? campaign.inviteLinks : campaign.id
     ? await prisma.telegramInviteLink.findMany({ where: { workspaceId: campaign.workspaceId, adCampaignId: campaign.id }, select: { id: true, name: true, joinedCount: true, memberLimit: true, requestedCount: true, joinedObservedAt: true, requestedObservedAt: true, joinedObserved: true, requestedObserved: true, lastSyncedAt: true } }) : [];
-  const links: any[] = withoutBotLink(attachedLinks, campaign.telegramChannel?.botInviteLinkId);
+  const bot = campaign.id ? await campaignBotRequestShares(prisma, campaign.workspaceId, [campaign.id]) : null;
+  const links: any[] = withoutBotLinks(attachedLinks, bot?.botLinkIds);
   const windows = campaign.id ? await prisma.adCampaignInviteLinkWindow.findMany({ where: { adCampaignId: campaign.id, inviteLink: { adCampaignId: campaign.id } }, select: { inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true } }) : [];
   const counts = campaignInviteWindowMetrics(links, windows, campaign.startedAt ?? campaign.placementDate);
   // Stored campaign counters are a fallback for ads without links, not for an ad whose only link is the bot link.
   const joinedCount = attachedLinks.length ? counts.joined : Number(campaign.joinedCount ?? 0);
-  const botShare = campaign.id
-    ? (await campaignBotRequestShares(prisma, campaign.workspaceId, [campaign.id])).get(campaign.id) ?? 0
-    : 0;
+  const botShare = bot?.shares.get(campaign.id) ?? 0;
   const ownRequested = attachedLinks.length ? counts.pending : Number(campaign.requestedCount ?? 0);
   const requestedCount = ownRequested == null ? null : ownRequested + botShare;
   const attributedCount = joinedCount == null || requestedCount == null ? null : joinedCount + requestedCount;
