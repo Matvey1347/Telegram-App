@@ -224,7 +224,7 @@ export function CalendarViews(p: ViewProps) {
       <div key={m}><h2>{dateLabel(m,ru,{month:"long"})}</h2>{grid(days.filter(d=>d.slice(0,7)===m.slice(0,7)))}</div>)}</div> : <div key={days[0]} ref={focusDay} className={s.scroller}>{weeks.map(week)}</div>}
     {!!total && <p className="mb-3 text-sm text-neutral-500">{ru?"Реклама этого месяца: продано на ":"Ads sold this month: "}<DisplayMoneyAmounts amounts={total.amounts}/></p>}
     {compact && <ChannelDay p={p} d={day}/>}
-    {!!choices.length && <Modal open onClose={()=>setChoices([])} title={calendarCopy(ru).releases}>
+    {!!choices.length && <Modal open onClose={()=>setChoices([])} closeLabel={ru?"Закрыть":"Close"} title={calendarCopy(ru).releases}>
       {choices.map(({day,group})=><Button className="w-full mb-2" variant="secondary" key={group[0].id}
         onClick={()=>{setChoices([]);p.open(group);}}>{dateLabel(day,ru)} · {group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>c.title).join(", ")}</Button>)}
     </Modal>}
