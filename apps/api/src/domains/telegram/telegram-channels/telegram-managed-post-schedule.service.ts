@@ -108,7 +108,11 @@ export class ManagedPostScheduleService {
       userId,
       false,
       (stage, message) => onProgress?.({ stage, message }, 1, 1),
-      { publicationSlotId: dto.publicationSlotId ?? null, slotKind },
+      {
+        publicationSlotId: dto.publicationSlotId ?? null,
+        slotKind,
+        ...(expectedUpdatedAt && { reviewedUpdatedAt: expectedUpdatedAt }),
+      },
     );
   }
 }

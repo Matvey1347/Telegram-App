@@ -95,6 +95,7 @@ export async function findSlotDrafts(
       select: {
         id: true,
         title: true,
+        updatedAt: true,
         text: true,
         imageUrls: true,
         mediaItems: true,
@@ -136,15 +137,26 @@ export async function findSlotDrafts(
     drafts: fresh
       .sort((a, b) => likeNeighbour(a) - likeNeighbour(b))
       .slice(0, 10)
-      .map(({ id, title, text, imageUrls, mediaItems, buttonRows }) => ({
-        id,
-        title,
-        text,
-        imageUrls,
-        mediaItems: (mediaItems ??
-          []) as TelegramSlotDraftsResult['drafts'][number]['mediaItems'],
-        buttonRows:
-          buttonRows as TelegramSlotDraftsResult['drafts'][number]['buttonRows'],
-      })),
+      .map(
+        ({
+          id,
+          updatedAt,
+          title,
+          text,
+          imageUrls,
+          mediaItems,
+          buttonRows,
+        }) => ({
+          id,
+          updatedAt: updatedAt.toISOString(),
+          title,
+          text,
+          imageUrls,
+          mediaItems: (mediaItems ??
+            []) as TelegramSlotDraftsResult['drafts'][number]['mediaItems'],
+          buttonRows:
+            buttonRows as TelegramSlotDraftsResult['drafts'][number]['buttonRows'],
+        }),
+      ),
   };
 }

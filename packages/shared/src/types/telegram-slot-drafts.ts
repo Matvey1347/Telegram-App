@@ -3,6 +3,8 @@ import type { TelegramPostMediaItem } from "./telegram-post-media";
 
 export type TelegramSlotDraft = {
   id: string;
+  /** Sent back with `schedule`: a draft changed since the preview is refused. */
+  updatedAt: string;
   title: string;
   text: string | null;
   imageUrls: string[];

@@ -179,7 +179,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       )}
       {placing && createPortal(
         <PlacePostWindow slot={placing} channels={channels.filter(({ id }) => postableChannels.some((channel) => channel.id === id))}
-          items={items} days={days} timezone={timezone} ru={ru} close={() => setPlacing(null)} />, document.body,
+          items={items} slots={slots} days={days} timezone={timezone} ru={ru} close={() => setPlacing(null)} />, document.body,
       )}
       {createPortal(
         <CreateSheet

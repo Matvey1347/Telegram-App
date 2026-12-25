@@ -18,7 +18,10 @@ type Occurrence = {
   exactSlot?: boolean;
 };
 
-export class PublicationSlotOccupiedError extends StructuredBadRequestException {
+/** The schedule request is turned down; the post itself stays as it was. */
+export class ScheduleRefusedError extends StructuredBadRequestException {}
+
+export class PublicationSlotOccupiedError extends ScheduleRefusedError {
   constructor(message: string) {
     super({ code: 'TELEGRAM_PUBLICATION_SLOT_OCCUPIED', message });
   }

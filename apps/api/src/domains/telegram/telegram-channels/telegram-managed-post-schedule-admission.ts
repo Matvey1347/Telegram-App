@@ -325,6 +325,8 @@ export async function releaseManagedPostSchedule(
 export type ManualScheduleCommit = {
   publicationSlotId: string | null;
   slotKind?: TelegramPublicationSlotKind;
+  /** The `updatedAt` of the draft a person looked at; its instant must be free. */
+  reviewedUpdatedAt?: Date;
 };
 
 async function claimRequestedSlot(
@@ -334,12 +336,13 @@ async function claimRequestedSlot(
   manualSchedule?: ManualScheduleCommit,
 ) {
   // Bulk moves and repair callers can carry a historical slot assignment.
-  if (!manualSchedule?.publicationSlotId) return;
+  if (!manualSchedule?.publicationSlotId && !manualSchedule?.reviewedUpdatedAt)
+    return;
   const occurrence = {
     workspaceId: post.workspaceId,
     channelId: post.telegramChannelId,
     postId: post.id,
-    publicationSlotId: manualSchedule.publicationSlotId,
+    publicationSlotId: manualSchedule.publicationSlotId ?? '',
     scheduledAt,
   };
   const organic = await tx.telegramManagedPost.findUnique({

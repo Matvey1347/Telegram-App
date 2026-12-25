@@ -24,7 +24,7 @@ import {
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
 import type { TelegramManagedPost } from '@prisma/client';
-import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
+import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
@@ -125,7 +125,7 @@ export class TelegramManagedPostPublicationService {
         ...manual,
       );
     } catch (error) {
-      if (error instanceof PublicationSlotOccupiedError) throw error;
+      if (error instanceof ScheduleRefusedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       const message =
         error instanceof Error ? error.message : 'Telegram publish failed';

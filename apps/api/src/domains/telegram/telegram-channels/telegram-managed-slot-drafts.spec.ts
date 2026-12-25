@@ -3,6 +3,7 @@ import { findSlotDrafts } from './telegram-managed-slot-drafts';
 const at = new Date('2026-12-22T15:00:00.000Z');
 const row = (id: string, over: Record<string, unknown> = {}) => ({
   id,
+  updatedAt: at,
   title: id,
   text: id,
   imageUrls: [] as string[],
