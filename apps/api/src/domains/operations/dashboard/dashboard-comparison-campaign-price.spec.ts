@@ -27,10 +27,7 @@ describe('channel request price from campaigns', () => {
   const database = (rows: unknown[], windows: { id: string }[] = []) => ({
     adCampaign: { findMany: jest.fn().mockResolvedValue(rows) },
     adCampaignBotInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
-    adCampaignInviteLinkWindow: {
-      findMany: jest.fn().mockResolvedValue(windows),
-    },
-    $queryRaw: jest.fn().mockResolvedValue(windows.map(({ id }) => ({ id }))),
+    $queryRaw: jest.fn().mockResolvedValue(windows),
   });
   const read = (db: object, channelIds: string[]) =>
     readChannelRequestPrices(db as never, 'w', channelIds, range);

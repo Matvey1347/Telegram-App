@@ -133,7 +133,9 @@ describe('AdHypothesesService', () => {
     }];
     // Raw reads: which windows are effective, then the peaks of campaigns without one.
     queryRaw.mockImplementation((query: TemplateStringsArray | { sql: string }) =>
-      Promise.resolve('sql' in query ? peaks : windowed ? ['cheap-1', 'cheap-2', 'expensive'].map((id) => ({ id })) : []));
+      Promise.resolve('sql' in query ? peaks : windowed ? [['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
+        adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, fromDate: null, currentRequests: false, timezone: 'UTC',
+      })) : []));
     windowFindMany.mockResolvedValue([['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
       adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, inviteLink: { memberLimit: null },
     })));

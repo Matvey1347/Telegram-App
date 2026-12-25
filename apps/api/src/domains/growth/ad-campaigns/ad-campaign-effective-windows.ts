@@ -81,7 +81,7 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   const ids = [...new Set(linked.map(({ id }) => id))];
   const [windows, botShares] = await Promise.all([
     ids.length ? prisma.$queryRaw<Array<{
-      adCampaignId: string; inviteLinkId: string; fromDate: string; currentRequests: boolean;
+      adCampaignId: string; inviteLinkId: string; fromDate: string | null; currentRequests: boolean;
       timezone: string; joinedCount: number | null; pendingCount: number | null;
     }>>`
       SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
