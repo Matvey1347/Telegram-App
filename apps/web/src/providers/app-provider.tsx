@@ -40,11 +40,7 @@ export function AppProvider({
               <WorkspaceJobsProvider>
                 <BackgroundModalNotifications>
                 <Suspense
-                  fallback={
-                    <ClientErrorReporter>
-                      <ProtectedRoute>{children}</ProtectedRoute>
-                    </ClientErrorReporter>
-                  }
+                  fallback={null}
                 >
                   <TabIdentityProvider>
                     <ClientErrorReporter>
