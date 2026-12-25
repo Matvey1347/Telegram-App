@@ -6,19 +6,21 @@ import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { buildBoard, type BoardMode } from "./day-board-model";
-import { chosenFormat, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
+import { chosenFormat, dayLabel, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
 import { postHref } from "./day-schedule";
 import { initials, NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
-const FIRST_CHANNELS = 5;
-const PLACE_KINDS = ["sale", "mutual-promotion", "post"];
+/** The owner wants every channel at once; only a very large workspace folds the rest. */
+const FIRST_CHANNELS = 20;
+const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
+const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
 /** Channels × slots of one day. Starts with ad slots only; one button shows every publication. */
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
@@ -29,7 +31,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
   const [showAll, setShowAll] = useState(false);
-  const [place, setPlace] = useState<CreateSlot | null>(null);
+  const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
@@ -48,17 +50,17 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const actions = createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
   const actionsFor = (id: string) => postableChannels.some((channel) => channel.id === id)
-    ? actions : actions.filter(({ kind }) => kind === "mutual-promotion");
+    ? actions : actions.filter(({ kind }) => PROMOTION_KINDS.includes(kind));
   const titleOf = (id: string) => channels.find((channel) => channel.id === id)?.title ?? "";
   const dateText = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
-  const dayName = (key: string, long = false) => key === days[0]
+  const dayName = (key: string) => key === days[0]
     ? (ru ? "Сегодня" : "Today")
-    : long ? dateText(key, { day: "numeric", month: "long" })
-      : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
+    : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
   const freeText = ru
     ? `${board.free} ${{ one: "место", few: "места", many: "мест", other: "места", zero: "мест", two: "места" }[new Intl.PluralRules("ru").select(board.free)]}`
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
+  const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
   const rows = showAll ? board.rows : board.rows.slice(0, FIRST_CHANNELS);
 
   const entry = (item: DayItem, channel: string) => {
@@ -99,7 +101,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       {board.columns.length > 0 && (
         <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
           <span className={styles.corner} />
-          {board.columns.map((time, index) => <span key={time} className={styles.time} data-current={index === current || undefined} data-start={index === Math.max(0, current - 1) || undefined}>{time}</span>)}
+          {board.columns.map((time, index) => <span key={time} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{time}</span>)}
           {rows.map(({ channelId, cells }) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             return [
@@ -130,7 +132,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         </div>
       )}
       {channels.length > FIRST_CHANNELS && (
-        <button type="button" className={`${styles.link} ${styles.more}`} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        <button type="button" className={styles.link} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
           {showAll ? (ru ? "Свернуть" : "Show fewer") : `${ru ? "Показать все каналы" : "Show all channels"}: ${channels.length}`}
         </button>
       )}
@@ -140,12 +142,12 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <span><i data-tone="vp" />{ru ? "ВП" : "VP"}</span>
         {mode === "all" && <span><i data-tone="post" />{ru ? "пост" : "post"}</span>}
         <span><i data-no-post="true" />{ru ? "поста ещё нет" : "no post yet"}</span>
-        <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>
+        {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>
       {createPortal(
         <CreateSheet
           id="v2-create-place" open={placeOpen} onClose={() => setPlaceOpen(false)}
-          title={place ? `${dayName(day, true)}, ${channelLocalTime(place.at, timezone)}` : ""}
+          title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
           actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}
         />,

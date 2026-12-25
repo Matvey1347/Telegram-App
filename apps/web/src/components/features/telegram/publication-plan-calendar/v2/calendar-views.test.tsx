@@ -66,6 +66,17 @@ it("mutes what is already out, never blames an ad for having no post and leaves 
   expect(row(/^2 января: 4$/)).toBeVisible();
 });
 
+it("shows every format of a deal that differs by channel", () => {
+  const day = "2030-01-02", at = day+"T18:00:00Z";
+  const ad = (channelId: string, topMinutes: number, feedHours: number) => ({ id:channelId, channelId, title:"Shop", kind:"AD" as const, adSaleId:"s",
+    slotId:null, time:"18:00", scheduledAt:at, placement:{ id:channelId, channelId, adSaleId:"s", title:"Shop", paid:false, hasPost:true, scheduledAt:at,
+      publishedAt:null, topMinutes, feedHours, permanent:false, plannedDeleteAt:null, deletedAt:null, actualTopMinutes:null, projectedTopMinutes:null, violation:null, reason:null } });
+  render(<CalendarViews now={Date.parse(day)} period="week" days={[day]} day={day} today={day} ru={false} channels={[{id:"a",title:"A"},{id:"b",title:"B"}]}
+    data={new Map([[day,{events:[ad("a",60,24),ad("b",120,48)],slots:[]}]])} select={vi.fn()} open={vi.fn()} showDay={vi.fn()}
+    add={vi.fn()} canMove={()=>false} move={vi.fn()}/>);
+  expect(screen.getByRole("button",{name:/Shop/})).toHaveTextContent("2 channels · 1/24, 2/48");
+});
+
 it.each(["week","threeWeeks","month"] as const)("shows slot availability and a continuous card per deal or VP in %s",period=>{
   const day="2030-01-02", next="2030-01-03";
   const event={id:"vp",kind:"VP" as const,title:"Partner",crossPromotionPlanId:"plan",publicationId:"p",
@@ -86,6 +97,7 @@ it.each(["week","threeWeeks","month"] as const)("shows slot availability and a c
   expect(showDay).toHaveBeenCalledWith(day);
   expect(screen.getAllByText("Shop")).toHaveLength(1);
   fireEvent.click(screen.getByText("Partner"));
+  expect(screen.getByRole("button",{name:"Close"})).toBeVisible();
   fireEvent.click(screen.getByRole("button",{name:/3 January.*10:00/}));
   expect(open).toHaveBeenCalledWith([vp2]);
 });

@@ -6,11 +6,19 @@ import { DashboardRequestPriceDto } from './dashboard-request-price.dto';
 import { DashboardPeriodQueryDto } from './dashboard-period-query.dto';
 import { DashboardComparisonService } from './dashboard-comparison.service';
 import { DashboardService } from './dashboard.service';
+import { DashboardTodosService } from './dashboard-todos.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('dashboard')
 export class DashboardController {
-  constructor(private service: DashboardService, private readonly comparisons: DashboardComparisonService) {}
+  constructor(
+    private service: DashboardService,
+    private readonly comparisons: DashboardComparisonService,
+    private readonly todoList: DashboardTodosService,
+  ) {}
+  @Get('todos') todos(@CurrentUser() user: JwtUser) {
+    return this.todoList.todos(user.sub);
+  }
   @Get('comparison') comparison(
     @CurrentUser() user: JwtUser,
     @Query() query: DashboardPeriodQueryDto,

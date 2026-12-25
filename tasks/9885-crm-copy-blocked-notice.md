@@ -3,7 +3,7 @@ id: 9885
 title: "CRM-лиды: причина отказа в копировании не пропадает с экрана"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9885
 depends: []
 origin: agent
