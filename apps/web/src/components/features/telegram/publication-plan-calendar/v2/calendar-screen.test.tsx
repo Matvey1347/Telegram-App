@@ -186,12 +186,13 @@ it("loads only the main plan initially, lets the user switch plans and exposes t
   const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
   const now=new Date().toISOString();
   const plans=["Other","Main"].map((name,i)=>({id:name,name,slots:[],isDefault:!!i,assignedChannelsCount:1,
-    assignedChannelIds:[i?"a":"b"],timezone:"UTC",createdAt:now,updatedAt:now,iconId:null,iconPresentation:null}));
+    assignedChannelIds:[i?"a":"b"],timezone:"UTC",createdAt:now,updatedAt:now,iconId:null,iconPresentation:i?{type:"unicode" as const,value:"🌿"}:null}));
   const list=vi.spyOn(api,"list").mockResolvedValue(plans);
   const read=vi.spyOn(api,"calendar");
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
   try {
     expect(await screen.findByText("Main")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Publication plan"})).toHaveTextContent("🌿");
     expect(read.mock.calls.map(([id])=>id)).toEqual(["Main"]);
     fireEvent.click(screen.getByRole("button",{name:"Publication plan"}));
     fireEvent.click(screen.getByText("Other"));
