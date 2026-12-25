@@ -1,6 +1,12 @@
+import workspaceSettings from "./workspace-settings";
+import workspaceRoles from "./workspace-roles";
 import type { TranslationCatalog } from "@/i18n/types";
+import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
 import actions from "./common-actions";
+import channelWindows from "./channel-windows";
+import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
 import money from "./money";
 import navigation from "./common-navigation";
@@ -10,9 +16,13 @@ import newSale from "./new-sale";
 const common = {
   ...agents,
   ...newSale,
+  ...workspaceSettings,
+  ...workspaceRoles,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  ...channelWindows,
+  ...channelsV2,
   "common.previousMonth": "Previous month",
   "common.nextMonth": "Next month",
   "common.syncStatus": "Sync status",
@@ -193,7 +203,9 @@ const common = {
   "common.filters": "Filters",
   "common.hide_filters": "Hide filters",
   "aiSection.agents": "Agents",
+  ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
@@ -235,30 +247,42 @@ const common = {
   "crmInbox.swipe.delete": "Delete",
   "crmInbox.select.edit": "Edit",
   "crmInbox.select.done": "Done",
+  "crmInbox.select.editShort": "Edit",
+  "crmInbox.folders.label": "Chat statuses",
+  "crmInbox.folders.all": "All",
+  "crmInbox.filter": "Filter",
+  "crmInbox.filter.unread": "Unread",
+  "crmInbox.filter.tag": "Tag",
+  "crmInbox.search": "Search",
+  "crmInbox.empty.title": "Your conversations, in one place",
+  "crmInbox.empty.hint": "Choose a conversation to read or reply.",
+  "crmInbox.archive.open": "Archived chats",
+  "crmInbox.archive.back": "Back to chats",
   "crmInbox.select.count": "Selected: {count}",
   "crmInbox.bulk.deleteTitle": "Delete {count} chats",
   "crmInbox.bulk.close": "Close",
   "crmInbox.bulk.retry": "Retry unconfirmed ({count})",
   "crmInbox.bulk.deleteConfirm": "Delete {count} chats",
   "crmInbox.bulk.progress": "Processed {done} of {count}…",
-  "crmInbox.bulk.partial": "{failed} chats were not confirmed; the rest are unaffected.",
+  "crmInbox.bulk.partial": "Chats not deleted: {failed}; the others are unaffected.",
   "crmInbox.bulk.failed": "failed",
-  "crmInbox.bulk.unknown": "result unknown, check later",
   "crmInbox.bulk.read": "Read",
   "crmInbox.bulk.readAll": "Read all",
   "crmInbox.bulk.readFailed": "Could not mark {count} chats as read.",
   "crmInbox.bulk.delete": "Delete ({count})",
   "crmThread.conversationDeleted": "Conversation deleted",
   "crmThread.dismissNotice": "Dismiss notification",
-  "crmThread.checkingPeerKind": "Checking chat type…",
-  "crmThread.peerKindUnavailable": "Telegram could not verify the chat type.",
-  "crmThread.retryPeerKind": "Try again",
   "crmThread.deleteConversation": "Delete conversation",
-  "crmThread.deleteConversationBody": "Telegram will permanently delete the entire conversation from this account.",
-  "crmThread.deleteConversationForEveryone": "Also delete for the other person",
-  "crmThread.deleteConversationUnknown": "Telegram has not confirmed the deletion yet. Check the result before requesting another deletion.",
-  "crmThread.deleteConversationFailed": "Telegram could not confirm deletion. Try again.",
-  "crmThread.checkConversationDeletion": "Check deletion result",
+  "crmThread.deleteConversationBody": "The conversation will be removed from Nexeloq and will no longer be synced. It stays in Telegram.",
+  "crmThread.deleteConversationFailed": "Could not delete the conversation. Try again.",
+  "crmBlocked.title": "Deleted conversations",
+  "crmBlocked.description": "These conversations were removed from Nexeloq and are no longer synced. They stay in Telegram.",
+  "crmBlocked.empty": "No deleted conversations.",
+  "crmBlocked.allow": "Allow again",
+  "crmBlocked.allowHint": "Old messages will not come back; new ones will start arriving.",
+  "crmBlocked.removedAt": "Deleted {date}",
+  "crmBlocked.loadFailed": "Could not load the list. Try again.",
+  "crmBlocked.allowFailed": "Could not allow the conversation. Try again.",
   "crmThread.actionPending": "Waiting for Telegram confirmation…",
   "crmThread.actionNotConfirmed": "Telegram did not confirm the action. Check the result in the conversation.",
   "crmSales.status.automatic": "Automatic — from messages and reminders",
@@ -589,6 +613,18 @@ const common = {
     "The partner post cannot be updated: its time or posts have changed. Open the promotion and try again.",
   "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
     "The promotion has changed since this update was started, so the old text was not applied. Open it and update the post again.",
+  "telegramPosts.errors.adSaleCheckoutFailed":
+    "Could not prepare the advertising posts.",
+  "telegramPosts.errors.adSaleCheckoutPostFailed":
+    "Could not create the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutScheduleFailed":
+    "Could not schedule the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutTimePassed":
+    "The publication time has passed. Publish the post from the deal card.",
+  "telegramPosts.errors.adSaleCheckoutPlacementGone":
+    "The placement was removed or cancelled.",
+  "telegramPosts.errors.adSaleCheckoutNeedsCheck":
+    "Check the post before sending it again.",
 } as const satisfies TranslationCatalog;
 
 export default common;

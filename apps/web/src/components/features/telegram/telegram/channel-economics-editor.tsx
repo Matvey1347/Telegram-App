@@ -23,6 +23,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import type { ChannelSettingsDraft } from "./channel-settings-draft";
+import { useWindowText, type WindowText } from "./use-window-text";
 
 const standardFormats = new Set([
   "1/24",
@@ -49,9 +50,9 @@ type FormatDraft = {
   position: number;
 };
 
-function displayName(product: Pick<TelegramAdProduct, "name" | "isPermanent">) {
-  return product.isPermanent && product.name.trim() === "1/permanent"
-    ? "No auto-delete"
+function displayName(product: Pick<TelegramAdProduct, "name" | "isPermanent">, { say }: WindowText) {
+  return product.isPermanent && ["1/permanent", "No auto-delete"].includes(product.name.trim())
+    ? say("channelWindows.noAutoDelete")
     : product.name;
 }
 
@@ -73,13 +74,13 @@ function formatDraft(product?: TelegramAdProduct, position = 0): FormatDraft {
   };
 }
 
-function delivery(product: TelegramAdProduct) {
+function delivery(product: TelegramAdProduct, { say }: WindowText) {
   const topHours = product.topDurationMinutes
     ? Math.max(1, Math.round(product.topDurationMinutes / 60))
     : 1;
   return product.isPermanent
-    ? `${topHours}h first · no auto-delete`
-    : `${topHours}h first · ${product.feedDurationHours ?? product.deleteAfterHours ?? 24}h in feed`;
+    ? say("channelWindows.deliveryPermanent", { hours: topHours })
+    : say("channelWindows.delivery", { hours: topHours, feed: product.feedDurationHours ?? product.deleteAfterHours ?? 24 });
 }
 
 export function ChannelEconomicsEditor({
@@ -97,6 +98,8 @@ export function ChannelEconomicsEditor({
   draft?: ChannelSettingsDraft;
   onDraftChange?: (patch: Partial<ChannelSettingsDraft>) => void;
 }) {
+  const text = useWindowText();
+  const { say } = text;
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const [localCpm, setLocalCpm] = useState(
@@ -187,10 +190,10 @@ export function ChannelEconomicsEditor({
         }),
         queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
       ]);
-      pushToast("Channel economics updated", "success");
+      pushToast(say("channelWindows.economicsUpdated"), "success");
       onClose();
     },
-    onError: () => pushToast("Could not update channel economics", "error"),
+    onError: () => pushToast(say("channelWindows.economicsFailed"), "error"),
   });
   const formatMutation = useMutation({
     mutationFn: async (
@@ -234,9 +237,9 @@ export function ChannelEconomicsEditor({
       ]);
       setEditing(null);
       setDeleting(null);
-      pushToast("Placement formats updated", "success");
+      pushToast(say("channelWindows.formatsUpdated"), "success");
     },
-    onError: () => pushToast("Could not update placement formats", "error"),
+    onError: () => pushToast(say("channelWindows.formatsUpdateFailed"), "error"),
   });
   const invalidNumber = [cpm, internalCpm, targetCpa, normalCpa].some(
     (value) =>
@@ -255,29 +258,28 @@ export function ChannelEconomicsEditor({
   const content = (
     <div className="space-y-5">
       <p className="text-sm text-neutral-400">
-        One currency is used for external and internal CPM, purchase payback and
-        KPI. KPI is CPA per subscriber: lower is better.
+        {say("channelWindows.economicsHint")}
       </p>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(150px,0.32fr)]">
-        <FormField label="External CPM">
+        <FormField label={say("channelWindows.externalCpm")}>
           <CurrencyAmountInput
             currency={currency}
             inputMode="decimal"
             value={cpm}
             onChange={(event) => setCpm(event.target.value)}
-            placeholder="Not set"
+            placeholder={say("channelWindows.notSet")}
           />
         </FormField>
-        <FormField label="Internal CPM">
+        <FormField label={say("channelWindows.internalCpm")}>
           <CurrencyAmountInput
             currency={currency}
             inputMode="decimal"
             value={internalCpm}
             onChange={(event) => setInternalCpm(event.target.value)}
-            placeholder="Not set"
+            placeholder={say("channelWindows.notSet")}
           />
         </FormField>
-        <FormField label="Currency">
+        <FormField label={say("channelWindows.currency")}>
           <CurrencySelect
             value={currency}
             onChange={setCurrency}
@@ -286,28 +288,27 @@ export function ChannelEconomicsEditor({
         </FormField>
       </div>
       <div className="rounded-md border border-neutral-800 bg-neutral-950/50 p-3">
-        <p className="text-sm font-medium text-white">KPI limits</p>
+        <p className="text-sm font-medium text-white">{say("channelWindows.kpiLimits")}</p>
         <p className="mt-1 text-xs text-neutral-400">
-          CPA up to the first value is good. Between the first and second is
-          normal. Above the second is bad.
+          {say("channelWindows.kpiHint")}
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <FormField label="Good — CPA up to">
+          <FormField label={say("channelWindows.goodCpa")}>
             <CurrencyAmountInput
               currency={currency}
               inputMode="decimal"
               value={targetCpa}
               onChange={(event) => setTargetCpa(event.target.value)}
-              placeholder="Optional"
+              placeholder={say("channelWindows.optional")}
             />
           </FormField>
-          <FormField label="Normal — CPA up to">
+          <FormField label={say("channelWindows.normalCpa")}>
             <CurrencyAmountInput
               currency={currency}
               inputMode="decimal"
               value={normalCpa}
               onChange={(event) => setNormalCpa(event.target.value)}
-              placeholder="Optional"
+              placeholder={say("channelWindows.optional")}
             />
           </FormField>
         </div>
@@ -317,10 +318,10 @@ export function ChannelEconomicsEditor({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-medium text-white">
-              Placement formats
+              {say("channelWindows.formats")}
             </h3>
             <p className="text-xs text-neutral-400">
-              Used when selling ads for this channel.
+              {say("channelWindows.formatsHint")}
             </p>
           </div>
           <Button
@@ -328,19 +329,19 @@ export function ChannelEconomicsEditor({
             className="inline-flex items-center gap-2"
             onClick={() => setEditing(formatDraft(undefined, products.length))}
           >
-            <Plus size={15} /> New format
+            <Plus size={15} /> {say("channelWindows.newFormat")}
           </Button>
         </div>
         {setupQuery.isLoading ? (
           <div
             className="mt-3 space-y-2"
-            aria-label="Loading placement formats"
+            aria-label={say("channelWindows.loadingFormats")}
           >
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-12 w-full" />
           </div>
         ) : setupQuery.isError ? (
-          <ErrorState text="Could not load placement formats." onRetry={() => void setupQuery.refetch()} />
+          <ErrorState text={say("channelWindows.formatsLoadFailed")} onRetry={() => void setupQuery.refetch()} />
         ) : products.length ? (
           <div className="mt-3 divide-y divide-neutral-800 overflow-hidden rounded-md border border-neutral-800">
             {products.map((product) => (
@@ -350,10 +351,10 @@ export function ChannelEconomicsEditor({
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">
-                    {displayName(product)}
+                    {displayName(product, text)}
                   </p>
                   <p className="truncate text-xs text-neutral-500">
-                    {delivery(product)}
+                    {delivery(product, text)}
                   </p>
                 </div>
                 <button
@@ -362,22 +363,22 @@ export function ChannelEconomicsEditor({
                   onClick={() =>
                     formatMutation.mutate({ kind: "toggle", product })
                   }
-                  aria-label={`${product.isActive ? "Disable" : "Enable"} ${displayName(product)}`}
+                  aria-label={say(product.isActive ? "channelWindows.disableFormat" : "channelWindows.enableFormat", { name: displayName(product, text) })}
                   className={`rounded-full px-2 py-1 text-xs ${product.isActive ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-400"}`}
                 >
-                  {product.isActive ? "Active" : "Disabled"}
+                  {product.isActive ? say("channelWindows.active") : say("channelWindows.disabled")}
                 </button>
                 <IconButton
                   size="sm"
                   onClick={() => setEditing(formatDraft(product))}
-                  aria-label={`Edit ${displayName(product)}`}
+                  aria-label={say("channelWindows.editFormat", { name: displayName(product, text) })}
                 />
                 {!standardFormats.has(product.name.trim()) ? (
                   <IconButton
                     kind="delete"
                     size="sm"
                     onClick={() => setDeleting(product)}
-                    aria-label={`Delete ${displayName(product)}`}
+                    aria-label={say("channelWindows.deleteFormat", { name: displayName(product, text) })}
                   />
                 ) : null}
               </div>
@@ -385,14 +386,14 @@ export function ChannelEconomicsEditor({
           </div>
         ) : (
           <p className="mt-3 rounded-md border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
-            No formats yet. Create one to make the channel bookable.
+            {say("channelWindows.noFormats")}
           </p>
         )}
 
         {editing ? (
           <div className="mt-3 space-y-3 rounded-md border border-blue-900/60 bg-blue-950/10 p-3">
             <div className="grid gap-3 sm:grid-cols-3">
-              <FormField label="Format name" required>
+              <FormField label={say("channelWindows.formatName")} required>
                 <Input
                   value={editing.name}
                   onChange={(event) =>
@@ -400,7 +401,7 @@ export function ChannelEconomicsEditor({
                   }
                 />
               </FormField>
-              <FormField label="Hours first">
+              <FormField label={say("channelWindows.hoursFirst")}>
                 <Input
                   inputMode="numeric"
                   disabled={oneHourFormats.has(editing.name.trim())}
@@ -410,7 +411,7 @@ export function ChannelEconomicsEditor({
                   }
                 />
               </FormField>
-              <FormField label="Hours in feed">
+              <FormField label={say("channelWindows.hoursInFeed")}>
                 <Input
                   inputMode="numeric"
                   disabled={editing.permanent}
@@ -425,17 +426,17 @@ export function ChannelEconomicsEditor({
               <ToggleRow
                 checked={editing.active}
                 onChange={(active) => setEditing({ ...editing, active })}
-                label="Active"
+                label={say("channelWindows.active")}
               />
               <ToggleRow
                 checked={editing.permanent}
                 onChange={(permanent) => setEditing({ ...editing, permanent })}
-                label="No auto-delete"
+                label={say("channelWindows.noAutoDelete")}
               />
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setEditing(null)}>
-                Cancel
+                {say("channelWindows.cancel")}
               </Button>
               <Button
                 disabled={formatMutation.isPending || Boolean(invalidFormat)}
@@ -443,7 +444,7 @@ export function ChannelEconomicsEditor({
                   formatMutation.mutate({ kind: "save", draft: editing })
                 }
               >
-                Save format
+                {say("channelWindows.saveFormat")}
               </Button>
             </div>
           </div>
@@ -458,7 +459,7 @@ export function ChannelEconomicsEditor({
         onClick={onClose}
         disabled={economicsMutation.isPending}
       >
-        Cancel
+        {say("channelWindows.cancel")}
       </Button>
       <Button
         loading={economicsMutation.isPending}
@@ -469,7 +470,7 @@ export function ChannelEconomicsEditor({
           Boolean(invalidKpi)
         }
       >
-        Save economics
+        {say("channelWindows.saveEconomics")}
       </Button>
     </div>
   );
@@ -492,7 +493,7 @@ export function ChannelEconomicsEditor({
       <ConfirmDeleteModal
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}
-        entityName={deleting ? displayName(deleting) : ""}
+        entityName={deleting ? displayName(deleting, text) : ""}
         description="This custom format will stop appearing in new ad bookings."
         onConfirm={() =>
           deleting

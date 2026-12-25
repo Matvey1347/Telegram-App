@@ -23,4 +23,10 @@ describe("adsSectionHeader", () => {
       "Own-channel promotion",
     );
   });
+
+  it("is Russian in the new design and stays as it was in the classic one", () => {
+    expect(adsSectionHeader("mutual-promotion", true)).toMatchObject({ title: "ВП", actionLabel: "Новое ВП" });
+    expect(adsSectionHeader("mutual-promotion").actionLabel).toBe("New placement");
+    expect(adsSectionHeader("campaigns", true)).toEqual(adsSectionHeader("campaigns"));
+  });
 });

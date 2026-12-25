@@ -3,7 +3,7 @@ id: 9819
 title: Локальное превью не теряет ветки с конфликтом и пересобирает общий пакет
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: agent
 links: issue #2103; docs/local-ai-posting.md; scripts/dev/dev-ai-posting-preview.mjs
