@@ -892,11 +892,10 @@ it("keeps an edit made after the window was opened again, when the bot was asked
   await toOwnPost();
   expect(screen.getAllByText("Late post")[0]).toBeVisible();
   await act(async () => started({ workflowId: "import-late" }));
-  // The open window takes the import over, so the user sees that a post is waited for.
-  expect(await screen.findByText(/Waiting for the post/)).toBeVisible();
+  // Nobody waits for that post any more: the start was given up with its window.
+  expect(screen.queryByText(/Waiting for the post/)).toBeNull();
   fireEvent.click(button("Edit"));
   fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "My words" } });
-  expect(screen.queryByText(/Waiting for the post/)).toBeNull();
   expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-late");
   expect(storedImports()).toEqual([]);
   await next("Back"); await question("How much is it?");
