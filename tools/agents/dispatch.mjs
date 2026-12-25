@@ -12,7 +12,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
-import { withoutCaller } from "./coordinator-context.mjs";
+import { coordinatorContext, withoutCaller } from "./coordinator-context.mjs";
+import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { collect } from "./usage-collect.mjs";
 import { join } from "node:path";
@@ -310,6 +311,10 @@ async function tickUnlocked({ dryRun = false } = {}) {
   let stopped = [];
   try { stopped = await enforceBudget(github(), raw, state, dryRun); } catch (e) { console.error(`budget: ${String(e.message).slice(0, 120)}`); }
   if (stopped.length && !dryRun) saveState(STATE, state);
+  // A coordinator thread over the context limit is told to move to a new thread (#9874).
+  const handoffs = requestHandoffs({ threads: raw, state, dryRun, save: (s) => saveState(STATE, s),
+    overLimit: () => coordinatorContext({ projectsDir: join(homedir(), ".claude", "projects") }).over,
+    send: (id, text) => sh("t3", ["thread", "send", id, text]) });
   const threads = raw
     .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
   let prs;
@@ -336,7 +341,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const pass = dryRun ? { planned: all, started: all, reason: verdict.reason }
     : launchAll({ launch: verdict.launch, state, start, save: (s) => saveState(STATE, s) });
   const reason = verdict.launch.length ? pass.reason : verdict.reason;
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: pass.planned, launched: pass.started }));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: pass.planned, launched: pass.started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
