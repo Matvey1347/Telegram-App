@@ -3,7 +3,7 @@ id: 9986
 title: "Форма входа изредка пересоздаётся сразу после загрузки, введённое теряется"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9986
 depends: []
 links: "https://github.com/Matvey1347/Telegram-App/issues/2406; найдено при проверке 9982"
@@ -20,3 +20,12 @@ estimate: 1
 
 Приёмка: 100 выходов подряд с вводом сразу после появления формы, узел поля не заменяется и текст остаётся.
 `POST /auth/logout` на проде подменять: он завершает все сессии пользователя.
+
+Исправление уже в main (#2407, коммиты dd17ab84b, f62450360, 56a78d8a2): вне `/new/...` с auth-маршрутами формы входа
+вынесены из границы `Suspense` (`apps/web/src/providers/app-provider.tsx`), fallback у `Suspense` больше не рисует
+страницу другим деревом. Регрессия: `app-provider.test.tsx` и `scripts/qa/e2e/login-hydration.cjs` (в CI).
+
+проверено: 2026-12-25 18:00 UTC, main 909f9e816, production-сборка apps/web, локально:
+- `scripts/qa/e2e/login-hydration.cjs`: 100 выходов подряд (2 воркера × 50), загрузка JS с задержкой, ввод сразу после
+  появления формы; узел поля ни разу не заменён, текст остался, `replacedOrLost: 0`.
+- Прод не трогался: `POST /auth/logout` на проде не вызывался, записей не создано.
