@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 /** `?create-new=<kind>` values that open an existing "new …" window on its own page. */
-export type CreateKind = "sale" | "pay-leads" | "purchase" | "mutual-promotion" | "post" | "finance" | "expense" | "income" | "transfer";
+export type CreateKind = "sale" | "pay-leads" | "purchase" | "mutual-promotion" | "own-channels" | "post" | "finance" | "expense" | "income" | "transfer";
 export const CREATE_PARAM = "create-new";
 const SLOT_PARAMS = { channelId: "create-channel", at: "create-at", day: "create-day" } as const;
 

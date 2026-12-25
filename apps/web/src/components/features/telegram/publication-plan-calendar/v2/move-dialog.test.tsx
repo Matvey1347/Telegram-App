@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { telegramAdSalesApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
+import type { DashboardAdPlacement } from "@telegram-system/shared";
 import { MoveDialog } from "./move-dialog";
 
 const access=vi.hoisted(()=>({current:{isOwner:true,permissionKeys:[] as string[]}}));
@@ -18,7 +19,7 @@ vi.mock("@/lib/features/growth/telegram-ad-sales-query",()=>({
 vi.mock("@/lib/api",()=>({telegramAdSalesApi:{
   updatePlacement:vi.fn(),getSale:vi.fn().mockResolvedValue({placements:[{id:"ad",telegramChannelId:"a",
     scheduledAt:"2099-01-02T11:00:00.000Z",status:"RESERVED",updatedAt:"original"}]}),
-},telegramPublicationSchedulesApi:{occurrencesByChannels:vi.fn(),dashboardCalendar:vi.fn().mockResolvedValue({
+},telegramPublicationSchedulesApi:{occurrences:vi.fn().mockResolvedValue([]),occurrencesByChannels:vi.fn(),dashboardCalendar:vi.fn().mockResolvedValue({
   placements:[],adSlotsByChannel:{},publications:[{
     channelId:"b",kind:"CONTENT",id:"busy",at:"2099-01-03T11:00:00.000Z",title:"Other",status:"SCHEDULED",
   }],
@@ -96,4 +97,19 @@ it("without the dashboard does not offer a sold place and warns when its time is
     fireEvent.change(screen.getByLabelText("Custom time"),{target:{value:"18:00"}});
     expect(await screen.findByText(/Overlaps another publication.*First/)).toBeVisible();
   } finally {access.current={isOwner:true,permissionKeys:[]};}
+});
+
+it("says how long an ad stays on top and still lets the person move the post there", async ()=>{
+  vi.mocked(api.dashboardCalendar).mockResolvedValueOnce({ adSlotsByChannel:{},publications:[],carriedTops:[],placements:[{
+    id:"ad",channelId:"a",title:"Ad",scheduledAt:"2099-01-03T10:00:00.000Z",publishedAt:null,deletedAt:null,topMinutes:60,
+  } as DashboardAdPlacement] });
+  const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+  render(<QueryClientProvider client={client}><MoveDialog initial="2099-01-03" zone="Europe/Kyiv" close={vi.fn()} done={vi.fn()}
+    p={{ru:true,period:"week",today:"2099-01-02",now:0,days:[],day:"2099-01-03",channels:[{id:"a",title:"First"}],
+      data:new Map(),open:vi.fn(),add:vi.fn(),move:vi.fn(),select:vi.fn(),showDay:vi.fn(),canMove:()=>true}}
+    event={{kind:"CONTENT",title:"Post",slotId:null,id:"post",channelId:"a",time:"12:10",
+      scheduledAt:"2099-01-02T10:10:00.000Z"}}/></QueryClientProvider>);
+  expect(await screen.findByText("В 12:00 стоит реклама, она простоит в топе 10 мин")).toBeVisible();
+  expect(screen.queryByText(/Пересечение/)).toBeNull();
+  expect(screen.getByRole("button",{name:/Перенести на/})).toBeEnabled();
 });
