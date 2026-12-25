@@ -510,7 +510,7 @@ it.each([["after", true], ["before", false]])("does not record a day without fre
   await atPrice();
   await next(); await next();
   await question("Review");
-  fireEvent.click(button("Edit When and for how long?"));
+  fireEvent.click(button("Edit When"));
   await question("When and for how long?");
   // Tomorrow has no places at all.
   fireEvent.click(button(/16/));
@@ -569,7 +569,7 @@ it("checks the suggested time again for a channel added from the review", async 
   await next(); await next();
   await question("Review");
   expect(screen.getByText(/Today 18:00/)).toBeVisible();
-  fireEvent.click(button("Edit In which channels?"));
+  fireEvent.click(button("Edit Where"));
   await question("In which channels?");
   await user.click(await screen.findByRole("checkbox", { name: /News/ }));
   await next("Done");
@@ -923,7 +923,7 @@ it("says in the review where the post came from: the last one chosen", async () 
   await (await askBot())();
   await next(); await question("Review");
   expect(screen.getByText("From the bot")).toBeVisible();
-  fireEvent.click(button("Edit Where is the post?"));
+  fireEvent.click(button("Edit Post"));
   await question("Where is the post?");
   await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
   await user.click(button("Saved creative"));
