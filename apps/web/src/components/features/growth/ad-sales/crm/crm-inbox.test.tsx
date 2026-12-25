@@ -248,12 +248,12 @@ describe("CrmInbox", () => {
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("puts VIP, VP and lead deals immediately before unclassified conversations", async () => {
+  it("puts VIP and VP immediately before unclassified conversations", async () => {
     renderInbox(null, null);
     await screen.findByRole("button", { name: "Без статуса 2" });
     const toolbar = screen.getByRole("group", { name: "Статусы клиентов" });
-    expect(within(toolbar).getAllByRole("button").slice(1, 5).map((button) => button.getAttribute("aria-label")))
-      .toEqual(["VIP 0", "ВП 0", "Заливы 0", "Без статуса 2"]);
+    expect(within(toolbar).getAllByRole("button").slice(1, 4).map((button) => button.getAttribute("aria-label")))
+      .toEqual(["VIP 0", "ВП 0", "Без статуса 2"]);
   });
 
   it("keeps editing tabs open during successive tag and status writes", async () => {

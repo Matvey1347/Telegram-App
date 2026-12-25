@@ -45,20 +45,31 @@ export async function moveClientLinks(
 ) {
   const links = await tx.telegramAdvertiserLink.findMany({
     where: { workspaceId, advertiserId: { in: [sourceId, targetId] } },
-    select: { id: true, advertiserId: true, normalizedUrl: true },
+    select: {
+      id: true,
+      advertiserId: true,
+      normalizedUrl: true,
+      archivedAt: true,
+    },
   });
   const kept = new Map(
     links
       .filter((link) => link.advertiserId === targetId)
-      .map((link) => [link.normalizedUrl, link.id]),
+      .map((link) => [link.normalizedUrl, link]),
   );
   for (const link of links) {
     const twin = kept.get(link.normalizedUrl);
     if (link.advertiserId !== sourceId || !twin) continue;
     await tx.telegramAdSalePlacement.updateMany({
       where: { workspaceId, advertiserLinkId: link.id },
-      data: { advertiserLinkId: twin },
+      data: { advertiserLinkId: twin.id },
     });
+    // Live at either client means live after the merge.
+    if (twin.archivedAt && !link.archivedAt)
+      await tx.telegramAdvertiserLink.update({
+        where: { id: twin.id },
+        data: { archivedAt: null },
+      });
     await tx.telegramAdvertiserLink.delete({ where: { id: link.id } });
   }
   return tx.telegramAdvertiserLink.updateMany({

@@ -20,7 +20,8 @@ import { CrmBulkBar } from "./crm-bulk-bar";
 import { CrmBulkDeleteDialog } from "./crm-bulk-delete-dialog";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
-import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
+import { crmStatusTone } from "./crm-status-presentation";
+import { useCrmStatusColumns } from "./use-crm-status-columns";
 import { keepDesign } from "@/lib/new-design-url";
 import { crmMessagesOptions, reconcileDeletedConversation } from "@/lib/features/growth/crm-chat-cache";
 import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
@@ -71,6 +72,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const [bulkChats, setBulkChats] = useState<Array<{ id: string; title: string }> | null>(null);
   const [pendingDeletions] = useState(() => new Map<string, string>());
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const columns = useCrmStatusColumns();
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
     queryKey: telegramCrmKeys.tags(),
@@ -195,7 +197,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   return <div ref={viewport} className={styles.inbox} data-selected={Boolean(conversationId)}>
     {(!v2 || regionalControls) && <div className={styles.toolbar}>
       {!v2 && <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
-        {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass, ...option }) => (
+        {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...columns].map(({ key, label, Icon, iconClass, ...option }) => (
           <InboxStatusButton key={key ?? "all"} label={label}
             compactLabel={"compactLabel" in option ? option.compactLabel : undefined}
             count={(key ? facets.data?.statuses[key] : facets.data?.total) ?? (facets.isError ? "—" : "…")}
@@ -219,7 +221,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         <Link href="/ad-sales" aria-label="К клиентам" className="hidden size-9 shrink-0 lg:grid place-items-center rounded-lg border border-neutral-800 hover:bg-neutral-800"><ChevronLeft size={18} /></Link>
         <div className="relative min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" /><Input className="pl-9 max-lg:!text-base" type="search" aria-label="Поиск по чатам" placeholder="Поиск по чатам" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
         {v2 ? <CrmInboxFiltersV2
-          statuses={[{ key: undefined, label: "Все" }, ...crmStatusColumns].map(({ key, label }) => ({ key, label, count: key ? facets.data?.statuses[key] : facets.data?.total }))}
+          statuses={[{ key: undefined, label: "Все" }, ...columns].map(({ key, label }) => ({ key, label, count: key ? facets.data?.statuses[key] : facets.data?.total }))}
           status={status} unread={unread} unreadCount={facets.data?.unread} archived={archived} archivedCount={facets.data?.archived}
           tagName={tagId ? tagOptions.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) })).find((tag) => tag.id === tagId)?.name ?? "Тег" : undefined}
           tagFilter={tagSelect}

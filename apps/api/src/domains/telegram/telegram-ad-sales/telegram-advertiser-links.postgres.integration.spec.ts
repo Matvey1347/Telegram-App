@@ -242,4 +242,18 @@ const placed = (...ids: Array<string | null>) =>
       '2026-12-09T10:00:00.000Z',
     );
   });
+
+  it('keeps the merged link live when either client still had it live', async () => {
+    const source = await client();
+    const target = await client();
+    await add(source, 't.me/live_at_source');
+    const old = await add(target, 't.me/live_at_source');
+    await service.setArchived('user', target, old.id, true);
+    await db.$transaction((tx) =>
+      moveClientLinks(tx, workspaceId, source, target),
+    );
+    expect(await service.list('user', target, now)).toEqual([
+      expect.objectContaining({ id: old.id }),
+    ]);
+  });
 });
