@@ -27,7 +27,7 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
-import { assertOwnPosts, withOwnPosts } from './telegram-ad-sales-own-posts';
+import { assertOwnPosts, withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -361,7 +361,7 @@ export async function updatePlacement(
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);
   return {
-    ...operations.mapPlacement(updated),
+    ...operations.mapPlacement(await withOwnPostIds(operations.prisma, updated)),
     warnings: updated.agreedPrice.lt(updated.minimumPrice)
       ? [
           {
@@ -518,7 +518,9 @@ export async function attachManagedPost(
       },
     });
     operations.notifyAdDeletionDueWorkChanged();
-    return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+    return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
   }
   const managedPost = await operations.prisma.telegramManagedPost.findFirst({
     where: {
@@ -577,7 +579,9 @@ export async function attachManagedPost(
   if (isPublishedManagedPost) operations.notifyAdDeletionDueWorkChanged();
   if (isPublishedManagedPost) {
   }
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function detachManagedPost(
@@ -609,5 +613,7 @@ export async function detachManagedPost(
       ...(placement.telegramPostId ? {} : clearPlacementCreative),
     },
   });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }

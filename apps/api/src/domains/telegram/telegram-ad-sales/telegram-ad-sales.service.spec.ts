@@ -216,6 +216,7 @@ function createService() {
     transactionCategory: { findFirst: jest.fn() },
     transaction: { create: jest.fn(), deleteMany: jest.fn() },
     telegramManagedPost: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
@@ -327,6 +328,7 @@ function createService() {
       update: jest.fn(),
     },
     telegramPost: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn(),
       findFirst: jest.fn(),

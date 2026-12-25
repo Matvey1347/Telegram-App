@@ -32,6 +32,44 @@ export function withOwnPosts<
 }
 
 /**
+ * The same for a row that a write has just returned: it comes without its posts,
+ * so ask who owns them before the ids leave in an answer.
+ */
+export async function withOwnPostIds<
+  T extends {
+    workspaceId: string;
+    managedPostId: string | null;
+    telegramPostId: string | null;
+  },
+>(
+  prisma: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
+  placement: T,
+): Promise<T> {
+  const owner = { select: { workspaceId: true } };
+  const { managedPostId, telegramPostId } = placement;
+  const [managedPost, telegramPost] = await Promise.all([
+    managedPostId
+      ? prisma.telegramManagedPost.findUnique({
+          where: { id: managedPostId },
+          ...owner,
+        })
+      : null,
+    telegramPostId
+      ? prisma.telegramPost.findUnique({
+          where: { id: telegramPostId },
+          ...owner,
+        })
+      : null,
+  ]);
+  const own = withOwnPosts({ ...placement, managedPost, telegramPost });
+  return {
+    ...placement,
+    managedPostId: own.managedPostId,
+    telegramPostId: own.telegramPostId,
+  };
+}
+
+/**
  * Posts an edit links must be posts of the placement's own channel. A link that
  * stays is not checked again: pass a placement read through `withOwnPosts`.
  */

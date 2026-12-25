@@ -3,6 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readDashboardCalendar } from '../telegram-channels/telegram-dashboard-calendar';
 import { slotsOutsideAdTops } from '../telegram-channels/telegram-ad-tops';
 import { TelegramChannelWorkbookDataService } from '../telegram-channels/telegram-channel-workbook-data.service';
 import { TelegramAdPlacementLifecycleService } from './telegram-ad-placement-lifecycle.service';
@@ -14,7 +15,10 @@ import {
   detachManagedPost,
   updatePlacement,
 } from './telegram-ad-sales-placement-editing';
-import { reconcileSale } from './telegram-ad-sales-publication-lifecycle';
+import {
+  cancelPlacement,
+  reconcileSale,
+} from './telegram-ad-sales-publication-lifecycle';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
 import {
@@ -226,6 +230,22 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
       telegramPostId: null,
     });
 
+    const { workspaceId } = own;
+    const otherChannel = await db.telegramChannel.create({
+      data: { workspaceId, title: 'Other channel' },
+    });
+    const otherPost = await db.telegramPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: otherChannel.id,
+        telegramMessageId: '1',
+        postDate: foreignPublishedAt,
+      },
+    });
+    await expect(patch({ telegramPostId: otherPost.id })).rejects.toThrow(
+      NotFoundException,
+    );
+
     await patch({
       managedPostId: own.managedPost.id,
       telegramPostId: own.telegramPost.id,
@@ -302,6 +322,46 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
       patch({ telegramPostId: foreign.telegramPost.id, expectedViews: 7 }),
     ).rejects.toThrow(NotFoundException);
     expect(await stored()).toEqual(before);
+  });
+
+  it('answers an edit, a cancellation and a detach without foreign ids', async () => {
+    const { foreign, sale, placement, base, patch } = await world('foreign');
+    expectNothingForeign(await patch({ expectedViews: 7 }), foreign);
+    expectNothingForeign(
+      await cancelPlacement(base, userId, sale.id, placement.id, {}),
+      foreign,
+    );
+    expectNothingForeign(
+      await detachManagedPost(base, userId, sale.id, placement.id),
+      foreign,
+    );
+  });
+
+  it('answers an edit with the own post', async () => {
+    const { own, patch } = await world();
+    const links = {
+      managedPostId: own.managedPost.id,
+      telegramPostId: own.telegramPost.id,
+    };
+    expect(await patch(links)).toMatchObject(links);
+  });
+
+  it('shows a foreign post in no calendar entry', async () => {
+    const { own, foreign, placement } = await world('foreign');
+    const calendar = await readDashboardCalendar(
+      prisma,
+      own.workspaceId,
+      { [own.telegramChannelId]: [] },
+      {
+        from: '2026-12-03T00:00:00.000Z',
+        to: '2026-12-04T00:00:00.000Z',
+      } as never,
+      false,
+    );
+    expect(calendar.placements).toMatchObject([
+      { id: placement.id, hasPost: false },
+    ]);
+    expectNothingForeign(calendar, foreign);
   });
 
   it('opens a sale with its own post as before', async () => {
@@ -479,19 +539,42 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
     });
   });
 
-  it('drops only the foreign link and publishes by the own post at once', async () => {
+  it('decides by the own post only after the foreign link is dropped', async () => {
+    const { own, placement, stored } = await world('foreign');
+    const { telegramPost } = own;
+    await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: { telegramPostId: telegramPost.id },
+    });
+    const lifecycle = new TelegramAdPlacementLifecycleService(prisma);
+    await lifecycle.reconcilePublishedPlacements();
+    expect(await stored()).toMatchObject({
+      status: 'SCHEDULED',
+      managedPostId: null,
+      telegramPostId: telegramPost.id,
+    });
+    await lifecycle.reconcilePublishedPlacements();
+    expect(await stored()).toMatchObject({
+      status: 'PUBLISHED',
+      telegramPostId: telegramPost.id,
+    });
+  });
+
+  it('does not publish a cancelled placement because of a foreign post', async () => {
     const { own, placement, stored } = await world('foreign');
     await db.telegramAdSalePlacement.update({
       where: { id: placement.id },
-      data: { telegramPostId: own.telegramPost.id },
+      data: { status: 'CANCELLED', managedPostId: own.managedPost.id },
     });
-    await new TelegramAdPlacementLifecycleService(
-      prisma,
-    ).reconcilePublishedPlacements();
+    const lifecycle = new TelegramAdPlacementLifecycleService(prisma);
+    await lifecycle.reconcilePublishedPlacements();
+    await lifecycle.reconcilePublishedPlacements();
     expect(await stored()).toMatchObject({
-      status: 'PUBLISHED',
-      managedPostId: null,
-      telegramPostId: own.telegramPost.id,
+      status: 'CANCELLED',
+      publishedAt: null,
+      plannedDeleteAt: null,
+      managedPostId: own.managedPost.id,
+      telegramPostId: null,
     });
   });
 

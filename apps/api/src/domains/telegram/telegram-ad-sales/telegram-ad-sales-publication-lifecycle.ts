@@ -26,6 +26,7 @@ import {
   reconcileAdPlacement,
 } from './telegram-ad-single-placement-publication';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { withOwnPostIds } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
 
@@ -152,7 +153,9 @@ export async function schedulePlacement(
     });
   }
   dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function recreateScheduledPostsViaBot(
@@ -283,7 +286,9 @@ export async function publishPlacement(
   operations.notifyAdDeletionDueWorkChanged();
   dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
   dispatchConfirmation(() => operations.botConfirmation.sendPublishedOnce(saleId));
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function reconcilePublishedPlacement(
@@ -345,7 +350,9 @@ export async function cancelPlacement(
     data: { status: TelegramAdPlacementStatus.CANCELLED },
     include: { paymentAllocations: { include: { payment: true } } },
   });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function cancelSalePublications(
@@ -497,7 +504,9 @@ export async function completePermanentPlacement(
     },
     include: { paymentAllocations: { include: { payment: true } } },
   });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function reconcilePlacementMetrics(

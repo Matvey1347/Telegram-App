@@ -44,26 +44,25 @@ export class TelegramAdPlacementLifecycleService {
     });
     const placements: typeof rows = [];
     for (const row of rows) {
-      const placement = withOwnPosts(row);
-      const { managedPostId, telegramPostId } = placement;
+      const { managedPostId, telegramPostId } = withOwnPosts(row);
       if (
-        managedPostId !== row.managedPostId ||
-        telegramPostId !== row.telegramPostId
+        managedPostId === row.managedPostId &&
+        telegramPostId === row.telegramPostId
       ) {
-        // Such a row stays due for ever: without this the wake would repeat at
-        // once. A link that was replaced meanwhile is left to the next pass.
-        const dropped = await this.prisma.telegramAdSalePlacement.updateMany({
-          where: {
-            id: row.id,
-            managedPostId: row.managedPostId,
-            telegramPostId: row.telegramPostId,
-          },
-          data: { managedPostId, telegramPostId },
-        });
-        if (!dropped.count) continue;
+        placements.push(row);
+        continue;
       }
-      if (placement.managedPost || placement.telegramPost)
-        placements.push(placement);
+      // Such a row stays due for ever: without this the wake would repeat at
+      // once. The next pass decides by the links that are left, so a link that
+      // was replaced meanwhile stays and a foreign one makes nothing published.
+      await this.prisma.telegramAdSalePlacement.updateMany({
+        where: {
+          id: row.id,
+          managedPostId: row.managedPostId,
+          telegramPostId: row.telegramPostId,
+        },
+        data: { managedPostId, telegramPostId },
+      });
     }
     let reconciled = 0;
     for (const placement of placements) {
