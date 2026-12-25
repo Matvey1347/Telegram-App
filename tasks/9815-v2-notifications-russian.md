@@ -3,7 +3,7 @@ id: 9815
 title: "Уведомления v2: окно колокольчика на языке интерфейса"
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 9
 depends: [9731]
 links: "PR #2095"
