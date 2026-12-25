@@ -648,7 +648,7 @@ export class TelegramPublicationSchedulesService {
   async dashboardCalendar(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
-    canReadSales: boolean,
+    access: { sales: boolean; promotions: boolean },
   ) {
     const { workspaceId, result } = await this.readOccurrences(
       userId,
@@ -660,7 +660,7 @@ export class TelegramPublicationSchedulesService {
       workspaceId,
       result,
       query,
-      canReadSales,
+      access,
     );
   }
 

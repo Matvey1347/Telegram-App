@@ -124,6 +124,17 @@ export type TelegramPublicationPlanCalendar = {
   events: TelegramPublicationPlanCalendarEvent[];
 };
 
+/** Who a deal or a VP is made with. */
+export type DashboardPartner = { name: string; username: string | null; photoUrl: string | null };
+
+/** One publication of a VP. Its posts in several channels share the id. */
+export type DashboardPromotion = {
+  id: string;
+  partner: DashboardPartner | null;
+  /** New members and requests since the start; null before it and when not measured. */
+  arrivals: number | null;
+};
+
 export type DashboardPublication = {
   id: string;
   channelId: string;
@@ -131,8 +142,14 @@ export type DashboardPublication = {
   kind: "AD" | "CONTENT" | "VP";
   status: "SCHEDULED" | "PUBLISHING" | "PUBLISHED";
   at: string;
+  /** The planned time of a managed post; it stays when the post comes out a little later. */
+  scheduledAt?: string | null;
   /** The post this app manages; null for a message known only from Telegram history. */
   managedPostId: string | null;
+  /** VP only. */
+  promotion?: DashboardPromotion | null;
+  /** VP only: the channel's usual views. */
+  expectedViews?: number | null;
 };
 
 export type DashboardAdPlacement = {
@@ -140,9 +157,14 @@ export type DashboardAdPlacement = {
   channelId: string;
   adSaleId: string;
   title: string;
-  /** Whole deal: received at least the agreed sum, or agreed as free. Null without access to sales. */
+  /** Whole deal: received at least the agreed sum, or agreed as free. */
   paid: boolean | null;
   hasPost: boolean;
+  /** The agreed price of this placement. */
+  price?: string | null;
+  currency?: string | null;
+  partner?: DashboardPartner | null;
+  expectedViews?: number | null;
   scheduledAt: string;
   publishedAt: string | null;
   topMinutes: number | null;
@@ -156,8 +178,11 @@ export type DashboardAdPlacement = {
   /** Null means the format cannot yet be verified. */
   violation: boolean | null;
   reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "UNPUBLISHED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
+  /** What ended a TOP_SHORT top. Null when the ad was deleted first or the reader may not see that post. */
+  coveredBy?: Pick<DashboardPublication, "at" | "kind" | "title" | "status"> | null;
 };
 
+/** Sales, their tops and VPs come only to a reader with the right: for others such a slot is OCCUPIED without a post. */
 export type TelegramDashboardCalendar = {
   adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
   publications: DashboardPublication[];
