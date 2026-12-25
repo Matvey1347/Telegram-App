@@ -2317,18 +2317,21 @@ describe('TelegramAdSalesService', () => {
   });
 
   it.each([
-    ['keeps the choice made while there is no post', {}, { postPlan: 'NONE' }, 'NONE'],
-    ['takes the choice back', {}, { postPlan: null }, null],
-    ['leaves the choice alone when it is not sent', {}, { timezone: 'UTC' }, undefined],
-    ['does not plan a post that is already linked', { managedPostId: 'post-1' }, { postPlan: 'LATER' }, null],
-    ['ends "later" when a post is linked', {}, { managedPostId: 'post-1' }, null],
-    ['takes the choice sent together with removing the post', { managedPostId: 'post-1' }, { managedPostId: null, postPlan: 'LATER' }, 'LATER'],
-  ] as const)('%s', async (_name, placement, dto, saved) => {
+    ['ends "later" when a post is linked', { managedPostId: 'post-1' }, null, []],
+    ['leaves the choice alone when it is not sent', { timezone: 'UTC' }, undefined, []],
+    // Only a row that has no post takes it: see the race in telegram-ad-placement-post-plan.postgres.integration.spec.ts.
+    ['writes the choice under the condition that there is no post', { postPlan: 'NONE' }, undefined, ['NONE']],
+    ['takes the choice sent together with removing the post', { managedPostId: null, postPlan: 'LATER' }, undefined, ['LATER']],
+  ] as const)('%s', async (_name, dto, inEdit, planned) => {
     const { service, prisma } = createService();
-    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement(placement));
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement());
     prisma.telegramAdSalePlacement.update.mockResolvedValue(makePlacement());
+    prisma.telegramAdSalePlacement.findUniqueOrThrow.mockResolvedValue(makePlacement());
     await service.updatePlacement('user-1', 'sale-1', 'placement-1', dto);
-    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data.postPlan).toBe(saved);
+    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data.postPlan).toBe(inEdit);
+    expect(prisma.telegramAdSalePlacement.updateMany.mock.calls.map(([call]) => call)).toEqual(planned.map((postPlan) => ({
+      where: { id: 'placement-1', workspaceId: 'ws-1', managedPostId: null, telegramPostId: null }, data: { postPlan },
+    })));
   });
 
   it('attaches a published managed post to a past placement and marks it published', async () => {

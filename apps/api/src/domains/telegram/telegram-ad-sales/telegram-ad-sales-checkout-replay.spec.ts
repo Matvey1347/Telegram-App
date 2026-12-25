@@ -81,4 +81,18 @@ describe('checkout replay price allocation (#342)', () => {
       assertCheckoutReplayMatches(sale([0.015, 0.005]), dto(), 'k'),
     ).toThrow(ConflictException);
   });
+
+  it.each([
+    ['the same choice', 'NONE', 'NONE', true],
+    ['another choice', 'NONE', 'LATER', false],
+    ['an older client that does not send it', 'LATER', undefined, true],
+    ['an older deal, or one whose post was linked meanwhile', null, 'LATER', true],
+  ] as const)('compares the plan of the post: %s (#9938)', (_name, saved, requested, matches) => {
+    const deal = sale([0.01, 0.01]) as { placements: object[] }, intent = dto() as { placements: object[] };
+    Object.assign(deal.placements[1], { postPlan: saved });
+    Object.assign(intent.placements[1], { postPlan: requested });
+    const replay = () => assertCheckoutReplayMatches(deal as never, intent as never, 'k');
+    if (matches) expect(replay).not.toThrow();
+    else expect(replay).toThrow(ConflictException);
+  });
 });

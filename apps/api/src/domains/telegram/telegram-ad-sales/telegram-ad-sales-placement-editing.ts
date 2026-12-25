@@ -238,11 +238,18 @@ export async function updatePlacement(
       (dto.managedPostId || null) !== placement.managedPostId) ||
     (dto.telegramPostId !== undefined &&
       (dto.telegramPostId || null) !== placement.telegramPostId);
-  // A linked post is the answer: a plan is kept only while there is none.
-  const hasPost = Boolean(
-    (dto.managedPostId === undefined ? placement.managedPostId : dto.managedPostId) ||
-      (dto.telegramPostId === undefined ? placement.telegramPostId : dto.telegramPostId),
-  );
+  const linksPost = postLinkChanged && Boolean(dto.managedPostId || dto.telegramPostId);
+  /** A plan is kept only while there is no post. Another request may have linked one after this
+   * placement was read, so the row itself decides; a post linked later clears the plan. */
+  const writePostPlan = async <T>(tx: Prisma.TransactionClient, row: T) => {
+    if (dto.postPlan === undefined || linksPost) return row;
+    const where = { id: placementId, workspaceId };
+    await tx.telegramAdSalePlacement.updateMany({
+      where: { ...where, managedPostId: null, telegramPostId: null },
+      data: { postPlan: dto.postPlan },
+    });
+    return tx.telegramAdSalePlacement.findUniqueOrThrow({ where });
+  };
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
     ...(freshMissed ? { status: TelegramAdPlacementStatus.MISSED } : {}),
     ...(dto.scheduledAt === undefined
@@ -286,11 +293,7 @@ export async function updatePlacement(
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
     ...(postLinkChanged ? clearPlacementCreative : {}),
-    ...(hasPost && (postLinkChanged || dto.postPlan !== undefined)
-      ? { postPlan: null }
-      : dto.postPlan === undefined
-        ? {}
-        : { postPlan: dto.postPlan }),
+    ...(linksPost ? { postPlan: null } : {}),
     ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
@@ -322,9 +325,10 @@ export async function updatePlacement(
               throw new ConflictException(
                 'Placement changed before financial edit; reload and retry',
               );
-            const changed = await tx.telegramAdSalePlacement.findUniqueOrThrow({
+            const row = await tx.telegramAdSalePlacement.findUniqueOrThrow({
               where: { id: placementId },
             });
+            const changed = transition.count ? await writePostPlan(tx, row) : row;
             notificationIds =
               transition.count && operations.notificationProjector
                 ? (
@@ -348,7 +352,7 @@ export async function updatePlacement(
           .$transaction(
             async (tx) => {
               await guardFinance(tx);
-              return tx.telegramAdSalePlacement.update({
+              const row = await tx.telegramAdSalePlacement.update({
                 where: {
                   id: placementId,
                   workspaceId,
@@ -358,14 +362,19 @@ export async function updatePlacement(
                 },
                 data,
               });
+              return writePostPlan(tx, row);
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           )
           .catch(rethrowPaymentWriteConflict)
-      : await operations.prisma.telegramAdSalePlacement.update({
-          where: { id: placementId },
-          data,
-        });
+      : dto.postPlan === undefined
+        ? await operations.prisma.telegramAdSalePlacement.update({
+            where: { id: placementId },
+            data,
+          })
+        : await operations.prisma.$transaction(async (tx) =>
+            writePostPlan(tx, await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data })),
+          );
   await operations.notificationProjector?.publish(notificationIds);
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);

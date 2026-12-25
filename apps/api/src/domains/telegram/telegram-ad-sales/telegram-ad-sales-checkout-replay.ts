@@ -116,7 +116,9 @@ export function assertCheckoutReplayMatches(
             (saved.telegramAdProductId ?? null) ===
               (requested.telegramAdProductId ?? null) &&
             (saved.telegramChannelNetworkId ?? null) ===
-              (requested.telegramChannelNetworkId ?? null),
+              (requested.telegramChannelNetworkId ?? null) &&
+            // Unknown in older deals and clients; a post linked meanwhile has ended the plan.
+            (!saved.postPlan || !requested.postPlan || saved.postPlan === requested.postPlan),
         );
         if (match < 0) return false;
         remaining.splice(match, 1);
