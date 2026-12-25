@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { TelegramDashboardCalendar } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { adTopUntil, soldAdTops } from './telegram-ad-tops';
 
 /**
  * Time on top promised by ads that started before `from` and still lasts after
@@ -18,18 +19,11 @@ export async function readCarriedTops(
   const rows = await db.$queryRaw<
     { channelId: string; adSaleId: string; until: Date }[]
   >`
-    SELECT p."telegramChannelId" AS "channelId", p."telegramAdSaleId" AS "adSaleId",
-      max(LEAST(s.at + p."topDurationMinutesSnapshot" * interval '1 minute', p."deletedAt")) AS until
-    FROM "TelegramAdSalePlacement" p
-    LEFT JOIN "TelegramManagedPost" m ON m.id = p."managedPostId"
-    LEFT JOIN "TelegramPost" t ON t.id = p."telegramPostId"
-    CROSS JOIN LATERAL (SELECT COALESCE(p."publishedAt", m."publishedAt", t."postDate", p."scheduledAt") AS at) s
-    WHERE p."workspaceId" = ${workspaceId} AND p."telegramChannelId" IN (${Prisma.join(channelIds)})
-      AND p.status NOT IN ('CANCELLED', 'DRAFT', 'MISSED')
-      AND p."topDurationMinutesSnapshot" IS NOT NULL
+    SELECT p."telegramChannelId" AS "channelId", p."telegramAdSaleId" AS "adSaleId", max(${adTopUntil}) AS until ${soldAdTops}
+      AND p."workspaceId" = ${workspaceId} AND p."telegramChannelId" IN (${Prisma.join(channelIds)})
       AND p."scheduledAt" < ${from} AND s.at < ${from}
     GROUP BY p."telegramChannelId", p."telegramAdSaleId"
-    HAVING max(LEAST(s.at + p."topDurationMinutesSnapshot" * interval '1 minute', p."deletedAt")) > ${from}`;
+    HAVING max(${adTopUntil}) > ${from}`;
   return rows.map((row) => ({
     channelId: row.channelId,
     adSaleId: row.adSaleId,
