@@ -29,7 +29,7 @@
 .low { padding: 10px 13px; border-radius: 12px; font-size: 13px; background: var(--color-amber-950); color: var(--color-amber-300); }
 .low b { display: block; }
 .channel { margin-left: -7px; }
-.channel > span { width: 24px; height: 24px; border-radius: 7px; font-size: 10px; }
+.channel > span { width: 24px; height: 24px; font-size: 10px; }
 .sheet :global(.nx-chips) button { font-weight: 530; }
 .sheet :global(.nx-chips) [aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); }
 .sheet :global(.nx-chips) small { font-size: 12px; font-weight: 400; color: var(--text-muted); }

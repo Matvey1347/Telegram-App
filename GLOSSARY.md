@@ -16,6 +16,13 @@ these words in tasks, tests and code. Format: `docs/agents/domain.md`.
   publication; no merge/deploy inside it.
 - **Пригласительная ссылка (invite link)**: per-creative tracking link that
   attributes subscribers to a campaign.
+- **Креатив (creative, promo)**: a reusable ad post kept in Ads → Promo
+  (`Promo`). Own (for our channels) or client (made for a client's channels).
+- **Клиентский креатив (client promo)**: a creative made for a client's
+  channels; has no channel of ours and may name the CRM client it is for.
+- **Залив (leads deal)**: an ad deal of kind `LEADS`: we place a creative in
+  our channels that leads to the client's channel, the client pays per join
+  request.
 - **Groshly**: the consumer finance product (`products/finance`), separate
   from internal Nexeloq finance (`apps/api/src/domains/finance`).
 - **Задача (task)**: a file in `tasks/`, the unit of queued work.
