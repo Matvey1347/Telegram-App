@@ -28,9 +28,10 @@ export function originIcon(origin: string): ResolvedEmoji | null {
 }
 
 /** What the review shows for each question: exactly the values that will be sent. */
-export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice, member, initialAdvertiser }: {
+export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice, member, sellerNote, initialAdvertiser }: {
   sale: NewSale; i18n: ReturnType<typeof useI18n>; accounts: Account[]; channels: TelegramChannel[]; networks: TelegramChannelNetwork[];
-  timezone: string; choice: PostChoice; member?: Member; initialAdvertiser?: TelegramAdvertiser | null;
+  /** `sellerNote`: what the seller's row says while there is no member to show, such as «You» or that the name did not load. */
+  timezone: string; choice: PostChoice; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
   const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
@@ -63,7 +64,8 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
         : named(<SummaryIcon Icon={UserRound} />, t("newSale.directSale"))],
       ...(sale.leads ? [] : [[t("newSale.originLabel"), named(origin && <SummaryEmoji icon={origin} name="" />, t(`newSale.origin.${sale.saleOrigin}`))] as const]),
       ...(member ? [[t("newSale.seller"), named(member.avatarPresentation ? <SummaryEmoji icon={member.avatarPresentation} name={member.user.name} />
-        : <SummaryAvatar name={member.user.name} />, member.user.name)] as const] : [])],
+        : <SummaryAvatar name={member.user.name} />, member.user.name)] as const]
+        : sellerNote ? [[t("newSale.seller"), named(<SummaryIcon Icon={UserRound} />, sellerNote)] as const] : [])],
     lead: [[t("adSale.pricePerLead"), named(<SummaryIcon Icon={Tag} />, sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—")],
       [t("adSale.leadCount"), named(<SummaryIcon Icon={Users} />, sale.leadPricing.count || "—")],
       ...(lead.invalid ? [] : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(Number(lead.total)))] as const])],

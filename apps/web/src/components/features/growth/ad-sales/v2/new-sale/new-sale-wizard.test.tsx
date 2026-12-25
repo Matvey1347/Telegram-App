@@ -31,7 +31,7 @@ const buyer = (id: string, name: string, lastPurchaseAt: string | null) =>
   ({ id, displayName: name, telegramUsername: `@${id}`, totalSalesCount: lastPurchaseAt ? 2 : 0, lastPurchaseAt });
 const product = (id: string, name: string, price: string) =>
   ({ id, name, currency: "UAH", defaultPricingMode: "CPM", defaultCpm: "100", minimumPrice: price, estimatedViews: 100, estimatedPrice: price });
-const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "2/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
+const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "1/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
 
 function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false) {
   const props: Props = {
@@ -892,6 +892,20 @@ it("starts a new sale with the current user after nobody was chosen in the previ
   fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
   fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@another" } });
   expect(seller()).toHaveTextContent("Sam");
+});
+
+it("defaults the seller when a pending draft replaces an explicitly unassigned sale", async () => {
+  const user = userEvent.setup();
+  renderSale({ savedDrafts: savedSale({ sellerChosen: false, assignedMemberId: "", placements: [] }) });
+  const seller = () => screen.getByRole("button", { name: "Sold by" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@client" } });
+  await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
+  await user.click(seller());
+  await user.click(await screen.findByRole("option", { name: "Not assigned" }));
+  fireEvent.click(button(/Saved drafts/));
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  await question("In which channels?"); await next("Back");
+  await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
 });
 
 const typeRegular = async () => {

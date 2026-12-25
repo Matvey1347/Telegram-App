@@ -72,7 +72,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
@@ -92,6 +92,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice: clientByName,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -365,7 +366,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         ...(leads ? { dealKind: "LEADS" as const } : {}),
         ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
-        assignedMemberId: assignedMemberId || null,
+        assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
@@ -458,7 +459,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,

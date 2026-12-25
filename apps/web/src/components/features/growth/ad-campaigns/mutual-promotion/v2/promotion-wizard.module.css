@@ -48,6 +48,8 @@
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
 .chips > button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 15px; border-radius: 12px; border: 1px solid var(--nx-line); font-size: 14px; font-weight: 530; }
 .chips > button:focus-visible { outline: 2px solid var(--focus); }
+.chips > button small { font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+.chips > button:disabled { opacity: .55; cursor: not-allowed; }
 .chips [aria-pressed="true"] { background: var(--color-blue-950); border-color: var(--focus); color: var(--color-blue-300); }
 .chips .other { width: auto; gap: 8px; min-height: 44px; padding: 0 15px; border-radius: 12px; border: 1px dashed var(--color-neutral-700); background: none; font-weight: 530; }
 .fields button { min-height: 44px; border-radius: 10px; font-size: 16px; }

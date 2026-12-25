@@ -45,6 +45,7 @@ export * from "./types/finance-investment-list";
 export * from "./types/telegram-ad-sales-create";
 export * from "./types/telegram-ad-sales-bulk";
 export * from "./types/telegram-workspace-sync";
+export * from "./telegram-ad-long-top-format";
 export * from "./telegram-ad-sales-price-allocation";
 export * from "./types/resolved-emoji";
 export * from "./channel-ending-signature";
