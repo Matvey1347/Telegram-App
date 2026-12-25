@@ -90,8 +90,8 @@ export function TelegramChannelMessageTemplateOrder({
               label={channel.title}
               size="xs"
               decorative
-              plain
-              className="mr-1 inline-flex !h-5 !w-5"
+              bordered={false}
+              className="mr-1 inline-flex !h-5 !w-5 !rounded-none !bg-transparent"
             />
           ) : (
             `${channel.emojiSource} `
@@ -164,8 +164,8 @@ export function TelegramChannelMessageTemplateOrder({
                       label={group.label}
                       size="xs"
                       decorative
-                      plain
-                      className="!h-5 !w-5"
+                      bordered={false}
+                      className="!h-5 !w-5 !rounded-none !bg-transparent"
                     />
                   ) : (
                     <span aria-hidden="true">

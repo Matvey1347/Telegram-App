@@ -168,4 +168,39 @@ describe("TelegramChannelMessageTemplateOrder", () => {
     expect(onGroupLabelsChange).toHaveBeenCalledWith({ first: "No network" });
     appearance.design = "classic";
   });
+
+  it("keeps picture icons of channels and networks square", () => {
+    const picture = {
+      type: "image" as const,
+      url: "https://example.test/icon.png",
+      name: "icon",
+    };
+    render(
+      <TelegramChannelMessageTemplateOrder
+        channels={[
+          {
+            ...channel("first", "First"),
+            iconPresentation: picture,
+            networkGroups: [
+              { id: "n", name: "Business", emojiSource: "💼", iconPresentation: picture },
+            ],
+          },
+        ]}
+        groupChannels={true}
+        groupMode="NETWORK"
+        groupLabels={{}}
+        groupHeaderTemplate=""
+        onOrderChange={vi.fn()}
+        onGroupChannelsChange={vi.fn()}
+        onGroupModeChange={vi.fn()}
+        onGroupLabelsChange={vi.fn()}
+        onGroupHeaderTemplateChange={vi.fn()}
+      />,
+    );
+
+    const images = [...document.querySelectorAll("img")];
+    expect(images).toHaveLength(2);
+    for (const image of images)
+      expect(image.closest("[class*='!h-5']")).toHaveClass("!rounded-none", "!bg-transparent");
+  });
 });
