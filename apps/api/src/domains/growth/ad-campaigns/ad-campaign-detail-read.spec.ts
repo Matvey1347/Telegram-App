@@ -19,7 +19,7 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
   }]);
   const service = new AdCampaignDetailRead(
     {
-      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findFirst },
+      telegramChannel: { findMany: async () => [] }, adCampaign: { findFirst },
       adCampaignInviteLinkWindow: {
         findMany: async () => windowed ? [{ inviteLinkId: 'invite', joinedCount: 6, pendingCount: 0 }] : [],
       },

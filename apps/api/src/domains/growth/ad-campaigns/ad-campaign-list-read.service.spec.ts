@@ -33,7 +33,7 @@ describe('AdCampaignListReadService', () => {
       new Map([[placed.toISOString(), { getRate: (currency: string) => currency === 'USD' ? 41 : null }]]),
     );
     const service = new AdCampaignListReadService(
-      { adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany }, $queryRaw: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]) } as never,
+      { telegramChannel: { findMany: async () => [] }, adCampaign: { findMany }, $queryRaw: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]) } as never,
       { resolveWorkspaceIdForUser: () => 'workspace' } as never,
       { prepareHistoricalRateSources } as never,
     );
@@ -48,6 +48,43 @@ describe('AdCampaignListReadService', () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: 'workspace', id: { in: [id] } } }),
     );
+  });
+
+  it('credits a list row with its reach share of the channel bot link, not the whole link', async () => {
+    const placementDate = new Date('2026-07-14T12:00:00Z');
+    const ad = (id: string, sourcePostViews: number) => ({
+      id, sourcePostViews, excludeFromAnalytics: false, startedAt: null, placementDate, createdAt: placementDate, endedAt: null, botInviteLinks: [],
+    });
+    const row = {
+      ...ad('campaign', 100),
+      price: 0,
+      currency: 'USD',
+      telegramChannel: {},
+      // The app writes no bot tracking rows; the bot link is also attached as an ordinary link.
+      inviteLinks: [
+        { id: 'bot', joinedCount: 0, requestedCount: 219, lastSyncedAt: placementDate },
+        { id: 'own', joinedCount: 0, requestedCount: 5, lastSyncedAt: placementDate },
+      ],
+      inviteLinkWindows: [],
+      promos: [],
+      advertisingTelegramChannels: [],
+      advertisingChannels: [],
+    };
+    const service = new AdCampaignListReadService(
+      {
+        workspace: { findUniqueOrThrow: () => ({ primaryCurrency: 'USD' }) },
+        telegramChannel: {
+          findMany: async () => [{ id: 'ch', botInviteLinkId: 'bot', adCampaigns: [ad('campaign', 100), ad('other', 119)] }],
+        },
+        mutualPromotionPostDelivery: { findMany: async () => [] },
+        adCampaign: { findMany: () => [row], count: () => 1 },
+        $queryRaw: () => [{ requests: 219 }],
+      } as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
+      { prepareHistoricalRateSources: jest.fn().mockResolvedValue(new Map()) } as never,
+    );
+    const result = await service.findAll('user-1', { page: 1 });
+    expect(result.items[0].analytics.requestedCount).toBe(105); // 5 own + 100 of 219
   });
 
   it.each([
@@ -77,7 +114,7 @@ describe('AdCampaignListReadService', () => {
       const service = new AdCampaignListReadService(
         {
           workspace: { findUniqueOrThrow: () => ({ primaryCurrency: 'UAH' }) },
-          adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany: () => [row], count: () => 1 },
+          telegramChannel: { findMany: async () => [] }, adCampaign: { findMany: () => [row], count: () => 1 },
           $queryRaw: () => [{ adCampaignId: row.id, peakTotalAttributed: 180 }],
         } as never,
         {
@@ -123,11 +160,11 @@ describe('AdCampaignListReadService', () => {
       return Promise.resolve([]);
     });
     const prisma = {
-      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: {
+      adCampaign: {
         findMany,
         count: jest.fn().mockResolvedValue(0),
       },
-      telegramChannel: { findMany: jest.fn() },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const workspaceService = {
       resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
@@ -163,7 +200,7 @@ describe('AdCampaignListReadService', () => {
       | { where: unknown; select: Record<string, unknown> }
       | undefined;
     const prisma = {
-      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: {
+      adCampaign: {
         findMany: jest.fn(
           (query: { where: unknown; select: Record<string, unknown> }) => {
             listOperation = query;
@@ -175,7 +212,7 @@ describe('AdCampaignListReadService', () => {
           return Promise.resolve(120);
         }),
       },
-      telegramChannel: { findMany: jest.fn() },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'campaign-51' }]),
     };
     const service = new AdCampaignListReadService(

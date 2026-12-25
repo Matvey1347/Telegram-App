@@ -9,7 +9,7 @@ import {
   createPaginatedResponse,
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
-import { campaignBotRequestShares } from './bot-request-share';
+import { campaignBotRequestShares, withoutBotLinks } from './bot-request-share';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { valueCampaignResults } from './ad-campaign-result-money';
@@ -227,13 +227,13 @@ export class AdCampaignListReadService {
         this.prisma.adCampaign.count({ where }),
       ]);
     }
-    const [legacyChannels, historySummaries, botShares] = await Promise.all([
+    const [legacyChannels, historySummaries, bot] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
       campaignBotRequestShares(this.prisma, workspaceId, rows.map((row) => row.id)),
     ]);
     const items = applyCreativeBenchmarks(
-      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, botShares.get(row.id) ?? 0)),
+      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, bot.shares.get(row.id) ?? 0, bot.botLinkIds)),
     );
     const valued = items.length
       ? await this.valueResults(
@@ -332,6 +332,7 @@ export class AdCampaignListReadService {
     legacyChannels: Map<string, TelegramSource>,
     historySummaries: Map<string, CampaignListHistorySummary>,
     botShare = 0,
+    botLinkIds?: ReadonlySet<string>,
   ) {
     const linkedPromos = new Map(
       [row.promo, ...row.promos.map((link) => link.promo)]
@@ -356,7 +357,8 @@ export class AdCampaignListReadService {
     ]);
     const attributionCount =
       row.advertisingTelegramChannels.length + row.advertisingChannels.length;
-    const counts = campaignInviteWindowMetrics(row.inviteLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
+    const ownLinks = withoutBotLinks(row.inviteLinks, botLinkIds);
+    const counts = campaignInviteWindowMetrics(ownLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
     const unavailable = counts.joined == null || counts.pending == null;
     const effectiveJoined = row.inviteLinks.length ? counts?.joined ?? null : row.joinedCount;
     const requestedCount = counts.pending == null ? null : counts.pending + botShare;
