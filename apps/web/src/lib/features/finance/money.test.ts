@@ -4,6 +4,7 @@ import {
   formatFinanceDisplayAmount,
   formatCompactMoney,
   formatDisplayMoney,
+  formatFinanceAmount,
   formatMoneyPreview,
   getDominantMoneyAmount,
   getMoneyPreview,
@@ -15,6 +16,12 @@ describe("compact money", () => {
     expect(formatCompactMoney(500, "UAH", "symbol")).toBe("₴ 500");
     expect(formatCompactMoney(500.65, "UAH", "symbol")).toBe("₴ 500.65");
     expect(formatCompactMoney(493.5, "UAH", "code")).toBe("493.50 UAH");
+  });
+
+  it("drops zero cents of a finance amount only when asked", () => {
+    expect(formatFinanceAmount(12400, "USD")).toBe("12,400.00 $");
+    expect(formatFinanceAmount(12400, "USD", undefined, true)).toBe("12,400 $");
+    expect(formatFinanceAmount(12400.5, "USD", undefined, true)).toBe("12,400.50 $");
   });
 });
 const rates = [

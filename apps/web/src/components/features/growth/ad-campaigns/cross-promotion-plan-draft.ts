@@ -15,6 +15,8 @@ export type AdditionalCrossPromotionPublisherPost = {
   id: string;
   post: TelegramSystemBotPostDraft;
   settings: CrossPromotionPlacementSettingsValue;
+  /** A person set this time: it no longer follows the main one. Kept in drafts, never sent. */
+  timeChosen?: boolean;
 };
 
 export const emptyCrossPromotionPost = (): TelegramSystemBotPostDraft => ({
