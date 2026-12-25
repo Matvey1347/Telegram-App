@@ -38,6 +38,23 @@ export const configuredPlacements = (
 export const isRemovalDue = (slot: { deleteAt?: string | null }, now: Date) =>
   Boolean(slot.deleteAt) && Date.parse(slot.deleteAt!) <= now.getTime();
 
+/** The posts a plan wants removed by now. */
+export function overduePostIds(
+  plan: { publicationPost?: unknown; placementPostIds?: unknown },
+  now: Date,
+) {
+  const slots = configuredPlacements(
+    (plan.publicationPost ?? {}) as CrossPromotionPlacementPost,
+  );
+  const links = (plan.placementPostIds ?? []) as StoredPlacement[];
+  return new Set(
+    links.flatMap((link) => {
+      const slot = placementSlot(slots, link, links);
+      return slot && isRemovalDue(slot, now) ? [link.managedPostId] : [];
+    }),
+  );
+}
+
 /**
  * Reads the plan again: a post is removed only while the plan still says so. A
  * plan taken by an edit, cancelled or deleted meanwhile removes nothing here.
@@ -54,15 +71,6 @@ export const dueByPlan =
       select: { publicationPost: true, placementPostIds: true },
     });
     if (!plan) return [];
-    const slots = configuredPlacements(
-      (plan.publicationPost ?? {}) as unknown as CrossPromotionPlacementPost,
-    );
-    const links = (plan.placementPostIds ?? []) as StoredPlacement[];
-    return postIds.filter((postId) =>
-      links.some((link) => {
-        if (link.managedPostId !== postId) return false;
-        const slot = placementSlot(slots, link, links);
-        return Boolean(slot && isRemovalDue(slot, now));
-      }),
-    );
+    const overdue = overduePostIds(plan, now);
+    return postIds.filter((postId) => overdue.has(postId));
   };

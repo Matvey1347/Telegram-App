@@ -136,13 +136,15 @@ export class TelegramManagedPostRemoteDeletionService {
     );
     const { moved } = deadline;
     if (dueAt) missing.forEach((id) => moved.add(id));
-    const results: ManagedPostRemoteDeletionResult['results'] = missing
-      .filter((id) => !moved.has(id))
-      .map((postId) => ({
-        postId,
+    // A post without a record may have left its plan meanwhile.
+    const lost = await deadline.stillDue(missing.map((id) => ({ id })));
+    const results: ManagedPostRemoteDeletionResult['results'] = lost.map(
+      ({ id }) => ({
+        postId: id,
         success: false,
         error: 'Managed post not found in workspace',
-      }));
+      }),
+    );
     const deletedPostIds: string[] = [];
     const nativeScheduleIds = new Set<string>();
     const nativeSchedules = posts.filter(

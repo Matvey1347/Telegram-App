@@ -291,8 +291,8 @@ export class CrossPromotionPlanLifecycleService {
               'Telegram deletion failed',
           },
         });
-        if (!count) await lookAgain();
-        retried += 1;
+        if (count) retried += 1;
+        else await lookAgain();
         continue;
       }
       const future = configured

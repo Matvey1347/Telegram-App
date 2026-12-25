@@ -10,6 +10,7 @@ import {
   nextPublisherDeletionAt,
   validatePlanInput,
 } from './cross-promotion-plan-input';
+import { overduePostIds } from './cross-promotion-removal-term';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import {
   checkHistoricalSave,
@@ -121,9 +122,22 @@ export async function saveCompletedPlan(
         select: { id: true, telegramRemoteStatus: true },
       })
     : [];
-  const hasLiveManagedPost = managedPosts.some(
+  const livePosts = managedPosts.filter(
     (post) => post.telegramRemoteStatus !== 'AUTO_DELETED',
   );
+  const hasLiveManagedPost = livePosts.length > 0;
+  // A removal that was due before this save and still is must not be lost: the
+  // lifecycle leaves a plan alone while it is held, or waits to try again. A
+  // past time that is only written into history now removes nothing.
+  const now = new Date();
+  const wasDue = overduePostIds(existing, now);
+  const isDue = overduePostIds(
+    { ...dto, placementPostIds: recordedLinks(dto) },
+    now,
+  );
+  const removalPending =
+    existing.status !== 'COMPLETED' &&
+    livePosts.some((post) => wasDue.has(post.id) && isDue.has(post.id));
   const remainsActive = Boolean(nextDeletionAt || hasLiveManagedPost);
   const previousBaselines = new Map(
     json<CounterBaseline[]>(existing.baselineTargetCounters, []).map(
@@ -181,12 +195,12 @@ export async function saveCompletedPlan(
         claimToken: null,
         claimPreviousStatus: null,
       }),
-      nextDueAt: nextDeletionAt,
+      nextDueAt: removalPending ? now : nextDeletionAt,
       lastError: null,
     },
   });
   const updated = await write.catch(rethrowStaleWrite);
-  if (addition.links.length)
+  if (addition.links.length || removalPending)
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
   return readService.shape(workspaceId, updated);
 }
