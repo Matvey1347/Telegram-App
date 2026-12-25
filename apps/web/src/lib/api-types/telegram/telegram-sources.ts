@@ -33,6 +33,12 @@ export type TelegramUserAccount = TelegramInviteLinkAccountPreference & {
     | "error"
     | "disabled";
   lastErrorMessage?: string;
+  /** Set only where the server refuses a Telegram login for this account. */
+  loginClosedReason?: "transport_closed";
+  /** Set on a local stand whose copy has no phone number: only QR can sign in. */
+  codeLoginUnavailable?: boolean;
+  /** Set on a local stand for an account that may sign in there from any state. */
+  localStandLogin?: boolean;
   lastCheckedAt?: string;
   lastSyncedAt?: string;
   isActive: boolean;

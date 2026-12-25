@@ -227,6 +227,19 @@ describe('TelegramAdSalesEditWorkflowService', () => {
     expect(sales.createManagedPostFromPlacement).not.toHaveBeenCalled();
   });
 
+  it('passes the hours on top chosen for the placement', async () => {
+    const { sales, service } = setup();
+    await service.save(
+      'user-a',
+      'sale-a',
+      { placements: [{ ...placement, topDurationMinutes: 120 }], payments: [] },
+      () => undefined,
+    );
+    expect(
+      (sales.updatePlacement.mock.calls as unknown[][])[0][3],
+    ).toMatchObject({ topDurationMinutes: 120 });
+  });
+
   it('rejects stale placement drafts before starting any remote operations', async () => {
     const { service, sales, channels } = setup();
     await expect(

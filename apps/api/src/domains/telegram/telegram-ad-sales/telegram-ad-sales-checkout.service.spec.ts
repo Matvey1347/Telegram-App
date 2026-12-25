@@ -39,6 +39,16 @@ function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
   };
 }
 
+const product48 = {
+  id: 'product-1',
+  telegramChannelId: 'channel-1',
+  name: '1/48',
+  topDurationMinutes: 60,
+  feedDurationHours: 48,
+  deleteAfterHours: 48,
+  isPermanent: false,
+};
+
 function setup(overrides?: { account?: unknown }) {
   const tx = {
     account: { findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }) },
@@ -925,6 +935,80 @@ describe('TelegramAdSalesCheckoutService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    [undefined, 60],
+    [60, 60],
+    [120, 120],
+  ])(
+    'sells 1/48 asked for with %s minutes on top as %s, at the same price',
+    async (topDurationMinutes, stored) => {
+      const { service, prisma, tx } = setup();
+      prisma.telegramAdProduct.findMany.mockResolvedValue([product48]);
+      const dto = checkoutDto();
+      Object.assign(dto.placements[0], {
+        telegramAdProductId: product48.id,
+        topDurationMinutes,
+      });
+
+      await service.create('user-1', dto);
+
+      const [{ data }] = tx.telegramAdSalePlacement.create.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ];
+      expect(data).toMatchObject({
+        telegramAdProductId: product48.id,
+        topDurationMinutesSnapshot: stored,
+        feedDurationHoursSnapshot: 48,
+        deleteAfterHoursSnapshot: 48,
+        agreedPrice: new Prisma.Decimal(102),
+      });
+    },
+  );
+
+  it('sells a feed the channel has no format for, at the price written by hand', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    Object.assign(dto.placements[0], {
+      telegramAdProductId: null,
+      feedDurationHours: 72,
+      topDurationMinutes: 180,
+    });
+
+    await service.create('user-1', dto);
+
+    const [{ data }] = tx.telegramAdSalePlacement.create.mock.calls[0] as [
+      { data: Record<string, unknown> },
+    ];
+    expect(data).toMatchObject({
+      telegramAdProductId: null,
+      topDurationMinutesSnapshot: 180,
+      feedDurationHoursSnapshot: 72,
+      deleteAfterHoursSnapshot: 72,
+      isPermanentSnapshot: false,
+    });
+  });
+
+  it.each([
+    [{ topDurationMinutes: 120 }, 0],
+    [{ topDurationMinutes: 180 }, 0],
+    [{ topDurationMinutes: 45 }, 0],
+    [{ topDurationMinutes: 0 }, 1],
+    [{ topDurationMinutes: 1441 }, 1],
+    [{ topDurationMinutes: 90.5 }, 1],
+    [{ topDurationMinutes: '120' }, 1],
+    [{ feedDurationHours: 72 }, 0],
+    [{ feedDurationHours: 36 }, 1],
+    [{ isPermanent: true }, 0],
+    [{ isPermanent: 'yes' }, 1],
+  ])('validates the chosen format %j', (choice, errors) => {
+    const dto = plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...checkoutDto(),
+      placements: [{ ...checkoutDto().placements[0], ...choice }],
+    });
+
+    expect(validateSync(dto)).toHaveLength(errors);
+  });
 
   it('rejects a payment that does not match the requested total price', async () => {
     const { service, prisma } = setup();
