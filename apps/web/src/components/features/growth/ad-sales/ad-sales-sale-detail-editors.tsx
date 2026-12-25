@@ -18,6 +18,7 @@ import {
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useDealText } from "../use-deal-text";
+import { placementProductLabel } from "./ad-placement-lifecycle";
 import { DealChannelAvatar } from "./deal-placements";
 import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -120,7 +121,7 @@ export function PlacementEditor(props: PlacementEditorProps) {
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
                 { value: "", label: t("dealCard.placement.noFormat") },
-                ...props.products.map((p) => ({ value: p.id, label: p.name })),
+                ...props.products.map((p) => ({ value: p.id, label: placementProductLabel(props.placement, p) })),
               ]}
             />
           </FormField>

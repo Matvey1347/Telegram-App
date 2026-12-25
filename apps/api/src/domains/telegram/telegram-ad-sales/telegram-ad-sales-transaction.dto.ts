@@ -33,6 +33,7 @@ import {
 } from 'class-validator';
 import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
 import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
+import { AD_PLACEMENT_TOP_MINUTES } from './telegram-ad-sales-format-aliases';
 import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class CreateTelegramAdSaleDto {
@@ -129,6 +130,9 @@ export class CreateTelegramAdSalePlacementDto {
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() telegramChannelNetworkId?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsIn(AD_PLACEMENT_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
   @IsOptional() @IsString() inventoryOpportunityKey?: string | null;
   @IsOptional() @IsString() pricingSnapshotId?: string | null;
   @IsDateString() scheduledAt!: string;

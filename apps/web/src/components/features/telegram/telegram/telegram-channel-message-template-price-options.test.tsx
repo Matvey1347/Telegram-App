@@ -32,7 +32,7 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
     const onBundleOfferTemplateChange = vi.fn();
     render(
       <TelegramChannelMessageTemplatePriceOptions
-        productNames={["1/24", "3/72"]}
+        productNames={["1/24", "1/72"]}
         productCurrencies={{ "1/24": "UAH" }}
         excludedProductNames={[]}
         priceRounding="NONE"
@@ -54,7 +54,7 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
     );
 
     expect(screen.getByRole("checkbox", { name: "1/24" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "3/72" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "1/72" })).toBeChecked();
     expect(screen.getByText("UAH")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Package total for 1/24"), {
       target: { value: "495.50" },
@@ -62,8 +62,8 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
     expect(onBundleBasePriceOverridesChange).toHaveBeenCalledWith({
       "1/24": "495.50",
     });
-    await user.click(screen.getByRole("checkbox", { name: "3/72" }));
-    expect(onExcludedProductNamesChange).toHaveBeenCalledWith(["3/72"]);
+    await user.click(screen.getByRole("checkbox", { name: "1/72" }));
+    expect(onExcludedProductNamesChange).toHaveBeenCalledWith(["1/72"]);
 
     fireEvent.change(screen.getByLabelText("Display name for 1/24"), {
       target: { value: "Добу" },
