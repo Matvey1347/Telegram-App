@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { sumInviteLinkJoinedSubscribers } from '../../../common/analytics/invite-link-metrics';
 import { ensureDefaultCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
+import { rememberLinkOwners } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AttachCampaignDto } from './dto';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -45,6 +46,7 @@ export class TelegramInviteCampaignService {
         'Campaign and invite link must belong to the same channel',
       );
     }
+    if (link.adCampaignId !== campaign.id) await rememberLinkOwners(this.prisma, { id: link.id, workspaceId });
     const updated =
       await this.telegramInvitePersistenceService.updateInviteLinkWithRequestedCountFallback(
         {
@@ -68,6 +70,7 @@ export class TelegramInviteCampaignService {
       },
     });
     if (!link) throw new NotFoundException('Invite link not found');
+    if (link.adCampaignId) await rememberLinkOwners(this.prisma, { id: link.id, workspaceId });
     const updated =
       await this.telegramInvitePersistenceService.updateInviteLinkWithRequestedCountFallback(
         {

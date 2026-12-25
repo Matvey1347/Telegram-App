@@ -3,7 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
 import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
-import { loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
+import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
+import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
 import { buildAdCampaignPageIdQuery } from './ad-campaign-list-query';
 
 const connectionString = process.env.INVITE_LINKS_TEST_DATABASE_URL;
@@ -66,21 +67,19 @@ integration('campaign invite windows in PostgreSQL', () => {
     expect(await db.adCampaignInviteLinkWindow.count({ where: { adCampaignId: only.id } })).toBe(0);
   });
 
-  it('does not count an earlier campaign twice when its link is reused', async () => {
+  it('does not count an earlier campaign twice when its link moves on before any sync', async () => {
     const earlier = await campaign('earlier', '2026-11-01', 500);
     const later = await campaign('later', '2026-12-07');
-    const shared = await link(later.id, 44, 500);
-    await db.telegramInviteLinkSnapshot.create({
-      data: {
-        workspaceId, telegramChannelId: channelId, inviteLinkId: shared.id, adCampaignId: earlier.id,
-        syncedAt: new Date('2026-11-02T00:00:00Z'), joinedCount: 500, requestedCount: 0,
-      },
-    });
+    const shared = await link(earlier.id, 44, 500);
+    await replaceCampaignInviteLinks(db, workspaceId, later.id, [shared.id]);
+    // Also when the later campaign already has an end date.
+    await db.adCampaign.update({ where: { id: later.id }, data: { endedAt: new Date('2026-12-08T00:00:00Z') } });
 
+    await ensureDefaultCampaignInviteWindows(prisma(), workspaceId, [channelId]);
     const due = await loadDueCampaignInviteWindows(prisma(), workspaceId, [channelId], new Date());
     expect(due.get(channelId)).toEqual([expect.objectContaining({ campaignId: later.id, inviteLinkId: shared.id })]);
     await db.adCampaignInviteLinkWindow.updateMany({
-      where: { adCampaignId: later.id }, data: { joinedCount: 0, pendingCount: 44 },
+      where: { adCampaignId: later.id }, data: { joinedCount: 0, pendingCount: 44, computedAt: new Date() },
     });
     expect(await attributed(later.id)).toBe(44);
     expect(await attributed(earlier.id)).toBe(500);

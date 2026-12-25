@@ -26,8 +26,9 @@ describe('ensureDefaultCampaignInviteWindows', () => {
 
     expect(findMany.mock.calls[0][0].where).toMatchObject({
       workspaceId: 'ws-1', telegramChannelId: { in: ['ch-1'] },
-      adCampaign: { endedAt: null },
+      adCampaignId: { not: null },
     });
+    expect(findMany.mock.calls[0][0].where).not.toHaveProperty('adCampaign');
     expect(findMany.mock.calls[0][0].where).not.toHaveProperty('isRevoked');
     expect(createMany).toHaveBeenCalledWith({
       data: [{

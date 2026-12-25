@@ -50,3 +50,32 @@ export async function loadReusedCampaignLinkIds(prisma: PrismaService, linkIds: 
   `;
   return new Set(rows.map((row) => row.id));
 }
+
+/**
+ * Links about to leave their campaign. Keeps a dated record of who had them:
+ * without it, a link moved before the next sync looks new to the next campaign,
+ * which would count the same people again.
+ */
+export async function rememberLinkOwners(
+  db: Pick<Prisma.TransactionClient, 'telegramInviteLink' | 'telegramInviteLinkSnapshot'>,
+  leaving: Prisma.TelegramInviteLinkWhereInput,
+) {
+  const links = await db.telegramInviteLink.findMany({
+    where: { AND: [leaving, { adCampaignId: { not: null } }] },
+    select: {
+      id: true, workspaceId: true, telegramChannelId: true, adCampaignId: true,
+      joinedCount: true, requestedCount: true, joinedObserved: true, requestedObserved: true, isRevoked: true,
+    },
+  });
+  if (!links.length) return;
+  const syncedAt = new Date();
+  await db.telegramInviteLinkSnapshot.createMany({
+    data: links.map((link) => ({
+      workspaceId: link.workspaceId, telegramChannelId: link.telegramChannelId,
+      inviteLinkId: link.id, adCampaignId: link.adCampaignId, syncedAt, isRevoked: link.isRevoked,
+      joinedCount: link.joinedObserved === false ? null : link.joinedCount,
+      requestedCount: link.requestedObserved === false ? null : link.requestedCount,
+    })),
+    skipDuplicates: true,
+  });
+}

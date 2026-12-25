@@ -19,7 +19,8 @@ export async function ensureDefaultCampaignInviteWindows(
   const links = await prisma.telegramInviteLink.findMany({
     where: {
       workspaceId, telegramChannelId: { in: channelIds },
-      adCampaignId: { not: null }, adCampaign: { endedAt: null },
+      // Ended campaigns too: a reused link must not credit them with its whole past.
+      adCampaignId: { not: null },
     },
     select: {
       id: true,
@@ -64,7 +65,7 @@ export async function loadDueCampaignInviteWindows(
     FROM "AdCampaignInviteLinkWindow" w
     JOIN "AdCampaign" c ON c.id = w."adCampaignId"
     JOIN "TelegramInviteLink" l ON l.id = w."inviteLinkId" AND l."adCampaignId" = c.id
-    WHERE c."workspaceId" = ${workspaceId} AND c."endedAt" IS NULL
+    WHERE c."workspaceId" = ${workspaceId} AND (c."endedAt" IS NULL OR w."computedAt" IS NULL)
       AND l."workspaceId" = ${workspaceId}
       AND l."telegramChannelId" IN (${Prisma.join(channelIds)})
       AND ${effectiveWindowSql}
