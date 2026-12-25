@@ -189,8 +189,8 @@ export type TelegramDashboardCalendar = {
   adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
   publications: DashboardPublication[];
   placements: DashboardAdPlacement[];
-  /** Ads placed before `from` whose promised time on top still lasts inside the range. */
-  carriedTops: { channelId: string; until: string }[];
+  /** Ads placed before `from` whose promised time on top still lasts inside the range: one per deal in a channel. */
+  carriedTops: { channelId: string; until: string; adSaleId?: string }[];
 };
 
 /** The ad on top of a channel at one instant; only its start is needed to warn. */
