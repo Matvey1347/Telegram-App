@@ -57,19 +57,24 @@ function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null =
   return spies;
 }
 const next = (user: UserEvent, name: RegExp | string = "Next") => user.click(screen.getByRole("button", { name }));
+/** My channels of the partner post are picked in their own dialog on the last step. */
+async function chooseMine(user: UserEvent, id: string) {
+  await user.click(screen.getByRole("button", { name: /Choose my channels/ }));
+  await user.click(screen.getByRole("checkbox", { name: new RegExp(`Channel ${id}`) }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+}
 const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Warsaw" });
 
 it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
   const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
   await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
-  expect(screen.getByRole("heading", { name: "When and for how long?" })).toBeVisible();
+  // The copied partner, promo and channels stay behind: only the day and the post are asked again.
+  expect(screen.getByRole("heading", { name: "What goes out on my side and when?" })).toBeVisible();
+  expect(screen.getByText("Channel a")).toBeVisible();
   await waitFor(() => expect(screen.getByRole("button", { name: "1/48" })).toHaveAttribute("aria-pressed", "true"));
   await next(user);
-  expect(screen.getByRole("checkbox", { name: /Channel b/ })).toBeChecked();
-  await next(user, "Next: 1 channel");
-  expect(await screen.findByRole("radio", { name: "Promo b" })).toBeChecked();
-  await next(user);
   expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  expect(await screen.findByText(/Link b/)).toBeVisible();
   expect(screen.getByText(/Missing: the partner post\./)).toBeVisible();
   await next(user, "Save as a draft");
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
@@ -88,22 +93,22 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   await user.clear(screen.getByLabelText("Partner"));
   await user.type(screen.getByLabelText("Partner"), "@new_partner");
   await next(user);
-  await next(user);
-  expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel.");
+  // Nothing asks where or when the partner publishes: the next question is what he advertises.
+  expect(screen.getByRole("heading", { name: "Which of my channels does the partner advertise?" })).toBeVisible();
+  expect(screen.getByText("2 of 5")).toBeVisible();
   await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
-  await next(user, "Next: 1 channel");
-  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
-  await next(user);
-  await user.click(screen.getByRole("button", { name: /The same channels as on my side: 1/ }));
   await next(user, "Next: 1 channel");
   expect(await screen.findByRole("radio", { name: "Promo a" })).toBeChecked();
   await next(user);
-  await user.click(screen.getByRole("button", { name: "Add The partner post on my side" }));
+  await next(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel.");
+  await chooseMine(user, "a");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
-  await next(user, "Done");
+  await next(user);
   expect(screen.getByRole("alert")).toHaveTextContent("Add a text or at least one picture.");
   await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
-  await next(user, "Done");
+  await next(user);
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect(onSaveDraft).not.toHaveBeenCalled();
@@ -253,27 +258,22 @@ it("stops suggesting once one channel got a time of its own", async () => {
   expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
 });
 
-/** A mutual promotion in channel C with a repeat on the third day, its time typed as 18:01 on the post step. */
+/** A mutual promotion in channel C with a repeat on the third day, its time typed as 18:01 next to the post. */
 async function withRepeatByHand(user: UserEvent) {
   freeSlots({ c: [adSlot(1, "12:01"), adSlot(1, "18:01"), adSlot(1, "21:01"), adSlot(2, "12:01"), adSlot(2, "18:01"), adSlot(2, "21:01"), adSlot(3, "12:01"), adSlot(3, "18:01"), adSlot(4, "12:01")] });
   open("DIRECT_MUTUAL");
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
-  await user.click(screen.getByRole("checkbox", { name: /Channel c/ }));
-  await next(user, "Next: 1 channel");
-  await suggests("21:01");
-  await user.click(day(2));
-  await suggests("21:01");
-  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
-  await next(user);
   await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
   await next(user, "Next: 1 channel");
   await screen.findByRole("radio", { name: "Promo a" });
   await next(user);
-  await user.click(await screen.findByRole("button", { name: "Add The partner post on my side" }));
+  await chooseMine(user, "c");
+  await suggests("21:01");
+  await user.click(day(2));
+  await suggests("21:01");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
   fireEvent.change(screen.getByLabelText("Time: One more post 1"), { target: { value: "18:01" } });
-  await next(user, "Done");
-  await user.click(screen.getByRole("button", { name: "Edit When" }));
   await suggests("21:01");
 }
 const day = (index: number) => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[index];
@@ -286,8 +286,6 @@ it("never moves the time of a repeat set by hand, even after the suggestion was 
   await suggests("18:01");
   await user.click(day(4));
   await suggests("12:01");
-  await next(user, "Done");
-  await user.click(screen.getByRole("button", { name: "Edit The partner post on my side" }));
   expect([1, 2, 3].map((index) => screen.getByLabelText<HTMLInputElement>(`Time: One more post ${index}`).value)).toEqual(["18:01", "12:01", "12:01"]);
 });
 
