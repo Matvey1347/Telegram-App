@@ -3,7 +3,7 @@ id: 9860
 title: "Новый дизайн: карточка канала и три окна «Статистика», «Источники трафика», «Настройки канала»"
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 13
 depends: [9859]
 origin: owner
