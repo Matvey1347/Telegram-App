@@ -52,12 +52,22 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
   return { ...view, props, client };
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-/** The window ignores a second tap for 350 ms after a new question. */
+/**
+ * The window ignores a second tap for 350 ms after a new question. A button that waits for the price list is not
+ * pressed: a person cannot press it either, and how long the answer takes must not decide the test.
+ */
 async function next(name: string | RegExp = /^Next/) {
+  await waitFor(() => expect(button(name)).toBeEnabled());
   vi.advanceTimersByTime(400);
   fireEvent.click(button(name));
   vi.advanceTimersByTime(400);
 }
+/** The price list has answered, with this total if one is given. Before that the field is closed and «Next» refuses, with the old amount still shown. */
+const priced = (value?: string) => waitFor(() => {
+  const amount = screen.getByRole("textbox", { name: "Amount" });
+  expect(amount).toBeEnabled();
+  if (value !== undefined) expect(amount).toHaveValue(value);
+});
 async function sellExternal(user: ReturnType<typeof userEvent.setup>) {
   await user.click(button("What was sold"));
   await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
@@ -111,7 +121,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await next();
   await question("How much is it?");
   const amount = screen.getByRole("textbox", { name: "Amount" });
-  await waitFor(() => expect(amount).toHaveValue("400"));
+  await priced("400");
   fireEvent.change(amount, { target: { value: "380" } });
   await user.click(button("Account"));
   await user.click(await screen.findByRole("option", { name: /Cash/ }));
@@ -160,7 +170,7 @@ it("sends exactly what the classic window sends for the same answers", async () 
   // Its schedule has no places, so the time is typed.
   fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next();
   await next();
   await question("Review");
@@ -218,7 +228,7 @@ it.each(["@Regular", "Regular", "REGULAR"])("finds an existing client by the typ
 it("sends only the post that is on the screen: a linked post replaces the written one", async () => {
   const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" });
   await next(); await timesKnown(); await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next();
   await user.click(screen.getByRole("radio", { name: /Paste a link/ }));
   fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/5" } });
@@ -249,7 +259,7 @@ it("keeps the answers and the reason after a refused sale, and saves the draft o
   const { props } = renderSale({ initialChannelId: "channel-1", onSubmit, onSaveDraft });
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
   await next(); await timesKnown(); await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   await next("Record the sale");
   expect(await screen.findByRole("alert")).toHaveTextContent("The slot is taken");
@@ -303,7 +313,7 @@ it("asks for the lead price again when a channel in another currency is chosen",
 const slot = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z", initialTime: "12:00" };
 const atPrice = async () => {
   await next(); await timesKnown(); await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
 };
 
 it("closes an untouched slot without a question", async () => {
@@ -341,7 +351,7 @@ const openSaved = async () => {
 };
 const toPost = async () => {
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  await priced("400");
   await next();
   await question("Where is the post?");
 };
@@ -419,7 +429,7 @@ it("records a new client typed by name alone, and says what a single Latin word 
   expect(screen.getByRole("alert")).toHaveTextContent("5–32 Latin letters");
   fireEvent.change(field, { target: { value: "Иван Петров 2" } });
   await next(); await timesKnown(); await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   await question("Review");
   // One channel is called by its own name, never by the system "All" network.
@@ -498,7 +508,7 @@ it.each([
   expect(screen.getByLabelText("Own time")).toHaveValue("");
   fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   await question("Review");
   await next("Record the sale");
@@ -542,7 +552,7 @@ it("needs a time for every day that has no free place, not only for one of them"
   expect(screen.getByLabelText("Own time: 2026-06-16")).toHaveValue("");
   fireEvent.change(screen.getByLabelText("Own time: 2026-06-16"), { target: { value: "12:00" } });
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("200"));
+  await priced("200");
   await next(); await next();
   await question("Review");
   await next("Record the sale");
@@ -645,7 +655,7 @@ it("keeps a sale left without a seller through both kinds of drafts", async () =
   await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -735,7 +745,7 @@ it("chooses the nearest day and time free in all channels, and again for other c
   await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /News/ }));
   await next("Next: 2 channels"); await timesKnown(); await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  await priced("400");
   await next(); await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -755,7 +765,7 @@ it.each([
   await question("When and for how long?");
   await waitFor(() => expect(chosen()).toEqual(["Today", time, "1/24"]));
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -791,16 +801,16 @@ const amount = () => screen.getByRole("textbox", { name: "Amount" });
 
 it("fills in the price list total in whole hryvnias, shared to the cent, and follows the channels until it is typed", async () => {
   const { props } = await toPrice({ "a-24": "100.41", "b-24": "950.41" });
-  await waitFor(() => expect(amount()).toHaveValue("1050"));
+  await priced("1050");
   expect(screen.queryByRole("button", { name: /price list/i })).toBeNull();
   await next("Back"); await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
   await next("Next: 1 channel"); await timesKnown(); await next();
-  await waitFor(() => expect(amount()).toHaveValue("950"));
+  await priced("950");
   await next("Back"); await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
   await next("Next: 2 channels"); await timesKnown(); await next();
-  await waitFor(() => expect(amount()).toHaveValue("1050"));
+  await priced("1050");
   await next(); await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   const sent = vi.mocked(props.onSubmit).mock.calls[0][0];
@@ -810,7 +820,7 @@ it("fills in the price list total in whole hryvnias, shared to the cent, and fol
 
 it("keeps a typed total for other channels, and does not take an erased one for the old price", async () => {
   await toPrice({ "a-24": "100.41", "b-24": "950.41" });
-  await waitFor(() => expect(amount()).toHaveValue("1050"));
+  await priced("1050");
   fireEvent.change(amount(), { target: { value: "900" } });
   await next("Back"); await next("Back");
   fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
@@ -870,7 +880,7 @@ function saleServer() {
 const soldNow = () => schedule.occurrencesByChannels.mockResolvedValue(Object.fromEntries(["channel-1", "channel-2"].map(id => [id, [{ ...ad("2026-06-15T14:00"), adSold: true }, ad("2026-06-15T18:10")]])));
 async function toRecord(server: ReturnType<typeof saleServer>) {
   const view = await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: server.onSubmit });
-  await waitFor(() => expect(amount()).toHaveValue("400"));
+  await priced("400");
   await next(); await next();
   return view;
 }
@@ -950,7 +960,7 @@ it("does not call a sale done while its post is not scheduled, and the next pres
   const { props } = renderSale({ onSubmit: server.onSubmit, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100", placements: [savedPlacement("channel-1", "a-24", "First ad")] }) });
   await openSaved(); await timesKnown();
   await next();
-  await waitFor(() => expect(amount()).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   server.link = "lost"; server.postsWork = false;
   await next("Record the sale");
@@ -994,7 +1004,7 @@ it.each([["the same answers", "100"], ["other answers", "150"]])("records one de
 
 it.each([["typed equal to the price list", "400", "400"], ["erased", "", ""], ["not typed", undefined, "600"]])("a total %s comes back from a draft as it was when the price list changes", async (_, typed, expected) => {
   const first = await toPrice({ "a-24": "100", "b-24": "300" });
-  await waitFor(() => expect(amount()).toHaveValue("400"));
+  await priced("400");
   if (typed !== undefined) { fireEvent.change(amount(), { target: { value: "1" } }); fireEvent.change(amount(), { target: { value: typed } }); }
   first.unmount();
   const quotes = (requests: { requestId: string }[]) => Promise.resolve({ items: requests.map(({ requestId }) => ({ requestId, quote: { expectedViews: 100, targetCpm: "100", recommendedPrice: "300", minimumPrice: "0", warnings: [] } })) });
@@ -1003,15 +1013,14 @@ it.each([["typed equal to the price list", "400", "400"], ["erased", "", ""], ["
   fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
   await next(); await next("Next: 2 channels"); await timesKnown();
   await next();
-  await waitFor(() => expect(amount()).toBeEnabled());
-  await waitFor(() => expect(amount()).toHaveValue(expected));
+  await priced(expected);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
   expect(amount()).toHaveValue(expected);
 });
 
 it("sends the price and the account again after «Free» was switched on and off", async () => {
   const { props } = await toPrice({ "a-24": "100", "b-24": "300" });
-  await waitFor(() => expect(amount()).toHaveValue("400"));
+  await priced("400");
   fireEvent.change(amount(), { target: { value: "380" } });
   fireEvent.click(screen.getByRole("switch", { name: "Free" }));
   fireEvent.click(screen.getByRole("switch", { name: "Free" }));
@@ -1043,7 +1052,7 @@ async function toReview() {
   await next();
   await waitFor(() => expect(chosen()).toEqual(["Today", "14:00", "1/24"]));
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  await priced("100");
   await next(); await next();
   await question("Review");
 }
@@ -1126,6 +1135,7 @@ it("opens the placements on the one that has to be corrected", async () => {
   await question("How much is it?");
   const price = await screen.findByRole("textbox", { name: /Amount: City/ });
   await waitFor(() => expect(price).toHaveValue("100"));
+  await priced();
   fireEvent.change(price, { target: { value: "0" } });
   expect(fold().open).toBe(false);
   await next();
@@ -1178,7 +1188,7 @@ it("takes the posts and the prices along when the last slot of the day passes in
   await openSaved();
   await waitFor(() => expect(chosen()).toEqual(["Today", "14:00", "1/24"]));
   await next();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  await priced("400");
   const price = (name: string, date: string) => screen.getByRole("textbox", { name: `Amount: ${name}, ${date}` });
   fireEvent.change(price("City", "2026-06-15"), { target: { value: "77" } });
   fireEvent.change(price("News", "2026-06-15"), { target: { value: "210" } });
