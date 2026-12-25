@@ -62,7 +62,7 @@
 .requests, .activity [data-tone="bad"] { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, currentColor 14%, transparent); font-weight: 680; }
 .requests { color: var(--color-amber-300); }
 .money { display: block; margin-bottom: 10px; }
-.sums { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.sums { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 32px; }
 :is(.spend button, .earned) b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .earned { position: relative; z-index: 1; display: flex; align-items: center; min-height: 32px; }
 .payLine { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
