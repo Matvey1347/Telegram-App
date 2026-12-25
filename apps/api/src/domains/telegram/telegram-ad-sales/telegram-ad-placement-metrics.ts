@@ -39,8 +39,13 @@ export async function reconcileTelegramAdPlacementMetrics(
       orderBy: { postDate: 'desc' },
     });
     if (telegramPost) {
-      await prisma.telegramAdSalePlacement.update({
-        where: { id: placement.id },
+      // Only while the post is still linked: it may have been sold again.
+      await prisma.telegramAdSalePlacement.updateMany({
+        where: {
+          id: placement.id,
+          managedPostId: row.managedPostId,
+          telegramPostId: row.telegramPostId,
+        },
         data: { telegramPostId: telegramPost.id },
       });
     }

@@ -35,7 +35,13 @@ import {
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
 import { assertOwnPosts, withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
-import { assertPostNotSold, claimPostForAd, serializableWithRetry } from './telegram-ad-sales-sold-post';
+import {
+  assertNotBeingRemoved,
+  assertPostNotSold,
+  claimPostForAd,
+  currentAd,
+  serializableWithRetry,
+} from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -223,14 +229,34 @@ export async function updatePlacement(
       : (product?.deleteAfterHours ?? null);
   const nextIsPermanent =
     dto.telegramAdProductId === undefined ? placement.isPermanentSnapshot : (product?.isPermanent ?? false);
-  // An ad that stayed for good must not start to remove a post sold again since.
-  const startsRemoval = placement.isPermanentSnapshot && !nextIsPermanent;
-  if (startsRemoval) await assertPostNotSold(operations.prisma, buyer, placement);
+  const managedPostChanged =
+    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
+  const telegramPostChanged =
+    dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId;
+  const postLinkChanged = managedPostChanged || telegramPostChanged;
+  // An ad that nothing removed must not start to remove a post sold again since.
+  const removedInTime = !placement.isPermanentSnapshot && placement.deleteAfterHoursSnapshot !== null;
+  const startsRemoval = !removedInTime && !nextIsPermanent && nextDeleteAfterHours !== null;
+  const keptLink = {
+    managedPostId: managedPostChanged ? null : placement.managedPostId,
+    telegramPostId: telegramPostChanged ? null : placement.telegramPostId,
+  };
+  if (startsRemoval) await assertPostNotSold(operations.prisma, buyer, keptLink);
   const claimPost = async (tx: Prisma.TransactionClient) => {
     if (linksPost) await claimPostForAd(tx, buyer, newLink);
-    if (startsRemoval) await assertPostNotSold(tx, buyer, placement);
+    else if (postLinkChanged) await assertNotBeingRemoved(tx, placementId);
+    if (!startsRemoval) return;
+    // The removal time belongs to the post that was read, not to a newer one.
+    const current = await currentAd(tx, workspaceId, placementId);
+    if (
+      current.managedPostId !== placement.managedPostId ||
+      current.telegramPostId !== placement.telegramPostId ||
+      current.publishedAt?.getTime() !== placement.publishedAt?.getTime()
+    )
+      throw new ConflictException('The post of the ad was changed meanwhile. Reload the deal and retry.');
+    await assertPostNotSold(tx, buyer, keptLink);
   };
-  const serializable = financialChanged || linksPost || startsRemoval;
+  const serializable = financialChanged || postLinkChanged || startsRemoval;
   const formatChanged =
     dto.telegramAdProductId !== undefined &&
     (product?.id ?? null) !== placement.telegramAdProductId;

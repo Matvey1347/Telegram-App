@@ -81,8 +81,11 @@ function pricingSourceRows(
   });
 }
 
+/** The rows a removal reads again before it holds the post of an ad. */
+const stored = new Map<string, unknown>();
+
 function makePlacement(overrides: Record<string, unknown> = {}) {
-  return {
+  const placement = {
     id: 'placement-1',
     workspaceId: 'ws-1',
     telegramAdSaleId: 'sale-1',
@@ -126,6 +129,8 @@ function makePlacement(overrides: Record<string, unknown> = {}) {
     telegramPost: null,
     ...overrides,
   };
+  stored.set(placement.id, placement);
+  return placement;
 }
 
 function makeSale(overrides: Record<string, unknown> = {}) {
@@ -308,10 +313,14 @@ function createService() {
       findMany: jest.fn().mockResolvedValue([]),
     },
     telegramAdSalePlacement: {
-      findFirst: jest.fn(),
+      findFirst: jest.fn((query?: any) =>
+        Promise.resolve(
+          query?.select?.lastDeletionAttemptAt ? stored.get(query.where.id) : undefined,
+        ),
+      ),
       create: jest.fn(),
       update: jest.fn(),
-      updateMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
       findUniqueOrThrow: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
@@ -1919,6 +1928,8 @@ describe('TelegramAdSalesService', () => {
           status: TelegramAdPlacementStatus.SCHEDULED,
           managedPostId: 'managed-post-1',
           managedPost: {
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             id: 'managed-post-1',
             status: TelegramManagedPostStatus.SCHEDULED,
           },
@@ -1933,6 +1944,8 @@ describe('TelegramAdSalesService', () => {
           status: TelegramAdPlacementStatus.CANCELLED,
           managedPostId: 'managed-post-legacy',
           managedPost: {
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             id: 'managed-post-legacy',
             status: TelegramManagedPostStatus.DRAFT,
           },

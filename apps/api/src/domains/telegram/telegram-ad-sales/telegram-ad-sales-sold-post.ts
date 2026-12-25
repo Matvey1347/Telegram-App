@@ -1,8 +1,9 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma, TelegramAdSaleStatus } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { FINISHED_AD_PLACEMENT } from '../telegram-channels/telegram-managed-post-ownership';
 import { isWriteConflict } from './telegram-ad-sale-payment-write';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 type Db = Pick<
   PrismaService,
@@ -20,6 +21,15 @@ type Buyer = {
   saleId?: string;
 };
 
+/** An ad the system takes off the channel at a time of its own. */
+const REMOVED_IN_TIME = {
+  isPermanentSnapshot: false,
+  OR: [
+    { deleteAfterHoursSnapshot: { not: null } },
+    { plannedDeleteAt: { not: null } },
+  ],
+} satisfies Prisma.TelegramAdSalePlacementWhereInput;
+
 /**
  * An ad that still needs its post. A finished deal gives the post back, unless
  * the ad is still going to remove it from the channel at its own time.
@@ -27,7 +37,7 @@ type Buyer = {
 const RUNNING_AD = {
   NOT: FINISHED_AD_PLACEMENT,
   OR: [
-    { isPermanentSnapshot: false },
+    REMOVED_IN_TIME,
     {
       sale: {
         status: {
@@ -45,19 +55,20 @@ const RUNNING_AD = {
 const REMOVAL_HOLD_MS = 10 * 60_000;
 
 /**
- * An ad that is over but is being removed right now keeps its post as well:
- * Telegram would delete the message of the new ad.
+ * Whoever removes the post of an ad marks the ad first. Until the removal ends
+ * the ad keeps its post, even if its deal is cancelled meanwhile: Telegram would
+ * delete the message of the next ad.
  */
+const beingRemoved = () =>
+  ({
+    deletedAt: null,
+    lastDeletionError: null,
+    lastDeletionAttemptAt: { gt: new Date(Date.now() - REMOVAL_HOLD_MS) },
+  }) satisfies Prisma.TelegramAdSalePlacementWhereInput;
+
 const holdsItsPost = () =>
   ({
-    OR: [
-      RUNNING_AD,
-      {
-        deletedAt: null,
-        lastDeletionError: null,
-        lastDeletionAttemptAt: { gt: new Date(Date.now() - REMOVAL_HOLD_MS) },
-      },
-    ],
+    OR: [RUNNING_AD, beingRemoved()],
   }) satisfies Prisma.TelegramAdSalePlacementWhereInput;
 
 /** Posts and messages no ad needs: only these go with a deleted deal. */
@@ -164,38 +175,109 @@ export async function assertPostNotSold(db: Db, buyer: Buyer, link: PostLink) {
   return found?.others;
 }
 
+/** An ad keeps its links while its post is being removed. */
+export async function assertNotBeingRemoved(
+  db: Pick<Db, 'telegramAdSalePlacement'>,
+  placementId: string,
+) {
+  const removed = await db.telegramAdSalePlacement.findFirst({
+    where: { AND: [{ id: placementId }, beingRemoved()] },
+    select: { id: true },
+  });
+  if (removed)
+    throw new ConflictException(
+      'The ad is being removed from the channel right now. Try again in a few minutes.',
+    );
+}
+
+const owner = { select: { workspaceId: true, telegramChannelId: true } };
+
+/** The ad as it is now, with only the posts of its own channel. */
+export async function currentAd(
+  db: Pick<Db, 'telegramAdSalePlacement'>,
+  workspaceId: string,
+  placementId: string,
+) {
+  const row = await db.telegramAdSalePlacement.findFirst({
+    where: { id: placementId, workspaceId },
+    select: {
+      workspaceId: true,
+      telegramChannelId: true,
+      managedPostId: true,
+      telegramPostId: true,
+      managedPost: owner,
+      telegramPost: owner,
+      publishedAt: true,
+      lastDeletionAttemptAt: true,
+      lastDeletionError: true,
+      updatedAt: true,
+    },
+  });
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  return withOwnPosts(row);
+}
+
+/** The mark of one removal: only its owner prolongs it or takes it off. */
+export type RemovalHold = Awaited<ReturnType<typeof holdPostForRemoval>>;
+
 /**
  * Keeps the post of an ad from being sold until its removal ends, or refuses:
- * the post may be sold again already. Call it before Telegram is asked.
+ * the post may be sold again already, or another removal may be under way. Call
+ * it before Telegram is asked. `mine` is the hold to prolong.
  */
 export async function holdPostForRemoval(
   prisma: PrismaService,
   buyer: Buyer,
-  placement: PostLink & { id: string },
+  placement: Required<PostLink> & { id: string },
+  mine?: { since: Date },
 ) {
-  await serializableWithRetry(prisma, async (tx) => {
+  return serializableWithRetry(prisma, async (tx) => {
     await assertPostNotSold(tx, buyer, placement);
+    const own = await currentAd(tx, buyer.workspaceId, placement.id);
+    for (const key of ['managedPostId', 'telegramPostId'] as const) {
+      if (own[key] === placement[key]) continue;
+      if (placement[key])
+        throw new ConflictException(
+          'The post of the ad was changed meanwhile. Reload the deal and retry.',
+        );
+      await assertPostNotSold(tx, buyer, { [key]: own[key] });
+    }
+    const { lastDeletionAttemptAt, lastDeletionError, updatedAt } = own;
+    if (!mine || lastDeletionAttemptAt?.getTime() !== mine.since.getTime())
+      await assertNotBeingRemoved(tx, placement.id);
+    const since = new Date();
+    // The mark is no edit: a publication or an edit under way goes on.
     await tx.telegramAdSalePlacement.updateMany({
-      where: { id: placement.id, NOT: RUNNING_AD },
-      data: { lastDeletionAttemptAt: new Date(), lastDeletionError: null },
+      where: { id: placement.id },
+      data: {
+        lastDeletionAttemptAt: since,
+        lastDeletionError: null,
+        updatedAt,
+      },
     });
+    return {
+      placementId: placement.id,
+      since,
+      before: { lastDeletionAttemptAt, lastDeletionError },
+      updatedAt,
+    };
   });
 }
 
-/** The removal did not happen: the post can be sold again. */
+/** The removal is over or did not happen: what was known before comes back. */
 export async function releaseHeldPosts(
   prisma: Pick<PrismaService, 'telegramAdSalePlacement'>,
-  placementIds: string[],
+  holds: RemovalHold[],
 ) {
-  await prisma.telegramAdSalePlacement.updateMany({
-    where: {
-      id: { in: placementIds },
-      deletedAt: null,
-      lastDeletionError: null,
-      NOT: RUNNING_AD,
-    },
-    data: { lastDeletionAttemptAt: null },
-  });
+  for (const { placementId, since, before, updatedAt } of holds) {
+    const where = { id: placementId, lastDeletionAttemptAt: since };
+    const { count } = await prisma.telegramAdSalePlacement.updateMany({
+      where: { ...where, updatedAt },
+      data: { ...before, updatedAt },
+    });
+    if (!count)
+      await prisma.telegramAdSalePlacement.updateMany({ where, data: before });
+  }
 }
 
 /**
@@ -210,6 +292,7 @@ export async function claimPostForAd(
   buyer: Buyer,
   link: PostLink,
 ) {
+  if (buyer.placementId) await assertNotBeingRemoved(tx, buyer.placementId);
   const over = await assertPostNotSold(tx, buyer, link);
   if (!over) return;
   await tx.telegramAdSalePlacement.updateMany({

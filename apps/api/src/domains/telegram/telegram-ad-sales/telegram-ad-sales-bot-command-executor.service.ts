@@ -21,7 +21,11 @@ import type {
   TelegramAdSalesBotCommitInput,
   TelegramAdSalesBotSale,
 } from './telegram-ad-sales-bot-command.types';
-import { assertPostNotSold, linkPostToAd } from './telegram-ad-sales-sold-post';
+import {
+  assertPostNotSold,
+  linkPostToAd,
+  PostAlreadySoldException,
+} from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 const PREPARED_STATUSES: string[] = [
@@ -235,21 +239,41 @@ export class TelegramAdSalesBotCommandExecutorService {
       },
       content: managedPost ?? input.post ?? {},
     });
+    const reserves =
+      input.deliveryAction !== 'SAVE_DRAFT' &&
+      claimed.saleStatus === TelegramAdSaleStatus.DRAFT;
     // Before the deal is reserved or confirmed: the post may be sold meanwhile.
     if (managedPost && !claimed.managedPostId) {
       const { workspaceId } = assignment;
-      const { placementId } = claimed;
-      await linkPostToAd(
-        this.prisma,
-        { workspaceId, placementId },
-        managedPost.id,
-      );
+      const { placementId, saleId, placementStatus } = claimed;
+      try {
+        // A published ad is not prepared again below: its message and time come
+        // with the post at once.
+        if (
+          placementStatus === TelegramAdPlacementStatus.PUBLISHED &&
+          !reserves
+        )
+          await this.sales.attachManagedPost(userId, saleId, placementId, {
+            managedPostId: managedPost.id,
+          });
+        else
+          await linkPostToAd(
+            this.prisma,
+            { workspaceId, placementId },
+            managedPost.id,
+          );
+      } catch (error) {
+        if (error instanceof PostAlreadySoldException)
+          await this.existingPlacements.release(
+            workspaceId,
+            placementId,
+            commandId,
+          );
+        throw error;
+      }
     }
 
-    if (
-      input.deliveryAction !== 'SAVE_DRAFT' &&
-      claimed.saleStatus === TelegramAdSaleStatus.DRAFT
-    ) {
+    if (reserves) {
       await this.sales.reserveSale(userId, claimed.saleId, {
         placements: [
           {
