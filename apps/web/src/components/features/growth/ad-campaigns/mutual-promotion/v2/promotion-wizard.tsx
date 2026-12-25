@@ -85,7 +85,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const change = act(setExits);
   const latest = useRef(exits);
   useLayoutEffect(() => { latest.current = exits; });
-  const editExits = act((update: (current: Exits) => Exits) => { latest.current = update(latest.current); setExits(latest.current); });
+  const editExits = (update: (current: Exits) => Exits) => { setTouched(true); latest.current = update(latest.current); setExits(latest.current); };
   const wizardBot = { ...bot, take: act(bot.take) };
   const missing = missingParts({ copy, form, postMode, channels, sources });
   const review = promotionReview({ copy, form, postMode, channels, networks, products, sources });
