@@ -247,6 +247,15 @@ test("a logged reason is one short line without credentials", () => {
   const { reason } = launchOutcome(exitWith(1, { stdout: JSON.stringify({ error: `clone https://user:hunter2@host/x failed\nBearer abcdefghijklmnop1234 ${"x".repeat(900)}` }) }));
   assert.doesNotMatch(reason, /hunter2|abcdefghijklmnop1234|\n/);
   assert.ok(reason.length <= 300);
+  const leaks = 'GET https://host/path?token=s3cretvalue&x=1 failed: {"api_key": "s3cretvalue"} password=s3cretvalue access_token: s3cretvalue Authorization: Basic s3cretvalue';
+  const clean = launchOutcome(exitWith(1, { stderr: leaks })).reason;
+  assert.doesNotMatch(clean, /s3cretvalue/);
+  assert.match(clean, /GET https:\/\/host\/path\?\[redacted\] failed/);
+});
+
+test("an error that only mentions a notice phrase is still reported", () => {
+  for (const line of ["Provider refused: weekly quota unknown to the server", "Error: account x not used: disabled", "tasks: cannot read directory"])
+    assert.equal(launchOutcome(exitWith(1, { stderr: `${BUDGET_NOISE}${line}\n` })).reason, line);
 });
 
 const entries = (...ids) => ids.map((id) => ({ lane: "finish", task: t(id, "in_progress") }));
@@ -286,6 +295,8 @@ test("a task that failed to start waits like an attempt, without using one up", 
     assert.equal(ids(status, { [`fail:${lane}:1`]: now - exhaustedRetryMs - 1, [`nf:${lane}:1`]: 40 }), 1, `${lane}: the pause is capped`);
   }
   assert.equal(ids("accepting", { "fail:finish:1": now - 1000, "nf:finish:1": 1 }), 1, "a finish failure does not park verification");
+  const withPr = plan({ tasks: [t(1, "queued")], threads: [], prs: [{ head: "r1-x" }], now, state: { "fail:build:1": now - 1000, "nf:build:1": 1 }, load: 1 }).launch;
+  assert.deepEqual(withPr.map((l) => l.lane), ["finish"], "a build failure does not hold the finish run of its PR");
 });
 
 test("saveState replaces the file atomically and leaves no temporary file", () => {

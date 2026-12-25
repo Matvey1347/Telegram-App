@@ -82,19 +82,19 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   const cool = (id) => resting(last(id), tries(id));
   // A launch that did not start uses up no attempt but waits the same way (at
   // most exhaustedRetryMs), or it would repeat on every pass (9981).
-  const failing = (id, ...of) => of.some((l) => now - (state[`fail:${l}:${id}`] ?? -Infinity) <
-    Math.min(backoffMs(state[`nf:${l}:${id}`] ?? 1, limits), limits.exhaustedRetryMs));
+  const failing = (lane, id) => now - (state[`fail:${lane}:${id}`] ?? -Infinity) <
+    Math.min(backoffMs(state[`nf:${lane}:${id}`] ?? 1, limits), limits.exhaustedRetryMs);
   // Verification counts only its own attempts: build and finish runs must not park a
   // task that has just reached accepting.
-  const verifyFree = (t) => !liveIds.has(t.id) && !failing(t.id, "verify") &&
+  const verifyFree = (t) => !liveIds.has(t.id) && !failing("verify", t.id) &&
     !resting(state[`verify:${t.id}`] ?? 0, state[`n:verify:${t.id}`] ?? (state[`verify:${t.id}`] ? 1 : 0));
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
-  const free = (t) => !liveIds.has(t.id) && !cool(t.id) && !failing(t.id, "build", "finish");
+  const free = (lane, t) => !liveIds.has(t.id) && !cool(t.id) && !failing(lane, t.id);
   const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
     verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && verifyFree(t)),
-    finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free(t)),
-    build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free(t)),
+    finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free("finish", t)),
+    build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free("build", t)),
   };
   // Stage order: "fix what is broken" (1) first; later stages only start when no stage-1 task is ready.
   for (const lane of ["finish", "build"]) lanes[lane].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.order ?? 0) - (b.order ?? 0));
@@ -136,9 +136,14 @@ function sh(cmd, args, opts = {}) {
 }
 
 // What delegate.mjs prints to stderr before the real failure, if there is one.
-const NOTICE = /^over budget #|^tasks[ :]|^Quota collection failed|^starting on | not used: |weekly quota unknown|, trying the next model$/;
+// Whole known lines only: an error that merely mentions such a phrase stays.
+const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
+  /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
+  /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
+const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?["']?[^\s"',;&}]+/gi;
 const oneLine = (text) => String(text)
-  .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/\b(Bearer\s+|gh[a-z]_|github_pat_|sk-|eyJ)[\w.-]{8,}/gi, "[redacted]")
+  .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
+  .replace(/\b(Bearer\s+|gh[a-z]_|github_pat_|sk-|eyJ)[\w.-]{8,}/gi, "[redacted]")
   .replace(/\s+/g, " ").trim().slice(0, 300);
 
 // The provider's error is in the JSON on stdout; other failures are the error
@@ -311,8 +316,8 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
   const usageArgs = !dryRun && verdict.launch.length ? passUsage(tasks) : [];
   const briefs = join(STATE_DIR, "briefs");
-  mkdirSync(briefs, { recursive: true });
   const start = ({ lane, task, index, attempts }) => {
+    mkdirSync(briefs, { recursive: true });
     const file = join(briefs, `${lane}-${task.id}.md`);
     writeFileSync(file, brief(lane, task, sha, attempts));
     const critical = isCritical(task);
