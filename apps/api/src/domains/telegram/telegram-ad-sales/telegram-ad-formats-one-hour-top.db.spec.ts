@@ -90,7 +90,7 @@ run('one hour on top migration (real Postgres)', () => {
   afterAll(async () => {
     await prisma?.workspace.deleteMany({ where: { id: workspaceId } });
     await prisma?.user.deleteMany({
-      where: { email: `zz-9849-${workspaceId}@example.test` },
+      where: { email: { endsWith: `${workspaceId}@example.test` } },
     });
     await prisma?.$disconnect();
     await client?.end();
@@ -353,6 +353,84 @@ run('one hour on top migration (real Postgres)', () => {
     await expect(top(waiting.id)).resolves.toMatchObject({
       topDurationMinutesSnapshot: 60,
     });
+  });
+
+  it('never holds up a claim taken while it runs, and changes nothing the claim or the deletion uses', async () => {
+    const { id: channelId } = await channel('claimed meanwhile');
+    const { id: productId } = await product(channelId, '2/48');
+    const sale = await prisma.telegramAdSale.create({
+      data: { workspaceId, advertiserName: 'M', settlementCurrency: 'USD' },
+    });
+    const { id: assignedMemberId } = await prisma.workspaceMember.create({
+      data: {
+        workspace: { connect: { id: workspaceId } },
+        role: 'owner',
+        user: {
+          create: {
+            email: `zz-9849-claim-${workspaceId}@example.test`,
+            name: 'ZZ',
+            passwordHash: 'x',
+          },
+        },
+      },
+    });
+    const post = await prisma.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        title: 'x',
+        assignedMemberId,
+        status: 'SCHEDULED',
+        deleteAfterHours: 48,
+      },
+    });
+    const ad = await placement(sale.id, channelId, productId);
+    const before = await prisma.telegramAdSalePlacement.update({
+      where: { id: ad.id },
+      data: {
+        status: 'SCHEDULED',
+        managedPostId: post.id,
+        deleteAfterHoursSnapshot: 48,
+      },
+    });
+    const sender = new Client({ connectionString: url });
+    await sender.connect();
+    try {
+      // Everything is written, nothing is committed: the longest hold there is.
+      const commit = migration.lastIndexOf('COMMIT;');
+      expect(commit).toBeGreaterThan(0);
+      await client.query(migration.slice(0, commit));
+      await sender.query("SET lock_timeout = '1s'");
+      const claimed = await sender.query(
+        `UPDATE "TelegramManagedPost"
+         SET "status" = 'PUBLISHING', "deliveryClaimOwner" = 'sender',
+             "deliveryClaimExpiresAt" = now() + interval '1 hour'
+         WHERE "id" = $1 AND "deliveryClaimOwner" IS NULL`,
+        [post.id],
+      );
+      expect(claimed.rowCount).toBe(1);
+    } finally {
+      await client.query('COMMIT');
+      await sender.end();
+    }
+
+    await expect(
+      prisma.telegramManagedPost.findUnique({
+        where: { id: post.id },
+        select: {
+          status: true,
+          deliveryClaimOwner: true,
+          deleteAfterHours: true,
+        },
+      }),
+    ).resolves.toEqual({
+      status: 'PUBLISHING',
+      deliveryClaimOwner: 'sender',
+      deleteAfterHours: 48,
+    });
+    await expect(
+      prisma.telegramAdSalePlacement.findUnique({ where: { id: ad.id } }),
+    ).resolves.toEqual({ ...before, topDurationMinutesSnapshot: 60 });
   });
 
   it('changes nothing at all when it cannot get a lock in time', async () => {
