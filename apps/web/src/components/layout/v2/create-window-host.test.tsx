@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMenuFor } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
@@ -85,13 +85,20 @@ describe("create windows over the current page", () => {
     expect(windows()).toHaveLength(1);
   });
 
-  it("gives focus back to «Add» when the menu closes, so the window returns it there", async () => {
+  it("gives focus back to «Add» when the window closes, wherever the window left it", async () => {
     render(<Shell />);
     const add = screen.getByRole("button", { name: "Add" });
     add.focus();
     openRow("navigation.create.sale");
-    await screen.findByRole("dialog", { name: "window sale" });
-    expect(add).toHaveFocus();
+    const close = await screen.findByRole("button", { name: "close window" });
+    close.focus();
+    fireEvent.click(close);
+    await waitFor(() => expect(add).toHaveFocus());
+    // The window is already loaded now, so it opens in the same moment the menu closes.
+    openRow("navigation.create.payLeads");
+    fireEvent.click(await screen.findByRole("button", { name: "close window" }));
+    (document.activeElement as HTMLElement).blur();
+    await waitFor(() => expect(add).toHaveFocus());
   });
 
   it("closes the window when the person leaves the page", async () => {

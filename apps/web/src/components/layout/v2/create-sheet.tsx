@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "@/components/navigation/link";
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "@/providers/i18n-provider";
@@ -19,6 +20,11 @@ export function CreateSheet({ open, actions, onClose, id = "v2-create", title, c
   const { t } = useI18n();
   const openWindow = useCreateWindow();
   const heading = title ?? t("navigation.create");
+  // Declared before the panel takes the focus: this is the button that opened the menu.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [open]);
   const panelRef = useSlidePanel<HTMLDivElement>(open, onClose);
   return (
     <div className={styles.layer} data-open={open} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -35,7 +41,7 @@ export function CreateSheet({ open, actions, onClose, id = "v2-create", title, c
             <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
           </>;
           return openWindow && IN_PLACE_KINDS.includes(kind)
-            ? <button key={kind} type="button" className={styles.row} onClick={() => { onClose(); openWindow(kind, slot); }}>{row}</button>
+            ? <button key={kind} type="button" className={styles.row} onClick={() => { onClose(); openWindow(kind, slot, opener.current); }}>{row}</button>
             : <Link key={kind} href={href} prefetch={false} className={styles.row} onClick={onClose}>{row}</Link>;
         })}
       </div>
