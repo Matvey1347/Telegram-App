@@ -164,6 +164,12 @@ it("schedules every publication with its own time, format and post, and names th
   await user.click(inRow(2).getByRole("button", { name: "1/48" }));
   fireEvent.change(screen.getByLabelText("Time: Publication 2"), { target: { value: "09:15" } });
   await next(user);
+  // The review opens the very post of a publication and never makes up a forecast.
+  expect(screen.queryByText("How it looks in Telegram")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Preview: Publication 2" }));
+  expect(within(screen.getAllByRole("dialog").at(-1)!).getByText("Text 2")).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(within(screen.getByRole("region", { name: "Views forecast" })).getAllByText("no data yet")).toHaveLength(3);
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   const sent = onSubmit.mock.calls[0][0].publicationPost.publisherPublications!;

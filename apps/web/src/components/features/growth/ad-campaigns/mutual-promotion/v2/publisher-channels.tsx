@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
@@ -24,7 +25,7 @@ export function PublisherChannels({ channels, networks, value, onChange }: {
     <div className={styles.group}>
       {chosen.map((channel) => <div key={channel.id} className={styles.row}>
         <Avatar channel name={channel.title} photoUrl={channel.photoUrl} />
-        <span className={styles.grow}><b>{channel.title}</b></span>
+        <span className={styles.grow}><b>{channelName(channel.title)}</b></span>
       </div>)}
       <PickRow title={chosen.length ? say("Сменить мои каналы", "Change my channels") : say("Выбрать мои каналы", "Choose my channels")}
         caption={say("в них выйдет пост партнёра", "the partner post goes out in them")} right={<ChevronRight size={18} />} onClick={() => setOpen(true)} />
