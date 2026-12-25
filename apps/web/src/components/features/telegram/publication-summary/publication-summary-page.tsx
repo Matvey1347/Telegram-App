@@ -20,6 +20,7 @@ import { telegramChannelKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
 import { aiPostingMoney } from "../ai-posting/ai-posting-costs";
 import { ChannelAvatarV2 } from "../telegram/v2/channel-parts";
+import { TelegramPostsViewNavigation } from "../telegram/telegram-posts-workspace-navigation";
 import styles from "./publication-summary.module.css";
 
 /** The year is written only when the date is far enough to be misread. */
@@ -118,6 +119,11 @@ export function PublicationSummaryPage() {
         <div className={styles.page}>
           <PageTabHead title={`${title} · ${t("navigation.posts")}`} emoji="✈️" color="#23734c" />
           <PageHeader title={title} />
+          <TelegramPostsViewNavigation
+            view="summary"
+            onViewChange={(postView) => router.push(buildTelegramPostsUrl({ postView }))}
+            labels={{ summary: title, "ai-posting": "AI Posting", calendar: t("telegram.posts.tabs.calendar"), editor: t("telegram.posts.tabs.editor") }}
+          />
           <PublicationSummary />
         </div>
       ) : <LoadingState />}

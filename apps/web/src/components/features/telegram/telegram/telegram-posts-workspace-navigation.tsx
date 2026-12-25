@@ -4,6 +4,7 @@ import { Clock3, FileText, Sparkles } from "lucide-react";
 
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
+import { PUBLICATION_SUMMARY_PATH } from "@/lib/features/telegram/telegram-posts-url";
 
 export type TelegramPostsPageView = "editor" | "calendar" | "ai-posting";
 
@@ -40,9 +41,9 @@ export function TelegramPostsViewNavigation({
   onViewChange,
   labels,
 }: {
-  view: TelegramPostsPageView;
+  view: TelegramPostsPageView | "summary";
   onViewChange: (view: TelegramPostsPageView) => void;
-  labels: Record<TelegramPostsPageView, string>;
+  labels: Record<TelegramPostsPageView, string> & { summary?: string };
 }) {
   const v2 = useIsV2();
   const tabs = [
@@ -54,7 +55,10 @@ export function TelegramPostsViewNavigation({
   if (v2) return (
     <SectionTabs
       label="Публикации канала"
-      tabs={tabs.map((tab) => ({ id: tab.view, label: labels[tab.view], active: tab.view === view, onSelect: () => onViewChange(tab.view) }))}
+      tabs={[
+        { id: "summary", label: labels.summary ?? "Summary", active: view === "summary", href: PUBLICATION_SUMMARY_PATH },
+        ...tabs.map((tab) => ({ id: tab.view, label: labels[tab.view], active: tab.view === view, onSelect: () => onViewChange(tab.view) })),
+      ]}
     />
   );
   return (

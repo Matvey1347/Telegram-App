@@ -53,9 +53,16 @@ describe("NavigationV2", () => {
     expect(screen.queryByRole("region", { name: "Operations" })).toBeNull();
   });
 
-  it("keeps Posts active with the calendar selected on a direct link", () => {
+  it("keeps Posts active without a submenu on a direct calendar link", () => {
     show("/telegram-posts/c1/calendar");
-    expect(link("Channel calendar")).toHaveAttribute("aria-current", "page");
+    expect(link("Posts")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
+  });
+
+  it("keeps Posts active without a submenu on the summary", () => {
+    show("/telegram-posts/summary");
+    expect(link("Posts")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
   });
 
   it("remembers sections folded by hand after the page mounts a new shell", () => {
@@ -83,8 +90,6 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/clients/1", none, "campaigns")).toBe("contacts");
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
-    expect(activeSubPage("/telegram-posts", "/telegram-posts/c1/calendar", none, "campaigns")).toBe("calendar");
-    expect(activeSubPage("/telegram-posts", "/telegram-posts/summary", none, "campaigns")).toBe("summary");
   });
 
   it("opens resources without sub-pages and keeps the item lit on every old tab link", () => {

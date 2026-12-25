@@ -9,7 +9,7 @@ import { useChannelOrder } from "@/components/features/operations/dashboard/v2/u
 import { PublicationSummaryPage } from "./publication-summary-page";
 
 const reader = { isOwner: false, permissionKeys: ["operations.viewAiUsage"] };
-const mocks = vi.hoisted(() => ({ access: {} as object, design: "v2", get: vi.fn(), listOptions: vi.fn(), replace: vi.fn() }));
+const mocks = vi.hoisted(() => ({ access: {} as object, design: "v2", get: vi.fn(), listOptions: vi.fn(), replace: vi.fn(), push: vi.fn() }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws", access: mocks.access } }) }));
 // The real hook, wrapped so that one test can stand in for it.
 vi.mock("@/components/features/operations/dashboard/v2/use-channel-order", async (original) => {
@@ -52,6 +52,13 @@ describe("publications summary", () => {
     mocks.listOptions.mockResolvedValue([]);
   });
 
+  it("keeps the publication switcher on the summary and opens the editor", async () => {
+    show({ channels: [channel("a")] });
+    expect(await screen.findByRole("link", { name: "Сводка" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Редактор" }));
+    expect(mocks.push).toHaveBeenCalledWith("/telegram-posts?postView=editor");
+  });
+
   it("says the stock, the last day of the bot and the price in words of the workspace day", async () => {
     show({
       cost: { currency: "USD", days: 30 },
@@ -75,7 +82,7 @@ describe("publications summary", () => {
     mocks.listOptions.mockResolvedValue([{ id: "topic", channels: [{ id: "big" }, { id: "small" }] }]);
     show({ channels: [channel("alone", { currentSubscribersCount: 99 }), channel("small"), channel("closed", { canPostMessages: false }), channel("big", { currentSubscribersCount: 50 })] });
     expect((await rows()).map((text) => text?.match(/^(?:\p{Lu}+)?Канал (\w+)Чер/u)?.[1])).toEqual(["big", "small", "alone", "closed"]);
-    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["big", "small", "alone"].map((id) => `/telegram-posts/${id}/editor`));
+    expect(screen.getAllByRole("listitem").map((row) => row.querySelector("a")?.getAttribute("href"))).toEqual(["big", "small", "alone", undefined].map((id) => id ? `/telegram-posts/${id}/editor` : undefined));
   });
 
   it("names the posts the bot does not send on a quiet line, and only when there are any", async () => {
@@ -118,7 +125,7 @@ describe("publications summary", () => {
     expect(screen.queryByText(price)).toBeNull();
     // An answer that still carries prices is not shown without the right either.
     mocks.get.mockResolvedValue({ data: priced });
-    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
     expect((await rows())[0]).not.toMatch(price);
     expect(screen.queryByText(price)).toBeNull();
   });
@@ -179,7 +186,7 @@ describe("publications summary", () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PublicationSummaryPage /></QueryClientProvider>);
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось загрузить сводку.");
     mocks.get.mockResolvedValue({ data: { channels: [] } });
-    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
     expect(await screen.findByText("Каналов пока нет")).toBeVisible();
   });
 

@@ -1,5 +1,4 @@
 import type { TranslationKey } from "@/i18n/catalog";
-import { PUBLICATION_SUMMARY_PATH } from "@/lib/features/telegram/telegram-posts-url";
 import type { NavigationAccess } from "../navigation-model";
 
 export type SubPage = {
@@ -12,12 +11,6 @@ export type SubPage = {
 
 /** Pages inside a menu section, keyed by the section route. Addresses are the ones the pages already use. */
 const SUB_PAGES: Record<string, readonly SubPage[]> = {
-  "/telegram-posts": [
-    { id: "summary", label: "navigation.sub.postSummary", href: PUBLICATION_SUMMARY_PATH },
-    { id: "ai-posting", label: "navigation.aiPosting", href: "/telegram-posts?postView=ai-posting" },
-    { id: "calendar", label: "navigation.sub.postCalendar", href: "/telegram-posts?postView=calendar" },
-    { id: "editor", label: "navigation.sub.postEditor", href: "/telegram-posts?postView=editor" },
-  ],
   "/ad-sales": [
     { id: "inbox", label: "navigation.sub.inbox", href: "/ad-sales/inbox", permissionIds: ["adSales.crm.viewOwn", "adSales.crm.viewAny"] },
     { id: "contacts", label: "navigation.sub.clients", href: "/ad-sales" },
@@ -57,8 +50,6 @@ export function activeSubPage(
     const ads = ADS_SECTION_IDS.find((id) => id === params.get("section")) ?? rememberedAds;
     return ads === "own-promotion" ? "mutual-promotion" : ads;
   }
-  if (pathname === PUBLICATION_SUMMARY_PATH) return "summary";
-  if (section === "/telegram-posts") return pathname.match(/^\/telegram-posts\/[^/]+\/([^/]+)/)?.[1] ?? params.get("postView");
   if (section !== "/ad-sales") return null;
   const page = pathname.split("/")[2];
   if (!page || page === "contacts" || page === "clients" || page === "leads") return "contacts";

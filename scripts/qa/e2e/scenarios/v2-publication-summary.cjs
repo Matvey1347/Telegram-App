@@ -31,7 +31,8 @@ module.exports = {
     const rows = page.getByRole('listitem').filter({ hasText: 'Через бота' });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${ORIGIN}/telegram-posts/summary`);
+      await page.goto(`${ORIGIN}/telegram-posts`);
+      await page.getByRole('link', { name: 'Сводка', exact: true }).click({ timeout: 60000 });
       await rows.first().waitFor({ timeout: 60000 });
       const [first, second, third] = await rows.allTextContents();
       assert.match(first, /^.*Морские рецепты.*Черновики 2Через бота 12 до \d+ \p{L}+ ещё 1 в самом TelegramЦена поста, 30 дней 0,0534\s\$$/u);
