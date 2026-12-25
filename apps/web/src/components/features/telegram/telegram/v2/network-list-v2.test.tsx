@@ -8,7 +8,6 @@ import { testChannel } from "./channel-fixture";
 import { TrafficBlockV2 } from "./traffic-block-v2";
 import { useChannelText } from "./use-channel-text";
 import { NetworkListV2 } from "./network-list-v2";
-import { I18nProvider } from "@/providers/i18n-provider";
 
 vi.mock("./channel-windows-v2", () => ({ ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p> }));
 vi.mock("../channel-traffic-attribution-modal", () => ({ TrafficAttributionModal: () => <p>sources window</p> }));
