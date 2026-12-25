@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { utcDateKey } from '../../telegram/telegram-ad-sales/domain/timezone';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 import { campaignBotRequestShares } from './bot-request-share';
 
@@ -92,13 +93,24 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
     campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
   ]);
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
+  const dateKeys = new Map<string, string>();
   return campaigns.map((campaign) => {
     const botRequests = botShares.get(campaign.id) ?? 0;
     if (!campaign.inviteLinks?.length) return { ...campaign, botRequests };
     const counted = campaign.inviteLinks.map((link) => {
       const window = byLink.get(`${campaign.id}:${link.id}`);
+      const start = campaign.startedAt ?? campaign.placementDate;
+      let dateKey: string | undefined;
+      if (window?.fromDate && window.timezone && start) {
+        const key = `${start.getTime()}:${window.timezone}`;
+        dateKey = dateKeys.get(key);
+        if (dateKey === undefined) {
+          dateKey = utcDateKey(start, window.timezone);
+          dateKeys.set(key, dateKey);
+        }
+      }
       const { joined, pending } = campaignInviteWindowMetrics(
-        [link], window ? [window] : [], campaign.startedAt ?? campaign.placementDate,
+        [link], window ? [window] : [], start, dateKey,
       );
       return { link: { ...link, joinedCount: joined ?? 0, requestedCount: pending ?? 0 }, window, known: joined != null && pending != null };
     });
