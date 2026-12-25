@@ -8,8 +8,9 @@ import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-pl
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
 import { CrossPromotionPlansPage } from "./cross-promotion-plans-page";
 
+const address = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => address.params,
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 vi.mock("@/components/layout/app-shell", () => ({
@@ -108,6 +109,7 @@ vi.mock("./cross-promotion-plan-card", () => ({
 describe("CrossPromotionPlansPage query loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    address.params = new URLSearchParams();
     localStorage.clear();
     vi.spyOn(mutualPromotionFoldersApi, "list").mockResolvedValue({
       items: [],
@@ -124,6 +126,21 @@ describe("CrossPromotionPlansPage query loading", () => {
     vi.spyOn(crossPromotionPlansApi, "listAll").mockResolvedValue([]);
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
     vi.spyOn(telegramChannelNetworksApi, "listOptions").mockResolvedValue([]);
+  });
+
+  it("opens the own-channels window straight from the \"+\" menu, with Back to the types", async () => {
+    address.params = new URLSearchParams("section=mutual-promotion&create-new=own-channels");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    const modal = await screen.findByTestId("plan-modal");
+    await waitFor(() => expect(modal).toHaveAttribute("data-open", "true"));
+    expect(modal).toHaveAttribute("data-kind", "OWN_CHANNELS");
+    await userEvent.click(screen.getByRole("button", { name: "Back to promotion types" }));
+    expect(modal).toHaveAttribute("data-open", "false");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("sends the confirmation from the card action without opening a preview", async () => {

@@ -15,6 +15,8 @@ export type AdditionalCrossPromotionPublisherPost = {
   id: string;
   post: TelegramSystemBotPostDraft;
   settings: CrossPromotionPlacementSettingsValue;
+  /** A person set this time: it no longer follows the main one. Kept in drafts, never sent. */
+  timeChosen?: boolean;
 };
 
 export const emptyCrossPromotionPost = (): TelegramSystemBotPostDraft => ({
@@ -75,7 +77,16 @@ export type CrossPromotionModalDraft = {
   outboundMode: "PROMO" | "CUSTOM";
   outboundPost: TelegramSystemBotPostDraft;
   importedChannels: TelegramChannel[];
+  /** What a window opened from a calendar slot started with, its own defaults included: none of it is the person's work. */
+  openedWith?: Omit<CrossPromotionModalDraft, "openedWith">;
 };
+
+const sortedJson = (value: unknown) =>
+  JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+    : item);
+
+export const sameCrossPromotionDraftValue = (left: unknown, right: unknown) => sortedJson(left) === sortedJson(right);
 
 export function normalizeCrossPromotionModalDraft(
   value: unknown,
@@ -116,6 +127,8 @@ function hasPostContent(post: TelegramSystemBotPostDraft) {
 export function hasMeaningfulCrossPromotionDraft(
   draft: CrossPromotionModalDraft,
 ) {
+  const { openedWith, ...current } = draft;
+  if (openedWith) return !sameCrossPromotionDraftValue(current, openedWith);
   return Boolean(
     draft.title.trim() ||
     draft.iconId ||

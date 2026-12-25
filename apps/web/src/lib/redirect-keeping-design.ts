@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { NEW_DESIGN_HEADER, NEW_DESIGN_SEARCH_HEADER, withNewDesign } from "./new-design-url";
 
 /**
- * `redirect` for pages of the internal app: `/new/ai?workspaceId=1` goes to `/new/ai/usage?workspaceId=1`.
+ * `redirect` for pages of the internal app: `/new/settings/ai-usage?workspaceId=1` goes to `/new/ai/usage?workspaceId=1`.
  * Plain addresses redirect as they always did.
  */
 export async function redirectKeepingDesign(path: string): Promise<never> {

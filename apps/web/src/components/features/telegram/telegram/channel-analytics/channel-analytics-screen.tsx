@@ -5,8 +5,11 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CircleHelp, RefreshCw, Settings } from "lucide-react";
 import { TelegramChannelAdSalesSection } from "@/components/features/growth/ad-sales/telegram-channel-ad-sales-section";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useAuth } from "@/hooks/use-auth";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { ChannelPreview } from "@/components/features/telegram/telegram/channel-preview";
+import { telegramChannelsPermissions } from "@/components/features/telegram/telegram/telegram-channels-permissions";
 import { ChannelAccessBadge } from "@/components/features/telegram/telegram/channel-access-badge";
 import { Button, PageHeader } from "@/components/ui/primitives";
 import { channelSubtitle } from "./channel-analytics-format";
@@ -20,7 +23,6 @@ import {
   ChannelAnalyticsPanels,
 } from "./channel-analytics-blocks";
 import { ChannelAnalyticsV2 } from "./v2/channel-analytics-v2";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import {
   RangePicker,
   ChannelMetricsDeck,
@@ -39,16 +41,21 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
 function TelegramChannelAnalyticsContent({ id }: { id: string }) {
   const i18n = useOptionalI18n();
   const v2 = useIsV2();
+  const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
+  // As on the card of the channel, the new design has no settings without the right to edit.
+  const settingsAllowed = !v2 || canEdit;
   const queries = useChannelAnalyticsQueries(id, !v2);
   const report = useChannelAnalyticsReport(id, queries);
   const { syncMutation, manualMetricsMutation } = useChannelAnalyticsMutations(
     id,
     queries,
   );
-  const { rangeMode, setRangeMode, customFrom, customTo, setCustomFrom, setCustomTo, openSections, setOpenSections, setSyncScopeOpen, setSyncStatusOpen, setChannelSettingsOpen } = queries;
+  const { rangeMode, setRangeMode, customFrom, customTo, setCustomFrom, setCustomTo, openSections, setOpenSections, setSyncScopeOpen, setSyncStatusOpen, channelSettingsOpen, setChannelSettingsOpen } = queries;
+  // Taken away while the settings are open, the right to edit closes them for good.
+  if (!settingsAllowed && channelSettingsOpen) setChannelSettingsOpen(false);
   const { activeChannel, computed, latestSnapshot, isInitialPageLoading, statCards } = report;
   if (v2) {
-    return <ChannelAnalyticsV2 id={id} queries={queries} report={report} syncMutation={syncMutation} manualMetricsMutation={manualMetricsMutation} />;
+    return <ChannelAnalyticsV2 id={id} settingsAllowed={settingsAllowed} queries={queries} report={report} syncMutation={syncMutation} manualMetricsMutation={manualMetricsMutation} />;
   }
   return (
     <>

@@ -5,7 +5,6 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { summarizeSaveReport } from "./cross-promotion-save-report";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CreateCrossPromotionPlanPayload,
@@ -15,10 +14,11 @@ import type {
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
 import { useCreateRequest, type CreateSlot } from "@/hooks/use-create-request";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
-import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
-import { networkKeys, telegramChannelKeys, telegramPublicationScheduleKeys } from "@/lib/query-keys";
+import { promosApi } from "@/lib/api";
+import { telegramChannelKeys, telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
 import { mutualPromotionFolderKeys } from "@/lib/query-keys";
@@ -30,7 +30,6 @@ import {
   ConfirmDeleteModal,
   LoadingState,
   PageHeader,
-  Modal,
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
@@ -40,13 +39,10 @@ import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-f
 import { PromoFormModal } from "./promo-form-modal";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
-import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
 import {
-  useCrossPromotionRescheduleJob,
   useCrossPromotionPublishNowJob,
   useCrossPromotionUpdatePublicationsJob,
   useCrossPromotionResumeJob,
-  useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
 import { useAppToast } from "@/providers/toast-provider";
 import { useModalAction } from "@/hooks/use-modal-action";
@@ -59,11 +55,11 @@ import {
   type CrossPromotionPlanTab,
 } from "./cross-promotion-plan-status-tabs";
 
-import { CrossPromotionKindChoice, PromotionTypeBadge, type PromotionKind } from "./cross-promotion-create-steps";
+import { PromotionTypeBadge, type PromotionKind } from "./cross-promotion-create-steps";
 
 import type { PromotionFolderFlow } from "./mutual-promotion/mutual-promotion-folder-modals";
 
-import { CrossPromotionDraftChooser } from "./cross-promotion-draft-chooser";
+import { PromotionKindWindow, usePromotionPlanWindow } from "./use-promotion-plan-window";
 
 const FolderModals = dynamic(() =>
   import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
@@ -97,11 +93,8 @@ function CrossPromotionPlansContent({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
     });
   const { pushToast } = useAppToast();
-  const planAction = useModalAction();
   const deleteAction = useModalAction();
-  const scheduleJob = useCrossPromotionScheduleJob();
   const resumeJob = useCrossPromotionResumeJob();
-  const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
@@ -113,18 +106,37 @@ function CrossPromotionPlansContent({
   });
   const [choosingKind, setChoosingKind] = useState(false);
   const [selectedCreationKind, setSelectedCreationKind] = useState<PromotionKind>("DIRECT_MUTUAL");
-  const [initialDraftId, setInitialDraftId] = useState<string | null>(null);
+  // Undefined lets the window offer its unfinished drafts itself.
+  const [initialDraftId, setInitialDraftId] = useState<string | null | undefined>(null);
+  const v2 = useIsV2();
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
   const [slot, setSlot] = useState<CreateSlot | null>(null);
-  const startCreation = (from: CreateSlot | null = null) => {
+  /** v2: the type is a tab of the window, not a question before it. */
+  const openKind = (next: PromotionKind) => {
+    setInitialDraftId(undefined);
+    setOpen(next !== "FOLDER");
+    setFolderFlow(next === "FOLDER" ? { kind: "create" } : null);
+    if (next !== "FOLDER") setModalKind(next);
+  };
+  const startCreation = (next: PromotionKind = "DIRECT_MUTUAL", from: CreateSlot | null = null) => {
     setSlot(from);
     setEditingPlan(null);
-    setSelectedCreationKind("DIRECT_MUTUAL");
+    if (v2) return openKind(next);
+    setSelectedCreationKind(next);
     setChoosingKind(true);
   };
-  useCreateRequest(["mutual-promotion"], (_, from) => startCreation(from));
+  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) => {
+    const own = requested === "own-channels";
+    startCreation(own ? "OWN_CHANNELS" : "DIRECT_MUTUAL", from);
+    if (v2 || !own) return;
+    // The kind is already chosen; "Back" still leads to the choice and its drafts.
+    setChoosingKind(false);
+    setInitialDraftId(null);
+    setModalKind("OWN_CHANNELS");
+    setOpen(true);
+  });
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -180,90 +192,17 @@ function CrossPromotionPlansContent({
       cancelled = true;
     };
   }, [plansQuery.data, requestedPlanId]);
-  const channelsQuery = useQuery({
-    queryKey: telegramChannelKeys.select(),
-    queryFn: () => telegramChannelsApi.select(),
-    enabled: open || Boolean(previewPromoId),
-  });
-  const networksQuery = useQuery({
-    queryKey: networkKeys.options(),
-    queryFn: telegramChannelNetworksApi.listOptions,
-    enabled: open,
-    staleTime: 24 * 60 * 60_000,
-  });
   const previewPromoQuery = useQuery({
     queryKey: ["promos", "preview", previewPromoId],
     queryFn: () => promosApi.get(previewPromoId!),
     enabled: Boolean(previewPromoId),
   });
-  const runPlanAction = async <T,>(action: () => Promise<T>) => {
-    const result = await planAction.run(action, { rethrow: true });
-    return (result as { status: "success"; value: T }).value;
+  const closePlan = () => {
+    setOpen(false);
+    setEditingPlan(null);
   };
-  const saveMutation = useMutation({
-    mutationFn: async ({ payload, workspaceId, plan }: { payload: CreateCrossPromotionPlanPayload; workspaceId?: string; plan: CrossPromotionPlan | null }) => {
-      switch (crossPromotionSavePath(plan, payload)) {
-        // A new plan is created by a server job, which no closed page stops.
-        case "SCHEDULE_NEW":
-          return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
-        // The server saves a started promotion and schedules any new future
-        // partner post in Telegram in this one call.
-        case "SAVE_STARTED":
-          return crossPromotionPlansApi.updateCompleted(plan!.id, payload);
-        // Replacing the posts of a saved plan is a server job as well.
-        case "RESCHEDULE_ALL":
-          return workspaceId ? rescheduleJob(plan!.id, payload, workspaceId) : rescheduleJob(plan!.id, payload);
-      }
-    },
-    onSuccess: async (result, { workspaceId }) => {
-      if (workspaceId && localStorage.getItem("selected-workspace-id") !== workspaceId) return;
-      const report = summarizeSaveReport(result && "saveReport" in result ? result.saveReport : undefined);
-      void Promise.all([
-        qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
-        refreshCalendar(),
-        qc.invalidateQueries({
-          queryKey: telegramChannelKeys.trafficAttributions(),
-        }),
-      ]).catch(() => undefined);
-      if (report.partial) {
-        // Part of the save did not reach Telegram: keep the form open with
-        // what the user entered; saving again repeats only what is still
-        // different from Telegram (the server compares with its own state).
-        pushToast(
-          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
-            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
-          "error",
-        );
-        return;
-      }
-      setOpen(false);
-      setEditingPlan(null);
-    },
-    // A stream can disconnect after the server has already persisted a
-    // partial plan. Refresh it so the user can continue that exact plan
-    // instead of submitting the browser draft as a duplicate.
-    onError: (_error, { workspaceId }) =>
-      !workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId
-        ? qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }) : undefined,
-  });
-  const saveDraftMutation = useMutation({
-    mutationFn: ({
-      draft,
-      id,
-    }: {
-      draft: Record<string, unknown>;
-      id?: string;
-    }) => crossPromotionPlansApi.saveDraft(modalKind, draft, id),
-    onSuccess: async () => {
-      await qc.invalidateQueries({
-        queryKey: crossPromotionPlanKeys.combined,
-      });
-      setOpen(false);
-      setEditingPlan(null);
-    },
-  });
+  const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
+    usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId), onSaved: closePlan });
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
       if (!editingPlan) throw new Error("Promotion is not available");
@@ -423,7 +362,7 @@ function CrossPromotionPlansContent({
     mutationFn: (id: string) => mutualPromotionFoldersApi.refreshInviteLinkData(id),
     onSuccess: (folder) => reconcileMutualPromotionFolder(qc, folder),
   });
-  const header = adsSectionHeader("mutual-promotion");
+  const header = adsSectionHeader("mutual-promotion", v2 && i18n?.locale === "ru");
   // A promotion is its own scheduling and tracking record. Do not collapse
   // records that happen to share an advertiser or partner channels: doing so
   // hides real placements behind an "Integrations" list.
@@ -531,22 +470,15 @@ function CrossPromotionPlansContent({
           </Button>
         ) : null}
       </div>
-      <Modal
-        open={choosingKind}
-        title={i18n?.t("ads.promotion_type") ?? "Promotion type"}
-        onClose={() => setChoosingKind(false)}
-      >
-        <div className="space-y-4">
-          <CrossPromotionKindChoice kind={selectedCreationKind} onSelect={setSelectedCreationKind} />
-          <CrossPromotionDraftChooser kind={selectedCreationKind} onOpen={openCreation} />
-        </div>
-      </Modal>
+      <PromotionKindWindow open={choosingKind} kind={selectedCreationKind} onSelect={setSelectedCreationKind}
+        onOpen={openCreation} onClose={() => setChoosingKind(false)} />
       {folderFlow ? (
         <FolderModals
           key={folderFlow.kind === "create" ? "create" : `${folderFlow.kind}:${folderFlow.folderId}`}
           flow={folderFlow}
           onClose={() => setFolderFlow(null)}
           onBack={folderFlow.kind === "create" ? returnToKindChoice : undefined}
+          onKind={folderFlow.kind === "create" ? openKind : undefined}
         />
       ) : null}
       <BackgroundModalMount
@@ -558,6 +490,7 @@ function CrossPromotionPlansContent({
         open={open && !folderFlow}
         kind={modalKind}
         onBack={!editingPlan ? returnToKindChoice : undefined}
+        onKind={openKind}
         initial={editingPlan}
         initialDraftId={editingPlan ? undefined : initialDraftId}
         slot={slot}

@@ -177,11 +177,6 @@ describe('DashboardService', () => {
         cumulativeBeforePeriod: 10,
         revenueByChannel: new Map([['channel-1', 400]]),
       }),
-      loadSelectedInviteLinks: jest
-        .fn()
-        .mockResolvedValue([
-          { id: 'link-1', joinedCount: 7, requestedCount: 9 },
-        ]),
     };
     const convertCurrency = jest.fn(
       (amount: number, _from: string, toCurrency: string) =>
@@ -210,9 +205,6 @@ describe('DashboardService', () => {
     expect(result).not.toHaveProperty('categoryBreakdown');
     expect(workspace.resolveWorkspaceIdForUser).toHaveBeenCalledWith('user-1');
     expect(reads.load).toHaveBeenCalledWith('workspace-1', from, to);
-    expect(reads.loadSelectedInviteLinks).toHaveBeenCalledWith('workspace-1', [
-      'link-1',
-    ]);
     expect(conversion.prepareRateSource).toHaveBeenCalledTimes(1);
     expect(convertCurrency).toHaveBeenCalledTimes(2);
     expect(conversion.prepareHistoricalRateSources).toHaveBeenCalledWith(
@@ -238,7 +230,7 @@ describe('DashboardService', () => {
         investedCapitalForPeriod: 50,
         operatingProfitAllTime: 200,
         remainingToBreakEven: 300,
-        totalJoinedFromAds: 7,
+        totalJoinedFromAds: 3,
         adSpendForPeriod: spend,
         adSpendForPeriodByCurrency: [
           rate === null
@@ -271,7 +263,7 @@ describe('DashboardService', () => {
     );
     expect(result.dailyTrend.at(-1)?.adSpend).toBe(spend);
     expect(result.bestCampaigns.map(({ cpa }) => cpa)).toEqual(
-      spend === null ? [] : [spend / 7],
+      spend === null ? [] : [spend / 5],
     );
   });
 
@@ -367,7 +359,6 @@ describe('DashboardService', () => {
         cumulativeBeforePeriod: 0,
         revenueByChannel: new Map(),
       }),
-      loadSelectedInviteLinks: jest.fn().mockResolvedValue([]),
     };
     const historicalSource = {
       convertCurrency: jest
@@ -430,7 +421,6 @@ describe('DashboardService', () => {
         cumulativeBeforePeriod: 0,
         revenueByChannel: new Map(),
       }),
-      loadSelectedInviteLinks: jest.fn().mockResolvedValue([]),
     };
     const service = new DashboardService(
       {

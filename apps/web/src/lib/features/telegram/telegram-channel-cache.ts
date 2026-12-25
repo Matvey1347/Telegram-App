@@ -4,7 +4,11 @@ import type {
   TelegramChannelListResponse,
   TelegramChannelSelectOption,
 } from "@/lib/api-types/telegram/telegram-channels";
-import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
+import {
+  networkKeys,
+  telegramChannelKeys,
+  telegramChannelNetworkKeys,
+} from "@/lib/query-keys";
 
 type ChannelPatch = Partial<TelegramChannel> & Pick<TelegramChannel, "id">;
 type ChannelListCache = TelegramChannel[] | TelegramChannelListResponse;
@@ -23,6 +27,22 @@ function updateCachedList(
   if (!current) return current;
   if (Array.isArray(current)) return update(current);
   return { ...current, items: update(current.items) };
+}
+
+/**
+ * A network's channels decide its figures, sources and charts, so every change of
+ * members drops them all. Without an id: of every network.
+ */
+export function invalidateTelegramNetworkReads(
+  queryClient: QueryClient,
+  networkId?: string,
+) {
+  for (const queryKey of [
+    networkKeys.list(),
+    ...telegramChannelNetworkKeys.reads(networkId),
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
 }
 
 /** Updates every cached channel list plus the matching detail read model. */
@@ -74,7 +94,7 @@ export function prependTelegramChannelToCaches(
   void queryClient.invalidateQueries({
     queryKey: telegramChannelKeys.selects(),
   });
-  void queryClient.invalidateQueries({ queryKey: networkKeys.list() });
+  invalidateTelegramNetworkReads(queryClient);
 }
 
 export function removeTelegramChannelFromCaches(
@@ -96,7 +116,7 @@ export function removeTelegramChannelFromCaches(
   void queryClient.invalidateQueries({
     queryKey: telegramChannelKeys.selects(),
   });
-  void queryClient.invalidateQueries({ queryKey: networkKeys.list() });
+  invalidateTelegramNetworkReads(queryClient);
 }
 
 /**
@@ -163,7 +183,7 @@ export function moveTelegramChannelBetweenLifecycleCaches(
     telegramChannelKeys.detail(channel.id),
     channel,
   );
-  void queryClient.invalidateQueries({ queryKey: networkKeys.list() });
+  invalidateTelegramNetworkReads(queryClient);
 }
 
 export function restoreTelegramChannelCacheSnapshots(
