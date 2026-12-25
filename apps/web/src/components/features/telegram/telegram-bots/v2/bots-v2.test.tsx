@@ -112,7 +112,8 @@ describe("Telegram bots in v2", () => {
   it("opens Groshly management and support from its card", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
-    expect(screen.getByRole("link", { name: "Open Groshly" })).toHaveAttribute(
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Analytics" })).toHaveAttribute(
       "href",
       "/telegram-bots/fin/finance?environment=PRODUCTION",
     );
@@ -153,6 +154,22 @@ describe("Telegram bots in v2", () => {
     for (const text of ["Registered40", "Paid10", "Conversion25.0%", "Active subscriptions9", "Failed payments4", "MRR500 XTR", "Collected revenue0"])
       expect(figures.textContent).toContain(text);
     expect(botBillingApi.overview).toHaveBeenCalledWith("fin", "PRODUCTION");
+  });
+
+  it("draws no empty frame under the system bot", async () => {
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([]);
+    const view = renderPage();
+    await screen.findByRole("button", { name: /Nexeloq System/ });
+    expect(view.container.querySelector(".border-dashed")).toBeNull();
+    expect(screen.queryByText("No connected bots yet.")).toBeNull();
+  });
+
+  it("says in one line that there are no bots at all", async () => {
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([]);
+    vi.spyOn(configuredBotsApi, "overview").mockResolvedValue({ financeBot: null, systemBot: null });
+    const view = renderPage();
+    expect(await screen.findByText("No connected bots yet.")).toBeInTheDocument();
+    expect(view.container.querySelector(".border-dashed")).toBeNull();
   });
 
   it("prefers the freshly read numbers over the ones cached in the list", async () => {
