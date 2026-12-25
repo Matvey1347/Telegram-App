@@ -16,8 +16,6 @@ export async function loadEligibleTelegramPlannerPosts(
   excludePostIds: string[],
   limit: number,
   now = new Date(),
-  /** Scheduled posts a day reroll may use again. */
-  releasedIds: string[] = [],
 ): Promise<EligiblePlannerPost[]> {
   const settings = await prisma.telegramAiPostingSettings.findFirst({
     where: { workspaceId, telegramChannelId: channelId },
@@ -44,7 +42,7 @@ export async function loadEligibleTelegramPlannerPosts(
       workspaceId,
       telegramChannelId: channelId,
       origin: 'SYSTEM',
-      AND: [{ OR: [{ status: 'DRAFT' }, { id: { in: releasedIds } }] }],
+      status: 'DRAFT',
       aiPostingRecheckRequired: false,
       text: { not: null },
       adSalePlacements: { none: {} },

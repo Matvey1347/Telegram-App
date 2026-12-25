@@ -87,8 +87,6 @@ describe('TelegramPostCalendarPlannerService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      // Ads on top around the requested slots.
-      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest
         .fn()
         .mockImplementation(async (callback) => callback(prisma)),
@@ -156,26 +154,6 @@ describe('TelegramPostCalendarPlannerService', () => {
       plannedPosts: 2,
       unfilledSlots: 0,
     });
-  });
-
-  it.each([
-    // The ad stands at 09:00 in Warsaw, outside the slots; 09:30 and 11:00 are free.
-    { until: '2099-08-10T08:00:00Z', slots: ['slot-2'] },
-    { until: '2099-08-10T07:30:00Z', slots: ['slot-1', 'slot-2'] },
-    { until: '2099-08-10T09:01:00Z', slots: [] },
-  ])('skips slots inside the time on top of a sold ad (until $until)', async ({ until, slots }) => {
-    const { prisma, service } = setup();
-    prisma.$queryRaw.mockResolvedValue([
-      { at: new Date('2099-08-10T07:00:00Z'), until: new Date(until) },
-    ]);
-
-    const result = await service.preview('user-1', 'channel-1', {
-      from: '2099-08-10',
-      to: '2099-08-10',
-    });
-
-    expect(result.assignments.map((assignment) => assignment.slotId)).toEqual(slots);
-    expect(result.summary.availableSlots).toBe(slots.length);
   });
 
   it('uses each publishing time only once when formats share the same slot', async () => {
@@ -300,6 +278,20 @@ describe('TelegramPostCalendarPlannerService', () => {
     expect(result.assignments.map((assignment) => assignment.formatId)).toEqual(
       ['format-1'],
     );
+  });
+
+  it('reroll day returns existing auto-planned posts to draft before applying', async () => {
+    const { service, telegramChannelsService } = setup();
+
+    const result = await service.rerollDay('user-1', 'channel-1', {
+      date: '2099-08-10',
+      postGroupIds: ['group-1'],
+      formatIds: ['format-1'],
+    });
+
+    expect(telegramChannelsService.returnManagedPostToDraft).toHaveBeenCalled();
+    expect(result.plannerRunId).toEqual(expect.any(String));
+    expect(result.preview.assignments.length).toBeGreaterThan(0);
   });
 
   it('rejects planner slots for post groups outside the workspace channel', async () => {
