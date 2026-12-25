@@ -17,7 +17,7 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
   TelegramPublicationAdTopQueryDto,
-  TelegramPublicationPostUnderTopQueryDto,
+  TelegramPublicationPostsUnderTopsDto,
   TelegramPublicationBatchOccurrenceQueryDto,
   TelegramPublicationOccurrenceQueryDto,
   TelegramPublicationPlanCalendarQueryDto,
@@ -70,6 +70,13 @@ export class TelegramPublicationSchedulesController {
   ) {
     return this.service.occurrencesByChannels(user.sub, query);
   }
+  /** A read; the list of placements does not fit a query string. */
+  @Post('posts-under-tops') postsUnderTops(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: TelegramPublicationPostsUnderTopsDto,
+  ) {
+    return this.service.postsUnderTops(user.sub, dto.ads);
+  }
   @Post() async create(
     @CurrentUser() user: JwtUser,
     @Body() dto: TelegramPublicationScheduleInputDto,
@@ -114,18 +121,6 @@ export class TelegramChannelPublicationScheduleController {
     @Query() query: TelegramPublicationAdTopQueryDto,
   ) {
     return this.service.adTop(user.sub, channelId, query.at);
-  }
-  @Get('post-under-top') postUnderTop(
-    @CurrentUser() user: JwtUser,
-    @Param('channelId') channelId: string,
-    @Query() query: TelegramPublicationPostUnderTopQueryDto,
-  ) {
-    return this.service.postUnderTop(
-      user.sub,
-      channelId,
-      query.at,
-      query.minutes,
-    );
   }
   @Get() get(
     @CurrentUser() user: JwtUser,

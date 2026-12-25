@@ -1,7 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { readAdTopAt, readPostUnderTop, slotsOutsideAdTops } from './telegram-ad-tops';
+import { readAdTopAt, readPostsUnderTops, slotsOutsideAdTops } from './telegram-ad-tops';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -190,19 +190,30 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
           scheduledAt: at(2),
         },
       });
-      const under = async (hours: number, minutes: number) =>
+      const under = async (...ads: [number, number][]) =>
         (
-          await readPostUnderTop(
+          await readPostsUnderTops(
             db as unknown as PrismaService,
-            { workspaceId, telegramChannelId: busy },
-            at(hours),
-            minutes,
+            workspaceId,
+            ads.map(([hours, minutes]) => ({
+              channelId: busy,
+              at: at(hours).toISOString(),
+              minutes,
+            })),
           )
-        ).postAt;
-      expect(await under(1.5, 60)).toBe(at(2).toISOString());
-      expect(await under(2, 60)).toBe(at(2).toISOString());
-      expect(await under(1, 60)).toBeNull();
-      expect(await under(2.5, 60)).toBeNull();
+        ).map(({ at: ad, postAt }) => [ad, postAt]);
+      // Each ad of one sale is judged by its own hours; the end is exclusive.
+      expect(await under([1, 60], [1.5, 60], [2, 60], [2.5, 60])).toEqual([
+        [at(1.5).toISOString(), at(2).toISOString()],
+        [at(2).toISOString(), at(2).toISOString()],
+      ]);
+      // A promise longer than a month counts too.
+      expect(await under([-1000, 100_000])).toHaveLength(1);
+      expect(
+        await readPostsUnderTops(db as unknown as PrismaService, 'other', [
+          { channelId: busy, at: at(1.5).toISOString(), minutes: 60 },
+        ]),
+      ).toEqual([]);
     } finally {
       await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });

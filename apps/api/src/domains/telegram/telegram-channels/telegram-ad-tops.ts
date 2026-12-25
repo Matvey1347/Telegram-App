@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type {
   TelegramChannelAdTop,
-  TelegramChannelPostUnderTop,
+  TelegramPostUnderTop,
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
@@ -63,19 +63,27 @@ export async function readAdTopAt(
 }
 
 /**
- * The first ordinary post an ad sold for `at` would sit under: the ad would be
- * pushed down after that long. Selling stays allowed.
+ * For each ad being sold, the first ordinary post inside its hours on top: the
+ * post would push the ad down. One read for the whole sale; selling stays allowed.
  */
-export async function readPostUnderTop(
+export async function readPostsUnderTops(
   db: PrismaService,
-  scope: { workspaceId: string; telegramChannelId: string },
-  at: Date,
-  minutes: number,
-): Promise<TelegramChannelPostUnderTop> {
-  const range = { gte: at, lt: new Date(+at + minutes * 60_000) };
+  workspaceId: string,
+  ads: { channelId: string; at: string; minutes: number }[],
+): Promise<TelegramPostUnderTop[]> {
+  if (!ads.length) return [];
+  const windows = ads.map((ad) => {
+    const from = +new Date(ad.at);
+    return { ...ad, from, until: from + ad.minutes * 60_000 };
+  });
+  const range = {
+    gte: new Date(windows.reduce((a, b) => Math.min(a, b.from), Infinity)),
+    lt: new Date(windows.reduce((a, b) => Math.max(a, b.until), 0)),
+  };
   const posts = await db.telegramManagedPost.findMany({
     where: {
-      ...organicManagedPostWhere(scope),
+      ...organicManagedPostWhere({ workspaceId, telegramChannelId: '' }),
+      telegramChannelId: { in: [...new Set(ads.map((ad) => ad.channelId))] },
       status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
       AND: [
         {
@@ -87,18 +95,25 @@ export async function readPostUnderTop(
         },
       ],
     },
-    select: { scheduledAt: true, publishedAt: true, scheduleTargetAt: true },
+    select: {
+      telegramChannelId: true,
+      scheduledAt: true,
+      publishedAt: true,
+      scheduleTargetAt: true,
+    },
   });
-  const times = posts
-    // A native move in progress already counts at its new time.
-    .map(
-      (post) =>
-        +(post.publishedAt ?? post.scheduleTargetAt ?? post.scheduledAt)!,
-    )
-    .filter((time) => time >= +range.gte && time < +range.lt);
-  return {
-    postAt: times.length
-      ? new Date(times.reduce((a, b) => Math.min(a, b))).toISOString()
-      : null,
-  };
+  return windows.flatMap(({ channelId, at, from, until }) => {
+    const first = posts
+      .filter((post) => post.telegramChannelId === channelId)
+      // A native move in progress already counts at its new time.
+      .map(
+        (post) =>
+          +(post.publishedAt ?? post.scheduleTargetAt ?? post.scheduledAt)!,
+      )
+      .filter((time) => time >= from && time < until)
+      .reduce((a, b) => Math.min(a, b), Infinity);
+    return first === Infinity
+      ? []
+      : [{ channelId, at, postAt: new Date(first).toISOString() }];
+  });
 }

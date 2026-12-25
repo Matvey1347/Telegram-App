@@ -11,8 +11,9 @@ import { WhenStep } from "./when-step";
 const api = vi.hoisted(() => ({ availability: vi.fn() }));
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api }));
 
-vi.mock("../../../../telegram/telegram/post-under-top-notice", () => ({
-  PostUnderTopNotice: ({ channelName, placement: item }: { channelName: string; placement: { time: string } }) => <p>{`${channelName} top check ${item.time}`}</p>,
+vi.mock("../../../../telegram/telegram/posts-under-tops-notice", () => ({
+  PostsUnderTopsNotice: ({ placements }: { placements: { channelId: string; time: string }[] }) =>
+    <p>top check {placements.map(item => `${item.channelId} ${item.time}`).join()}</p>,
 }));
 
 const day = "2099-06-15", products = [{ id: "p1", name: "1/24" }];
@@ -47,6 +48,5 @@ it("suggests a free time, but never over a time set for a single placement", asy
   await screen.findByRole("button", { name: "18:00" });
   expect(times()).toBe("09:30,18:00");
   // Every placement is checked for an ordinary post in its hours on top.
-  expect(screen.getByText("City top check 09:30")).toBeVisible();
-  expect(screen.getByText("News top check 18:00")).toBeVisible();
+  expect(screen.getByText("top check c1 09:30,c2 18:00")).toBeVisible();
 });

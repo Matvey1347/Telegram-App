@@ -55,8 +55,18 @@ export class TelegramPublicationAdTopQueryDto {
   @IsDateString() at!: string;
 }
 
-export class TelegramPublicationPostUnderTopQueryDto extends TelegramPublicationAdTopQueryDto {
-  @Type(() => Number) @IsInt() @Min(1) @Max(43200) minutes!: number;
+class TelegramAdOnTopDto extends TelegramPublicationAdTopQueryDto {
+  @IsString() channelId!: string;
+  // Formats set no upper limit of their own; this only keeps the date valid.
+  @IsInt() @Min(1) @Max(2_147_483_647) minutes!: number;
+}
+
+export class TelegramPublicationPostsUnderTopsDto {
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ValidateNested({ each: true })
+  @Type(() => TelegramAdOnTopDto)
+  ads!: TelegramAdOnTopDto[];
 }
 
 export class TelegramPublicationOccurrenceQueryDto {

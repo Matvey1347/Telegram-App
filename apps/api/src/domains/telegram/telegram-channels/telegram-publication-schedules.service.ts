@@ -1,5 +1,5 @@
 import { readDashboardCalendar } from './telegram-dashboard-calendar';
-import { readAdTopAt, readPostUnderTop } from './telegram-ad-tops';
+import { readAdTopAt, readPostsUnderTops } from './telegram-ad-tops';
 import {
   BadRequestException,
   Injectable,
@@ -259,20 +259,11 @@ export class TelegramPublicationSchedulesService {
     );
   }
 
-  async postUnderTop(
+  async postsUnderTops(
     userId: string,
-    channelId: string,
-    at: string,
-    minutes: number,
+    ads: { channelId: string; at: string; minutes: number }[],
   ) {
-    const workspaceId = await this.workspaceId(userId);
-    await this.channel(workspaceId, channelId);
-    return readPostUnderTop(
-      this.prisma,
-      { workspaceId, telegramChannelId: channelId },
-      new Date(at),
-      minutes,
-    );
+    return readPostsUnderTops(this.prisma, await this.workspaceId(userId), ads);
   }
 
   async assignment(userId: string, channelId: string) {
