@@ -94,6 +94,18 @@ Only scheduling asks this: delivery and retries never check the slot, so
 a post already scheduled at that time still goes out. Regression:
 `telegram-managed-post-retry-slot.postgres.integration.spec.ts` (task 9997).
 
+A person can put a ready draft in the place of a scheduled post
+(`telegram-managed-post-replacement.ts`, task 9931). One transaction returns the
+old post to drafts and schedules the draft through the bot at the same instant
+and slot, so both can never go out. A native post is cancelled in Telegram first,
+with the ordinary acknowledged cancellation, after every check of the draft and at
+least 2 minutes ahead. If the draft is then refused, the old post keeps its time
+through the bot. An unclear cancellation keeps its fence and schedules nothing. A
+crash between the acknowledgement and the transaction leaves the old post without
+a native copy: repeating the replacement (or the return to drafts) finishes it.
+Ads, VP, batch, imported and already started posts are refused. Regression:
+`telegram-managed-post-replacement.postgres.integration.spec.ts`.
+
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
 to 4 hours, then every 4 hours, with a last one at 24 hours (16 in total). The

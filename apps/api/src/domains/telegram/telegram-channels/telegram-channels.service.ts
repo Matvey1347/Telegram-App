@@ -81,6 +81,7 @@ export class TelegramChannelsService {
   managedPostHistory: TelegramManagedPostHistoryService['managedPostHistory'];
   restoreManagedPostRevision: TelegramManagedPostHistoryService['restoreManagedPostRevision'];
   updateManagedPost: TelegramManagedPostHistoryService['updateManagedPost'];
+  replaceScheduledPost: TelegramManagedPostPublicationService['replaceScheduledPost'];
   returnManagedPostToDraft: TelegramManagedPostPublicationService['returnManagedPostToDraft'];
   publishManagedPostNow: TelegramManagedPostPublicationService['publishManagedPostNow'];
   scheduleManagedPost: TelegramManagedPostPublicationService['scheduleManagedPost'];
@@ -216,6 +217,8 @@ export class TelegramChannelsService {
     this.restoreManagedPostRevision =
       history.restoreManagedPostRevision.bind(history);
     this.updateManagedPost = history.updateManagedPost.bind(history);
+    this.replaceScheduledPost =
+      publication.replaceScheduledPost.bind(publication);
     this.returnManagedPostToDraft =
       publication.returnManagedPostToDraft.bind(publication);
     this.publishManagedPostNow =

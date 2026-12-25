@@ -32,6 +32,14 @@ export class ScheduleTelegramManagedPostDto {
   longTextMode?: string;
 }
 
+export class ReplaceTelegramManagedPostDto {
+  @IsString() draftId!: string;
+  /** The draft a person looked at: refused if it changed since. */
+  @IsDateString() draftUpdatedAt!: string;
+  /** The time the person saw: refused if the post was moved since. */
+  @IsDateString() scheduledAt!: string;
+}
+
 export class PublishTelegramManagedPostDto {
   @IsOptional()
   @IsIn(['IMAGES_THEN_TEXT', 'CAPTION_THEN_TEXT'])

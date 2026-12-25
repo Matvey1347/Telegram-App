@@ -8,6 +8,7 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   PublishTelegramManagedPostDto,
+  ReplaceTelegramManagedPostDto,
   ScheduleTelegramManagedPostDto,
 } from './dto';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -27,6 +28,7 @@ import type { TelegramManagedPost } from '@prisma/client';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
+import { replaceScheduledPost } from './telegram-managed-post-replacement';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
 @Injectable()
@@ -330,6 +332,29 @@ export class TelegramManagedPostPublicationService {
       postId,
       onlyIfMissing,
       expectedScheduledAt,
+    );
+  }
+
+  replaceScheduledPost(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ReplaceTelegramManagedPostDto,
+  ) {
+    return replaceScheduledPost(
+      {
+        prisma: this.prisma,
+        support: this.telegramChannelsSupportService,
+        revisions: this.telegramManagedPostRevisionStore,
+        groups: this.telegramPostGroupsService,
+        publisher: this.telegramManagedPostPublisherService,
+        cancelScheduled: (workspaceId, post) =>
+          this.cancelScheduledManagedPost(workspaceId, post),
+      },
+      userId,
+      channelId,
+      postId,
+      dto,
     );
   }
 }

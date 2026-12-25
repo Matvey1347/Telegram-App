@@ -313,11 +313,22 @@ export class TelegramManagedPostQueryService {
     );
   }
 
-  async slotDrafts(userId: string, channelId: string, at: string) {
+  async slotDrafts(
+    userId: string,
+    channelId: string,
+    at: string,
+    replacing?: string,
+  ) {
     const workspaceId = await this.support.workspace(userId);
     // Refuses a channel this member cannot open.
     await this.catalog.findOne(userId, channelId);
-    return findSlotDrafts(this.prisma, workspaceId, channelId, new Date(at));
+    return findSlotDrafts(
+      this.prisma,
+      workspaceId,
+      channelId,
+      new Date(at),
+      replacing,
+    );
   }
 
   async managedPosts(

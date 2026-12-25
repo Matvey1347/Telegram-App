@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
+import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
 import type { TelegramSlotDraftsResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { publicationSlotHolderWhere } from './telegram-managed-post-publication-slot';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How far the previous and the next post are looked for. */
@@ -26,12 +28,15 @@ function media({ imageUrls, mediaItems }: Shape) {
  * Drafts that can go out at `at`: nothing is written and nothing is scheduled.
  * A draft with the rubric or planner format of the previous or next post is left out;
  * one that only looks like them (same kind of media) goes to the end.
+ * `replacing` is the post that gives its time away: it is no neighbour, and only
+ * a draft without buttons can take the place over.
  */
 export async function findSlotDrafts(
   prisma: PrismaService,
   workspaceId: string,
   channelId: string,
   at: Date,
+  replacing?: string,
   now = new Date(),
 ): Promise<TelegramSlotDraftsResult> {
   const channel = { workspaceId, telegramChannelId: channelId };
@@ -46,11 +51,12 @@ export async function findSlotDrafts(
     gte: new Date(at.getTime() - NEIGHBOUR_DAYS * DAY_MS),
     lte: new Date(at.getTime() + NEIGHBOUR_DAYS * DAY_MS),
   };
-  const [planned, ready] = await Promise.all([
+  const [planned, found] = await Promise.all([
     prisma.telegramManagedPost.findMany({
       where: {
         ...channel,
-        status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+        ...(replacing && { id: { not: replacing } }),
+        AND: [publicationSlotHolderWhere],
         OR: [
           { scheduledAt: around },
           { scheduledAt: null, publishedAt: around },
@@ -117,6 +123,11 @@ export async function findSlotDrafts(
     timed.filter((post) => post.time < at.getTime()).at(-1),
     timed.find((post) => post.time >= at.getTime()),
   ].filter((post) => post !== undefined);
+  const ready = replacing
+    ? found.filter(
+        ({ buttonRows }) => !normalizeTelegramPostButtonRows(buttonRows).length,
+      )
+    : found;
   const fresh = ready.filter(
     (draft) =>
       (draft.text?.trim() ||
