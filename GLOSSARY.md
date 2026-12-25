@@ -23,6 +23,9 @@ these words in tasks, tests and code. Format: `docs/agents/domain.md`.
 - **Залив (leads deal)**: an ad deal of kind `LEADS`: we place a creative in
   our channels that leads to the client's channel, the client pays per join
   request.
+- **Leads creative (креатив для заливов)**: a promo of the «Заливы» category
+  (`isLeads`); it has a type from the workspace's own list or is pinned to one
+  CRM client, and only that client may be sold it.
 - **Groshly**: the consumer finance product (`products/finance`), separate
   from internal Nexeloq finance (`apps/api/src/domains/finance`).
 - **Задача (task)**: a file in `tasks/`, the unit of queued work.

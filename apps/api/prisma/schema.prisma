@@ -2920,6 +2920,8 @@ model TelegramAdSalePlacement {
   isPermanentSnapshot        Boolean                   @default(false)
   manualPriceReason          String?
   managedPostId              String?
+  /// The leads creative its post was copied from.
+  promoId                    String?
   /// The client's link this placement advertises (leads deals).
   advertiserLinkId           String?
   attachmentIdempotencyKey   String?
@@ -2948,6 +2950,7 @@ model TelegramAdSalePlacement {
   pricingSnapshot      TelegramAdPriceSnapshot?                @relation("TelegramAdPlacementPricingSnapshot", fields: [pricingSnapshotId], references: [id], onDelete: SetNull)
   managedPost          TelegramManagedPost?                    @relation("TelegramAdPlacementManagedPost", fields: [managedPostId], references: [id], onDelete: SetNull)
   telegramPost         TelegramPost?                           @relation("TelegramAdPlacementTelegramPost", fields: [telegramPostId], references: [id], onDelete: SetNull)
+  promo                Promo?                                  @relation("PlacementPromo", fields: [promoId], references: [id], onDelete: SetNull)
   advertiserLink       TelegramAdvertiserLink?                 @relation(fields: [advertiserLinkId], references: [id], onDelete: SetNull)
   paymentAllocations   TelegramAdSalePaymentAllocation[]
   advertiserActivities TelegramAdvertiserActivity[]
@@ -2963,6 +2966,7 @@ model TelegramAdSalePlacement {
   @@index([workspaceId, telegramChannelId, scheduledAt], map: "TelegramAdSalePlacement_calendar_idx")
   @@index([managedPostId])
   @@index([advertiserLinkId])
+  @@index([promoId])
   @@index([telegramAdSaleId])
   @@index([status, scheduledAt])
   @@index([workspaceId, status, scheduledAt])
@@ -3645,6 +3649,9 @@ model Promo {
   createdByUserId     String?
   /// The CRM client a client promo is made for. Optional.
   advertiserId        String?
+  /// A «Заливы» creative: sold in leads deals, by type or to its pinned client.
+  isLeads             Boolean     @default(false)
+  leadTypes           String[]    @default([])
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
@@ -3653,6 +3660,7 @@ model Promo {
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
   createdByUser     User?               @relation("PromoCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  salePlacements    TelegramAdSalePlacement[] @relation("PlacementPromo")
 
   primaryAdCampaigns AdCampaign[]      @relation("AdCampaignPrimaryPromo")
   campaignLinks      AdCampaignPromo[]
