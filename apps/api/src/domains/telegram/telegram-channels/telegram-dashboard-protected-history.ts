@@ -29,18 +29,26 @@ type RangePost = {
  * here and nowhere else, so without this read it would pass for an ordinary post.
  *
  * The read starts from the messages the calendar shows (the range and what its posts name) and
- * looks for links of those alone. Placements by stored post and posts that know a message only by
- * its number have no index of their own, so those two are read through the channel indexes.
+ * takes the links of those alone. The links are not cut by their own dates: a sale moved to another
+ * week would then show its message to a reader without the right.
+ * Placements by stored post and posts known by number alone have no index of their own: finding them
+ * still reads those two tables by channel, once per request.
  */
 export async function readProtectedHistory(
   db: PrismaService,
+  ...range: Parameters<typeof protectedHistoryQuery>
+): Promise<ProtectedMessage[]> {
+  if (!range[1].length) return [];
+  return db.$queryRaw<ProtectedMessage[]>(protectedHistoryQuery(...range));
+}
+
+export function protectedHistoryQuery(
   workspaceId: string,
   channelIds: string[],
   from: Date,
   to: Date,
   posts: RangePost[],
-): Promise<ProtectedMessage[]> {
-  if (!channelIds.length) return [];
+) {
   const channels = Prisma.join(channelIds);
   const stored = posts.flatMap((post) => post.telegramPostId ?? []);
   const sent = posts.flatMap((post) =>
@@ -49,7 +57,7 @@ export async function readProtectedHistory(
       number,
     })),
   );
-  return db.$queryRaw<ProtectedMessage[]>`
+  return Prisma.sql`
     WITH message AS (
       SELECT id, "telegramChannelId", "telegramMessageId", NULLIF("rawMessage"->>'groupedId', '') AS album
       FROM "TelegramPost"
@@ -68,13 +76,15 @@ export async function readProtectedHistory(
       JOIN "TelegramPost" history ON history."telegramChannelId" = named.channel
         AND history."telegramMessageId" = named.number
       WHERE history."workspaceId" = ${workspaceId}
-    ), numbered AS (
+    ), numbered AS MATERIALIZED (
       -- A stored post says the first message; only these may name a message it does not.
+      -- Read once: joined in place, the channel would be read again for every message.
       SELECT post.id, post."groupId", post."telegramChannelId", number
       FROM "TelegramManagedPost" post
       CROSS JOIN LATERAL unnest(post."telegramMessageIds") AS number
       WHERE post."workspaceId" = ${workspaceId} AND post."telegramChannelId" IN (${channels})
         AND (post."telegramPostId" IS NULL OR cardinality(post."telegramMessageIds") > 1)
+        AND number IN (SELECT "telegramMessageId" FROM message)
     ), linked AS (
       SELECT message.id, post.id AS "managedPostId", post."groupId"
       FROM message

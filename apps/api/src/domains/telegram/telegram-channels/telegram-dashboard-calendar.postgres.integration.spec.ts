@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { readDashboardCalendar } from './telegram-dashboard-calendar';
+import { protectedHistoryQuery } from './telegram-dashboard-protected-history';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -9,6 +10,17 @@ const integration = connectionString ? describe : describe.skip;
 const from = new Date('2026-03-10T00:00:00.000Z');
 const to = new Date('2026-03-11T00:00:00.000Z');
 const at = (time: string) => new Date(`2026-03-10T${time}Z`);
+
+type PlanNode = {
+  'Subplan Name'?: string;
+  'Actual Rows': number;
+  'Actual Loops': number;
+  Plans?: PlanNode[];
+};
+const nodes = (plan: PlanNode): PlanNode[] => [
+  plan,
+  ...(plan.Plans ?? []).flatMap(nodes),
+];
 
 integration('rights on the day board calendar in PostgreSQL', () => {
   let db: PrismaClient;
@@ -141,6 +153,32 @@ integration('rights on the day board calendar in PostgreSQL', () => {
         telegramPostId: linkedHalf.id,
       });
       await message('First of the next day', to);
+      // A VP and a sale whose own dates are half a year away from the message they name.
+      const moved = await message('Moved VP', at('17:00:07'));
+      await managed('Moved VP post', {
+        groupId: vpGroup.id,
+        telegramMessageIds: [moved.telegramMessageId],
+        publishedAt: new Date('2025-09-10T17:00:00.000Z'),
+      });
+      const movedSale = await message('Moved sale', at('17:30:08'));
+      await placement({
+        telegramPostId: movedSale.id,
+        scheduledAt: new Date('2025-09-10T17:30:00.000Z'),
+        publishedAt: new Date('2025-09-10T17:30:00.000Z'),
+      });
+      // Months of history: other sales and VPs of the same channel, each with its own message.
+      for (let day = 1; day <= 40; day++) {
+        const old = await message(
+          'Old',
+          new Date(+from - (day + 30) * 86400000),
+        );
+        await managed('Old VP', {
+          groupId: vpGroup.id,
+          telegramMessageIds: [old.telegramMessageId],
+          publishedAt: old.postDate,
+        });
+        await placement({ telegramPostId: old.id });
+      }
 
       const slot = (time: string) => ({
         slotId: time,
@@ -180,7 +218,10 @@ integration('rights on the day board calendar in PostgreSQL', () => {
         { slotId: '18:10', state: 'PAST' },
       ]);
       expect(hidden.placements).toEqual([]);
-      expect(JSON.stringify(hidden)).not.toMatch(/VP|Sale|Secret/);
+      expect(JSON.stringify(hidden)).not.toMatch(/VP|Sale|Moved|Secret/);
+      expect(JSON.stringify(hidden)).not.toMatch(
+        /10:10:03|12:00:00|13:00:00|14:10:02|16:00:00|17:00:07|17:30:08/,
+      );
 
       // Each right opens its own kind and nothing of the other.
       expect(await titles(false, true)).toEqual([
@@ -189,12 +230,14 @@ integration('rights on the day board calendar in PostgreSQL', () => {
         ordinary[1],
         'VP by number',
         'VP twin post',
+        'Moved VP',
       ]);
       expect(await titles(true, false)).toEqual([
         ...ordinary,
         'Shared sale post',
         'Sale by message',
         'Sale by post',
+        'Moved sale',
       ]);
       expect(await titles(true, true)).toEqual([
         ordinary[0],
@@ -205,7 +248,19 @@ integration('rights on the day board calendar in PostgreSQL', () => {
         'VP twin post',
         'Sale by message',
         'Sale by post',
+        'Moved VP',
+        'Moved sale',
       ]);
+
+      // Of the whole history only the links of the messages in the range are taken.
+      const [{ 'QUERY PLAN': plan }] = await db.$queryRaw<
+        { 'QUERY PLAN': { Plan: PlanNode }[] }[]
+      >`EXPLAIN (ANALYZE, FORMAT JSON) ${protectedHistoryQuery(workspaceId, [telegramChannelId], from, to, [])}`;
+      const numbered = nodes(plan[0].Plan).filter(
+        (node) => node['Subplan Name'] === 'CTE numbered',
+      );
+      // Lost VP, lost twin VP, VP twin and moved VP, found in one pass; forty old ones left out.
+      expect(numbered).toMatchObject([{ 'Actual Rows': 4, 'Actual Loops': 1 }]);
     } finally {
       await db.workspace.delete({ where: { id: workspaceId } });
       await db.user.delete({ where: { id: user.id } });
