@@ -112,7 +112,8 @@ describe("Telegram bots in v2", () => {
   it("opens Groshly management and support from its card", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
-    expect(screen.getByRole("link", { name: "Open Groshly" })).toHaveAttribute(
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Analytics" })).toHaveAttribute(
       "href",
       "/telegram-bots/fin/finance?environment=PRODUCTION",
     );
