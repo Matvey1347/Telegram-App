@@ -3,7 +3,7 @@ id: 9975
 title: Локальное превью не теряет ветку стенда при пересборке
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: agent
 links: issue #2325; docs/local-ai-posting.md; scripts/dev/dev-ai-posting-preview-git.mjs
