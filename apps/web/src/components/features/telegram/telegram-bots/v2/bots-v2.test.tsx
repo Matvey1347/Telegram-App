@@ -90,7 +90,9 @@ describe("Telegram bots in v2", () => {
     expect(await screen.findByRole("button", { name: /@access_bot/ })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /Nexeloq System/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Support · 3" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Connect bot" })).toBeInTheDocument();
+    // Small, in the title row, not a bar as wide as the page.
+    expect(screen.getByRole("button", { name: "Connect bot" })).toHaveClass("nx-add");
+    expect(screen.getByRole("button", { name: "Connect bot" }).parentElement).toContainElement(screen.getByRole("heading", { level: 1 }));
     expect(document.body.textContent).not.toContain(TOKEN);
   });
 

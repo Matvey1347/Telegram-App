@@ -13,6 +13,7 @@ import { hasPlacementPostContent } from "../../placement-post/placement-post-con
 import type { PostChoice } from "./post-step";
 import type { SaleStepId } from "./sale-problems";
 import { counted, dayLabel, type NewSale } from "./shared";
+import { channelName } from "@/lib/channel-name";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./summary-value";
 
 type Rows = readonly (readonly [label: string, value: ReactNode])[];
@@ -37,7 +38,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   const client = [sale.selectedAdvertiser, initialAdvertiser].find(item => item && item.id === sale.selectedAdvertiserId);
   const type = sale.leads ? "adSale.leads" : sale.externalSale ? "newSale.externalChannels" : "newSale.ownChannels";
   const chosen = channels.filter(channel => sale.effectiveChannelIds.includes(channel.id));
-  const titles = chosen.map(channel => channel.title);
+  const titles = chosen.map(channel => channelName(channel.title));
   // The system "All" network is not a name the user gave, and one channel is always called by its own.
   const network = networks.find(item => item.systemKey !== "ALL" && titles.length > 1 && item.channels.length === titles.length &&
     item.channels.every(channel => sale.effectiveChannelIds.includes(channel.id)));

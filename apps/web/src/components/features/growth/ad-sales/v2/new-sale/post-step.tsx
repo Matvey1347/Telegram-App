@@ -16,6 +16,7 @@ import { BotPost, PlacementBotPost, type SaleBot } from "./bot-post";
 import { bringPostsBack, putPostsAside } from "./kept-posts";
 import { updatePlacement } from "./placement-settings";
 import { dayLabel, type NewSale } from "./shared";
+import { channelName } from "@/lib/channel-name";
 
 export type PostChoice = "bot" | "write" | "pick" | "link" | "later";
 type SharedPost = ReturnType<typeof useAdSaleSharedPost>;
@@ -39,7 +40,7 @@ export function PostStep({ sale, post, channels, bot, choice, onChoice }: {
   const past = placements.length > 0 && placements.every(item => `${item.date} ${item.time}` <
     `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) &&
     !placements.some(item => item.writtenPost || hasPlacementPostContent(item.managedPostDraft));
-  const name = (placement: SalePlacementDraft) => channels.find(channel => channel.id === placement.channelId)?.title ?? placement.channelId;
+  const name = (placement: SalePlacementDraft) => channelName(channels.find(channel => channel.id === placement.channelId)?.title) || placement.channelId;
   const when = (placement: SalePlacementDraft) => `${dayLabel(i18n, placement.date, channelLocalDateKey(new Date(), placement.timezone))}, ${placement.time}`;
 
   const choose = (next: PostChoice) => {
@@ -56,7 +57,7 @@ export function PostStep({ sale, post, channels, bot, choice, onChoice }: {
     setPostMode(next === "later" ? "none" : "individual");
   };
   const first = placements[0], firstChannel = channels.find(channel => channel.id === first?.channelId);
-  const editor = <PlacementPostComposer channelTitle={firstChannel?.title ?? ""} channelPhotoUrl={firstChannel?.photoUrl} draft={post.draft}
+  const editor = <PlacementPostComposer channelTitle={channelName(firstChannel?.title)} channelPhotoUrl={firstChannel?.photoUrl} draft={post.draft}
     existingPostId={null} publishedPosts={[]} postsLoading={false} canCreate autoCreate={placements.length > 0} lockToDraft
     onLoadPublishedPosts={() => undefined} onChange={({ draft }) => post.updateSharedDraft(draft ?? null)}
     mediaFooter={post.draft && <AdSalePostLinkReplacer draft={post.draft} label={t("newSale.replaceLinks")}
@@ -101,9 +102,9 @@ function SeparatePost({ sale, placement, channel, bot }: { sale: NewSale; placem
   const setDraft = (next: PlacementManagedPostDraft | null, clearLink = false) => updatePlacement(sale, placement.key,
     item => ({ ...item, managedPostDraft: next, telegramPostId: null, ...(clearLink ? { inviteLinkUrl: "" } : {}) }));
   return <div className="border-b border-neutral-800 pb-4">
-    <PlacementBotPost placementKey={placement.key} channel={channel?.title ?? "channel"} bot={bot} draft={draft}
+    <PlacementBotPost placementKey={placement.key} channel={channel ? channelName(channel.title) : "channel"} bot={bot} draft={draft}
       inviteLinkUrl={placement.inviteLinkUrl} onImported={next => setDraft(next)} />
-    <div className="pt-3"><PlacementPostComposer channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} draft={draft}
+    <div className="pt-3"><PlacementPostComposer channelTitle={channelName(channel?.title)} channelPhotoUrl={channel?.photoUrl} draft={draft}
       existingPostId={null} publishedPosts={[]} postsLoading={false} canCreate autoCreate lockToDraft onLoadPublishedPosts={() => undefined}
       onChange={({ draft: next }) => setDraft(next ?? null)}
       mediaFooter={draft && <AdSalePostLinkReplacer draft={draft} label={t("newSale.replaceLinks")} onReplace={next => setDraft(next, true)} />} /></div>
