@@ -6,14 +6,13 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { COORDINATOR_CONTEXT_LIMIT } from "./coordinator-context.mjs";
 
 export const REPEAT_MS = 4 * 3600_000;
 const LIVE = ["running", "starting", "waiting"];
 const EXECUTOR = /^(?:R|V)\d+\b/;
 const k = (n) => `${Math.round(n / 1000)}k`;
 
-export const HANDOFF_MESSAGE = (context, limit = COORDINATOR_CONTEXT_LIMIT) =>
+export const HANDOFF_MESSAGE = (context, limit) =>
   `Передача от диспетчера: контекст этого треда ${k(context)} > ${k(limit)}, каждый запрос перечитывает его целиком. ` +
   "Закончи начатый шаг, новую работу здесь не бери. По скиллу handoff запиши передачу " +
   "(главный координатор: docs/agents/COORDINATOR_HANDOFF.md; остальные: файл в ~/.config/nexeloq-agents/briefs/), " +
@@ -33,7 +32,7 @@ export function activeSessions(file = join(homedir(), ".t3", "userdata", "statev
 }
 
 // threads: `t3 thread list` rows. overLimit(): coordinator sessions over the
-// limit ({ session, context }). sessions(): see activeSessions. Marks each request
+// limit ({ session, context, limit }). sessions(): see activeSessions. Marks each request
 // in `state` and returns one label per request. Never throws: the dispatcher goes
 // on to launch tasks whatever fails here.
 export function requestHandoffs({ threads, state, overLimit, sessions = activeSessions, send, save, now = Date.now(), dryRun = false, warn = console.error }) {
@@ -43,23 +42,23 @@ export function requestHandoffs({ threads, state, overLimit, sessions = activeSe
   if (!due.size) return asked;
   try {
     const threadOf = sessions();
-    for (const { session, context } of overLimit()) {
+    for (const { session, context, limit } of overLimit()) {
       const t = due.get(threadOf.get(session));
       if (!t) continue;
-      if (!dryRun && !ask(t, context)) continue;
+      if (!dryRun && !ask(t, context, limit)) continue;
       asked.push(`${t.title.slice(0, 40)} ${k(context)}`);
     }
   } catch (e) { warn(`handoff: ${String(e.message).slice(0, 120)}`); }
   return asked;
 
   // Saved before sending: a request that cannot be remembered would be repeated on every tick.
-  function ask(t, context) {
+  function ask(t, context, limit) {
     const key = `handoff:${t.threadId}`;
     const before = state[key];
     try {
       state[key] = now;
       save(state);
-      send(t.threadId, HANDOFF_MESSAGE(context));
+      send(t.threadId, HANDOFF_MESSAGE(context, limit));
       return true;
     } catch (e) {
       if (before === undefined) delete state[key]; else state[key] = before;
