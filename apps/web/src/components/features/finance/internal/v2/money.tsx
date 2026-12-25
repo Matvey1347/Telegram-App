@@ -61,6 +61,7 @@ export function Money({ model }: { model: FinanceOverview }) {
   const openAccount = (account: Account) => {
     model.transactionFilters.setSearch("");
     model.transactionFilters.setType("all");
+    model.transactionFilters.setCategoryId("");
     model.transactionFilters.setAccountId(account.id);
     switchTo("transactions");
   };

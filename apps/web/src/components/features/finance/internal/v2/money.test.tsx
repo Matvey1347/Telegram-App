@@ -158,6 +158,24 @@ it("filters operations from the window and clears each choice by its own chip", 
   expect(screen.queryByRole("button", { name: /Remove filter/ })).toBeNull();
 });
 
+it("opens all operations for an account after another category was selected", async () => {
+  openMoney("transactions");
+  await screen.findByText("Manual income");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const filters = screen.getByRole("dialog", { name: "Operations" });
+  fireEvent.click(await within(filters).findByRole("button", { name: "expense" }));
+  await waitFor(() => expect(transactionsApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: "expense" })));
+  fireEvent.click(within(filters).getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
+  fireEvent.click(await screen.findByText("Bank"));
+  await waitFor(() => {
+    const params = vi.mocked(transactionsApi.listPage).mock.lastCall?.[0];
+    expect(params).toEqual(expect.objectContaining({ accountId: "bank" }));
+    expect(params).not.toHaveProperty("categoryId");
+  });
+  expect(screen.queryByRole("button", { name: "Remove filter: expense" })).toBeNull();
+});
+
 it("opens the other lists over the current tab and returns to it", async () => {
   openMoney("transactions");
   fireEvent.click(screen.getByRole("button", { name: "More" }));
