@@ -438,6 +438,63 @@ describe('DashboardService', () => {
     expect(result).not.toHaveProperty('revenuePerActiveSubscriber');
   });
 
+  it('ranks a campaign that has only waiting requests by its cost per attracted subscriber', async () => {
+    const campaign = (id: string, price: number, counts: object) => ({
+      id,
+      status: 'active',
+      placementDate: new Date('2026-01-02T12:00:00Z'),
+      startedAt: null,
+      createdAt: new Date('2026-01-01T12:00:00Z'),
+      joinedCount: 0,
+      price,
+      currency: 'USD',
+      telegramChannel: { id: 'channel-1', title: 'Closed', kpiCurrency: 'USD' },
+      promo: null,
+      ...counts,
+    });
+    const reads = {
+      load: jest.fn().mockResolvedValue({
+        workspace: { primaryCurrency: 'USD', secondaryCurrency: 'USD' },
+        periodTransactions: [],
+        periodCampaigns: [
+          campaign('joined', 100, { inviteLinks: [{ joinedCount: 10, requestedCount: 0 }] }),
+          campaign('requests-only', 100, { inviteLinks: [{ joinedCount: 0, requestedCount: 50 }] }),
+          campaign('nobody', 100, { inviteLinks: [{ joinedCount: 0, requestedCount: 0 }] }),
+          campaign('unknown', 100, {
+            inviteLinks: [{ joinedCount: 5, requestedCount: 0 }],
+            countsUnavailable: true,
+          }),
+        ],
+        channels: [],
+        members: 0,
+        periodInvestments: [],
+        accountRows: [],
+        campaignStatusCounts: {},
+        campaignsCount: 4,
+        hypothesisStatusCounts: {},
+        totalInvestedPrimary: 0,
+        operatingProfitAllTime: 0,
+        cumulativeBeforePeriod: 0,
+        revenueByChannel: new Map(),
+      }),
+    };
+    const service = new DashboardService(
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
+      { prepareHistoricalRateSources: jest.fn().mockResolvedValue(new Map()) } as never,
+      reads as never,
+    );
+
+    const result = await service.summary('user-1', {
+      dateFrom: '2026-01-01',
+      dateTo: '2026-01-31',
+    });
+
+    const ranking = (rows: { id: string; cpa: number | null }[]) =>
+      rows.map(({ id, cpa }) => [id, cpa]);
+    expect(ranking(result.bestCampaigns)).toEqual([['requests-only', 2], ['joined', 10]]);
+    expect(ranking(result.worstCampaigns)).toEqual([['joined', 10], ['requests-only', 2]]);
+  });
+
   it('requires dashboard access before executing dashboard reads', async () => {
     const denied = new Error('denied');
     const authorization = { require: jest.fn().mockRejectedValue(denied) };
