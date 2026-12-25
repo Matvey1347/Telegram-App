@@ -3,7 +3,7 @@ id: 9953
 title: Сводки каналов, гипотез и дашборд не учитывают окна ссылок
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 34
 depends: [9952]
 links:
