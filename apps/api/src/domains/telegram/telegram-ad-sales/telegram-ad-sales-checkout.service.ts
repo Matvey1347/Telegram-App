@@ -12,6 +12,11 @@ import {
   normalizeCheckoutPayment,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
+import type {
+  CreatedPlacement,
+  TelegramAdSalesPaymentlessReservationInput,
+  TelegramAdSalesReservationInput,
+} from './telegram-ad-sales-checkout.types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
@@ -45,7 +50,7 @@ import {
   soldAdSalesProduct,
 } from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -60,30 +65,6 @@ type CheckoutPost = {
 type CheckoutNetwork = Prisma.TelegramChannelNetworkGetPayload<{
   include: { channels: { select: { telegramChannelId: true } } };
 }>;
-type CreatedPlacement = {
-  id: string;
-  telegramChannelId: string;
-  agreedPrice: Prisma.Decimal;
-  status: TelegramAdPlacementStatus;
-  publishedAt: Date | null;
-};
-
-export type TelegramAdSalesPaymentlessReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey: string;
-  financeSkipped: true;
-};
-
-type TelegramAdSalesReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey?: string | null;
-  financeSkipped?: boolean;
-  payment?: CreateTelegramAdSaleCheckoutPaymentDto;
-};
 
 @Injectable()
 export class TelegramAdSalesCheckoutService {
