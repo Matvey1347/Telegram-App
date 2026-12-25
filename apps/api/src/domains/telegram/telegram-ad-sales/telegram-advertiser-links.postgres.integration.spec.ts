@@ -1,0 +1,245 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  assertClientLinks,
+  moveClientLinks,
+} from './telegram-advertiser-link-rules';
+import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.service';
+
+const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
+const placed = (...ids: Array<string | null>) =>
+  ids.map((advertiserLinkId) => ({ advertiserLinkId }));
+
+(url ? describe : describe.skip)('client links in PostgreSQL', () => {
+  let db: PrismaClient;
+  let workspaceId: string;
+  let otherWorkspaceId: string;
+  let channelId: string;
+  let service: TelegramAdvertiserLinksService;
+  const now = new Date('2026-12-20T12:00:00Z');
+  const client = async (owner = workspaceId) =>
+    (
+      await db.telegramAdvertiser.create({
+        data: { workspaceId: owner, displayName: `client-${randomUUID()}` },
+      })
+    ).id;
+  const add = (advertiserId: string, link: string, channelName = 'Chan') =>
+    service.create('user', advertiserId, { url: link, channelName });
+  async function place(
+    linkId: string,
+    status: string,
+    scheduledAt: string,
+    extra: { publishedAt?: string; saleStatus?: string } = {},
+  ) {
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Client',
+        settlementCurrency: 'USD',
+        status: (extra.saleStatus ?? 'DRAFT') as never,
+      },
+    });
+    await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channelId,
+        advertiserLinkId: linkId,
+        status: status as never,
+        scheduledAt: new Date(scheduledAt),
+        publishedAt: extra.publishedAt ? new Date(extra.publishedAt) : null,
+        timezone: 'Europe/Warsaw',
+        pricingMode: 'FIXED',
+        expectedViews: 0,
+        recommendedPrice: 0,
+        minimumPrice: 0,
+        agreedPrice: 0,
+        currency: 'USD',
+      },
+    });
+  }
+
+  beforeAll(async () => {
+    const target = new URL(url!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
+      !/^\/(e2e_[a-z0-9_]+|telegram_system_qa_ci)$/.test(target.pathname)
+    )
+      throw new Error('A disposable localhost test database is required');
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url! }),
+    });
+    workspaceId = (
+      await db.workspace.create({ data: { name: `links-${randomUUID()}` } })
+    ).id;
+    otherWorkspaceId = (
+      await db.workspace.create({ data: { name: `links-${randomUUID()}` } })
+    ).id;
+    channelId = (
+      await db.telegramChannel.create({
+        data: { workspaceId, title: 'Our channel' },
+      })
+    ).id;
+    service = new TelegramAdvertiserLinksService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+    );
+  });
+  afterAll(async () => {
+    for (const id of [workspaceId, otherWorkspaceId])
+      if (id) await db.workspace.delete({ where: { id } });
+    await db?.$disconnect();
+  });
+
+  it('keeps one link per client however it is written, also in a race', async () => {
+    const dima = await client();
+    const first = await add(dima, 'https://t.me/+AbC123', ' Новости Димы ');
+    expect(first).toMatchObject({
+      channelName: 'Новости Димы',
+      url: 'https://t.me/+AbC123',
+      lastUsedAt: null,
+      plannedAt: null,
+    });
+    await expect(add(dima, 't.me/joinchat/AbC123')).rejects.toThrow(
+      'This client already has this link',
+    );
+    const race = await Promise.allSettled([
+      add(dima, '@warsaw_news'),
+      add(dima, 'https://t.me/Warsaw_News/'),
+    ]);
+    expect(race.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(
+      await db.telegramAdvertiserLink.count({ where: { advertiserId: dima } }),
+    ).toBe(2);
+    // Another client may have the same link.
+    await expect(add(await client(), 't.me/+AbC123')).resolves.toBeDefined();
+  });
+
+  it('refuses text that is not a link and an empty channel name', async () => {
+    const dima = await client();
+    await expect(add(dima, 'канал Димы')).rejects.toThrow('not a link');
+    await expect(add(dima, 't.me/ok_channel', '   ')).rejects.toThrow(
+      'Channel name is required',
+    );
+  });
+
+  it('archives without losing history and brings an archived link back on re-adding', async () => {
+    const dima = await client();
+    const link = await add(dima, 't.me/history_channel');
+    await place(link.id, 'PUBLISHED', '2026-12-10T10:00:00Z', {
+      publishedAt: '2026-12-10T10:01:00Z',
+    });
+    await service.setArchived('user', dima, link.id, true);
+    expect(await service.list('user', dima, now)).toEqual([]);
+    const [archived] = await service.list('user', dima, now, true);
+    expect(archived.lastUsedAt).toBe('2026-12-10T10:01:00.000Z');
+    const back = await add(dima, 'https://t.me/History_Channel', 'Renamed');
+    expect(back).toMatchObject({
+      id: link.id,
+      channelName: 'Renamed',
+      archivedAt: null,
+      lastUsedAt: '2026-12-10T10:01:00.000Z',
+    });
+  });
+
+  it('counts only placements that went out, and shows the waiting one apart', async () => {
+    const dima = await client();
+    const link = await add(dima, 't.me/counted_channel');
+    await place(link.id, 'COMPLETED', '2026-12-05T10:00:00Z');
+    await place(link.id, 'PUBLISHED', '2026-12-12T10:00:00Z', {
+      publishedAt: '2026-12-12T10:05:00Z',
+    });
+    await place(link.id, 'CANCELLED', '2026-12-18T10:00:00Z');
+    await place(link.id, 'MISSED', '2026-12-18T11:00:00Z');
+    await place(link.id, 'RESERVED', '2026-12-19T10:00:00Z'); // overdue, never went out
+    await place(link.id, 'SCHEDULED', '2026-12-27T10:00:00Z');
+    await place(link.id, 'RESERVED', '2026-12-25T10:00:00Z');
+    await place(link.id, 'RESERVED', '2026-12-22T10:00:00Z', {
+      saleStatus: 'CANCELLED',
+    });
+    const [row] = await service.list('user', dima, now);
+    expect(row.lastUsedAt).toBe('2026-12-12T10:05:00.000Z');
+    expect(row.plannedAt).toBe('2026-12-25T10:00:00.000Z');
+  });
+
+  it('puts never used links first, then the longest unused', async () => {
+    const dima = await client();
+    const recent = await add(dima, 't.me/recent_one', 'Recent');
+    const old = await add(dima, 't.me/old_one', 'Old');
+    const planned = await add(dima, 't.me/planned_one', 'Planned');
+    await add(dima, 't.me/fresh_one', 'Never');
+    await place(recent.id, 'PUBLISHED', '2026-12-15T10:00:00Z');
+    await place(old.id, 'PUBLISHED', '2026-11-01T10:00:00Z');
+    await place(planned.id, 'SCHEDULED', '2026-12-26T10:00:00Z');
+    expect(
+      (await service.list('user', dima, now)).map((l) => l.channelName),
+    ).toEqual(['Never', 'Old', 'Recent', 'Planned']);
+  });
+
+  it('edits a link and keeps it unique', async () => {
+    const dima = await client();
+    const one = await add(dima, 't.me/edit_one');
+    const two = await add(dima, 't.me/edit_two');
+    await expect(
+      service.update('user', dima, two.id, { url: '@Edit_One' }),
+    ).rejects.toThrow('This client already has this link');
+    const edited = await service.update('user', dima, one.id, {
+      channelName: 'New name',
+      addedOn: '2026-12-01',
+    });
+    expect(edited).toMatchObject({
+      channelName: 'New name',
+      addedOn: '2026-12-01',
+      url: 't.me/edit_one',
+    });
+  });
+
+  it("never touches another client's or another workspace's link", async () => {
+    const dima = await client();
+    const olya = await client();
+    const link = await add(dima, 't.me/private_link');
+    await expect(
+      service.update('user', olya, link.id, { channelName: 'x' }),
+    ).rejects.toThrow('Link not found');
+    await expect(
+      service.setArchived('user', olya, link.id, true),
+    ).rejects.toThrow('Link not found');
+    const foreign = await client(otherWorkspaceId);
+    await expect(add(foreign, 't.me/foreign_link')).rejects.toThrow(
+      'Client not found',
+    );
+    await expect(
+      assertClientLinks(db, workspaceId, olya, placed(link.id)),
+    ).rejects.toThrow('does not belong to this client');
+    await expect(
+      assertClientLinks(db, workspaceId, null, placed(link.id)),
+    ).rejects.toThrow('does not belong to this client');
+    await expect(
+      assertClientLinks(db, workspaceId, dima, placed(link.id, link.id, null)),
+    ).resolves.toBeUndefined();
+    await service.setArchived('user', dima, link.id, true);
+    await expect(
+      assertClientLinks(db, workspaceId, dima, placed(link.id)),
+    ).rejects.toThrow('does not belong to this client');
+  });
+
+  it('carries links and their history over when two clients are merged', async () => {
+    const source = await client();
+    const target = await client();
+    const shared = await add(source, 't.me/both_channel');
+    const own = await add(source, 't.me/only_source');
+    const kept = await add(target, 't.me/Both_Channel');
+    await place(shared.id, 'PUBLISHED', '2026-12-09T10:00:00Z');
+    await db.$transaction((tx) =>
+      moveClientLinks(tx, workspaceId, source, target),
+    );
+    const rows = await service.list('user', target, now);
+    expect(rows.map((row) => row.id).sort()).toEqual([kept.id, own.id].sort());
+    expect(rows.find((row) => row.id === kept.id)?.lastUsedAt).toBe(
+      '2026-12-09T10:00:00.000Z',
+    );
+  });
+});

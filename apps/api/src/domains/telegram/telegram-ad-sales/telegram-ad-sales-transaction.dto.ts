@@ -291,6 +291,8 @@ export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSa
   @Matches(/^[A-Z]{3}$/)
   declare currency: string;
   @IsOptional() @IsString() telegramPostId?: string | null;
+  /** The buying client's link this placement advertises. */
+  @IsOptional() @IsString() advertiserLinkId?: string | null;
   @IsOptional()
   @IsObject()
   @ValidateNested()

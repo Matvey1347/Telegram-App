@@ -9,6 +9,7 @@ import type { CrmContactMergeResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
+import { moveClientLinks } from '../telegram-ad-sales/telegram-advertiser-link-rules';
 
 const latest = (left: Date | null, right: Date | null) => {
   if (!left) return right;
@@ -192,6 +193,10 @@ export class TelegramCrmContactMergeService {
           where: { workspaceId, advertiserId: sourceContactId },
           data: { advertiserId: targetContactId },
         }),
+      );
+      await move(
+        'links',
+        moveClientLinks(tx, workspaceId, sourceContactId, targetContactId),
       );
       if (tx.crossPromotionPlan)
         await move(

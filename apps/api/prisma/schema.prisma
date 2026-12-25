@@ -284,6 +284,8 @@ enum TelegramCrmManualSalesStatus {
   HUMAN_REVIEW
   VIP
   VP
+  /// Clients we run leads deals for ("Заливы"): their own CRM tab.
+  LEADS
 }
 
 enum TelegramCrmConversationState {
@@ -2915,6 +2917,8 @@ model TelegramAdSalePlacement {
   isPermanentSnapshot        Boolean                   @default(false)
   manualPriceReason          String?
   managedPostId              String?
+  /// The client's link this placement advertises (leads deals).
+  advertiserLinkId           String?
   attachmentIdempotencyKey   String?
   telegramPostId             String?
   creativeKey                String?
@@ -2941,6 +2945,7 @@ model TelegramAdSalePlacement {
   pricingSnapshot      TelegramAdPriceSnapshot?                @relation("TelegramAdPlacementPricingSnapshot", fields: [pricingSnapshotId], references: [id], onDelete: SetNull)
   managedPost          TelegramManagedPost?                    @relation("TelegramAdPlacementManagedPost", fields: [managedPostId], references: [id], onDelete: SetNull)
   telegramPost         TelegramPost?                           @relation("TelegramAdPlacementTelegramPost", fields: [telegramPostId], references: [id], onDelete: SetNull)
+  advertiserLink       TelegramAdvertiserLink?                 @relation(fields: [advertiserLinkId], references: [id], onDelete: SetNull)
   paymentAllocations   TelegramAdSalePaymentAllocation[]
   advertiserActivities TelegramAdvertiserActivity[]
   tasks                TelegramAdvertiserTask[]
@@ -2954,6 +2959,7 @@ model TelegramAdSalePlacement {
   @@index([telegramChannelId, scheduledAt])
   @@index([workspaceId, telegramChannelId, scheduledAt], map: "TelegramAdSalePlacement_calendar_idx")
   @@index([managedPostId])
+  @@index([advertiserLinkId])
   @@index([telegramAdSaleId])
   @@index([status, scheduledAt])
   @@index([workspaceId, status, scheduledAt])
@@ -3016,6 +3022,7 @@ model TelegramAdvertiser {
   crmConversations     TelegramCrmConversation[]
   crossPromotionPlans  CrossPromotionPlan[]
   discoveryCandidates TelegramLeadCandidate[]
+  links                TelegramAdvertiserLink[]
 
   @@unique([id, workspaceId])
   @@index([workspaceId, stage, updatedAt, id])
@@ -3023,6 +3030,29 @@ model TelegramAdvertiser {
   @@index([avatarIconId])
   @@index([workspaceId, lastPurchaseAt])
   @@index([workspaceId, nextContactAt])
+}
+
+/// A link a client gave us to advertise (their channel). Archived, never
+/// deleted, so placements keep knowing what they advertised.
+model TelegramAdvertiserLink {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  advertiserId    String
+  channelName     String    @db.VarChar(160)
+  addedOn         DateTime  @db.Date
+  url             String    @db.VarChar(512)
+  /// `normalizeClientLink(url)`: one link per client, however it is written.
+  normalizedUrl   String    @db.VarChar(600)
+  archivedAt      DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  advertiser TelegramAdvertiser        @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  placements TelegramAdSalePlacement[]
+
+  @@unique([workspaceId, advertiserId, normalizedUrl])
+  @@index([advertiserId, workspaceId])
 }
 
 model TelegramAdvertiserContact {

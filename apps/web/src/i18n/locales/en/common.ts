@@ -208,6 +208,7 @@ const common = {
   "crmSales.status.doNotContact": "Do not contact",
   "crmSales.status.vip": "VIP",
   "crmSales.status.vp": "Mutual promotion",
+  "crmSales.status.leads": "Lead deals",
   "crmSales.status.humanReview": "Human review",
   "crmSales.status.none": "No sales activity",
   "crmThread.historyRefreshFailed": "Could not refresh Telegram history.",

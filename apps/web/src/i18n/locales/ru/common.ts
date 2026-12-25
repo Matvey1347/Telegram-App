@@ -199,6 +199,7 @@ const common = {
   "crmSales.status.doNotContact": "Не связываться",
   "crmSales.status.vip": "VIP",
   "crmSales.status.vp": "ВП",
+  "crmSales.status.leads": "Заливы",
   "crmSales.status.humanReview": "Решение менеджера",
   "crmSales.status.none": "Нет активности продаж",
   "crmThread.historyRefreshFailed": "Не удалось обновить историю Telegram.",
