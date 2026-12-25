@@ -1,7 +1,7 @@
 "use client";
 
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { CreditCard, Trash2 } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, IconButton, ToggleRow } from "@/components/ui/primitives";
@@ -72,6 +72,17 @@ export function DealFinanceTransaction({
   const dealCurrency = sale.settlementCurrency;
   const { pending, changing, changeError, editorAccounts, confirmCurrencyChange, keepCurrency, patchPayment } =
     useDealCurrencyChange({ sale, accounts, onChangeCurrency, onPayment });
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [sending, setSending] = useState(false);
+  const createPayment = async (payload: RegisterPaymentPayload) => {
+    setSending(true);
+    try {
+      await onCreatePayment?.(payload);
+      setIdempotencyKey(crypto.randomUUID());
+    } finally {
+      setSending(false);
+    }
+  };
   const canAdd = Boolean(onCreatePayment) && payments.length > 0 && owesMore(sale, freeDeal);
   const showNew = open && canAdd && adding;
   const toggle = () => {
@@ -108,6 +119,7 @@ export function DealFinanceTransaction({
         {onDeletePayment && payments.length === 1 ? (
           <button type="button" aria-label={t("dealCard.finance.delete")} title={t("dealCard.finance.delete")}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300 hover:bg-rose-950 focus-visible:outline focus-visible:outline-blue-500"
+            disabled={sending}
             onClick={() => onDeletePayment(payments[0].id)}>
             <Trash2 size={16} />
           </button>
@@ -117,6 +129,7 @@ export function DealFinanceTransaction({
           aria-label={
             payments.length ? t("dealCard.finance.edit") : t("dealCard.finance.create")
           }
+          disabled={sending}
           onClick={showNew ? () => onAdding(false) : toggle}
         />
         </div>
@@ -173,7 +186,8 @@ export function DealFinanceTransaction({
             defaultCurrency={sale.settlementCurrency}
             paymentTimezone={paymentTimezone}
             onCancel={toggle}
-            onSubmit={onCreatePayment}
+            idempotencyKey={idempotencyKey}
+            onSubmit={createPayment}
           /> : null}
         </div>
       ) : null}

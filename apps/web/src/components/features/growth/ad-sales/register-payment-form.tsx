@@ -25,6 +25,7 @@ export function RegisterPaymentForm({
   onCancel,
   onSubmit,
   busy = false,
+  idempotencyKey,
 }: {
   sale: TelegramAdSale;
   accounts: Account[];
@@ -33,10 +34,11 @@ export function RegisterPaymentForm({
   onCancel: () => void;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
+  idempotencyKey?: string;
 }) {
   const { t } = useDealText();
   const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change } =
-    useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, onSubmit });
+    useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, idempotencyKey, onSubmit });
 
   return (
     <div className="space-y-4">

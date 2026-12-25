@@ -11,12 +11,14 @@ import { resolvePaymentTime } from "./payment-time";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 
 /** The draft of a new payment: what is left of the deal, now, on the first active account of its currency. */
-export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy = false, onSubmit }: {
+export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy = false, idempotencyKey: sharedKey, onSubmit }: {
   sale: TelegramAdSale;
   accounts: Account[];
   defaultCurrency: string;
   paymentTimezone: string;
   busy?: boolean;
+  /** Kept by the parent, so a form closed after a lost answer and opened again cannot pay twice. */
+  idempotencyKey?: string;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
 }) {
   const { t } = useDealText();
@@ -35,7 +37,8 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     paidTime: channelLocalTime(now, paymentTimezone),
     notes: "",
   });
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [ownKey] = useState(() => crypto.randomUUID());
+  const idempotencyKey = sharedKey ?? ownKey;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const amount = toNumber(payment.amount);

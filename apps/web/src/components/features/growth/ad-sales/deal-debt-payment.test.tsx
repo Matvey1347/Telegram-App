@@ -22,9 +22,8 @@ const owing = {
     allocations: [{ telegramAdSalePlacementId: "p", amount: "8", currency: "USD" }] }],
 } as unknown as TelegramAdSale;
 
-function open(design: "classic" | "v2", patch: Partial<TelegramAdSale> = {}) {
+function open(design: "classic" | "v2", patch: Partial<TelegramAdSale> = {}, onCreatePayment = vi.fn(async (...sent: unknown[]): Promise<void> => void sent)) {
   const sale = { ...owing, ...patch } as TelegramAdSale;
-  const onCreatePayment = vi.fn(async () => undefined);
   const onSave = vi.fn(async () => undefined);
   render(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en">
     <QueryClientProvider client={new QueryClient()}><ToastProvider><SaleDetailsModal
@@ -58,6 +57,27 @@ describe("paying the debt of a partly paid deal", () => {
     expect(screen.queryByLabelText("Amount (USD)")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit transaction" }));
     expect(screen.getByLabelText("Amount (USD)")).toHaveValue("8");
+  });
+
+  it.each(["classic", "v2"] as const)("cannot send the same money twice when the answer is slow or lost (%s)", async (design) => {
+    let lose: (reason: Error) => void = () => undefined;
+    const slow = vi.fn((...sent: unknown[]) => new Promise<void>((_, reject) => { void sent; lose = reject; }));
+    const { onCreatePayment } = open(design, {}, slow);
+    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    // Closing or switching the block now would drop the form while its money is on the way.
+    for (const name of ["Edit transaction", "Delete transaction", "Cancel", "Saving…"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    lose(new Error("Response lost"));
+    expect(await screen.findByText("Response lost")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
+    const keys = onCreatePayment.mock.calls.map(([, payload]) => (payload as { idempotencyKey: string }).idempotencyKey);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
   });
 
   it.each([
