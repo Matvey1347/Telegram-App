@@ -66,7 +66,7 @@ it("keeps an empty slot to one short line, past or free",()=>{
   const {unmount} = show([],{},[slot("AVAILABLE"),slot("AVAILABLE",{channelId:"b"}),slot("OCCUPIED",{channelId:"c"})]);
   expect(card(/14:10/)).toHaveTextContent(/^14:10 Свободно 2$/);
   unmount();
-  show([],{now:Date.parse(next)},[slot("AVAILABLE")]);
-  expect(card(/14:10.*Время прошло/)).toBeDisabled();
+  show([],{now:Date.parse(next)},[slot("AVAILABLE"),slot("OCCUPIED",{channelId:"b"})]);
+  expect(card(/14:10.*Занято 1/)).toBeDisabled();
   expect(card(/14:10/)).toHaveTextContent(/^14:10 Не занято$/);
 });

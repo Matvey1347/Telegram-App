@@ -76,5 +76,5 @@ export function SlotLine({ slots, now, ru, onClick }: { slots: Slot[]; now: numb
     .filter(([, n]) => n).map(([label, n]) => label + " " + n);
   const all = slots[0].time + " · " + copy.adSlot + " · " + (counts.join(" · ") || copy.past);
   return <button className={s.slot} disabled={!open.length} aria-label={all} title={all} onClick={onClick}>
-    {slots[0].time} {counts[0] ?? copy.unsold}</button>;
+    {slots[0].time} {open.length || slots.every(slot => slot.state === "OCCUPIED") ? counts[0] : copy.unsold}</button>;
 }
