@@ -40,12 +40,13 @@ export function localDateTimeInputToIso(date: string, time: string) {
   return localDateTimeInputToDate(date, time)?.toISOString() ?? null;
 }
 
-export function TimeInput(props: InputHTMLAttributes<HTMLInputElement>) {
-  const { className, onBlur, onChange, placeholder, ...restProps } = props;
+export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & { noIcon?: boolean }) {
+  const { noIcon, className, onBlur, onChange, placeholder, ...restProps } = props;
   return (
     <div className="relative">
       <input
         {...restProps}
+        data-field
         type="text"
         inputMode="numeric"
         maxLength={5}
@@ -62,13 +63,12 @@ export function TimeInput(props: InputHTMLAttributes<HTMLInputElement>) {
           }
           onBlur?.(event);
         }}
-        data-field
-        className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 pr-11 text-sm text-white outline-none ring-blue-500 focus:ring ${className ?? ""}`}
+        className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 ${noIcon ? "" : "pr-11"} text-sm text-white outline-none ring-blue-500 focus:ring ${className ?? ""}`}
       />
-      <Clock3
+      {!noIcon && <Clock3
         size={16}
         className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-neutral-300"
-      />
+      />}
     </div>
   );
 }
