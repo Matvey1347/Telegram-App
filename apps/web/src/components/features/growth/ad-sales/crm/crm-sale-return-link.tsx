@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useCrmSalesCopy } from "./crm-sales-copy";

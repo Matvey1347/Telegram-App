@@ -3,6 +3,7 @@
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AccountShell, AppAppearanceKey } from "@telegram-system/shared";
 import { useEffect, useRef } from "react";
+import { useNewDesignUrl } from "@/components/navigation/new-design-context";
 import { accountApi } from "@/lib/api";
 import { type Appearance, parseAppearance, serializeAppearance } from "@/lib/appearance";
 import { accountKeys } from "@/lib/query-keys";
@@ -44,7 +45,8 @@ const histories = new WeakMap<QueryClient, SaveHistory>();
 
 /** Applies a design choice at once, saves it to the account and rolls back if saving fails. */
 export function useAppearancePreference() {
-  const { appearance, setAppearance } = useAppearance();
+  const { saved, setAppearance } = useAppearance();
+  const newDesign = useNewDesignUrl();
   const queryClient = useQueryClient();
   const queryKey = accountKeys.shell();
   const history = () => {
@@ -97,5 +99,8 @@ export function useAppearancePreference() {
     },
   });
 
-  return { choose: (next: Appearance) => update.mutate({ next, previous: appearance }) };
+  return {
+    // On `/new/...` the address holds the design: only the theme is a choice, plain addresses keep theirs.
+    choose: (next: Appearance) => update.mutate({ next: newDesign ? { ...next, design: saved.design } : next, previous: saved }),
+  };
 }

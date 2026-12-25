@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Money } from "./v2/money";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
@@ -93,9 +93,10 @@ function useFinanceOverview(v2: boolean) {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
   const [editor, setEditor] = useState<FinanceEditor>(null);
-  useCreateRequest(["expense", "income", "transfer"], (kind) =>
-    setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" }),
-  );
+  useCreateRequest(["finance", "expense", "income", "transfer"], (kind) => {
+    if (kind === "finance" && v2) setEditor({ kind: "money" });
+    else setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" });
+  });
   const [deleting, setDeleting] = useState<Exclude<FinanceEditor, null> | null>(null);
   const [accountScope, setAccountScope] = useState<AccountScope>(v2 ? "all" : "mine");
   const [accountPage, setAccountPage] = useState<PageState>({
@@ -174,12 +175,12 @@ function useFinanceOverview(v2: boolean) {
     enabled:
       accountFilterFocused ||
       (editor?.kind === "transaction" && !editor.item?.adSalePayment) ||
-      editor?.kind === "transfer",
+      editor?.kind === "transfer" || editor?.kind === "money",
   });
   const transactionMembers = useQuery({
     queryKey: ["workspace-members", "select"],
     queryFn: () => workspaceMembersApi.select(),
-    enabled: editor?.kind === "transaction" && !editor.item?.adSalePayment,
+    enabled: editor?.kind === "money" || (editor?.kind === "transaction" && !editor.item?.adSalePayment),
   });
 
   const save = useMutation<unknown, Error, { target: Exclude<FinanceEditor, null>; value: unknown }>({
@@ -390,20 +391,24 @@ function useFinanceOverview(v2: boolean) {
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
     transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
     setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
-    settings, editor, deleting, remove, transactionMembers, saving, submit,
+    settings, editor, deleting, remove, transactionMembers, saving, submit, displayCurrency,
   };
 }
 
 export type FinanceOverview = ReturnType<typeof useFinanceOverview>;
 
-export function InternalFinanceOverview() {
+export type SaleWindowProps = { saleId: string; onClose: () => void; fallback: ReactNode };
+/** `saleWindow` comes from the host page, so Finance does not depend on Sales; it shows `fallback` for a deal that cannot be opened. */
+export type InternalFinanceOverviewProps = { saleWindow?: ComponentType<SaleWindowProps> };
+
+export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewProps) {
   const v2 = useIsV2();
   const model = useFinanceOverview(v2);
   const { editor, timezone, saving, categoryType, settings, allAccounts, accounts, categories, transactionMembers,
     setEditor, submit, deleting, setDeleting, remove } = model;
   return (
     <>
-      {v2 ? <Money model={model} /> : <ClassicOverview model={model} />}
+      {v2 ? <Money model={model} saleWindow={saleWindow} /> : <ClassicOverview model={model} />}
       <FinanceOverviewEditors
         v2={v2}
         editor={editor}

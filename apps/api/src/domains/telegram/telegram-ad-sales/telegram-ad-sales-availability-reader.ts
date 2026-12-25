@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import { BadRequestException } from '@nestjs/common';
 import {
   Prisma,
@@ -17,6 +18,7 @@ import {
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { materializeDefaultAdSalesProductsForChannels } from './telegram-ad-sales-default-products';
 import { valueAdSalesAvailability } from './telegram-ad-sales-availability-display-money';
+import { settleSale } from './domain/sale-settlement';
 
 type HydratablePlacement = {
   telegramChannelId: string;
@@ -185,6 +187,7 @@ export class TelegramAdSalesAvailabilityReader {
                     imageUrl: true,
                   },
                 },
+                telegramPhotoUrl: true,
                 crmPeers: {
                   where: { photoUrl: { not: null } },
                   orderBy: { updatedAt: 'desc' },
@@ -230,12 +233,16 @@ export class TelegramAdSalesAvailabilityReader {
             status: sale.status,
             dealKind: sale.dealKind,
             financeSkipped: sale.financeSkipped && sale.payments.length === 0,
-            paymentStatus: paymentStatus(totalPaid, totalAgreed),
+            paymentStatus: settleSale({
+              dealKind: sale.dealKind,
+              paid: totalPaid,
+              agreed: totalAgreed,
+            }).status,
             saleAgreedAmount: totalAgreed,
             saleReceivedAmount: totalPaid,
             saleReceivedCurrency: latestPayment?.currency,
             settlementCurrency: sale.settlementCurrency,
-            advertiserPhotoUrl: sale.advertiser?.crmPeers[0]?.photoUrl ?? null,
+            advertiserPhotoUrl: advertiserPhotoUrl(sale.advertiser),
             advertiserAvatarPresentation: iconToResolvedEmoji(
               sale.advertiser?.avatarIcon,
             ),
@@ -332,11 +339,4 @@ export class TelegramAdSalesAvailabilityReader {
     }
     return calendar;
   }
-}
-
-function paymentStatus(totalPaid: Prisma.Decimal, totalAgreed: Prisma.Decimal) {
-  if (totalPaid.eq(0)) return 'UNPAID' as const;
-  if (totalPaid.lt(totalAgreed)) return 'PARTIALLY_PAID' as const;
-  if (totalPaid.eq(totalAgreed)) return 'PAID' as const;
-  return 'OVERPAID' as const;
 }

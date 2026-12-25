@@ -10,8 +10,9 @@ on:
 # A new push to a PR cancels that PR's older run: agents push often and the
 # shared runner queue was spending most of its time on superseded commits.
 concurrency:
-  # main runs get a unique group (run_id), so none is ever cancelled or replaced.
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  # main shares one group: the running check finishes, and of the waiting ones
+  # GitHub keeps only the newest, so merge waves do not fill the runner queue.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -91,8 +92,8 @@ jobs:
       - run: pnpm --filter api typecheck
         env:
           # API tsc can exceed 4 GiB after generating the Prisma client.
-          NODE_OPTIONS: --max-old-space-size=6144
-      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" DASHBOARD_TODOS_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test

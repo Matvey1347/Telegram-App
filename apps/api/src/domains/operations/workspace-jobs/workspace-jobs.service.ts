@@ -65,10 +65,10 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 const ACTIVE = ['QUEUED', 'RUNNING'];
 /**
  * A payload may weigh hundreds of kilobytes and a job is polled every few
- * seconds, so no read of this service loads it.
+ * seconds, so no read of this service loads it, nor the step results.
  */
-const NO_PAYLOAD = { payload: true } as const;
-const VIEW = { payload: true, payloadHash: true } as const;
+const NO_PAYLOAD = { payload: true, result: true } as const;
+const VIEW = { payload: true, result: true, payloadHash: true } as const;
 
 /**
  * Admission order for a section controller:
@@ -478,7 +478,7 @@ export class WorkspaceJobsService {
 
   /** A key belongs to one author, kind, body and subject. */
   private replay(
-    row: Omit<WorkspaceJobRow, 'payload'>,
+    row: Omit<WorkspaceJobRow, 'payload' | 'result'>,
     request: WorkspaceJobRequestIdentity,
     payloadHash: string,
   ): WorkspaceJobAdmission {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calendarDays, requestRanges, combineCalendar } from "./calendar-data";
+import { calendarDays, requestRanges, combineCalendar, paymentOf } from "./calendar-data";
 
 it("requests three calendar months across DST using consecutive workspace midnights", () => {
   const days = calendarDays("threeMonths", "2028-02-29");
@@ -45,4 +45,31 @@ it("marks unpaid inventory without treating an absent payment status as paid", (
   const ad = {id:"a",title:"Sale",channelId:"a",kind:"AD" as const,slotId:null,scheduledAt:"2030-01-02T18:00:00Z"};
   const result = combineCalendar([ad,{...ad,id:"b"}],[],"UTC",new Map([["a","UNPAID"]]));
   expect(result.get("2030-01-02")?.events.map(e=>e.payment)).toEqual(["UNPAID",undefined]);
+});
+
+it("tells a free deal from one paid by join requests until money arrives", () => {
+  const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,financeSkipped:true,paymentStatus:"UNPAID" as const,saleReceivedAmount:"0"};
+  expect(paymentOf(deal)).toBe("FREE");
+  expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("LEADS");
+  expect(paymentOf({...deal,dealKind:"LEADS",saleReceivedAmount:"5",paymentStatus:"PAID"})).toBe("PAID");
+  expect(paymentOf({...deal,financeSkipped:false})).toBe("UNPAID");
+});
+
+it("closes an ordinary deal with its one recorded payment and keeps parts only for join requests", () => {
+  const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,paymentStatus:"PARTIALLY_PAID" as const,saleReceivedAmount:"5"};
+  expect(paymentOf(deal)).toBe("PAID");
+  expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("PARTIALLY_PAID");
+});
+
+it("retains passed and anonymous occupied slots, and keeps a delayed ad on its planned minute",()=>{
+  const at="2030-01-02T10:00:00.000Z";
+  const slot={slotId:"s",title:"",kind:"AD" as const,scheduledAt:at,time:"10:00",timezone:"UTC",state:"AVAILABLE" as const};
+  const ad={id:"sale",channelId:"a",title:"Example",adSaleId:"s",scheduledAt:at,publishedAt:"2030-01-02T10:04:00.000Z",
+    paid:false,hasPost:true,topMinutes:60,feedHours:24,permanent:false,plannedDeleteAt:null,deletedAt:null,
+    actualTopMinutes:null,projectedTopMinutes:null,violation:null,reason:null};
+  const result=combineCalendar([], [{placements:[ad],publications:[],carriedTops:[],adSlotsByChannel:{
+    a:[slot],b:[{...slot,state:"PAST"}],c:[{...slot,state:"OCCUPIED"}],
+  }}],"UTC",undefined,"overview").get("2030-01-02")!;
+  expect(result.events.map(e=>e.time)).toEqual(["10:00"]);
+  expect(result.slots.map(s=>[s.channelId,s.state])).toEqual([["b","PAST"],["c","OCCUPIED"]]);
 });

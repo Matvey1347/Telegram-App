@@ -38,10 +38,11 @@ import {
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 import { AiPostingReviewQueue } from "./ai-posting-review-queue";
 import { AiPostingAutopilot } from "./ai-posting-autopilot";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { AiPostingSettingsTransfer } from "./ai-posting-settings-transfer";
 import { RenderedPreviewText } from "@/components/features/telegram/telegram/telegram-post-preview-content";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { TelegramPreviewChat, TelegramPreviewMessage } from "@/components/features/telegram/telegram/telegram-post-preview-chat";
 import {
   AiPostingSettingsTabs,
   type AiPostingSettingsTab,
@@ -181,7 +182,10 @@ export function AiPostingPage({
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
   const { t } = useI18n();
-  const [settingsTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
+  const [requestedTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
+  // The new design has no import/export section; an old link to it opens the first one.
+  const v2 = useAppearance().appearance.design === "v2";
+  const settingsTab = v2 && requestedTab === "transfer" ? "autopilot" : requestedTab;
   useEffect(() => {
     const syncTabFromUrl = () => {
       const requested = new URLSearchParams(window.location.search).get(
@@ -502,30 +506,23 @@ export function AiPostingPage({
                         автоматически получает базовую концовку канала.
                       </p>
                       {effectiveEnding ? (
-                        <div className="overflow-hidden rounded-lg border border-[#263849] bg-[#0e1621]">
-                          <div className="flex items-center gap-2 border-b border-[#263849] bg-[#17212b] px-3 py-2">
-                            <TelegramEntityAvatar
-                              imageUrl={
-                                settings.data?.channel?.photoUrl ??
-                                cachedChannelPhotoUrl
-                              }
-                              kind="channel"
-                              alt={channelTitle}
-                              size="xs"
-                            />
-                            <span className="truncate text-xs font-medium text-white">
-                              {channelTitle}
-                            </span>
-                          </div>
-                          <div className="telegram-preview-wallpaper p-2.5">
-                            <div className="telegram-message-bubble overflow-hidden rounded-[18px] rounded-bl-[5px] bg-[#182533] px-3.5 py-3 shadow-md">
+                        <TelegramPreviewChat
+                          channelTitle={channelTitle}
+                          channelPhotoUrl={
+                            settings.data?.channel?.photoUrl ??
+                            cachedChannelPhotoUrl
+                          }
+                          compact
+                        >
+                          <TelegramPreviewMessage>
+                            <div className="px-3.5 py-3">
                               <RenderedPreviewText
                                 text={endingPreview}
                                 customEmojiPacks={endingEmoji.packs}
                               />
                             </div>
-                          </div>
-                        </div>
+                          </TelegramPreviewMessage>
+                        </TelegramPreviewChat>
                       ) : (
                         <div className="rounded-md border border-neutral-800 bg-neutral-900 px-3 py-3 text-sm text-neutral-400">
                           У канала нет ссылки для базовой концовки.
@@ -725,13 +722,17 @@ export function AiPostingPage({
           Очистите поле и сохраните, чтобы снова использовать базовую концовку
           канала.
         </p>
-        <div className="min-h-40 rounded-lg border border-neutral-700 bg-neutral-950 p-3 [&_[role=textbox]]:min-h-32">
-          <EditableTelegramPreviewText
-            value={endingDraft}
-            onChange={setEndingDraft}
-            customEmojiPacks={endingEmoji.packs}
-            ariaLabel="Текст концовки"
-          />
+        <div className="telegram-preview-wallpaper rounded-xl p-3 [&_[role=textbox]]:min-h-32">
+          <TelegramPreviewMessage wide>
+            <div className="px-3.5 py-3">
+              <EditableTelegramPreviewText
+                value={endingDraft}
+                onChange={setEndingDraft}
+                customEmojiPacks={endingEmoji.packs}
+                ariaLabel="Текст концовки"
+              />
+            </div>
+          </TelegramPreviewMessage>
         </div>
       </Modal>
       {endingEmojiPacksOpen && (

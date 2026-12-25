@@ -482,7 +482,18 @@ export function AdCampaignsTable({
                 <td className="px-4 py-4">
                   <div className="min-w-0 space-y-3">
                     <div className="truncate font-semibold text-white">
-                      {displayCampaignTitleWithDate(row.campaign)}
+                      {showActions && onEdit ? (
+                        // The row click is a mouse shortcut; this is its keyboard path.
+                        <button
+                          type="button"
+                          onClick={() => onEdit(row.campaign)}
+                          className="max-w-full truncate rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                        >
+                          {displayCampaignTitleWithDate(row.campaign)}
+                        </button>
+                      ) : (
+                        displayCampaignTitleWithDate(row.campaign)
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <SourceChip
@@ -534,6 +545,7 @@ export function AdCampaignsTable({
                     joined={row.joined}
                     pending={row.pending}
                     attributed={row.attributed}
+                    narrowed={row.narrowed}
                     left={row.left}
                     moneySettings={moneySettings}
                     kpiStatus={row.kpiStatus}

@@ -4,28 +4,21 @@ import { payLeadsSummary } from "./pay-leads-model";
 
 export type AdSaleLeadPricing = { price: string; count: string; /** The currency the price was given in; empty in drafts saved before it was recorded. */ currency?: string };
 
-/**
- * Planned price per lead and lead count in the new-deal window (leads mode only).
- * The price is prefilled with the client's last price, refreshed when the client or
- * currency changes, and never replaces a price the user typed.
- */
-export function AdSaleLeadFields({
-  leads,
-  pricing,
-  setPricing,
-  advertiserId,
-  currency,
-  load,
-  disabled,
-}: {
+type LeadFieldsInput = {
   leads: boolean;
   pricing: AdSaleLeadPricing;
   setPricing: (next: SetStateAction<AdSaleLeadPricing>) => void;
   advertiserId: string | null | undefined;
   currency: string;
   load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
-  disabled: boolean;
-}) {
+};
+
+/**
+ * Planned price per lead and lead count in the new-deal window (leads mode only).
+ * The price is prefilled with the client's last price, refreshed when the client or
+ * currency changes, and never replaces a price the user typed.
+ */
+export function useAdSaleLeadFields({ leads, pricing, setPricing, advertiserId, currency, load }: LeadFieldsInput) {
   const draft = useMemo(
     () => ({ kind: leads ? ("LEADS" as const) : ("PLACEMENT" as const), ...pricing }),
     [leads, pricing],
@@ -41,16 +34,22 @@ export function AdSaleLeadFields({
     [setPricing, currency],
   );
   useRememberedLeadPrice({ draft, setDraft, advertiserId, currency, load });
-  if (!leads) return null;
   const summary = payLeadsSummary(pricing.price, { lead: pricing.count });
+  const change = (next: { price: string; count: string }) => setPricing({ price: next.price, count: next.count,
+    currency: !next.price.trim() ? "" : next.price === pricing.price ? pricing.currency : currency });
+  return { draft, change, total: summary.invalid ? null : summary.total };
+}
+
+export function AdSaleLeadFields({ disabled, ...input }: LeadFieldsInput & { disabled: boolean }) {
+  const { draft, change, total } = useAdSaleLeadFields(input), { leads, currency } = input;
+  if (!leads) return null;
   return (
     <div className="min-w-0 md:col-span-3">
       <DealLeadFields
         draft={draft}
-        onChange={(next) => setPricing({ price: next.price, count: next.count,
-          currency: !next.price.trim() ? "" : next.price === pricing.price ? pricing.currency : currency })}
+        onChange={change}
         disabled={disabled}
-        total={summary.invalid ? null : summary.total}
+        total={total}
         currency={currency}
         received={0}
       />

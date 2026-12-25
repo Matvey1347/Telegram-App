@@ -6,6 +6,7 @@ import type {
   DashboardTheoryOutcome,
   DashboardTheoryTest,
   DashboardTheoryTests,
+  DashboardTodos,
 } from "@telegram-system/shared";
 import type { AxiosInstance } from "axios";
 import type { DashboardSummary } from "../../api-types";
@@ -24,6 +25,7 @@ export function createDashboardApi(api: AxiosInstance) {
           params,
         })
       ).data,
+    getTodos: async () => (await api.get<DashboardTodos>("/dashboard/todos")).data,
     getIntakeTest: async () =>
       (await api.get<DashboardIntakeTest>("/dashboard/theories/intake-test"))
         .data,
@@ -45,6 +47,8 @@ export function createDashboardApi(api: AxiosInstance) {
           input,
         )
       ).data,
+    reopenTheory: async (id: string) =>
+      (await api.post<DashboardTheoryTest>(`/dashboard/theories/${encodeURIComponent(id)}/reopen`)).data,
     setRequestPrice: async (price: DashboardRequestPrice) =>
       (await api.put<DashboardRequestPrice>("/dashboard/request-price", price))
         .data,

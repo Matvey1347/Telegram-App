@@ -11,6 +11,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmClientViews } from "./crm-client-views";
 import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
+import { CrmBlockedChatsPanel } from "./crm-blocked-chats-panel";
 import { CrmTagCreationProvider } from "./crm-tag-creation";
 import { CrmInbox } from "./crm-inbox";
 import { CrmNavigation } from "./crm-navigation";
@@ -23,6 +24,7 @@ import { CrmAnalytics } from "./crm-analytics";
 import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
 import { useCrmInboxRealtime } from "@/lib/features/growth/use-crm-inbox-realtime";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
 export function CrmWorkspace({
   surface,
@@ -31,6 +33,7 @@ export function CrmWorkspace({
 }) {
   const router = useRouter();
   const i18n = useOptionalI18n();
+  const t = useCrmSalesCopy();
   const [addingSale, setAddingSale] = useState(false);
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -59,19 +62,17 @@ export function CrmWorkspace({
   }, [canViewSales, hasCrmView, hasLeadView, me.isSuccess, router]);
   const title =
     surface.kind === "inbox"
-      ? "CRM inbox"
+      ? t("crmClients.title.inbox")
       : surface.kind === "analytics"
-        ? "CRM analytics"
+        ? t("crmClients.title.analytics")
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.nav") ?? "Settings")
-          : i18n?.locale === "ru"
-            ? "Клиенты"
-            : "Clients";
+          : t("crmClients.title.clients");
   const subtitle =
     surface.kind === "inbox"
-      ? "Telegram conversations, clients and follow-up."
+      ? t("crmClients.subtitle.inbox")
       : surface.kind === "analytics"
-        ? "Client growth, buyers, conversion, and average order value."
+        ? t("crmClients.subtitle.analytics")
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.description") ??
             "Manage Telegram accounts and CRM import settings.")
@@ -79,14 +80,14 @@ export function CrmWorkspace({
   if (!me.data)
     return (
       <AppShell>
-        <LoadingState text="Loading CRM access…" />
+        <LoadingState text={t("crmClients.access.loading")} />
       </AppShell>
     );
   if (!hasCrmView && !(hasLeadView && surface.kind === "contacts"))
     return (
       <AppShell>
         <p className="rounded-xl border border-amber-800 bg-amber-950/25 p-4 text-sm text-amber-200">
-          CRM access is not enabled for this workspace role.
+          {t("crmClients.access.role")}
         </p>
       </AppShell>
     );
@@ -100,7 +101,7 @@ export function CrmWorkspace({
             action={
               <div className="flex flex-wrap gap-2">
                 <Button className="h-11" onClick={() => setAddingSale(true)}>
-                  <Plus size={18} /> Sell ad
+                  <Plus size={18} /> {t("crmClients.sellAd")}
                 </Button>
               </div>
             }
@@ -112,7 +113,10 @@ export function CrmWorkspace({
           />
         </div>}
         {surface.kind === "settings" ? (
-          <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
+          <>
+            <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
+            {permissions.canSendManual && <CrmBlockedChatsPanel />}
+          </>
         ) : null}
         {surface.kind === "contacts" ? (
           <CrmClientViews
@@ -146,7 +150,7 @@ export function CrmWorkspace({
             </div>
           ) : (
             <p className="rounded-xl border border-amber-800 bg-amber-950/25 p-4 text-sm text-amber-200">
-              Inbox requires permission to view all CRM contacts.
+              {t("crmClients.access.inbox")}
             </p>
           )
         ) : null}
