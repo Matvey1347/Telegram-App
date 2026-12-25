@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import russian from "@/i18n/locales/ru/channel-windows";
 import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
@@ -102,6 +102,19 @@ describe("signing a Telegram account in from its card", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Войти по коду" })).toBeNull();
     expect(screen.getByText(/вход только по QR/)).toBeInTheDocument();
+  });
+
+  it("offers QR to a switched-off account only where the stand says it may sign in", () => {
+    card({ status: "disabled" });
+    expect(screen.queryByRole("button", { name: "Войти по QR" })).toBeNull();
+    cleanup();
+    const actions = card({
+      status: "disabled",
+      localStandLogin: true,
+      codeLoginUnavailable: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Войти по QR" }));
+    expect(actions.onRefreshQr).toHaveBeenCalledTimes(1);
   });
 
   it("does not warn about a closed server on a connected account", () => {

@@ -154,7 +154,9 @@ export function TelegramMtprotoAccountCard({
         {canManage && !loginClosed ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {account.status === "pending" ||
-            (account.status === "error" && !sessionRefreshRequired) ? (
+            (account.status === "error" && !sessionRefreshRequired) ||
+            // A stand's copy switches every account off.
+            (account.status === "disabled" && account.localStandLogin) ? (
               <>
                 <Button onClick={onRefreshQr}>
                   {say("channelWindows.accountLoginQr")}
