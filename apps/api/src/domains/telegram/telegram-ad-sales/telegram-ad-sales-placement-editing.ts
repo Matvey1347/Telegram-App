@@ -32,6 +32,7 @@ import {
   soldAdSalesTerms,
 } from './telegram-ad-sales-format-aliases';
 import {
+  assertOwnPosts,
   chosenPlacementFormat,
   managedPostDeleteAfterHours,
   moveManagedPostToFormat,
@@ -186,6 +187,7 @@ export async function updatePlacement(
   // Validate before any Telegram reschedule. Recheck in the write transaction
   // to reject allocations added concurrently with this financial edit.
   await guardFinance(operations.prisma);
+  await assertOwnPosts(operations.prisma, placement, dto);
   const format = await chosenPlacementFormat(operations.prisma, placement, dto);
   const freshMissed =
     dto.status === TelegramAdPlacementStatus.MISSED && placement.status !== TelegramAdPlacementStatus.MISSED;
@@ -201,7 +203,8 @@ export async function updatePlacement(
     !placement.publishedAt &&
     placement.managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
     dto.scheduledAt !== undefined &&
-    (scheduleChanged || managedPostScheduleIsOutOfSync) &&
+    // Forms always send the time. A change of the format alone never moves the post in Telegram.
+    (scheduleChanged || (managedPostScheduleIsOutOfSync && !format)) &&
     (placement.status === TelegramAdPlacementStatus.SCHEDULED ||
       placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
     Boolean(placement.managedPostId);
@@ -209,6 +212,17 @@ export async function updatePlacement(
     throw new BadRequestException(
       'Save placement price or currency separately before rescheduling a managed post',
     );
+  }
+  const saveFormat = async (tx: Prisma.TransactionClient) => {
+    if (format && !reschedulesManagedPost) await moveManagedPostToFormat(tx, placement, format, dto.managedPostId === undefined ? undefined : dto.managedPostId || null);
+  };
+  if (reschedulesManagedPost && format) {
+    // Telegram cannot be rolled back, so the format is saved first: an ad that is already
+    // being published refuses the edit here, before its post moves.
+    await operations.prisma.$transaction(async (tx) => {
+      await moveManagedPostToFormat(tx, placement, format);
+      await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data: format });
+    });
   }
   if (reschedulesManagedPost) {
     await operations.telegramManagedPostPublicationService.scheduleManagedPost(
@@ -231,7 +245,7 @@ export async function updatePlacement(
           scheduledAt: new Date(dto.scheduledAt),
         }),
     ...(reschedulesManagedPost ? { scheduledManagedAt: nextScheduledAt } : {}),
-    ...format,
+    ...(reschedulesManagedPost ? {} : format),
     ...(scheduleChanged && placement.publishedAt && !placement.deletedAt
       ? {
           plannedDeleteAt: calculateAdPlacementDeleteAt({
@@ -260,9 +274,6 @@ export async function updatePlacement(
     ...(postLinkChanged ? clearPlacementCreative : {}),
     ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
-  };
-  const saveFormat = async (tx: Prisma.TransactionClient) => {
-    if (format) await moveManagedPostToFormat(tx, placement, format);
   };
   let notificationIds: string[] = [];
   const updated = freshMissed
@@ -372,6 +383,8 @@ export async function createManagedPostFromPlacement(
   const placement = sale.placements.find((item: any) => item.id === placementId);
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
   const alreadyLinked = () => new ConflictException('Placement already has a managed post');
+  const changedMeanwhile = () =>
+    new ConflictException('The placement got a post or another format meanwhile. Reload the deal.');
   if (placement.managedPostId) throw alreadyLinked();
   const deleteAfterHours = managedPostDeleteAfterHours({
     deleteAfterHours: placement.deleteAfterHoursSnapshot,
@@ -405,10 +418,17 @@ export async function createManagedPostFromPlacement(
       // second post.
       onCreated: async (tx, postId) => {
         const linked = await tx.telegramAdSalePlacement.updateMany({
-          where: { id: placementId, workspaceId, managedPostId: null },
+          where: {
+            id: placementId,
+            workspaceId,
+            managedPostId: null,
+            // The post was made with this removal time; the format may have changed since.
+            deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+            isPermanentSnapshot: placement.isPermanentSnapshot,
+          },
           data: { managedPostId: postId, ...creative },
         });
-        if (linked.count !== 1) throw alreadyLinked();
+        if (linked.count !== 1) throw changedMeanwhile();
       },
     },
   );

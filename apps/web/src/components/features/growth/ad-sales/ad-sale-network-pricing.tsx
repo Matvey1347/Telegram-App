@@ -48,6 +48,16 @@ export function useAdSaleNetworkPricing({
     setTotalEdited(false);
   }, [open]);
 
+  // Without a list price the total is only what was typed: the price of a format chosen before must not stay.
+  const typedPrice = placements.length === 1
+    ? placements[0].agreedPriceManuallyEdited ? placements[0].agreedPrice : ""
+    : totalEdited ? null : "";
+  useEffect(() => {
+    if (!open || mode !== "total" || recommendedTotal > 0 || typedPrice === null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTotalPrice(typedPrice);
+  }, [mode, open, recommendedTotal, typedPrice]);
+
   useEffect(() => {
     if (
       mode !== "total" ||

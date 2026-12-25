@@ -39,9 +39,13 @@ function setup(
   return { choose, findFirst };
 }
 
-const terms = (topDurationMinutesSnapshot: number) => ({
+/** The time on top alone: the sold feed and removal are not part of the change. */
+const top = (topDurationMinutesSnapshot: number) => ({
   telegramAdProductId: 'format-48',
   topDurationMinutesSnapshot,
+});
+const terms = (topDurationMinutesSnapshot: number) => ({
+  ...top(topDurationMinutesSnapshot),
   feedDurationHoursSnapshot: 48,
   deleteAfterHoursSnapshot: 48,
   isPermanentSnapshot: false,
@@ -50,14 +54,14 @@ const terms = (topDurationMinutesSnapshot: number) => ({
 describe('chosenPlacementFormat', () => {
   it('switches between 1/48 and 2/48 without leaving the channel format', async () => {
     await expect(setup().choose({ topDurationMinutes: 120 })).resolves.toEqual(
-      terms(120),
+      top(120),
     );
     await expect(
       setup({ topDurationMinutesSnapshot: 120 }).choose({
         telegramAdProductId: 'format-48',
         topDurationMinutes: 60,
       }),
-    ).resolves.toEqual(terms(60));
+    ).resolves.toEqual(top(60));
   });
 
   it('takes one hour on top when another format is chosen without a time', async () => {
@@ -81,31 +85,83 @@ describe('chosenPlacementFormat', () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 
-  it("finds the deal's own format when it is off sale, but no other one", async () => {
-    const own = setup();
-    await own.choose({ topDurationMinutes: 120 });
-    expect(own.findFirst.mock.calls).toEqual([
-      [{ where: expect.not.objectContaining({ isActive: true }) as object }],
-    ]);
+  it('changes only the time on top of the same format and never reads its present terms', async () => {
+    // Sold with 48 hours; the channel's format was changed to 24 hours since.
+    const { choose, findFirst } = setup(
+      { feedDurationHoursSnapshot: 48, deleteAfterHoursSnapshot: 48 },
+      { ...product48, feedDurationHours: 24, deleteAfterHours: 24 },
+    );
+    for (const minutes of [120, 180, 45])
+      await expect(
+        choose({
+          telegramAdProductId: 'format-48',
+          topDurationMinutes: minutes,
+          feedDurationHours: 24,
+        }),
+      ).resolves.toEqual(top(minutes));
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('finds another format only while it is on sale in this channel', async () => {
     const other = setup({}, null);
     await expect(
       other.choose({ telegramAdProductId: 'format-72' }),
     ).rejects.toThrow('not found');
     expect(other.findFirst.mock.calls).toEqual([
-      [{ where: expect.objectContaining({ isActive: true }) as object }],
+      [
+        {
+          where: {
+            id: 'format-72',
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
+            isActive: true,
+          },
+        },
+      ],
     ]);
   });
 
-  it.each([120, 180, 45])(
-    'takes %s minutes on top for any format',
-    async (top) => {
-      await expect(
-        setup({}, { ...product48, name: '1/72' }).choose({
-          topDurationMinutes: top,
-        }),
-      ).resolves.toEqual(terms(top));
-    },
-  );
+  it('turns "no auto-delete" of a deal without a format into 48 hours', async () => {
+    const permanent = {
+      telegramAdProductId: null,
+      feedDurationHoursSnapshot: null,
+      deleteAfterHoursSnapshot: null,
+      isPermanentSnapshot: true,
+    };
+    // What the web sends: the feed alone, without `isPermanent: false`.
+    await expect(
+      setup(permanent).choose({
+        telegramAdProductId: null,
+        feedDurationHours: 48,
+      }),
+    ).resolves.toEqual({ ...terms(60), telegramAdProductId: null });
+  });
+
+  it('clears the feed of a deal without a format only when that is said', async () => {
+    const sold = {
+      telegramAdProductId: null,
+      topDurationMinutesSnapshot: 60,
+      feedDurationHoursSnapshot: 48,
+      deleteAfterHoursSnapshot: 48,
+      isPermanentSnapshot: false,
+    };
+    await expect(
+      setup(sold).choose({
+        telegramAdProductId: null,
+        feedDurationHours: null,
+      }),
+    ).resolves.toEqual({
+      telegramAdProductId: null,
+      topDurationMinutesSnapshot: null,
+      feedDurationHoursSnapshot: null,
+      deleteAfterHoursSnapshot: null,
+      isPermanentSnapshot: false,
+    });
+    // A tab opened before this change sends the empty format with every save.
+    await expect(
+      setup(sold).choose({ telegramAdProductId: null }),
+    ).resolves.toBeUndefined();
+  });
 
   it('takes a feed the channel has no format for, and one hour on top', async () => {
     const { choose, findFirst } = setup();
@@ -134,7 +190,7 @@ describe('chosenPlacementFormat', () => {
 
   it.each([
     [{ feedDurationHours: 72 }, { feedDurationHoursSnapshot: 72 }],
-    [{ topDurationMinutes: 120 }, { feedDurationHoursSnapshot: 48 }],
+    [{ topDurationMinutes: 120 }, { topDurationMinutesSnapshot: 120 }],
     [
       { isPermanent: true },
       { feedDurationHoursSnapshot: null, isPermanentSnapshot: true },

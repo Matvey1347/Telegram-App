@@ -21,6 +21,9 @@ export function withEveryFeed(productsByChannelId: Record<string, TelegramAdProd
   }));
 }
 
+/** A feed outside the channel's price list has no price to ask for: it is written by hand. */
+export const isPricelessFormat = (id: string) => id.startsWith(FEED);
+
 type SoldFormat = Pick<TelegramAdSalePlacement, "telegramAdProductId" | "feedDurationHoursSnapshot" | "isPermanentSnapshot">;
 
 /** The format an existing placement was sold in; a deal without a format of the channel is named by its feed. */
@@ -52,5 +55,8 @@ export function adFormatRequest(id: string | null | undefined, topMinutes?: numb
   const top = topMinutes ? { topDurationMinutes: topMinutes } : {};
   if (!id?.startsWith(FEED)) return { telegramAdProductId: id || null, ...top };
   const feed = id.slice(FEED.length);
-  return { telegramAdProductId: null, ...(feed === "permanent" ? { isPermanent: true } : { feedDurationHours: Number(feed) }), ...top };
+  if (feed === "permanent") return { telegramAdProductId: null, isPermanent: true, ...top };
+  // Hours of a removed format of the channel (36, say) are not a choice of the server: unnamed, they stay as sold.
+  const hours = AD_FEED_HOURS.find((item) => item === Number(feed));
+  return { telegramAdProductId: null, ...(hours ? { feedDurationHours: hours } : {}), ...top };
 }

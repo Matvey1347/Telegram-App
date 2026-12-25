@@ -46,7 +46,7 @@ type SaveDraft = {
     manualPriceReason: string | null;
     telegramAdProductId?: string | null;
     topDurationMinutes?: number;
-    feedDurationHours?: number;
+    feedDurationHours?: number | null;
     isPermanent?: boolean;
     managedPostDraft?: PlacementManagedPostDraft;
     postAttachment?: { telegramPostUrl?: string; telegramPostId?: string };
@@ -164,8 +164,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   // Payments whose allocations the user edited by hand; their allocations no longer follow the amount.
   const [explicitAllocationIds, setExplicitAllocationIds] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const productsByChannelId = useMemo(() => withEveryFeed(props.productsByChannelId, () => props.sale?.settlementCurrency ?? "",
-    props.sale?.placements.map((placement) => placement.telegramChannelId)), [props.productsByChannelId, props.sale]);
+  const productsByChannelId = useMemo(() => !v2 ? props.productsByChannelId : withEveryFeed(props.productsByChannelId, () => props.sale?.settlementCurrency ?? "",
+    props.sale?.placements.map((placement) => placement.telegramChannelId)), [props.productsByChannelId, props.sale, v2]);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [origin, setOrigin] = useState<TelegramAdSale["origin"]>("DIRECT");
   const [sellerMemberId, setSellerMemberId] = useState("");
@@ -459,7 +459,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             currency: original?.currency ?? sale.settlementCurrency,
             manualPriceReason: p.manualPriceReason.trim() || null,
             ...(original && (p.telegramAdProductId !== placementFormatId(original) || p.topDurationMinutes !== original.topDurationMinutesSnapshot)
-              ? adFormatRequest(p.telegramAdProductId, p.topDurationMinutes) : {}),
+              // "No format" is said in so many words: the server keeps a sold feed that an edit does not name.
+              ? { ...adFormatRequest(p.telegramAdProductId, p.topDurationMinutes), ...(p.telegramAdProductId ? {} : { feedDurationHours: null }) } : {}),
             ...(managedPostDraft && receivesPost(p.id) ? { managedPostDraft } : {}),
             ...(postAttachment && receivesPost(p.id) ? { postAttachment } : {}),
           };

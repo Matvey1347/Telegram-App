@@ -35,6 +35,71 @@ export function managedPostDeleteAfterHours(terms: {
       ) ?? null);
 }
 
+type PlacementFormat = {
+  telegramAdProductId: string | null;
+  topDurationMinutesSnapshot: number | null;
+  /** Missing when only the time on top changes: the sold feed and removal stay. */
+  feedDurationHoursSnapshot?: number | null;
+  deleteAfterHoursSnapshot?: number | null;
+  isPermanentSnapshot?: boolean;
+};
+
+/** What an edit asks for; undefined when it leaves the sold terms as they are. */
+async function requestedFormat(
+  prisma: Pick<PrismaService, 'telegramAdProduct'>,
+  placement: TelegramAdSalePlacement,
+  dto: { telegramAdProductId?: string | null } & AdFormatChoice,
+): Promise<PlacementFormat | undefined> {
+  const productId =
+    dto.telegramAdProductId === undefined
+      ? placement.telegramAdProductId
+      : dto.telegramAdProductId || null;
+  const sameProduct = productId === placement.telegramAdProductId;
+  const namesFeed =
+    dto.feedDurationHours !== undefined || dto.isPermanent != null;
+  if (sameProduct && (productId || !namesFeed)) {
+    // The price list may have changed since the sale: only the top moves.
+    return dto.topDurationMinutes == null ||
+      dto.topDurationMinutes === placement.topDurationMinutesSnapshot
+      ? undefined
+      : {
+          telegramAdProductId: productId,
+          topDurationMinutesSnapshot: dto.topDurationMinutes,
+        };
+  }
+  if (!productId) {
+    // A named feed replaces the old one as a whole, "no auto-delete" included;
+    // `feedDurationHours: null` alone clears the format.
+    const cleared = dto.feedDurationHours == null && dto.isPermanent !== true;
+    const terms = soldAdSalesTerms(null, {
+      ...dto,
+      topDurationMinutes:
+        dto.topDurationMinutes ??
+        (sameProduct && !cleared ? placement.topDurationMinutesSnapshot : null),
+    });
+    return sameProduct &&
+      terms.topDurationMinutesSnapshot ===
+        placement.topDurationMinutesSnapshot &&
+      terms.feedDurationHoursSnapshot === placement.feedDurationHoursSnapshot &&
+      terms.isPermanentSnapshot === placement.isPermanentSnapshot
+      ? undefined
+      : { telegramAdProductId: null, ...terms };
+  }
+  const product = await prisma.telegramAdProduct.findFirst({
+    where: {
+      id: productId,
+      workspaceId: placement.workspaceId,
+      telegramChannelId: placement.telegramChannelId,
+      isActive: true,
+    },
+  });
+  if (!product) throw new NotFoundException('Telegram ad product not found');
+  return {
+    telegramAdProductId: product.id,
+    ...soldAdSalesTerms(currentAdSalesProduct(product), dto),
+  };
+}
+
 /**
  * The new terms of a placement when an edit chooses another format, otherwise
  * undefined. Sending the same format again is not a new sale: the deal keeps
@@ -45,62 +110,47 @@ export async function chosenPlacementFormat(
   placement: TelegramAdSalePlacement,
   dto: { telegramAdProductId?: string | null } & AdFormatChoice,
 ) {
-  const productId =
-    dto.telegramAdProductId === undefined
-      ? placement.telegramAdProductId
-      : dto.telegramAdProductId || null;
-  const sameFormat = productId === placement.telegramAdProductId;
-  const sameTop =
-    dto.topDurationMinutes == null ||
-    dto.topDurationMinutes === placement.topDurationMinutesSnapshot;
-  // A deal without a format of the channel carries its own feed: an edit that
-  // names none keeps it.
-  const choice: AdFormatChoice =
-    productId || !sameFormat
-      ? dto
-      : {
-          topDurationMinutes:
-            dto.topDurationMinutes ?? placement.topDurationMinutesSnapshot,
-          isPermanent: dto.isPermanent ?? placement.isPermanentSnapshot,
-          feedDurationHours:
-            dto.feedDurationHours ??
-            (dto.isPermanent == null
-              ? placement.feedDurationHoursSnapshot
-              : null),
-        };
-  if (sameFormat && sameTop && productId) return undefined;
-  const stored = productId
-    ? await prisma.telegramAdProduct.findFirst({
-        where: {
-          id: productId,
-          workspaceId: placement.workspaceId,
-          telegramChannelId: placement.telegramChannelId,
-          // A format that is off sale can still be the deal's own one.
-          ...(sameFormat ? {} : { isActive: true }),
-        },
-      })
-    : null;
-  if (productId && !stored)
-    throw new NotFoundException('Telegram ad product not found');
-  const terms = soldAdSalesTerms(
-    stored && currentAdSalesProduct(stored),
-    choice,
-  );
+  const format = await requestedFormat(prisma, placement, dto);
   if (
-    sameFormat &&
-    terms.topDurationMinutesSnapshot === placement.topDurationMinutesSnapshot &&
-    terms.feedDurationHoursSnapshot === placement.feedDurationHoursSnapshot &&
-    terms.isPermanentSnapshot === placement.isPermanentSnapshot
-  )
-    return undefined;
-  if (
-    placement.publishedAt ||
-    placement.telegramPostId ||
-    placement.deletedAt ||
-    !UNPUBLISHED_STATUSES.includes(placement.status)
+    format &&
+    (placement.publishedAt ||
+      placement.telegramPostId ||
+      placement.deletedAt ||
+      !UNPUBLISHED_STATUSES.includes(placement.status))
   )
     throw published();
-  return { telegramAdProductId: stored?.id ?? null, ...terms };
+  return format;
+}
+
+/** Posts an edit links must be posts of the placement's own channel. */
+export async function assertOwnPosts(
+  prisma: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
+  placement: Pick<
+    TelegramAdSalePlacement,
+    'workspaceId' | 'telegramChannelId' | 'managedPostId' | 'telegramPostId'
+  >,
+  dto: { managedPostId?: string | null; telegramPostId?: string | null },
+) {
+  const own = (id: string) => ({
+    where: {
+      id,
+      workspaceId: placement.workspaceId,
+      telegramChannelId: placement.telegramChannelId,
+    },
+    select: { id: true },
+  });
+  if (
+    dto.managedPostId &&
+    dto.managedPostId !== placement.managedPostId &&
+    !(await prisma.telegramManagedPost.findFirst(own(dto.managedPostId)))
+  )
+    throw new NotFoundException('Managed post not found');
+  if (
+    dto.telegramPostId &&
+    dto.telegramPostId !== placement.telegramPostId &&
+    !(await prisma.telegramPost.findFirst(own(dto.telegramPostId)))
+  )
+    throw new NotFoundException('Telegram post not found');
 }
 
 /**
@@ -112,11 +162,16 @@ export async function chosenPlacementFormat(
  */
 export async function moveManagedPostToFormat(
   tx: Prisma.TransactionClient,
-  placement: Pick<TelegramAdSalePlacement, 'id' | 'managedPostId'>,
-  format: {
-    deleteAfterHoursSnapshot: number | null;
-    isPermanentSnapshot: boolean;
-  },
+  placement: Pick<
+    TelegramAdSalePlacement,
+    'id' | 'managedPostId' | 'workspaceId' | 'telegramChannelId'
+  >,
+  format: Pick<
+    PlacementFormat,
+    'deleteAfterHoursSnapshot' | 'isPermanentSnapshot'
+  >,
+  /** The post the same edit links instead of the current one. */
+  managedPostId = placement.managedPostId,
 ) {
   const free = await tx.$queryRaw<unknown[]>`
     SELECT 1 FROM "TelegramAdSalePlacement"
@@ -126,15 +181,17 @@ export async function moveManagedPostToFormat(
       AND "publishedAt" IS NULL AND "telegramPostId" IS NULL AND "deletedAt" IS NULL
     FOR NO KEY UPDATE SKIP LOCKED`;
   if (!free.length) throw published();
-  if (!placement.managedPostId) return;
+  if (!managedPostId || !('deleteAfterHoursSnapshot' in format)) return;
   const hours = managedPostDeleteAfterHours({
-    deleteAfterHours: format.deleteAfterHoursSnapshot,
-    isPermanent: format.isPermanentSnapshot,
+    deleteAfterHours: format.deleteAfterHoursSnapshot ?? null,
+    isPermanent: format.isPermanentSnapshot === true,
   });
   const changed = await tx.$executeRaw`
     WITH free AS (
       SELECT post."id" FROM "TelegramManagedPost" AS post
-      WHERE post."id" = ${placement.managedPostId}
+      WHERE post."id" = ${managedPostId}
+        AND post."workspaceId" = ${placement.workspaceId}
+        AND post."telegramChannelId" = ${placement.telegramChannelId}
         AND post."status" IN ('DRAFT', 'SCHEDULED', 'FAILED')
         AND post."telegramRemoteStatus" <> 'PUBLISHED'
         AND post."publishedAt" IS NULL AND post."telegramPostId" IS NULL
