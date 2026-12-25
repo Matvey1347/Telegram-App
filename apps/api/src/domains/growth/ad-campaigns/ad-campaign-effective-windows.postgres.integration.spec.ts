@@ -36,11 +36,11 @@ integration('campaign invite windows in PostgreSQL', () => {
         placementDate: new Date(`${date}T00:00:00Z`),
       },
     });
-  const link = (adCampaignId: string, requestedCount: number, joinedCount = 0) =>
+  const link = (adCampaignId: string, requestedCount: number, joinedCount = 0, suffix = '') =>
     db.telegramInviteLink.create({
       data: {
         workspaceId, telegramChannelId: channelId, adCampaignId, name: 'L',
-        url: `https://t.me/+${adCampaignId}`, joinedCount, requestedCount,
+        url: `https://t.me/+${adCampaignId}${suffix}`, joinedCount, requestedCount,
         lastSyncedAt: new Date(),
       },
     });
@@ -65,6 +65,28 @@ integration('campaign invite windows in PostgreSQL', () => {
     await db.adCampaignInviteLinkWindow.delete({ where: { id: automatic.id } });
     expect((await loadDueCampaignInviteWindows(prisma(), workspaceId, [channelId], new Date())).size).toBe(0);
     expect(await db.adCampaignInviteLinkWindow.count({ where: { adCampaignId: only.id } })).toBe(0);
+  });
+
+  it('recognizes earlier owners from primary links, snapshots and windows, but not equal or later dates', async () => {
+    const earlier = await campaign('earlier', '2026-11-01');
+    const current = await campaign('current', '2026-12-07');
+    const same = await campaign('same date', '2026-12-07');
+    const later = await campaign('later', '2026-12-08');
+    const primary = await link(current.id, 1);
+    const snapshot = await link(current.id, 1, 0, 'snapshot');
+    const held = await link(current.id, 1, 0, 'held');
+    const notEarlier = await link(current.id, 1, 0, 'later');
+    await db.adCampaign.update({ where: { id: earlier.id }, data: { telegramInviteLinkId: primary.id } });
+    await db.adCampaign.update({ where: { id: same.id }, data: { telegramInviteLinkId: notEarlier.id } });
+    await db.telegramInviteLinkSnapshot.create({ data: {
+      workspaceId, telegramChannelId: channelId, inviteLinkId: snapshot.id,
+      adCampaignId: earlier.id, syncedAt: new Date('2026-11-02T00:00:00Z'),
+    } });
+    await window(earlier.id, held.id, 1);
+    await window(later.id, notEarlier.id, 1);
+    const expected = await Promise.all([primary, snapshot, held, notEarlier].map((item) => window(current.id, item.id, 1)));
+
+    expect(await loadEffectiveWindowIds(prisma(), [current.id])).toEqual(new Set(expected.slice(0, 3).map(({ id }) => id)));
   });
 
   it('does not count an earlier campaign twice when its link moves on before any sync', async () => {

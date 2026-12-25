@@ -8,17 +8,17 @@ const startOf = (alias: Prisma.Sql) =>
 
 /** The link served an earlier campaign than `c`, so `c` must not be credited with what that one brought. */
 function linkReusedSql(linkId: Prisma.Sql) {
-  return Prisma.sql`EXISTS (
-    SELECT 1 FROM "AdCampaign" earlier
-    WHERE earlier."workspaceId" = c."workspaceId" AND earlier.id <> c.id
-      AND ${startOf(Prisma.sql`earlier`)} < ${startOf(Prisma.sql`c`)}
-      AND (
-        earlier."telegramInviteLinkId" = ${linkId}
-        OR EXISTS (SELECT 1 FROM "TelegramInviteLinkSnapshot" seen
-          WHERE seen."inviteLinkId" = ${linkId} AND seen."adCampaignId" = earlier.id)
-        OR EXISTS (SELECT 1 FROM "AdCampaignInviteLinkWindow" held
-          WHERE held."inviteLinkId" = ${linkId} AND held."adCampaignId" = earlier.id)
-      )
+  const earlier = Prisma.sql`earlier."workspaceId" = c."workspaceId" AND earlier.id <> c.id
+    AND ${startOf(Prisma.sql`earlier`)} < ${startOf(Prisma.sql`c`)}`;
+  return Prisma.sql`(
+    EXISTS (SELECT 1 FROM "AdCampaign" earlier
+      WHERE earlier."telegramInviteLinkId" = ${linkId} AND ${earlier})
+    OR EXISTS (SELECT 1 FROM "TelegramInviteLinkSnapshot" seen
+      JOIN "AdCampaign" earlier ON earlier.id = seen."adCampaignId"
+      WHERE seen."inviteLinkId" = ${linkId} AND seen."adCampaignId" <> c.id AND ${earlier})
+    OR EXISTS (SELECT 1 FROM "AdCampaignInviteLinkWindow" held
+      JOIN "AdCampaign" earlier ON earlier.id = held."adCampaignId"
+      WHERE held."inviteLinkId" = ${linkId} AND held."adCampaignId" <> c.id AND ${earlier})
   )`;
 }
 
@@ -78,17 +78,19 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   campaigns: C[],
 ): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
-  const [effective, botShares] = await Promise.all([
-    loadEffectiveWindowIds(prisma, [...new Set(linked.map(({ id }) => id))]),
+  const ids = [...new Set(linked.map(({ id }) => id))];
+  const [windows, botShares] = await Promise.all([
+    ids.length ? prisma.$queryRaw<Array<{
+      adCampaignId: string; inviteLinkId: string; fromDate: string; currentRequests: boolean;
+      timezone: string; joinedCount: number | null; pendingCount: number | null;
+    }>>`
+      SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
+        w."joinedCount", w."pendingCount"
+      FROM "AdCampaignInviteLinkWindow" w JOIN "AdCampaign" c ON c.id = w."adCampaignId"
+      WHERE c.id IN (${Prisma.join(ids)}) AND ${effectiveWindowSql}
+    ` : Promise.resolve([]),
     campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
   ]);
-  const windows = effective.size ? await prisma.adCampaignInviteLinkWindow.findMany({
-    where: { id: { in: [...effective] } },
-    select: {
-      adCampaignId: true, inviteLinkId: true, fromDate: true, currentRequests: true, timezone: true,
-      joinedCount: true, pendingCount: true,
-    },
-  }) : [];
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
   return campaigns.map((campaign) => {
     const botRequests = botShares.get(campaign.id) ?? 0;

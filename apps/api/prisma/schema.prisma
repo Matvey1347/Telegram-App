@@ -3782,6 +3782,7 @@ model AdCampaign {
 
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceCreativeId])
+  @@index([telegramInviteLinkId])
   @@index([workspaceId, telegramChannelId, excludeFromAnalytics], map: "AdCampaign_workspace_channel_analytics_idx")
 }
 
