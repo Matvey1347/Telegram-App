@@ -9,6 +9,8 @@ import type {
 import {
   holdsTopUpReport,
   mergeRunSummaries,
+  needsOwnerNow,
+  TOP_UP_REPORT_MAX_WAIT_MS,
 } from './telegram-ai-posting-autopilot-report-rollup';
 import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 
@@ -19,7 +21,8 @@ const CLAIM_MS = 5 * 60_000;
 const MAX_RETRY_DELAY_MS = 60 * 60_000;
 export const REPORT_STAGE = 'REPORT';
 
-type ReportMeta = { batchId?: string; sendId?: string; release?: boolean };
+/** `parked`: this channel is finished and waits for the other channels of its workspace. */
+type ReportMeta = { batchId?: string; sendId?: string; release?: boolean; parked?: boolean };
 
 /** Created with the run, so the batch knows which channels are still working. */
 export function waitingReportStage(batchId: string) {
@@ -29,6 +32,28 @@ export function waitingReportStage(batchId: string) {
     },
   };
 }
+
+const reportRowSelect = {
+  id: true,
+  runId: true,
+  status: true,
+  attempt: true,
+  startedAt: true,
+  createdAt: true,
+  metadata: true,
+  run: { select: { workspaceId: true, telegramChannelId: true, summary: true } },
+} as const;
+
+type ReportRow = {
+  id: string;
+  runId: string;
+  status: string;
+  attempt: number;
+  startedAt: Date;
+  createdAt: Date;
+  metadata: unknown;
+  run: { workspaceId: string; telegramChannelId: string; summary: unknown };
+};
 
 function openStages() {
   return {
@@ -69,23 +94,12 @@ export class AutopilotReportOutbox {
       where: openStages(),
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 500,
-      select: {
-        id: true,
-        runId: true,
-        status: true,
-        attempt: true,
-        startedAt: true,
-        createdAt: true,
-        metadata: true,
-        run: {
-          select: { workspaceId: true, telegramChannelId: true, summary: true },
-        },
-      },
+      select: reportRowSelect,
     });
     const groups = new Map<string, typeof rows>();
     for (const row of rows) {
       const meta = row.metadata as ReportMeta | null;
-      const key = `${row.run.workspaceId}:${meta?.sendId ?? meta?.batchId}`;
+      const key = `${row.run.workspaceId}:${meta?.sendId ?? (meta?.parked ? 'parked' : meta?.batchId)}`;
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
     for (const group of groups.values()) {
@@ -161,21 +175,81 @@ export class AutopilotReportOutbox {
     return due;
   }
 
+  /** Another channel of the workspace is running now or is still filling its stock. */
+  private async othersBusy(workspaceId: string, own: string[]) {
+    const unfinished = await this.prisma.telegramAiPostingAutopilotStage.findMany({
+      where: {
+        stage: REPORT_STAGE,
+        status: 'DEFERRED',
+        createdAt: { gte: new Date(Date.now() - TOP_UP_REPORT_MAX_WAIT_MS) },
+        run: { workspaceId, telegramChannelId: { notIn: own } },
+      },
+      take: 500,
+      select: { run: { select: { telegramChannelId: true } } },
+    });
+    const busy = await this.prisma.telegramAiPostingSettings.findFirst({
+      where: {
+        workspaceId,
+        telegramChannelId: { notIn: own },
+        OR: [
+          { autopilotLeaseExpiresAt: { gt: new Date() } },
+          {
+            autopilotEnabled: true,
+            telegramChannelId: { in: unfinished.map(({ run }) => run.telegramChannelId) },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    return Boolean(busy);
+  }
+
+  /**
+   * One report for the whole workspace: finished channels wait for the others, a day at most.
+   * Returns the rows to send now, or null when they were parked.
+   */
+  private async joinWorkspace<Row extends ReportRow>(ready: Row[]): Promise<ReportRow[] | null> {
+    const results = ready.map(({ run }) => run.summary as RunNotificationSummary);
+    if (
+      ready.some((row) => (row.metadata as ReportMeta | null)?.release) ||
+      results.some(needsOwnerNow)
+    )
+      return ready;
+    const { workspaceId } = ready[0].run;
+    const own = ready.map(({ run }) => run.telegramChannelId);
+    // An unfinished top-up reaches this point only after its day of waiting is over.
+    const expired = results.some(({ topUpPending }) => topUpPending) ||
+      ready.some(({ createdAt }) => Date.now() - +createdAt >= TOP_UP_REPORT_MAX_WAIT_MS);
+    if (!expired && (await this.othersBusy(workspaceId, own))) {
+      await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+        where: { id: { in: ready.map(({ id }) => id) }, status: 'PENDING' },
+        data: {
+          startedAt: new Date(Date.now() + REPORT_WAIT_MS),
+          metadata: { parked: true },
+        },
+      });
+      return null;
+    }
+    const parked = await this.prisma.telegramAiPostingAutopilotStage.findMany({
+      where: {
+        stage: REPORT_STAGE,
+        status: 'PENDING',
+        metadata: { path: ['parked'], equals: true },
+        run: { workspaceId },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 500,
+      select: reportRowSelect,
+    });
+    const known = new Set(ready.map(({ id }) => id));
+    const joined: ReportRow[] = parked.filter(({ id }) => !known.has(id));
+    for (const row of joined)
+      row.run.summary = await readRunSummary(this.prisma, { ...row.run, runId: row.runId });
+    return [...joined, ...ready].sort((a, b) => +a.createdAt - +b.createdAt);
+  }
+
   private async deliver(
-    group: {
-      id: string;
-      runId: string;
-      status: string;
-      attempt: number;
-      startedAt: Date;
-      createdAt: Date;
-      metadata: unknown;
-      run: {
-        workspaceId: string;
-        telegramChannelId: string;
-        summary: unknown;
-      };
-    }[],
+    group: ReportRow[],
   ) {
     const now = Date.now();
     let ready = group.filter((row) => row.status === 'PENDING');
@@ -196,6 +270,11 @@ export class AutopilotReportOutbox {
       const age = now - +ready[0].createdAt;
       if (age < (reportable ? REPORT_WAIT_MS : AUTOPILOT_LEASE_MS)) return;
     }
+    if (!meta?.sendId && reportable) {
+      const joined = await this.joinWorkspace(ready);
+      if (!joined) return;
+      ready = joined;
+    }
 
     // The claim also freezes the group, so a resend repeats the same report.
     const sendId = meta?.sendId ?? randomUUID();
@@ -207,7 +286,11 @@ export class AutopilotReportOutbox {
         where: {
           id: { in: ids },
           status: 'PENDING',
-          startedAt: { lte: new Date(now) },
+          // A parked row is only waiting for company, so it may be taken early.
+          OR: [
+            { startedAt: { lte: new Date(now) } },
+            { metadata: { path: ['parked'], equals: true } },
+          ],
         },
         data: {
           startedAt: new Date(now + CLAIM_MS),
@@ -229,28 +312,33 @@ export class AutopilotReportOutbox {
       return true;
     });
     if (!claimed) return;
-    const items: { channelId: string; runId: string; result: RunNotificationSummary }[] = [];
+    const byChannel = new Map<string, { runId: string; summaries: RunNotificationSummary[] }>();
     let killedRunWork = false;
     for (const row of ready) {
       const channel = {
         workspaceId: row.run.workspaceId,
         telegramChannelId: row.run.telegramChannelId,
       };
-      const earlier = await this.reportStages(channel, {
-        status: 'ATTACHED',
-        metadata: { path: ['sendId'], equals: sendId },
-      });
-      const summaries: RunNotificationSummary[] = [];
-      for (const { runId, run } of earlier)
-        summaries.push(await readRunSummary(this.prisma, { ...channel, runId, summary: run.summary }));
+      // A parked channel may have run again since: its runs are one line of the report.
+      const seen = byChannel.get(channel.telegramChannelId);
+      const summaries = seen?.summaries ?? [];
+      if (!seen) {
+        const earlier = await this.reportStages(channel, {
+          status: 'ATTACHED',
+          metadata: { path: ['sendId'], equals: sendId },
+        });
+        for (const { runId, run } of earlier)
+          summaries.push(await readRunSummary(this.prisma, { ...channel, runId, summary: run.summary }));
+      }
       summaries.push(row.run.summary as RunNotificationSummary);
       killedRunWork ||= summaries.some(hasKilledRunWork);
-      items.push({
-        channelId: channel.telegramChannelId,
-        runId: row.runId,
-        result: mergeRunSummaries(summaries),
-      });
+      byChannel.set(channel.telegramChannelId, { runId: row.runId, summaries });
     }
+    const items = [...byChannel].map(([channelId, { runId, summaries }]) => ({
+      channelId,
+      runId,
+      result: mergeRunSummaries(summaries),
+    }));
     // Held runs count too: the run that ends a top-up may have saved nothing itself.
     const sent =
       !(killedRunWork || items.some(({ result }) => result.generated || result.errors.length)) ||

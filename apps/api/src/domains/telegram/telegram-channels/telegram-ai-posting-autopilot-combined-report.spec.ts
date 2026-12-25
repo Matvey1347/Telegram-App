@@ -35,7 +35,9 @@ function memoryReportStore() {
     (!where.createdAt?.gte || row.createdAt >= where.createdAt.gte) &&
     (!where.createdAt?.lt || row.createdAt < where.createdAt.lt) &&
     (!where.run || (runs.get(row.runId)!.workspaceId === where.run.workspaceId &&
-      runs.get(row.runId)!.telegramChannelId === where.run.telegramChannelId)) &&
+      (where.run.telegramChannelId?.notIn
+        ? !where.run.telegramChannelId.notIn.includes(runs.get(row.runId)!.telegramChannelId)
+        : !where.run.telegramChannelId || runs.get(row.runId)!.telegramChannelId === where.run.telegramChannelId))) &&
     (!where.OR || where.OR.some((one: object) => matches(row, one)));
   const select = (where: Record<string, any>) =>
     stages
@@ -445,6 +447,62 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     });
     return store.updateRun({ where: { id: `run-${id}` }, data: { telegramChannelId: 'first', summary } });
   };
+
+  // #9930: channels that fill their stock at different times still make one report.
+  describe('waiting for the other channels of the workspace', () => {
+    const start = () => {
+      const context = setup(async () => result('FULL'), ['first']);
+      const emit = jest.fn().mockResolvedValue(true);
+      const outbox = new AutopilotReportOutbox(context.prisma as never, { emitCombinedRunSummary: emit } as never);
+      const finish = async (channelId: string, id: string, summary: object) => {
+        await finished(context.store, id, summary);
+        await context.store.updateRun({ where: { id: `run-${id}` }, data: { telegramChannelId: channelId } });
+        await outbox.flush();
+      };
+      const busy = (value: boolean) =>
+        context.prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(value ? { id: 'x' } : null);
+      return { ...context, emit, outbox, finish, busy };
+    };
+
+    it('sends one report when the last channel is done, a repeated channel is one line', async () => {
+      const { emit, finish, busy, store } = start();
+      busy(true);
+      await finish('a', 'a1', { ...result('FULL'), generated: 5 });
+      await finish('a', 'a2', { ...result('FULL'), generated: 1 });
+      expect(emit).not.toHaveBeenCalled();
+      busy(false);
+      await finish('b', 'b1', { ...result('FULL'), generated: 7 });
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit.mock.calls[0][1].map((item: any) => [item.channelId, item.result.generated])).toEqual([['a', 6], ['b', 7]]);
+      expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+    });
+
+    it('sends the finished channels by themselves when the last one ends without a report', async () => {
+      const { emit, finish, busy, outbox } = start();
+      busy(true);
+      await finish('a', 'a1', result('FULL'));
+      busy(false);
+      clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + REPORT_WAIT_MS + 1);
+      await outbox.flush();
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits a day at most', async () => {
+      const { emit, finish, busy, outbox } = start();
+      busy(true);
+      await finish('a', 'a1', result('FULL'));
+      clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 60 * 60_000 + 1);
+      await outbox.flush();
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('never holds a report that needs the owner', async () => {
+      const { emit, finish, busy } = start();
+      busy(true);
+      await finish('a', 'a1', { ...result('FULL'), errors: ['AI_BUDGET_OR_QUOTA'] });
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it('counts held runs in one report only and resends the same totals', async () => {
     const { prisma, store } = setup(async () => result('FULL'), ['first']);

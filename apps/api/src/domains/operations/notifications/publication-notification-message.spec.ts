@@ -81,15 +81,15 @@ describe('autopilot run report', () => {
 });
 
 describe('combined autopilot report', () => {
-  it('is one compact message for 3 channels with the details in one expandable quote', () => {
+  it('shows the totals first, then every channel with its own expandable quote', () => {
     const channels = ['A', 'B', 'C'].map((title) => ({
       channel: { id: title, title, iconPresentation: null },
       metrics: { ...metrics, costBreakdown: undefined },
     }));
     const lines = autopilotCombinedReportLines(channels);
     const html = publicationNotificationHtml(lines);
-    expect(html.match(/<blockquote expandable>/g)).toHaveLength(1);
-    expect(html.split('<blockquote')[0].split('\n').length).toBeLessThanOrEqual(5);
+    expect(html.match(/<blockquote expandable>/g)).toHaveLength(3);
+    expect(html.split('<blockquote')[0].trim().split('\n')).toHaveLength(5);
     expect(lines[0].text).toBe('Автопилот · 3 канала');
     expect(lines.map(({ text }) => text)).toContain('Расходы · $0.81');
     expect(html).not.toContain('черн.');
@@ -172,16 +172,35 @@ describe('autopilot report failures', () => {
       'Сохранено черновиков · 2',
       'В расписании · +3',
       'Ошибок планирования · 1',
-      'Business',
-      'Запас · 153 · 1 дн.',
-      'Сохранено черновиков · 0 · +0 в расписании · $0.00',
-      'Ошибок планирования · 1 · не удалось поставить пост в расписание',
-      'Second',
-      'Запас · 9 · 4 дн.',
-      'Сохранено черновиков · 2 · +3 в расписании · $0.27',
       'Расходы на неудачные попытки · $0.00',
       'Общее планирование · $0.08',
+      'Business',
+      'Сохранено черновиков · 0',
+      'В расписании · +0',
+      'Расходы · $0.00',
+      'Запас · 153 · 1 дн.',
+      'Ошибок планирования · 1 · не удалось поставить пост в расписание',
+      'Second',
+      'Сохранено черновиков · 2',
+      'В расписании · +3',
+      'Расходы · $0.27',
+      'Запас · 9 · 4 дн.',
     ]);
+  });
+
+  // #9930: every channel looks like its own report and the message stays under Telegram's 100 entities.
+  it.each([9, 10, 14])('gives each of %i channels its own quote within the entity limit', (count) => {
+    const html = publicationNotificationHtml(autopilotCombinedReportLines(
+      Array.from({ length: count }, (_, index) => ({
+        channel: { ...channel, id: String(index), iconPresentation: {
+          type: 'unicode' as const, value: '⭐', name: 'x', telegramCustomEmojiId: '123',
+        } as never },
+        metrics: { ...metrics, errorCount: 1, errorCodes: ['GENERATION_FAILED'] },
+        postsHref: 'https://app.example/posts',
+      })),
+    ));
+    expect(html.match(/<blockquote expandable>/g)).toHaveLength(count + 1);
+    expect(html.match(/<(?:tg-emoji|b|a|blockquote)[ >]/g)!.length).toBeLessThanOrEqual(100);
   });
 
   it('includes the scheduling subtotal when errors have mixed origins', () => {
@@ -212,7 +231,7 @@ describe('autopilot report failures', () => {
       { channel, metrics: failing }, { channel, metrics: business },
     ]));
     expect(combined).toContain(line);
-    expect(combined).toContain(`Сохранено черновиков · 0 · +0 в расписании · ${expected}`);
+    expect(combined).toContain(`Расходы · ${expected}`);
   });
 
   it('names the text length limit as the reason', () => {
