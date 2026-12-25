@@ -1,0 +1,103 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { CrmInboxConversationItem } from "@telegram-system/shared";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getCrmInboxFacets, listCrmInboxConversations } from "@/lib/features/growth/crm-inbox-api";
+import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { I18nProvider } from "@/providers/i18n-provider";
+import { CrmInbox } from "../crm-inbox";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  usePathname: () => "/new/ad-sales/inbox",
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+vi.mock("@/lib/api", () => ({
+  authApi: { me: vi.fn().mockResolvedValue({ workspace: { id: "workspace-one", access: { isOwner: true, permissionKeys: [] } } }) },
+  telegramUserAccountsApi: { list: vi.fn() },
+  telegramAdSalesApi: { listSalesPage: vi.fn() },
+}));
+vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
+  listCrmInboxConversations: vi.fn(),
+  getCrmInboxFacets: vi.fn(),
+}));
+vi.mock("../crm-message-thread", () => ({ CrmMessageThread: () => null }));
+
+const chat = (id: string, title: string) => ({
+  id, workspaceId: "workspace-one", contact: { id: `client-${id}`, displayName: title, stage: "LEAD", nextContactAt: null },
+  peer: { id: "peer", telegramUserId: "1", username: "u", firstName: title, lastName: null, photoUrl: null },
+  account: { id: "account", label: "CRM", username: "crm", photoUrl: null },
+  state: "ACTIVE", lastMessageAt: "2026-10-30T12:00:00Z", lastInboundAt: null, lastOutboundAt: null,
+  unreadCount: 0, ignoreInUnread: false, readState: "READ", lastMessage: null,
+}) as CrmInboxConversationItem;
+
+const requested = () => vi.mocked(listCrmInboxConversations).mock.calls.at(-1)![0];
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
+    <CrmInbox canManage canSendManual conversationId={null} peerId={null} />
+  </QueryClientProvider></I18nProvider>);
+}
+
+describe("CrmInbox in the v2 design", () => {
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
+    vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 534, archived: 9, unread: 21,
+      statuses: { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 15, VP: 12 }, tags: [] });
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [chat("a", "Anna")], nextCursor: "next", hasMore: true });
+  });
+
+  it("opens on All: only chats without a status, counted and paged by the server", async () => {
+    mount();
+    const folders = screen.getByRole("navigation", { name: "Статусы чатов" });
+    expect(await within(folders).findByRole("button", { name: "Все 178" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(folders).queryByRole("button", { name: /Без статуса/ })).toBeNull();
+    await screen.findByRole("option", { name: /Anna/ });
+    expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" });
+    // One page only: the rest loads on scroll instead of pulling every chat into the browser.
+    expect(listCrmInboxConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it("speaks the chosen language on the empty right side", () => {
+    mount();
+    expect(screen.getByRole("heading", { name: "Все переписки в одном месте" })).toBeInTheDocument();
+    expect(screen.getByText("Выберите чат, чтобы прочитать или ответить.")).toBeInTheDocument();
+  });
+
+  it("has no ⋯ filters window and no big Edit button", async () => {
+    mount();
+    await screen.findByRole("option", { name: /Anna/ });
+    expect(screen.queryByRole("button", { name: "Фильтры чатов" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Изменить" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Изм." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Сохранённые сообщения" })).toBeInTheDocument();
+  });
+
+  it("switches the list with a folder and searches across every status", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "VIP 15" }));
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VIP" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Поиск" }), { target: { value: "anna" } });
+    await waitFor(() => expect(requested()).toMatchObject({ search: "anna", clientStatus: undefined }));
+    expect(screen.getByRole("button", { name: "VIP 15" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    expect(screen.getByRole("searchbox", { name: "Поиск" })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "VIP 15" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("opens the Archive from a row above the list and returns to the same folder", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "VIP 15" }));
+    fireEvent.click(screen.getByRole("button", { name: "Архив чатов 9" }));
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ARCHIVED", clientStatus: undefined }));
+    fireEvent.click(screen.getByRole("button", { name: "Вернуться к чатам" }));
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VIP" }));
+  });
+});

@@ -63,7 +63,7 @@ function RoleBadge({ member }: { member: WorkspaceMember }) {
   const { text, roleName } = useWorkspaceText();
   const role = member.role;
   const definition = member.roleDefinition;
-  const label = definition ? roleName(definition.name, definition.systemKey) : text(ROLE_KEYS[role]);
+  const label = definition ? roleName(definition.name) : text(ROLE_KEYS[role]);
   const tone =
     role === "owner"
       ? "border-amber-400/20 bg-amber-500/15 text-amber-200"
