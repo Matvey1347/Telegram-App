@@ -20,6 +20,8 @@ export function AdSaleCreateWindow({ slot, onClose }: { slot: CreateSlot | null;
   const { submitAdSale, submitting } = useAdSaleCheckout(seedSlot);
   return (
     <AdSalesCheckoutDialogs
+      // The sales page under it keeps a closed window of its own: it must not take this one away.
+      modalScope="create-menu"
       adSaleModalOpen={!slot || Boolean(seedSlot)}
       setAdSaleModalOpen={(open) => { if (open === false) onClose(); }}
       accounts={data.accounts}
