@@ -11,6 +11,7 @@ import {
   Modal,
   TooltipBubble,
 } from "@/components/ui/primitives";
+import { useWindowText } from "./use-window-text";
 
 export function TelegramSourceChannelAccessList({
   sourceId,
@@ -21,6 +22,7 @@ export function TelegramSourceChannelAccessList({
   sourceType: "BOT" | "MTPROTO";
   queryFn: () => Promise<TelegramSourceChannelAccess[]>;
 }) {
+  const { say } = useWindowText();
   const [modalOpen, setModalOpen] = useState(false);
   const [selected, setSelected] = useState<TelegramSourceChannelAccess | null>(
     null,
@@ -45,14 +47,14 @@ export function TelegramSourceChannelAccessList({
         className="flex w-full items-center justify-between gap-2 rounded-md px-0 py-1 text-left transition hover:text-blue-300"
       >
         <span className="text-sm font-semibold text-slate-200">
-          Channel access
+          {say("channelWindows.channelAccess")}
         </span>
         <span className="text-xs text-slate-400">
           {isLoading
-            ? "Loading..."
+            ? say("channelWindows.loading")
             : dataUpdatedAt
-              ? `${data.length} channels`
-              : "View channels"}
+              ? say("channelWindows.channelsCount", { count: data.length })
+              : say("channelWindows.viewChannels")}
         </span>
       </button>
       <SourceChannelsModal
@@ -87,12 +89,17 @@ function SourceChannelsModal({
   error: unknown;
   onSelect: (channel: TelegramSourceChannelAccess) => void;
 }) {
+  const { say } = useWindowText();
   return (
-    <Modal open={open} onClose={onClose} title="Channel access">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={say("channelWindows.channelAccess")}
+    >
       <div className="space-y-3">
         {isLoading && !channels.length ? <LoadingState /> : null}
         {!isLoading && !error && !channels.length ? (
-          <EmptyState text="No synced channel access yet." />
+          <EmptyState text={say("channelWindows.noChannelAccess")} />
         ) : null}
         {channels.map((channel) => (
           <button

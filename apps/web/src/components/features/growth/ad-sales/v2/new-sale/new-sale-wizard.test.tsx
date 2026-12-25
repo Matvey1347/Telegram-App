@@ -894,6 +894,20 @@ it("starts a new sale with the current user after nobody was chosen in the previ
   expect(seller()).toHaveTextContent("Sam");
 });
 
+it("defaults the seller when a pending draft replaces an explicitly unassigned sale", async () => {
+  const user = userEvent.setup();
+  renderSale({ savedDrafts: savedSale({ sellerChosen: false, assignedMemberId: "", placements: [] }) });
+  const seller = () => screen.getByRole("button", { name: "Sold by" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@client" } });
+  await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
+  await user.click(seller());
+  await user.click(await screen.findByRole("option", { name: "Not assigned" }));
+  fireEvent.click(button(/Saved drafts/));
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  await question("In which channels?"); await next("Back");
+  await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
+});
+
 const typeRegular = async () => {
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "regular" } });
   await atPrice();

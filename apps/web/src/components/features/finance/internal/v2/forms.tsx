@@ -18,6 +18,7 @@ import { Amount, nativeBalance } from "./accounts";
 import { Direction } from "./direction";
 import { categoryNames } from "./names";
 import styles from "./forms.module.css";
+import { channelName } from "@/lib/channel-name";
 
 export type MoneyKind = "expense" | "income" | "transfer";
 export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues> };
@@ -178,7 +179,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
         <input type="hidden" {...register("telegramChannelId", { required: f.requiresTelegramChannel })} />
         <SegmentedControl ariaLabel={t("moneyForm.channel")} value={f.telegramChannelId}
           onChange={id => change("telegramChannelId", id === f.telegramChannelId ? "" : id)}
-          options={f.ownChannels.map(c => ({ value: c.id, label: c.title,
+          options={f.ownChannels.map(c => ({ value: c.id, label: channelName(c.title),
             icon: <span className={styles.channel}><NameAvatar name={c.title} photoUrl={c.photoUrl} channel /></span> }))} />
         {!f.requiresTelegramChannel && <small className={styles.hint}>{t("moneyForm.optional")}</small>}
       </fieldset>}

@@ -4,23 +4,25 @@ import { useMemo, useState } from "react";
 import type { TelegramChannel } from "@/lib/api";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
 import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
-import { type ChannelSort, channelFigures, sortChannels } from "./channel-figures";
+import { type ChannelSort, channelFigures, type SortDirection, sortChannels } from "./channel-figures";
 import { type ChannelActions, ChannelMenuV2 } from "./channel-menu-v2";
 import { type ChannelView, ChannelWindowsV2 } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
 import { useBrief } from "./use-brief";
 import { useChannelText } from "./use-channel-text";
 
-export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
+export function ChannelListV2({ channels, loading, failed, sort, direction, ...actions }: {
   channels: readonly TelegramChannel[];
   loading: boolean;
   failed: boolean;
   sort: ChannelSort;
+  /** The usual order of the field when it is not given. */
+  direction?: SortDirection;
 } & ChannelActions) {
   const { t, num, subscribers, channels: count } = useChannelText();
   const [brief, toggleBrief] = useBrief("channels");
   const [opened, setOpened] = useState<{ id: string; view: ChannelView }>();
-  const sorted = useMemo(() => sortChannels(channels, sort), [channels, sort]);
+  const sorted = useMemo(() => sortChannels(channels, sort, direction), [channels, sort, direction]);
   const total = useMemo(() => {
     const known = channels.flatMap((channel) => channelFigures(channel).subscribers ?? []);
     return known.length ? known.reduce((sum, value) => sum + value, 0) : null;

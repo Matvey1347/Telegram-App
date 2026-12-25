@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ComponentProps } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
-import { Bot, Plus, Trash2 } from "lucide-react";
+import { Bot, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
@@ -19,6 +19,7 @@ import { isUnpaidLeadsDeal } from "../pay-leads-model";
 import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
 import { useDealMoney } from "./use-deal-money";
+import { channelName } from "@/lib/channel-name";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
@@ -67,15 +68,12 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
     return () => window.clearInterval(timer);
   }, [props.sales]);
   const ru = i18n?.locale === "ru";
-  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channel.title]));
+  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channelName(channel.title)]));
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };
   return (
-    // The prototype's column: on a wide screen neither the button nor the rows run to its edge.
+    // The prototype's column: on a wide screen the rows do not run to its edge.
     <div className="max-w-[1020px] space-y-4">
-      {props.onCreateSale && <Button className="w-full" onClick={props.onCreateSale}>
-        <Plus size={20} aria-hidden="true" />{ru ? "Продал рекламу" : "Sold an ad"}
-      </Button>}
-      {!props.embedded && <div className="flex flex-wrap items-center gap-2">
+      {!props.embedded && <div className="flex flex-wrap items-center justify-end gap-2">
         <Input value={props.search} onChange={(event) => props.onSearchChange(event.target.value)}
           placeholder={ru ? "Поиск по имени клиента" : "Search client"} aria-label={ru ? "Поиск сделок" : "Search deals"} className="min-w-0 flex-1" />
         {props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? "Leads paid"}</Button>}

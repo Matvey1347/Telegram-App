@@ -76,4 +76,41 @@ describe('Telegram transport guard', () => {
       createTelegramMtprotoSession({ apiId: '1', apiHash: 'x' }),
     ).rejects.toThrow(ServiceUnavailableException);
   });
+
+  it('sends nothing through the dev bot on a stand that reads MTProto accounts', () => {
+    const stand = {
+      TELEGRAM_TRANSPORT_DISABLED: 'true',
+      TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot',
+      NODE_ENV: 'development',
+      DATABASE_ENV: 'local',
+      DATABASE_URL: 'postgresql://localhost:5432/stand',
+      TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001',
+    };
+    for (const method of ['sendMessage', 'sendPhoto', 'sendMediaGroup'])
+      expect(() =>
+        assertTelegramTransportEnabled(stand, {
+          token: 'local-bot',
+          method,
+          chatId: '7700000001',
+        }),
+      ).toThrow(ServiceUnavailableException);
+  });
+
+  it.each([
+    ['no DATABASE_ENV', {}],
+    ['a remote database', { DATABASE_URL: 'postgresql://db.example/x' }],
+    ['a list without numeric ids', { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '@name' }],
+  ])('keeps the dev bot silent while accounts are listed, also with %s', (_name, change) => {
+    expect(() =>
+      assertTelegramTransportEnabled(
+        {
+          TELEGRAM_TRANSPORT_DISABLED: 'true',
+          TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot',
+          TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001',
+          ...change,
+        },
+        { token: 'local-bot', method: 'sendMessage', chatId: '42' },
+      ),
+    ).toThrow(ServiceUnavailableException);
+  });
 });
