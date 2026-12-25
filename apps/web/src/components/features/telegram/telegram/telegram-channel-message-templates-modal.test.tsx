@@ -325,6 +325,8 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     for (const name of ["Текст", "Каналы", "О канале", "Просмотры", "Цены"])
       expect(screen.getByRole("tab", { name })).toBeVisible();
     expect(screen.getByText("Название (необязательно)")).toBeVisible();
+    // "Эмодзи" is wider than the 40px button: a fixed column let it run into the name label.
+    expect(screen.getByText("Эмодзи").closest("[class*='sm:grid-cols-[auto_minmax(0,1fr)]']")).not.toBeNull();
     expect(screen.getByText("Текст после списка")).toBeVisible();
     expect(screen.getByText(/\{\{total_subscribers\}\} — подписчики/)).toBeVisible();
     expect(screen.queryByText(/line breaks/)).toBeNull();
