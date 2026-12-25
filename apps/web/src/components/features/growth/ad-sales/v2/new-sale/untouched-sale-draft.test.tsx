@@ -220,17 +220,54 @@ it("keeps a payment day changed in a draft that was saved without one", async ()
   await waitFor(() => expect(drafts().map(draft => draft.form.paymentDate)).toEqual(["2026-06-10"]));
 });
 
-it("the classic window does not give the id of a saved draft to the draft continued while it was being saved", async () => {
-  let answered!: (id: string) => void;
-  const onSaveDraft = vi.fn(() => new Promise<string>(resolve => { answered = resolve; }));
-  sale("classic", { savedDrafts: saved, onSaveDraft });
+/** The server keeps one draft per author: saving a new one overwrites the saved one and answers with its id. */
+function savingLate() {
+  let answered!: () => void;
+  const onSaveDraft = vi.fn(() => new Promise<string>(resolve => { answered = () => resolve("draft-1"); }));
+  return { onSaveDraft, answer: () => act(async () => { answered(); }) };
+}
+const kept = () => drafts().map(draft => [draft.id === "draft-1" ? "draft-1" : "own", draft.form.advertiserContact]).sort();
+
+it.each([["before", "@second"], ["after", "@second"]])("the classic window keeps both forms when the saved draft is edited %s a new one is saved over it", async (when, client) => {
+  const server = savingLate();
+  sale("classic", { savedDrafts: saved, onSaveDraft: server.onSaveDraft });
   await filled(false);
   await answer("classic", "@first");
   await press("Save draft");
   await press("Back to saved drafts");
   await press(/Continue draft (Unfinished|@newclient)/);
   await filled(true);
-  await act(async () => { answered("draft-9"); });
-  await answer("classic", "@second");
-  expect(drafts().map(draft => [draft.id, draft.form.advertiserContact]).sort()).toEqual([["draft-1", "@second"], ["draft-9", "@first"]]);
+  if (when === "before") await answer("classic", client);
+  await server.answer();
+  if (when === "after") await answer("classic", client);
+  await waitFor(() => expect(kept()).toEqual([["draft-1", "@first"], ["own", "@second"]]));
+});
+
+it("the classic window keeps the saved draft that was on the screen untouched while a new one was saved over it", async () => {
+  const server = savingLate();
+  sale("classic", { savedDrafts: saved, onSaveDraft: server.onSaveDraft });
+  await filled(false);
+  await answer("classic", "@first");
+  await press("Save draft");
+  await press("Back to saved drafts");
+  await press(/Continue draft (Unfinished|@newclient)/);
+  await filled(true);
+  await server.answer();
+  await waitFor(() => expect(kept()).toEqual([["draft-1", "@first"], ["own", "@newclient"]]));
+});
+
+it("the classic window keeps the link of a draft whose save was answered on the list of drafts", async () => {
+  const server = savingLate();
+  const view = sale("classic");
+  await filled(false);
+  await answer("classic", "@first");
+  view.unmount();
+  sale("classic", { onSaveDraft: server.onSaveDraft });
+  await press("Continue draft @first");
+  await press("Save draft");
+  await press("Back to saved drafts");
+  await server.answer();
+  await press("Continue draft @first");
+  await press("Save draft");
+  await waitFor(() => expect(server.onSaveDraft).toHaveBeenLastCalledWith(expect.objectContaining({ advertiserContact: "@first" }), "draft-1"));
 });

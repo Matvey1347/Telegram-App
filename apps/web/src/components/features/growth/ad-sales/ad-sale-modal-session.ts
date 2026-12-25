@@ -404,7 +404,13 @@ export function useAdSaleModalSession(
     },
     /** `from` was saved on the server as `to`. By then another draft may be on the screen, which stays as it is. */
     keepDraftAs: (from: string, to: string) => {
-      if (drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to }))) setSavedDraftId(to);
+      const onScreen = drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to }), form => ({ ...form, savedDraftId: undefined }));
+      if (onScreen === "renamed") setSavedDraftId(to);
+      if (onScreen === "unlinked") {
+        // What is on the screen is no longer on the server: it is a draft of its own, kept here whatever it holds.
+        initialDraftRef.current = null;
+        setSavedDraftId(undefined);
+      }
     },
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,
