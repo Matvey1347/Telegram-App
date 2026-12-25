@@ -95,8 +95,8 @@ function read({
     telegramManagedPost: rows(posts),
     telegramAdSalePlacement: rows(ads),
     // The history, its protected messages, the tops carried into the range and the VP plans are raw reads.
-    $queryRaw: (sql: TemplateStringsArray) => {
-      const text = sql.join('');
+    $queryRaw: (...sql: unknown[]) => {
+      const text = JSON.stringify(sql);
       if (text.includes('MutualPromotionPostDelivery'))
         return Promise.resolve(guarded);
       if (text.includes('CrossPromotionPlan')) return Promise.resolve(plans);

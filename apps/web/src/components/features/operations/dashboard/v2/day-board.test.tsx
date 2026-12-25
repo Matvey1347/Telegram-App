@@ -544,6 +544,51 @@ it("shows a VP that came out late in the week at its planned time, like the day 
   expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["10:10"]);
 });
 
+it("checks the clock when a slot or a custom time is pressed, not when the week was opened", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [], adSlotsByChannel: { city: [slot("12:00"), slot("18:30")] } });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  const noon = await week.findByRole("button", { name: /12:00.*free/ });
+  fireEvent.click(week.getByRole("button", { name: /Custom time/ }));
+  fireEvent.change(week.getByLabelText("Time"), { target: { value: "12:15" } });
+  vi.setSystemTime(new Date(at("12:01")));
+  fireEvent.click(noon);
+  expect(screen.queryByRole("dialog", { name: "today, 12:00" })).toBeNull();
+  expect(week.getByRole("alert")).toHaveTextContent("12:00 has already passed");
+  expect(week.queryByRole("button", { name: /12:00.*free/ })).toBeNull();
+  vi.setSystemTime(new Date(at("12:16")));
+  fireEvent.click(week.getByRole("button", { name: "Continue" }));
+  expect(screen.queryByRole("dialog", { name: "today, 12:15" })).toBeNull();
+  expect(week.getByRole("button", { name: "Continue" })).toBeDisabled();
+  fireEvent.click(week.getByRole("button", { name: /18:30.*free/ }));
+  expect(screen.getByRole("dialog", { name: "today, 18:30" })).toBeVisible();
+});
+
+it("warns that a custom time is taken by a slot or a publication and still lets the owner continue", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [], publications: [post("evening", "20:00")], adSlotsByChannel: { city: [slot("12:00", "OCCUPIED"), slot("18:30")] },
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  await week.findByText("20:00");
+  fireEvent.click(week.getByRole("button", { name: /Custom time/ }));
+  const pick = (value: string) => fireEvent.change(week.getByLabelText("Time"), { target: { value } });
+  for (const free of ["18:30", "19:00"]) {
+    pick(free);
+    expect(week.queryByRole("status")).toBeNull();
+  }
+  for (const taken of ["20:00", "12:00"]) {
+    pick(taken);
+    expect(week.getByRole("status")).toHaveTextContent("already taken");
+  }
+  fireEvent.click(week.getByRole("button", { name: "Continue" }));
+  expect(screen.getByRole("dialog", { name: "today, 12:00" })).toBeVisible();
+});
+
 it("checks the clock when a slot of the week is pressed and keeps both 03:30 of an autumn night", async () => {
   const night = (time: string) => `2026-10-25T${time}:00.000Z`;
   const slots = ["00:30", "01:30"].map((time) => ({ ...slot(time), slotId: "night", scheduledAt: night(time) }));
@@ -559,6 +604,7 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
   expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["03:30"]);
   vi.setSystemTime(new Date(night("01:31")));
   fireEvent.click(free);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("alert")).toHaveTextContent("03:30 has already passed");
+  // The week stays open and says it itself; the choice of what to create does not open.
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(week.getByRole("alert")).toHaveTextContent("03:30 has already passed");
 });

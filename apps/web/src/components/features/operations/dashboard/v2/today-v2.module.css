@@ -37,6 +37,8 @@
 @media (prefers-reduced-motion: reduce) { .hero { transition: none; } }
 
 /* The letter or photo of a channel or a person, see name-avatar.tsx. */
-.avatar { display: grid; place-items: center; flex: none; overflow: hidden; width: 40px; height: 40px; border-radius: 12px; background: hsl(var(--h) 45% 32%); color: #fff; font-size: 14px; font-weight: 660; letter-spacing: 0; }
-.avatar:has(img) { border-radius: 50%; }
+.avatar { display: grid; place-items: center; flex: none; overflow: hidden; width: 40px; height: 40px; border-radius: 50%; background: hsl(var(--h) 55% 90%); color: hsl(var(--h) 55% 28%); font-size: 14px; font-weight: 660; letter-spacing: 0; }
+.avatar[data-channel="true"] { border-radius: 12px; background: hsl(var(--h) 45% 32%); color: #fff; }
+.avatar[data-channel="true"]:has(img) { border-radius: 50%; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
+:global(html[data-theme="dark"]) .avatar:not([data-channel="true"]) { background: hsl(var(--h) 30% 24%); color: hsl(var(--h) 55% 82%); }
