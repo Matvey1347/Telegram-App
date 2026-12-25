@@ -9,6 +9,7 @@ import {
   cleanBaseEnvironment,
   ENV_FILE_CANDIDATES,
   isolatedDatabaseUrl,
+  localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
   localTestBucketEnvironment,
   localDatabaseTarget,
@@ -198,4 +199,32 @@ test("only an explicit positive number of hours turns the scheduled sync on", ()
   assert.deepEqual(["6", " 12 ", "0.5"].map(hours), [6, 12, 0.5]);
   // 1000 hours do not fit a Node timer, which would then fire all the time.
   for (const wrong of ["", " ", "0", "-6", "6h", "six", "NaN", "Infinity", "0x6", "1000"]) assert.equal(hours(wrong), 0, wrong);
+});
+
+test("only the owner's stand passes the read-only MTProto accounts on, and the transport stays closed", () => {
+  const file = { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: " 7700000001, @name ,7700000002", TELEGRAM_API_ID: " 123 ", TELEGRAM_API_HASH: "hash" };
+  const preview = { NEXELOQ_LOCAL_PREVIEW: "1" };
+  const mtproto = localReadonlyMtprotoEnvironment(file, preview);
+  assert.deepEqual(mtproto, {
+    TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "7700000001,7700000002", TELEGRAM_API_ID: "123", TELEGRAM_API_HASH: "hash", CRM_RUNTIME_ENABLED: "true",
+  });
+  for (const [contents, environment] of [
+    [{ ...file, TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "" }, preview],
+    [{ ...file, TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "@name" }, preview],
+    [{ TELEGRAM_API_ID: "123", TELEGRAM_API_HASH: "hash" }, preview],
+    [file, {}],
+    [file, { ...preview, NODE_ENV: "production" }],
+    [file, { ...preview, RAILWAY_ENVIRONMENT: "production" }],
+  ]) assert.deepEqual(localReadonlyMtprotoEnvironment(contents, environment), {});
+
+  const common = { ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/x", envFileContents: file, secrets: { jwt: "j", botEncryption: "e" } };
+  const closed = aiPostingEnvironment(common).api;
+  assert.equal(closed.TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS, "");
+  assert.equal(closed.TELEGRAM_API_HASH, "");
+  assert.equal(closed.CRM_RUNTIME_ENABLED, "false");
+  const open = aiPostingEnvironment({ ...common, mtproto }).api;
+  assert.equal(open.TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS, "7700000001,7700000002");
+  assert.equal(open.CRM_RUNTIME_ENABLED, "true");
+  assert.equal(open.TELEGRAM_TRANSPORT_DISABLED, "true");
+  assert.equal(open.TELEGRAM_BOT_RUNTIME_ENVIRONMENT, "LOCAL");
 });

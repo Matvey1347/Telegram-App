@@ -56,6 +56,8 @@ export function AdSalesPage() {
   return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
+const SUBTITLE = "See every available and booked advertising slot across your Telegram channels.";
+
 function LegacyAdSalesPage() {
   const v2 = useIsV2();
   const SalesView = v2 ? SalesListV2 : SalesTab;
@@ -436,30 +438,29 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     selectedSaleQuery.data?.id === selectedSaleId
       ? selectedSaleQuery.data
       : null;
+  const openNewSale = () => {
+    setAdSaleSeedSlot(null);
+    setAdSaleModalOpen(true);
+  };
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
-      {v2 ? <DealsHeader onCreate={tab === "sales" ? undefined : () => {
-        setAdSaleSeedSlot(null);
-        setAdSaleModalOpen(true);
-      }} /> : <PageHeader
-        title="Selling"
-        subtitle="See every available and booked advertising slot across your Telegram channels."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap"
-              onClick={() => {
-                setAdSaleSeedSlot(null);
-                setAdSaleModalOpen(true);
-              }}
-            >
-              <Plus size={18} />
-              {t("crmClients.sellAd")}
-            </Button>
-          </div>
-        }
-      />}
+      {v2 ? (
+        <DealsHeader onCreate={openNewSale} />
+      ) : (
+        <PageHeader
+          title="Selling"
+          subtitle={SUBTITLE}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
+                <Plus size={18} />
+                {t("crmClients.sellAd")}
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       <CrmNavigation />
       {tab === "calendar" ? (
@@ -523,10 +524,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           rates={rates}
           onOpenSale={setSelectedSaleId}
           onPayLeads={() => setPayLeadsOpen(true)}
-          onCreateSale={() => {
-            setAdSaleSeedSlot(null);
-            setAdSaleModalOpen(true);
-          }}
+          onCreateSale={openNewSale}
           onDeleteSale={deleteSale}
         />
       ) : null}

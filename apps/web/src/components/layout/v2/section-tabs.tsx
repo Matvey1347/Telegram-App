@@ -21,7 +21,13 @@ export function useIsV2() {
 }
 
 /** Switch between the sub-pages of one section in the v2 design: underlined text tabs in one scrolling row. */
-export function SectionTabs({ label, tabs, trailing }: { label: string; tabs: readonly SectionTab[]; trailing?: ReactNode }) {
+export function SectionTabs({ label, tabs, action, trailing }: {
+  label: string;
+  tabs: readonly SectionTab[];
+  /** The small main button of the page; it stays at the end of the tabs row at every width. */
+  action?: ReactNode;
+  trailing?: ReactNode;
+}) {
   const rowRef = useRef<HTMLElement>(null);
   const activeId = tabs.find((tab) => tab.active)?.id;
   useLayoutEffect(() => {
@@ -31,7 +37,7 @@ export function SectionTabs({ label, tabs, trailing }: { label: string; tabs: re
     if (row && active) row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
   }, [activeId]);
   return (
-    <div className={styles.wrap} data-v2-section-tabs>
+    <div className={styles.wrap} data-v2-section-tabs data-action={action ? true : undefined}>
       <nav ref={rowRef} aria-label={label} className={styles.row}>
         {tabs.map((tab) => {
           const props = { "aria-current": tab.active ? ("page" as const) : undefined, className: styles.tab };
@@ -41,6 +47,7 @@ export function SectionTabs({ label, tabs, trailing }: { label: string; tabs: re
             : <button key={tab.id} type="button" onClick={tab.onSelect} {...props}>{content}</button>;
         })}
       </nav>
+      {action ? <div className={styles.action}>{action}</div> : null}
       {trailing ? <div className={styles.trailing}>{trailing}</div> : null}
     </div>
   );
