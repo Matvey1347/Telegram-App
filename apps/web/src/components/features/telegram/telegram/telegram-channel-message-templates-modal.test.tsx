@@ -358,13 +358,17 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(drawn.textContent).toBe("");
     unmount();
 
-    mocks.list.mockResolvedValue([{ ...savedTemplate, viewsEmoji: "👀" }]);
-    renderModal({ russian: true });
-    await user.click(await screen.findByText("All Channels"));
-    await user.click(screen.getByRole("tab", { name: "Просмотры" }));
-    const chosen = screen.getByRole("button", { name: "Выбрать значок просмотров" });
-    expect(chosen.querySelector("svg")).toBeNull();
-    expect(chosen).toHaveTextContent("👀");
+    // A chosen Telegram emoji stays itself even when its fallback is the default eye.
+    for (const [viewsEmoji, shown] of [["👀", "👀"], ["![👁](tg://emoji?id=5843474658870960603)", "👁"]]) {
+      mocks.list.mockResolvedValue([{ ...savedTemplate, viewsEmoji }]);
+      const view = renderModal({ russian: true });
+      await user.click(await screen.findByText("All Channels"));
+      await user.click(screen.getByRole("tab", { name: "Просмотры" }));
+      const chosen = screen.getByRole("button", { name: "Выбрать значок просмотров" });
+      expect(chosen.querySelector("svg")).toBeNull();
+      expect(chosen).toHaveTextContent(shown);
+      view.unmount();
+    }
   });
 
   it("speaks Russian on the Prices tab and keeps only the variables hint", async () => {

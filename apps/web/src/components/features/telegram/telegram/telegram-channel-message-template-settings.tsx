@@ -412,7 +412,10 @@ export function TelegramChannelMessageTemplateSettings({
                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-lg hover:border-blue-500 hover:bg-neutral-800"
               >
                 {v2 ? (
-                  <ViewsEmojiV2 value={displayEmoji(viewsEmoji || "👁")} />
+                  <ViewsEmojiV2
+                    value={viewsEmoji || "👁"}
+                    shown={displayEmoji(viewsEmoji)}
+                  />
                 ) : (
                   displayEmoji(viewsEmoji || "👁")
                 )}
