@@ -62,9 +62,10 @@ export function PromoCard({
   onToggleClient?: () => void;
 }) {
   const provided = useOptionalI18n();
-  // Bot-ad cards and the classic design keep the card they had.
-  const named = useAppearance().appearance.design === "v2" && !botActions;
-  const i18n = named ? provided : null;
+  // Bot-ad cards keep their layout, the classic design also its English texts.
+  const v2 = useAppearance().appearance.design === "v2";
+  const named = v2 && !botActions;
+  const i18n = v2 ? provided : null;
   const tr = (key: TranslationKey, fallback: string) =>
     i18n?.t(key) ?? fallback;
   const [quickSendOpen, setQuickSendOpen] = useState(false);
