@@ -42,43 +42,35 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
 });
 
 // Candidate order per tier. Codex-first kinds are bulk mechanical work where
-// Codex is strong; everything else starts on Claude Sonnet.
+// Codex is strong; everything else starts on Claude Opus.
 const CODEX_FIRST_KINDS = new Set([
   "backend",
   "tests",
   "refactor",
   "migration",
   // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
-  // production verification; Sonnet stays the fallback when Codex is out.
+  // production verification; Claude stays the fallback when Codex is out.
   "verify",
 ]);
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date(), fableFirst = false }) {
-  // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
-  // for planning/architecture, publication and finance risk (tier "critical"
-  // or review with critical=true). docs/agents/MULTI_AGENT.md.
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date() }) {
+  // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
+  // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
-  const sonnet = (effort) => CLAUDE("claude-sonnet-5-6", effort);
+  const opus = (effort) => CLAUDE("claude-opus-5-6", effort);
   if (tier === "quick")
-    list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
+    list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low")];
   else if (tier === "critical")
-    // Owner 2026-12-15: Sol is ~44% of spend; it is a last resort here. Terra
-    // and Sonnet at high effort first, Fable/Opus for the rare hard case.
-    list = [
-      CODEX("high"),
-      sonnet("high"),
-      CLAUDE("claude-fable-5-2", "high"),
-      CLAUDE("claude-opus-5-6", "high"),
-      CODEX("high", "gpt-6.2-sol"),
-    ];
+    // Owner 2026-12-15: Sol is ~44% of spend; it is a last resort here.
+    list = [CODEX("high"), opus("high"), CODEX("high", "gpt-6.2-sol")];
   else if (tier === "complex")
-    list = [CODEX("high"), sonnet("high")];
+    list = [CODEX("high"), opus("high")];
   else if (tier === "review") {
     // Cross-review: other provider than the author when possible; the Claude
-    // reviewer is Sonnet unless the change is critical.
-    const claudeReviewer = sonnet(critical ? "high" : "medium");
+    // reviewer is Opus, at high effort when the change is critical.
+    const claudeReviewer = opus(critical ? "high" : "medium");
     const codexReviewer = CODEX(critical ? "high" : "medium");
     list =
       author === "claude"
@@ -86,22 +78,14 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
         : [claudeReviewer, codexReviewer];
   } else {
     list = CODEX_FIRST_KINDS.has(kind)
-      ? [CODEX("medium"), sonnet("medium")]
-      : [sonnet("medium"), CODEX("medium")];
+      ? [CODEX("medium"), opus("medium")]
+      : [opus("medium"), CODEX("medium")];
   }
   if (prefer)
     list = [
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),
     ];
-  // Owner 2026-12-24: spend the whole weekly Fable quota. Config switch
-  // claudeFableFirst; checkPolicy still skips Fable at its cap, and critical
-  // work falls to Opus next so publication fixes never wait.
-  if (fableFirst && ["standard", "complex", "critical"].includes(tier)) {
-    const head = [CLAUDE("claude-fable-5-2", "high")];
-    if (tier === "critical") head.push(CLAUDE("claude-opus-5-6", "high"));
-    list = [...head, ...list.filter((c) => !head.some((h) => h.model === c.model))];
-  }
   const age = now.getTime() - Date.parse(reading?.observedAt);
   const today = now.toISOString().slice(0, 10);
   if (trial?.enabled === true && trial.model === "gpt-6.3-astra" &&
@@ -120,7 +104,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
 
 export function plannedCandidates(opts) {
   if (!opts.plan) return routeCandidates(opts);
-  return [CLAUDE("claude-haiku-5-5", "low"), CLAUDE("claude-sonnet-5-6", "medium")];
+  return [CLAUDE("claude-haiku-5-5", "medium")];
 }
 
 function readJson(path, fallback) {
@@ -438,7 +422,7 @@ async function main() {
   }
   const opts = parseArgs(argv);
   if (opts.plan && (opts.tier === "review" || opts.kind === "review" || opts.kind === "verify" || opts.critical || opts.tier === "critical" || opts.prefer === "codex")) {
-    console.error("--plan is for non-critical implementation on Haiku or Sonnet only.");
+    console.error("--plan is for non-critical implementation on Haiku only.");
     process.exit(64);
   }
   if (opts.kind === "verify" && opts.tier !== "standard") {
@@ -465,7 +449,7 @@ async function main() {
   const usage = await currentUsage(config);
   const trial = config.astraTrial;
   const trialState = readJson(TRIAL_STATE, {});
-  const routing = { ...opts, fableFirst: config.claudeFableFirst === true, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const routing = { ...opts, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
