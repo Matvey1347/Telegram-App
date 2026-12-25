@@ -3,7 +3,7 @@ id: 9913
 title: "Роли и строки инвестиций участника на русском"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9913
 depends: [9903]
 origin: owner
@@ -22,5 +22,5 @@ estimate: 1
 
 Приёмка: `/new/roles` и окно роли без английского (кроме CRM, AI, Telegram).
 
-Не сделано: названия системных категорий и созданных сервером операций (`finance/internal/v2/names.ts`
-ещё не в `main`); добавлено только в стенде.
+Добавлено в этом PR: названия системных категорий и созданных сервером операций в строках инвестиций
+участника (`finance/internal/v2/names.ts` уже в `main`).
