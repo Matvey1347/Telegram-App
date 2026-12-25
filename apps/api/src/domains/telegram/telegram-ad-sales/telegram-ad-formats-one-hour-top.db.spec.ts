@@ -89,9 +89,6 @@ run('one hour on top migration (real Postgres)', () => {
 
   afterAll(async () => {
     await prisma?.workspace.deleteMany({ where: { id: workspaceId } });
-    await prisma?.user.deleteMany({
-      where: { email: { endsWith: `${workspaceId}@example.test` } },
-    });
     await prisma?.$disconnect();
     await client?.end();
   });
@@ -109,328 +106,94 @@ run('one hour on top migration (real Postgres)', () => {
     ]);
   });
 
-  it('gives the new hour only to ads that are still ahead', async () => {
+  it('never changes the hours of an ad that is already sold, also when it runs again', async () => {
     const { id: channelId } = await channel('deals');
-    const { id: productId } = await product(channelId, '2/48');
-    const weekend = await prisma.telegramAdProduct.create({
-      data: {
-        workspaceId,
-        telegramChannelId: channelId,
-        name: 'Weekend',
-        topDurationMinutes: 120,
-        feedDurationHours: 48,
-        deleteAfterHours: 48,
-        defaultPricingMode: 'FIXED',
-        currency: 'USD',
-      },
-    });
-    const [sale, cancelledSale] = await Promise.all(
-      (['RESERVED', 'CANCELLED'] as const).map((status) =>
-        prisma.telegramAdSale.create({
-          data: {
-            workspaceId,
-            advertiserName: 'A',
-            settlementCurrency: 'USD',
-            status,
-          },
-        }),
-      ),
-    );
-    const member = await prisma.workspaceMember.create({
-      data: {
-        workspace: { connect: { id: workspaceId } },
-        role: 'owner',
-        user: {
-          create: {
-            email: `zz-9849-${workspaceId}@example.test`,
-            name: 'ZZ',
-            passwordHash: 'x',
-          },
-        },
-      },
-    });
-    const hour = 3_600_000;
-    const ahead = new Date(Date.now() + hour);
-    const past = new Date(Date.now() - hour);
-    const post = (
-      data: Partial<Prisma.TelegramManagedPostUncheckedCreateInput>,
-    ) =>
-      prisma.telegramManagedPost.create({
-        data: {
-          workspaceId,
-          telegramChannelId: channelId,
-          title: 'x',
-          assignedMemberId: member.id,
-          status: 'SCHEDULED',
-          ...data,
-        },
-      });
-    const sendOperation = (status: string) => ({
-      create: {
-        workspaceId,
-        channelId,
-        sourceType: 'BOT' as const,
-        sourceId: 'x',
-        ordinal: 0,
-        payloadHash: 'x',
-        status,
-      },
-    });
-    const aheadPosts = await Promise.all([
-      post({ telegramRemoteStatus: 'SCHEDULED' }),
-      post({ deliveryClaimOwner: 'x', deliveryClaimExpiresAt: past }),
-      post({ sendOperations: sendOperation('READY') }),
-    ]);
-    // The placement itself does not show any of these yet.
-    const startedPosts = await Promise.all([
-      post({ status: 'PUBLISHING' }),
-      post({ status: 'FAILED' }),
-      post({ telegramRemoteStatus: 'PUBLISHED' }),
-      post({ telegramRemoteStatus: 'UNKNOWN' }),
-      post({ telegramMessageIds: ['7'] }),
-      post({ scheduledAt: new Date(Date.now() + 5 * 60_000) }),
-      post({ deliveryClaimOwner: 'x', deliveryClaimExpiresAt: ahead }),
-      post({ sendOperations: sendOperation('STARTED') }),
-      post({ sendOperations: sendOperation('UNKNOWN') }),
-    ]);
-    const [publishedPost, telegramPost] = await Promise.all([
-      post({ status: 'PUBLISHED' }),
-      prisma.telegramPost.create({
-        data: {
-          workspaceId,
-          telegramChannelId: channelId,
-          telegramMessageId: '1',
-          postDate: past,
-        },
-      }),
-    ]);
-    const cases: Array<
-      [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput]
-    > = [
-      [60, { status: 'RESERVED', scheduledAt: ahead }],
-      [60, { status: 'RESERVED', scheduledAt: ahead, agreedPrice: 90 }],
-      ...aheadPosts.map(
-        ({
-          id,
-        }): [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput] => [
-          60,
-          { status: 'SCHEDULED', managedPostId: id },
-        ],
-      ),
-      ...startedPosts.map(
-        ({
-          id,
-        }): [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput] => [
-          120,
-          { status: 'SCHEDULED', managedPostId: id },
-        ],
-      ),
-      // Sold in another format, or in none: these hours are not 2/48.
-      [120, { status: 'RESERVED', telegramAdProductId: weekend.id }],
-      [120, { status: 'RESERVED', telegramAdProductId: null }],
-      [120, { status: 'RESERVED', isPermanentSnapshot: true }],
-      // Production has 140 of these: already out, but still RESERVED.
-      [120, { status: 'RESERVED', scheduledAt: past }],
-      [120, { status: 'RESERVED', publishedAt: past }],
-      [120, { status: 'RESERVED', managedPostId: publishedPost.id }],
-      [120, { status: 'RESERVED', telegramPostId: telegramPost.id }],
-      [120, { status: 'PUBLISHED' }],
-      [120, { status: 'COMPLETED' }],
-      [120, { status: 'CANCELLED' }],
-      [120, { status: 'MISSED' }],
-      [120, { status: 'RESERVED', deletedAt: past }],
-      [120, { status: 'RESERVED', completedAt: past }],
-      [120, { status: 'RESERVED', telegramAdSaleId: cancelledSale.id }],
-      [
-        120,
-        { status: 'RESERVED', scheduledAt: new Date(Date.now() + 600_000) },
-      ],
-      [120, { status: 'SCHEDULED', feedDurationHoursSnapshot: 24 }],
-    ];
-    const placed = await Promise.all(
-      cases.map(async ([, data]) => {
-        const { id } = await placement(sale.id, channelId, productId);
-        return prisma.telegramAdSalePlacement.update({
-          where: { id },
-          data: { scheduledAt: ahead, ...data },
-        });
-      }),
-    );
-
-    // "scheduledAt" is UTC; the session's own time zone must not matter.
-    await client.query("SET TIME ZONE 'America/New_York'");
-    await client.query(migration);
-
-    for (const [index, before] of placed.entries()) {
-      await expect(
-        prisma.telegramAdSalePlacement.findUnique({ where: { id: before.id } }),
-      ).resolves.toEqual({
-        ...before,
-        topDurationMinutesSnapshot: cases[index][0],
-      });
-    }
-    await expect(
-      prisma.telegramAdProduct.findUnique({ where: { id: weekend.id } }),
-    ).resolves.toEqual(weekend);
-  });
-
-  it('leaves 2/48 that people choose after the migration alone when it runs again', async () => {
-    const { id: channelId } = await channel('chosen later');
-    const { id: productId } = await product(channelId, '2/48');
-    // This channel has both names, so its old product keeps the name 2/48.
-    const { id: bothId } = await channel('chosen later, both names');
-    const { id: separateId } = await product(bothId, '2/48');
-    await product(bothId, '1/48');
+    const day2 = await product(channelId, '2/48');
+    const day3 = await product(channelId, '3/72');
     const sale = await prisma.telegramAdSale.create({
-      data: { workspaceId, advertiserName: 'C', settlementCurrency: 'USD' },
+      data: { workspaceId, advertiserName: 'A', settlementCurrency: 'USD' },
     });
-    const old = await Promise.all([
-      placement(sale.id, channelId, productId),
-      placement(sale.id, bothId, separateId),
-    ]);
-    const tops = async (ids: string[]) =>
-      (
-        await prisma.telegramAdSalePlacement.findMany({
-          where: { id: { in: ids } },
-        })
-      ).map((row) => row.topDurationMinutesSnapshot);
-    await client.query("SET TIME ZONE 'Asia/Tokyo'");
-    await client.query(migration);
-    expect(await tops(old.map(({ id }) => id))).toEqual([60, 60]);
-    // A new sale of 2/48: the channel's 1/48 with 120 minutes on the placement.
-    const chosen = await placement(sale.id, channelId, productId);
-    // Old sales the owner moved back to 2/48.
-    await prisma.telegramAdSalePlacement.updateMany({
-      where: { id: { in: old.map(({ id }) => id) } },
-      data: { topDurationMinutesSnapshot: 120 },
-    });
-    const products = await productsOf(channelId);
+    const cases: Prisma.TelegramAdSalePlacementUncheckedUpdateInput[] = [
+      ...(
+        [
+          'DRAFT',
+          'RESERVED',
+          'SCHEDULED',
+          'PUBLISHED',
+          'COMPLETED',
+          'CANCELLED',
+          'MISSED',
+        ] as const
+      ).map((status) => ({ status })),
+      {
+        status: 'RESERVED',
+        telegramAdProductId: day3.id,
+        topDurationMinutesSnapshot: 180,
+        feedDurationHoursSnapshot: 72,
+      },
+      { status: 'RESERVED', telegramAdProductId: null },
+    ];
+    for (const data of cases) {
+      const { id } = await placement(sale.id, channelId, day2.id);
+      await prisma.telegramAdSalePlacement.update({ where: { id }, data });
+    }
+    const sold = () =>
+      prisma.telegramAdSalePlacement.findMany({
+        where: { workspaceId },
+        orderBy: { id: 'asc' },
+      });
+    const before = await sold();
 
     await client.query(migration);
+    expect(await sold()).toEqual(before);
     await client.query(migration);
-
-    expect(await tops([...old, chosen].map(({ id }) => id))).toEqual([
-      120, 120, 120,
+    expect(await sold()).toEqual(before);
+    expect((await productsOf(channelId)).map((item) => item.name)).toEqual([
+      '1/48',
+      '1/72',
     ]);
-    expect(await productsOf(channelId)).toEqual(products);
-    expect(products.map((item) => item.name)).toEqual(['1/48']);
   });
 
-  it('does not wait for a publication that is being written and leaves its ad alone', async () => {
+  it('neither waits for a publication nor holds one up', async () => {
     const { id: channelId } = await channel('publication');
     const { id: productId } = await product(channelId, '2/48');
     const sale = await prisma.telegramAdSale.create({
       data: { workspaceId, advertiserName: 'P', settlementCurrency: 'USD' },
     });
-    const publishing = await placement(sale.id, channelId, productId);
-    const waiting = await placement(sale.id, channelId, productId);
+    const ads = [
+      await placement(sale.id, channelId, productId),
+      await placement(sale.id, channelId, productId),
+    ];
     const publication = new Client({ connectionString: url });
     await publication.connect();
-    try {
-      await publication.query('BEGIN');
-      await publication.query(
+    const publish = (id: string) =>
+      publication.query(
         `UPDATE "TelegramAdSalePlacement"
          SET "status" = 'PUBLISHED', "publishedAt" = now() WHERE "id" = $1`,
-        [publishing.id],
+        [id],
       );
-      const startedAt = Date.now();
-      await client.query(migration);
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
-      await publication.query('COMMIT');
-    } finally {
-      await publication.end();
-    }
-
-    const top = async (id: string) =>
-      prisma.telegramAdSalePlacement.findUnique({
-        where: { id },
-        select: { status: true, topDurationMinutesSnapshot: true },
-      });
-    await expect(top(publishing.id)).resolves.toEqual({
-      status: 'PUBLISHED',
-      topDurationMinutesSnapshot: 120,
-    });
-    await expect(top(waiting.id)).resolves.toMatchObject({
-      topDurationMinutesSnapshot: 60,
-    });
-  });
-
-  it('never holds up a claim taken while it runs, and changes nothing the claim or the deletion uses', async () => {
-    const { id: channelId } = await channel('claimed meanwhile');
-    const { id: productId } = await product(channelId, '2/48');
-    const sale = await prisma.telegramAdSale.create({
-      data: { workspaceId, advertiserName: 'M', settlementCurrency: 'USD' },
-    });
-    const { id: assignedMemberId } = await prisma.workspaceMember.create({
-      data: {
-        workspace: { connect: { id: workspaceId } },
-        role: 'owner',
-        user: {
-          create: {
-            email: `zz-9849-claim-${workspaceId}@example.test`,
-            name: 'ZZ',
-            passwordHash: 'x',
-          },
-        },
-      },
-    });
-    const post = await prisma.telegramManagedPost.create({
-      data: {
-        workspaceId,
-        telegramChannelId: channelId,
-        title: 'x',
-        assignedMemberId,
-        status: 'SCHEDULED',
-        deleteAfterHours: 48,
-      },
-    });
-    const ad = await placement(sale.id, channelId, productId);
-    const before = await prisma.telegramAdSalePlacement.update({
-      where: { id: ad.id },
-      data: {
-        status: 'SCHEDULED',
-        managedPostId: post.id,
-        deleteAfterHoursSnapshot: 48,
-      },
-    });
-    const sender = new Client({ connectionString: url });
-    await sender.connect();
     try {
+      await publication.query("SET lock_timeout = '1s'");
+      await publication.query('BEGIN');
+      await publish(ads[0].id);
       // Everything is written, nothing is committed: the longest hold there is.
       const commit = migration.lastIndexOf('COMMIT;');
       expect(commit).toBeGreaterThan(0);
       await client.query(migration.slice(0, commit));
-      await sender.query("SET lock_timeout = '1s'");
-      const claimed = await sender.query(
-        `UPDATE "TelegramManagedPost"
-         SET "status" = 'PUBLISHING', "deliveryClaimOwner" = 'sender',
-             "deliveryClaimExpiresAt" = now() + interval '1 hour'
-         WHERE "id" = $1 AND "deliveryClaimOwner" IS NULL`,
-        [post.id],
-      );
-      expect(claimed.rowCount).toBe(1);
+      await publish(ads[1].id);
+      await publication.query('COMMIT');
     } finally {
       await client.query('COMMIT');
-      await sender.end();
+      await publication.end();
     }
-
     await expect(
-      prisma.telegramManagedPost.findUnique({
-        where: { id: post.id },
-        select: {
-          status: true,
-          deliveryClaimOwner: true,
-          deleteAfterHours: true,
-        },
+      prisma.telegramAdSalePlacement.findMany({
+        where: { id: { in: ads.map(({ id }) => id) } },
+        select: { status: true, topDurationMinutesSnapshot: true },
       }),
-    ).resolves.toEqual({
-      status: 'PUBLISHING',
-      deliveryClaimOwner: 'sender',
-      deleteAfterHours: 48,
-    });
-    await expect(
-      prisma.telegramAdSalePlacement.findUnique({ where: { id: ad.id } }),
-    ).resolves.toEqual({ ...before, topDurationMinutesSnapshot: 60 });
+    ).resolves.toEqual(
+      ads.map(() => ({ status: 'PUBLISHED', topDurationMinutesSnapshot: 120 })),
+    );
   });
 
   it('changes nothing at all when it cannot get a lock in time', async () => {
