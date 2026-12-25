@@ -77,10 +77,12 @@ export async function loadUnmovedPlannerPosts(
   start: Date,
   end: Date,
   timezone: string,
+  postId?: string,
 ) {
   const posts = await prisma.telegramManagedPost.findMany({
     where: {
       ...organicManagedPostWhere(scope),
+      ...(postId && { id: postId }),
       status: 'SCHEDULED',
       plannerRunId: { not: null },
       plannerSlotId: { not: null },

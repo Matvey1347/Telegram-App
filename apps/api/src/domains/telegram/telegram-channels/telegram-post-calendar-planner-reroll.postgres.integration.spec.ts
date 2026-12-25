@@ -144,7 +144,16 @@ integration('Reroll of a planned day in PostgreSQL', () => {
       const { title } = await db.telegramManagedPost.findUniqueOrThrow({
         where: { id },
       });
-      await hooks.schedule?.(title);
+      try {
+        await hooks.schedule?.(title);
+      } catch (error) {
+        // The real publisher keeps the refusal on the draft.
+        await db.telegramManagedPost.update({
+          where: { id },
+          data: { status: 'FAILED', lastError: (error as Error).message },
+        });
+        throw error;
+      }
       log.push(`+${title}`);
       return db.telegramManagedPost.update({
         where: { id },
@@ -185,11 +194,17 @@ integration('Reroll of a planned day in PostgreSQL', () => {
           _user: string,
           _channel: string,
           id: string,
+          _onlyIfMissing?: boolean,
+          expectedScheduledAt?: Date,
         ) => {
           const { title } = await db.telegramManagedPost.findUniqueOrThrow({
             where: { id },
           });
           await hooks.withdraw?.(title);
+          const { scheduledAt } =
+            await db.telegramManagedPost.findUniqueOrThrow({ where: { id } });
+          if (expectedScheduledAt && +expectedScheduledAt !== +scheduledAt!)
+            throw new Error('moved');
           log.push(`-${title}`);
           await db.telegramManagedPost.update({
             where: { id },
@@ -238,6 +253,7 @@ integration('Reroll of a planned day in PostgreSQL', () => {
     };
     const result = await reroll();
     expect(await day()).toEqual(times.map((time) => `${time} old ${time}`));
+    expect(log).toEqual([]);
     expect(result.schedule).toMatchObject({ successCount: 0, failedCount: 1 });
     expect(result.schedule.results[0]).toMatchObject({ error: 'refused' });
   });
@@ -285,6 +301,22 @@ integration('Reroll of a planned day in PostgreSQL', () => {
       '17:10 old 17:10',
       '20:10 old 20:10',
     ]);
+  });
+
+  it('leaves a post alone that a person moved in the last moment before it leaves', async () => {
+    const first = await planned('09:10');
+    await draft('new');
+    hooks.withdraw = async (title) => {
+      if (title.startsWith('old'))
+        await db.telegramManagedPost.update({
+          where: { id: first.id },
+          data: { scheduledAt: at('13:10') },
+        });
+    };
+    const result = await reroll({ limit: 1 });
+    expect(log).toEqual(['+new', '-new']);
+    expect(await day()).toEqual(['13:10 old 09:10']);
+    expect(result.schedule.results[0]).toMatchObject({ error: 'moved' });
   });
 
   it('does not touch a post about to go out', async () => {

@@ -69,7 +69,7 @@ export async function replacePlannedPosts(input: {
 }) {
   const { prisma, publication, userId, scope, day, bounds, timezone } = input;
   const channelId = scope.telegramChannelId;
-  const replaceable = async () => {
+  const replaceable = async (postId?: string) => {
     const posts = await loadUnmovedPlannerPosts(
       prisma,
       scope,
@@ -77,6 +77,7 @@ export async function replacePlannedPosts(input: {
       bounds.start,
       bounds.end,
       timezone,
+      postId,
     );
     return slotsOutsideAdTops(
       prisma,
@@ -89,17 +90,16 @@ export async function replacePlannedPosts(input: {
     );
   };
   const stillInPlace = async (post: { id: string; scheduledAt: Date }) =>
-    (await replaceable()).some(
-      ({ id, scheduledAt }) =>
-        id === post.id && +scheduledAt === +post.scheduledAt,
+    (await replaceable(post.id)).some(
+      ({ scheduledAt }) => +scheduledAt === +post.scheduledAt,
     );
-  const isDraft = async (id: string) =>
+  const statusOf = async (id: string) =>
     (
       await prisma.telegramManagedPost.findFirst({
         where: { id, ...scope },
         select: { status: true },
       })
-    )?.status === 'DRAFT';
+    )?.status;
 
   const drafts = [...input.drafts];
   const done: TelegramPostPlannerAssignment[] = [];
@@ -111,7 +111,7 @@ export async function replacePlannedPosts(input: {
     const index = pickPlannerPostForSlot(drafts, post.plannerSlot);
     if (index < 0 || !(await stillInPlace(post))) continue;
     const [draft] = drafts.splice(index, 1);
-    if (!(await isDraft(draft.id))) continue;
+    if ((await statusOf(draft.id)) !== 'DRAFT') continue;
     const assignment = plannerAssignment(
       draft,
       { ...post.plannerSlot, date: day },
@@ -135,19 +135,28 @@ export async function replacePlannedPosts(input: {
       );
       // A person may have moved the old post meanwhile: then it stays theirs.
       if (await stillInPlace(post))
-        await publication.returnManagedPostToDraft(userId, channelId, post.id);
+        await publication.returnManagedPostToDraft(
+          userId,
+          channelId,
+          post.id,
+          false,
+          post.scheduledAt,
+        );
     } catch (reason) {
       error = reason;
     }
     // The database says what really happened: a failed call may still have worked.
-    if (await isDraft(post.id)) {
+    // A refused draft ends as FAILED with its reason and holds no time.
+    const placed = await statusOf(draft.id);
+    const stands = placed !== 'DRAFT' && placed !== 'FAILED';
+    if ((await statusOf(post.id)) === 'DRAFT') {
       withdrawnIds.push(post.id);
-      if (!(await isDraft(draft.id))) {
+      if (stands) {
         done.push(assignment);
         continue;
       }
     }
-    if (!(await isDraft(draft.id)))
+    if (stands)
       await publication
         .returnManagedPostToDraft(userId, channelId, draft.id)
         .catch(() => {
