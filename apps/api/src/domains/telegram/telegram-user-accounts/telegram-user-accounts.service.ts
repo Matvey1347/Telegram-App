@@ -49,6 +49,10 @@ import {
   safeTelegramUserAccount,
   updateTelegramLoginStateIfCurrent,
 } from './telegram-user-account-login-state';
+import {
+  assertTelegramLoginOpen,
+  telegramLoginApiHash,
+} from './telegram-user-account-local-stand';
 import { TelegramUserAccountCapabilityRefreshService } from './telegram-user-account-capability-refresh.service';
 import { TelegramAccountRuntimeNotifier } from '../../../common/telegram-account-runtime-notifier.service';
 import { decryptTelegramMtprotoCredentials } from '@api/telegram/shared/mtproto/telegram-mtproto-credentials';
@@ -343,11 +347,11 @@ export class TelegramUserAccountsService {
     if (!account)
       throw new NotFoundException('Telegram user account not found');
 
-    const apiHash = this.encryptionService.decrypt({
-      encrypted: account.apiHashEncrypted,
-      iv: account.apiHashIv,
-      authTag: account.apiHashAuthTag,
-    });
+    assertTelegramLoginOpen(account);
+    const apiHash = await telegramLoginApiHash(
+      { prisma: this.prisma, encryptionService: this.encryptionService },
+      account,
+    );
     const phone =
       dto.phone ||
       (account.phoneEncrypted && account.phoneIv && account.phoneAuthTag

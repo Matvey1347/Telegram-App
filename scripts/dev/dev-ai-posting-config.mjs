@@ -214,6 +214,25 @@ export function localSystemBotEnvironment(envFileContents) {
   };
 }
 
+/**
+ * MTProto accounts the owner's stand may sign in and read while the Telegram transport stays closed: the ids,
+ * the Telegram app they sign in with, and the CRM runtime that reads the chats. The API checks the same again in
+ * its transport guard and lets nothing be sent. Only the owner's preview gets it: two stands on one session
+ * would make Telegram revoke it. An empty list, or a server, gives nothing.
+ */
+export function localReadonlyMtprotoEnvironment(envFileContents, environment = process.env) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const ids = value("TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS").split(",").map((id) => id.trim()).filter((id) => /^[1-9]\d{0,15}$/u.test(id));
+  const server = environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_"));
+  if (!ids.length || server || environment.NEXELOQ_LOCAL_PREVIEW !== "1") return {};
+  return {
+    TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: ids.join(","),
+    TELEGRAM_API_ID: value("TELEGRAM_API_ID"),
+    TELEGRAM_API_HASH: value("TELEGRAM_API_HASH"),
+    CRM_RUNTIME_ENABLED: "true",
+  };
+}
+
 export function aiPostingEnvironment({
   ports,
   databaseUrl,
@@ -222,6 +241,7 @@ export function aiPostingEnvironment({
   allowlist = AI_POSTING_ENV_ALLOWLIST,
   testBucket = {},
   systemBot = {},
+  mtproto = {},
   secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
 }) {
   const apiOrigin = `http://localhost:${ports.api}`;
@@ -262,6 +282,7 @@ export function aiPostingEnvironment({
       INVITE_LINKS_DISCOVERY_ENABLED: "false",
       PRODUCTION_RECOVERY_ENABLED: "false",
       ...systemBot,
+      ...mtproto,
       ...testBucket,
     },
     web: {

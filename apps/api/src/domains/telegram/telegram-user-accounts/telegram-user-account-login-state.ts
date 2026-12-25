@@ -2,6 +2,10 @@ import type { TokenEncryptionService } from '../../../common/security/token-encr
 import { ConflictException } from '@nestjs/common';
 import type { Prisma, TelegramUserAccountIntegration } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  telegramCodeLoginUnavailable,
+  telegramLoginClosedReason,
+} from './telegram-user-account-local-stand';
 
 export async function updateTelegramLoginStateIfCurrent(
   prisma: PrismaService,
@@ -51,6 +55,11 @@ export function safeTelegramUserAccount<T extends Record<string, unknown>>(
     loginTempSessionIv: undefined,
     loginTempSessionAuthTag: undefined,
     loginStartedAt: undefined,
+    // Present only where the transport is closed for this account: the window says so before any attempt.
+    ...(telegramLoginClosedReason(row) && {
+      loginClosedReason: telegramLoginClosedReason(row),
+    }),
+    ...(telegramCodeLoginUnavailable(row) && { codeLoginUnavailable: true }),
   };
 }
 
