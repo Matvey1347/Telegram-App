@@ -21,8 +21,13 @@ import type {
   TelegramAdSalesBotCommitInput,
   TelegramAdSalesBotSale,
 } from './telegram-ad-sales-bot-command.types';
-import { assertPostNotSold } from './telegram-ad-sales-sold-post';
+import { assertPostNotSold, linkPostToAd } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+
+const PREPARED_STATUSES: string[] = [
+  TelegramAdPlacementStatus.DRAFT,
+  TelegramAdPlacementStatus.RESERVED,
+];
 
 type BotPlacement = TelegramAdSalesBotSale['placements'][number];
 
@@ -230,6 +235,16 @@ export class TelegramAdSalesBotCommandExecutorService {
       },
       content: managedPost ?? input.post ?? {},
     });
+    // Before the deal is reserved or confirmed: the post may be sold meanwhile.
+    if (managedPost && !claimed.managedPostId) {
+      const { workspaceId } = assignment;
+      const { placementId } = claimed;
+      await linkPostToAd(
+        this.prisma,
+        { workspaceId, placementId },
+        managedPost.id,
+      );
+    }
 
     if (
       input.deliveryAction !== 'SAVE_DRAFT' &&
@@ -316,7 +331,11 @@ export class TelegramAdSalesBotCommandExecutorService {
   }) {
     let placement = params.placement;
     let createdNow = false;
-    if (!placement.managedPostId) {
+    // The deal has the post from the start, and is only being prepared yet.
+    const attaches =
+      placement.managedPostId === params.existingManagedPostId &&
+      PREPARED_STATUSES.includes(placement.status);
+    if (!placement.managedPostId || attaches) {
       if (params.existingManagedPostId) {
         placement = (await this.sales.attachManagedPost(
           params.userId,

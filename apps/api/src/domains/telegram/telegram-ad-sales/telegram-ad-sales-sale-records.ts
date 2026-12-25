@@ -25,7 +25,7 @@ import {
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
-import { placementsWithResoldPost } from './telegram-ad-sales-sold-post';
+import { holdPostForRemoval, PostAlreadySoldException, releaseHeldPosts } from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -339,46 +339,61 @@ export async function deleteSale(
       existing.placements.map((placement: { telegramChannelId: string }) => placement.telegramChannelId),
     ),
   ];
-  // A post sold again after this deal was over stays with its new ad.
-  const resold = await placementsWithResoldPost(operations.prisma, id, existing.placements);
-  const placements = existing.placements.filter((placement) => !resold.has(placement.id));
-  const publishedPlacements = placements.filter(
-    (placement) =>
-      placement.publishedAt &&
-      !placement.deletedAt &&
-      (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId),
-  );
-  const cancellationClaims = await cancelAdSaleNativePosts(
-    workspaceId,
-    placements,
-    operations.telegramManagedPostPublicationService,
-  );
-  for (const placement of publishedPlacements) {
-    // The earlier removals take time, and the post of an old ad can be sold meanwhile.
-    if ((await placementsWithResoldPost(operations.prisma, id, [placement])).size) continue;
-    await operations.deletePublishedPlacement(workspaceId, placement.id, {
-      notifyScheduler: false,
-    });
-  }
-
-  const managedPostIds = placements.flatMap((placement) =>
-    placement.managedPost?.id ? [placement.managedPost.id] : [],
-  );
-  const telegramPostIds = placements.flatMap((placement) =>
-    placement.telegramPost?.id ? [placement.telegramPost.id] : [],
-  );
-  await operations.prisma.$transaction(
-    async (tx) => {
-      await deleteAdSaleRecords(tx, {
-        workspaceId,
-        saleId: id,
-        managedPostIds,
-        telegramPostIds,
-        cancellationClaims,
+  // A post sold again after this deal was over stays with its new ad. The others
+  // cannot be sold until they are removed.
+  const placements: typeof existing.placements = [];
+  const hold = async (placement: (typeof existing.placements)[number]) => {
+    try {
+      await holdPostForRemoval(operations.prisma, { workspaceId, saleId: id }, placement);
+      return true;
+    } catch (error) {
+      if (error instanceof PostAlreadySoldException) return false;
+      throw error;
+    }
+  };
+  try {
+    for (const placement of existing.placements) {
+      if (await hold(placement)) placements.push(placement);
+    }
+    const cancellationClaims = await cancelAdSaleNativePosts(
+      workspaceId,
+      placements,
+      operations.telegramManagedPostPublicationService,
+    );
+    for (const placement of placements) {
+      const isInChannel =
+        placement.publishedAt &&
+        !placement.deletedAt &&
+        (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId);
+      // Held once more: the earlier removals may have taken longer than the hold.
+      if (!isInChannel || !(await hold(placement))) continue;
+      await operations.deletePublishedPlacement(workspaceId, placement.id, {
+        notifyScheduler: false,
       });
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+    }
+
+    const managedPostIds = placements.flatMap((placement) =>
+      placement.managedPost?.id ? [placement.managedPost.id] : [],
+    );
+    const telegramPostIds = placements.flatMap((placement) =>
+      placement.telegramPost?.id ? [placement.telegramPost.id] : [],
+    );
+    await operations.prisma.$transaction(
+      async (tx) => {
+        await deleteAdSaleRecords(tx, {
+          workspaceId,
+          saleId: id,
+          managedPostIds,
+          telegramPostIds,
+          cancellationClaims,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (error) {
+    await releaseHeldPosts(operations.prisma, placements.map((placement) => placement.id));
+    throw error;
+  }
   operations.invalidateAvailabilityCache(workspaceId);
   operations.notifyAdDeletionDueWorkChanged();
   if (existing.advertiserId) await operations.recalculateAdvertiserStats(workspaceId, existing.advertiserId);

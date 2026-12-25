@@ -190,9 +190,6 @@ export async function updatePlacement(
   const linksPost = Boolean(newLink.managedPostId || newLink.telegramPostId);
   const buyer = { workspaceId, placementId };
   if (linksPost) await assertPostNotSold(operations.prisma, buyer, newLink);
-  const claimPost = async (tx: Prisma.TransactionClient) => {
-    if (linksPost) await claimPostForAd(tx, buyer, newLink);
-  };
   const product =
     dto.telegramAdProductId === undefined || dto.telegramAdProductId === null
       ? null
@@ -220,8 +217,13 @@ export async function updatePlacement(
   const nextIsPermanent =
     dto.telegramAdProductId === undefined ? placement.isPermanentSnapshot : (product?.isPermanent ?? false);
   // An ad that stayed for good must not start to remove a post sold again since.
-  if (placement.isPermanentSnapshot && !nextIsPermanent)
-    await assertPostNotSold(operations.prisma, buyer, placement);
+  const startsRemoval = placement.isPermanentSnapshot && !nextIsPermanent;
+  if (startsRemoval) await assertPostNotSold(operations.prisma, buyer, placement);
+  const claimPost = async (tx: Prisma.TransactionClient) => {
+    if (linksPost) await claimPostForAd(tx, buyer, newLink);
+    if (startsRemoval) await assertPostNotSold(tx, buyer, placement);
+  };
+  const serializable = financialChanged || linksPost || startsRemoval;
   const formatChanged =
     dto.telegramAdProductId !== undefined &&
     (product?.id ?? null) !== placement.telegramAdProductId;
@@ -249,11 +251,11 @@ export async function updatePlacement(
       { scheduledAt: nextScheduledAt.toISOString() },
     );
   }
-  const postLinkChanged =
-    (dto.managedPostId !== undefined &&
-      (dto.managedPostId || null) !== placement.managedPostId) ||
-    (dto.telegramPostId !== undefined &&
-      (dto.telegramPostId || null) !== placement.telegramPostId);
+  const managedPostChanged =
+    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
+  const telegramPostChanged =
+    dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId;
+  const postLinkChanged = managedPostChanged || telegramPostChanged;
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
     ...(freshMissed ? { status: TelegramAdPlacementStatus.MISSED } : {}),
     ...(dto.scheduledAt === undefined
@@ -297,13 +299,18 @@ export async function updatePlacement(
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
     ...(postLinkChanged ? clearPlacementCreative : {}),
-    ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
-    ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
+    // An unchanged link is not written: it may have been taken off meanwhile.
+    ...(managedPostChanged ? { managedPostId: dto.managedPostId || null } : {}),
+    ...(telegramPostChanged ? { telegramPostId: dto.telegramPostId || null } : {}),
   };
+  // A lost race is repeated, so the refusal can name the deal that won.
+  const transact = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    serializable
+      ? serializableWithRetry(operations.prisma, work)
+      : operations.prisma.$transaction(work);
   let notificationIds: string[] = [];
   const updated = freshMissed
-    ? await operations.prisma
-        .$transaction(
+    ? await transact(
           async (tx) => {
             await guardFinance(tx);
             await claimPost(tx);
@@ -345,14 +352,10 @@ export async function updatePlacement(
                 : [];
             return changed;
           },
-          financialChanged || linksPost
-            ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-            : undefined,
         )
         .catch(rethrowPaymentWriteConflict)
     : financialChanged
-      ? await operations.prisma
-          .$transaction(
+      ? await transact(
             async (tx) => {
               await guardFinance(tx);
               await claimPost(tx);
@@ -367,11 +370,10 @@ export async function updatePlacement(
                 data,
               });
             },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           )
           .catch(rethrowPaymentWriteConflict)
-      : linksPost
-        ? await serializableWithRetry(operations.prisma, async (tx) => {
+      : serializable
+        ? await transact(async (tx) => {
             await claimPost(tx);
             return tx.telegramAdSalePlacement.update({ where: { id: placementId }, data });
           })

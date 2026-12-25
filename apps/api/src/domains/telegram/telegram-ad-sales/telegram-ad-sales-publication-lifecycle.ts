@@ -26,7 +26,7 @@ import {
   reconcileAdPlacement,
 } from './telegram-ad-single-placement-publication';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
-import { assertPostNotSold } from './telegram-ad-sales-sold-post';
+import { holdPostForRemoval, releaseHeldPosts } from './telegram-ad-sales-sold-post';
 import { withOwnPostIds } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
@@ -415,7 +415,7 @@ export async function cancelSalePublications(
     try {
       if (managedPostId) {
         // The post of a cancelled ad can be sold again while the others are deleted.
-        await assertPostNotSold(operations.prisma, { workspaceId, saleId }, { managedPostId });
+        await holdPostForRemoval(operations.prisma, { workspaceId, saleId }, placement);
         await operations.telegramManagedPostMoveService.deleteManagedPost(
           userId,
           placement.telegramChannelId,
@@ -461,6 +461,8 @@ export async function cancelSalePublications(
       };
       results.push(result);
       onProgress?.(result, offset + 1, placements.length);
+    } finally {
+      await releaseHeldPosts(operations.prisma, [placement.id]);
     }
   }
   operations.invalidateAvailabilityCache(workspaceId);
