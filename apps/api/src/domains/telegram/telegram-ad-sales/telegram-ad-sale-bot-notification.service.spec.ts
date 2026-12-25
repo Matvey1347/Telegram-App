@@ -114,7 +114,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
         userId: 'user-1',
         parseMode: 'HTML',
         text: expect.stringContaining(
-          `${nexeloqIconHtml('successful')} <b>Пост заплановано</b>`,
+          `${nexeloqIconHtml('days')} <b>Заплановано в каналах:`,
         ),
       }),
     );
@@ -169,7 +169,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
 
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
     expect(text).toContain(
-      `${nexeloqIconHtml('successful')} <b>Пости опубліковано</b>`,
+      `${nexeloqIconHtml('successful')} <b>Опубліковано в каналах:`,
     );
     expect(text).toContain('https://t.me/test_channel/42');
     expect(text).toContain('— <a href="https://t.me/test_channel/42">Пост</a>');

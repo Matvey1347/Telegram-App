@@ -62,21 +62,10 @@ export function publicationConfirmationLines(input: PublicationConfirmation): Pu
       ),
     }))
     .filter((group) => group.placements.length);
-  return [
-    {
-      text: '',
-      icon: icon('successful'),
-      parts: [
-        { text: input.state === 'published' ? 'Пости опубліковано' : 'Пост заплановано', strong: true },
-      ],
-    },
-    { text: '' },
-    { text: '', icon: icon('clock'), parts: [{ text: 'Часовий пояс: ' }, { text: input.timezone, strong: true }] },
-    ...visibleGroups.flatMap((group) => [
-      { text: '' },
-      ...renderGroup(group.title, group.placements, channels, input.state, input.timezone),
-    ]),
-  ];
+  return visibleGroups.flatMap((group, index) => [
+    ...(index ? [{ text: '' }] : []),
+    ...renderGroup(group.title, group.placements, channels, input.state, input.timezone),
+  ]);
 }
 
 function renderGroup(
