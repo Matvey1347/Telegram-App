@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "./buttons";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { splitGraphemes } from "@/lib/graphemes";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 export function OptionIcon({
   iconNode,
@@ -62,7 +63,7 @@ export function OptionIcon({
   if (!fallback) return null;
   return (
     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-neutral-700 bg-neutral-800 text-[11px] font-semibold text-neutral-200">
-      {fallback.trim().slice(0, 1).toUpperCase()}
+      {splitGraphemes(fallback.trim())[0]?.toUpperCase()}
     </span>
   );
 }

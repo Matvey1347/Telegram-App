@@ -196,6 +196,7 @@ export class InvestmentsService {
           exchangeRateToPrimary,
           date: new Date(dto.date),
           notes: dto.notes,
+          descriptionGenerated: !dto.notes,
           createdByUserId: userId,
           assignedMemberId,
         },
@@ -311,6 +312,7 @@ export class InvestmentsService {
           exchangeRateToPrimary,
           date,
           notes,
+          descriptionGenerated: !notes,
           assignedMemberId,
         },
         include: {
