@@ -3,6 +3,8 @@ import type {
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
+  TelegramAdvertiserLink,
+  TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
   TelegramAdvertiserContact,
   TelegramAdvertiserTask,
@@ -94,6 +96,43 @@ export function createTelegramAdCrmApi(
       (
         await api.post<TelegramAdvertiser>(
           `/telegram-ad-sales/advertisers/${id}/restore`,
+        )
+      ).data,
+    listAdvertiserLinks: async (id: string, archived = false) =>
+      (
+        await api.get<TelegramAdvertiserLink[]>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links`,
+          { params: archived ? { archived } : undefined },
+        )
+      ).data,
+    createAdvertiserLink: async (id: string, payload: TelegramAdvertiserLinkInput) =>
+      (
+        await api.post<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links`,
+          payload,
+        )
+      ).data,
+    updateAdvertiserLink: async (
+      id: string,
+      linkId: string,
+      payload: Partial<TelegramAdvertiserLinkInput>,
+    ) =>
+      (
+        await api.patch<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}`,
+          payload,
+        )
+      ).data,
+    archiveAdvertiserLink: async (id: string, linkId: string) =>
+      (
+        await api.post<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/archive`,
+        )
+      ).data,
+    restoreAdvertiserLink: async (id: string, linkId: string) =>
+      (
+        await api.post<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/restore`,
         )
       ).data,
     addAdvertiserContact: async (
