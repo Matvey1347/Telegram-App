@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import { CalendarScreen } from "./calendar-screen";
 
+vi.mock("@/providers/toast-provider",()=>({useAppToast:()=>({pushToast:vi.fn()})}));
 vi.mock("@/hooks/use-auth",()=>({useAuth:()=>({workspace:{id:"w",timezone:"UTC",access:{isOwner:true,permissionKeys:[]}}})}));
 vi.mock("@/components/layout/page-tab-head",()=>({ PageTabHead:()=>null }));
 vi.mock("../publication-calendar-event-editor",()=>({PublicationCalendarEventEditor:()=>null}));
@@ -17,8 +18,11 @@ vi.mock("@/lib/api",()=>({
   },
 }));
 
-it("defaults to week, filters channels without losing the selection on period changes and clears it",async()=>{
+it("defaults to three weeks without publication tabs, filters channels without losing the selection on period changes and clears it",async()=>{
   render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  expect(screen.getByRole("button",{name:"View period"})).toHaveTextContent("3 weeks");
+  expect(screen.queryByText("AI posts")).toBeNull();
+  expect(screen.queryByText("Posts")).toBeNull();
   expect(await screen.findByText("Regular posts: 1")).toBeVisible();
   fireEvent.click(screen.getByRole("button",{name:"Two"}));
   expect(screen.queryByText("Regular posts: 1")).toBeNull();
@@ -40,7 +44,8 @@ it("hands the exact channel and instant to creation",async()=>{
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
   try {
     fireEvent.click(await screen.findByText("free 2"));
-    fireEvent.click(screen.getAllByText("23:59")[1]);
+    expect(screen.getByText(/^Grey time is free/)).toBeVisible();
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByText("23:59")[1]);
     const url=new URL(screen.getByText("Sell an ad").closest("a")!.href);
     expect(url.searchParams.get("create-channel")).toBe("b");
     expect(url.searchParams.get("create-at")).toBe(at.toISOString());
@@ -51,12 +56,29 @@ it("hands the exact channel and instant to creation",async()=>{
   } finally {unmount(); read.mockRestore();}
 });
 
+it("does not call grey time free on a day whose slots are all occupied",async()=>{
+  const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
+  const at=new Date();
+  at.setUTCHours(23,59,0,0);
+  const read=vi.spyOn(api,"dashboardCalendar").mockResolvedValue({placements:[],carriedTops:[],publications:[],adSlotsByChannel:{a:[
+    {slotId:"s",title:"Evening",time:"23:59",scheduledAt:at.toISOString(),kind:"AD",timezone:"UTC",state:"OCCUPIED"}]}});
+  const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  try {
+    const slot=await screen.findByRole("button",{name:/23:59.*Occupied 1/});
+    const today=screen.getAllByRole("region").find(day=>day.dataset.current==="true")!;
+    expect(slot).toBeDisabled();
+    fireEvent.click(within(today).getByRole("button"));
+    expect(screen.getByRole("button",{name:"23:59 · Occupied"})).toBeDisabled();
+    expect(screen.queryByText(/^Grey time is free/)).toBeNull();
+  } finally {unmount(); read.mockRestore();}
+});
+
 it("hands the day of \"Add on\" to creation, with the channel and time still to choose",async()=>{
   vi.useFakeTimers({toFake:["Date"],now:new Date("2026-12-24T12:00:00Z")});
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
   try {
     const saturday=await screen.findByRole("region",{name:"26 December"});
-    fireEvent.click(await within(saturday).findByRole("button",{name:"add"}));
+    fireEvent.click(await within(saturday).findByRole("button",{name:/^Sat 26/}));
     fireEvent.click(screen.getByRole("button",{name:"Add on 26 December"}));
     expect(screen.getByText("Sell an ad").closest("a")).toHaveAttribute("href","/ad-sales/sales?create-new=sale&create-day=2026-12-26");
     expect(screen.getByText("Plan a VP").closest("a")!.getAttribute("href")).toContain("create-day=2026-12-26");
@@ -143,3 +165,23 @@ it("does not tick in a hidden tab and catches up as soon as it is shown",()=>lat
   hidden.mockRestore();
   expect(screen.getByRole("region",{name:"25 December"})).toHaveAttribute("data-current","true");
 }));
+
+it("loads only the main plan initially, lets the user switch plans and exposes the schedule editor",async()=>{
+  const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
+  const now=new Date().toISOString();
+  const plans=["Other","Main"].map((name,i)=>({id:name,name,slots:[],isDefault:!!i,assignedChannelsCount:1,
+    assignedChannelIds:[i?"a":"b"],timezone:"UTC",createdAt:now,updatedAt:now,iconId:null,iconPresentation:null}));
+  const list=vi.spyOn(api,"list").mockResolvedValue(plans);
+  const read=vi.spyOn(api,"calendar");
+  const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  try {
+    expect(await screen.findByText("Main")).toBeVisible();
+    expect(read.mock.calls.map(([id])=>id)).toEqual(["Main"]);
+    fireEvent.click(screen.getByRole("button",{name:"Publication plan"}));
+    fireEvent.click(screen.getByText("Other"));
+    expect(read.mock.calls.map(([id])=>id)).toEqual(["Main","Other"]);
+    fireEvent.click(screen.getByRole("button",{name:"Schedules"}));
+    expect(await screen.findByRole("button",{name:"New schedule"})).toBeVisible();
+    expect(screen.getByRole("button",{name:"Edit Main"})).toBeVisible();
+  } finally {unmount();list.mockRestore();read.mockRestore();}
+});

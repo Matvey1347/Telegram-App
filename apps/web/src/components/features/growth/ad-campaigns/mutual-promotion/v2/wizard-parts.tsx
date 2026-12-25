@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { initials } from "@/lib/initials";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import styles from "./promotion-wizard.module.css";
 
@@ -26,14 +27,13 @@ export const channelsCount = (copy: Copy, value: number) =>
 
 export function Avatar({ name, photoUrl, channel, small }: { name: string; photoUrl?: string | null; channel?: boolean; small?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const letters = name.replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).slice(0, channel ? 1 : 2)
-    .map((word) => Array.from(word)[0] ?? "").join("").toUpperCase() || "•";
-  const hue = Array.from(name).reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 360, 7);
+  // The same colour and letters as in the sale window and the calendar.
+  const hue = Array.from(name).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 0);
   return <span aria-hidden className={styles.avatar} data-channel={channel} data-small={small} style={{ "--h": hue } as CSSProperties}>
     {photoUrl && photoUrl !== failed
       // eslint-disable-next-line @next/next/no-img-element
       ? <img src={photoUrl} alt="" loading="lazy" onError={() => setFailed(photoUrl)} />
-      : letters}
+      : initials(name)}
   </span>;
 }
 

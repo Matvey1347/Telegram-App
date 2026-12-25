@@ -22,6 +22,7 @@ import { buildTelegramAdSaleListWhere } from './telegram-ad-sales-sale-list-quer
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
 import { settleSale } from './domain/sale-settlement';
+import { ownAdSalesOnly } from './own-ad-sales-only';
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -226,10 +227,7 @@ export class TelegramAdSalesSaleReadService {
       query,
       advertiser?.telegramUsername,
     );
-    if (
-      (await this.authorization.can(userId, 'adSales.sales.editOwn')) &&
-      !(await this.authorization.can(userId, 'adSales.sales.editAny'))
-    )
+    if (await ownAdSalesOnly(this.authorization, userId))
       where.assignedMemberId = access.memberId;
     const [sales, totalItems] = await this.prisma.$transaction([
       this.prisma.telegramAdSale.findMany({

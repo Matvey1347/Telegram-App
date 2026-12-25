@@ -14,6 +14,7 @@ import type {
   TelegramPostPlannerAssignment,
   TelegramPostPlannerPreviewResult,
 } from '@telegram-system/shared';
+import { automaticContentSlots } from './telegram-automatic-content-slots';
 import { randomUUID } from 'crypto';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -39,6 +40,7 @@ import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.ser
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import {
   loadEligibleTelegramPlannerPosts,
+  loadUnmovedPlannerPosts,
   type EligiblePlannerPost,
 } from './telegram-post-calendar-planner-eligible-posts';
 import {
@@ -423,8 +425,7 @@ export class TelegramPostCalendarPlannerService {
     this.assertTimezone(timezone);
     const day = plannerDateKeyFromInput(dto.date, timezone);
     const dayStart = zonedDateTimeToUtc(day, '00:00', timezone);
-    const nextDay = plannerDateKeys(day, day)[0];
-    const dayEndCursor = new Date(`${nextDay}T00:00:00.000Z`);
+    const dayEndCursor = new Date(`${day}T00:00:00.000Z`);
     dayEndCursor.setUTCDate(dayEndCursor.getUTCDate() + 1);
     const dayEnd = zonedDateTimeToUtc(
       dayEndCursor.toISOString().slice(0, 10),
@@ -437,18 +438,9 @@ export class TelegramPostCalendarPlannerService {
         'Only future planner days can be rerolled',
       );
     }
-    const autoPosts = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        workspaceId,
-        telegramChannelId: channelId,
-        status: TelegramManagedPostStatus.SCHEDULED,
-        plannerRunId: { not: null },
-        plannerSlotId: { not: null },
-        scheduledAt: { gte: dayStart, lt: dayEnd },
-      },
-      orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true },
-    });
+    const autoPosts = await loadUnmovedPlannerPosts(
+      this.prisma, { workspaceId, telegramChannelId: channelId }, day, dayStart, dayEnd, timezone,
+    );
     for (const post of autoPosts) {
       await this.telegramManagedPostPublicationService.returnManagedPostToDraft(
         userId,
@@ -565,11 +557,11 @@ export class TelegramPostCalendarPlannerService {
         }),
       formatWeights,
     );
-    const availableSlots = [
-      ...new Map(
-        weightedSlots.map((slot) => [slot.scheduledAt.toISOString(), slot]),
-      ).values(),
-    ];
+    const availableSlots = await automaticContentSlots(
+      this.prisma, { workspaceId, telegramChannelId: channelId }, workspaceTimezone,
+      [...new Map(weightedSlots.map((slot) => [+slot.scheduledAt, slot])).values()],
+      scheduledAts,
+    );
     const posts = await loadEligibleTelegramPlannerPosts(
       this.prisma,
       workspaceId,
