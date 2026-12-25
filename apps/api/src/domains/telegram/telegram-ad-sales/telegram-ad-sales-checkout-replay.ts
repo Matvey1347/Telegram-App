@@ -115,6 +115,9 @@ export function assertCheckoutReplayMatches(
             decimal(saved.agreedPrice).equals(expected[index]) &&
             (saved.telegramAdProductId ?? null) ===
               (requested.telegramAdProductId ?? null) &&
+            (requested.topDurationMinutes == null ||
+              saved.topDurationMinutesSnapshot ===
+                requested.topDurationMinutes) &&
             (saved.telegramChannelNetworkId ?? null) ===
               (requested.telegramChannelNetworkId ?? null),
         );
