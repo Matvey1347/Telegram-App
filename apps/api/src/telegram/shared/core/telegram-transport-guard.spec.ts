@@ -76,4 +76,23 @@ describe('Telegram transport guard', () => {
       createTelegramMtprotoSession({ apiId: '1', apiHash: 'x' }),
     ).rejects.toThrow(ServiceUnavailableException);
   });
+
+  it('sends nothing through the dev bot on a stand that reads MTProto accounts', () => {
+    const stand = {
+      TELEGRAM_TRANSPORT_DISABLED: 'true',
+      TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot',
+      NODE_ENV: 'development',
+      DATABASE_ENV: 'local',
+      DATABASE_URL: 'postgresql://localhost:5432/stand',
+      TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001',
+    };
+    for (const method of ['sendMessage', 'sendPhoto', 'sendMediaGroup'])
+      expect(() =>
+        assertTelegramTransportEnabled(stand, {
+          token: 'local-bot',
+          method,
+          chatId: '7700000001',
+        }),
+      ).toThrow(ServiceUnavailableException);
+  });
 });

@@ -117,10 +117,11 @@ async function openPhysical(
   signal.addEventListener('abort', abortConnect, { once: true });
   try {
     signal.throwIfAborted();
+    const identify =
+      localStand && restrictTelegramMtprotoToLocalStand(client, localStand);
     await client.connect();
     signal.throwIfAborted();
-    if (localStand)
-      await restrictTelegramMtprotoToLocalStand(client, localStand);
+    await identify?.();
     return client;
   } catch (error) {
     await closePhysical(client);
