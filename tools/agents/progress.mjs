@@ -12,7 +12,7 @@ import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, refreshCheckout, watchTick } from "./progress-publisher.mjs";
-import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
+import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, keepNewestSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -395,6 +395,9 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
     if (result === "published" || result === "built") writeFileSync(stamp, snap.at);
     if (!deploy && result === "built") writeFileSync(localSigFile, localSig);
     if (result !== "published") return result;
+    // Only the snapshot just published is kept (owner decision 2026-12-22): older ones go from
+    // the snapshot store and the site data, so storage does not grow with every publication.
+    if (deploy) keepNewestSnapshot(SNAP_DIR, join(SITE_DIR, "data"));
     writeFileSync(sigFile, sig);
     if (sha) writeFileSync(shaStamp, sha);
     return "published";

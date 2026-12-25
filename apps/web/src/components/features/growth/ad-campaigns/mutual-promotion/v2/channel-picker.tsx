@@ -4,6 +4,7 @@ import { Check, Copy as CopyIcon } from "lucide-react";
 import { useState } from "react";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Input } from "@/components/ui/v2/primitives";
 import { Avatar, channelsCount, PickRow, useCopy, type Copy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -44,10 +45,11 @@ export function ChannelPicker({ channels, networks, value, onChange, same = [], 
   const toggleAll = (group: readonly string[]) => onChange(group.every((id) => value.includes(id))
     ? value.filter((id) => !group.includes(id))
     : [...value, ...group.filter((id) => !value.includes(id))]);
-  const chip = (key: string, name: string, group: string[]) => {
+  const chip = (key: string, name: string, group: string[], icon?: TelegramChannelNetworkOption["iconPresentation"]) => {
     const on = group.filter((id) => value.includes(id)).length;
     if (!group.length) return null;
     return <button key={key} type="button" aria-pressed={on === group.length ? true : on ? "mixed" : false} onClick={() => toggleAll(group)}>
+      {icon && <span aria-hidden className="flex"><IconAvatar icon={icon} label={name} size="xs" bordered={false} decorative className="!rounded-full !bg-transparent" /></span>}
       {name} <small>{on && on < group.length ? `${on} ${copy.say("из", "of")} ` : ""}{group.length}</small>
     </button>;
   };
@@ -57,7 +59,7 @@ export function ChannelPicker({ channels, networks, value, onChange, same = [], 
       {chip("all", copy.say("Все", "All"), ids)}
       {networks.map((network) => ({ ...network, ids: network.channels.map(({ id }) => id).filter((id) => ids.includes(id)) }))
         // The built-in network of all channels would repeat the first chip.
-        .filter((network) => network.ids.length < ids.length).map((network) => chip(network.id, network.name, network.ids))}
+        .filter((network) => network.ids.length < ids.length).map((network) => chip(network.id, network.name, network.ids, network.iconPresentation))}
     </div>
     {missing.length > 0 && <button type="button" className={styles.wide} onClick={() => onChange([...value, ...missing])}>
       <CopyIcon size={18} aria-hidden />{copy.say(`Те же каналы, где выйдет у меня: ${same.length}`, `The same channels as on my side: ${same.length}`)}

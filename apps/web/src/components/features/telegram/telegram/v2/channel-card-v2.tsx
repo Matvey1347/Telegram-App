@@ -7,7 +7,8 @@ import { getOverallChannelSettingsCompletion } from "../channel-settings-complet
 import { ChannelSetupButton } from "../channel-setup-button";
 import { channelFigures } from "./channel-figures";
 import { type ChannelActions, ChannelMenuV2, type OpenChannel } from "./channel-menu-v2";
-import { autopilotSay, ChannelAvatarV2, contentSay, Meter, MonthChange, paidBackSay, PaybackBar, PriceGrid } from "./channel-parts";
+import { autopilotSay, ChannelAvatarV2, contentSay, Meter, MonthChange, paidBackSay, PriceGrid } from "./channel-parts";
+import { ChannelMoneyV2 } from "./channel-money-v2";
 import styles from "./channels-v2.module.css";
 import { useChannelText } from "./use-channel-text";
 
@@ -19,13 +20,10 @@ function IconFigure({ icon: Icon, label, children }: { icon: LucideIcon; label: 
 /** The card itself opens the statistics; its corner has the setup progress and the menu. */
 export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: TelegramChannel; onOpen: OpenChannel } & ChannelActions) {
   const text = useChannelText();
-  const { say, num } = text;
+  const { say, num, plural } = text;
   const figures = channelFigures(channel);
   const { percent } = getOverallChannelSettingsCompletion(channel, { includeBot: figures.owned });
-  const notes = [
-    figures.conversionUnavailable ? say("channelsV2.noConversion", { currency: figures.currency }) : figures.rateMissing ? say("channelsV2.noRate") : "",
-    figures.stale ? say("channelsV2.stale") : "",
-  ].filter(Boolean);
+  const note = figures.conversionUnavailable ? say("channelsV2.noConversion", { currency: figures.currency }) : figures.rateMissing ? say("channelsV2.noRate") : "";
   return (
     <article className={styles.card}>
       <div className={styles.top}>
@@ -34,7 +32,12 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
           <button type="button" title={channel.title} className={`${styles.name} ${styles.open}`} onClick={() => onOpen(channel, "stats")}>{channel.title}</button>
           <small className={styles.figures}>
             <span>{text.count(figures.subscribers)}</span>
-            {figures.pending == null ? null : <IconFigure icon={UserPlus} label={say("channelsV2.waitingToJoin")}>{num(figures.pending)}</IconFigure>}
+            {figures.pending == null ? null : (
+              <span className={styles.requests}>
+                <UserPlus size={13} aria-hidden />
+                {num(figures.pending)} {say(plural(figures.pending, ["channelsV2.requestOne", "channelsV2.requestFew", "channelsV2.requestMany"], ["channelsV2.requestOne", "channelsV2.requestMany"]) as "channelsV2.requestOne")}
+              </span>
+            )}
           </small>
         </div>
         <div className={styles.corner}>
@@ -48,8 +51,8 @@ export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: Telegr
         {figures.viewRate == null ? null : <IconFigure icon={Eye} label={say("channelsV2.viewRate")}>{num(figures.viewRate, 1)}%</IconFigure>}
         {figures.reactionRate == null ? null : <IconFigure icon={Smile} label={say("channelsV2.reactionRate")}>{num(figures.reactionRate, 1)}%</IconFigure>}
       </small>
-      <PaybackBar payback={figures.payback} currency={figures.currency} text={text} />
-      {notes.map((note) => <small key={note} className={styles.warning} data-tone="low">{note}</small>)}
+      <ChannelMoneyV2 figures={figures} text={text} />
+      {note ? <small className={styles.warning} data-tone="low">{note}</small> : null}
       <PriceGrid figures={figures} text={text} format={text.price} />
       <small className={styles.foot}>
         <span data-tone={figures.contentLow ? "low" : undefined}>{contentSay(figures, text)}</span>
