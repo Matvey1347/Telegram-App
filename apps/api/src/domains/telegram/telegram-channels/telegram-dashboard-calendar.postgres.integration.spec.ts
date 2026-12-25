@@ -109,6 +109,22 @@ integration('rights on the day board calendar in PostgreSQL', () => {
       });
       const direct = await message('Sale by message', at('14:10:02'));
       await placement({ telegramPostId: direct.id });
+      // A post of an ordinary group whose sale or VP names the same message, not the post.
+      const shared = await message('Shared sale', at('12:00:00'));
+      await managed('Shared sale post', {
+        telegramPostId: shared.id,
+        publishedAt: at('12:00:00'),
+      });
+      await placement({ telegramPostId: shared.id });
+      const twin = await message('Twin VP', at('13:00:00'));
+      await managed('Lost twin VP', {
+        groupId: vpGroup.id,
+        telegramMessageIds: [twin.telegramMessageId],
+      });
+      await managed('VP twin post', {
+        telegramMessageIds: [twin.telegramMessageId],
+        publishedAt: at('13:00:00'),
+      });
       const soldPost = await managed('Sale by post', {
         publishedAt: at('16:00:00'),
       });
@@ -172,9 +188,11 @@ integration('rights on the day board calendar in PostgreSQL', () => {
         'VP album, after',
         ordinary[1],
         'VP by number',
+        'VP twin post',
       ]);
       expect(await titles(true, false)).toEqual([
         ...ordinary,
+        'Shared sale post',
         'Sale by message',
         'Sale by post',
       ]);
@@ -183,6 +201,8 @@ integration('rights on the day board calendar in PostgreSQL', () => {
         'VP album, after',
         ordinary[1],
         'VP by number',
+        'Shared sale post',
+        'VP twin post',
         'Sale by message',
         'Sale by post',
       ]);
