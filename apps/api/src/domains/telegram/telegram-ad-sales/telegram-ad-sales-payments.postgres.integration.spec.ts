@@ -21,7 +21,7 @@ import { updatePlacement } from './telegram-ad-sales-placement-editing';
 import { updatePaymentNotes } from './telegram-ad-sale-payment-write';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 
-const connectionString = resolveAdSalesTestDatabaseUrl();
+const connectionString = resolveAdSalesTestDatabaseUrl(process.env);
 const integration = connectionString ? describe : describe.skip;
 
 function rendezvous(total = 2) {

@@ -8,7 +8,7 @@ import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 /** Task 381 (rest of 378): batch lead payment on 1/10/100 deals, local scratch
  * database only. The single Serializable transaction has a 30 s budget; the
  * measured timings are recorded in tasks/356-audit-hypotheses-check.md. */
-const connectionString = resolveAdSalesTestDatabaseUrl();
+const connectionString = resolveAdSalesTestDatabaseUrl(process.env);
 const integration = connectionString ? describe : describe.skip;
 const TRANSACTION_BUDGET_MS = 30_000;
 

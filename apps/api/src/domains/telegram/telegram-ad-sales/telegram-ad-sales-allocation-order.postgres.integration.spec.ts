@@ -16,7 +16,7 @@ import {
 } from './domain/ad-sale-revenue-recognition';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 
-const connectionString = resolveAdSalesTestDatabaseUrl();
+const connectionString = resolveAdSalesTestDatabaseUrl(process.env);
 const integration = connectionString ? describe : describe.skip;
 
 // Allocation totals must not depend on the physical order PostgreSQL returns rows in.

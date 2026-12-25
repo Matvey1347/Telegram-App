@@ -5,8 +5,10 @@
  */
 export const AD_SALES_TEST_DATABASE_ENV = 'AD_SALES_TEST_DATABASE_URL';
 
+// The caller passes its environment: reading process.env here would break the
+// architecture boundary (process.env belongs to config modules and specs).
 export function resolveAdSalesTestDatabaseUrl(
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv,
 ): string | undefined {
   const url = env[AD_SALES_TEST_DATABASE_ENV];
   if (url) return url;
