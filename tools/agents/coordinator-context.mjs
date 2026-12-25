@@ -6,37 +6,49 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { claudeSessions, classifyCwd, codexSessions, DELEGATED_PROMPT } from "./usage-collect.mjs";
 
-export const COORDINATOR_CONTEXT_LIMIT = 100_000; // tokens in the last prompt
+// Tokens a coordinator may add to its first request. A new thread already starts
+// at about 52k and is past 80k once it has read the handoff, so a limit on the
+// whole prompt made every successor hand off in its first turn (#9874).
+export const COORDINATOR_CONTEXT_LIMIT = 100_000;
+export const COORDINATOR_CONTEXT_CEILING = 180_000; // whatever the start was
 const DAY_MS = 24 * 3600 * 1000;
 // Tiers that start new executor work. Reviews, quick searches and critical
 // (publication, money) launches are never held.
 const HELD_TIERS = new Set(["standard", "complex"]);
 
-// Spend rows (claudeSessions output) -> coordinator sessions over the limit,
+// The largest allowed last prompt for a session that started at `start` tokens.
+// An unknown start leaves the plain limit.
+export const contextLimit = (start) =>
+  start > 0 ? Math.min(start + COORDINATOR_CONTEXT_LIMIT, COORDINATOR_CONTEXT_CEILING) : COORDINATOR_CONTEXT_LIMIT;
+
+const k = (n) => `${Math.round(n / 1000)}k`;
+
+// `limit`, when given, replaces the per-session one. Spend rows (claudeSessions output) -> coordinator sessions over the limit,
 // active within `activeMs`; the largest context first.
-export function overLimitCoordinators(spend, { limit = COORDINATOR_CONTEXT_LIMIT, now = Date.now(), activeMs = DAY_MS } = {}) {
+export function overLimitCoordinators(spend, { limit: fixed, now = Date.now(), activeMs = DAY_MS } = {}) {
   const out = [];
   for (const s of spend) {
     if (s.latestContext === false) continue;
+    const limit = fixed ?? contextLimit(s.start);
     if (!s.context || s.context <= limit) continue;
     const at = s.contextAt ?? s.at;
     if (!Number.isFinite(Date.parse(at)) || now - Date.parse(at) > activeMs) continue;
     if (classifyCwd(s.cwd, { prompt: s.prompt }).role !== "coordination") continue;
-    out.push({ session: s.session, cwd: s.cwd, model: s.model, context: s.context, at });
+    out.push({ session: s.session, cwd: s.cwd, model: s.model, context: s.context, limit, at });
   }
   return out.sort((a, b) => b.context - a.context);
 }
 
-export function contextLine(over, limit = COORDINATOR_CONTEXT_LIMIT) {
-  if (!over.length) return `Контекст координатора в норме (лимит ${Math.round(limit / 1000)}k токенов).`;
+export function contextLine(over) {
+  if (!over.length) return `Контекст координатора в норме (лимит: старт треда + ${k(COORDINATOR_CONTEXT_LIMIT)}, не выше ${k(COORDINATOR_CONTEXT_CEILING)} токенов).`;
   const top = over[0];
-  return `Контекст координатора ${Math.round(top.context / 1000)}k > ${Math.round(limit / 1000)}k: передача по скиллу handoff в docs/agents/COORDINATOR_HANDOFF.md и новый тред (${over.length}).`;
+  return `Контекст координатора ${k(top.context)} > ${k(top.limit)}: передача по скиллу handoff в docs/agents/COORDINATOR_HANDOFF.md и новый тред (${over.length}).`;
 }
 
 export function coordinatorContext({ projectsDir, sessionsDir = join(homedir(), ".codex", "sessions"), limit, now = Date.now() }) {
   const spend = [...claudeSessions(projectsDir, now - DAY_MS), ...codexSessions(sessionsDir, now - DAY_MS).spend];
   const over = overLimitCoordinators(spend, { limit, now });
-  return { over, line: contextLine(over, limit) };
+  return { over, line: contextLine(over) };
 }
 
 const CALLER_ENV = ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"];
@@ -64,14 +76,14 @@ function callerSession(env, home) {
 
 // Why `delegate.mjs run` must not start this launch, or null. A caller whose
 // session cannot be read (the dispatcher, a plain shell) is never held.
-export function handoffBlock({ tier, env = process.env, home = homedir(), limit = COORDINATOR_CONTEXT_LIMIT }) {
+export function handoffBlock({ tier, env = process.env, home = homedir() }) {
   if (!HELD_TIERS.has(tier)) return null;
   const session = callerSession(env, home);
   // A T3 delegation is not a coordinator, even in the shared checkout.
   if (!session || DELEGATED_PROMPT.test(session.prompt)) return null;
-  const [over] = overLimitCoordinators([session], { limit, activeMs: Infinity });
+  const [over] = overLimitCoordinators([session], { activeMs: Infinity });
   if (!over) return null;
-  return `Контекст координатора ${Math.round(over.context / 1000)}k > ${Math.round(limit / 1000)}k: из этого треда исполнители не запускаются. `
+  return `Контекст координатора ${k(over.context)} > ${k(over.limit)}: из этого треда исполнители не запускаются. `
     + "Перепиши docs/agents/COORDINATOR_HANDOFF.md по скиллу handoff, создай новый тред (t3_thread_launch) и запусти из него. "
     + "Review, quick и critical запуски не останавливаются.";
 }
