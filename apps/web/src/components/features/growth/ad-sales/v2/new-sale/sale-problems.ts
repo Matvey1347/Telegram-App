@@ -49,6 +49,8 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
       if (!(sale.paymentAmount > 0)) return "newSale.problem.amount";
       if (networkPricing.allocation && !sale.externalSale && Math.round(sale.paymentAmount * 100) !== Math.round(networkPricing.allocation.totalAmount * 100))
         return "newSale.problem.split";
+      // The money of a sale paid later has not come: no account is needed and there is no time of payment.
+      if (sale.paymentLater) return null;
       if (!sale.accountId) return "newSale.problem.account";
       return isValidZonedDateTimeInput(sale.paymentDate, sale.paymentTime) ? null : "newSale.problem.paidAt";
     case "post":

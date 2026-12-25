@@ -16,6 +16,7 @@ import { DealFinanceTransaction, type DealCurrencyChange } from "./deal-finance-
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 import { DealPlacements, useDeletePublications } from "./deal-placements";
+import type { ExpectedAccount } from "./deal-expected-account";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function DealDetailsSkeleton() {
@@ -96,6 +97,7 @@ export type DealOverviewProps = {
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  expectedAccount?: ExpectedAccount;
   selectedAdvertiserId: string | null;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
@@ -211,6 +213,7 @@ export function DealOverview(props: DealOverviewProps) {
         freeDeal={props.freeDeal}
         refundsPaidDeal={props.refundsPaidDeal}
         onFreeDeal={props.onFreeDeal}
+        expectedAccount={props.expectedAccount}
         paymentTimezone={props.paymentTimezone}
         channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
       />

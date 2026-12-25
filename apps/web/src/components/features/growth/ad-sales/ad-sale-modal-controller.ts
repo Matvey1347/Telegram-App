@@ -43,8 +43,9 @@ import type { AdSaleModalProps } from "./ad-sale-modal-types";
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
  * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
  * `ownTotal`: the window fills in the total price itself.
+ * `payLater`: the window offers «Оплата будет позже»; elsewhere a draft that says so is an ordinary paid sale.
  */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false, payLater = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -77,7 +78,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
-    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
+    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
@@ -99,6 +100,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     networkPricing,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
+  const paymentLater = payLater && !externalSale && !financeSkipped && laterChosen;
+  /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
+  const unpaid = financeSkipped || paymentLater;
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
   const effectiveChannelIds = useMemo(
     () =>
@@ -302,8 +306,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     setPlacements,
   });
 
-  const paymentInstant = financeSkipped ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
-  const validPaymentDate = financeSkipped || paymentInstant !== null;
+  const paymentInstant = unpaid ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
+  const validPaymentDate = unpaid || paymentInstant !== null;
   // Planned price and count of a leads deal are optional, but a half-filled or invalid pair blocks saving.
   const leadFilled = leads && (leadPricing.price.trim() !== "" || leadPricing.count.trim() !== "");
   const leadSummary = payLeadsSummary(leadPricing.price, { lead: leadPricing.count });
@@ -315,7 +319,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   ) : (financeSkipped || !quotePreview.limitExceeded) &&
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
-    (financeSkipped || !!accountId) &&
+    (unpaid || !!accountId) &&
     (financeSkipped || paymentAmount > 0) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
@@ -372,7 +376,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || null,
         financeSkipped,
-        accountId: financeSkipped ? undefined : accountId,
+        ...(paymentLater ? { paymentLater } : {}),
+        accountId: financeSkipped ? undefined : accountId || undefined,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
         paymentPaidAt: paymentInstant?.toISOString(),
         paymentCurrency,
@@ -464,7 +469,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
-    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
+    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater,
+    // One answer about the money at a time: a free deal is not one paid later.
+    choosePayment: (kind: "free" | "later", on: boolean) => { setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,

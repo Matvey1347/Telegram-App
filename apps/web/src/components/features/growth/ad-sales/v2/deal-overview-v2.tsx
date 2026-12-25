@@ -49,6 +49,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
         freeDeal={props.freeDeal}
         refundsPaidDeal={props.refundsPaidDeal}
         onFreeDeal={props.onFreeDeal}
+        expectedAccount={props.expectedAccount}
         paymentTimezone={props.paymentTimezone}
         channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
       />

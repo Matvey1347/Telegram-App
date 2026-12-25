@@ -17,6 +17,8 @@ export type AdSaleModalDraft = {
   assignedMemberId: string;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
+  /** «Оплата будет позже»: the price stays, the payment is recorded another time. Never together with `financeSkipped`. */
+  paymentLater?: boolean;
   accountId: string;
   paymentDate?: string;
   paymentTime?: string;
@@ -60,6 +62,7 @@ export function normalizeAdSaleModalDraft(
     assignedMemberId: draft.assignedMemberId ?? "",
     saleOrigin: draft.saleOrigin ?? "DIRECT",
     financeSkipped: draft.financeSkipped ?? false,
+    paymentLater: draft.paymentLater === true && !draft.financeSkipped,
     accountId: draft.accountId ?? "",
     paymentDate: typeof draft.paymentDate === "string" ? draft.paymentDate : undefined,
     paymentTime: typeof draft.paymentTime === "string" ? draft.paymentTime : undefined,

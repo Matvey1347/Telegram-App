@@ -49,7 +49,8 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
     where: [[t("newSale.channelsLabel"), where]],
     when: [[t("newSale.outings"), outings.length > 4 ? counted(i18n, "placements", sale.placements.length) : outings.join(", ")]],
     price: sale.financeSkipped ? [[t("newSale.total"), t("newSale.free")]] : [[t("newSale.total"), money(sale.paymentAmount)],
-      [t("newSale.account"), account ? accountDisplayName(account) : "—"], [t("newSale.paidAt"), `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`]],
+      [t("newSale.account"), account ? accountDisplayName(account) : "—"],
+      sale.paymentLater ? [t("newSale.payment"), t("newSale.later")] : [t("newSale.paidAt"), `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`]],
     post: [[t("newSale.post"), posts]],
   };
 }

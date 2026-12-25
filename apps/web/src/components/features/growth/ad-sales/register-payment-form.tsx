@@ -31,6 +31,7 @@ export function RegisterPaymentForm({
   sale,
   accounts,
   defaultCurrency,
+  preferredAccountId,
   paymentTimezone = sale.placements[0]?.timezone ?? "UTC",
   onCancel,
   onSubmit,
@@ -39,13 +40,16 @@ export function RegisterPaymentForm({
   sale: TelegramAdSale;
   accounts: Account[];
   defaultCurrency: string;
+  /** The account the money was expected on; the form starts with it. */
+  preferredAccountId?: string;
   paymentTimezone?: string;
   onCancel: () => void;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
 }) {
   const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
-  const preferredAccount = matchingAccounts.find((account) => account.isActive);
+  const preferredAccount = matchingAccounts.find((account) => account.isActive && account.id === preferredAccountId) ??
+    matchingAccounts.find((account) => account.isActive);
   const initialAmount = toNumber(
     sale.outstandingAmount || sale.totalAgreedAmount,
   );

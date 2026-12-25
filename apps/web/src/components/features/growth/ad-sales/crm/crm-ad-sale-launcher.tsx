@@ -22,6 +22,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
+import { adSaleCheckoutPayment } from "../ad-sale-checkout-payment";
 import type { AdSaleModal } from "../ad-sale-modal";
 
 type SubmitPayload = Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0];
@@ -79,8 +80,7 @@ export function CrmAdSaleLauncher({
             origin: payload.origin,
             settlementCurrency: payload.paymentCurrency,
             assignedMemberId: payload.assignedMemberId,
-            financeSkipped: payload.financeSkipped,
-            idempotencyKey: payload.financeSkipped ? key : undefined,
+            ...adSaleCheckoutPayment(payload, key),
             rejectReplay: payload.rejectReplay,
             priceAllocation: payload.priceAllocation,
             placements: payload.placements.map((placement) => ({
@@ -99,15 +99,6 @@ export function CrmAdSaleLauncher({
               telegramPostId: placement.telegramPostId,
               managedPostDraft: placement.managedPostDraft,
             })),
-            payment: payload.financeSkipped
-              ? undefined
-              : {
-                  accountId: payload.accountId!,
-                  amount: payload.paymentAmount!,
-                  currency: payload.paymentCurrency,
-                  paidAt: payload.paymentPaidAt!,
-                  idempotencyKey: key,
-                },
           },
           () => undefined,
           workspaceId,
@@ -123,8 +114,8 @@ export function CrmAdSaleLauncher({
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
           queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
           invalidateTelegramAdSalesDerivedQueries(queryClient, {
-            finance: !payload.financeSkipped,
-            recognition: !payload.financeSkipped,
+            finance: !payload.financeSkipped && !payload.paymentLater,
+            recognition: !payload.financeSkipped && !payload.paymentLater,
             availability: result.sale.placements.length > 0,
             analytics: true,
             channelSummaries: result.sale.placements.length > 0,

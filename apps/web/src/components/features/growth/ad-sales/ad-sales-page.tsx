@@ -38,6 +38,7 @@ import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
+import { adSaleCheckoutPayment } from "./ad-sale-checkout-payment";
 import { useSelectedSale } from "./use-selected-sale";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
 
@@ -370,8 +371,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         origin: payload.origin,
         settlementCurrency: payload.paymentCurrency,
         assignedMemberId: payload.assignedMemberId,
-        financeSkipped: payload.financeSkipped,
-        idempotencyKey: payload.financeSkipped ? idempotencyKey : undefined,
+        ...adSaleCheckoutPayment(payload, idempotencyKey),
         rejectReplay: payload.rejectReplay,
         priceAllocation: payload.priceAllocation,
         placements: payload.placements.map((placement) => ({
@@ -390,15 +390,6 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           telegramPostId: placement.telegramPostId,
           managedPostDraft: placement.managedPostDraft,
         })),
-        payment: payload.financeSkipped
-          ? undefined
-          : {
-              accountId: payload.accountId!,
-              amount: payload.paymentAmount!,
-              currency: payload.paymentCurrency,
-              paidAt: payload.paymentPaidAt!,
-              idempotencyKey,
-            },
       },
       onProgress ?? (() => undefined),
       workspaceId,
@@ -454,8 +445,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       void invalidateTelegramAdSalesDerivedQueries(queryClient, {
         availability: reserved.placements.length > 0,
         analytics: true,
-        finance: !payload.financeSkipped,
-        recognition: !payload.financeSkipped,
+        finance: !payload.financeSkipped && !payload.paymentLater,
+        recognition: !payload.financeSkipped && !payload.paymentLater,
         managedPosts: reserved.placements.length > 0,
         channelSummaries: reserved.placements.length > 0,
         crmContacts: true,

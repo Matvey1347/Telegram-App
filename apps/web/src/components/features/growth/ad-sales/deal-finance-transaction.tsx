@@ -16,6 +16,7 @@ import {
 } from "./register-payment-form";
 
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
+import { DealExpectedAccount, usableExpectedAccount, type ExpectedAccount } from "./deal-expected-account";
 
 export type DealCurrencyChange = { currency: string; accountId: string };
 
@@ -34,6 +35,7 @@ export function DealFinanceTransaction({
   freeDeal = false,
   refundsPaidDeal = false,
   onFreeDeal,
+  expectedAccount,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
@@ -51,6 +53,8 @@ export function DealFinanceTransaction({
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  /** Where the money of this unpaid deal is expected; offered until a payment is recorded. */
+  expectedAccount?: ExpectedAccount;
 }) {
   const dealCurrency = sale.settlementCurrency;
   const [pending, setPending] = useState<DealCurrencyChange | null>(null);
@@ -116,6 +120,9 @@ export function DealFinanceTransaction({
         />
         </div>
       </div>
+      {expectedAccount && !payments.length && !freeDeal ? (
+        <div className="mt-4"><DealExpectedAccount sale={sale} accounts={accounts} {...expectedAccount} /></div>
+      ) : null}
       {open && payments.length ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
           <p className="text-xs text-neutral-400">{onChangeCurrency
@@ -166,6 +173,7 @@ export function DealFinanceTransaction({
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
+            preferredAccountId={usableExpectedAccount(sale, accounts, expectedAccount?.value)?.id}
             paymentTimezone={paymentTimezone}
             onCancel={onToggle}
             onSubmit={onCreatePayment}

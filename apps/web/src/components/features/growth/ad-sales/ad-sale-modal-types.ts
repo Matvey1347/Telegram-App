@@ -53,6 +53,8 @@ export type AdSaleModalProps = {
     origin?: TelegramAdSaleOrigin;
     assignedMemberId?: string | null;
     financeSkipped: boolean;
+    /** The price stays and waits for its payment; `accountId` is then where the money is expected, if chosen. */
+    paymentLater?: boolean;
     accountId?: string;
     paymentAmount?: number;
     paymentPaidAt?: string;
