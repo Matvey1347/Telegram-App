@@ -8,7 +8,7 @@ import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { MutualPromotionPostComposer } from "../mutual-promotion-post-composer";
-import { addExit, changeExit, exitDate, exitTime, removeExit, withPost, type Exits } from "./exits";
+import { addExit, changeExit, exitDate, exitTime, removeExit, withPostOn, type Exits } from "./exits";
 import { BotButton, PostEditorDialog, SendToMeButton, type WizardBot } from "./post-dialogs";
 import { PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -39,7 +39,7 @@ export function PostStep({ exits, mode, channel, bot, onMode, onExits }: {
     {bot.error && <p role="alert" className={styles.warn}>{bot.error}</p>}
     {mode === "bot" && <div className="mb-3"><BotButton bot={bot} target="post" className="w-full" /></div>}
     {(mode === "write" || mode === "bot" && ready) && <div className="mb-3 space-y-3">
-      <MutualPromotionPostComposer draft={exits.post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id} onChange={(post) => onExits((current) => withPost(current, post))} />
+      <MutualPromotionPostComposer draft={exits.post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id} onChange={(post) => onExits((current) => withPostOn(current, exits.date, post))} />
       {ready && <SendToMeButton bot={bot} post={exits.post} />}
     </div>}
     {exits.additionalPublisherPosts.map((item, index) => {
