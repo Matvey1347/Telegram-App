@@ -41,6 +41,7 @@ import {
 import { AiPostingPublicationCosts } from "./ai-posting-publication-costs";
 
 const v2MediaFailureMessage: Record<string, string> = {
+  AI_BUDGET_RATE_LIMITED: "Слишком много AI-запросов за минуту.",
   AI_POSTING_IMAGE_REFERENCE_UNAVAILABLE: "Не удалось загрузить референсы выбранного предпочтения.",
   AI_POSTING_IMAGE_AVATAR_UNAVAILABLE: "Не удалось загрузить аватар канала для изображения.",
   AI_POSTING_IMAGE_DUPLICATE: "Это изображение уже использовалось в канале.",
