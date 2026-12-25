@@ -253,6 +253,14 @@ function recordCheckout(dir, result) {
   writeFileSync(join(dir, "checkout-status.json"), JSON.stringify(state), { mode: 0o600 });
 }
 
+// The last failed checkout update, if any, for the owner's digest (null when it is current).
+function readCheckoutError(dir) {
+  try {
+    const state = JSON.parse(readFileSync(join(dir, "checkout-status.json"), "utf8"));
+    return state.ok === false ? state : null;
+  } catch { return null; }
+}
+
 function recordPublication(dir, state) {
   const file = join(dir, "site-publication.json");
   const temp = `${file}.${process.pid}.tmp`;
@@ -438,7 +446,7 @@ async function main([cmd, ...rest]) {
     if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
     // Counts and spend come from the snapshot the site shows, also after a failed or capped
     // publication; without any publication the local data is used and labelled as such.
-    const publication = readPublication(dir);
+    const publication = { ...readPublication(dir), checkoutError: readCheckoutError(dir) };
     const published = readPublishedSnapshot(publication);
     const accounts = published?.accounts?.map((row) => ({
       ...row,
@@ -496,6 +504,8 @@ async function main([cmd, ...rest]) {
         const checkout = refreshCheckout(ROOT);
         recordCheckout(dir, checkout);
         if (!checkout.ok) console.error(`checkout: ${checkout.reason}`);
+        // This process still runs the code it loaded: publish with the new code on the next run.
+        if (checkout.moved) { console.error("site: checkout updated, publishes on the next run"); return; }
         const sha = mainSha();
         const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
         console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ sha }) })}`);
