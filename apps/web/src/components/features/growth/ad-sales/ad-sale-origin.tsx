@@ -1,5 +1,6 @@
 import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import Image from "next/image";
+import type { DealText } from "../use-deal-text";
 
 export const adSaleOriginOptions: Array<{
   value: TelegramAdSaleOrigin;
@@ -42,6 +43,17 @@ export const adSaleOriginOptions: Array<{
       "https://telega.io/assets/favicon/apple-icon-57x57-2aeb5d6e58112140bbd8d713400c43578f9d07ecf36346b9d488279db78a4108.png",
   },
 ];
+
+const ORIGIN_TEXT = {
+  "New sales": "dealCard.origin.new", "Repeat sales": "dealCard.origin.repeat",
+  Internal: "dealCard.origin.internal", External: "dealCard.origin.external",
+} as const;
+
+/** The same options in the language of the v2 deal card; service names stay as they are. */
+export function dealOriginOptions(t: DealText) {
+  const say = <T extends string>(text: T) => text in ORIGIN_TEXT ? t(ORIGIN_TEXT[text as keyof typeof ORIGIN_TEXT]) : text;
+  return adSaleOriginOptions.map((option) => ({ ...option, label: say(option.label), meta: option.meta && say(option.meta) }));
+}
 
 export function AdSaleOriginPreview({
   origin,

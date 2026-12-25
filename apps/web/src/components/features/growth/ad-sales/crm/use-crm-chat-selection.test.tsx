@@ -17,3 +17,13 @@ it("clears the mode when the filter or workspace changes and does not restore it
   rerender({ key: "w1|all" });
   expect(result.current.active).toBe(false);
 });
+
+it("ignores a removal that arrives after the list has changed", () => {
+  const { result, rerender } = renderHook(({ key }) => useCrmChatSelection(key), { initialProps: { key: "w1|false" } });
+  act(() => result.current.longPress("a"));
+  const lateRemove = result.current.remove;
+  rerender({ key: "w1|true" });
+  act(() => result.current.longPress("z"));
+  act(() => lateRemove(["a"]));
+  expect([result.current.active, [...result.current.ids]]).toEqual([true, ["z"]]);
+});

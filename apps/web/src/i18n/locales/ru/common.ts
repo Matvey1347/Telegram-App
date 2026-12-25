@@ -7,12 +7,14 @@ import messageTemplates from "./message-templates";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
 import moneyForms from "./money-forms";
 
 const common = {
   ...agents,
   ...newSale,
+  ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
@@ -261,6 +263,10 @@ const common = {
   "crmInbox.bulk.readAll": "Прочитать все",
   "crmInbox.bulk.readFailed": "Не удалось отметить прочитанными чатов: {count}.",
   "crmInbox.bulk.delete": "Удалить ({count})",
+  "crmInbox.bulk.status": "Статус",
+  "crmInbox.bulk.tag": "Тег",
+  "crmInbox.bulk.applyFailed": "Не удалось изменить чатов: {count}.",
+  "crmInbox.bulk.deleteHidden": "Сейчас не видны в списке:",
   "crmThread.conversationDeleted": "Переписка удалена",
   "crmThread.dismissNotice": "Закрыть уведомление",
   "crmThread.deleteConversation": "Удалить переписку",

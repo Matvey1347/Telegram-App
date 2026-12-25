@@ -68,6 +68,8 @@ export class ManagedPostCancellationService {
     channelId: string,
     postId: string,
     onlyIfMissing = false,
+    /** Set by a caller that chose the post by its time: a moved post is left alone. */
+    expectedScheduledAt?: Date,
   ) {
     const { prisma, access, mtprotoClient } = this.deps;
     const workspaceId = await this.deps.support.workspace(userId);
@@ -94,6 +96,8 @@ export class ManagedPostCancellationService {
       return this.withIcons(canonical);
     }
     assertCanReturnToDraft(post, onlyIfMissing);
+    if (expectedScheduledAt && +expectedScheduledAt !== +(post.scheduledAt ?? 0))
+      throw new ConflictException('The post was moved to another time');
     if (onlyIfMissing) {
       await verifyMissingNativeDraft(post, access, mtprotoClient);
     }
