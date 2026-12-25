@@ -51,7 +51,14 @@ export function AppProvider({
             <TelegramSystemBotImportConflictProvider>
               <WorkspaceJobsProvider>
                 <BackgroundModalNotifications>
-                {isAuthRoute ? routeContent : (
+                {isAuthRoute ? (
+                  <>
+                    <Suspense fallback={null}>
+                      <TabIdentityProvider>{null}</TabIdentityProvider>
+                    </Suspense>
+                    {routeContent}
+                  </>
+                ) : (
                   <Suspense
                     fallback={
                       <ClientErrorReporter>

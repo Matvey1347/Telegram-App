@@ -100,9 +100,10 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
     const result = await page.evaluate(() => {
       const state = window.__loginHydration;
       const input = [...document.querySelectorAll('main input')].find((item) => item.getClientRects().length);
-      return { nodes: state.nodes, removed: state.removed, value: input?.value ?? null };
+      const iconHref = document.head.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '';
+      return { nodes: state.nodes, removed: state.removed, value: input?.value ?? null, title: document.title, icon: decodeURIComponent(iconHref) };
     });
-    if (result.nodes !== 1 || result.value !== email) {
+    if (result.nodes !== 1 || result.value !== email || !result.title.toLowerCase().includes('sign in') || !result.icon.includes('🔐')) {
       failedRuns.push({ worker: workerIndex, iteration, ...result });
     }
   }

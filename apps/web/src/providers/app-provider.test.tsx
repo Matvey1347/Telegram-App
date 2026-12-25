@@ -64,7 +64,8 @@ describe("AppProvider Suspense boundary", () => {
     expect(screen.getByLabelText("Email")).toBe(email);
     expect(email).toHaveValue("person@example.test");
     expect(container.querySelector("main.nx-auth")).toBeInTheDocument();
-    expect(providerMocks.tabIdentity).not.toHaveBeenCalled();
+    expect(providerMocks.tabIdentity).toHaveBeenCalledTimes(1);
+    expect(providerMocks.tabIdentity.mock.calls[0]?.[0]).toEqual({ children: null });
     expect(providerMocks.notificationNavigation).not.toHaveBeenCalled();
   });
 });
