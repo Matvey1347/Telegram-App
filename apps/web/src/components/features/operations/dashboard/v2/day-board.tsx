@@ -176,7 +176,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       )}
       {createPortal(
         <CreateSheet
-          id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)}
+          id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)} slot={place}
           title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
           actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}

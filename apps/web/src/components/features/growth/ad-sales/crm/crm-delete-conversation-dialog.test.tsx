@@ -5,9 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 
-vi.mock("./use-crm-conversation-activity", () => ({
-  useCrmConversationPresence: () => ({ data: { peerKind: "PERSON" }, isFetching: false, refetch: vi.fn() }),
-}));
 vi.mock("./crm-sales-copy", () => ({ useCrmSalesCopy: () => (key: string) => key }));
 
 afterEach(() => vi.restoreAllMocks());
