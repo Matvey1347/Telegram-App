@@ -11,6 +11,8 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
+import { readCarriedTops } from './telegram-dashboard-carried-tops';
 import type { TelegramPublicationOccurrenceQueryDto } from './telegram-publication-schedules.dto';
 
 // Compare minute-based promises without treating a few seconds of delivery lag as a breach.
@@ -29,11 +31,12 @@ const saleSelect = {
   title: true,
   advertiserName: true,
   financeSkipped: true,
+  dealKind: true,
   placements: { select: { agreedPrice: true } },
   payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
 } satisfies Prisma.TelegramAdSaleSelect;
 
-/** The ad calendar's rule: nothing received is unpaid, unless the deal was agreed as free. */
+/** The deal's own rule: nothing received is unpaid, unless the deal was agreed as free. */
 function isSalePaid(
   sale: Prisma.TelegramAdSaleGetPayload<{ select: typeof saleSelect }>,
 ) {
@@ -42,8 +45,11 @@ function isSalePaid(
     0,
     ...sale.placements.map((p) => p.agreedPrice),
   );
-  const received = Prisma.Decimal.sum(0, ...sale.payments.map((p) => p.amount));
-  return received.gt(0) && received.gte(agreed);
+  const paid = Prisma.Decimal.sum(0, ...sale.payments.map((p) => p.amount));
+  return (
+    paid.gt(0) &&
+    settleSale({ dealKind: sale.dealKind, paid, agreed }).outstanding.lte(0)
+  );
 }
 
 export async function readDashboardCalendar(
@@ -60,7 +66,7 @@ export async function readDashboardCalendar(
   const range = { gte: from, lt: new Date(+to + 2 * 86400000) };
   const scope = { workspaceId, telegramChannelId: { in: ids } };
   const limit = 5000;
-  const [channels, ads, managed, history] = await Promise.all([
+  const [channels, ads, managed, history, carriedTops] = await Promise.all([
     db.telegramChannel.findMany({
       where: { workspaceId, id: { in: ids } },
       select: {
@@ -128,6 +134,7 @@ export async function readDashboardCalendar(
         "rawMessage"->>'groupedId' AS album FROM "TelegramPost"
       WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
+    readCarriedTops(db, workspaceId, ids, from),
   ]);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(
@@ -365,6 +372,7 @@ export async function readDashboardCalendar(
   return {
     adSlotsByChannel,
     placements: placements.reverse(),
+    carriedTops,
     publications: publications.filter(
       (p) => Date.parse(p.at) >= +from && Date.parse(p.at) < +to,
     ),

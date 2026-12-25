@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -498,6 +499,19 @@ describe("dashboard", () => {
       screen.getByRole("button", { name: "Completed (1)" }),
     ).toBeInTheDocument();
   });
+  it("moves the default end date to the new day over midnight and submits it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-02T23:59:30.000Z"));
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, tests: [vp] });
+    vi.mocked(completeDashboardTheory).mockResolvedValue({ ...vp, endedOn: "2026-12-03", outcome: "SUCCESS" });
+    page();
+    const button = await screen.findByRole("button", { name: "Successful" });
+    expect(screen.getByText(/— 2026-12-02$/)).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(screen.getByText(/— 2026-12-03$/)).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(completeDashboardTheory).toHaveBeenCalledWith("v", { endedOn: "2026-12-03", outcome: "SUCCESS" }));
+  });
   it("keeps VP totals off other completed theories", async () => {
     vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "v", tests: [
       { ...vp, id: "other", title: "Other experiment", endedOn: "2026-11-25" },
@@ -510,6 +524,17 @@ describe("dashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Other experiment ·/ }));
     fireEvent.click(screen.getByRole("option", { name: /ВП только в Листівках/ }));
     expect(await screen.findByRole("region", { name: "Cross-promotion results" })).toBeInTheDocument();
+  });
+  it("offers every running theory under its own name, the VP one first", async () => {
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "v", tests: [
+      { ...vp, id: "other", title: "Reopened experiment", startedOn: "2026-11-20" }, vp,
+    ] });
+    page();
+    expect(await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /ВП только в Листівках ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Reopened experiment/ }));
+    expect(await screen.findByRole("heading", { name: "Reopened experiment" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeNull();
   });
   it("loads VP totals for the experiment period independently of the dashboard range", async () => {
     vi.mocked(getDashboardTheoryEvidence).mockResolvedValue({

@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { WorkspaceJobAdmission } from '@telegram-system/shared';
 import { badRequest } from '../../../common/http/structured-http-error';
@@ -9,6 +13,10 @@ import { stableJson } from '../../operations/workspace-jobs/workspace-job-finger
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { withImmediatePublisherTimes } from './cross-promotion-placement-input';
+import {
+  preparePublicationUpdate,
+  storedPublications,
+} from './cross-promotion-publication-update';
 import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
@@ -155,6 +163,75 @@ export class CrossPromotionScheduleAdmissionService {
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
     return this.replace(PUBLISH_NOW_KIND, userId, id, dto, idempotencyKey);
+  }
+
+  /**
+   * Starts the job that edits partner posts in place in every channel. The
+   * new content lives in the job until the channels have it.
+   */
+  async updatePublication(
+    userId: string,
+    id: string,
+    publicationIds: string[],
+    requested: CreateCrossPromotionPlanDto,
+    idempotencyKey: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const dto = JSON.parse(
+      JSON.stringify(requested),
+    ) as CreateCrossPromotionPlanDto;
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: 'cross_promotion.update_publication',
+      idempotencyKey,
+      fingerprint: { planId: id, publicationIds, dto },
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    if (!publicationIds.length) {
+      throw new BadRequestException('Partner post not found');
+    }
+    const stored = await storedPublications(this.prisma, workspaceId, id);
+    const base: Record<string, string> = {};
+    const keys = new Set<string>();
+    for (const publicationId of publicationIds) {
+      const { placements } = await preparePublicationUpdate(
+        {
+          placements: () => this.plans.placementsForReschedule(userId, id),
+          schedule: () =>
+            this.plans.publicationScheduleForUpdate(userId, id, publicationId),
+          posts: () =>
+            this.plans.managedPostsForPublicationUpdate(
+              userId,
+              id,
+              publicationId,
+            ),
+        },
+        dto,
+        publicationId,
+      );
+      base[publicationId] = stableJson(
+        stored.find((item) => item.id === publicationId),
+      );
+      for (const placement of placements) {
+        keys.add(`${publicationId}:${placement.telegramChannelId}`);
+      }
+    }
+    return this.jobs.admit({
+      ...request,
+      subject: { type: SUBJECT, id, title: dto.title },
+      payload: {
+        publicationIds,
+        dto,
+        base,
+      } as unknown as Prisma.InputJsonValue,
+      total: keys.size,
+      phase: 'VALIDATING',
+      deadlineAt: this.nearest(
+        crossPromotionScheduleSteps(dto).filter((step) => keys.has(step.key)),
+      ),
+    });
   }
 
   private async replace(

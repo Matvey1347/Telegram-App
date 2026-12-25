@@ -1,12 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  DashboardComparison as Comparison,
-  DashboardTheoryOutcome,
-  DashboardTheoryTests,
-} from "@telegram-system/shared";
+import type { DashboardComparison as Comparison } from "@telegram-system/shared";
 import {
   FlaskConical,
   CheckCircle2,
@@ -22,20 +16,13 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui/primitives";
-import {
-  completeDashboardTheory,
-  setDashboardTheoryStart,
-  getDashboardTheoryEvidence,
-  getDashboardTheories,
-} from "@/lib/api";
-import { dashboardKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
-import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
+import type { DashboardPeriod } from "./dashboard-period";
 
 import { NetworkPicture } from "./dashboard-theory-network-view";
 import { IntakeTest } from "./dashboard-intake-test-view";
 import { TheoryPeriodReport } from "./dashboard-theory-period-report";
+import { useDashboardTheories } from "./use-dashboard-theories";
 
 export function DashboardTheories({
   evidence,
@@ -47,73 +34,10 @@ export function DashboardTheories({
   photos?: Record<string, string | null>;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
-  const client = useQueryClient();
-  const workspaceContext = useAppShellWorkspace();
-  const timezone = workspaceContext?.availableWorkspaces.find((item) => item.id === workspaceContext.workspaceId)?.timezone ?? "UTC";
-  const today = formatDashboardDate(new Date(), timezone);
-  const [tab, setTab] = useState<"active" | "completed">("active");
-  const [selectedId, setSelectedId] = useState("");
-  const [end, setEnd] = useState(today);
-  const query = useQuery({
-    queryKey: dashboardKeys.theories(),
-    queryFn: getDashboardTheories,
-    staleTime: 300_000,
-  });
-  const current = query.data?.tests.filter(
-    (t) => !t.endedOn && (!query.data.vpTestId || t.id === query.data.vpTestId),
-  ) ?? [];
-  const completed = query.data?.tests.filter((t) => t.endedOn) ?? [];
-  const rows = tab === "active" ? current : completed;
-  const selected = rows.find((test) => test.id === selectedId) ?? rows[0];
-  const dateFrom = selected?.startedOn ?? period.dateFrom;
-  const dateTo = selected?.endedOn ?? (selected ? today : period.dateTo);
-  const different = dateFrom !== period.dateFrom || dateTo !== period.dateTo;
-  const isVp = Boolean(selected && selected.id === query.data?.vpTestId);
-  const needsSelection = Boolean(selected && (isVp || different));
-  const selection = useQuery({
-    queryKey: dashboardKeys.theoryEvidence(dateFrom, dateTo, workspaceContext?.workspaceId, timezone),
-    queryFn: () => getDashboardTheoryEvidence(isVp && !selected?.endedOn ? { dateFrom } : { dateFrom, dateTo }),
-    enabled: Boolean(needsSelection && (!selected?.endedOn || dateFrom <= dateTo)),
-    placeholderData: () => undefined,
-    staleTime: isVp ? 86_400_000 : 900_000,
-    gcTime: isVp ? 86_400_000 : 300_000,
-  });
-  const selectedEvidence = needsSelection ? selection.data : evidence?.selected;
-  const workspace = () => localStorage.getItem("selected-workspace-id");
-  const [draft, setDraft] = useState<{ id: string; date: string }>();
-  const start = draft && draft.id === selected?.id ? draft.date : selected?.startedOn;
-  function replaceTest(test: DashboardTheoryTests["tests"][number]) {
-    client.setQueryData<DashboardTheoryTests>(dashboardKeys.theories(), (old) =>
-      old && { ...old, tests: old.tests.map((row) => row.id === test.id ? test : row) },
-    );
-  }
-  const save = useMutation({
-    mutationFn: ({ id, date }: { id: string; date: string }) =>
-      setDashboardTheoryStart(id, date),
-    onMutate: () => ({ workspaceId: workspace() }),
-    onSuccess: (test, _input, context) => {
-      if (workspace() !== context.workspaceId) return;
-      replaceTest(test);
-      setDraft(undefined);
-    },
-  });
-  const complete = useMutation({
-    mutationFn: ({
-      id,
-      outcome,
-    }: {
-      id: string;
-      outcome: DashboardTheoryOutcome;
-    }) => completeDashboardTheory(id, { endedOn: end, outcome }),
-    onMutate: () => ({ workspaceId: workspace() }),
-    onSuccess: (test, _input, context) => {
-      if (workspace() !== context.workspaceId) return;
-      replaceTest(test);
-      setSelectedId(test.id);
-      setTab("completed");
-    },
-  });
-  const busy = complete.isPending || save.isPending;
+  const {
+    query, today, tab, setTab, setSelectedId, end, setEnd, current, completed, rows, selected,
+    isVp, needsSelection, selection, selectedEvidence, start, setDraft, save, complete, busy,
+  } = useDashboardTheories({ evidence, period });
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -167,7 +91,7 @@ export function DashboardTheories({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-1">
             <h3 className="font-medium text-neutral-100">
-              {tab === "active" ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title}
+              {tab === "active" && (isVp || !query.data?.vpTestId) ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title}
             </h3>
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
               {selected.outcome === "SUCCESS" ? (

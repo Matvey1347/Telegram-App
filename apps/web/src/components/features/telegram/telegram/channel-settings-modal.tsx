@@ -6,9 +6,6 @@ import {
   Bot,
   Cable,
   ChartNoAxesCombined,
-  Circle,
-  CircleCheck,
-  CircleDotDashed,
   Palette,
   CalendarClock,
 } from "lucide-react";
@@ -28,6 +25,7 @@ import {
 } from "@/lib/query-keys";
 import { Button, FormField, Modal } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
+import { ChannelCompletionIcon } from "./channel-completion-icon";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import { ChannelPresentationSettingsModal } from "./channel-presentation-settings-modal";
 import {
@@ -41,10 +39,15 @@ import {
   createChannelSettingsDraft,
   type ChannelSettingsDraft,
 } from "./channel-settings-draft";
+import {
+  samePublicationSchedule,
+  savedPublicationSchedule,
+} from "./channel-settings-saved";
 import { ChannelSystemBotAccessModal } from "./channel-system-bot-access-modal";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { ChannelSourcesSettings } from "./channel-sources-settings";
+import { useWindowText } from "./use-window-text";
 import {
   ChannelPublicationScheduleSettings,
   type ChannelPublicationScheduleDraft,
@@ -53,32 +56,12 @@ import {
 type SettingsTab = "appearance" | "economics" | "bot" | "sources" | "schedule";
 
 const tabs = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "economics", label: "Economics", icon: ChartNoAxesCombined },
-  { id: "schedule", label: "Schedule", icon: CalendarClock },
-  { id: "bot", label: "Bot", icon: Bot },
-  { id: "sources", label: "Sources", icon: Cable },
+  { id: "appearance", label: "channelWindows.tabAppearance", icon: Palette },
+  { id: "economics", label: "channelWindows.tabEconomics", icon: ChartNoAxesCombined },
+  { id: "schedule", label: "channelWindows.tabSchedule", icon: CalendarClock },
+  { id: "bot", label: "channelWindows.tabBot", icon: Bot },
+  { id: "sources", label: "channelWindows.tabSources", icon: Cable },
 ] as const;
-
-function CompletionIcon({
-  status,
-}: {
-  status: ChannelSettingsCompletionStatus;
-}) {
-  if (status === "complete")
-    return (
-      <CircleCheck size={15} className="text-emerald-400" aria-hidden="true" />
-    );
-  if (status === "partial")
-    return (
-      <CircleDotDashed
-        size={15}
-        className="text-amber-300"
-        aria-hidden="true"
-      />
-    );
-  return <Circle size={15} className="text-neutral-600" aria-hidden="true" />;
-}
 
 export function ChannelSettingsModal({
   channel,
@@ -93,15 +76,19 @@ export function ChannelSettingsModal({
   initialTab?: SettingsTab;
   onClose: () => void;
 }) {
+  const { say, v2 } = useWindowText();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
-  const [publisherDraft, setPublisherDraft] = useState<string[] | null>(null);
+  /** `saved` is remembered with the first change: the loaded sources may be forgotten before the window closes. */
+  const [publisherChange, setPublisherChange] = useState<{ order: string[]; saved: string[] } | null>(null);
+  const publisherDraft = publisherChange?.order ?? null;
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+  const [openedDraft, setOpenedDraft] = useState(draft);
+  const [leaving, setLeaving] = useState(false);
   const channelDraftBaseline = createChannelSettingsDraft(channel);
   const [syncChanges, setSyncChanges] = useState<
     Partial<TelegramChannelSyncSelection>
   >({});
   const [autoSyncChange, setAutoSyncChange] = useState<boolean>();
-  const [organicReportChange, setOrganicReportChange] = useState<boolean>();
   const [registerPending, setRegisterPending] = useState(false);
   const [botCheckPending, setBotCheckPending] = useState(false);
   const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
@@ -113,17 +100,6 @@ export function ChannelSettingsModal({
     queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
     queryFn: () => telegramPublicationSchedulesApi.getAssignment(channel.id),
   });
-  const channelDetail = useQuery({
-    queryKey: telegramChannelKeys.detail(channel.id),
-    queryFn: () => telegramChannelsApi.get(channel.id),
-    enabled:
-      activeTab === "schedule" &&
-      channel.organicBotPublicationNotificationsEnabled === undefined,
-  });
-  const organicReportEnabled =
-    organicReportChange ??
-    channel.organicBotPublicationNotificationsEnabled ??
-    channelDetail.data?.organicBotPublicationNotificationsEnabled;
   const visibleTabs = tabs.filter((tab) => tab.id !== "bot" || canManageBot);
   const completion = getChannelSettingsCompletion(channel, draft);
   const completionFor = (
@@ -143,6 +119,23 @@ export function ChannelSettingsModal({
   }).percent;
   const updateDraft = (patch: Partial<ChannelSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
+  const settingsOf = (value: ChannelSettingsDraft) =>
+    JSON.stringify({ ...buildChannelSettingsPayload(value), autoSyncEnabled: null });
+  const unsaved =
+    settingsOf(draft) !== settingsOf(openedDraft) ||
+    Object.keys(syncChanges).length > 0 ||
+    autoSyncChange !== undefined ||
+    (publisherChange !== null &&
+      publisherChange.order.join() !== publisherChange.saved.join()) ||
+    (publicationScheduleDraft !== null &&
+      !samePublicationSchedule(publicationScheduleDraft, savedPublicationSchedule(scheduleAssignment.data)));
+  /** Escape, the backdrop and the cross; «Cancel» drops the changes on purpose. */
+  const leave = () => {
+    // Escape reaches this window too while the question is open: it only closes the question.
+    if (leaving) return;
+    if (v2 && unsaved) setLeaving(true);
+    else onClose();
+  };
   const save = async () => {
     const result = await modalAction.run(
       async () => {
@@ -152,11 +145,6 @@ export function ChannelSettingsModal({
           ...settings,
           ...syncChanges,
           ...(autoSyncChange === undefined ? {} : { autoSyncEnabled }),
-          ...(organicReportChange === undefined
-            ? {}
-            : {
-                organicBotPublicationNotificationsEnabled: organicReportChange,
-              }),
         });
         const scheduleUpdate = publicationScheduleDraft?.scheduleId
           ? telegramPublicationSchedulesApi.assignQuiet(channel.id, {
@@ -172,6 +160,9 @@ export function ChannelSettingsModal({
             ? Promise.resolve(null)
             : telegramChannelsApi.setPublishers(channel.id, publisherDraft),
         ]);
+        // The publishers are saved even if the rest is not.
+        if (publisherDraft !== null && settled[2].status === "fulfilled")
+          setPublisherChange({ order: publisherDraft, saved: publisherDraft });
         const failed = settled.find(
           (item): item is PromiseRejectedResult => item.status === "rejected",
         );
@@ -209,29 +200,31 @@ export function ChannelSettingsModal({
             : []),
         ]);
       },
-      { successMessage: "Channel settings saved" },
+      { successMessage: say("channelWindows.settingsSaved") },
     );
     if (result.status === "success") onClose();
   };
 
   return (
+    <>
     <Modal
       open
-      onClose={onClose}
-      title="Channel settings"
+      onClose={leave}
+      title={say("channelWindows.settings")}
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
+      stableHeight={v2}
       loading={modalAction.pending || registerPending || botCheckPending}
       footer={
-        <div className="flex justify-end gap-2">
+        <div className={`flex justify-end gap-2 ${v2 ? "flex-wrap" : ""}`}>
           {activeTab === "bot" && canManageBot ? (
             <div
               ref={setBotFooterEl}
-              className="mr-auto flex flex-wrap gap-2"
+              className={`mr-auto flex flex-wrap gap-2 ${v2 ? "max-sm:w-full" : ""}`}
             />
           ) : null}
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {say("channelWindows.cancel")}
           </Button>
           <Button
             type="button"
@@ -246,7 +239,7 @@ export function ChannelSettingsModal({
             }
             onClick={() => void save()}
           >
-            Save
+            {say("channelWindows.save")}
           </Button>
         </div>
       }
@@ -263,12 +256,12 @@ export function ChannelSettingsModal({
           <p className="truncate text-sm text-neutral-400">
             {channel.username
               ? `@${channel.username.replace(/^@/, "")}`
-              : "Telegram channel"}
+              : say("channelWindows.telegramChannel")}
           </p>
         </div>
-        <div className="w-28 shrink-0" title="Overall channel setup">
+        <div className="w-28 shrink-0" title={say("channelWindows.overallSetup")}>
           <div className="mb-1 flex items-center justify-between text-xs">
-            <span className="text-neutral-500">Setup</span>
+            <span className="text-neutral-500">{say("channelWindows.setup")}</span>
             <span className="font-medium text-neutral-300">
               {completionPercent}%
             </span>
@@ -284,7 +277,7 @@ export function ChannelSettingsModal({
       <div
         className="mb-5 flex gap-1 overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-950/40 p-1"
         role="tablist"
-        aria-label="Channel settings sections"
+        aria-label={say("channelWindows.settingsSections")}
       >
         {visibleTabs.map((tab) => {
           const Icon = tab.icon;
@@ -296,7 +289,7 @@ export function ChannelSettingsModal({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              aria-label={tab.label}
+              aria-label={say(tab.label)}
               className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm transition ${
                 activeTab === tab.id
                   ? "bg-blue-600 text-white"
@@ -304,18 +297,18 @@ export function ChannelSettingsModal({
               }`}
             >
               <Icon size={16} aria-hidden="true" />
-              {tab.label}
+              {say(tab.label)}
               <span
                 className="ml-0.5"
                 title={
                   status === "complete"
-                    ? "Fully configured"
+                    ? say("channelWindows.fullyConfigured")
                     : status === "partial"
-                      ? "Partially configured"
-                      : "Not configured"
+                      ? say("channelWindows.partiallyConfigured")
+                      : say("channelWindows.notConfigured")
                 }
               >
-                <CompletionIcon status={status} />
+                <ChannelCompletionIcon status={status} inherit={v2 && activeTab === tab.id} />
               </span>
             </button>
           );
@@ -327,6 +320,10 @@ export function ChannelSettingsModal({
           onClose={onClose}
           draft={draft}
           onDraftChange={updateDraft}
+          onDraftLoaded={(patch) => {
+            setOpenedDraft((current) => ({ ...current, ...patch }));
+            updateDraft(patch);
+          }}
           onRegisterPendingChange={setRegisterPending}
           embedded
         />
@@ -354,7 +351,11 @@ export function ChannelSettingsModal({
         <ChannelSourcesSettings
           channel={channel}
           publisherDraft={publisherDraft}
-          onPublisherDraftChange={setPublisherDraft}
+          onPublisherDraftChange={(order, saved) =>
+            setPublisherChange(
+              (current) => order && { order, saved: current?.saved ?? saved },
+            )
+          }
           autoSyncEnabled={autoSyncChange}
           syncChanges={syncChanges}
           onSyncChange={(key, value, baseline) =>
@@ -383,36 +384,19 @@ export function ChannelSettingsModal({
         />
       ) : null}
       {activeTab === "schedule" ? (
-        <>
-          <ChannelPublicationScheduleSettings
-            channelId={channel.id}
-            value={publicationScheduleDraft}
-            onChange={setPublicationScheduleDraft}
-          />
-          <label className="mt-4 flex items-start gap-2 text-sm text-neutral-200">
-            <input
-              type="checkbox"
-              checked={organicReportEnabled ?? false}
-              disabled={organicReportEnabled === undefined}
-              onChange={(event) => setOrganicReportChange(event.target.checked)}
-            />
-            <span>
-              Organic publication reports
-              <br />
-              <span className="text-neutral-400">
-                Send confirmed bot publications to the workspace notification
-                group. Ads and mutual promotions use their existing
-                notifications.
-              </span>
-            </span>
-          </label>
-          {channelDetail.isError && organicReportEnabled === undefined ? (
-            <p className="text-sm text-rose-300">
-              Could not load the report setting.
-            </p>
-          ) : null}
-        </>
+        <ChannelPublicationScheduleSettings
+          channelId={channel.id}
+          value={publicationScheduleDraft}
+          onChange={setPublicationScheduleDraft}
+        />
       ) : null}
     </Modal>
+    <Modal open={leaving} size="xs" onClose={() => setLeaving(false)} title={say("channelWindows.leaveTitle")}>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={() => setLeaving(false)}>{say("channelWindows.leaveStay")}</Button>
+        <Button type="button" variant="danger" onClick={onClose}>{say("channelWindows.leaveClose")}</Button>
+      </div>
+    </Modal>
+    </>
   );
 }

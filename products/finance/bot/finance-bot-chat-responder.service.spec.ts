@@ -36,14 +36,14 @@ describe('FinanceBotChatResponderService', () => {
       expect.objectContaining({
         replyKeyboard: expect.arrayContaining([
           expect.arrayContaining([
-            expect.objectContaining({ text: '💸 Добавить расход' }),
+            expect.objectContaining({ text: '⚙️ Настройки' }),
           ]),
         ]),
       }),
     );
     expect(botApi.setChatMenuButton).toHaveBeenCalledWith(
       'bot-token',
-      expect.objectContaining({ text: 'Открыть Finance' }),
+      expect.objectContaining({ text: 'Открыть Groshly' }),
       'chat-1',
     );
   });

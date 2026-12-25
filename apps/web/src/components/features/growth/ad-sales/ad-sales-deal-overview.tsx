@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { CrmClientField } from "@/components/features/growth/crm/crm-client-field";
@@ -97,6 +97,8 @@ export type DealOverviewProps = {
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
   selectedAdvertiserId: string | null;
+  /** The advertiser chosen in this draft, kept by the modal so it outlives the card. */
+  pickedAdvertiser?: import("@telegram-system/shared").TelegramAdvertiser | null;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
   channels: Map<string, TelegramChannel>;

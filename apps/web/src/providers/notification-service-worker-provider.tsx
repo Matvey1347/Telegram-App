@@ -8,8 +8,11 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useNewDesignUrl } from "@/components/navigation/new-design-context";
+import { keepDesign } from "@/lib/new-design-url";
 import {
   registerAppServiceWorker,
+  rememberOpenDesign,
   supportsServiceWorkers,
 } from "@/lib/pwa/service-worker";
 
@@ -41,11 +44,16 @@ export function NotificationServiceWorkerProvider({
   children,
 }: PropsWithChildren) {
   const supported = supportsServiceWorkers();
+  const newDesign = useNewDesignUrl();
   const [registration, setRegistration] =
     useState<ServiceWorkerRegistration | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    if (supported) void rememberOpenDesign(newDesign);
+  }, [supported, newDesign]);
 
   useEffect(() => {
     if (!supported) return;
@@ -60,7 +68,7 @@ export function NotificationServiceWorkerProvider({
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== "notification.navigate") return;
       const target = safeSameOriginTarget(event.data.targetUrl);
-      if (target) window.location.assign(target);
+      if (target) window.location.assign(keepDesign(target));
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => {

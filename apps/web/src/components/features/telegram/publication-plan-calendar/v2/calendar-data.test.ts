@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calendarDays, requestRanges, combineCalendar } from "./calendar-data";
+import { calendarDays, requestRanges, combineCalendar, paymentOf } from "./calendar-data";
 
 it("requests three calendar months across DST using consecutive workspace midnights", () => {
   const days = calendarDays("threeMonths", "2028-02-29");
@@ -16,7 +16,7 @@ it("keeps plan prices, counts an ad only once and blocks a free slot even under 
   const ad = { id:"ad", channelId:"a", title:"Example", kind:"AD" as const, adSaleId:"s", scheduledAt:at, slotId:null };
   const slot = { slotId:"1", title:"", kind:"AD" as const, scheduledAt:at, time:"22:30", timezone:"UTC", state:"AVAILABLE" as const };
   const data = combineCalendar([{ ...ad, placementAmount:{currency:"USD",amount:"4"} }], [{
-    placements:[], adSlotsByChannel:{a:[slot], b:[slot]}, publications:[
+    placements:[], carriedTops:[], adSlotsByChannel:{a:[slot], b:[slot]}, publications:[
       { ...ad, at, status:"SCHEDULED", managedPostId:"managed-ad" },
       { id:"p", channelId:"a", at, title:"Post", kind:"CONTENT", status:"SCHEDULED", managedPostId:"p" }
     ]}], "Asia/Tokyo");
@@ -32,7 +32,7 @@ it("attaches sibling deliveries to their publication by managed ID, even after d
   const deliveries = ["a","b"].map(channelId=>({channelId,scheduledAt:at,managedPostId:"m"+channelId}));
   const plan = {id:"plan:pub:a:"+at,channelId:"a",title:"Exchange",scheduledAt:at,kind:"VP" as const,
     crossPromotionPlanId:"plan",publicationId:"pub",slotId:null,deliveries};
-  const data = combineCalendar([plan], [{placements:[],adSlotsByChannel:{},publications:deliveries.map(d=>({
+  const data = combineCalendar([plan], [{placements:[],carriedTops:[],adSlotsByChannel:{},publications:deliveries.map(d=>({
     channelId:d.channelId,id:d.managedPostId,managedPostId:d.managedPostId,
     title:"Other title",kind:"VP",status:"PUBLISHED",at:"2030-01-02T18:01:01.000Z",
   }))}],"UTC");
@@ -45,4 +45,18 @@ it("marks unpaid inventory without treating an absent payment status as paid", (
   const ad = {id:"a",title:"Sale",channelId:"a",kind:"AD" as const,slotId:null,scheduledAt:"2030-01-02T18:00:00Z"};
   const result = combineCalendar([ad,{...ad,id:"b"}],[],"UTC",new Map([["a","UNPAID"]]));
   expect(result.get("2030-01-02")?.events.map(e=>e.payment)).toEqual(["UNPAID",undefined]);
+});
+
+it("tells a free deal from one paid by join requests until money arrives", () => {
+  const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,financeSkipped:true,paymentStatus:"UNPAID" as const,saleReceivedAmount:"0"};
+  expect(paymentOf(deal)).toBe("FREE");
+  expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("LEADS");
+  expect(paymentOf({...deal,dealKind:"LEADS",saleReceivedAmount:"5",paymentStatus:"PAID"})).toBe("PAID");
+  expect(paymentOf({...deal,financeSkipped:false})).toBe("UNPAID");
+});
+
+it("closes an ordinary deal with its one recorded payment and keeps parts only for join requests", () => {
+  const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,paymentStatus:"PARTIALLY_PAID" as const,saleReceivedAmount:"5"};
+  expect(paymentOf(deal)).toBe("PAID");
+  expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("PARTIALLY_PAID");
 });

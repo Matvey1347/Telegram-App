@@ -77,7 +77,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const onDefault = useCallback((id: string, patch: Partial<(typeof targets)[number]>) =>
     setTargets((current) => current.map((target) => target.telegramChannelId === id ? { ...target, ...patch } : target)), [setTargets]);
   const complete = direct && productsReady ? withMissingFormats(exits, products, USUAL_FORMAT) : exits;
-  useEffect(() => { if (complete !== exits) setExits(complete); });
+  useEffect(() => { if (complete !== exits) form.fillDefaults(complete); });
 
   /** Everything the user answers goes through here: only then closing asks about the draft. */
   const act = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => { setTouched(true); change(...args); };

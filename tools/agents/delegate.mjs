@@ -55,7 +55,7 @@ const CODEX_FIRST_KINDS = new Set([
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date(), fableFirst = false }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
   // for planning/architecture, publication and finance risk (tier "critical"
   // or review with critical=true). docs/agents/MULTI_AGENT.md.
@@ -94,6 +94,14 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),
     ];
+  // Owner 2026-12-24: spend the whole weekly Fable quota. Config switch
+  // claudeFableFirst; checkPolicy still skips Fable at its cap, and critical
+  // work falls to Opus next so publication fixes never wait.
+  if (fableFirst && ["standard", "complex", "critical"].includes(tier)) {
+    const head = [CLAUDE("claude-fable-5-2", "high")];
+    if (tier === "critical") head.push(CLAUDE("claude-opus-5-6", "high"));
+    list = [...head, ...list.filter((c) => !head.some((h) => h.model === c.model))];
+  }
   const age = now.getTime() - Date.parse(reading?.observedAt);
   const today = now.toISOString().slice(0, 10);
   if (trial?.enabled === true && trial.model === "gpt-6.3-astra" &&
@@ -457,7 +465,7 @@ async function main() {
   const usage = await currentUsage(config);
   const trial = config.astraTrial;
   const trialState = readJson(TRIAL_STATE, {});
-  const routing = { ...opts, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const routing = { ...opts, fableFirst: config.claudeFableFirst === true, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {

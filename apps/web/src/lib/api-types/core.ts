@@ -171,6 +171,11 @@ export type WorkspaceMember = {
   };
   temporaryPassword?: string;
 };
+/** All-time capital of one visible member, in the workspace's primary currency. */
+export type WorkspaceInvestorSummary = {
+  member: { id: string; user: Pick<User, "id" | "name" | "email"> };
+  totalInvestedPrimary: number;
+};
 export type MemberFinanceSummary = {
   memberId: string;
   primaryCurrency: Currency;

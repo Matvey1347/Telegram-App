@@ -45,6 +45,7 @@ import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
 import {
   useCrossPromotionRescheduleJob,
   useCrossPromotionPublishNowJob,
+  useCrossPromotionUpdatePublicationsJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -103,6 +104,7 @@ function CrossPromotionPlansContent({
   const resumeJob = useCrossPromotionResumeJob();
   const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
+  const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -315,22 +317,14 @@ function CrossPromotionPlansContent({
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      return crossPromotionPlansApi.updatePublicationInTelegram(
-        editingPlan.id,
-        publicationId,
-        payload,
-        () => undefined,
-      );
+      return updatePublicationsJob(editingPlan.id, [publicationId], payload);
     },
-    onSuccess: async (plan) => {
-      // Keep the open editor aligned with the authoritative content returned
-      // by the all-channel update. Otherwise the same local diff remains
-      // visible and invites a duplicate update click.
-      setEditingPlan(plan);
+    onSuccess: async () => {
+      // The job holds the new content now: a second press would start over.
+      setOpen(false);
+      setEditingPlan(null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
         refreshCalendar(),
       ]);
     },
@@ -624,10 +618,9 @@ function CrossPromotionPlansContent({
         onApplyPublicationEdits={async (ids, payload) => {
           if (!editingPlan) throw new Error("Promotion is not available");
           try {
-            for (const publicationId of ids) {
-              await crossPromotionPlansApi.updatePublicationInTelegram(editingPlan.id, publicationId, payload, () => undefined);
-            }
-            await updateDetailsMutation.mutateAsync({
+            // Saved first: the plan refuses other changes while the job runs.
+            // Called directly, so a refused job leaves the form open.
+            await crossPromotionPlansApi.updateDetails(editingPlan.id, {
               title: payload.title,
               ...(payload.publicationPost.iconId !== editingPlan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
               advertiserId: payload.advertiserId,
@@ -635,6 +628,9 @@ function CrossPromotionPlansContent({
               ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(editingPlan.targets) !== JSON.stringify(payload.targets)
                 ? { targets: payload.targets } : {}),
             });
+            if (ids.length) await updatePublicationsJob(editingPlan.id, ids, payload);
+            setOpen(false);
+            setEditingPlan(null);
           } finally {
             await Promise.all([qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }), refreshCalendar()]);
           }

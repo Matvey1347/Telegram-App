@@ -8,7 +8,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import { telegramAdSalesApi, telegramChannelsApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { telegramChannelKeys, telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
-import { combineCalendar, requestRanges, type Channel } from "./calendar-data";
+import { combineCalendar, paymentOf, requestRanges, type Channel } from "./calendar-data";
 
 const staleTime = 300_000;
 
@@ -42,7 +42,7 @@ export function useCalendar(days: string[], scheduleId: string) {
     queries: groups.flatMap(group => requestRanges(days, zone, Math.min(31, Math.floor(300 / group.length))).map(range => ({
       queryKey: dashboard ? keys.dashboard(id, group, range) : keys.occurrencesByChannels(group, range),
       queryFn: async () => dashboard ? api.dashboardCalendar(group, range) : {
-        adSlotsByChannel: await api.occurrencesByChannels(group, range), placements: [], publications: [],
+        adSlotsByChannel: await api.occurrencesByChannels(group, range), placements: [], publications: [], carriedTops: [],
       },
       staleTime,
     }))),
@@ -69,8 +69,10 @@ export function useCalendar(days: string[], scheduleId: string) {
       })),
   });
   const result = combineCalendar(events, details, zone, new Map(payments.flatMap(q =>
-    q.data?.slots.flatMap(({existingPlacement:a}) => a?.paymentStatus && !a.financeSkipped ?
-      [[a.id,a.paymentStatus] as const] : []) ?? [])));
+    q.data?.slots.flatMap(({existingPlacement:a}) => {
+      const payment = a && paymentOf(a);
+      return payment ? [[a.id,payment] as const] : [];
+    }) ?? [])));
   return {
     result, channels: visible, allChannels: channels.data ?? [], schedules: schedules.data ?? [], displayCurrency, zone,
     loading: all.some(q => q.isLoading), failed, partial: !failed && all.some(q => q.isError),

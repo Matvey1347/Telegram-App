@@ -1,4 +1,9 @@
 import type { AdFunnelExplanation } from "@telegram-system/shared";
+import type {
+  AdPlacementCheckPayload,
+  AdPlacementCheckResult,
+  AdPlacementObservations,
+} from "@telegram-system/shared";
 import type { CampaignInviteRule, CampaignInviteWindow } from "@telegram-system/shared";
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type { PaginatedResponse } from "@telegram-system/shared";
@@ -87,6 +92,14 @@ export function createMarketingApi({
     create: campaignCrud.create,
     update: campaignCrud.update,
     remove: campaignCrud.remove,
+    placements: async (id: string, params: PaginationParams) =>
+      (await api.get<AdPlacementObservations>(`/ad-campaigns/${id}/placement-observations`, { params, headers: { "X-Bypass-Response-Cache": "true" } })).data,
+    checkPlacements: async (id: string, payload: AdPlacementCheckPayload) =>
+      (await api.post<AdPlacementCheckResult>(`/ad-campaigns/${id}/placement-observations/check`, payload, quietMutationConfig)).data,
+    planPlacements: async (id: string, params: PaginationParams) =>
+      (await api.get<AdPlacementObservations>(`/cross-promotion-plans/${id}/placement-observations`, { params, headers: { "X-Bypass-Response-Cache": "true" } })).data,
+    checkPlanPlacements: async (id: string, payload: AdPlacementCheckPayload) =>
+      (await api.post<AdPlacementCheckResult>(`/cross-promotion-plans/${id}/placement-observations/check`, payload, quietMutationConfig)).data,
     inviteLinkWindows: async (id: string) => (await api.get<CampaignInviteWindow[]>(`/ad-campaigns/${id}/invite-link-windows`, { headers: { "X-Bypass-Response-Cache": "true" } })).data,
     setInviteLinkWindows: async (id: string, windows: Array<CampaignInviteRule & { inviteLinkId: string }>) =>
       (await api.put<{ windows: CampaignInviteWindow[]; failed: string[] }>(`/ad-campaigns/${id}/invite-link-windows`, { windows }, quietMutationConfig)).data,

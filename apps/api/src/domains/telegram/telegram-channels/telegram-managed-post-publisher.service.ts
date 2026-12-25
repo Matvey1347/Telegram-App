@@ -35,7 +35,6 @@ import {
   TelegramUserAccountStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
@@ -234,6 +233,16 @@ export class TelegramManagedPostPublisherService {
         'TELEGRAM_POST_NOT_SCHEDULED',
         'Autopilot Bot API scheduling only accepts posts without inline buttons.',
       );
+    const [photo] = mediaItems;
+    const canPrepareRichPhoto =
+      autopilotBotSchedule && !botAdLink && mediaItems.length === 1 && photo.kind === 'PHOTO';
+    const resolveScheduledLinks = (at: Date) => this.telegramManagedPostPresentationService
+      .resolveInternalPostLinksForPublish(workspaceId, post.id, post.text ?? '', at);
+    // Automatic fill can skip this rejection because no revision, media or slot has been written.
+    const autopilotText =
+      scheduleAt && canPrepareRichPhoto && !autopilotBotSchedule.exactSlot
+        ? await resolveScheduledLinks(scheduleAt)
+        : undefined;
     const recordRevision = (db: Prisma.TransactionClient) =>
       this.telegramManagedPostRevisionStore.createManagedPostRevision(
         db,
@@ -275,14 +284,9 @@ export class TelegramManagedPostPublisherService {
           'Scheduled Bot API delivery must use the production bot',
         );
       }
-      const [photo] = mediaItems;
-      const richPhoto =
-        autopilotBotSchedule &&
-        !botAdLink &&
-        mediaItems.length === 1 &&
-        photo.kind === 'PHOTO'
-          ? await this.prepareScheduledRichPhoto(post, scheduleAt, photo)
-          : undefined;
+      const richPhoto = canPrepareRichPhoto
+        ? await this.prepareScheduledRichPhoto(autopilotText ?? (await resolveScheduledLinks(scheduleAt)), photo)
+        : undefined;
       const scheduled = await persistLocalManagedPostSchedule(
         this.prisma,
         post,
@@ -591,11 +595,6 @@ export class TelegramManagedPostPublisherService {
             ids,
             mediaItems.length,
           );
-      const reportPublication =
-        !scheduleAt &&
-        channel.organicBotPublicationNotificationsEnabled &&
-        source.sourceType === TelegramSourceType.BOT &&
-        !(_count?.adSalePlacements ?? 0);
       const published = await this.prisma.$transaction(async (tx) => {
         const firstMessageId = scheduleAt ? null : ids[0];
         const linkedTelegramPost =
@@ -622,10 +621,6 @@ export class TelegramManagedPostPublisherService {
             scheduleMode: scheduleAt ? 'TELEGRAM_NATIVE' : null,
             ...(post.botOnlySchedule && { botOnlySchedule: false }),
             publishedAt: scheduleAt ? null : new Date(),
-            ...(reportPublication && {
-              organicBotPublicationReportDueAt: new Date(),
-              organicBotPublicationAcceptedSlot: post.scheduledAt,
-            }),
             deleteAt:
               scheduleAt || !post.deleteAfterHours
                 ? null
@@ -676,10 +671,6 @@ export class TelegramManagedPostPublisherService {
           );
         return canonical;
       });
-      if (reportPublication)
-        notifyScheduledTaskDueWorkChanged(
-          'telegram.managed_posts.organic_bot_report',
-        );
       if (repairEmoji)
         void repairEmoji().catch(() =>
           Logger.warn(
@@ -779,17 +770,10 @@ export class TelegramManagedPostPublisherService {
   }
 
   private async prepareScheduledRichPhoto(
-    post: { workspaceId: string; id: string; text: string | null },
-    scheduleAt: Date,
+    text: string,
     photo: ReturnType<typeof normalizeTelegramPostMediaItems>[number],
   ) {
     const presentation = this.telegramManagedPostPresentationService;
-    const text = await presentation.resolveInternalPostLinksForPublish(
-      post.workspaceId,
-      post.id,
-      post.text ?? '',
-      scheduleAt,
-    );
     const [plainText] = parseTelegramHtml(telegramMarkupToHtml(text));
     if (plainText.length <= TELEGRAM_CAPTION_LIMIT) return;
 

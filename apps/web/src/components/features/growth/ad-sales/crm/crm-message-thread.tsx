@@ -23,7 +23,6 @@ import { CrmChatMediaControls } from "./crm-chat-media-controls";
 import { useCrmChatActions } from "./use-crm-chat-actions";
 import type { ChatActionAnchor, ChatMessage } from "@/components/chat/types";
 import { CrmQuickForwardRecipients } from "./crm-forward-recipients";
-import { crmText } from "./crm-copy";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { messageEditorMarkup } from "./crm-chat-entities";
 
@@ -159,7 +158,7 @@ function CrmThreadSession({
       loading={thread.query.isLoading}
       error={Boolean(thread.query.error)}
       onRetry={() => void thread.query.refetch()}
-      emptyText={crmText("states.emptyConversation")}
+      emptyText={t("crmClients.thread.empty")}
       hasOlder={thread.hasOlder}
       loadingOlder={
         thread.query.isFetchingNextPage || thread.importHistory.isPending || thread.refreshRecent.isPending

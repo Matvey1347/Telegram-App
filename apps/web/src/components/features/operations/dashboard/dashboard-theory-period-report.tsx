@@ -40,20 +40,9 @@ function reasonText(reason: string | null | undefined, ru: boolean) {
   );
 }
 
-export function TheoryPeriodReport({
-  from,
-  endedOn,
-  report,
-  ru,
-}: {
-  from: string;
-  endedOn: string | null;
-  report?: Report;
-  ru: boolean;
-}) {
+/** The figures of the report as label and value; a missing one says why. */
+export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const rates = useFinanceDisplay().rates;
-  const locale = ru ? "ru" : "en";
-  const date = (value: string) => formatDate(value, locale, "UTC");
   const number = (value: number) =>
     new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
   const missing = (reason?: string | null) =>
@@ -115,6 +104,22 @@ export function TheoryPeriodReport({
       reason: "ratio",
     },
   ];
+  return items.map(({ label, value, reason, detail }) => ({ label, value: value ?? missing(reason), detail }));
+}
+
+export function TheoryPeriodReport({
+  from,
+  endedOn,
+  report,
+  ru,
+}: {
+  from: string;
+  endedOn: string | null;
+  report?: Report;
+  ru: boolean;
+}) {
+  const date = (value: string) => formatDate(value, ru ? "ru" : "en", "UTC");
+  const items = useTheoryReportItems(report, ru);
   return (
     <section
       aria-label={ru ? "Итоги ВП" : "Cross-promotion results"}
@@ -126,11 +131,11 @@ export function TheoryPeriodReport({
           : `from ${date(from)} to ${endedOn ? date(endedOn) : "today"}`}
       </p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {items.map(({ label, value, reason, detail }) => (
+        {items.map(({ label, value, detail }) => (
           <div key={label} className="min-w-0 space-y-1">
             <p className="text-xs text-neutral-400">{label}</p>
             <p className="break-words text-sm tabular-nums text-neutral-100">
-              {value ?? missing(reason)}
+              {value}
             </p>
             {detail && <p className="text-xs text-neutral-400">{detail}</p>}
           </div>
