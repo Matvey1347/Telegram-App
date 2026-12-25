@@ -15,6 +15,10 @@ import {
 } from './telegram-ad-sales-checkout-replay';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  expectedPaymentAccount,
+  paymentlessCheckout,
+} from './telegram-ad-sales-pay-later';
+import {
   Prisma,
   TelegramAdCrmDealStage,
   TelegramAdPlacementStatus,
@@ -107,24 +111,8 @@ export class TelegramAdSalesCheckoutService {
     if (dto.dealKind === 'LEADS') {
       dto = { ...dto, origin: undefined, financeSkipped: true };
     }
-    if (dto.financeSkipped) {
-      if (dto.payment) {
-        throw new BadRequestException(
-          'A finance-skipped sale cannot include a payment',
-        );
-      }
-      const idempotencyKey = dto.idempotencyKey?.trim() ?? undefined;
-      if (!idempotencyKey) {
-        throw new BadRequestException(
-          'An idempotency key is required for a finance-skipped sale',
-        );
-      }
-      return this.reserveWithoutPayment(userId, {
-        ...dto,
-        idempotencyKey,
-        financeSkipped: true,
-      });
-    }
+    if (dto.financeSkipped || dto.paymentLater)
+      return this.createReservation(userId, paymentlessCheckout(dto));
     if (!dto.payment) {
       throw new BadRequestException('Payment is required');
     }
@@ -594,6 +582,14 @@ export class TelegramAdSalesCheckoutService {
               settlementCurrency: dto.settlementCurrency,
               idempotencyKey,
               financeSkipped: dto.financeSkipped === true && !payment,
+              expectedAccountId: dto.paymentLater
+                ? await expectedPaymentAccount(
+                    tx,
+                    workspaceId,
+                    dto.expectedAccountId,
+                    dto.settlementCurrency,
+                  )
+                : null,
               status: externalOwner
                 ? TelegramAdSaleStatus.COMPLETED
                 : TelegramAdSaleStatus.RESERVED,
