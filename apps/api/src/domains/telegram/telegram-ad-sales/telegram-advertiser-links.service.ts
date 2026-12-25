@@ -1,84 +1,20 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import {
-  normalizeClientLink,
-  type TelegramAdvertiserLink,
-  type TelegramAdvertiserLinkInput,
-} from '@telegram-system/shared';
+import type { TelegramAdvertiserLinkInput } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   compareByFreshness,
   linkUsage,
 } from './telegram-advertiser-link-usage';
-
-const linkSelect = {
-  id: true,
-  advertiserId: true,
-  channelName: true,
-  addedOn: true,
-  url: true,
-  archivedAt: true,
-  placements: {
-    select: {
-      status: true,
-      scheduledAt: true,
-      publishedAt: true,
-      sale: { select: { status: true } },
-    },
-  },
-} satisfies Prisma.TelegramAdvertiserLinkSelect;
-
-type LinkRow = Prisma.TelegramAdvertiserLinkGetPayload<{
-  select: typeof linkSelect;
-}>;
-
-function present(row: LinkRow, now: Date): TelegramAdvertiserLink {
-  const usage = linkUsage(row.placements, now);
-  return {
-    id: row.id,
-    advertiserId: row.advertiserId,
-    channelName: row.channelName,
-    addedOn: row.addedOn.toISOString().slice(0, 10),
-    url: row.url,
-    archivedAt: row.archivedAt?.toISOString() ?? null,
-    lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
-    plannedAt: usage.plannedAt?.toISOString() ?? null,
-  };
-}
-
-function linkValues(input: Partial<TelegramAdvertiserLinkInput>) {
-  const data: {
-    channelName?: string;
-    url?: string;
-    normalizedUrl?: string;
-    addedOn?: Date;
-  } = {};
-  if (input.channelName !== undefined) {
-    data.channelName = input.channelName.trim();
-    if (!data.channelName)
-      throw new BadRequestException('Channel name is required');
-  }
-  if (input.url !== undefined) {
-    const normalizedUrl = normalizeClientLink(input.url);
-    if (!normalizedUrl) throw new BadRequestException('This is not a link');
-    data.url = input.url.trim();
-    data.normalizedUrl = normalizedUrl;
-  }
-  if (input.addedOn !== undefined) data.addedOn = new Date(input.addedOn);
-  return data;
-}
-
-const duplicate = () =>
-  new ConflictException('This client already has this link');
-const isDuplicate = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === 'P2002';
+import {
+  linkError,
+  linkSelect,
+  linkValues,
+  liveLink,
+  presentLink,
+  saveLink,
+} from './telegram-advertiser-link-values';
 
 /** The links a client gave us; the caller has already checked CRM access. */
 @Injectable()
@@ -99,7 +35,7 @@ export class TelegramAdvertiserLinksService {
       where: {
         workspaceId,
         advertiserId,
-        archivedAt: archived ? { not: null } : null,
+        ...(archived ? { NOT: liveLink } : liveLink),
       },
       select: linkSelect,
       orderBy: [{ addedOn: 'desc' }, { id: 'desc' }],
@@ -107,7 +43,7 @@ export class TelegramAdvertiserLinksService {
     return rows
       .map((row) => ({ row, usage: linkUsage(row.placements, now) }))
       .sort((a, b) => compareByFreshness(a.usage, b.usage))
-      .map(({ row }) => present(row, now));
+      .map(({ row }) => presentLink(row, now));
   }
 
   /** Adding a link the client had before brings it back with its history. */
@@ -117,35 +53,16 @@ export class TelegramAdvertiserLinksService {
     input: TelegramAdvertiserLinkInput,
   ) {
     const workspaceId = await this.client(userId, advertiserId);
-    const data = linkValues({
-      ...input,
-      addedOn: input.addedOn ?? new Date().toISOString().slice(0, 10),
-    }) as Required<ReturnType<typeof linkValues>>;
-    const restored =
-      await this.prisma.telegramAdvertiserLink.updateManyAndReturn({
-        where: {
-          workspaceId,
-          advertiserId,
-          normalizedUrl: data.normalizedUrl,
-          archivedAt: { not: null },
-        },
-        data: { ...data, archivedAt: null },
-        select: { id: true },
-      });
-    if (restored[0]) return this.one(workspaceId, advertiserId, restored[0].id);
     try {
-      const created = await this.prisma.telegramAdvertiserLink.create({
-        data: {
-          ...data,
-          workspaceId,
-          advertiserId,
-          createdByUserId: userId,
-        },
-        select: { id: true },
-      });
-      return this.one(workspaceId, advertiserId, created.id);
+      const id = await saveLink(
+        this.prisma,
+        { workspaceId, advertiserId },
+        userId,
+        input,
+      );
+      return this.one(workspaceId, advertiserId, id);
     } catch (error) {
-      throw isDuplicate(error) ? duplicate() : error;
+      throw linkError(error);
     }
   }
 
@@ -156,7 +73,12 @@ export class TelegramAdvertiserLinksService {
     input: Partial<TelegramAdvertiserLinkInput>,
   ) {
     const workspaceId = await this.client(userId, advertiserId);
-    await this.write(workspaceId, advertiserId, linkId, linkValues(input));
+    await this.write(
+      workspaceId,
+      advertiserId,
+      linkId,
+      await linkValues(this.prisma, { workspaceId, advertiserId }, input),
+    );
     return this.one(workspaceId, advertiserId, linkId);
   }
 
@@ -170,6 +92,12 @@ export class TelegramAdvertiserLinksService {
     await this.write(workspaceId, advertiserId, linkId, {
       archivedAt: archived ? new Date() : null,
     });
+    // A link of an archived channel is wanted again: so is the channel.
+    if (!archived)
+      await this.prisma.telegramAdvertiserChannel.updateMany({
+        where: { workspaceId, advertiserId, links: { some: { id: linkId } } },
+        data: { archivedAt: null },
+      });
     return this.one(workspaceId, advertiserId, linkId);
   }
 
@@ -177,7 +105,7 @@ export class TelegramAdvertiserLinksService {
     workspaceId: string,
     advertiserId: string,
     id: string,
-    data: Prisma.TelegramAdvertiserLinkUpdateManyMutationInput,
+    data: Prisma.TelegramAdvertiserLinkUncheckedUpdateManyInput,
   ) {
     try {
       const { count } = await this.prisma.telegramAdvertiserLink.updateMany({
@@ -186,7 +114,7 @@ export class TelegramAdvertiserLinksService {
       });
       if (!count) throw new NotFoundException('Link not found');
     } catch (error) {
-      throw isDuplicate(error) ? duplicate() : error;
+      throw linkError(error);
     }
   }
 
@@ -195,7 +123,7 @@ export class TelegramAdvertiserLinksService {
       where: { id, workspaceId, advertiserId },
       select: linkSelect,
     });
-    return present(row, new Date());
+    return presentLink(row, new Date());
   }
 
   private async client(userId: string, advertiserId: string) {

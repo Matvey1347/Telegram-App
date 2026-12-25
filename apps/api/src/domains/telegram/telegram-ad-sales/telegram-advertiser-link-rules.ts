@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { moveClientChannels } from './telegram-advertiser-channel-merge';
+import { liveLink } from './telegram-advertiser-link-values';
 
 type Links = Pick<
   PrismaClient | Prisma.TransactionClient,
@@ -25,7 +27,7 @@ export async function assertClientLinks(
           id: { in: ids },
           workspaceId,
           advertiserId,
-          archivedAt: null,
+          ...liveLink,
         },
       })
     : 0;
@@ -43,6 +45,7 @@ export async function moveClientLinks(
   sourceId: string,
   targetId: string,
 ) {
+  await moveClientChannels(tx, workspaceId, sourceId, targetId);
   const links = await tx.telegramAdvertiserLink.findMany({
     where: { workspaceId, advertiserId: { in: [sourceId, targetId] } },
     select: {
@@ -50,6 +53,7 @@ export async function moveClientLinks(
       advertiserId: true,
       normalizedUrl: true,
       archivedAt: true,
+      advertiserChannelId: true,
     },
   });
   const kept = new Map(
@@ -65,10 +69,15 @@ export async function moveClientLinks(
       data: { advertiserLinkId: twin.id },
     });
     // Live at either client means live after the merge.
-    if (twin.archivedAt && !link.archivedAt)
+    const revived = twin.archivedAt && !link.archivedAt;
+    const channelId = twin.advertiserChannelId ? null : link.advertiserChannelId;
+    if (revived || channelId)
       await tx.telegramAdvertiserLink.update({
         where: { id: twin.id },
-        data: { archivedAt: null },
+        data: {
+          ...(revived ? { archivedAt: null } : {}),
+          ...(channelId ? { advertiserChannelId: channelId } : {}),
+        },
       });
     await tx.telegramAdvertiserLink.delete({ where: { id: link.id } });
   }
