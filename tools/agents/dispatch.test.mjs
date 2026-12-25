@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, writeFileSync as write } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchOutcome, plan, prTaskId, withLock, CLAUDE_BURN_UNTIL } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -226,4 +226,73 @@ test("build and finish attempts do not park a task that reached accepting", () =
 
 test("until the Claude reset every launch prefers Claude", () => {
   for (const critical of [false, true]) assert.deepEqual(preferFor(1, critical, 0, CLAUDE_BURN_UNTIL - 1), ["--prefer", "claude"]);
+});
+
+// 9981: the log named another task's budget warning instead of the real failure.
+const BUDGET_NOISE = "over budget #27 Процессы: 388501k tokens > budget 8990k (median of last 10 closed x1.5); 39 agent sessions\n";
+const exitWith = (status, { stdout = "", stderr = "" }) => () => { throw Object.assign(new Error("Command failed"), { status, stdout, stderr }); };
+
+test("a failed launch reports the provider's error, never the notices printed before it", () => {
+  const rejected = "Model gpt-6.1-luna is not advertised by provider codex_x. Advertised models: gpt-6-luna";
+  const notices = `${BUDGET_NOISE}  codex_4 not used: резерв\n  codex_x: weekly quota unknown; provider will check availability\nstarting on codex_x gpt-6.1-luna (reasoningEffort=low)\n`;
+  const json = JSON.stringify({ provider: "codex_x", error: rejected, exitCode: 1 }, null, 2);
+  assert.equal(launchOutcome(exitWith(1, { stdout: json, stderr: notices })).reason, rejected);
+  assert.equal(launchOutcome(exitWith(69, { stderr: `${notices}T3 Code data not found in /x. Open T3 Code once.\n` })).reason, "T3 Code data not found in /x. Open T3 Code once.");
+  const crash = `${BUDGET_NOISE}file:///x/delegate.mjs:10\n  throw new Error("boom")\n        ^\n\nError: boom\n    at main (file:///x:1:1)\n\nNode.js v24.18.0\n`;
+  assert.equal(launchOutcome(exitWith(1, { stderr: crash })).reason, "Error: boom");
+  assert.match(launchOutcome(exitWith(1, { stderr: BUDGET_NOISE })).reason, /exit code 1/);
+});
+
+test("a logged reason is one short line without credentials", () => {
+  const { reason } = launchOutcome(exitWith(1, { stdout: JSON.stringify({ error: `clone https://user:hunter2@host/x failed\nBearer abcdefghijklmnop1234 ${"x".repeat(900)}` }) }));
+  assert.doesNotMatch(reason, /hunter2|abcdefghijklmnop1234|\n/);
+  assert.ok(reason.length <= 300);
+});
+
+const entries = (...ids) => ids.map((id) => ({ lane: "finish", task: t(id, "in_progress") }));
+
+test("state is saved after every launch, so a pass killed midway keeps its attempts and pauses", () => {
+  const saved = [];
+  const state = {};
+  const start = ({ task }) => {
+    if (task.id === 3) throw new Error("killed");
+    return task.id === 1 ? { started: true, threadId: "mcp:1" } : { started: false, reason: "boom" };
+  };
+  assert.throws(() => launchAll({ launch: entries(1, 2, 3), state, start, save: (s) => saved.push({ ...s }), now: () => 5000, warn: () => {} }), /killed/);
+  assert.deepEqual(saved, [
+    { "finish:1": 5000, "n:finish:1": 1 },
+    { "finish:1": 5000, "n:finish:1": 1, "fail:finish:2": 5000, "nf:finish:2": 1 },
+  ]);
+});
+
+test("a started launch clears earlier failures; account limits stop the pass and pause no task", () => {
+  const state = { "fail:finish:1": 1, "nf:finish:1": 3 };
+  const warned = [];
+  const start = ({ task }) => (task.id === 1 ? { started: true } : { started: false, reason: "limits" });
+  const out = launchAll({ launch: entries(1, 2, 3), state, start, save: () => {}, now: () => 9, warn: (l) => warned.push(l) });
+  assert.deepEqual(out, { planned: ["finish:1", "finish:2"], started: ["finish:1"], reason: "limits" });
+  assert.deepEqual(state, { "finish:1": 9, "n:finish:1": 1 });
+  assert.match(warned[0], /finish:2 not started: limits/);
+});
+
+test("a task that failed to start waits like an attempt, without using one up", () => {
+  const now = 10_000_000_000;
+  const ids = (status, state) => plan({ tasks: [t(1, status)], threads: [], now, state, load: 1 }).launch.length;
+  const { cooldownMs, exhaustedRetryMs } = LIMITS;
+  for (const [lane, status] of [["finish", "in_progress"], ["build", "queued"], ["verify", "accepting"]]) {
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - 60_000, [`nf:${lane}:1`]: 1 }), 0, `${lane}: next pass`);
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - cooldownMs - 1, [`nf:${lane}:1`]: 1 }), 1, `${lane}: after the pause`);
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - cooldownMs - 1, [`nf:${lane}:1`]: 2 }), 0, `${lane}: second failure waits longer`);
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - exhaustedRetryMs - 1, [`nf:${lane}:1`]: 40 }), 1, `${lane}: the pause is capped`);
+  }
+  assert.equal(ids("accepting", { "fail:finish:1": now - 1000, "nf:finish:1": 1 }), 1, "a finish failure does not park verification");
+});
+
+test("saveState replaces the file atomically and leaves no temporary file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-state-"));
+  const file = join(dir, "state.json");
+  saveState(file, { a: 1 });
+  saveState(file, { a: 2 });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { a: 2 });
+  assert.deepEqual(readdirSync(dir), ["state.json"]);
 });
