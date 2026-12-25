@@ -368,7 +368,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         ...(leads ? { dealKind: "LEADS" as const } : {}),
         ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
-        assignedMemberId: assignedMemberId || null,
+        assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
         paymentAmount: financeSkipped ? undefined : paymentAmount,

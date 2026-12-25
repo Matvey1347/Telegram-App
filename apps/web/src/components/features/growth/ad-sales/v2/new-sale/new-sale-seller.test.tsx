@@ -41,16 +41,31 @@ it("keeps the current user as the seller when the first question is left before 
   await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
   press(/^Next/);
   await screen.findByRole("textbox", { name: "Channel owner" });
+  await act(async () => { answer([{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }]); });
   type("Channel owner", "@publisher");
   press(/^Next/);
   type("Amount received", "125");
   press(/^Next/);
   press("Record the sale");
-  expect(onSubmit).not.toHaveBeenCalled();
-  await screen.findByRole("alert");
-  await act(async () => { answer([{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }]); });
-  await waitFor(() => { press("Record the sale"); expect(onSubmit).toHaveBeenCalledOnce(); });
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect(onSubmit.mock.calls[0][0]).toMatchObject({ assignedMemberId: "member-1" });
+});
+
+it("lets the server choose the seller if members cannot be loaded", async () => {
+  members.select.mockRejectedValue(new Error("unavailable"));
+  const user = userEvent.setup(), onSubmit = vi.fn().mockResolvedValue({ sale: {} });
+  renderWithI18n(<AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <AdSaleModal open onClose={vi.fn()} accounts={[{ id: "account-1", name: "Main", currency: "UAH", isActive: true }] as never} channels={[]} networks={[]} productsByChannelId={{}} defaultCurrency="UAH"
+      workspaceTimezone="UTC" onLoadPublishedPosts={vi.fn()} onRequestQuotePreview={vi.fn()} onSearchAdvertisers={vi.fn().mockResolvedValue([])} onSubmit={onSubmit} />
+  </QueryClientProvider></AppearanceProvider>);
+  type(/Client/, "client@example.com");
+  await user.click(screen.getByRole("button", { name: "What was sold" }));
+  await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
+  press(/^Next/); type("Channel owner", "@publisher");
+  press(/^Next/); type("Amount received", "125");
+  press(/^Next/); press("Record the sale");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSubmit.mock.calls[0][0].assignedMemberId).toBeUndefined();
 });
 
 it("chooses the current seller after resuming a draft saved before members loaded", async () => {
