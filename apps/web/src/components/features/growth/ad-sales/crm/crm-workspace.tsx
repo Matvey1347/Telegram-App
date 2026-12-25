@@ -11,6 +11,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmClientViews } from "./crm-client-views";
 import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
+import { CrmBlockedChatsPanel } from "./crm-blocked-chats-panel";
 import { CrmTagCreationProvider } from "./crm-tag-creation";
 import { CrmInbox } from "./crm-inbox";
 import { CrmNavigation } from "./crm-navigation";
@@ -112,7 +113,10 @@ export function CrmWorkspace({
           />
         </div>}
         {surface.kind === "settings" ? (
-          <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
+          <>
+            <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
+            {permissions.canSendManual && <CrmBlockedChatsPanel />}
+          </>
         ) : null}
         {surface.kind === "contacts" ? (
           <CrmClientViews
