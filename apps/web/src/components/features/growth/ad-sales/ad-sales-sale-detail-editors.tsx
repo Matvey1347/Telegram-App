@@ -6,7 +6,6 @@ import type {
   TelegramAdSale,
 } from "@telegram-system/shared";
 import { ExternalLink, FileText, Link2, Save, Trash2 } from "lucide-react";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import {
   Button,
   CustomSelect,
@@ -18,7 +17,9 @@ import {
 } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
+import { useDealText } from "../use-deal-text";
+import { DealChannelAvatar } from "./deal-placements";
+import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { PlacementCountdown } from "./placement-countdown";
 import { AdSalePlacementBotActions } from "./ad-sale-placement-bot-actions";
@@ -57,7 +58,7 @@ export type PaymentDraft = {
   allocations?: Array<{ placementId: string; amount: string }>;
 };
 
-export function PlacementEditor(props: {
+export type PlacementEditorProps = {
   sale: TelegramAdSale;
   placement: TelegramAdSale["placements"][number];
   draft: PlacementDraft;
@@ -76,155 +77,54 @@ export function PlacementEditor(props: {
   workspaceId?: string | null;
   systemBotUsername?: string | null;
   systemBotConnected?: boolean;
-}) {
-  const [postEditorOpen, setPostEditorOpen] = useState(() => false);
-  const [postUrl, setPostUrl] = useState("");
-  const [postSaving, setPostSaving] = useState(false);
-  const [postError, setPostError] = useState("");
-  const [postOptions, setPostOptions] = useState<PlacementPostOption[]>([]);
-  const [postOptionsLoading, setPostOptionsLoading] = useState(false);
-  const [selectedPostId, setSelectedPostId] = useState("");
-  const [postInputMode, setPostInputMode] = useState<"select" | "link">(
-    "select",
-  );
-  const [managedPostDraft, setManagedPostDraft] =
-    useState<PlacementManagedPostDraft | null>(() =>
-      props.placement.managedPost
-        ? {
-            title: props.placement.managedPost.title,
-            text: props.placement.managedPost.text ?? "",
-            imageUrls: props.placement.managedPost.imageUrls ?? [],
-            mediaItems: props.placement.managedPost.mediaItems,
-            buttonRows: props.placement.managedPost.buttonRows ?? [],
-          }
-        : null,
-    );
-  const [creatingPost, setCreatingPost] = useState(Boolean(managedPostDraft));
-  const [postEdited, setPostEdited] = useState(false);
-  const hasLinkedPost = Boolean(
-    props.placement.managedPostId || props.draft.telegramPostId,
-  );
-  const systemPostUrl = props.placement.managedPostId
-    ? buildTelegramPostsUrl({
-        channelId: props.placement.telegramChannelId,
-        postId: props.placement.managedPostId,
-        postView: "editor",
-      })
-    : null;
-  const telegramPostUrl =
-    props.placement.telegramPostUrl ??
-    props.placement.managedPost?.telegramMessageUrls[0] ??
-    null;
+};
 
-  const openPostEditor = async (mode: "select" | "link") => {
-    setCreatingPost(false);
-    setPostEditorOpen(true);
-    setPostInputMode(mode);
-    setPostError("");
-    if (mode !== "select" || postOptions.length || postOptionsLoading) return;
-    setPostOptionsLoading(true);
-    setPostError("");
-    try {
-      setPostOptions(await props.onLoadPosts());
-    } catch (cause) {
-      setPostError(
-        cause instanceof Error ? cause.message : "Could not load posts.",
-      );
-    } finally {
-      setPostOptionsLoading(false);
-    }
-  };
-
-  const saveChanges = async () => {
-    if (creatingPost) {
-      if (!managedPostDraft) {
-        setPostError("Choose Write by hand or import a post from the bot.");
-        return;
-      }
-      await props.onSave(
-        !props.placement.managedPostId || postEdited
-          ? managedPostDraft
-          : undefined,
-      );
-      return;
-    }
-    if (!postEditorOpen) {
-      await props.onSave();
-      return;
-    }
-    const payload =
-      postInputMode === "link"
-        ? postUrl.trim()
-          ? { telegramPostUrl: postUrl.trim() }
-          : null
-        : selectedPostId
-          ? { telegramPostId: selectedPostId }
-          : null;
-    if (!payload) {
-      if (!postUrl.trim() && !selectedPostId) {
-        await props.onSave();
-        return;
-      }
-      setPostError("Select a post or paste its Telegram link.");
-      return;
-    }
-    setPostSaving(true);
-    setPostError("");
-    try {
-      await props.onSave(undefined, payload);
-      setPostUrl("");
-      setSelectedPostId("");
-      setPostEditorOpen(false);
-    } catch (cause) {
-      setPostError(
-        cause instanceof Error ? cause.message : "Could not save post.",
-      );
-    } finally {
-      setPostSaving(false);
-    }
-  };
+export function PlacementEditor(props: PlacementEditorProps) {
+  const { t } = useDealText();
+  const {
+    creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
+    postOptions, postOptionsLoading, postSaving, postError, setPostError, managedPostDraft, setManagedPostDraft,
+    hasLinkedPost, systemPostUrl, telegramPostUrl, openPostEditor, startCreating, changeDraft, importDraft, saveChanges,
+  } = usePlacementPost(props);
 
   return (
     <div className="space-y-5">
       <section className="border-y border-neutral-800 py-4 sm:rounded-xl sm:border sm:bg-neutral-950/45 sm:p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <TelegramEntityAvatar
-              imageUrl={props.channelPhotoUrl}
-              kind="channel"
-              alt={props.channelName}
-              size="sm"
-            />
+            <DealChannelAvatar title={props.channelName} url={props.channelPhotoUrl} />
             <h4 className="truncate font-semibold text-white">
               {props.channelName}
             </h4>
           </div>
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <FormField label="Date">
+          <FormField label={t("dealCard.placement.date")}>
             <DateInput
-              aria-label="Publication date"
+              aria-label={t("dealCard.placement.publicationDate")}
+              triggerLabel={t("dealCard.placement.pickDate", { label: t("dealCard.placement.publicationDate") })}
               value={props.draft.date}
               onChange={(e) => props.onChange({ date: e.target.value })}
             />
           </FormField>
-          <FormField label="Time">
+          <FormField label={t("dealCard.placement.time")}>
             <TimeInput
+              placeholder={t("dealCard.placement.timePlaceholder")}
               value={props.draft.time}
               onChange={(e) => props.onChange({ time: e.target.value })}
             />
           </FormField>
-          <FormField label="Format">
+          <FormField label={t("dealCard.placement.format")}>
             <CustomSelect
               value={props.draft.telegramAdProductId}
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
-                { value: "", label: "No format selected" },
+                { value: "", label: t("dealCard.placement.noFormat") },
                 ...props.products.map((p) => ({ value: p.id, label: p.name })),
               ]}
             />
           </FormField>
-          <FormField label={`Price (${props.currency})`}>
+          <FormField label={t("dealCard.placement.price", { currency: props.currency })}>
             <CurrencyAmountInput
               currency={props.currency}
               value={props.draft.agreedPrice}
@@ -243,13 +143,13 @@ export function PlacementEditor(props: {
               <Link2 size={20} className="text-neutral-500" />
             )}
             <div>
-              <h4 className="font-medium text-white">Advertising post</h4>
+              <h4 className="font-medium text-white">{t("dealCard.post.title")}</h4>
               <p className="text-sm text-neutral-500">
                 {props.draft.telegramPostId
-                  ? "Published post linked"
+                  ? t("dealCard.post.published")
                   : props.placement.managedPostId
-                    ? "Managed post linked"
-                    : "No post linked yet"}
+                    ? t("dealCard.post.managed")
+                    : t("dealCard.post.none")}
               </p>
               {hasLinkedPost ? (
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -258,7 +158,7 @@ export function PlacementEditor(props: {
                       href={systemPostUrl}
                       className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                     >
-                      Open in system <ExternalLink size={12} />
+                      {t("dealCard.post.openSystem")} <ExternalLink size={12} />
                     </a>
                   ) : null}
                   {!props.placement.deletedAt && telegramPostUrl ? (
@@ -268,7 +168,7 @@ export function PlacementEditor(props: {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 hover:underline"
                     >
-                      Open in Telegram <ExternalLink size={12} />
+                      {t("dealCard.post.openTelegram")} <ExternalLink size={12} />
                     </a>
                   ) : null}
                 </div>
@@ -276,10 +176,12 @@ export function PlacementEditor(props: {
               <PlacementCountdown placement={props.placement} className="mt-2" />
               {props.placement.telegramPost ? (
                 <p className="mt-2 text-xs text-neutral-400">
-                  {props.placement.telegramPost.viewsCount ?? 0} views ·{" "}
-                  {props.placement.telegramPost.reactionsCount ?? 0} reactions ·{" "}
-                  {props.placement.telegramPost.commentsCount ?? 0} comments ·{" "}
-                  {props.placement.telegramPost.forwardsCount ?? 0} forwards
+                  {t("dealCard.post.stats", {
+                    views: props.placement.telegramPost.viewsCount ?? 0,
+                    reactions: props.placement.telegramPost.reactionsCount ?? 0,
+                    comments: props.placement.telegramPost.commentsCount ?? 0,
+                    forwards: props.placement.telegramPost.forwardsCount ?? 0,
+                  })}
                 </p>
               ) : null}
             </div>
@@ -289,14 +191,14 @@ export function PlacementEditor(props: {
               variant="secondary"
               onClick={() => void openPostEditor("select")}
             >
-              Change post
+              {t("dealCard.post.change")}
             </Button>
           ) : null}
         </div>
         <div
           className="mt-4 inline-grid grid-cols-3 rounded-md border border-neutral-700 bg-neutral-950 p-px"
           role="tablist"
-          aria-label="Advertising post options"
+          aria-label={t("dealCard.post.options")}
         >
           {(["select", "link", "create"] as const).map((mode) => {
             const selected =
@@ -305,10 +207,10 @@ export function PlacementEditor(props: {
                 : !creatingPost && postInputMode === mode;
             const label =
               mode === "select"
-                ? "Select post"
+                ? t("dealCard.post.select")
                 : mode === "link"
-                  ? "Paste link"
-                  : "Create new post";
+                  ? t("dealCard.post.link")
+                  : t("dealCard.post.create");
             return (
               <button
                 key={mode}
@@ -317,9 +219,7 @@ export function PlacementEditor(props: {
                 aria-selected={selected}
                 onClick={() => {
                   if (mode === "create") {
-                    setCreatingPost(true);
-                    setPostEditorOpen(false);
-                    setPostError("");
+                    startCreating();
                   } else {
                     void openPostEditor(mode);
                   }
@@ -345,7 +245,7 @@ export function PlacementEditor(props: {
                   setManagedPostDraft(
                     (current) =>
                       current ?? {
-                        title: "Advertising post",
+                        title: t("dealCard.post.title"),
                         text: "",
                         imageUrls: [],
                         buttonRows: [],
@@ -353,7 +253,7 @@ export function PlacementEditor(props: {
                   )
                 }
               >
-                {managedPostDraft ? "Continue writing" : "Write by hand"}
+                {managedPostDraft ? t("dealCard.post.continue") : t("dealCard.post.write")}
               </Button>
               <AdSalePlacementBotActions
                 placementKey={props.placement.id}
@@ -362,13 +262,7 @@ export function PlacementEditor(props: {
                 systemBotUsername={props.systemBotUsername}
                 systemBotConnected={props.systemBotConnected}
                 draft={managedPostDraft}
-                onImported={(draft) => {
-                  setManagedPostDraft(draft);
-                  setPostEdited(true);
-                  setCreatingPost(true);
-                  setPostEditorOpen(false);
-                  setPostError("");
-                }}
+                onImported={importDraft}
               />
             </div>
           </div>
@@ -391,11 +285,7 @@ export function PlacementEditor(props: {
               lockToDraft
               onLoadPublishedPosts={() => undefined}
               onChange={(next) => {
-                if (next.draft) {
-                  setManagedPostDraft(next.draft);
-                  setPostEdited(true);
-                  setCreatingPost(true);
-                }
+                if (next.draft) changeDraft(next.draft);
               }}
             />
           </div>
@@ -403,17 +293,17 @@ export function PlacementEditor(props: {
         {postEditorOpen && !creatingPost ? (
           <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
             {postInputMode === "select" ? (
-              <FormField label="Published post">
+              <FormField label={t("dealCard.post.publishedField")}>
                 <Select
                   value={selectedPostId}
                   onChange={(event) => {
                     setSelectedPostId(event.target.value);
                     setPostError("");
                   }}
-                  searchPlaceholder="Search all posts in this channel"
+                  searchPlaceholder={t("dealCard.post.search")}
                 >
                   <option value="" data-icon-emoji="📄">
-                    {postOptionsLoading ? "Loading posts…" : "Select a post"}
+                    {postOptionsLoading ? t("dealCard.post.loading") : t("dealCard.post.choose")}
                   </option>
                   {postOptions.map((post) => (
                     <option key={post.id} value={post.id} data-icon-emoji="📄">
@@ -423,14 +313,14 @@ export function PlacementEditor(props: {
                 </Select>
               </FormField>
             ) : (
-              <FormField label="Telegram post link">
+              <FormField label={t("dealCard.post.linkField")}>
                 <Input
                   value={postUrl}
                   onChange={(event) => {
                     setPostUrl(event.target.value);
                     setPostError("");
                   }}
-                  placeholder="https://t.me/channel/123"
+                  placeholder={t("dealCard.post.linkPlaceholder")}
                   autoFocus
                 />
               </FormField>
@@ -454,6 +344,7 @@ export function PaymentEditor(props: {
   showNotes?: boolean;
   showDateTime?: boolean;
 }) {
+  const { t } = useDealText();
   const options = useMemo(
     () =>
       props.accounts
@@ -468,7 +359,7 @@ export function PaymentEditor(props: {
   );
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <FormField label="Account">
+      <FormField label={t("dealCard.payment.account")}>
         <CustomSelect
           value={props.payment.accountId}
           onChange={(accountId) => {
@@ -480,13 +371,13 @@ export function PaymentEditor(props: {
           }}
           options={options}
           placeholder={
-            options.length ? "Select account" : "No accounts available"
+            options.length ? t("dealCard.payment.selectAccount") : t("dealCard.payment.noAccounts")
           }
         />
       </FormField>
-      <FormField label="Amount">
+      <FormField label={t("dealCard.payment.amount")}>
         <CurrencyAmountInput
-          aria-label={`Amount (${props.payment.currency})`}
+          aria-label={t("dealCard.payment.amountIn", { currency: props.payment.currency })}
           value={props.payment.amount}
           inputMode="decimal"
           currency={props.payment.currency}
@@ -495,14 +386,15 @@ export function PaymentEditor(props: {
       </FormField>
       {props.showDateTime !== false ? (
         <>
-          <FormField label="Paid date">
+          <FormField label={t("dealCard.payment.date")}>
             <DateInput
               value={props.payment.paidDate}
               onChange={(e) => props.onChange({ paidDate: e.target.value })}
             />
           </FormField>
-          <FormField label="Paid time">
+          <FormField label={t("dealCard.payment.time")}>
             <TimeInput
+              placeholder={t("dealCard.placement.timePlaceholder")}
               value={props.payment.paidTime}
               onChange={(e) => props.onChange({ paidTime: e.target.value })}
             />
@@ -511,7 +403,7 @@ export function PaymentEditor(props: {
       ) : null}
       {props.showNotes !== false ? (
         <div className="md:col-span-2 lg:col-span-4">
-          <FormField label="Notes">
+          <FormField label={t("dealCard.payment.notes")}>
             <Input
               value={props.payment.notes}
               onChange={(e) => props.onChange({ notes: e.target.value })}
@@ -536,6 +428,7 @@ export function SaveFooter({
   onDeletePublications?: () => Promise<void>;
   deletingPublications?: boolean;
 }) {
+  const { t } = useDealText();
   return (
     <div className="space-y-3 border-t border-neutral-800 pt-4">
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
@@ -549,7 +442,7 @@ export function SaveFooter({
             disabled={saving || deletingPublications}
           >
             <Trash2 size={16} aria-hidden="true" />
-            {deletingPublications ? "Deleting…" : "Delete publications"}
+            {deletingPublications ? t("dealCard.deleting") : t("dealCard.deletePublications")}
           </Button>
         ) : null}
         <Button
@@ -560,7 +453,7 @@ export function SaveFooter({
           disabled={deletingPublications}
         >
           <Save size={16} aria-hidden="true" />
-          Save changes
+          {t("dealCard.save")}
         </Button>
       </div>
     </div>

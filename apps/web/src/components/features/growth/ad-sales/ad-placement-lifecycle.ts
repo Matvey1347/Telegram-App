@@ -3,6 +3,7 @@ import type {
   TelegramAdSalePlacement,
 } from "@telegram-system/shared";
 import { formatDateTime } from "@/lib/date-format";
+import { classicDealText, type DealText } from "../use-deal-text";
 
 type LifecyclePlacement = TelegramAdSalePlacement | TelegramAdSaleListPlacement;
 
@@ -15,25 +16,26 @@ export function hasLinkedPlacementPost(placement: LifecyclePlacement) {
   );
 }
 
-function durationLabel(remaining: number) {
+function durationLabel(remaining: number, t: DealText) {
   const seconds = Math.floor(remaining / 1_000);
   const days = Math.floor(seconds / 86_400);
   const hours = Math.floor((seconds % 86_400) / 3_600);
   const minutes = Math.floor((seconds % 3_600) / 60);
   const rest = seconds % 60;
-  return `${days ? `${days}d ` : ""}${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+  return `${days ? `${t("dealCard.placement.days", { count: days })} ` : ""}${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
 export function placementTimer(
   placement: LifecyclePlacement,
   now: number,
+  t: DealText = classicDealText,
 ): { phase: "publication" | "deletion" | "complete"; label: string } | null {
   if (!hasLinkedPlacementPost(placement)) return null;
   if (placement.deletedAt) {
-    return { phase: "complete", label: "Automatically deleted" };
+    return { phase: "complete", label: t("dealCard.placement.deleted") };
   }
   if (placement.managedPost?.telegramRemoteStatus === "AUTO_DELETED") {
-    return { phase: "complete", label: "Automatically deleted" };
+    return { phase: "complete", label: t("dealCard.placement.deleted") };
   }
   if (
     !placement.publishedAt &&
@@ -42,7 +44,7 @@ export function placementTimer(
   ) {
     return {
       phase: "publication",
-      label: "Publication failed. Try again.",
+      label: t("dealCard.placement.failed"),
     };
   }
   if (!placement.publishedAt) {
@@ -51,8 +53,8 @@ export function placementTimer(
       phase: "publication",
       label:
         remaining > 0
-          ? `Publishes in ${durationLabel(remaining)}`
-          : "Publication pending",
+          ? t("dealCard.placement.publishesIn", { time: durationLabel(remaining, t) })
+          : t("dealCard.placement.pending"),
     };
   }
   if (!placement.plannedDeleteAt) return null;
@@ -61,8 +63,8 @@ export function placementTimer(
     phase: "deletion",
     label:
       remaining > 0
-        ? `Auto-delete in ${durationLabel(remaining)}`
-        : "Automatic deletion pending",
+        ? t("dealCard.placement.deletesIn", { time: durationLabel(remaining, t) })
+        : t("dealCard.placement.deletionPending"),
   };
 }
 
@@ -77,18 +79,18 @@ export function placementDeletionLabel(
     .replace(/^Auto-delete in /, "");
 }
 
-export function placementRunWindow(placement: LifecyclePlacement) {
+export function placementRunWindow(placement: LifecyclePlacement, locale?: string) {
   if (!placement.publishedAt || !placement.plannedDeleteAt) return null;
   const lifecycleStartedAt = placement.publishedAt;
   const lifecycleEndedAt = placement.deletedAt ?? placement.plannedDeleteAt;
-  return `${formatDateTime(lifecycleStartedAt, undefined, placement.timezone)} → ${formatDateTime(lifecycleEndedAt, undefined, placement.timezone)}`;
+  return `${formatDateTime(lifecycleStartedAt, locale, placement.timezone)} → ${formatDateTime(lifecycleEndedAt, locale, placement.timezone)}`;
 }
 
-export function placementFormatLabel(placement: LifecyclePlacement) {
+export function placementFormatLabel(placement: LifecyclePlacement, t: DealText = classicDealText) {
   const topMinutes = placement.topDurationMinutesSnapshot;
   const feedHours = placement.feedDurationHoursSnapshot;
   if (topMinutes == null && feedHours == null) {
-    return placement.isPermanentSnapshot ? "Permanent" : null;
+    return placement.isPermanentSnapshot ? t("dealCard.placement.permanent") : null;
   }
   const top =
     topMinutes == null

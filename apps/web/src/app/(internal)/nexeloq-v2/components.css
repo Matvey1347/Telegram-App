@@ -23,7 +23,8 @@ html[data-design="v2"] :is(.nx-field, [data-field]):not(textarea, .nx-box *) { b
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
 html[data-design="v2"] .nx-tabs { display: flex; overflow: auto; border-bottom: 1px solid var(--nx-line); }
-html[data-design="v2"] .nx-tabs button { white-space: nowrap; border-radius: 0; color: var(--text-muted); }
+/* A tab keeps its label width: the row scrolls sideways instead of squeezing labels into each other. */
+html[data-design="v2"] .nx-tabs button { flex: none; white-space: nowrap; border-radius: 0; color: var(--text-muted); }
 html[data-design="v2"] .nx-tabs [aria-pressed="true"] { color: var(--nx-ink); box-shadow: inset 0 -2px; }
 html[data-design="v2"] .nx-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 html[data-design="v2"] .nx-chips button { border: 1px solid var(--nx-line); }
