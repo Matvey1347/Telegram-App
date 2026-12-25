@@ -75,6 +75,7 @@ const access = (permissionKeys: string[], isOwner = false) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.locale = null;
   mocks.configuration.mockResolvedValue(config);
   mocks.usage.mockResolvedValue(dashboard());
   access([], true);
@@ -246,13 +247,14 @@ describe("AI formatting and access", () => {
 
   it("shows monthly CRM costs, tokens and requests immediately", async () => {
     mocks.locale = { locale: "ru" };
-    mocks.usage.mockResolvedValue({ summary: { selected: totals("4.25") }, pendingRequests: 0, byFeature: [] });
+    mocks.usage.mockResolvedValue({ summary: { selected: totals("10.21", 1) }, pendingRequests: 2, byFeature: [] });
     wrap(<CrmAiUsage />);
-    await screen.findByText("$4.25");
+    await screen.findByText("$10.21 + неизвестно");
     expect(screen.getByLabelText("Расходы AI")).toBeTruthy();
     expect(screen.getByText("10 000 токенов")).toBeTruthy();
     expect(screen.getByText("12 запросов")).toBeTruthy();
     expect(screen.getByTitle("Расходы за текущий месяц")).toBeTruthy();
+    expect(screen.getByText("2 в обработке")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Статистика →" })).toHaveAttribute("href", "/ai/usage");
   });
 
@@ -286,6 +288,14 @@ describe("AI formatting and access", () => {
     mocks.usage.mockRejectedValueOnce(new Error("offline"));
     wrap(<CrmAiUsage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Расходы недоступны Повторить");
+  });
+
+  it("localizes English errors", async () => {
+    mocks.locale = { locale: "en" };
+    mocks.usage.mockRejectedValueOnce(new Error("offline"));
+    wrap(<CrmAiUsage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("AI spend unavailable Retry");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it("shows the empty CRM usage state in Russian", async () => {
