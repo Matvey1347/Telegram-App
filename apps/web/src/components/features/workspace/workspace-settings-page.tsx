@@ -19,6 +19,7 @@ import { WorkspaceMembersSection } from "@/components/features/workspace/workspa
 
 import { WorkspaceSelectorSettings } from "@/components/features/workspace/workspace-selector-settings";
 import { useI18n } from "@/providers/i18n-provider";
+import { useWorkspaceText } from "./use-workspace-text";
 
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
@@ -30,6 +31,7 @@ export function WorkspaceSettingsPage() {
 
 function WorkspaceSettings() {
   const { t } = useI18n();
+  const { text } = useWorkspaceText();
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const workspaceAccess = me.data?.workspace.access;
@@ -117,7 +119,7 @@ function WorkspaceSettings() {
           </div>
           <div className="min-w-0 flex-1">
             <label className="mb-1 block text-sm text-neutral-300">
-              Workspace name
+              {text("common.workspace.name")}
             </label>
             <Input
               value={workspaceName}
@@ -127,7 +129,7 @@ function WorkspaceSettings() {
         </div>
         <div>
           <label className="mb-1 block text-sm text-neutral-300">
-            Workspace timezone
+            {text("common.workspace.timezone")}
           </label>
           <TimezoneSelect
             value={workspaceTimezone}
@@ -141,7 +143,7 @@ function WorkspaceSettings() {
               onClick={() => setWorkspaceDeleteOpen(true)}
               disabled={deleteWorkspaceMutation.isPending}
             >
-              Delete
+              {text("common.workspace.delete")}
             </Button>
             <Button
               onClick={() =>
@@ -157,7 +159,7 @@ function WorkspaceSettings() {
                 workspaceMutation.isPending
               }
             >
-              Save
+              {text("common.workspace.save")}
             </Button>
           </div>
         </div>
@@ -167,8 +169,8 @@ function WorkspaceSettings() {
   return (
     <>
       <PageHeader
-        title="Settings"
-        subtitle="People, access, automation and workspace settings in one place."
+        title={text("common.workspace.title")}
+        subtitle={text("common.workspace.subtitle")}
       />
       {me.isLoading ? <LoadingState /> : null}
       <div className="space-y-4">

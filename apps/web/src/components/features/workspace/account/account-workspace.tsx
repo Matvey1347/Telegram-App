@@ -213,7 +213,8 @@ function ProfileForm({
             iconId={avatarIconId}
             icon={data.avatarPresentation}
             onChange={setAvatarIconId}
-            buttonLabel={t("account.avatar.change")}
+            iconOnly
+            ariaLabel={t("account.avatar.change")}
             className="!h-14 !w-14 !overflow-hidden !rounded-xl !border-neutral-700 !bg-neutral-950 text-xl"
             iconClassName="!h-full !w-full !rounded-xl !border-0 !bg-transparent"
           />
