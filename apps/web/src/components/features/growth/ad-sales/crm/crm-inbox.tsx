@@ -17,6 +17,7 @@ import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
 import { useCrmChatSelection } from "./use-crm-chat-selection";
 import { CrmBulkBar } from "./crm-bulk-bar";
+import { CrmBulkEditActions } from "./crm-bulk-edit-actions";
 import { CrmBulkDeleteDialog } from "./crm-bulk-delete-dialog";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
@@ -111,7 +112,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   }), [v2, status, tagId, debouncedSearch, unread, archived]);
   const head = useHideOnScroll(JSON.stringify(params));
   const me = useQuery({ queryKey: authKeys.me(), queryFn: authApi.me, staleTime: 5 * 60_000 });
-  const selection = useCrmChatSelection(`${me.data?.workspace.id ?? ""}|${JSON.stringify(params)}`);
+  // v2: the choice survives folders, filters and search, so chats from several statuses get one action.
+  const selection = useCrmChatSelection(`${me.data?.workspace.id ?? ""}|${v2 ? archived : JSON.stringify(params)}`);
+  const [chosen, setChosen] = useState<ReadonlyMap<string, CrmInboxConversationItem>>(() => new Map());
   // v2 lists are always one status or a search, so the server pages them.
   const loadAll = !v2 && !archived && !unread && !status && !tagId && !debouncedSearch;
   const list = useCrmInboxConversations(params, loadAll);
@@ -119,7 +122,13 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     const unique = new Map((list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item]));
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
   }, [list.data]);
-  const selectedItems = useMemo(() => items.filter((item) => selection.ids.has(item.id)), [items, selection.ids]);
+  const selectedItems = useMemo(() => [...selection.ids].flatMap((id) => items.find((item) => item.id === id) ?? chosen.get(id) ?? []), [items, chosen, selection.ids]);
+  /** Keeps a chosen chat's data for when its folder is no longer the open list. */
+  const choose = (pick: (id: string) => void) => (id: string) => {
+    const item = items.find((candidate) => candidate.id === id);
+    if (item) setChosen((current) => new Map(current).set(id, item));
+    pick(id);
+  };
   const chatItems = useMemo(() => items.map(toChatConversation), [items]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
@@ -256,7 +265,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           const snapshot = items.find((item) => item.id === id);
           if (snapshot) setMenu({ id, ...point, snapshot });
         }} onPreview={setPreviewId} swipeActions={swipeActions} compact dividers
-        selection={{ active: selection.active, selectedIds: selection.ids, onToggle: selection.toggle, onLongPress: selection.longPress }}
+        selection={{ active: selection.active, selectedIds: selection.ids, onToggle: choose(selection.toggle), onLongPress: choose(selection.longPress) }}
         loading={list.isLoading} error={list.isError} onRetry={() => {
           if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
           else void list.refetch();
@@ -265,7 +274,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         hasMore={!loadAll && list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage({ cancelRefetch: false })} />
       {selection.active && <CrmBulkBar selectedCount={selectedItems.length}
         readTargets={(selectedItems.length ? selectedItems : items).filter((item) => item.unreadCount > 0).map((item) => item.id)}
-        canDelete={canSendManual && selectedItems.every(canEditItem)} onDelete={() => setBulkChats(selectedItems.map((item) => ({ id: item.id, title: crmConversationTitle(item) })))} />}
+        canDelete={canSendManual && selectedItems.every(canEditItem)} onDelete={() => setBulkChats(selectedItems.map((item) => ({ id: item.id, title: crmConversationTitle(item) })))}>
+        {selectedItems.every(canEditItem) && <CrmBulkEditActions chats={selectedItems} archived={archived} tags={tagOptions} onApplied={selection.exit} />}
+      </CrmBulkBar>}
       </div>
       </div>
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
