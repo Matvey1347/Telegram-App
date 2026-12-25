@@ -72,6 +72,21 @@ describe("AI Posting review in the new design", () => {
     expect(screen.getByRole("button", { name: "Отправить в бота" })).toBeInTheDocument();
   });
 
+  it.each(["AI_POSTING_IMAGE_REFERENCE_UNAVAILABLE", "AI_POSTING_IMAGE_AVATAR_UNAVAILABLE", "AI_POSTING_IMAGE_DUPLICATE", "AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED"])("does not suggest media retry for %s in v2", (code) => {
+    const value = run();
+    value.publications[0].mediaFailureCode = code;
+    const { container } = renderCard("v2", value);
+    expect(container).not.toHaveTextContent(/повторите создание медиа|создайте новое медиа/i);
+    expect(container).toHaveTextContent("В бота уйдёт только текст");
+  });
+
+  it("does not offer media preparation in the v2 partial-run badge", () => {
+    const value = run();
+    value.failures = [{ code: "AI_POSTING_IMAGE_SEARCH_EXHAUSTED" }] as TestRun["failures"];
+    const { container } = renderCard("v2", value);
+    expect(container).not.toHaveTextContent("Медиа требует повторной подготовки");
+  });
+
   it("fits the preview to the post and does not let edit a text it cannot save", () => {
     renderCard("v2");
 

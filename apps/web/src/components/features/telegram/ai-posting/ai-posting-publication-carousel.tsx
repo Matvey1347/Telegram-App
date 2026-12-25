@@ -40,6 +40,13 @@ import {
 
 import { AiPostingPublicationCosts } from "./ai-posting-publication-costs";
 
+const v2MediaFailureMessage: Record<string, string> = {
+  AI_POSTING_IMAGE_REFERENCE_UNAVAILABLE: "Не удалось загрузить референсы выбранного предпочтения.",
+  AI_POSTING_IMAGE_AVATAR_UNAVAILABLE: "Не удалось загрузить аватар канала для изображения.",
+  AI_POSTING_IMAGE_DUPLICATE: "Это изображение уже использовалось в канале.",
+  AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED: "Не удалось загрузить изображение в хранилище B2.",
+};
+
 type ReviewAction =
   | "approve"
   | "reject"
@@ -301,9 +308,9 @@ export function AiPostingPublicationCarousel({
               {mediaReadiness(post) === "FAILED"
                 ? (post.imageCostUnknown
                     ? "AI-провайдер не подтвердил результат подготовки медиа. Текст сохранён."
-                    : (post.mediaFailureCode && failureMessage[post.mediaFailureCode]) ||
+                    : (post.mediaFailureCode && ((v2 && v2MediaFailureMessage[post.mediaFailureCode]) || failureMessage[post.mediaFailureCode])) ||
                       "Текст сохранён. Не удалось подготовить медиа.")
-                : failureMessage[post.mediaFailureCode ?? ""] ?? failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED}
+                : (v2 && v2MediaFailureMessage[post.mediaFailureCode ?? ""]) || failureMessage[post.mediaFailureCode ?? ""] || failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED}
               {v2 ? " В бота уйдёт только текст." : " Для одобрения, сохранения черновика и отправки нужно изображение."}
             </p>
           )}
