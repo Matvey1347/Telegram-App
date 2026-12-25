@@ -52,6 +52,7 @@ export function withDay(exits: Exits, date: string): Exits {
   return { ...exits, date, publisherSettings: { ...exits.publisherSettings, dates: fill(exits.publisherIds, () => date) } };
 }
 
+/** Repeats follow the main time until a person sets their own, even if it is the same hour. */
 export function withTime(exits: Exits, time: string): Exits {
   const all = (ids: readonly string[]) => fill(ids, () => time);
   return {
@@ -59,7 +60,7 @@ export function withTime(exits: Exits, time: string): Exits {
     time,
     publisherSettings: { ...exits.publisherSettings, times: all(exits.publisherIds) },
     additionalPublisherPosts: exits.additionalPublisherPosts.map((item) =>
-      Object.values(item.settings.times).every((value) => value === exits.time) ? { ...item, settings: { ...item.settings, times: all(keysOf(exits.publisherIds)) } } : item),
+      !item.timeChosen && Object.values(item.settings.times).every((value) => value === exits.time) ? { ...item, settings: { ...item.settings, times: all(keysOf(exits.publisherIds)) } } : item),
   };
 }
 
@@ -107,6 +108,7 @@ export function changeExit(exits: Exits, id: string, patch: { date?: string; tim
     additionalPublisherPosts: exits.additionalPublisherPosts.map((item) => item.id !== id ? item : {
       ...item,
       post: patch.post ?? item.post,
+      ...(patch.time === undefined ? {} : { timeChosen: true }),
       settings: {
         ...item.settings,
         dates: patch.date === undefined ? item.settings.dates : fill(keysOf(exits.publisherIds), () => patch.date!),

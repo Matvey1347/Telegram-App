@@ -47,13 +47,15 @@ it("creates a paid folder with one shared expense and leaves the next screen to 
   await user.click(screen.getByRole("switch", { name: /Paid participation/ }));
   await press("Next");
   expect(screen.getByRole("alert")).toHaveTextContent("Set the participation cost.");
-  await user.type(screen.getByLabelText("Amount, USD"), "12,50");
+  await press("Account");
+  await user.click(screen.getByRole("option", { name: "Spare" }));
+  await user.type(screen.getByLabelText("Amount, EUR"), "12,50");
   await press("Next");
-  expect(screen.getByText("12.50 USD · Main")).toBeVisible();
+  expect(screen.getByText("12.50 EUR · Spare")).toBeVisible();
   await press("Create folder");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect(onSubmit.mock.calls[0][0]).toMatchObject({
-    title: "Winter", expenseAllocation: { mode: "EQUAL", accountId: "main", totalAmount: 12.5 },
+    title: "Winter", expenseAllocation: { mode: "EQUAL", accountId: "spare", totalAmount: 12.5 },
     participants: [{ telegramChannelId: "a", role: "PAID", inviteLinkId: "l-a" }, { telegramChannelId: "b", role: "PAID", inviteLinkId: "l-b" }],
   });
   // The caller opens the created folder, where posts are added; closing here would hide it.

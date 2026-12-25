@@ -1,13 +1,15 @@
 "use client";
 
 import { Clock } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { Button, Select } from "@/components/ui/v2/primitives";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
+import { zoneLabel } from "@/lib/zone-label";
 import { chosenFormat, commonFormats, exitDate, exitSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
 import { Fold, useCopy, Warning } from "./wizard-parts";
@@ -16,14 +18,17 @@ import styles from "./promotion-wizard.module.css";
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
 const newId = () => `publisher-${crypto.randomUUID()}`;
 
-/** "сегодня", "пт 25 дек.": the date is a calendar day already, so it is read in UTC. */
+/** "Сегодня", "Пт 25", later than a week "Пт 25 янв.": the date is a calendar day already, so it is read in UTC. */
 export function dayLabel(date: string, locale: string, today = "") {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "—";
   if (date === today) return locale === "ru" ? "Сегодня" : "Today";
-  return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(date)).replace(",", "");
+  const near = today && date > today && date < addDays(today, 7);
+  const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-GB", { ...options, timeZone: "UTC" }).format(new Date(date));
+  const weekday = part({ weekday: "short" });
+  return `${weekday[0].toUpperCase()}${weekday.slice(1)} ${part({ day: "numeric", ...(near ? {} : { month: "short" }) })}`;
 }
 
-export function WhenStep({ exits, onChange, channels, products, timezone, repeatable }: {
+export function WhenStep({ exits, onChange, channels, products, timezone, repeatable, suggestTime, onSuggest, onTimeChosen }: {
   exits: Exits;
   onChange: (exits: Exits) => void;
   channels: readonly TelegramChannel[];
@@ -31,6 +36,10 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   timezone: string;
   /** Mutual promotion: several days and an advertising format. Own channels go out once and keep the post. */
   repeatable: boolean;
+  /** Nobody chose the time yet: it follows the last slot that is free on the chosen days. */
+  suggestTime: boolean;
+  onSuggest: (exits: Exits) => void;
+  onTimeChosen: () => void;
 }) {
   const copy = useCopy(), { say, locale } = copy;
   const [ownTime, setOwnTime] = useState(false);
@@ -46,10 +55,20 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const formats = commonFormats(exits.publisherIds, products), format = chosenFormat(exits.publisherIds, exits.publisherSettings, products);
   const product = Object.values(products).flat().find(({ name }) => name === format);
   const kept = product?.deleteAfterHours ?? product?.feedDurationHours;
-  const pick = (date: string) => onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
-  const override = (id: string, key: "dates" | "times" | "formatIds", value: string) => onChange({
-    ...exits, publisherSettings: { ...exits.publisherSettings, [key]: { ...exits.publisherSettings[key], [id]: value } },
-  });
+  const suggested = suggestTime ? slots.free.at(-1) : undefined;
+  useEffect(() => { if (suggested && suggested !== exits.time) onSuggest(withTime(exits, suggested)); });
+  const chooseTime = (time: string) => { onTimeChosen(); onChange(withTime(exits, time)); };
+  const pick = (date: string) => {
+    const next = repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date);
+    // Without the first day its repeat takes over, with the time a person may have set for it.
+    const first = date === exits.date ? exits.additionalPublisherPosts[0] : undefined;
+    if (first?.timeChosen || next.time !== exits.time) onTimeChosen();
+    onChange(next);
+  };
+  const override = (id: string, key: "dates" | "times" | "formatIds", value: string) => {
+    if (key === "times") onTimeChosen();
+    onChange({ ...exits, publisherSettings: { ...exits.publisherSettings, [key]: { ...exits.publisherSettings[key], [id]: value } } });
+  };
 
   return <>
     <h4 className={styles.title}>{say("День", "Day")}</h4>
@@ -63,16 +82,16 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
     {repeatable && <p className={styles.hint}>{dates.length > 1
       ? `${say("Выйдет в эти дни", "Goes out on these days")}: ${dates.length}` : say("Можно выбрать несколько.", "You can pick several.")}</p>}
 
-    <h4 className={styles.title}>{say("Время", "Time")}, {timezone}</h4>
+    <h4 className={styles.title}>{say("Время", "Time")}, {zoneLabel(timezone, locale === "ru")}</h4>
     <div className={styles.chips}>
       {slots.free.map((time) => <button key={time} type="button" aria-pressed={time === exits.time}
-        onClick={() => { setOwnTime(false); onChange(withTime(exits, time)); }}>{time}</button>)}
+        onClick={() => { setOwnTime(false); chooseTime(time); }}>{time}</button>)}
       <button type="button" aria-pressed={custom} onClick={() => setOwnTime(true)}>
         <Clock size={18} aria-hidden />{custom && exits.time ? exits.time : say("Своё", "Custom")}
       </button>
     </div>
     {ownTime && <TimeInput value={exits.time} aria-label={say("Своё время", "Custom time")}
-      onChange={(event) => onChange(withTime(exits, event.target.value))} />}
+      onChange={(event) => chooseTime(event.target.value)} />}
     {slots.failed
       ? <Warning title={say("Не удалось загрузить слоты", "Could not load slots")} action={say("Повторить", "Retry")} onAction={slots.retry} />
       : <p className={styles.hint} role="status">{slots.loading ? say("Загружаю слоты…", "Loading slots…")
@@ -85,7 +104,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
       <h4 className={styles.title}>{say("Формат", "Format")}</h4>
       <div className={styles.chips}>
         {formats.map((name) => <button key={name} type="button" aria-pressed={name === format}
-          onClick={() => onChange(withFormat(exits, name, products))}>{name}</button>)}
+          onClick={() => onChange(withFormat(exits, name, products))}>{adProductLabel(name, locale === "ru")}</button>)}
       </div>
       {!formats.length ? <p className={styles.hint}>{say("Общего формата у этих каналов нет.", "These channels share no format.")}</p>
         : format && <p className={styles.hint}>{kept
@@ -93,7 +112,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
     </>}
 
     {taken.length > 0 ? <Warning title={say("Место уже занято", "The slot is taken")}
-      action={later && say(`Сдвинуть на ${later}`, `Move to ${later}`)} onAction={() => later && onChange(withTime(exits, later))}>
+      action={later && say(`Сдвинуть на ${later}`, `Move to ${later}`)} onAction={() => later && chooseTime(later)}>
       {taken.slice(0, 3).map((slot) => <div key={`${slot.channelId}-${slot.date}`}>
         «{channels.find(({ id }) => id === slot.channelId)?.title}», {dayLabel(slot.date, locale, today)} {slot.time}{slot.title && `: ${slot.title}`}
       </div>)}
@@ -114,7 +133,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
             {repeatable && !!products[id]?.length && <Select value={settings.formatIds[id] ?? ""} aria-label={`${say("Формат", "Format")}: ${title}`}
               onChange={(event) => override(id, "formatIds", event.target.value)}>
               <option value="" hidden>{say("Формат", "Format")}</option>
-              {products[id].map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {products[id].map((item) => <option key={item.id} value={item.id}>{adProductLabel(item.name, locale === "ru")}</option>)}
             </Select>}
           </div>
         </div>;
