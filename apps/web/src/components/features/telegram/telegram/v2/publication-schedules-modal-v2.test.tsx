@@ -1,8 +1,9 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { I18nProvider } from "@/providers/i18n-provider";
+import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import ruCommon from "@/i18n/locales/ru/common";
 import { PublicationSchedulesModal } from "../publication-schedules-modal";
 
@@ -23,8 +24,8 @@ vi.mock("@/lib/api", async (original) => ({
   }] },
 }));
 
-const show = () => render(<QueryClientProvider client={new QueryClient()}>
-  <I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}><PublicationSchedulesModal onClose={vi.fn()}/></I18nProvider></QueryClientProvider>);
+const show = (extra?: ReactNode) => render(<QueryClientProvider client={new QueryClient()}>
+  <I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}><PublicationSchedulesModal onClose={vi.fn()}/>{extra}</I18nProvider></QueryClientProvider>);
 const latin = (node: HTMLElement) => node.textContent!.replaceAll("Europe/Kyiv", "").match(/[A-Za-z]{2,}/g);
 
 beforeEach(() => localStorage.clear());
@@ -44,6 +45,18 @@ it("speaks the interface language in the list and the editor, with creation in t
   expect(screen.getByRole("button", { name: "Сохранить расписание" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Новое расписание" })).toBeNull();
   expect(latin(document.body)).toBeNull();
+});
+
+it("does not save an untouched new schedule as a draft when the interface language changes", async () => {
+  const Switch = () => { const { setLocale } = useI18n(); return <button onClick={() => void setLocale("en")}>switch</button>; };
+  show(<Switch/>);
+  fireEvent.click(await screen.findByRole("button", { name: "Новое расписание" }));
+  fireEvent.click(screen.getByText("switch"));
+  expect(await screen.findByRole("button", { name: "Save schedule" })).toBeVisible();
+  expect(JSON.stringify({ ...localStorage })).not.toMatch(/Утренний пост|Morning post/);
+  // Typing a name still makes it a draft.
+  fireEvent.change(screen.getByPlaceholderText("Main publication plan"), { target: { value: "Plan B" } });
+  await waitFor(() => expect(JSON.stringify({ ...localStorage })).toContain("Plan B"));
 });
 
 it("leaves the classic window as it was", async () => {

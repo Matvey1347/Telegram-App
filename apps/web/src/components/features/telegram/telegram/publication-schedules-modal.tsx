@@ -48,7 +48,9 @@ export function PublicationSchedulesModal({
   const timezone = useWorkspaceTimezone();
   const { pushToast } = useAppToast();
   const { v2, ru, say } = usePublicationScheduleText();
-  const blankDraft = useCallback(() => emptyDraft(say("publicationSchedules.firstSlot")), [say]);
+  // Kept in the language the window was opened in: a blank form must stay recognisable after a language switch.
+  const [firstSlot] = useState(() => say("publicationSchedules.firstSlot"));
+  const blankDraft = useCallback(() => emptyDraft(firstSlot), [firstSlot]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] =
