@@ -46,6 +46,7 @@ export * from "./types/telegram-ad-sales-bulk";
 export * from "./types/telegram-workspace-sync";
 export * from "./telegram-ad-long-top-format";
 export * from "./telegram-ad-sales-price-allocation";
+export * from "./telegram-ad-sales-lead-payment";
 export * from "./types/resolved-emoji";
 export * from "./channel-ending-signature";
 export * from "./types/account-shell";
