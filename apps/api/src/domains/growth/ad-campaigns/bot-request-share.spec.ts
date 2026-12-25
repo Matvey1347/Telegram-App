@@ -1,5 +1,6 @@
 import { campaignBotRequestShares } from './bot-request-share';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
+import { AdCampaignsService } from './ad-campaigns.service';
 
 const d = (day: number) => new Date(Date.UTC(2026, 11, day));
 const now = d(30);
@@ -60,6 +61,7 @@ function fakePrisma(
             )
             .map((x) => ({
               id: x.id,
+              publishedAt: x.at,
               managedPost: { telegramPost: { viewsCount: x.views } },
             })),
       ),
@@ -128,7 +130,7 @@ describe('campaignBotRequestShares', () => {
     expect(shares.get('planned') ?? 0).toBe(0);
   });
 
-  it('still splits a legacy tracked link between all ads of its period', async () => {
+  it('splits a legacy tracked link between all ads of its period, no loss', async () => {
     const prisma = fakePrisma(
       [
         { id: 'ad1', views: 100, from: d(1), to: d(10), legacy: true },
@@ -145,8 +147,31 @@ describe('campaignBotRequestShares', () => {
       { now, readPeriod: read },
     );
     expect(read).toHaveBeenCalledWith('w', ['legacy-link'], d(1), d(10));
-    expect(shares.get('ad1')).toBe(10);
-    expect(shares.get('other') ?? 0).toBe(0); // not tracked by that link
+    expect([shares.get('ad1'), shares.get('other')]).toEqual([10, 30]);
+  });
+
+  it('reads VP deliveries once per channel, snapshots once per period', async () => {
+    const prisma = fakePrisma(
+      [
+        { id: 'early', views: 100, from: d(1), to: d(3) },
+        { id: 'late', views: 100, from: d(20), to: d(25) },
+      ],
+      [
+        { id: 'vp-early', views: 300, at: d(2) },
+        { id: 'vp-between', views: 9000, at: d(10) },
+      ],
+    );
+    const read = jest.fn(async () => [{ requests: 40 }]);
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['early', 'late'],
+      { now, readPeriod: read },
+    );
+    expect(prisma.mutualPromotionPostDelivery.findMany).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    // vp-between is live in neither period and takes nothing.
+    expect([shares.get('early'), shares.get('late')]).toEqual([10, 40]);
   });
 
   it('splits bot requests between two ads and a real VP delivery of one period, no loss', async () => {
@@ -285,11 +310,68 @@ describe('campaignDetailMetrics bot requests', () => {
       id: 'ad1',
       workspaceId: 'w',
       telegramChannel: { botInviteLinkId: 'bot-link' },
+      // The bot link is the only attached link; stored counters mirror it.
+      requestedCount: 219,
+      joinedCount: 50,
       inviteLinks: [
-        { id: 'bot-link', name: 'bot', joinedCount: 0, requestedCount: 219, lastSyncedAt: d(2) },
+        { id: 'bot-link', name: 'bot', joinedCount: 50, requestedCount: 219, lastSyncedAt: d(2) },
       ],
       price: 0,
     });
+    // Only the reach share: neither the link nor the stored counters come back.
     expect(analytics.requestedCount).toBe(100);
+    expect(analytics.joinedCount).toBe(0);
+  });
+});
+
+describe('bot requests from an ad created through the app to its card', () => {
+  /** Runs the real create and returns the row the app writes. */
+  async function createThroughApp(id: string, placementDate: string) {
+    const create = jest.fn().mockResolvedValue({ id });
+    const tx = {
+      workspace: { findUnique: jest.fn().mockResolvedValue({ primaryCurrency: 'USD' }) },
+      adCampaign: { create },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+      advertisingSource: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLink: { updateMany: jest.fn() },
+      adCampaignPromo: { deleteMany: jest.fn() },
+      transaction: { upsert: jest.fn() },
+    };
+    const service = new AdCampaignsService(
+      { $queryRaw: jest.fn().mockResolvedValue([]), $transaction: jest.fn(async (run) => run(tx)) } as never,
+      { resolveAssignedMemberId: jest.fn().mockResolvedValue({ workspaceId: 'w', assignedMemberId: null }) } as never,
+      {} as never,
+      { recalculateCampaignAnalytics: jest.fn() } as never,
+    );
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id });
+    await service.create('user', { telegramChannelId: 'ch', placementDate } as never);
+    return create.mock.calls[0][0].data as { startedAt?: Date; placementDate: Date; endedAt: Date | null };
+  }
+
+  it('gives two created ads and a VP shares that add up to the bot requests', async () => {
+    const [first, second] = await Promise.all([
+      createThroughApp('ad1', d(1).toISOString()),
+      createThroughApp('ad2', d(2).toISOString()),
+    ]);
+    // What the app writes: no startedAt and no bot tracking rows.
+    expect(first.startedAt).toBeUndefined();
+    expect(first).not.toHaveProperty('botInviteLinks');
+    const prisma = {
+      ...fakePrisma(
+        [
+          { id: 'ad1', views: 1000, from: first.startedAt, placement: first.placementDate, to: first.endedAt },
+          { id: 'ad2', views: 3000, from: second.startedAt, placement: second.placementDate, to: second.endedAt },
+        ],
+        [{ id: 'vp1', views: 6000, at: d(5) }],
+      ),
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+      adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ requests: 219 }]),
+    };
+    const card = async (id: string) =>
+      (await campaignDetailMetrics(prisma as never, { id, workspaceId: 'w', inviteLinks: [], price: 0 }))
+        .analytics.requestedCount;
+    expect([await card('ad1'), await card('ad2')]).toEqual([22, 66]);
+    expect(22 + 66 + 131).toBe(219); // 131 is the VP share of the same split
   });
 });

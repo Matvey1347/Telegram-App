@@ -361,7 +361,7 @@ export class AdCampaignListReadService {
     const ownLinks = withoutBotLink(row.inviteLinks, botInviteLinkId);
     const counts = campaignInviteWindowMetrics(ownLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
     const unavailable = counts.joined == null || counts.pending == null;
-    const effectiveJoined = ownLinks.length ? counts?.joined ?? null : row.joinedCount;
+    const effectiveJoined = row.inviteLinks.length ? counts?.joined ?? null : row.joinedCount;
     const requestedCount = counts.pending == null ? null : counts.pending + botShare;
     const attributedCount = effectiveJoined == null || requestedCount == null
       ? null : effectiveJoined + requestedCount;

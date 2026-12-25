@@ -32,9 +32,10 @@ function mergePeriods(windows: Window[]) {
 }
 
 /**
- * The channel bot link collects requests from every source. Attached to an ad
- * as an ordinary link it is still not the ad's own: its requests reach the ad
- * only through the reach split below.
+ * The channel bot link collects applications (pending and approved) from every
+ * source. Attached to an ad as an ordinary link it is still not the ad's own:
+ * its counters reach the ad only through the reach split below, so callers
+ * count own requests and joins without it.
  */
 export function withoutBotLink<T extends { id: string }>(
   links: T[],
@@ -46,17 +47,19 @@ export function withoutBotLink<T extends { id: string }>(
 }
 
 /**
- * Bot requests credited to each campaign. A bot link is the channel's own bot
- * link (`TelegramChannel.botInviteLinkId`, the same rule the dashboard uses),
- * tracked by every ad of the channel, plus legacy `AdCampaignBotInviteLink`
- * rows, tracked only by their ads. For every bot link the windows of its
- * tracking ads are merged into periods; the requests that came through the
- * link in a period (the same snapshot reader the dashboard uses) are split by
- * reach between ALL sources live in that period on the channel: every ad
+ * Bot requests credited to each campaign. The bot links of a channel are its
+ * own bot link (`TelegramChannel.botInviteLinkId`, the same rule the dashboard
+ * uses) and the links of legacy `AdCampaignBotInviteLink` rows. The windows of
+ * all ads of the channel are merged into periods; the requests that came
+ * through the bot links in a period (the same snapshot reader the dashboard
+ * uses) are split by reach between ALL sources live in that period: every ad
  * (post views) and every published VP delivery (post views). Ads of other
  * periods and ads that have not started yet do not take part. One shared
- * formula for list and detail; the result does not depend on which ads of a
- * period were requested.
+ * formula for list, detail and creative verdicts; a share does not depend on
+ * which ads of the period were requested.
+ *
+ * Cost: one read of the channels with their ads, then per channel one read of
+ * VP deliveries and one snapshot read per period that holds a requested ad.
  */
 export async function campaignBotRequestShares(
   prisma: PrismaService,
@@ -71,7 +74,6 @@ export async function campaignBotRequestShares(
     options.readPeriod ??
     ((ws, ids, from, to) =>
       readInviteLinkPeriodActivity(prisma, ws, ids, from, to));
-  // One read: the channels of the requested ads with all their ads.
   const channels = await prisma.telegramChannel.findMany({
     where: { workspaceId, adCampaigns: { some: { id: { in: campaignIds } } } },
     select: {
@@ -95,61 +97,76 @@ export async function campaignBotRequestShares(
     },
   });
   const wanted = new Set(campaignIds);
-  for (const { id: channelId, botInviteLinkId: channelLinkId, adCampaigns } of channels) {
+  for (const channel of channels) {
+    const linkIds = [
+      ...new Set([
+        ...(channel.botInviteLinkId ? [channel.botInviteLinkId] : []),
+        ...channel.adCampaigns.flatMap((ad) =>
+          ad.botInviteLinks.map((link) => link.inviteLinkId),
+        ),
+      ]),
+    ];
+    if (!linkIds.length) continue;
     // The app sets placementDate, not startedAt; a future start is not live yet.
-    const ads = adCampaigns
+    const ads = channel.adCampaigns
       .map((ad) => ({
         id: ad.id,
         reach: ad.sourcePostViews,
         from: ad.startedAt ?? ad.placementDate ?? ad.createdAt,
         to: ad.endedAt ?? now,
-        legacyLinkIds: ad.botInviteLinks.map((link) => link.inviteLinkId),
       }))
       .filter((ad) => ad.from <= ad.to);
-    const linkIds = new Set([
-      ...(channelLinkId ? [channelLinkId] : []),
-      ...ads.flatMap((ad) => ad.legacyLinkIds),
-    ]);
-    for (const linkId of linkIds) {
-      const tracking = ads.filter(
-        (ad) => linkId === channelLinkId || ad.legacyLinkIds.includes(linkId),
+    const reachByAd = new Map(ads.map((ad) => [ad.id, ad.reach]));
+    const periods = mergePeriods(ads).filter((period) =>
+      period.ids.some((id) => wanted.has(id)),
+    );
+    if (!periods.length) continue;
+    // Periods are sorted and disjoint: one read covers them all.
+    const deliveries = await prisma.mutualPromotionPostDelivery.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId: channel.id,
+        status: 'PUBLISHED',
+        publishedAt: {
+          gte: periods[0].from,
+          lte: periods[periods.length - 1].to,
+        },
+      },
+      select: {
+        id: true,
+        publishedAt: true,
+        managedPost: {
+          select: { telegramPost: { select: { viewsCount: true } } },
+        },
+      },
+    });
+    for (const period of periods) {
+      const activity = await readPeriod(
+        workspaceId,
+        linkIds,
+        period.from,
+        period.to,
       );
-      for (const period of mergePeriods(tracking)) {
-        const credited = period.ids.filter((id) => wanted.has(id));
-        if (!credited.length) continue;
-        const [activity, deliveries] = await Promise.all([
-          readPeriod(workspaceId, [linkId], period.from, period.to),
-          prisma.mutualPromotionPostDelivery.findMany({
-            where: {
-              workspaceId,
-              telegramChannelId: channelId,
-              status: 'PUBLISHED',
-              publishedAt: { gte: period.from, lte: period.to },
-            },
-            select: {
-              id: true,
-              managedPost: {
-                select: { telegramPost: { select: { viewsCount: true } } },
-              },
-            },
-          }),
-        ]);
-        const total = (activity ?? []).reduce(
-          (sum, item) => sum + Number(item.requests ?? 0),
-          0,
-        );
-        const split = splitBotRequestsByReach(total, [
-          ...ads
-            .filter((ad) => ad.from <= period.to && ad.to >= period.from)
-            .map((ad) => ({ id: `ad:${ad.id}`, reach: ad.reach })),
-          ...deliveries.map((d) => ({
-            id: `vp:${d.id}`,
-            reach: d.managedPost?.telegramPost?.viewsCount,
+      const total = (activity ?? []).reduce(
+        (sum, item) => sum + Number(item.requests ?? 0),
+        0,
+      );
+      const split = splitBotRequestsByReach(total, [
+        ...period.ids.map((id) => ({ id: `ad:${id}`, reach: reachByAd.get(id) })),
+        ...deliveries
+          .filter(
+            (delivery) =>
+              delivery.publishedAt &&
+              delivery.publishedAt >= period.from &&
+              delivery.publishedAt <= period.to,
+          )
+          .map((delivery) => ({
+            id: `vp:${delivery.id}`,
+            reach: delivery.managedPost?.telegramPost?.viewsCount,
           })),
-        ]);
-        for (const id of credited) {
-          shares.set(id, (shares.get(id) ?? 0) + (split.get(`ad:${id}`) ?? 0));
-        }
+      ]);
+      for (const id of period.ids) {
+        if (wanted.has(id)) shares.set(id, split.get(`ad:${id}`) ?? 0);
       }
     }
   }

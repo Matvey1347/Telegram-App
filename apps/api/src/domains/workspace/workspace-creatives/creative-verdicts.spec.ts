@@ -41,4 +41,25 @@ describe('creativeVerdicts', () => {
     expect(result.get('creative')?.verdict).toBe('bad');
     expect(shares).toHaveBeenCalledWith(prisma, 'workspace', ['ad1']);
   });
+
+  it('does not count a bot link attached as an ordinary link twice', async () => {
+    const campaign = {
+      id: 'ad1', workspaceCreativeId: 'creative', telegramChannelId: 'channel',
+      telegramChannel: { title: 'Channel', botInviteLinkId: 'bot' },
+      price: 10, currency: 'USD', sourcePostViews: 2000, joinedCount: 0, retention7d: null,
+      inviteLinks: [
+        { id: 'bot', joinedCount: 0, requestedCount: 900, lastSyncedAt: new Date() },
+        { id: 'own', joinedCount: 30, requestedCount: 0, lastSyncedAt: new Date() },
+      ],
+      inviteLinkWindows: [],
+    };
+    const prisma = {
+      adCampaign: { findMany: async () => [campaign], groupBy: async () => [] },
+      telegramChannel: { findMany: async () => [] },
+    };
+    jest.spyOn(botShare, 'campaignBotRequestShares').mockResolvedValue(new Map([['ad1', 0]]));
+    const result = await creativeVerdicts(prisma as never, 'workspace', ['creative']);
+    // 30 joined of 30 own applications; the 900 of the bot link are not the ad's own.
+    expect(result.get('creative')?.verdict).toBe('good');
+  });
 });

@@ -1,5 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { campaignBotRequestShares } from '../../growth/ad-campaigns/bot-request-share';
+import { campaignBotRequestShares, withoutBotLink } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
 import {
   MIN_BENCHMARK_PEERS,
@@ -32,7 +32,7 @@ export async function creativeVerdicts(
       id: true,
       workspaceCreativeId: true,
       telegramChannelId: true,
-      telegramChannel: { select: { title: true } },
+      telegramChannel: { select: { title: true, botInviteLinkId: true } },
       price: true,
       currency: true,
       sourcePostViews: true,
@@ -70,7 +70,7 @@ export async function creativeVerdicts(
   for (const row of campaigns) {
     if (!row.workspaceCreativeId) continue;
     const counts = campaignInviteWindowMetrics(
-      row.inviteLinks,
+      withoutBotLink(row.inviteLinks, row.telegramChannel?.botInviteLinkId),
       row.inviteLinkWindows,
       row.startedAt ?? row.placementDate,
     );
