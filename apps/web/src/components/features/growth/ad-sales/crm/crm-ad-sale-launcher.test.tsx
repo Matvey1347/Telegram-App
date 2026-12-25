@@ -27,7 +27,7 @@ vi.mock("../ad-sales-checkout-dialogs", () => ({
       <button disabled={submitting} onClick={() => void submitAdSale({
         advertiserName: "Client", origin: "DIRECT", financeSkipped: false,
         accountId: "account", paymentAmount: 180, paymentCurrency: "UAH",
-        paymentPaidAt: "2026-12-17T19:00:00Z", placements: [],
+        paymentPaidAt: "2026-12-17T19:00:00Z", placements: [{ channelId: "city", postPlan: "NONE" }],
       }).then(() => setAdSaleModalOpen(false)).catch((reason: Error) => setError(reason.message))}>Create sale</button>
       {submitting && <span>Loading</span>}{error && <span>{error}</span>}
     </div> : <span>Closed</span>;
@@ -50,6 +50,7 @@ it("closes after success without waiting for stalled refreshes", async () => {
   const { client, onClose } = renderLauncher();
   fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
   await waitFor(() => expect(checkout).toHaveBeenCalledOnce());
+  expect(checkout.mock.calls[0][0].placements).toEqual([expect.objectContaining({ postPlan: "NONE" })]);
   await act(async () => { await client.resetQueries(); });
   await act(async () => { resolve({ sale: { id: "sale-1", placements: [] }, failures: [] }); });
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());

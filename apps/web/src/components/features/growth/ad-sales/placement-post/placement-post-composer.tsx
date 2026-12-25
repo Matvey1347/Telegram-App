@@ -8,7 +8,8 @@ import {
 } from "@telegram-system/shared";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { Input, Select, Tooltip } from "@/components/ui/primitives";
-import { useDealText, type DealText } from "../../use-deal-text";
+import { postEditorCopy } from "@/components/features/telegram/telegram/telegram-post-editor-copy";
+import { useDealText } from "../../use-deal-text";
 import type { PublishedPostOption } from "../ad-sale-types";
 
 export type PlacementManagedPostDraft = {
@@ -25,23 +26,6 @@ export type PlacementManagedPostDraft = {
    */
   openLink?: { link: string; typed?: string; channelId?: string };
 };
-
-const postEditorCopy = (t: DealText) => ({
-  title: t("dealCard.post.titleField"),
-  text: t("dealCard.post.textField"),
-  media: {
-    label: t("dealCard.post.media"),
-    dropAreaLabel: t("dealCard.post.mediaArea"),
-    dropPrompt: t("dealCard.post.mediaDrop"),
-    browseLabel: t("dealCard.post.mediaBrowse"),
-    sizeHint: t("dealCard.post.mediaSize"),
-    removeLabel: t("dealCard.post.mediaRemove"),
-    uploadingLabel: t("dealCard.post.mediaUploading"),
-    urlPlaceholder: t("dealCard.post.mediaUrl"),
-    addLabel: t("dealCard.post.mediaAdd"),
-    limitHint: (count: number) => t("dealCard.post.mediaLimit", { count }),
-  },
-});
 
 export function PlacementPostComposer({
   channelTitle,

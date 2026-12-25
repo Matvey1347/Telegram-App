@@ -1,3 +1,4 @@
+import type { PostSource, PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 
 export type SalePlacementDraft = {
@@ -28,6 +29,10 @@ export type SalePlacementDraft = {
   telegramPostId?: string | null;
   managedPostDraft?: PlacementManagedPostDraft | null;
   inviteLinkUrl?: string;
+  /** v2 window only: where the user takes the post from, see `PostValue`. Missing until something is chosen. */
+  postSource?: PostSource;
+  postCreativeId?: string;
+  keptPosts?: PostValue["kept"];
   /** v2 window only: the written post while a published one or "later" is chosen. Never sent. */
   writtenPost?: { draft: PlacementManagedPostDraft; separate: boolean };
 };

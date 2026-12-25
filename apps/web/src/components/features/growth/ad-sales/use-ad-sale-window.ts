@@ -121,6 +121,7 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
           manualPriceReason: placement.manualPriceReason,
           telegramPostId: placement.telegramPostId,
           managedPostDraft: placement.managedPostDraft,
+          postPlan: placement.postPlan,
         })),
         payment: payload.financeSkipped
           ? undefined

@@ -56,7 +56,7 @@ export function forgetOwnPostImports(
     if (key !== own && !key.startsWith(`${own}:`)) continue;
     const value = window.localStorage.getItem(key);
     window.localStorage.removeItem(key);
-    if (value && !key.endsWith(":owner"))
+    if (value && !/:(?:owner|row)$/.test(key))
       void telegramSystemBotApi.cancelPostImport(value).catch(() => undefined);
   }
 }

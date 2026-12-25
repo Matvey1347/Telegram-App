@@ -10,11 +10,13 @@ import money from "./money";
 import agents from "./agents";
 import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 import moneyForms from "./money-forms";
 
 const common = {
   ...agents,
   ...newSale,
+  ...postChoice,
   ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,

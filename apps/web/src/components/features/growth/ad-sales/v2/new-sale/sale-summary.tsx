@@ -10,7 +10,7 @@ import type { useI18n } from "@/providers/i18n-provider";
 import { adSaleOriginOptions } from "../../ad-sale-origin";
 import { payLeadsSummary } from "../../pay-leads-model";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import type { PostChoice } from "./post-step";
+import { postValue } from "./sale-post";
 import type { SaleStepId } from "./sale-problems";
 import { counted, dayLabel, type NewSale } from "./shared";
 import { channelName } from "@/lib/channel-name";
@@ -28,10 +28,10 @@ export function originIcon(origin: string): ResolvedEmoji | null {
 }
 
 /** What the review shows for each question: exactly the values that will be sent. */
-export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice, member, sellerNote, initialAdvertiser }: {
+export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, member, sellerNote, initialAdvertiser }: {
   sale: NewSale; i18n: ReturnType<typeof useI18n>; accounts: Account[]; channels: TelegramChannel[]; networks: TelegramChannelNetwork[];
   /** `sellerNote`: what the seller's row says while there is no member to show, such as «You» or that the name did not load. */
-  timezone: string; choice: PostChoice; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
+  timezone: string; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
   const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
@@ -52,9 +52,12 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
   const account = accounts.find(item => item.id === sale.accountId);
   const ready = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft)).length;
-  const posts = choice === "later" || !ready ? t("newSale.postLater")
-    : ready < sale.placements.length ? t("newSale.ofTotal", { count: ready, total: sale.placements.length })
-      : t(sale.placements.some(item => item.telegramPostId) ? "newSale.postExisting" : choice === "bot" ? "newSale.postBot" : "newSale.postReady");
+  // One answer for all of them is named by itself; an untouched question has none, only a post or no post.
+  const [source, ...others] = [...new Set(sale.placements.map(item => item.telegramPostId ? "published" : item.postSource && postValue(item).source))];
+  const only = others.length || source === "write" ? undefined : source;
+  const posts = ready && ready < sale.placements.length ? t("newSale.ofTotal", { count: ready, total: sale.placements.length })
+    : ready ? t(only === "published" ? "newSale.postExisting" : only ? `postChoice.${only}` : "newSale.postReady")
+      : t(only === "later" || only === "none" ? `postChoice.${only}` : "newSale.postMissing");
   const named = (icon: ReactNode, value: ReactNode) => <SummaryValue icon={icon}>{value}</SummaryValue>;
   const clientName = client?.displayName ?? sale.advertiserContact.trim();
   const origin = originIcon(sale.saleOrigin);
@@ -79,6 +82,6 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
         [t("newSale.account"), account ? named(account.iconPresentation ? <SummaryEmoji icon={account.iconPresentation} name={account.name} />
           : <SummaryIcon Icon={Wallet} />, accountDisplayName(account)) : "—"],
         [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
-    post: [[t("newSale.post"), named(<SummaryIcon Icon={choice === "later" || !ready ? FileClock : choice === "bot" ? Bot : FileText} />, posts)]],
+    post: [[t("newSale.post"), named(<SummaryIcon Icon={!ready ? FileClock : only === "bot" ? Bot : FileText} />, posts)]],
   };
 }

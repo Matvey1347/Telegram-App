@@ -18,7 +18,7 @@ const base = {
 
 function Review({ sale, networks, seller = true }: { sale: NewSale; networks: TelegramChannelNetwork[]; seller?: boolean }) {
   const summary = saleSummary({ sale, i18n: useI18n(), accounts: [{ id: "acc", name: "Card", currency: "UAH", iconPresentation: image("card") }] as unknown as Account[],
-    channels, networks, timezone: "UTC", choice: "later", member: seller ? { user: { name: "Sam" }, avatarPresentation: image("sam") } : undefined });
+    channels, networks, timezone: "UTC", member: seller ? { user: { name: "Sam" }, avatarPresentation: image("sam") } : undefined });
   return Object.values(summary).flat().map(([caption, value], index) => <section key={index} aria-label={caption}>{value}</section>);
 }
 const row = (name: string) => screen.getAllByRole("region", { name })[0];

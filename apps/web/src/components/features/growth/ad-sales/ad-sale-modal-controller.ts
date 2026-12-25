@@ -204,11 +204,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           ? currentFormatNames[0]
           : undefined;
       const slot = { channelId: initialChannelId, date: initialScheduledAt?.slice(0, 10), time: initialTime };
-      const sharedDraft =
+      const sharedPost =
         postMode === "shared"
-          ? current.find((placement) => placement.managedPostDraft)
-              ?.managedPostDraft
-          : null;
+          ? (current.find((placement) => placement.managedPostDraft) ??
+            current.find((placement) => placement.postSource))
+          : undefined;
       const sharedInviteLink =
         postMode === "shared"
           ? (current.find((placement) => placement.inviteLinkUrl?.trim())
@@ -239,19 +239,22 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
               pricingMode: defaultProduct.defaultPricingMode,
             };
           }
-          return createPlacementDraft({
+          const added = createPlacementDraft({
             channelId,
             product: defaultProduct,
             date,
             ...inheritedPlacementTime({ current, channelId, date, slot, byDay: timeByDay }),
             timezone: workspaceTimezone,
-            ...(sharedDraft
+            ...(sharedPost
               ? {
-                  managedPostDraft: sharedDraft,
+                  managedPostDraft: sharedPost.managedPostDraft,
                   inviteLinkUrl: sharedInviteLink,
                 }
               : {}),
           });
+          return sharedPost?.postSource
+            ? { ...added, postSource: sharedPost.postSource, postCreativeId: sharedPost.postCreativeId, keptPosts: sharedPost.keptPosts }
+            : added;
         }),
       );
     });
@@ -402,6 +405,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
                   placement.inviteLinkUrl ?? "",
                 ), openLink: undefined }
               : null,
+          // Only what was chosen by hand: a post that is simply not there yet reminds of nothing.
+          postPlan: placement.telegramPostId || hasPlacementPostContent(placement.managedPostDraft) ? undefined
+            : placement.postSource === "later" ? "LATER" : placement.postSource === "none" ? "NONE" : undefined,
           inviteLinkUrl:
             postMode === "none"
               ? undefined
