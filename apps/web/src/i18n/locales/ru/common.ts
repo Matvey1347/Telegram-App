@@ -4,6 +4,7 @@ import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
 import messageTemplates from "./message-templates";
+import publicationSchedules from "./publication-schedules";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
@@ -199,6 +200,7 @@ const common = {
   ...moneyForms,
   ...crmClients,
   ...messageTemplates,
+  ...publicationSchedules,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
@@ -514,6 +516,9 @@ const common = {
   "common.loadingTranslations": "Загрузка переводов…",
   "common.closeDialog": "Закрыть диалог",
   "common.deleted": "Удалено.",
+  "common.feedback.created": "Успешно создано.",
+  "common.feedback.saved": "Успешно сохранено.",
+  "common.feedback.deleted": "Успешно удалено.",
   "common.confirmAction": "Подтвердите действие",
   "common.confirm.removeMember.question": "удалить участника {name}",
   "common.confirm.removeMember.label": "Удалить участника",

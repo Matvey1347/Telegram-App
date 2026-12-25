@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
@@ -13,6 +14,9 @@ const ad = {
   telegramChannelId: 'a',
   telegramAdSaleId: 'sale',
   sale: { title: 'Sale', financeSkipped: false, placements: [], payments: [] },
+  agreedPrice: new Prisma.Decimal('200'),
+  currency: 'UAH',
+  expectedViews: 1700,
   scheduledAt: start,
   publishedAt: start,
   topDurationMinutesSnapshot: 60,
@@ -60,6 +64,10 @@ function read({
   scope = channels,
   range = query,
   permissions = ['dashboard.view', 'adSales.sales.view'],
+  plans = [] as object[],
+  tops = [] as object[],
+  guarded = [] as object[],
+  adSlots = ['AD'],
 } = {}) {
   const rows = (items: object[]) => ({
     findMany: () => Promise.resolve(items),
@@ -75,9 +83,9 @@ function read({
         selectionMode: 'FULL',
         selectedSlots: [],
         schedule: {
-          slots: ['AD', 'CONTENT'].map((kind) => ({
-            id: kind,
-            kind,
+          slots: [...adSlots, 'CONTENT'].map((id) => ({
+            id,
+            kind: id === 'CONTENT' ? id : 'AD',
             isActive: true,
             time: '23:45',
           })),
@@ -86,11 +94,17 @@ function read({
     ]),
     telegramManagedPost: rows(posts),
     telegramAdSalePlacement: rows(ads),
-    // The history and the tops carried into the range are both raw reads.
-    $queryRaw: (...sql: unknown[]) =>
-      Promise.resolve(
-        JSON.stringify(sql).includes('TelegramAdSalePlacement') ? [] : history,
-      ),
+    // The history, its protected messages, the tops carried into the range and the VP plans are raw reads.
+    $queryRaw: (...sql: unknown[]) => {
+      const text = JSON.stringify(sql);
+      if (text.includes('MutualPromotionPostDelivery'))
+        return Promise.resolve(guarded);
+      if (text.includes('CrossPromotionPlan')) return Promise.resolve(plans);
+      if (text.includes('AudienceSnapshot')) return Promise.resolve([]);
+      return Promise.resolve(
+        text.includes('TelegramAdSalePlacement') ? tops : history,
+      );
+    },
   };
   const service = new TelegramPublicationSchedulesService(
     db as never,
@@ -104,7 +118,12 @@ function read({
       permissions.includes(key)
         ? Promise.resolve({
             permissionKeys: permissions,
-            featureIds: ['dashboard', 'adSales.sales'],
+            featureIds: [
+              'dashboard',
+              'adSales.sales',
+              'advertising',
+              'channels',
+            ],
             isOwner: false,
           })
         : Promise.reject(new ForbiddenException()),
@@ -193,8 +212,15 @@ it('counts albums once, excludes the ad mirror and forecasts VP separately', asy
       },
     ],
     range,
+    permissions: [
+      'dashboard.view',
+      'adSales.sales.view',
+      'advertising.view',
+      'channels.view',
+    ],
   });
   expect(result.publications.map((p) => p.kind)).toEqual(['AD', 'VP']);
+  expect(result.publications[1].scheduledAt).toBe(next.toISOString());
   expect(result.placements[0]).toMatchObject({
     actualTopMinutes: null,
     projectedTopMinutes: 30,
@@ -375,7 +401,7 @@ it.each([
   },
 );
 
-it('requires dashboard access and protects sale names on every surface', async () => {
+it('requires dashboard access and names an untitled sale after the advertiser', async () => {
   await expect(
     read({ permissions: ['adSales.sales.view'] }),
   ).rejects.toMatchObject({ status: 403 });
@@ -386,12 +412,70 @@ it('requires dashboard access and protects sale names on every surface', async (
     },
   ];
   expect((await read({ ads })).placements[0].title).toBe('Private advertiser');
-  for (const rows of [[ad], ads]) {
-    const result = await read({ ads: rows, permissions: ['dashboard.view'] });
-    expect(result.placements[0].title).toBe('');
-    expect(result.publications[0].title).toBe('');
-    expect(result.adSlotsByChannel.a[0].postTitle).toBe('');
-  }
+});
+
+const vpPost = {
+  ...scheduledPost,
+  title: 'Partner · 5/12',
+  status: 'SCHEDULED',
+  scheduledAt: start,
+  group: { systemKey: 'MUTUAL_PROMOTION' },
+};
+const outPost = {
+  ...vpPost,
+  status: 'PUBLISHED',
+  scheduledAt: null,
+  publishedAt: after(0.05),
+};
+const adPost = { ...vpPost, group: { systemKey: 'ADVERTISE' } };
+it.each([
+  ['a sale', [{ ...ad, publishedAt: after(4) }], []],
+  ['a sale with its post', [{ ...ad, managedPostId: 'post' }], [vpPost]],
+  ['an ad post without a deal', [], [adPost]],
+  ['a VP', [], [vpPost]],
+  ['a VP that came out seconds later', [], [outPost]],
+  [
+    'a VP that came out minutes later',
+    [],
+    [{ ...outPost, publishedAt: after(5) }],
+  ],
+])(
+  'tells a reader without the rights only that a slot is taken by %s',
+  async (_, ads, posts) => {
+    const content = { ...cover, title: 'News', postDate: after(8) };
+    const result = await read({
+      ads,
+      posts,
+      history: [content],
+      permissions: ['dashboard.view'],
+      plans: [
+        { id: 'plan', managedPostId: 'post', plannedAt: start.toISOString() },
+      ],
+      tops: [{ channelId: 'a', until: after(20) }],
+    });
+    expect(result.adSlotsByChannel.a).toMatchObject([
+      { state: 'OCCUPIED', postId: null, postTitle: null },
+    ]);
+    expect(result.placements).toEqual([]);
+    expect(result.carriedTops).toEqual([]);
+    // Ordinary posts stay with their times.
+    expect(result.publications).toMatchObject([
+      { id: 'cover', kind: 'CONTENT', at: after(8).toISOString() },
+    ]);
+  },
+);
+
+it('says nothing about a sale or a VP outside the slots without the rights', async () => {
+  const result = await read({
+    ads: [{ ...ad, scheduledAt: after(-90), publishedAt: null }],
+    posts: [{ ...vpPost, scheduledAt: after(-60) }],
+    permissions: ['dashboard.view'],
+  });
+  expect(result).toMatchObject({
+    publications: [],
+    placements: [],
+    adSlotsByChannel: { a: [{ state: 'PAST', postId: null }] },
+  });
 });
 
 it('includes an in-flight post without presenting it as confirmed delivery', async () => {
@@ -455,8 +539,13 @@ it.each([
   },
 );
 
-it('takes one payment as settling the deal, a deal per request by its rest, and hides it without sales access', async () => {
-  const deal = (id: string, payments: number[], financeSkipped = false, dealKind = 'PLACEMENT') => ({
+it('takes one payment as settling the deal and a deal per request by its rest', async () => {
+  const deal = (
+    id: string,
+    payments: number[],
+    financeSkipped = false,
+    dealKind = 'PLACEMENT',
+  ) => ({
     ...ad,
     id,
     managedPostId: id === 'paid' ? 'post' : null,
@@ -488,16 +577,263 @@ it('takes one payment as settling the deal, a deal per request by its rest, and 
     free: [true, false],
     unpaid: [false, false],
   });
-  const hidden = await read({
-    ads,
-    range: wide,
+});
+
+it('says who bought the ad, for how much and the expected views', async () => {
+  const photoUrl = 'https://example.test/anna.jpg';
+  const ads = [
+    {
+      ...ad,
+      sale: {
+        ...ad.sale,
+        advertiserTelegram: '@old',
+        advertiser: {
+          displayName: 'Anna Kim',
+          telegramUsername: 'annaads',
+          crmPeers: [{ photoUrl }],
+        },
+      },
+    },
+  ];
+  const { placements } = await read({ ads });
+  expect(placements[0]).toMatchObject({
+    price: '200.00',
+    currency: 'UAH',
+    expectedViews: 1700,
+    partner: { name: 'Anna Kim', username: 'annaads', photoUrl },
+  });
+});
+
+it('keeps VPs out of the calendar with access to sales alone, but still counts them', async () => {
+  const { placements, publications } = await read({
+    posts: [{ ...outPost, publishedAt: after(10) }],
+  });
+  expect(publications.map((row) => row.kind)).toEqual(['AD']);
+  expect(placements[0]).toMatchObject({
+    reason: 'TOP_SHORT',
+    violation: true,
+    coveredBy: null,
+  });
+});
+
+it('keeps the planned time of a VP that came out, the same in every channel', async () => {
+  const out = (id: string, channelId: string, publishedAt: Date) => ({
+    ...scheduledPost,
+    id,
+    telegramChannelId: channelId,
+    title: 'Swap',
+    status: 'PUBLISHED',
+    // Publishing clears the post's own time.
+    scheduledAt: null,
+    publishedAt,
+    group: { systemKey: 'MUTUAL_PROMOTION' },
+  });
+  const { publications } = await read({
+    ads: [],
+    posts: [
+      out('one', 'a', new Date(+start + 3485)),
+      out('two', 'b', new Date(+start + 3648)),
+      out('early', 'a', after(-60)),
+    ],
+    plans: ['one', 'two', 'early'].map((managedPostId) => ({
+      id: 'plan',
+      managedPostId,
+      publicationId: 'one',
+      advertiserId: null,
+      partnerTelegramUsername: 'swap',
+      arrivals: null,
+      plannedAt: start.toISOString(),
+    })),
+    permissions: ['dashboard.view', 'advertising.view', 'channels.view'],
+  });
+  expect(publications.map((row) => [row.id, row.scheduledAt])).toEqual([
+    // Sent by hand before its time: the plan says nothing about it any more.
+    ['early', null],
+    ['one', start.toISOString()],
+    ['two', start.toISOString()],
+  ]);
+  expect(publications[1].promotion).toEqual(publications[2].promotion);
+  expect(publications[1].promotion).not.toHaveProperty('plannedAt');
+});
+
+it('names the post a short top was counted to, never an overdue one or one after a deletion', async () => {
+  const overdue = {
+    ...scheduledPost,
+    id: 'overdue',
+    title: 'Overdue',
+    status: 'SCHEDULED',
+    scheduledAt: after(20),
+  };
+  const history = [{ ...cover, title: 'News' }];
+  const covered = await read({ posts: [overdue], history });
+  expect(covered.placements[0]).toMatchObject({
+    actualTopMinutes: 30,
+    reason: 'TOP_SHORT',
+    coveredBy: {
+      at: next.toISOString(),
+      kind: 'CONTENT',
+      title: 'News',
+      status: 'PUBLISHED',
+    },
+  });
+  const deleted = await read({
+    ads: [{ ...ad, deletedAt: after(10) }],
+    history,
+  });
+  expect(deleted.placements[0]).toMatchObject({
+    actualTopMinutes: 10,
+    reason: 'TOP_SHORT',
+    coveredBy: null,
+  });
+});
+
+const vpRights = ['dashboard.view', 'advertising.view', 'channels.view'];
+const news = { ...cover, title: 'News' };
+const guard = (id: string, kind: 'AD' | 'VP', album: string | null = null) => ({
+  id,
+  telegramChannelId: 'a',
+  telegramMessageId: id,
+  album,
+  kind,
+});
+
+it('hides a message of a sale or a VP that only the Telegram history shows', async () => {
+  // The managed post lost its publication time, the sale is dated outside the range:
+  // neither is among the dated rows, the message alone is.
+  const inSlot = { ...news, id: 'in-slot', postDate: after(0.05) };
+  const part = { ...news, id: 'part', telegramMessageId: '3', album: 'set' };
+  const read1 = (permissions: string[]) =>
+    read({
+      ads: [],
+      history: [inSlot, part],
+      // The linked member of the album was posted just outside the range.
+      guarded: [guard('in-slot', 'VP'), guard('gone', 'AD', 'set')],
+      permissions,
+      range,
+    });
+  const hidden = await read1(['dashboard.view']);
+  expect(hidden.publications).toEqual([]);
+  expect(hidden.adSlotsByChannel.a).toMatchObject([
+    { state: 'OCCUPIED', postId: null, postTitle: null },
+  ]);
+  expect(JSON.stringify(hidden)).not.toContain('News');
+  // Each right opens its own kind, as an ordinary post like before.
+  expect((await read1(vpRights)).publications).toMatchObject([
+    { id: 'in-slot', kind: 'CONTENT', title: 'News' },
+  ]);
+  expect(
+    (await read1(['dashboard.view', 'adSales.sales.view'])).publications,
+  ).toMatchObject([{ id: 'part', kind: 'CONTENT' }]);
+});
+
+it('marks every ad slot of the minute as taken by a hidden sale', async () => {
+  const result = await read({
+    adSlots: ['first', 'second'],
     permissions: ['dashboard.view'],
   });
-  expect(hidden.placements.map((p) => p.paid)).toEqual([
-    null,
-    null,
-    null,
-    null,
-    null,
+  expect(result.adSlotsByChannel.a).toMatchObject([
+    { slotId: 'first', state: 'OCCUPIED', postId: null, postTitle: null },
+    { slotId: 'second', state: 'OCCUPIED', postId: null, postTitle: null },
   ]);
 });
+
+it('shows VPs and hides sales with the right to promotions alone', async () => {
+  const result = await read({
+    adSlots: ['first', 'second'],
+    posts: [{ ...outPost, publishedAt: after(10) }],
+    history: [news],
+    guarded: [guard('cover', 'AD')],
+    permissions: vpRights,
+    range,
+  });
+  expect(result.publications).toMatchObject([
+    { id: 'post', kind: 'VP', title: 'Partner · 5/12' },
+  ]);
+  expect(result.publications[0]).toHaveProperty('promotion');
+  expect(result.placements).toEqual([]);
+  expect(result.carriedTops).toEqual([]);
+  expect(result.adSlotsByChannel.a).toMatchObject([
+    { state: 'OCCUPIED', postId: null },
+    { state: 'OCCUPIED', postId: null },
+  ]);
+  expect(JSON.stringify(result)).not.toMatch(/News|sale|Sale/);
+});
+
+it('treats a seller who sees only their own sales as a reader without the right', async () => {
+  const result = await read({
+    adSlots: ['first', 'second'],
+    history: [news],
+    guarded: [guard('cover', 'AD')],
+    permissions: [
+      'dashboard.view',
+      'adSales.sales.view',
+      'adSales.sales.editOwn',
+    ],
+    range,
+  });
+  expect(result).toMatchObject({ placements: [], publications: [] });
+  expect(result.adSlotsByChannel.a).toMatchObject([
+    { state: 'OCCUPIED', postId: null, postTitle: null },
+    { state: 'OCCUPIED', postId: null, postTitle: null },
+  ]);
+});
+
+it.each([
+  ['a sale', [ad], []],
+  [
+    'a VP that came out after the post',
+    [],
+    [{ ...outPost, publishedAt: after(0.2) }],
+  ],
+])(
+  'keeps a visible post named in the minute it shares with %s that is hidden',
+  async (_, ads, posts) => {
+    const result = await read({
+      adSlots: ['first', 'second'],
+      ads,
+      posts,
+      history: [{ ...news, postDate: after(0.1) }],
+      permissions: ['dashboard.view'],
+    });
+    expect(result.publications).toMatchObject([
+      { id: 'cover', kind: 'CONTENT' },
+    ]);
+    expect(result.placements).toEqual([]);
+    expect(result.adSlotsByChannel.a).toMatchObject([
+      { state: 'OCCUPIED', postId: 'cover', postTitle: 'News' },
+      { state: 'OCCUPIED', postId: 'cover', postTitle: 'News' },
+    ]);
+  },
+);
+
+it.each([
+  ['a sale', 'AD' as const, vpRights],
+  ['a VP', 'VP' as const, ['dashboard.view', 'adSales.sales.view']],
+])(
+  'hides a managed post of %s known only through its Telegram message',
+  async (_, kind, other) => {
+    // The post sits in an ordinary group; the placement or delivery names the message alone.
+    const stored = { ...outPost, id: 'stored', mutualPromotionDelivery: null };
+    const numbered = { ...stored, id: 'numbered', telegramMessageIds: ['7'] };
+    const posts = [
+      { ...stored, telegramPostId: 'm1', publishedAt: after(0.05) },
+      { ...numbered, publishedAt: after(10) },
+    ].map((post) => ({ ...post, group: null, title: 'Hidden title' }));
+    const guarded = [
+      guard('m1', kind),
+      { ...guard('m2', kind), telegramMessageId: '7' },
+    ];
+    const hidden = await read({
+      ads: [],
+      posts,
+      guarded,
+      permissions: other,
+      range,
+    });
+    expect(hidden.publications).toEqual([]);
+    expect(hidden.adSlotsByChannel.a).toMatchObject([
+      { state: 'OCCUPIED', postId: null, postTitle: null },
+    ]);
+    expect(JSON.stringify(hidden)).not.toContain('Hidden title');
+  },
+);

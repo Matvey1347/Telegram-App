@@ -87,7 +87,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
       bodyTemplate: '{{#products}}{{product_price}}{{/products}}',
       overrideInviteLinks: false,
       inviteLinkOverrides: {},
-      excludedProductNames: ['3/72'],
+      excludedProductNames: ['1/72'],
       showProductViews: true,
       viewProductNames: ['1/24'],
       showTotalViews: true,
@@ -102,7 +102,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
 
     expect(createdData).toEqual(
       expect.objectContaining({
-        excludedProductNames: ['3/72'],
+        excludedProductNames: ['1/72'],
         showProductViews: true,
         viewProductNames: ['1/24'],
         showTotalViews: true,
@@ -126,7 +126,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
     );
     expect(result).toEqual(
       expect.objectContaining({
-        excludedProductNames: ['3/72'],
+        excludedProductNames: ['1/72'],
         showProductViews: true,
         viewProductNames: ['1/24'],
         showTotalViews: true,
@@ -298,6 +298,8 @@ describe('TelegramChannelMessageTemplatesService', () => {
       networkId: 'network-1',
       channelIds: ['old-channel'],
       bodyTemplate: 'x',
+      excludedProductNames: [],
+      viewProductNames: [],
       icon: null,
       createdAt: new Date('2026-09-14T00:00:00.000Z'),
       updatedAt: new Date('2026-09-14T00:00:00.000Z'),
@@ -333,6 +335,10 @@ describe('TelegramChannelMessageTemplatesService', () => {
       networkId: null,
       channelIds: ['channel-1'],
       bodyTemplate,
+      excludedProductNames: ['3/72', '1/72'],
+      viewProductNames: ['2/48'],
+      productNameOverrides: { '2/48': 'Дві доби' },
+      bundleBasePriceOverrides: { '3/72': '900' },
       icon: null,
       createdAt: new Date('2026-09-14T00:00:00.000Z'),
       updatedAt: new Date('2026-09-14T00:00:00.000Z'),
@@ -364,6 +370,13 @@ describe('TelegramChannelMessageTemplatesService', () => {
       .mockResolvedValueOnce(row('Join https://new.example'));
 
     const first = await service.source('user-1', { templateId: 'template-1' });
+    // Names saved by a tab opened before the one-hour rule are read as the new ones.
+    expect(first.template).toMatchObject({
+      excludedProductNames: ['1/72'],
+      viewProductNames: ['1/48'],
+      productNameOverrides: { '1/48': 'Дві доби' },
+      bundleBasePriceOverrides: { '1/72': '900' },
+    });
     const second = await service.source('user-1', { templateId: 'template-1' });
 
     expect(first.template?.bodyTemplate).toBe('Join https://old.example');
@@ -372,5 +385,37 @@ describe('TelegramChannelMessageTemplatesService', () => {
     // Sources requested only by channel ids carry no template.
     const plain = await service.source('user-1', { channelIds: ['channel-1'] });
     expect(plain.template).toBeUndefined();
+  });
+
+  it('does not give the price of a separate old format to the current one', async () => {
+    const { prisma, service } = setup();
+    prisma.telegramChannelMessageTemplate.findMany.mockResolvedValue([
+      {
+        id: 'template-1',
+        channelIds: ['channel-1'],
+        excludedProductNames: ['3/72'],
+        viewProductNames: [],
+        bundleBasePriceOverrides: { '2/48': '100', '3/72': '900' },
+        icon: null,
+        createdAt: new Date('2026-09-14T00:00:00.000Z'),
+        updatedAt: new Date('2026-09-14T00:00:00.000Z'),
+      },
+    ]);
+    prisma.telegramAdProduct.findMany.mockResolvedValue([{ name: '2/48' }]);
+
+    const [template] = await service.list('user-1');
+
+    expect(template).toMatchObject({
+      excludedProductNames: ['1/72'],
+      bundleBasePriceOverrides: { '2/48': '100', '1/72': '900' },
+    });
+    expect(prisma.telegramAdProduct.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'workspace-1',
+          isActive: false,
+        }),
+      }),
+    );
   });
 });

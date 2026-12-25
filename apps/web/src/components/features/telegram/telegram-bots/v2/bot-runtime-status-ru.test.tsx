@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { TelegramBotRuntimeSummary } from "@telegram-system/shared";
-import { RuntimeDetails } from "../bot-card-shell";
+import { RuntimeDetails, RuntimeSetupState } from "../bot-card-shell";
 
 const runtime = {
   id: "b-prod",
@@ -35,6 +35,23 @@ describe("bot runtime status block", () => {
     expect(screen.getByText("RUNNING")).toBeInTheDocument();
     expect(screen.getByText(/NOT RUNNING/)).toBeInTheDocument();
     expect(screen.getByText(/Finance App/)).toBeInTheDocument();
+  });
+
+  it("translates the not-connected state and the purpose badge in Russian v2 only", () => {
+    const setup = render(<RuntimeSetupState environment="LOCAL" onConfigure={() => undefined} ru />);
+    expect(screen.getByText("Локальный бот не настроен")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Подключить локального бота" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not configured|Connect/);
+    setup.rerender(<RuntimeSetupState environment="PRODUCTION" onConfigure={() => undefined} ru />);
+    expect(screen.getByText("Рабочий бот не настроен")).toBeInTheDocument();
+    setup.rerender(<RuntimeSetupState environment="PRODUCTION" onConfigure={() => undefined} />);
+    expect(screen.getByText("Production bot is not configured")).toBeInTheDocument();
+    setup.unmount();
+
+    const details = render(<RuntimeDetails runtime={runtime} appType="NONE" botId="b" hideEnvironmentLabel ru />);
+    expect(screen.getByText(/Доступ/)).toBeInTheDocument();
+    details.rerender(<RuntimeDetails runtime={runtime} appType="NONE" botId="b" hideEnvironmentLabel />);
+    expect(screen.getByText(/Access/)).toBeInTheDocument();
   });
 
   it("translates the warning states in Russian v2", () => {
