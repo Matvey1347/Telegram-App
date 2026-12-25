@@ -36,6 +36,8 @@ export function LeadPreparation({
   const [productIds, setProductIds] = useState<string[] | null>(null);
   const [tone, setTone] = useState<CrmCopilotTone>("NATURAL");
   const [language, setLanguage] = useState<CrmCopilotLanguage>("uk");
+  // Kept here, not in the draft row: a row is drawn anew when its status changes and would forget it.
+  const [blockedCopy, setBlockedCopy] = useState<string | null>(null);
   const [riskReview, setRiskReview] = useState({
     qualification: "",
     acknowledged: false,
@@ -115,17 +117,23 @@ export function LeadPreparation({
       }),
     );
   const copy = async (draft: LeadCandidateDraftView) => {
-    const current = await leadPreparationApi.get(candidate.id);
-    await client.cancelQueries({
-      queryKey: leadKeys.preparation(candidate.workspaceId, candidate.id),
-      exact: true,
-    });
-    patchLeadPreparation(client, candidate.workspaceId, current);
-    const found = current.drafts.find(
-      (v) => v.id === draft.id && v.revision === draft.revision && v.canCopy,
-    );
-    if (!found) throw new Error("APPROVAL_CHANGED");
-    await navigator.clipboard.writeText(found.text);
+    setBlockedCopy(null);
+    try {
+      const current = await leadPreparationApi.get(candidate.id);
+      await client.cancelQueries({
+        queryKey: leadKeys.preparation(candidate.workspaceId, candidate.id),
+        exact: true,
+      });
+      patchLeadPreparation(client, candidate.workspaceId, current);
+      const found = current.drafts.find(
+        (v) => v.id === draft.id && v.revision === draft.revision && v.canCopy,
+      );
+      if (!found) throw new Error("APPROVAL_CHANGED");
+      await navigator.clipboard.writeText(found.text);
+    } catch (error) {
+      setBlockedCopy(`${draft.id}:${draft.revision}`);
+      throw error;
+    }
   };
   return (
     <aside
@@ -328,6 +336,7 @@ export function LeadPreparation({
                   key={`${d.id}:${d.revision}:${d.status}`}
                   draft={d}
                   pending={mutation.isPending || query.isError}
+                  copyBlocked={blockedCopy === `${d.id}:${d.revision}`}
                   onPatch={(action, text) => patch(d, action, text)}
                   onCopy={() => copy(d)}
                 />

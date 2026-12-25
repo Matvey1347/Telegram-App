@@ -262,7 +262,34 @@ describe("candidate qualification and approved preparation", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Copy approved message" }),
     );
+    // The draft row is drawn anew once its status changes; the reason must still be there after that.
     await screen.findByText(
+      "This draft needs current evidence and approval. No automatic retry or send.",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Copy blocked. Reload current source, contact and approval state.",
+    );
+    expect(writeText).not.toHaveBeenCalled();
+  });
+  it("names the blocked copy when the recheck itself fails", async () => {
+    const draft = {
+      ...candidateDraftFixture(),
+      status: "APPROVED" as const,
+      canCopy: true,
+    };
+    vi.mocked(leadPreparationApi.get)
+      .mockResolvedValueOnce({ ...preparationFixture(), drafts: [draft] })
+      .mockRejectedValue(new Error("offline"));
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    mount(<LeadPreparation candidate={candidate()} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy approved message" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Copy blocked. Reload current source, contact and approval state.",
     );
     expect(writeText).not.toHaveBeenCalled();
