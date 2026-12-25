@@ -1,7 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { slotsOutsideAdTops } from './telegram-ad-tops';
+import { readAdTopAt, slotsOutsideAdTops } from './telegram-ad-tops';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -161,6 +161,22 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       // The cancelled ad promised 99999 minutes, the deleted one ended at -1.
       expect(await free(long, [67, 68])).toEqual([68]);
       expect(await free(ended, [-1.5, -1, 0.9, 1, 10.9, 11])).toEqual([-1, 0.9, 11]);
+
+      // The manual warning sees a week-long promise days after the ad went out.
+      const topAt = async (telegramChannelId: string, hours: number) =>
+        (
+          await readAdTopAt(
+            db as unknown as PrismaService,
+            { workspaceId, telegramChannelId },
+            at(hours),
+          )
+        ).startedAt;
+      expect(await topAt(long, 40)).toBe(at(-100).toISOString());
+      expect(await topAt(long, 0)).toBe(at(-1).toISOString());
+      expect(await topAt(long, 68)).toBeNull();
+      // The start itself does not push the ad down.
+      expect(await topAt(long, -100)).toBeNull();
+      expect(await topAt(native, 0.5)).toBeNull();
     } finally {
       await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
