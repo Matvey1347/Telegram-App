@@ -1,0 +1,84 @@
+import type { ReactNode } from "react";
+import { Banknote, Bot, CalendarCheck, CalendarClock, FileClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import type { TelegramAdvertiser } from "@telegram-system/shared";
+import type { Account, ResolvedEmoji, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
+import { accountDisplayName } from "@/lib/features/finance/account-display";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
+import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
+import type { useI18n } from "@/providers/i18n-provider";
+import { channelName } from "@/lib/channel-name";
+import { adSaleOriginOptions } from "../../ad-sale-origin";
+import { payLeadsSummary } from "../../pay-leads-model";
+import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
+import type { PostChoice } from "./post-step";
+import type { SaleStepId } from "./sale-problems";
+import { counted, dayLabel, type NewSale } from "./shared";
+import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./summary-value";
+
+type Rows = readonly (readonly [label: string, value: ReactNode])[];
+
+type Member = { user: { name: string }; avatarPresentation?: ResolvedEmoji | null };
+
+/** The picture of an origin: its emoji, or the logo of the marketplace. */
+export function originIcon(origin: string): ResolvedEmoji | null {
+  const option = adSaleOriginOptions.find(item => item.value === origin);
+  if (option?.iconUrl) return { type: "image", id: option.value, url: option.iconUrl, name: option.label };
+  return option?.iconEmoji ? { type: "unicode", value: option.iconEmoji } : null;
+}
+
+/** What the review shows for each question: exactly the values that will be sent. */
+export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice, member, sellerNote, initialAdvertiser }: {
+  sale: NewSale; i18n: ReturnType<typeof useI18n>; accounts: Account[]; channels: TelegramChannel[]; networks: TelegramChannelNetwork[];
+  /** `sellerNote`: what the seller's row says while there is no member to show, such as «You» or that the name did not load. */
+  timezone: string; choice: PostChoice; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
+}): Record<SaleStepId, Rows> {
+  const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
+  const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
+  const client = [sale.selectedAdvertiser, initialAdvertiser].find(item => item && item.id === sale.selectedAdvertiserId);
+  const type = sale.leads ? "adSale.leads" : sale.externalSale ? "newSale.externalChannels" : "newSale.ownChannels";
+  const chosen = channels.filter(channel => sale.effectiveChannelIds.includes(channel.id));
+  const titles = chosen.map(channel => channelName(channel.title));
+  // The system "All" network is not a name the user gave, and one channel is always called by its own.
+  const network = networks.find(item => item.systemKey !== "ALL" && titles.length > 1 && item.channels.length === titles.length &&
+    item.channels.every(channel => sale.effectiveChannelIds.includes(channel.id)));
+  const where = titles.length > 3 && titles.length === channels.length ? t("newSale.allChannels", { count: titles.length })
+    : network ? `${network.name}: ${counted(i18n, "channels", titles.length)}`
+      : titles.length > 3 ? t("newSale.andMore", { names: titles.slice(0, 2).join(", "), count: titles.length - 2 }) : titles.join(", ");
+  const outings = [...new Set(sale.placements.map(item => [
+    `${dayLabel(i18n, item.date, today)} ${item.time}`,
+    adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
+  ].filter(Boolean).join(" · ")))];
+  const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
+  const account = accounts.find(item => item.id === sale.accountId);
+  const ready = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft)).length;
+  const posts = choice === "later" || !ready ? t("newSale.postLater")
+    : ready < sale.placements.length ? t("newSale.ofTotal", { count: ready, total: sale.placements.length })
+      : t(sale.placements.some(item => item.telegramPostId) ? "newSale.postExisting" : choice === "bot" ? "newSale.postBot" : "newSale.postReady");
+  const named = (icon: ReactNode, value: ReactNode) => <SummaryValue icon={icon}>{value}</SummaryValue>;
+  const clientName = client?.displayName ?? sale.advertiserContact.trim();
+  const origin = originIcon(sale.saleOrigin);
+  return {
+    who: [[t("newSale.type"), named(<SummaryIcon Icon={sale.leads ? UserPlus : Megaphone} />, t(type))],
+      [t("newSale.client"), clientName ? named(<SummaryAvatar name={clientName} url={client?.photoUrl} />, clientName)
+        : named(<SummaryIcon Icon={UserRound} />, t("newSale.directSale"))],
+      ...(sale.leads ? [] : [[t("newSale.originLabel"), named(origin && <SummaryEmoji icon={origin} name="" />, t(`newSale.origin.${sale.saleOrigin}`))] as const]),
+      ...(member ? [[t("newSale.seller"), named(member.avatarPresentation ? <SummaryEmoji icon={member.avatarPresentation} name={member.user.name} />
+        : <SummaryAvatar name={member.user.name} />, member.user.name)] as const]
+        : sellerNote ? [[t("newSale.seller"), named(<SummaryIcon Icon={UserRound} />, sellerNote)] as const] : [])],
+    lead: [[t("adSale.pricePerLead"), named(<SummaryIcon Icon={Tag} />, sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—")],
+      [t("adSale.leadCount"), named(<SummaryIcon Icon={Users} />, sale.leadPricing.count || "—")],
+      ...(lead.invalid ? [] : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(Number(lead.total)))] as const])],
+    owner: [[t("newSale.owner"), sale.externalChannelOwner.trim() && named(<SummaryAvatar channel name={sale.externalChannelOwner.trim()} />, sale.externalChannelOwner)]],
+    where: [[t("newSale.channelsLabel"), named(network?.iconPresentation ? <SummaryEmoji icon={network.iconPresentation} name={network.name} />
+      : <SummaryChannels channels={chosen} />, where)]],
+    when: [[t("newSale.outings"), outings.length > 4 ? named(<SummaryIcon Icon={CalendarClock} />, counted(i18n, "placements", sale.placements.length))
+      : <div className="grid gap-1.5">{outings.map(item => <SummaryValue key={item} icon={<SummaryIcon Icon={CalendarClock} />}>{item}</SummaryValue>)}</div>]],
+    price: sale.financeSkipped ? [[t("newSale.total"), named(<SummaryIcon Icon={Gift} />, t("newSale.free"))]]
+      : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(sale.paymentAmount))],
+        [t("newSale.account"), account ? named(account.iconPresentation ? <SummaryEmoji icon={account.iconPresentation} name={account.name} />
+          : <SummaryIcon Icon={Wallet} />, accountDisplayName(account)) : "—"],
+        [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
+    post: [[t("newSale.post"), named(<SummaryIcon Icon={choice === "later" || !ready ? FileClock : choice === "bot" ? Bot : FileText} />, posts)]],
+  };
+}

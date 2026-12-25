@@ -45,6 +45,28 @@ describe('deleteManagedPost onlyUnpublished', () => {
   });
 });
 
+it('deletes only a post that still has the status it was checked with', async () => {
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'DRAFT',
+    telegramRemoteStatus: 'NONE',
+    telegramMessageIds: [],
+  });
+  const remove = jest.fn().mockResolvedValue({ id: 'p1' });
+  prisma.$transaction.mockImplementation((run: (tx: unknown) => unknown) =>
+    run({ telegramManagedPost: { delete: remove } }),
+  );
+  Object.assign(service, {
+    telegramManagedPostRevisionStore: { createManagedPostRevision: jest.fn() },
+  });
+  await service.deleteManagedPost('u1', 'c1', 'p1', { onlyUnpublished: true });
+  // A post published after the read no longer matches, so its row stays.
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect((remove.mock.calls as unknown[][])[0][0]).toMatchObject({
+    where: { id: 'p1', status: 'DRAFT', deliveryClaimOwner: null },
+  });
+});
+
 it('returns a conflict and keeps the post when Telegram cancellation is unconfirmed', async () => {
   const { service, prisma } = serviceWith(
     { id: 'p1', status: 'SCHEDULED', telegramMessageIds: [] },

@@ -62,11 +62,6 @@ export function EventPill({ event, ru }: { event: Event; ru: boolean }) {
     event.payment ? PAYMENT[event.payment] : ["Реклама","Ad"];
   return <StatusPill value={ru?text:english} tone={isDue(event)?"waiting":event.kind==="VP"?"vp":event.kind==="AD" && event.payment!=="FREE"?"paid":"info"}/>;
 }
-export function formatAd(e: Event) {
-  const p = e.placement;
-  if (!p || p.topMinutes == null) return "";
-  return p.topMinutes / 60 + "/" + (p.permanent ? "∞" : p.feedHours ?? "–");
-}
 
 function entries(p: ViewProps, d: string) {
   const day = p.data.get(d);

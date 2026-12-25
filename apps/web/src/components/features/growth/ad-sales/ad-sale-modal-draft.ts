@@ -15,6 +15,7 @@ export type AdSaleModalDraft = {
   advertiserContact: string;
   selectedAdvertiserId: string | null;
   assignedMemberId: string;
+  sellerChosen?: boolean;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
   accountId: string;
@@ -112,6 +113,8 @@ export function hasMeaningfulAdSaleDraft(
   if (initialValue)
     return JSON.stringify(draft) !== JSON.stringify(initialValue);
   return Boolean(
+    // A seller picked by hand is an answer, even with nothing else filled in.
+    draft.sellerChosen ||
     draft.externalChannelOwner?.trim() || draft.externalAmount ||
     draft.advertiserContact.trim() ||
     draft.selectedNetworkId ||

@@ -7,6 +7,9 @@ import { workspaceMembersApi } from '@/lib/api';
 import { memberKeys } from '@/lib/query-keys';
 import { useAuth } from '@/hooks/use-auth';
 
+/** The current user as the server fills them in, while their own row of the list is not known. */
+export const SELF_MEMBER = 'self';
+
 export function MemberSelect({
   value,
   onChange,
@@ -15,6 +18,7 @@ export function MemberSelect({
   allowAssignOthers,
   disabled,
   unassignedLabel = "Unassigned",
+  selfLabel,
   control: Control = Select,
   ...labels
 }: {
@@ -25,6 +29,8 @@ export function MemberSelect({
   allowAssignOthers?: boolean;
   disabled?: boolean;
   unassignedLabel?: string;
+  /** Offers `SELF_MEMBER` under this name until the list tells who the current user is. */
+  selfLabel?: string;
   /** The select of the surrounding design. */
   control?: ComponentType<Omit<ComponentProps<typeof Select>, 'ref'>>;
   'aria-label'?: string;
@@ -50,6 +56,7 @@ export function MemberSelect({
       disabled={disabled || members.isLoading || !canAssignOthers}
     >
       {includeAll && <option value="">All</option>}
+      {selfLabel && !current && <option value={SELF_MEMBER}>{selfLabel}</option>}
       {!includeAll && canAssignOthers && <option value="">{unassignedLabel}</option>}
       {members.data?.map((member) => (
         <option

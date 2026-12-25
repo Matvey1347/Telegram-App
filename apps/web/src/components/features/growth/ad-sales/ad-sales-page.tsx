@@ -14,8 +14,8 @@ import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-s
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
+import { DealsHeader } from "@/components/features/growth/ad-sales/v2/deals-header";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
-import { SalesHeader } from "@/components/features/growth/ad-sales/v2/sales-header";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
@@ -56,10 +56,9 @@ export function AdSalesPage() {
   return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
-const SUBTITLE = "See every available and booked advertising slot across your Telegram channels.";
-
 function LegacyAdSalesPage() {
-  const isV2 = useIsV2(), SalesView = isV2 ? SalesListV2 : SalesTab;
+  const v2 = useIsV2();
+  const SalesView = v2 ? SalesListV2 : SalesTab;
   const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
@@ -415,12 +414,12 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
-      {isV2 ? (
-        <SalesHeader title="Selling" subtitle={SUBTITLE} onCreate={openNewSale} />
+      {v2 ? (
+        <DealsHeader onCreate={openNewSale} />
       ) : (
         <PageHeader
           title="Selling"
-          subtitle={SUBTITLE}
+          subtitle="See every available and booked advertising slot across your Telegram channels."
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
@@ -473,7 +472,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
 
-      {tab === "sales" ? <AdSalesKindStats /> : null}
+      {tab === "sales" ? <div className={v2 ? "mb-4 empty:hidden" : "contents"}><AdSalesKindStats /></div> : null}
       {tab === "sales" ? (
         <SalesView
           sales={filteredSales}
