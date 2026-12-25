@@ -55,8 +55,10 @@ export function TelegramEntityAvatar({
     }
   };
 
+  const shown = Boolean(normalizedUrl && !imageFailed);
   return (
     <div
+      data-entity-avatar={shown ? "photo" : "fallback"}
       className={`relative ${dimensions.box} shrink-0 overflow-hidden rounded-full border border-slate-700 bg-slate-950`}
     >
       <div
@@ -73,7 +75,7 @@ export function TelegramEntityAvatar({
           </>
         )}
       </div>
-      {normalizedUrl && !imageFailed ? (
+      {shown && normalizedUrl ? (
         <img
           src={normalizedUrl}
           alt={alt}
