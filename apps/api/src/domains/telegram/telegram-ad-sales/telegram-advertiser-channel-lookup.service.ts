@@ -18,7 +18,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 
 /** One person's click asks at most this many accounts, one after another. */
 const MAX_ACCOUNTS = 5;
-const BUDGET_MS = 15_000;
+/** No new account is asked after this: the answer must beat the web's 30 s proxy limit. */
+const BUDGET_MS = 8_000;
 
 export type FoundClientChannel = {
   title?: string;

@@ -7,7 +7,7 @@ import { getTelegramFloodWaitSeconds } from '../mtproto/telegram-session-errors'
 
 /** The deadline aborts the session publications share: every call ends long before it. */
 const DEADLINE_MS = 30_000;
-const CALL_MS = 7_000;
+const CALL_MS = 5_000;
 
 export type TelegramChannelReference =
   | { inviteHash: string }
