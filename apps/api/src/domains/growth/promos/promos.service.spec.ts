@@ -324,6 +324,18 @@ describe('PromosService.create', () => {
   });
 });
 
+/** An edit re-reads the promo under a row lock and writes it in one transaction. */
+function withTransaction<T extends { promo: { findFirst: jest.Mock } }>(
+  prisma: T,
+) {
+  const tx = {
+    ...prisma,
+    promo: { ...prisma.promo, findUniqueOrThrow: prisma.promo.findFirst },
+    $queryRaw: jest.fn(),
+  };
+  return { ...tx, $transaction: (run: (db: typeof tx) => unknown) => run(tx) };
+}
+
 describe('PromosService.update', () => {
   it('reassigns the channel without rewriting the creative or its saved link', async () => {
     const oldUrl = 'https://t.me/+old-channel';
@@ -359,7 +371,7 @@ describe('PromosService.update', () => {
       },
     };
     const service = new PromosService(
-      prisma as never,
+      withTransaction(prisma) as never,
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
       } as never,
@@ -398,7 +410,7 @@ describe('PromosService.update', () => {
       },
     };
     const service = new PromosService(
-      prisma as never,
+      withTransaction(prisma) as never,
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
       } as never,
@@ -450,7 +462,7 @@ describe('PromosService.update without a channel', () => {
       },
     };
     const service = new PromosService(
-      prisma as never,
+      withTransaction(prisma) as never,
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
       } as never,
@@ -485,7 +497,7 @@ describe('PromosService.update without a channel', () => {
       },
     };
     const service = new PromosService(
-      prisma as never,
+      withTransaction(prisma) as never,
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
       } as never,
@@ -661,18 +673,21 @@ describe('PromosService.update', () => {
       mediaItems: [],
       imageUrls: [],
     };
-    const update = jest.fn(
-      (args: { data: Record<string, unknown> }) =>
-        Promise.resolve({ ...stored, ...args.data }),
+    const update = jest.fn((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ ...stored, ...args.data }),
     );
+    const prisma = {
+      promo: {
+        findFirst: jest.fn().mockResolvedValue(stored),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(stored),
+        findMany: jest.fn().mockResolvedValue([]),
+        update,
+      },
+      $queryRaw: jest.fn(),
+      $transaction: (run: (tx: unknown) => unknown) => run(prisma),
+    };
     const service = new PromosService(
-      {
-        promo: {
-          findFirst: jest.fn().mockResolvedValue(stored),
-          findMany: jest.fn().mockResolvedValue([]),
-          update,
-        },
-      } as never,
+      prisma as never,
       {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
       } as never,

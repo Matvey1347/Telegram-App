@@ -400,50 +400,64 @@ export class PromosService {
       await this.validateChannel(existing.workspaceId, telegramChannelId);
     if (dto.advertiserId && dto.advertiserId !== existing.advertiserId)
       await this.validateAdvertiser(existing.workspaceId, dto.advertiserId);
-    const leads = await leadsFields(this.prisma, existing.workspaceId, {
-      isLeads: dto.isLeads ?? existing.isLeads,
-      isClient: dto.isClient ?? existing.isClient,
-      advertiserId:
-        dto.advertiserId === undefined
-          ? existing.advertiserId
-          : dto.advertiserId,
-      leadTypes: dto.leadTypes ?? existing.leadTypes,
-    });
-    const promo = await this.prisma.promo.update({
-      where: { id },
-      data: {
-        ...dto,
-        // Only what the edit carries: a rename must not undo someone's types.
-        isLeads: dto.isLeads === undefined ? undefined : leads.isLeads,
-        leadTypes:
-          dto.leadTypes === undefined && dto.isLeads !== false
-            ? undefined
-            : leads.leadTypes,
-        mediaItems: dto.mediaItems,
-        buttonRows: dto.buttonRows,
-        imageData:
-          dto.imageData !== undefined
-            ? dto.imageData
-            : dto.mediaItems !== undefined || dto.imageUrls !== undefined
-              ? null
-              : undefined,
-        iconId,
-        assignedMemberId,
-        previewText: contentChanged ? promoPreviewText(content) : undefined,
-        previewImageUrl: mediaChanged
-          ? promoPreviewImageUrl({
-              mediaItems: dto.mediaItems ?? existing.mediaItems,
-              imageUrls: dto.imageUrls ?? existing.imageUrls,
-              imageData:
-                dto.imageData !== undefined
-                  ? dto.imageData
-                  : dto.mediaItems !== undefined || dto.imageUrls !== undefined
-                    ? null
-                    : existing.imageData,
-            })
-          : undefined,
-      },
-      select: promoDetailSelect,
+    const promo = await this.prisma.$transaction(async (tx) => {
+      // The leads rule spans fields that parallel edits change apart, so it is
+      // checked against the row while nobody else can change it.
+      await tx.$queryRaw`SELECT 1 FROM "Promo" WHERE "id" = ${id} FOR UPDATE`;
+      const stored = await tx.promo.findUniqueOrThrow({
+        where: { id },
+        select: {
+          isLeads: true,
+          isClient: true,
+          advertiserId: true,
+          leadTypes: true,
+        },
+      });
+      const leads = await leadsFields(tx, existing.workspaceId, {
+        isLeads: dto.isLeads ?? stored.isLeads,
+        isClient: dto.isClient ?? stored.isClient,
+        advertiserId:
+          dto.advertiserId === undefined
+            ? stored.advertiserId
+            : dto.advertiserId,
+        leadTypes: dto.leadTypes ?? stored.leadTypes,
+      });
+      return tx.promo.update({
+        where: { id },
+        data: {
+          ...dto,
+          // Only what the edit carries: a rename must not undo someone's types.
+          isLeads: dto.isLeads === undefined ? undefined : leads.isLeads,
+          leadTypes:
+            dto.leadTypes === undefined && dto.isLeads !== false
+              ? undefined
+              : leads.leadTypes,
+          mediaItems: dto.mediaItems,
+          buttonRows: dto.buttonRows,
+          imageData:
+            dto.imageData !== undefined
+              ? dto.imageData
+              : dto.mediaItems !== undefined || dto.imageUrls !== undefined
+                ? null
+                : undefined,
+          iconId,
+          assignedMemberId,
+          previewText: contentChanged ? promoPreviewText(content) : undefined,
+          previewImageUrl: mediaChanged
+            ? promoPreviewImageUrl({
+                mediaItems: dto.mediaItems ?? existing.mediaItems,
+                imageUrls: dto.imageUrls ?? existing.imageUrls,
+                imageData:
+                  dto.imageData !== undefined
+                    ? dto.imageData
+                    : dto.mediaItems !== undefined || dto.imageUrls !== undefined
+                      ? null
+                      : existing.imageData,
+              })
+            : undefined,
+        },
+        select: promoDetailSelect,
+      });
     });
     return presentPromo(promo);
   }
