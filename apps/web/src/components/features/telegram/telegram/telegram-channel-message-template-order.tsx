@@ -7,6 +7,7 @@ import type {
 } from "@telegram-system/shared";
 import { Input, Select } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useMessageTemplateText } from "./use-message-template-text";
 
 export function TelegramChannelMessageTemplateOrder({
   channels,
@@ -31,8 +32,9 @@ export function TelegramChannelMessageTemplateOrder({
   onGroupLabelsChange: (labels: Record<string, string>) => void;
   onGroupHeaderTemplateChange: (value: string) => void;
 }) {
+  const { say } = useMessageTemplateText();
   const networkLabel = (channel: TelegramMessageTemplateChannelSource) =>
-    channel.networkGroups[0]?.name || "No network";
+    channel.networkGroups[0]?.name || say("messageTemplates.order.noNetwork");
   const groupLabel = (channel: TelegramMessageTemplateChannelSource) =>
     groupLabels[channel.id]?.trim() ||
     (groupMode === "NETWORK" ? networkLabel(channel) : "");
@@ -85,8 +87,8 @@ export function TelegramChannelMessageTemplateOrder({
               label={channel.title}
               size="xs"
               decorative
-              bordered={false}
-              className="mr-1 inline-flex !h-5 !w-5 !rounded-none !bg-transparent"
+              plain
+              className="mr-1 inline-flex !h-5 !w-5"
             />
           ) : (
             `${channel.emojiSource} `
@@ -95,10 +97,10 @@ export function TelegramChannelMessageTemplateOrder({
         </span>
         {groupChannels && groupMode === "CUSTOM" ? (
           <Input
-            aria-label={`Group for ${channel.title}`}
+            aria-label={say("messageTemplates.order.groupFor", { name: channel.title })}
             className="w-36"
             maxLength={80}
-            placeholder="Group, e.g. Business"
+            placeholder={say("messageTemplates.order.groupExample")}
             value={groupLabels[channel.id] || ""}
             onChange={(event) =>
               onGroupLabelsChange({
@@ -110,8 +112,8 @@ export function TelegramChannelMessageTemplateOrder({
         ) : null}
         <button
           type="button"
-          aria-label={`Move ${channel.title} up`}
-          title="Move up"
+          aria-label={say("messageTemplates.order.moveUp", { name: channel.title })}
+          title={say("messageTemplates.order.up")}
           disabled={index === 0}
           onClick={() => move(channel.id, -1)}
           className="inline-flex size-9 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-35"
@@ -120,8 +122,8 @@ export function TelegramChannelMessageTemplateOrder({
         </button>
         <button
           type="button"
-          aria-label={`Move ${channel.title} down`}
-          title="Move down"
+          aria-label={say("messageTemplates.order.moveDown", { name: channel.title })}
+          title={say("messageTemplates.order.down")}
           disabled={index === channels.length - 1}
           onClick={() => move(channel.id, 1)}
           className="inline-flex size-9 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-35"
@@ -134,12 +136,9 @@ export function TelegramChannelMessageTemplateOrder({
 
   return (
     <section className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
-      <div>
-        <h3 className="text-sm font-medium text-white">Channel order</h3>
-        <p className="text-xs text-neutral-400">
-          Move channels into the order you want in the message.
-        </p>
-      </div>
+      <h3 className="text-sm font-medium text-white">
+        {say("messageTemplates.order.title")}
+      </h3>
       {groupChannels && groupMode === "NETWORK" ? (
         <div className="space-y-2">
           {networkGroups.map((group, groupIndex) => {
@@ -157,8 +156,8 @@ export function TelegramChannelMessageTemplateOrder({
                       label={group.label}
                       size="xs"
                       decorative
-                      bordered={false}
-                      className="!h-5 !w-5 !rounded-none !bg-transparent"
+                      plain
+                      className="!h-5 !w-5"
                     />
                   ) : (
                     <span aria-hidden="true">
@@ -166,7 +165,7 @@ export function TelegramChannelMessageTemplateOrder({
                     </span>
                   )}
                   <Input
-                    aria-label={`Group name for ${group.label}`}
+                    aria-label={say("messageTemplates.order.groupName", { name: group.label })}
                     className="h-8 flex-1"
                     maxLength={80}
                     value={group.label}
@@ -184,8 +183,8 @@ export function TelegramChannelMessageTemplateOrder({
                   </span>
                   <button
                     type="button"
-                    aria-label={`Move ${group.label} group up`}
-                    title="Move group up"
+                    aria-label={say("messageTemplates.order.groupUp", { name: group.label })}
+                    title={say("messageTemplates.order.groupUpShort")}
                     disabled={groupIndex === 0}
                     onClick={() => moveGroup(groupIndex, -1)}
                     className="inline-flex size-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-35"
@@ -194,8 +193,8 @@ export function TelegramChannelMessageTemplateOrder({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Move ${group.label} group down`}
-                    title="Move group down"
+                    aria-label={say("messageTemplates.order.groupDown", { name: group.label })}
+                    title={say("messageTemplates.order.groupDownShort")}
                     disabled={groupIndex === networkGroups.length - 1}
                     onClick={() => moveGroup(groupIndex, 1)}
                     className="inline-flex size-8 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-35"
@@ -220,19 +219,14 @@ export function TelegramChannelMessageTemplateOrder({
           checked={groupChannels}
           onChange={(event) => onGroupChannelsChange(event.target.checked)}
         />
-        <span>
-          Group channels
-          <span className="block text-xs text-neutral-400">
-            Keep related channels together under a heading.
-          </span>
-        </span>
+        <span>{say("messageTemplates.order.group")}</span>
       </label>
       {groupChannels ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs text-neutral-400">
-            Group by
+            {say("messageTemplates.order.groupBy")}
             <Select
-              aria-label="Group channels by"
+              aria-label={say("messageTemplates.order.groupByLabel")}
               className="mt-1"
               value={groupMode}
               onChange={(event) =>
@@ -242,17 +236,17 @@ export function TelegramChannelMessageTemplateOrder({
               }
             >
               <option value="NETWORK" data-icon-emoji="🗂️">
-                Network
+                {say("messageTemplates.order.network")}
               </option>
               <option value="CUSTOM" data-icon-emoji="✏️">
-                Custom name
+                {say("messageTemplates.order.custom")}
               </option>
             </Select>
           </label>
           <label className="text-xs text-neutral-400">
-            Group heading
+            {say("messageTemplates.order.heading")}
             <Input
-              aria-label="Group heading"
+              aria-label={say("messageTemplates.order.heading")}
               className="mt-1"
               maxLength={160}
               placeholder="{{group}} — {{count}} saved channels"

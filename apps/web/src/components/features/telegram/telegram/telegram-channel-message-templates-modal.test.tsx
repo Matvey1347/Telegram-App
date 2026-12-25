@@ -345,6 +345,28 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(emoji.closest("[class*='grid-cols-[auto_minmax(0,1fr)]']")).not.toBeNull();
   });
 
+  it("speaks Russian on the Prices tab and keeps only the variables hint", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      russian: true,
+      channels: [{ id: "channel-1", title: "Channel One" } as TelegramChannel],
+    });
+    await user.click(await screen.findByText("All Channels"));
+    await user.click(screen.getByRole("tab", { name: "О канале" }));
+    expect(screen.getByRole("switch", { name: "Ссылка TgStat" })).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Название-ссылка" })).toBeVisible();
+    expect(screen.queryByText(/Show TgStat only/)).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: "Цены" }));
+    expect(screen.getByText("Валюта в сообщении")).toBeVisible();
+    expect(screen.getByText("Форматы в сообщении")).toBeVisible();
+    expect(screen.queryByText(/Uncheck a format|proportionally/)).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Предложение" }));
+    expect(screen.getByText("Округление цен")).toBeVisible();
+    expect(screen.getByText(/Подстановки: \{\{bundle_rows\}\}/)).toBeVisible();
+    expect(screen.queryByText(/Internal CPM uses|Package totals|Applies only/)).toBeNull();
+  });
+
   it("keeps the editor's Send and Save buttons in the window footer", async () => {
     mocks.design = "v2";
     const user = userEvent.setup();

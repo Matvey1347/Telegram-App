@@ -6,23 +6,7 @@ import { CustomSelect, FormField, Input } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import type { TelegramChannelMessageTemplatePriceMode } from "./telegram-channel-message-template-format";
 import { TelegramTextEditor } from "./telegram-text-editor";
-
-const roundingOptions: Array<{
-  value: TelegramMessageTemplatePriceRounding;
-  label: string;
-}> = [
-  { value: "NONE", label: "Exact prices" },
-  { value: "NEAREST_5", label: "Round to nearest 5" },
-  { value: "NEAREST_10", label: "Round to nearest 10" },
-];
-
-const priceModeOptions: Array<{
-  value: TelegramChannelMessageTemplatePriceMode;
-  label: string;
-}> = [
-  { value: "PUBLIC", label: "Sales / public CPM" },
-  { value: "INTERNAL_CPM", label: "Internal CPM" },
-];
+import { useMessageTemplateText } from "./use-message-template-text";
 
 export function TelegramChannelMessageTemplatePriceOptions({
   productNames,
@@ -63,6 +47,16 @@ export function TelegramChannelMessageTemplatePriceOptions({
   onBundleBasePriceOverridesChange: (value: Record<string, string>) => void;
   onBundleOfferTemplateChange: (value: string) => void;
 }) {
+  const { say } = useMessageTemplateText();
+  const roundingOptions = [
+    { value: "NONE", label: say("messageTemplates.prices.exact") },
+    { value: "NEAREST_5", label: say("messageTemplates.prices.round5") },
+    { value: "NEAREST_10", label: say("messageTemplates.prices.round10") },
+  ];
+  const priceModeOptions = [
+    { value: "PUBLIC", label: say("messageTemplates.prices.modePublic") },
+    { value: "INTERNAL_CPM", label: say("messageTemplates.prices.modeInternal") },
+  ];
   const [activeTab, setActiveTab] = useState<"formats" | "offer">("formats");
   const updateRecord = (
     current: Record<string, string>,
@@ -80,11 +74,11 @@ export function TelegramChannelMessageTemplatePriceOptions({
       <div
         className="flex gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1"
         role="tablist"
-        aria-label="Price settings"
+        aria-label={say("messageTemplates.prices.settings")}
       >
         {[
-          ["formats", "Formats"],
-          ["offer", "Offer settings"],
+          ["formats", say("messageTemplates.prices.formatsTab")],
+          ["offer", say("messageTemplates.prices.offerTab")],
         ].map(([id, label]) => (
           <button
             key={id}
@@ -105,11 +99,8 @@ export function TelegramChannelMessageTemplatePriceOptions({
       {activeTab === "formats" ? (
         <fieldset className="min-w-0">
           <legend className="text-sm font-medium text-white">
-            Formats to include
+            {say("messageTemplates.prices.include")}
           </legend>
-          <p className="mt-0.5 text-xs text-neutral-400">
-            Uncheck a format to hide it in every channel.
-          </p>
           <div className="mt-3 space-y-2">
             {productNames.map((name) => {
               const checked = !excludedProductNames.includes(name);
@@ -136,9 +127,9 @@ export function TelegramChannelMessageTemplatePriceOptions({
                     {name}
                   </label>
                   <Input
-                    aria-label={`Display name for ${name}`}
+                    aria-label={say("messageTemplates.prices.displayName", { name })}
                     value={productNameOverrides[name] || ""}
-                    placeholder={`Display as “${name}”`}
+                    placeholder={say("messageTemplates.views.displayAs", { name })}
                     onChange={(event) =>
                       onProductNameOverridesChange(
                         updateRecord(
@@ -150,11 +141,11 @@ export function TelegramChannelMessageTemplatePriceOptions({
                     }
                   />
                   <CurrencyAmountInput
-                    aria-label={`Package total for ${name}`}
+                    aria-label={say("messageTemplates.prices.packageTotal", { name })}
                     currency={productCurrencies[name]}
                     inputMode="decimal"
                     value={bundleBasePriceOverrides[name] || ""}
-                    placeholder="Auto total"
+                    placeholder={say("messageTemplates.prices.autoTotal")}
                     disabled={!bundleOfferEnabled}
                     onChange={(event) =>
                       onBundleBasePriceOverridesChange(
@@ -173,7 +164,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
             })}
             {!productNames.length ? (
               <span className="text-xs text-neutral-500">
-                Select channels to load their formats.
+                {say("messageTemplates.views.noFormats")}
               </span>
             ) : null}
           </div>
@@ -181,7 +172,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-4">
-            <FormField label="Price calculation">
+            <FormField label={say("messageTemplates.prices.calculation")}>
               <CustomSelect
                 value={priceMode}
                 searchable={false}
@@ -192,12 +183,8 @@ export function TelegramChannelMessageTemplatePriceOptions({
                   )
                 }
               />
-              <p className="mt-1.5 text-xs text-neutral-400">
-                Internal CPM uses the calculated internal placement price.
-                Missing internal prices are shown as an em dash.
-              </p>
             </FormField>
-            <FormField label="Price rounding">
+            <FormField label={say("messageTemplates.prices.rounding")}>
               <CustomSelect
                 value={priceRounding}
                 searchable={false}
@@ -208,33 +195,24 @@ export function TelegramChannelMessageTemplatePriceOptions({
                   )
                 }
               />
-              <p className="mt-1.5 text-xs text-neutral-400">
-                Applies only to the generated message; saved channel prices stay
-                unchanged.
-              </p>
             </FormField>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
               <input
                 type="checkbox"
-                aria-label="Add package offer"
+                aria-label={say("messageTemplates.prices.package")}
                 className="mt-0.5 h-4 w-4 accent-blue-500"
                 checked={bundleOfferEnabled}
                 onChange={(event) =>
                   onBundleOfferEnabledChange(event.target.checked)
                 }
               />
-              <span>
-                <span className="block text-sm font-medium text-white">
-                  Add package offer
-                </span>
-                <span className="block text-xs text-neutral-400">
-                  Show totals and a discount for placement in every channel.
-                </span>
+              <span className="block text-sm font-medium text-white">
+                {say("messageTemplates.prices.package")}
               </span>
             </label>
-            <FormField label="Package discount, %">
+            <FormField label={say("messageTemplates.prices.discount")}>
               <Input
-                aria-label="Package discount, %"
+                aria-label={say("messageTemplates.prices.discount")}
                 inputMode="numeric"
                 disabled={!bundleOfferEnabled}
                 value={bundleDiscountPercent}
@@ -246,7 +224,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
               />
             </FormField>
           </div>
-          <FormField label="Package offer text">
+          <FormField label={say("messageTemplates.prices.offerText")}>
             <TelegramTextEditor
               value={bundleOfferTemplate}
               disabled={!bundleOfferEnabled}
@@ -255,16 +233,12 @@ export function TelegramChannelMessageTemplatePriceOptions({
               onChange={onBundleOfferTemplateChange}
             />
             <p className="mt-1.5 text-xs text-neutral-400">
-              Use {"{{bundle_rows}}"} for all formats, or {"{{format}}"},{" "}
-              {"{{price}}"}, {"{{currency}}"} and {"{{original_price}}"} for one
-              format. {"{{channel_count}}"} and {"{{discount_percent}}"} are
-              also available.
+              {say("messageTemplates.prices.tokens", {
+                tokens:
+                  "{{bundle_rows}}, {{format}}, {{price}}, {{original_price}}, {{currency}}, {{channel_count}}, {{discount_percent}}",
+              })}
             </p>
           </FormField>
-          <p className="text-xs text-neutral-500 lg:col-span-2">
-            Package totals are summed automatically. Enter a value beside a
-            format only when you want to set its original total manually.
-          </p>
         </div>
       )}
     </div>
