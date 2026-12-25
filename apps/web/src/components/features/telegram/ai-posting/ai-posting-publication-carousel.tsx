@@ -129,10 +129,12 @@ export function AiPostingPublicationCarousel({
   const failure = slot?.failureIndex === undefined ? undefined : run.failures[slot.failureIndex];
   const key = `${run.id}:${index}`;
   const saved = post ? isSaved(post) : true;
+  // The new design has no media retry: a post without ready media goes to the bot as text.
+  const textOnly = v2 && Boolean(post && mediaReadiness(post) !== "READY");
   const botDraft = {
     title: post?.title ?? "",
     text: edits[key] ?? post?.text ?? "",
-    imageUrls: post?.imageUrl ? [post.imageUrl] : [],
+    imageUrls: post?.imageUrl && !textOnly ? [post.imageUrl] : [],
     buttonRows: [],
   };
   const changedText = post ? hasUnsavedText(run, index, post) : false;
@@ -302,7 +304,7 @@ export function AiPostingPublicationCarousel({
                     : (post.mediaFailureCode && failureMessage[post.mediaFailureCode]) ||
                       "Текст сохранён. Не удалось подготовить медиа.")
                 : failureMessage[post.mediaFailureCode ?? ""] ?? failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED}
-              {!v2 && " Для одобрения, сохранения черновика и отправки нужно изображение."}
+              {v2 ? " В бота уйдёт только текст." : " Для одобрения, сохранения черновика и отправки нужно изображение."}
             </p>
           )}
 
@@ -333,7 +335,7 @@ export function AiPostingPublicationCarousel({
               variant="primary"
               className="min-h-10 min-w-fit whitespace-nowrap px-4"
               draft={botDraft}
-              prepareDraft={channelId && post.imageUrl && watermarkPreview ? async () => {
+              prepareDraft={channelId && post.imageUrl && watermarkPreview && !textOnly && !(v2 && !post.imagePreviewUrl) ? async () => {
                 if (!post.imagePreviewUrl)
                   throw new Error("У этого фото нет оригинала без водяного знака. Обновите медиа, чтобы отправить его с новым знаком.");
                 const { enabled, size, opacity, x, y, glass, look } = watermarkPreview;
@@ -347,7 +349,7 @@ export function AiPostingPublicationCarousel({
                   throw new Error("Не удалось подготовить изображение с текущим водяным знаком.");
                 }
               } : undefined}
-              disabled={processing || pending || !mediaReady}
+              disabled={processing || pending || (!v2 && !mediaReady)}
             />
             {!v2 && <Button
               type="button"
