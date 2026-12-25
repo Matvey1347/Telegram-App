@@ -474,7 +474,7 @@ const RU_SETUP: typeof EN_SETUP = {
     action: "Подключить рабочего бота",
   },
 };
-function applicationLabel(type: TelegramBotApplicationType, ru: boolean) {
+function applicationLabel(type: TelegramBotApplicationType, ru = false) {
   if (type === "FINANCE") return "Finance";
   return ru ? "Доступ" : "Access";
 }
