@@ -51,12 +51,5 @@ describe('advertiser Telegram identity (task 9889)', () => {
       ],
     });
     expect(linked.photoUrl).toBe('data:image/webp;base64,peer');
-    expect(linked.avatarPresentation).toBeNull();
-    const manual = map({
-      ...base,
-      avatarIcon: { id: 'i', type: 'image', name: 'Logo', imageUrl: '/logo.png' },
-    });
-    expect(manual.avatarPresentation).toMatchObject({ type: 'image', id: 'i' });
-    expect(manual).not.toHaveProperty('avatarIcon');
   });
 });

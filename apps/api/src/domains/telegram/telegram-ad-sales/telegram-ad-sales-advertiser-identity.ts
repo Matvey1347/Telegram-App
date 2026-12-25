@@ -11,7 +11,6 @@ import {
   TelegramAdvertiserContactType,
   TelegramCrmContactStage,
 } from '@prisma/client';
-import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   legacyAdvertiserLifecycleStage,
@@ -105,7 +104,6 @@ export function mapAdvertiser(
   const {
     stage,
     crmPeers,
-    avatarIcon,
     _count,
     telegramPhotoUrl,
     telegramPhotoCheckedAt: _telegramPhotoCheckedAt,
@@ -116,7 +114,6 @@ export function mapAdvertiser(
     ...legacySettings,
     telegramUserId: crmPeers?.[0]?.telegramUserId ?? null,
     photoUrl: advertiserPhotoUrl({ crmPeers, telegramPhotoUrl }),
-    avatarPresentation: iconToResolvedEmoji(avatarIcon),
     status: legacyAdvertiserStatus(stage, hasActiveDeal),
     lifecycleStage: legacyAdvertiserLifecycleStage(stage),
     totalRevenueInPrimaryCurrency: decimalToString(settings.totalRevenueInPrimaryCurrency),

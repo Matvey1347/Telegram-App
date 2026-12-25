@@ -9,9 +9,6 @@ export const telegramAdvertiserCompatibilityInclude = {
     take: 1,
     select: { telegramUserId: true, photoUrl: true },
   },
-  avatarIcon: {
-    select: { id: true, type: true, name: true, emoji: true, imageUrl: true },
-  },
   _count: {
     select: {
       sales: {
