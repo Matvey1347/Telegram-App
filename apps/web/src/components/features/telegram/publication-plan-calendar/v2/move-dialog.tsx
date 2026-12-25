@@ -14,6 +14,7 @@ import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramPostKeys, telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
+import { adTopWarning } from "../../telegram/ad-top-notice";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
 import { calendarDays, combineCalendar, offset, requestRanges, type Event } from "./calendar-data";
 import { canMove, moveOne, targetTime } from "./calendar-move";
@@ -82,8 +83,11 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
   const target = targetTime(day,time,zone);
   const same = day===calendarDateKey(scheduledAt,zone) && time===event.time;
   const busy = new Set(near.filter(e=>e.time===time).map(e=>e.channelId));
+  // A post under a sold ad gets a precise warning instead of the general one; the move stays possible.
+  const adWarning = kind==="CONTENT" && target ?
+    adTopWarning(batches.flatMap(b=>b.placements),channelId,target,zone,ru) : null;
   for (const batch of batches) {
-    for (const a of batch.placements) {
+    for (const a of adWarning ? [] : batch.placements) {
       const start = Date.parse(a.publishedAt??a.scheduledAt);
       if (target && a.id!==event.id && a.topMinutes && Date.parse(target)>=start &&
         Date.parse(target)<start+60000*a.topMinutes) busy.add(a.channelId);
@@ -152,6 +156,7 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
       <label>{ru?"Своё время":"Custom time"}<TimeInput value={time} onChange={e=>setTime(e.target.value)}/></label>
       <p className="text-sm text-neutral-500">{times.length ? (ru?"Показано свободное время. Своё можно поставить любое.":"Free time is shown. You can set any time of your own.") :
         (ru?"Свободных мест в этот день нет. Поставь своё время или выбери другой день.":"No free places on this day. Set your own time or choose another day.")}</p>
+      {adWarning && <p role="alert" className="text-amber-300">{adWarning}</p>}
       {busy.size>0 && <p role="alert" className="text-amber-300">{ru?"Пересечение с другим выходом":"Overlaps another publication"} · {[...busy].map(name).join(", ")}</p>}
       {stale && !sale.isLoading && <p role="alert">{ru?"Обнови данные сделки":"Refresh the deal before moving it"}</p>}
       {outcomes(move.error).map(c=><p key={c.managedPostId}>{name(c.telegramChannelId)} · {
