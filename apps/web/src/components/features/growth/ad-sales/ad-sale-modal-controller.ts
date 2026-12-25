@@ -79,7 +79,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
-    pendingDrafts, publishedPostsByPlacement,
+    pendingDrafts, draftId, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
     clearCurrentDraft,
     currentDraft,
@@ -397,10 +397,10 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           managedPostDraft:
             postMode !== "none" &&
             hasPlacementPostContent(placement.managedPostDraft)
-              ? renderAdSaleInviteLink(
+              ? { ...renderAdSaleInviteLink(
                   placement.managedPostDraft!,
                   placement.inviteLinkUrl ?? "",
-                )
+                ), openLink: undefined }
               : null,
           inviteLinkUrl:
             postMode === "none"
@@ -465,7 +465,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
-    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts,
+    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts, draftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,

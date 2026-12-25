@@ -3,8 +3,10 @@
 import { Children, isValidElement, useId, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { uiCopy } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { SelectProps } from "../select";
 import { OptionIcon } from "../select-shared";
 import { Modal } from "./modal";
@@ -20,7 +22,10 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
   const options = Children.toArray(props.children).filter(isValidElement<Option>).map(({ props: p }, index) => {
     const label = Children.toArray(p.children).join("");
     const meta = p["data-option-meta"];
-    const icon = <OptionIcon iconEmoji={p["data-icon-emoji"]} iconUrl={p["data-icon-url"]} fallback={p["data-icon-fallback"]} />;
+    // `data-icon` is the saved icon itself: an emoji, a custom emoji or a picture. It never reaches the DOM.
+    const saved = p["data-icon"] as unknown as ResolvedEmoji | null | undefined;
+    const icon = saved ? <IconAvatar icon={saved} size="xs" plain bordered={false} decorative /> :
+      <OptionIcon iconEmoji={p["data-icon-emoji"]} iconUrl={p["data-icon-url"]} fallback={p["data-icon-fallback"]} />;
     return { index, label, meta, icon, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
   });
   const [value, setValue] = useState(String(props.defaultValue ?? options[0]?.value ?? ""));
