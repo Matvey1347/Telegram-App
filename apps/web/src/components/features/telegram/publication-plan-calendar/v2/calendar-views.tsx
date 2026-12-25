@@ -10,6 +10,7 @@ import { TelegramEntityAvatar } from "../../telegram/telegram-entity-avatar";
 import { groupDealEvents, dealGroupAmount } from "../publication-calendar-deal-groups";
 import { offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
 import s from "./calendar-views.module.css";
+import { channelName } from "@/lib/channel-name";
 
 export type ViewProps = {
   withPosts?: boolean;
@@ -85,8 +86,8 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
       const posts = mine.filter(e => e.kind === "CONTENT");
       const items = [...mine,...slots.filter(slot => slot.channelId === c.id)].sort((a,b) => a.time.localeCompare(b.time));
       return <div key={c.id} className={s.channel}>
-        <Link aria-label={c.title} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
-        <div className="min-w-0"><b>{c.title}</b><div className={s.places}>
+        <Link aria-label={channelName(c.title)} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
+        <div className="min-w-0"><b>{channelName(c.title)}</b><div className={s.places}>
           {items.map(item => "state" in item ?
             <button key={item.slotId} data-warning={item.top} onClick={() => p.add(d,item)}>
               {item.time}{item.top && (ru ? " топ" : " top")}</button> :
@@ -144,7 +145,7 @@ export function CalendarViews(p: ViewProps) {
         <span className={s.info}><b>{title || (ru?"Без названия":"Untitled")}</b><small>
           {alert && <><strong>{alert}</strong> · </>}
           {!p.partial && regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
-          {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
+          {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channelName(channels[0]?.title)}
           {formatAd(first) && " · " + formatAd(first)}
         </small></span>
         {!regular && <EventPill event={first} ru={ru}/>}

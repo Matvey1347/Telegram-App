@@ -12,6 +12,7 @@ import { Direction } from "./direction";
 import { FilterChips } from "./filters";
 import { Detail } from "./window";
 import styles from "./money.module.css";
+import { channelName } from "@/lib/channel-name";
 
 const categoryName = (t: Transaction) => t.categoryRef?.name ?? t.category;
 const shown = (t: Transaction) => t.displayAmount ?? { amount: String(t.amount), currency: t.currency };
@@ -77,7 +78,7 @@ export function Ledger({ model: m }: { model: FinanceOverview }) {
           {detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
         <b className="mt-2 block text-[15px] font-[640] wrap-anywhere">{detail.description || categoryName(detail)}</b>
         <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(detail.date, i18n, m.timezone), detail.account?.name,
-          detail.description && categoryName(detail), detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(", ")}</p>
+          detail.description && categoryName(detail), detail.member?.user.name, channelName(detail.telegramChannel?.title)].filter(Boolean).join(", ")}</p>
       </div>
     </Detail>}
     {query.data && <FinancePagination data={query.data.pagination} loading={query.isFetching}

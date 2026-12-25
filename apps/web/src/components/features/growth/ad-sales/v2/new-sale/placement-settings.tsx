@@ -10,6 +10,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { NewSale } from "./shared";
+import { channelName } from "@/lib/channel-name";
 
 export function updatePlacement(sale: NewSale, key: string, change: (placement: SalePlacementDraft) => SalePlacementDraft) {
   sale.setPlacements(current => current.map(placement => placement.key === key ? change(placement) : placement));
@@ -26,7 +27,7 @@ export function PlacementSettings({ sale, channels, prices, timeTouchedRef, onEd
   return <StepFold title={t("newSale.eachPlacement", { count: sale.placements.length })}>
     {sale.placements.map(placement => {
       const channel = channels.find(item => item.id === placement.channelId);
-      const name = channel?.title ?? placement.channelId, label = (what: string) => `${what}: ${name}, ${placement.date}`;
+      const name = channel ? channelName(channel.title) : placement.channelId, label = (what: string) => `${what}: ${name}, ${placement.date}`;
       const products = sale.productsByChannelId[placement.channelId] ?? [];
       return <section key={placement.key} aria-label={`${name}, ${placement.date}`} className="border-t border-neutral-800 py-3">
         <div className="mb-2 flex items-center gap-2 text-[15px] font-[600]"><StepAvatar size="sm" name={name} url={channel?.photoUrl} channel />{name}</div>

@@ -20,6 +20,7 @@ import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sal
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
 import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
+import { channelName } from "@/lib/channel-name";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
@@ -67,7 +68,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
     return () => window.clearInterval(timer);
   }, [props.sales]);
   const ru = i18n?.locale === "ru";
-  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channel.title]));
+  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channelName(channel.title)]));
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };
   return (
     <div className="space-y-4">

@@ -12,6 +12,7 @@ import { calendarDateKey } from "../publication-calendar-index";
 import { EventMarker } from "../publication-calendar-slot-modal";
 import { Avatar, dateLabel, formatAd, type ViewProps } from "./calendar-views";
 import type { Event } from "./calendar-data";
+import { channelName } from "@/lib/channel-name";
 
 export function EventDetails({ group, p, close, edit }: {
   group: Event[]; p: ViewProps; close: () => void; edit: (e:Event)=>void;
@@ -27,7 +28,7 @@ export function EventDetails({ group, p, close, edit }: {
   });
   const title = kind==="AD" ? (ru?"Реклама":"Ad") : kind==="VP" ? (ru?"ВП":"VP") : (ru?"Посты":"Posts");
   const vp = kind==="VP" && !!group[0].crossPromotionPlanId;
-  const publishers = group.map(e=>p.channels.find(c=>c.id===e.channelId)?.title??e.channelId);
+  const publishers = group.map(e=>channelName(p.channels.find(c=>c.id===e.channelId)?.title)||e.channelId);
   return <Modal open onClose={close} title={title}>
     {(vp ? group.slice(0,1) : group).map(e=>{
       const channel = p.channels.find(c=>c.id===e.channelId);
@@ -37,7 +38,7 @@ export function EventDetails({ group, p, close, edit }: {
       const path = "/telegram-posts/"+encodeURIComponent(e.channelId);
       return <section key={e.id} className="grid gap-3 border-b border-neutral-800 py-4">
         <div className="flex items-center gap-3">{channel && <Avatar channel={channel}/>}
-          <div className="min-w-0 wrap-anywhere"><b>{e.title||title}</b><p>{vp ? publishers.join(", ") : channel?.title} · {dateLabel(day,ru)}, {e.time}</p></div>
+          <div className="min-w-0 wrap-anywhere"><b>{e.title||title}</b><p>{vp ? publishers.join(", ") : channelName(channel?.title)} · {dateLabel(day,ru)}, {e.time}</p></div>
         </div>
         {kind!=="CONTENT" && <EventMarker event={e}/>}
         {formatAd(e) && <p>{ru?"Формат":"Format"} · {formatAd(e)}</p>}

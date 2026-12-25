@@ -16,6 +16,7 @@ import { postHref } from "./day-schedule";
 import { initials, NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
+import { channelName } from "@/lib/channel-name";
 
 const FIRST_CHANNELS = 5;
 const PLACE_KINDS = ["sale", "mutual-promotion", "post"];
@@ -49,7 +50,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
   const actionsFor = (id: string) => postableChannels.some((channel) => channel.id === id)
     ? actions : actions.filter(({ kind }) => kind === "mutual-promotion");
-  const titleOf = (id: string) => channels.find((channel) => channel.id === id)?.title ?? "";
+  const titleOf = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title);
   const dateText = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
   const dayName = (key: string, long = false) => key === days[0]
@@ -102,16 +103,17 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
           {board.columns.map((time, index) => <span key={time} className={styles.time} data-current={index === current || undefined} data-start={index === Math.max(0, current - 1) || undefined}>{time}</span>)}
           {rows.map(({ channelId, cells }) => {
             const channel = channels.find(({ id }) => id === channelId)!;
+            const name = channelName(channel.title);
             return [
-              <Link key={channelId} href={`/telegram/channels/${channelId}`} prefetch={false} className={styles.who} aria-label={channel.title} title={channel.title}>
+              <Link key={channelId} href={`/telegram/channels/${channelId}`} prefetch={false} className={styles.who} aria-label={name} title={name}>
                 <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
               </Link>,
               ...cells.map((cell, index) => (
                 <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}>
-                  {cell.items.map((item) => entry(item, channel.title))}
+                  {cell.items.map((item) => entry(item, name))}
                   {cell.free.map(({ at, underTop }) => {
                     const time = channelLocalTime(at, timezone);
-                    const label = `${channel.title}, ${time}: ${underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free")}`;
+                    const label = `${name}, ${time}: ${underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free")}`;
                     return (
                       <button key={at} type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={label} title={label}
                         disabled={!actionsFor(channelId).length} onClick={() => { setPlace({ channelId, at }); setPlaceOpen(true); }}>

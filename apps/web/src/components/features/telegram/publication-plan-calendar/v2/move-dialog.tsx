@@ -20,6 +20,7 @@ import { calendarDays, combineCalendar, offset, requestRanges, type Event } from
 import { canMove, moveOne, targetTime } from "./calendar-move";
 import { dateLabel, type ViewProps } from "./calendar-views";
 import s from "./calendar-views.module.css";
+import { channelName } from "@/lib/channel-name";
 
 type Props = {
   p: ViewProps; event: Event; initial: string; zone: string;
@@ -40,7 +41,8 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
   const dashboard = workspaceCan(workspace?.access,"dashboard.view");
   const siblings = event.deliveries?.filter(d=>d.scheduledAt===scheduledAt) ?? [];
   const ids = [...new Set([channelId,...siblings.map(d=>d.channelId)])].sort();
-  const name = (id:string) => (p.allChannels??p.channels).find(c=>c.id===id)?.title ?? id;
+  const titleOf = (id:string) => (p.allChannels??p.channels).find(c=>c.id===id)?.title;
+  const name = (id:string) => channelName(titleOf(id)) || id;
   const occupancy = useQueries({
     queries:Array.from({length:Math.ceil(ids.length/20)},(_,i)=>ids.slice(20*i,20*i+20)).map(group=>({
       queryKey:dashboard ? keys.dashboard(workspace?.id??"",group,range) : keys.occurrencesByChannels(group,range),
