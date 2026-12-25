@@ -19,6 +19,7 @@ import { useAppShellState } from "../use-app-shell-state";
 import { BottomBar } from "./bottom-bar";
 import { createMenuFor } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
+import { CreateWindowHost } from "./create-window-host";
 import { NavigationV2 } from "./navigation-v2";
 import { ThemeChoice } from "./theme-choice";
 import { useSlidePanel } from "./use-slide-panel";
@@ -61,6 +62,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
       canChoose={shell.canViewFinance}
       loadRates={pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
     >
+      <CreateWindowHost pathname={pathname}>
       <div className={styles.shell}>
         <PullToRefresh refreshing={refreshing} onRefresh={refresh} />
         <div className={styles.backdrop} data-open={menuOpen} aria-hidden="true" onClick={closeMenu} />
@@ -165,6 +167,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
         <BottomBar pathname={pathname} access={access} createOpen={createOpen} onCreate={openCreate} />
         <CreateSheet open={createOpen} actions={createActions} onClose={() => setCreateOpen(false)} />
       </div>
+      </CreateWindowHost>
     </FinanceDisplayProvider>
   );
 }
