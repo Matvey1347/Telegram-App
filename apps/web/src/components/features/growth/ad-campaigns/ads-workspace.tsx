@@ -559,6 +559,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         title={editingPromo ? "Edit Promo" : "Create Promo"}
         initial={editingPromo ?? undefined}
         defaultIsClient={promoTab === "client"}
+        defaultIsLeads={promoTab === "leads"}
         saving={promoAction.pending}
         onClose={() => {
           setPromoFormOpen(false);
