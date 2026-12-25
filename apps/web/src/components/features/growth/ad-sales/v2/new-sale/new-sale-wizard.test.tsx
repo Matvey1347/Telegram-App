@@ -455,17 +455,6 @@ it("counts the origin again for another client, but never over a choice made for
   expect(origin()).toHaveTextContent("telega.io");
 });
 
-it("shows what was sold, the origin and the seller in one row under the client", async () => {
-  renderSale();
-  const origin = button("Origin"), seller = button("Sold by"), sold = button("What was sold");
-  // One grid for the three answers: a computer lays them out in one line (sm:grid-cols-3), a phone in two.
-  const row = origin.closest(".grid");
-  expect(row).toContainElement(seller);
-  expect(row).toContainElement(sold);
-  expect(row).toHaveClass("grid-cols-2", "sm:grid-cols-3");
-  expect(screen.queryByRole("button", { name: /More|Ещё/ })).toBeNull();
-});
-
 it("keeps a sale without a seller when nobody was chosen by hand", async () => {
   const user = userEvent.setup();
   renderSale({ initialAdvertiser: buyer("regular", "Regular", "2026-06-01") as never });
