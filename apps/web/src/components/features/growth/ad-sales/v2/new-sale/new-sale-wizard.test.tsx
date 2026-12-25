@@ -506,7 +506,7 @@ it("counts the origin again for another client, but never over a choice made for
   expect(origin()).toHaveTextContent("telega.io");
 });
 
-it.each([["New (internal)", "New"], ["New (external)", "External"]])("closes the origin %s as %s and keeps the full name in the list", async (full, short) => {
+it.each([["New (internal)", "New"], ["New (external)", "External"], ["Collaborator.pro", "Collaborator"]])("closes the origin %s as %s and keeps the full name in the list", async (full, short) => {
   const user = userEvent.setup();
   renderSale();
   await user.click(button("Origin"));

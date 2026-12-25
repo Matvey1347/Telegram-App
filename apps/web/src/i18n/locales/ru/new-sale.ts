@@ -21,6 +21,7 @@ const newSale = {
   "newSale.origin.DIRECT_EXTERNAL": "Новая (внешняя)",
   "newSale.originShort.DIRECT": "Новая",
   "newSale.originShort.DIRECT_EXTERNAL": "Внешняя",
+  "newSale.originShort.COLLABORATOR_PRO": "Collaborator",
   "newSale.origin.REPEAT": "Повторная",
   "newSale.origin.ADSELL_IO": "adsell.io",
   "newSale.origin.COLLABORATOR_PRO": "Collaborator.pro",

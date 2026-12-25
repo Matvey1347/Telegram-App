@@ -7,8 +7,8 @@ const near = (a, b) => Math.abs(a - b) <= 2;
 const right = (box) => box.x + box.width;
 /** What the closed «Origin» shows and what its list calls the same choice. */
 const ORIGINS = {
-  en: [['New', 'New (internal)'], ['External', 'New (external)'], ['Repeat', 'Repeat'], ['adsell.io', 'adsell.io'], ['Collaborator.pro', 'Collaborator.pro'], ['telega.io', 'telega.io']],
-  ru: [['Новая', 'Новая (внутренняя)'], ['Внешняя', 'Новая (внешняя)'], ['Повторная', 'Повторная'], ['adsell.io', 'adsell.io'], ['Collaborator.pro', 'Collaborator.pro'], ['telega.io', 'telega.io']],
+  en: [['New', 'New (internal)'], ['External', 'New (external)'], ['Repeat', 'Repeat'], ['adsell.io', 'adsell.io'], ['Collaborator', 'Collaborator.pro'], ['telega.io', 'telega.io']],
+  ru: [['Новая', 'Новая (внутренняя)'], ['Внешняя', 'Новая (внешняя)'], ['Повторная', 'Повторная'], ['adsell.io', 'adsell.io'], ['Collaborator', 'Collaborator.pro'], ['telega.io', 'telega.io']],
 };
 
 module.exports = {
@@ -78,8 +78,11 @@ module.exports = {
     // Every origin is readable in the closed field; the list keeps the full names.
     for (const [locale, names] of Object.entries(ORIGINS)) {
       if (locale === 'ru') {
+        await db.user.update({ where: { email: marker + '@example.test' }, data: { locale: 'ru' } });
         await page.context().addCookies([{ name: 'telegram-system-locale', value: 'ru', url: ORIGIN }]);
         await page.goto(ORIGIN + '/ad-sales/sales?create-new=sale');
+        // The window left by the reload is kept as a draft.
+        await page.locator('dialog[open]').getByRole('button', { name: 'Начать заново' }).click({ timeout: 60000 });
       }
       const button = page.locator('dialog[open]').getByRole('button', { name: locale === 'ru' ? 'Откуда' : 'Origin', exact: true });
       await button.waitFor({ timeout: 60000 });

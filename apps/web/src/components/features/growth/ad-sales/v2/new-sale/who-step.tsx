@@ -80,7 +80,7 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
           sale.setSaleOrigin(event.target.value as TelegramAdSaleOrigin);
         }}>
           {adSaleOriginOptions.map(option => <option key={option.value} value={option.value} data-icon-emoji={option.iconEmoji} data-icon-url={option.iconUrl}
-            data-selected-label={option.value === "DIRECT" || option.value === "DIRECT_EXTERNAL" ? t(`newSale.originShort.${option.value}`) : undefined}>
+            data-selected-label={option.value === "DIRECT" || option.value === "DIRECT_EXTERNAL" || option.value === "COLLABORATOR_PRO" ? t(`newSale.originShort.${option.value}`) : undefined}>
             {t(`newSale.origin.${option.value}`)}</option>)}
         </Select>
       </StepField>}
