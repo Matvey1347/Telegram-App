@@ -27,6 +27,7 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
+import { assertOwnPosts, withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -179,6 +180,7 @@ export async function updatePlacement(
   // Validate before any Telegram reschedule. Recheck in the write transaction
   // to reject allocations added concurrently with this financial edit.
   await guardFinance(operations.prisma);
+  await assertOwnPosts(operations.prisma, placement, dto);
   const product =
     dto.telegramAdProductId === undefined || dto.telegramAdProductId === null
       ? null
@@ -584,14 +586,15 @@ export async function detachManagedPost(
   placementId: string,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
+  const row = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
     include: {
       managedPost: true,
       paymentAllocations: { include: { payment: true } },
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = withOwnPosts(row);
   if (placement.managedPost && placement.managedPost.status === TelegramManagedPostStatus.PUBLISHED) {
     throw new BadRequestException('Published managed post cannot be detached');
   }

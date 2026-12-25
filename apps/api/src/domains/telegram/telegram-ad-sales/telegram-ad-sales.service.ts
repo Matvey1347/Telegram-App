@@ -71,6 +71,7 @@ import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
 import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
@@ -254,12 +255,14 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
         telegramAdSaleId: saleId,
       },
       include: {
-        managedPost: { select: { status: true, scheduledAt: true } },
+        managedPost: {
+          select: { workspaceId: true, status: true, scheduledAt: true },
+        },
       },
     });
     if (!placement)
       throw new NotFoundException('Telegram ad sale placement not found');
-    return placement;
+    return withOwnPosts(placement);
   }
   private async resolvePrimaryCurrency(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
