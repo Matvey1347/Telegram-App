@@ -10,7 +10,7 @@ import type { ChannelActions } from "./channel-menu-v2";
 import { ChannelWindowsV2 } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
-import { networkName } from "./network-name";
+import { networkAbout, networkName } from "./network-name";
 import { NetworkFiguresV2 } from "./network-figures-v2";
 import { type ChannelText, useChannelText } from "./use-channel-text";
 
@@ -66,10 +66,11 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
   const byId = new Map(channels?.map((channel) => [channel.id, channel]));
   const channel = channelId ? byId.get(channelId) : undefined;
   const members = network.channels.map((channel) => channel.id).join();
+  const about = networkAbout(network, text);
   return (
     <Modal open title={networkName(network, text)} closeLabel={t("Закрыть", "Close")} onClose={onClose}>
       <div className={styles.sheet}>
-        {network.description ? <p className={styles.note}>{network.description}</p> : null}
+        {about ? <p className={styles.note}>{about}</p> : null}
         <h3 className={styles.heading}>{t("Каналы сети", "Network channels")}</h3>
         {network.channels.map((member) => {
           const full = byId.get(member.id);

@@ -23,6 +23,7 @@ const channelsV2 = {
   "channelsV2.createNetwork": "Create network",
   "channelsV2.connectAccount": "Connect account",
   "channelsV2.allChannels": "All channels",
+  "channelsV2.allChannelsAbout": "All own channels with analytics or financial activity",
   "channelsV2.waitingToJoin": "Waiting to join",
   "channelsV2.spent": "Spent",
   "channelsV2.spentAds": "Advertising",
