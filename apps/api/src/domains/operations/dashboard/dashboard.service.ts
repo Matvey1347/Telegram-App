@@ -365,7 +365,6 @@ export class DashboardService {
     const cpas = periodCampaigns.map((c) => dec(c.cpa)).filter((x) => x > 0);
     const rankedCampaigns = periodCampaigns.filter(
       (campaign) =>
-        campaign.joinedCount > 0 &&
         dec(campaign.priceInPrimaryCurrency) > 0 &&
         campaign.cpa !== null,
     );

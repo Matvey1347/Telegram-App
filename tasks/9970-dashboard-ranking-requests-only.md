@@ -3,7 +3,7 @@ id: 9970
 title: Рейтинги дашборда не видят кампании, где есть только заявки
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 35
 depends: [9953]
 links:
