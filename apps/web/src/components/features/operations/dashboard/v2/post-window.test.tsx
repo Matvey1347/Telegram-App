@@ -52,7 +52,7 @@ describe("post window of the day board", () => {
     expect(api.deleteManagedPost).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     await waitFor(() => expect(close).toHaveBeenCalled());
-    expect(api.deleteManagedPost).toHaveBeenCalledWith("city", "p1");
+    expect(api.deleteManagedPost).toHaveBeenCalledWith("city", "p1", { onlyUnpublished: true });
   });
 
   it("stays open and says why when the move is refused", async () => {

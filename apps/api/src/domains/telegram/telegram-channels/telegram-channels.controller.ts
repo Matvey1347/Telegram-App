@@ -430,9 +430,13 @@ export class TelegramChannelsController {
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
+    /** "true": refuse a post that went out while the caller still showed it as planned. */
+    @Query('onlyUnpublished') onlyUnpublished?: string,
   ) {
     await this.authorization.require(user.sub, 'posts.deleteAny');
-    return this.service.deleteManagedPost(user.sub, id, postId);
+    return this.service.deleteManagedPost(user.sub, id, postId, {
+      onlyUnpublished: onlyUnpublished === 'true',
+    });
   }
 
   @Get(':id/ad-analyses')
@@ -584,7 +588,10 @@ export class TelegramChannelsController {
     response.send(buffer);
   }
 
-  @Delete(':id') async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  @Delete(':id') async remove(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+  ) {
     await this.authorization.require(user.sub, 'channels.deleteAny');
     return this.service.remove(user.sub, id);
   }
