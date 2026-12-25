@@ -27,6 +27,7 @@ import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-change
 import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
 import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
+import { publicScheduleFailure } from './cross-promotion-save-refusal';
 import { StructuredHttpException } from '../../../common/http/structured-http-error';
 
 const removalUnconfirmed = () =>
@@ -184,19 +185,7 @@ export class CrossPromotionPlanSchedulingService {
           `Posts of an unrecorded partner post could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
         );
       await this.plans.releaseAddition(userId, id, claim).catch(() => undefined);
-      if (error instanceof HttpException) {
-        const response = error.getResponse();
-        if (
-          typeof response === 'object' &&
-          'code' in response &&
-          response.code === 'TELEGRAM_POST_PUBLISH_FAILED'
-        )
-          throw new BadRequestException({
-            code: 'TELEGRAM_POST_PUBLISH_FAILED',
-            message: 'Telegram could not schedule this post. Check its status before trying again.',
-          });
-      }
-      throw error;
+      throw publicScheduleFailure(error);
     }
   }
 

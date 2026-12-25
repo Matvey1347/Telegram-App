@@ -16,6 +16,7 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
   CreateCrossPromotionPlanDto,
+  ScheduleCrossPromotionPlanDto,
   SaveCrossPromotionPlacementsDto,
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
@@ -31,6 +32,10 @@ import {
   nextPublisherDeletionAt,
   replacementPlanFields,
 } from './cross-promotion-plan-input';
+import {
+  pendingPlacementRows,
+  validatePendingPlacements,
+} from './cross-promotion-pending-placement';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore, type ReschedulingClaim } from './cross-promotion-plan-placement.store';
@@ -112,8 +117,9 @@ export class CrossPromotionPlansService {
     await validatePlanInput(this.prisma, workspaceId, dto);
   }
 
-  async create(userId: string, dto: CreateCrossPromotionPlanDto, id?: string) {
+  async create(userId: string, dto: ScheduleCrossPromotionPlanDto, id?: string) {
     const workspaceId = await this.workspace(userId);
+    await validatePendingPlacements(this.prisma, workspaceId, dto);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const publishers = await this.prisma.telegramChannel.findMany({
       where: { workspaceId, id: { in: normalized.publisherChannelIds } },
@@ -198,6 +204,11 @@ export class CrossPromotionPlansService {
           nextDueAt: firstLifecycleAt(dto),
           baselineTargetCounters,
           baselinePublisherSubscribers,
+          ...(dto.pendingPlacements?.length && {
+            pendingPlacements: {
+              create: pendingPlacementRows(workspaceId, dto.pendingPlacements),
+            },
+          }),
         },
       });
     });
