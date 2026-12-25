@@ -471,7 +471,7 @@ export function TelegramChannelMessageTemplateEditor({
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
         <Card className="min-w-0 space-y-4">
           <div className="grid items-end gap-2 sm:grid-cols-[40px_minmax(0,1fr)]">
-            <FormField label="Emoji">
+            <FormField label={say("messageTemplates.editor.emoji")}>
               <IconPicker
                 compact
                 iconId={iconId || null}
@@ -483,15 +483,15 @@ export function TelegramChannelMessageTemplateEditor({
                   setIconPresentation(presentation ?? null);
                 }}
                 allowImages={false}
-                buttonLabel="Choose emoji"
+                buttonLabel={say("messageTemplates.editor.chooseEmoji")}
                 iconOnly
               />
             </FormField>
-            <FormField label="Name (optional)">
+            <FormField label={say("messageTemplates.editor.name")}>
               <Input
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="All channels price list"
+                placeholder={say("messageTemplates.editor.namePlaceholder")}
               />
             </FormField>
           </div>
@@ -603,8 +603,7 @@ export function TelegramChannelMessageTemplateEditor({
             (channel) => !channel.inviteLinks.length,
           ) ? (
             <p className="text-sm text-amber-300">
-              Some channels have no invite link. Add one in the channel menu
-              before sending.
+              {say("messageTemplates.editor.noInviteLink")}
             </p>
           ) : null}
           {sendError ? (
@@ -612,8 +611,7 @@ export function TelegramChannelMessageTemplateEditor({
           ) : null}
           {save.isError ? (
             <p className="text-sm text-rose-300">
-              Could not save this template. Check the selected channels and
-              invite links.
+              {say("messageTemplates.editor.saveFailed")}
             </p>
           ) : null}
         </Card>
@@ -621,17 +619,17 @@ export function TelegramChannelMessageTemplateEditor({
           {sourceQuery.isFetching ? (
             <TelegramChannelMessageTemplatePreviewSkeleton />
           ) : sourceQuery.isError ? (
-            <ErrorState text="Could not load current channel data for the preview." />
+            <ErrorState text={say("messageTemplates.editor.previewFailed")} />
           ) : stableSourceIds.length ? (
             <TelegramPostPreview
-              channelTitle={title.trim() || "Generated channel list"}
+              channelTitle={title.trim() || say("messageTemplates.editor.previewName")}
               text={renderedText}
               imageUrls={[]}
               customEmojiPacks={channelAvatarEmojiPacks.data?.packs ?? []}
             />
           ) : (
             <Card className="text-sm text-neutral-400">
-              Select channels or a network to build the Telegram preview.
+              {say("messageTemplates.editor.previewEmpty")}
             </Card>
           )}
           {v2 ? null : (
