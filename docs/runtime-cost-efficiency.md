@@ -611,6 +611,25 @@ Proofreading is an explicit CRM editor action with one budgeted AI operation.
 Opening the editor does not dispatch a generation request. Recovery reuses the
 original operation ID. The established AI result retention applies.
 
+### Client Telegram photos (task 9889)
+
+`TelegramAdvertiserPhotoService` has no timer and no startup pass. The sale
+list and the advertiser list hand it the clients they just returned without a
+photo; clients with a photo, a manual picture or no username cost nothing. A
+pass takes at most 20 clients: one advertiser read, one CRM peer read by
+username (workspace-scoped, case-insensitive) and one update per copied photo.
+Only clients still empty reach Telegram: one account read, then at most three
+`resolvePrivatePeerReference` calls per workspace per two minutes on the CRM
+runtime connection, never the publication queue; an account that does not
+publish is chosen first. `telegramPhotoCheckedAt` is claimed before each call
+and allows the next one after seven days; a Telegram failure returns the
+claim and pauses the workspace for an hour. Process memory (at most 5000 ids)
+keeps a settled client quiet for six hours, so a repeated page open adds no
+query. Only one pass per workspace runs at a time. Disabled by having no
+connected CRM-sync account (the CRM copy still works with the transport
+closed). At 1000 photo-less clients the backlog drains three per two minutes
+of actual use.
+
 ### CRM conversation history deletion
 
 Deletion uses the connected Telegram account and runs only after explicit

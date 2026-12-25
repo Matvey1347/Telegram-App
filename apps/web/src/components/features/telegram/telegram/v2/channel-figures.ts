@@ -53,7 +53,6 @@ export function channelFigures(channel: TelegramChannel) {
   const schedule = preview?.bookingSchedule;
   const owned = Boolean(channel.adminLinks?.length);
   const connection = preview?.systemBotConnection;
-  const stats = channel.sourceHealth?.syncIncludeChannelStats;
   return {
     owned,
     currency,
@@ -61,6 +60,9 @@ export function channelFigures(channel: TelegramChannel) {
     subscribers: preview?.audience?.subscribersCount ?? channel.currentSubscribersCount ?? null,
     month: preview?.audienceTrend?.metrics.subscribers ?? null,
     payback: paybackOf(economics),
+    // The two parts of `payback.spent`, each counted the way `channelSpend` counts it.
+    purchase: channelSpend(economics?.purchasePrice, 0),
+    adSpend: channelSpend(0, economics?.adSpend),
     conversionUnavailable: Boolean(economics?.conversionUnavailable),
     rateMissing: Boolean(economics?.rateNote || pricing?.rateNote),
     priceCurrency: pricing?.currency || currency,
@@ -72,7 +74,6 @@ export function channelFigures(channel: TelegramChannel) {
     pending: schedule?.pendingJoinRequests ?? null,
     viewRate: preview?.audience?.viewRate ?? null,
     reactionRate: preview?.audience?.reactionRate ?? null,
-    stale: Boolean(stats?.isStale && stats.autoSyncEnabled),
   };
 }
 
