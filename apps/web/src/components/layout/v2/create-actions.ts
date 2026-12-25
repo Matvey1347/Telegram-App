@@ -42,9 +42,11 @@ export function createMenuFor(access: Parameters<typeof createActionsFor>[0]): C
     .map((action) => action.kind === "mutual-promotion" ? { ...action, label: "navigation.create.promotion" } : action);
 }
 
-/** The same window, opened with this channel and time filled in. */
+/** The same window, opened with this channel and time, or only this day, filled in. */
 export function createHrefForSlot({ kind, href }: Pick<CreateAction, "kind" | "href">, slot: CreateSlot) {
   const params = createSlotParams(slot);
+  // The post editor has no day without a time, so there the plain window opens.
+  if (kind === "post" && slot.channelId === null) return href;
   if (kind !== "post") return `${href}&${params}`;
   // Posts live under their channel, and the bare address would open the last used one.
   params.set(CREATE_PARAM, kind);

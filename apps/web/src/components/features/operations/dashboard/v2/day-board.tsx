@@ -6,7 +6,7 @@ import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -31,7 +31,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
   const [showAll, setShowAll] = useState(false);
-  const [place, setPlace] = useState<CreateSlot | null>(null);
+  const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const board = useMemo(

@@ -1,5 +1,13 @@
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 
+// The block list is proven on PostgreSQL in telegram-crm-conversation-deletion.postgres.spec.ts.
+jest.mock('./telegram-crm-blocked-chats', () => ({
+  guardCrmBlockedChats: jest.fn(async () => ({
+    blocked: new Set<string>(),
+    allowedAt: new Map<string, Date>(),
+  })),
+}));
+
 const dialog = {
   peer: {
     telegramUserId: '42',
@@ -114,7 +122,10 @@ describe('TelegramCrmDialogBatchWriter', () => {
   });
 
   it('imports the same bot conversation for separate accounts without creating a sales contact', async () => {
-    const botDialog = { ...dialog, peer: { ...dialog.peer, isBot: true as const } };
+    const botDialog = {
+      ...dialog,
+      peer: { ...dialog.peer, isBot: true as const },
+    };
     const tx = {
       telegramAdCrmWorkspaceSettings: {
         findUnique: jest.fn().mockResolvedValue({ importTagIds: [] }),
@@ -163,14 +174,14 @@ describe('TelegramCrmDialogBatchWriter', () => {
       workspaceId: 'workspace-1',
       accountId: 'account-1',
       dialogs: [botDialog],
-      autoContact: { ownerMemberId: "member-1", createdByUserId: "user-1" },
+      autoContact: { ownerMemberId: 'member-1', createdByUserId: 'user-1' },
       advanceCheckpoint,
     });
     await writer.store({
       workspaceId: 'workspace-1',
       accountId: 'account-2',
       dialogs: [botDialog],
-      autoContact: { ownerMemberId: "member-1", createdByUserId: "user-1" },
+      autoContact: { ownerMemberId: 'member-1', createdByUserId: 'user-1' },
       advanceCheckpoint,
     });
 

@@ -8,6 +8,7 @@ import { AccountPreview } from "./finance-format";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { transactionAvatar } from "./transaction-avatar";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { LinkedAdSaleDateSummary, linkedAdSaleEditable } from "./linked-ad-sale-transaction";
 
 export function FinanceTransactionRow({
@@ -24,6 +25,9 @@ export function FinanceTransactionRow({
   readOnly?: boolean;
   timezone?: string;
 }) {
+  const i18n = useOptionalI18n();
+  const category = transaction.categoryRef?.name || transaction.category;
+  const title = transaction.description || transaction.categoryRef?.name || (i18n?.t("common.financeRow.transaction") ?? "Transaction");
   const linkedPayment = transaction.adSalePayment;
   const canEditLinked = linkedPayment && linkedAdSaleEditable(linkedPayment);
   const signed = (amount: number | string) => String(transaction.type === "expense" ? -Number(amount) : amount);
@@ -44,28 +48,26 @@ export function FinanceTransactionRow({
         />
         <div className="min-w-0">
           <div className="truncate font-medium text-white">
-            {transaction.description ||
-              transaction.categoryRef?.name ||
-              "Transaction"}
+            {title}
           </div>
           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-neutral-500">
             <span className="flex min-w-0 items-center gap-1">
               <IconAvatar
                 icon={transaction.categoryRef?.iconPresentation}
-                label={transaction.categoryRef?.name || transaction.category}
+                label={category}
                 size="xs"
                 bordered={false}
                 className="!h-3.5 !w-3.5 !bg-transparent text-[10px]"
               />
               <span className="truncate">
-                {transaction.categoryRef?.name || transaction.category}
+                {category}
               </span>
             </span>
             <span aria-hidden="true">·</span>
             <span className="flex min-w-0 items-center gap-1">
               <IconAvatar
                 icon={transaction.account?.iconPresentation}
-                label={transaction.account?.name || "Account"}
+                label={transaction.account?.name || (i18n?.t("common.financeRow.account") ?? "Account")}
                 size="xs"
                 bordered={false}
                 className="!h-3.5 !w-3.5 !bg-transparent text-[10px]"
@@ -74,7 +76,7 @@ export function FinanceTransactionRow({
             </span>
             {!transaction.adSalePayment && (<>
               <span aria-hidden="true">·</span>
-              <span className="shrink-0">{formatDate(transaction.date, undefined, timezone)}</span>
+              <span className="shrink-0">{formatDate(transaction.date, i18n?.locale, timezone)}</span>
             </>)}
           </div>
           <LinkedAdSaleDateSummary transaction={transaction} timezone={timezone} />
