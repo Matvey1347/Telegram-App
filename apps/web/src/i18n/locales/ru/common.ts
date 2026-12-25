@@ -1,15 +1,25 @@
+import workspaceSettings from "./workspace-settings";
+import workspaceRoles from "./workspace-roles";
+import channelWindows from "./channel-windows";
+import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
 import newSale from "./new-sale";
+import moneyForms from "./money-forms";
 
 const common = {
   ...agents,
   ...newSale,
+  ...workspaceSettings,
+  ...workspaceRoles,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
+  ...channelWindows,
+  ...channelsV2,
   "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
   "adSale.unpaidBalance": "Получено {received}, не оплачено {outstanding}",
   "adSale.dealKind": "Тип сделки",
@@ -184,7 +194,9 @@ const common = {
   "aiSection.limit_reached": "Лимит достигнут: новая генерация остановлена, готовые посты публикуются.",
   "aiSection.limit_scope": "Финансовый бот и подписка ChatGPT в лимит не входят.",
   "aiSection.agents": "Агенты",
+  ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
@@ -226,6 +238,17 @@ const common = {
   "crmInbox.swipe.delete": "Удалить",
   "crmInbox.select.edit": "Изменить",
   "crmInbox.select.done": "Готово",
+  "crmInbox.select.editShort": "Изм.",
+  "crmInbox.folders.label": "Статусы чатов",
+  "crmInbox.folders.all": "Все",
+  "crmInbox.filter": "Фильтр",
+  "crmInbox.filter.unread": "Непрочитанные",
+  "crmInbox.filter.tag": "Тег",
+  "crmInbox.search": "Поиск",
+  "crmInbox.empty.title": "Все переписки в одном месте",
+  "crmInbox.empty.hint": "Выберите чат, чтобы прочитать или ответить.",
+  "crmInbox.archive.open": "Архив чатов",
+  "crmInbox.archive.back": "Вернуться к чатам",
   "crmInbox.select.count": "Выбрано: {count}",
   "crmInbox.bulk.deleteTitle": "Удалить чаты: {count}",
   "crmInbox.bulk.close": "Закрыть",
@@ -655,6 +678,18 @@ const common = {
     "Пост партнёра нельзя обновить: изменилось его время или посты. Откройте ВП и повторите.",
   "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
     "ВП изменилась после запуска этого обновления, поэтому старый текст не применён. Откройте её и обновите пост заново.",
+  "telegramPosts.errors.adSaleCheckoutFailed":
+    "Не удалось подготовить рекламные посты.",
+  "telegramPosts.errors.adSaleCheckoutPostFailed":
+    "Не удалось создать рекламный пост.",
+  "telegramPosts.errors.adSaleCheckoutScheduleFailed":
+    "Не удалось запланировать рекламный пост.",
+  "telegramPosts.errors.adSaleCheckoutTimePassed":
+    "Время публикации прошло. Опубликуйте пост из карточки сделки.",
+  "telegramPosts.errors.adSaleCheckoutPlacementGone":
+    "Размещение удалено или отменено.",
+  "telegramPosts.errors.adSaleCheckoutNeedsCheck":
+    "Проверьте пост перед повторной отправкой.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;

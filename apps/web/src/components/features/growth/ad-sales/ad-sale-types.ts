@@ -5,8 +5,11 @@ export type SalePlacementDraft = {
   channelId: string;
   date: string;
   time: string;
-  /** The time the window put here itself and whether it is known to be free. Void once `time` differs. Never sent. */
-  autoTime?: { time: string; free: boolean; /** For how many channels it was found free. */ channels?: number };
+  /**
+   * The time the window put here itself and whether it is known to be free; void once `time` differs.
+   * `null`: a person chose the time. Missing only in drafts older than this mark: the time waits for a person to confirm it. Never sent.
+   */
+  autoTime?: { time: string; free: boolean; /** For how many channels it was found free. */ channels?: number } | null;
   timezone: string;
   productId: string;
   expectedViews: number | null;

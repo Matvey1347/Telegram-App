@@ -155,7 +155,7 @@ export function TelegramPostsPageClient({
   };
   // Wait for the channel route: `/telegram-posts` first redirects to the last used channel.
   useCreateRequest(["post"], (_, slot) => {
-    if (!slot) return startNewPost();
+    if (!slot?.channelId) return startNewPost();
     // The slot stays in the address: Next remounts this page when its query changes, which would drop state.
     router.replace(buildTelegramPostsUrl({ channelId, postView: "editor", extraParams: createSlotParams(slot) }));
   }, Boolean(routeChannelIdValue && channel && !slotRejected));

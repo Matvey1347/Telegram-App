@@ -4,9 +4,13 @@ import type { SalePlacementDraft } from "./ad-sale-types";
 export const isTimeOpen = (item: SalePlacementDraft) =>
   !item.telegramPostId && item.autoTime?.time === item.time;
 
-/** An open time that is not known to be free is not an answer yet. */
+/** A time from a draft older than the mark: the window may have put it there, so a person confirms it once. It is never moved. */
+export const isTimeUnconfirmed = (item: SalePlacementDraft) =>
+  !item.telegramPostId && item.autoTime === undefined;
+
+/** An open time that is not known to be free is not an answer yet, and neither is an unconfirmed one. */
 export const isTimeUnanswered = (item: SalePlacementDraft) =>
-  isTimeOpen(item) && !item.autoTime!.free;
+  isTimeUnconfirmed(item) || isTimeOpen(item) && !item.autoTime!.free;
 
 const same = (items: readonly SalePlacementDraft[]) =>
   items.length > 0 && items.every((item) => item.time === items[0].time);
@@ -26,10 +30,11 @@ export function inheritedPlacementTime({ current, channelId, date, slot, byDay }
   const day = current.filter((item) => item.date === date);
   const source = same(current) ? current : byDay && same(day) ? day : [];
   const time = source[0]?.time ?? slot.time ?? "12:00";
+  if (source.length && day.some(isTimeUnconfirmed)) return { time, autoTime: undefined };
   const chosen = source.length
     ? day.length > 0 && !day.some(isTimeOpen)
     : !current.length && Boolean(slot.time) && date === slot.date && (!slot.channelId || slot.channelId === channelId);
-  return chosen ? { time } : { time, autoTime: { time, free: false } };
+  return { time, autoTime: chosen ? null : { time, free: false } };
 }
 
 /**

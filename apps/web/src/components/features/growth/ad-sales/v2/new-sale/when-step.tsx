@@ -10,13 +10,15 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { zoneLabel } from "@/lib/zone-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
-import { isTimeUnanswered } from "../../ad-sale-placement-time";
+import { isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { PlacementSettings } from "./placement-settings";
 import { isTimeWrong } from "./sale-problems";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
 import { DAYS_AHEAD, saleDays, type FreeTimes } from "./use-free-times";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
+
+const timesOf = (items: readonly { time: string }[]) => [...new Set(items.map(item => item.time))].sort().join(", ");
 
 export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }: {
   sale: NewSale;
@@ -39,13 +41,29 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
   const [timesChoice, setTimesByDay] = useState<boolean | null>(null);
   const timesByDay = timesChoice ?? (timeDates.length > 1 && !timeOf());
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
-  const { today, free, status, pending } = freeTimes;
+  const { today, free, status, problemAt, pending } = freeTimes;
   const near = [0, 1, 2, 3, 4, 5].map(days => shiftDay(today, days));
 
   const chooseTime = (time: string, date?: string) => {
     onEdit();
     if (date) setTimesByDay(true);
-    sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, time, autoTime: undefined } : item));
+    sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, time, autoTime: null } : item));
+  };
+  /** The times of an older draft are only a proposal: one tap keeps them all, also when the days differ. */
+  const unconfirmed = placements.filter(isTimeUnconfirmed);
+  const keepTimes = () => <Chip disabled={pending} onClick={() => {
+    onEdit();
+    setOwnTime(false);
+    sale.setPlacements(current => current.map(item => isTimeUnconfirmed(item) ? { ...item, autoTime: null } : item));
+  }}>{t("newSale.keepTime", { time: timesOf(unconfirmed) })}</Chip>;
+  /** It is clear at once whether the places are still there. */
+  const fromDraft = (items: typeof placements) => {
+    const where = (problem: "taken" | "past") => items.filter(item => problemAt(item.channelId, item.date, item.time) === problem)
+      .map(item => `${channels.find(channel => channel.id === item.channelId)?.title ?? item.channelId}, ${dayLabel(i18n, item.date, today)} ${item.time}`).join("; ");
+    const taken = where("taken"), past = where("past");
+    return <StepHint>{t("newSale.draftTime", { time: timesOf(items) })}
+      {taken && <span className="block text-rose-300">{t("newSale.draftTimeTaken", { where: taken })}</span>}
+      {past && <span className="block text-rose-300">{t("newSale.draftTimePast", { where: past })}</span>}</StepHint>;
   };
   const setFormat = (name: string, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => {
     const product = !date || item.date === date ? productsByChannelId[item.channelId]?.find(candidate => candidate.name === name) : undefined;
@@ -60,20 +78,24 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
   };
   const times = (date?: string) => {
     const days = date ? [date] : timeDates, list = free(days), key = status(days);
+    const old = on(date).filter(isTimeUnconfirmed);
     // An unanswered time is nobody's: it is neither shown nor accepted.
-    const value = on(date).some(isTimeUnanswered) ? "" : timeOf(date), own = ownTime || !pending && !list.includes(value);
+    const value = on(date).some(isTimeUnanswered) ? "" : timeOf(date), own = ownTime || !pending && !old.length && !list.includes(value);
     return <StepGroup key={`time-${date}`} title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}${date ? ` · ${dayLabel(i18n, date, today)}` : ""}`}
       hint={key && t(key, { days: DAYS_AHEAD })}>
       <div className="nx-chips">
+        {old.length > 0 && old.length === unconfirmed.length && keepTimes()}
         {list.map(time => <Chip key={time} on={!own && value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
         <Chip on={own} onClick={() => setOwnTime(true)}>{own && value && !list.includes(value) ? value : t("newSale.ownTime")}</Chip>
       </div>
+      {old.length > 0 && (old.length === unconfirmed.length ? fromDraft(old) : <StepHint>{t("newSale.draftTime", { time: timesOf(old) })}</StepHint>)}
       {own && <div className="mt-2"><StepField label={t("newSale.ownTime")} invalid={on(date).some(isTimeWrong)}>
         <TimeInput noIcon aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}
           onChange={event => chooseTime(event.target.value, date)} />
       </StepField></div>}
     </StepGroup>;
   };
+  const byDay = timeDates.length > 1 && timesByDay;
   // "1/24" means one hour on top and 24 hours in the feed; other names speak for themselves.
   const formatHint = (name: string) => {
     const [, top, feed] = /^(\d+)\/(\d+)$/.exec(name) ?? [];
@@ -96,7 +118,11 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
       {otherDay && <div className="mt-2 [&_button]:min-h-11"><DateInput aria-label={t("newSale.otherDay")} value=""
         onChange={event => { if (event.target.value) { setDates(addAdSalePlacementDate(dates, event.target.value)); setOtherDay(false); } }} /></div>}
     </StepGroup>
-    {timeDates.length > 1 && timesByDay ? timeDates.map(date => times(date)) : times()}
+    {byDay && !timeDates.some(date => unconfirmed.every(item => item.date === date)) && <StepGroup title={`${t("newSale.time")}, ${zoneLabel(timezone, ru)}`}>
+      <div className="nx-chips">{keepTimes()}</div>
+      {fromDraft(unconfirmed)}
+    </StepGroup>}
+    {byDay ? timeDates.map(date => times(date)) : times()}
     {many && formatsByDay ? dates.map(date => formats(date)) : formats()}
     {many && <StepFold title={t("newSale.differentByDay")}>
       <StepSwitch label={t("newSale.timeByDay")} checked={timesByDay} onChange={setTimesByDay} />

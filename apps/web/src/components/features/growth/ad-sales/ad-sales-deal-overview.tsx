@@ -99,6 +99,8 @@ export type DealOverviewProps = {
   onFreeDeal?: (free: boolean) => void;
   expectedAccount?: ExpectedAccount;
   selectedAdvertiserId: string | null;
+  /** The advertiser chosen in this draft, kept by the modal so it outlives the card. */
+  pickedAdvertiser?: import("@telegram-system/shared").TelegramAdvertiser | null;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
   channels: Map<string, TelegramChannel>;

@@ -7,6 +7,7 @@ import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
+import { TelegramAdSaleCheckoutJob } from './telegram-ad-sale-checkout-job';
 import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
 import { TelegramAdSalesCrmAdvertisersService } from './telegram-ad-sales-crm-advertisers.service';
 import { TelegramAdSalesLeadPriceService } from './telegram-ad-sales-lead-price.service';
@@ -74,6 +75,7 @@ import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracki
     TelegramAdSalesBulkService,
     TelegramAdSalesCheckoutService,
     TelegramAdSalesCheckoutAdmissionService,
+    TelegramAdSaleCheckoutJob,
     TelegramAdSalesEditWorkflowService,
     TelegramAdSalesCrmAdvertisersService,
     TelegramAdSalesCrmSettingsService,
