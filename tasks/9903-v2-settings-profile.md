@@ -3,7 +3,7 @@ id: 9903
 title: "v2: настройки и профиль без промежуточных списков строк"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9903
 depends: []
 origin: owner
@@ -28,3 +28,6 @@ estimate: 1
 Дополнение 25.12: тексты настроек и участников переведены (en, ru; `common.workspace|members|role|
 memberForm|memberMoney.*`, в обоих дизайнах). Без фото в карточке участника и в профиле больше не
 рисуется обрезанная подпись кнопки аватара. Страница `/roles` остаётся английской.
+
+На main: перевод и вкладка участников (ba4ba7f2a; вкладка с карточками — в main под тем же смыслом). Тесты: 5 файлов, 17 тестов зелёные.
+Остаётся отдельной задачей: `/account/me` (telegramUsername / telegramUserAccountIds).
