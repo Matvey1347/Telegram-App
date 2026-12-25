@@ -9,12 +9,19 @@ import {
   returnedToDraftData,
   returnToDraftWhere,
 } from './telegram-managed-post-return-to-draft';
+import {
+  keptByBotData,
+  type NativeCancellationReplacement,
+} from './telegram-managed-post-replacement-recovery';
 import type { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import type { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { managedPostNotFound } from './telegram-posts.errors';
 
-/** Telegram has to confirm the cancellation well before it would publish. */
-const NATIVE_LEAD_MS = 2 * 60_000;
+/**
+ * Telegram has to confirm the cancellation well before it would publish, and an
+ * interrupted one has to be recovered (90 s lease) before that time as well.
+ */
+const NATIVE_LEAD_MS = 5 * 60_000;
 
 type Dependencies = {
   prisma: PrismaService;
@@ -25,6 +32,7 @@ type Dependencies = {
   cancelScheduled: (
     workspaceId: string,
     post: NativeCancellationPost,
+    replacement: NativeCancellationReplacement,
   ) => Promise<string | null | undefined>;
 };
 
@@ -77,7 +85,7 @@ export async function replaceScheduledPost(
   if (+scheduledAt <= Date.now() + (native ? NATIVE_LEAD_MS : 0))
     throw refused('The post is about to go out and can no longer be replaced');
 
-  const cancelled: { claim?: string; sourceId?: string } = {};
+  let cancelled: { claim: string; sourceId: string } | undefined;
   try {
     return await publisher.publishManagedPost(
       workspaceId,
@@ -93,8 +101,10 @@ export async function replaceScheduledPost(
         expectedUpdatedAt: new Date(dto.draftUpdatedAt),
         replaces: {
           cancel: async ({ sourceId }) => {
-            const claim = await deps.cancelScheduled(workspaceId, post);
-            Object.assign(cancelled, { claim, sourceId });
+            const claim = await deps.cancelScheduled(workspaceId, post, {
+              sourceId,
+            });
+            if (claim) cancelled = { claim, sourceId };
           },
           toDraft: async (tx) => {
             await revisions.createManagedPostRevision(
@@ -108,7 +118,7 @@ export async function replaceScheduledPost(
                 id: postId,
                 workspaceId,
                 telegramChannelId: channelId,
-                ...returnToDraftWhere(post, cancelled.claim),
+                ...returnToDraftWhere(post, cancelled?.claim),
               },
               data: returnedToDraftData(false),
             });
@@ -122,7 +132,7 @@ export async function replaceScheduledPost(
     );
   } catch (error) {
     // Out of Telegram's queue, but nothing took its place: the bot sends it.
-    if (cancelled.claim)
+    if (cancelled)
       await prisma.telegramManagedPost.updateMany({
         where: {
           id: postId,
@@ -131,20 +141,7 @@ export async function replaceScheduledPost(
           scheduledAt,
           deliveryClaimOwner: cancelled.claim,
         },
-        data: {
-          sourceType: 'BOT',
-          sourceId: cancelled.sourceId,
-          botOnlySchedule: true,
-          scheduleMode: 'LOCAL',
-          telegramRemoteStatus: 'NONE',
-          telegramScheduledMessageIds: [],
-          deliveryClaimOwner: null,
-          deliveryClaimExpiresAt: null,
-          deliveryNextAttemptAt: null,
-          lastError: null,
-          lastTelegramSyncNote:
-            'The replacement was refused after the native copy was cancelled; scheduled locally for Bot API delivery.',
-        },
+        data: keptByBotData(cancelled.sourceId),
       });
     throw error;
   }

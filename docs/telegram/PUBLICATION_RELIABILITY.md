@@ -99,10 +99,21 @@ A person can put a ready draft in the place of a scheduled post
 old post to drafts and schedules the draft through the bot at the same instant
 and slot, so both can never go out. A native post is cancelled in Telegram first,
 with the ordinary acknowledged cancellation, after every check of the draft and at
-least 2 minutes ahead. If the draft is then refused, the old post keeps its time
-through the bot. An unclear cancellation keeps its fence and schedules nothing. A
-crash between the acknowledgement and the transaction leaves the old post without
-a native copy: repeating the replacement (or the return to drafts) finishes it.
+least 5 minutes ahead. If the draft is then refused, the old post keeps its time
+through the bot.
+
+The intent (`botApiConversionIntent.replacement`) and a 90-second lease
+(`deliveryNextAttemptAt`) are saved with the claim, before Telegram is asked to
+delete anything. If the API dies or loses Telegram's answer, `publish_due` wakes
+at the end of the lease and settles the old post without a person
+(`telegram-managed-post-replacement-recovery.ts`): an acknowledged cancellation,
+or a message absent from the original sender's complete queue and from the
+channel history, makes it a bot post at the same time; a message still in the
+queue or already published stays Telegram's, and the claim is released. Within a
+minute after the time an absent message may be going out, so it is read again
+after that minute. The draft stays a draft. The recovery reads run beside the
+publication pass and never hold it. The same crash in a plain return to drafts
+or a bot conversion is still finished by a person.
 Ads, VP, batch, imported and already started posts are refused. Regression:
 `telegram-managed-post-replacement.postgres.integration.spec.ts`.
 

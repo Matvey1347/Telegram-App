@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
+import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
+import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
 
@@ -111,23 +114,38 @@ integration('A ready draft takes the time of a scheduled post', () => {
     const access = {
       mtprotoChannelReference: () => ({ telegramChatId: '700000001' }),
       isProductionDeliveryRuntime: () => true,
+      isCapabilityStale: () => false,
+      checkBotPublishingAccess: () => Promise.resolve(true),
+      botChatId: () => '-100700000001',
+      telegramMessageUrlsForPost: () => [],
       connectedAccount: () => Promise.resolve({}),
       accountCredentials: () => ({}),
       botTokenForSource: () => Promise.resolve('fixture'),
     } as never;
+    const queue = [{ id: '812', date: at.toISOString(), text: 'Text of old' }];
+    const history: Array<{ id: string; text: string }> = [];
     const mtproto = {
-      getScheduledHistory: () =>
-        Promise.resolve([
-          { id: '812', date: at.toISOString(), text: 'Text of old' },
-        ]),
-      deleteScheduledPost: jest.fn(remove),
+      getScheduledHistory: () => Promise.resolve([...queue]),
+      getManagedPostMessages: () =>
+        Promise.resolve({
+          recentPublishedComplete: true,
+          recentPublished: history,
+        }),
+      deleteScheduledPost: jest.fn(
+        async ({ beforeDelete }: { beforeDelete: () => Promise<void> }) => {
+          await beforeDelete();
+          await remove();
+        },
+      ),
     };
     const groups = { normalizePostGroupNumbering: jest.fn() } as never;
     const revisions = new TelegramManagedPostRevisionStore(db as never);
     const stub = {} as never;
+    const botApi = jest.fn().mockResolvedValue({ message_id: 1005 });
+    const journal = new TelegramManagedPostSendJournalService(db as never);
     const publisher = new TelegramManagedPostPublisherService(
       db as never,
-      new TelegramManagedPostSendJournalService(db as never),
+      journal,
       mtproto as never,
       {
         sourcesForChannel: () =>
@@ -139,15 +157,17 @@ integration('A ready draft takes the time of a scheduled post', () => {
             },
           ]),
       } as never,
-      stub,
+      { call: botApi } as never,
       access,
       new TelegramManagedPostPresentationService(
         new TelegramManagedPostIdentityService(db as never),
       ),
       revisions,
       groups,
-      stub,
-      stub,
+      {
+        persistMediaUrls: () => ({ imageUrls: [], mediaItems: [] }),
+      } as never,
+      { restoreCustomEmojiAfterBotDelivery: jest.fn() } as never,
       new TelegramManagedPostNativeRecoveryStore(db as never),
     );
     const publication = new TelegramManagedPostPublicationService(
@@ -163,7 +183,41 @@ integration('A ready draft takes the time of a scheduled post', () => {
       stub,
       publisher,
     );
+    const worker = new TelegramManagedPostReconciliationService(
+      db as never,
+      mtproto as never,
+      stub,
+      stub,
+      access,
+      stub,
+      stub,
+      stub,
+      stub,
+      new TelegramManagedPostDeliveryDispatcherService(
+        db as never,
+        publisher as never,
+        journal,
+        stub,
+      ),
+    );
     return {
+      queue,
+      history,
+      botApi,
+      /** The ordinary publication pass at this moment, until `done`. */
+      pass: async (now: Date, done: () => Promise<boolean>) => {
+        jest.useFakeTimers({
+          now,
+          doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'],
+        });
+        try {
+          const result = await worker.publishDueLocallyScheduledManagedPosts();
+          for (let i = 0; i < 100 && !(await done()); i++) await tick();
+          return result;
+        } finally {
+          jest.useRealTimers();
+        }
+      },
       deleted: mtproto.deleteScheduledPost,
       replace: (old: Row, draft: Row, scheduledAt = at) =>
         publication.replaceScheduledPost(userId, channelId, old.id, {
@@ -172,6 +226,31 @@ integration('A ready draft takes the time of a scheduled post', () => {
           scheduledAt: scheduledAt.toISOString(),
         }),
     };
+  }
+
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const wakeAt = () =>
+    new DueTaskSchedule(db as never).nextDueAt(
+      'telegram.managed_posts.publish_due',
+    );
+
+  /** The API process dies at Telegram's delete: nothing after it ever runs. */
+  async function crashed(deletedInTelegram: boolean) {
+    const old = await create('old', native);
+    const draft = await create('draft');
+    let died = () => {};
+    const death = new Promise<void>((resolve) => (died = resolve));
+    const run = replacing(() => {
+      if (deletedInTelegram) run.queue.length = 0;
+      died();
+      return new Promise(() => undefined);
+    });
+    void run.replace(old, draft);
+    await death;
+    const lease = (await read(old.id)).deliveryNextAttemptAt!;
+    // The next process knows when to look, without a person.
+    expect(await wakeAt()).toEqual(lease);
+    return { ...run, old, draft, lease: new Date(+lease + 1) };
   }
 
   const expectSwapped = async (old: Row, draft: Row) => {
@@ -272,6 +351,116 @@ integration('A ready draft takes the time of a scheduled post', () => {
 
     expect(deleted).not.toHaveBeenCalled();
     await expectSwapped(old, draft);
+  });
+
+  it.each([
+    ['before the acknowledgement was saved', false, 0],
+    ['after the acknowledgement was saved', true, 0],
+    ['and the API came back only after the time', false, 61_000],
+  ] as const)(
+    'sends the old post once through the bot after a crash %s',
+    async (_name, acknowledged, lateMs) => {
+      const { old, draft, lease, pass, botApi } = await crashed(true);
+      if (acknowledged)
+        await db.telegramManagedPost.update({
+          where: { id: old.id },
+          data: { deliveryClaimOwner: 'native-cancel-acked:fixture' },
+        });
+      const isLocal = async () => (await read(old.id)).scheduleMode === 'LOCAL';
+
+      await pass(lateMs ? new Date(+at + lateMs) : lease, isLocal);
+      expect(await read(old.id)).toMatchObject({
+        status: 'SCHEDULED',
+        scheduledAt: at,
+        sourceId: 'bot',
+        telegramScheduledMessageIds: [],
+        deliveryClaimOwner: null,
+        deliveryNextAttemptAt: null,
+        botApiConversionIntent: null,
+      });
+      expect(botApi).not.toHaveBeenCalled();
+      expect(await wakeAt()).toEqual(at);
+
+      const due = new Date(+at + lateMs);
+      const sent = async () => {
+        const row = await read(old.id);
+        return row.status === 'PUBLISHED' && !row.deliveryClaimOwner;
+      };
+      expect(await pass(due, sent)).toMatchObject({ published: 1 });
+      expect(await pass(due, sent)).toMatchObject({ considered: 0 });
+      expect(botApi).toHaveBeenCalledTimes(1);
+      expect(botApi).toHaveBeenCalledWith(
+        expect.any(String),
+        'sendMessage',
+        expect.objectContaining({ text: 'Text of old' }),
+      );
+      expect((await read(draft.id)).status).toBe('DRAFT');
+    },
+  );
+
+  it('does not touch a replacement that is still running', async () => {
+    const { old, pass, lease } = await crashed(true);
+    const before = await read(old.id);
+    await pass(new Date(+lease - 1_000), () => tick().then(() => false));
+    expect(await read(old.id)).toEqual(before);
+  });
+
+  it('leaves the post to Telegram when the crash came before the cancellation', async () => {
+    const { old, pass, lease, botApi } = await crashed(false);
+    await pass(lease, async () => !(await read(old.id)).deliveryClaimOwner);
+    expect(await read(old.id)).toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'TELEGRAM_NATIVE',
+      telegramScheduledMessageIds: ['812'],
+      deliveryClaimOwner: null,
+      deliveryNextAttemptAt: null,
+      botApiConversionIntent: null,
+    });
+    await pass(new Date(+at + 1_000), () => Promise.resolve(true));
+    expect(botApi).not.toHaveBeenCalled();
+  });
+
+  it('never repeats a post that Telegram already sent', async () => {
+    const { old, pass, history, botApi } = await crashed(true);
+    history.push({ id: '900', text: 'Text of old' });
+    const late = new Date(+at + 61_000);
+    await pass(late, async () => !(await read(old.id)).deliveryClaimOwner);
+    expect((await read(old.id)).scheduleMode).toBe('TELEGRAM_NATIVE');
+    await pass(late, () => Promise.resolve(true));
+    expect(botApi).not.toHaveBeenCalled();
+  });
+
+  it('waits out the seconds in which Telegram may be publishing', async () => {
+    const { old, pass } = await crashed(true);
+    const safe = new Date(+at + 60_000);
+    await pass(
+      new Date(+at + 1_000),
+      async () => +(await read(old.id)).deliveryNextAttemptAt! === +safe,
+    );
+    expect(await read(old.id)).toMatchObject({
+      scheduleMode: 'TELEGRAM_NATIVE',
+      deliveryNextAttemptAt: safe,
+    });
+  });
+
+  it("recovers after Telegram's answer was lost in a live process", async () => {
+    const old = await create('old', native);
+    const draft = await create('draft');
+    const run = replacing(() => {
+      run.queue.length = 0;
+      return Promise.reject(new Error('Lost reply'));
+    });
+    await expect(run.replace(old, draft)).rejects.toThrow('Lost reply');
+    const lease = (await read(old.id)).deliveryNextAttemptAt!;
+    await run.pass(
+      new Date(+lease + 1),
+      async () => (await read(old.id)).scheduleMode === 'LOCAL',
+    );
+    expect(await read(old.id)).toMatchObject({
+      scheduleMode: 'LOCAL',
+      sourceId: 'bot',
+      scheduledAt: at,
+    });
   });
 
   it('changes nothing when the bot already started sending the old post', async () => {
