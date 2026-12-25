@@ -17,9 +17,9 @@ import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
 import { SystemBotProfile } from "../system-bot-profile";
-import { TelegramSupportInbox } from "../telegram-support-inbox";
 import { useSystemBot } from "../use-system-bot";
 import { ManagedBotCard, SystemBotCardV2 } from "./bot-card-v2";
+import { SupportInboxV2 } from "./support-inbox-v2";
 import { botAvatarUrl, botName, botPurpose, botStatus, userName } from "./bot-presentation";
 
 export type BotsV2Props = {
@@ -104,7 +104,7 @@ export function BotsV2(props: BotsV2Props) {
         ]}
       />
       {tab === "support" ? (
-        <TelegramSupportInbox product={product} onProduct={onProduct} />
+        <SupportInboxV2 product={product} onProduct={onProduct} />
       ) : (
         <>
           <Button className="w-full" onClick={onConnect}>
@@ -129,7 +129,12 @@ export function BotsV2(props: BotsV2Props) {
             ) : system.overview.isError ? (
               <ErrorState text="Could not load system bot analytics." onRetry={() => void system.overview.refetch()} />
             ) : null}
-            <QueryContentState
+            {!bots.length && !botsQuery.isLoading && !botsQuery.isError ? (
+              // Nothing to list: one line, and only once it is known there is no system bot either.
+              !systemRuntime && system.overview.isSuccess ? (
+                <p className="text-sm text-neutral-400">{ru ? "Подключённых ботов пока нет." : "No connected bots yet."}</p>
+              ) : null
+            ) : <QueryContentState
               isLoading={botsQuery.isLoading}
               isError={botsQuery.isError}
               isEmpty={!bots.length}
@@ -158,7 +163,7 @@ export function BotsV2(props: BotsV2Props) {
                   />
                 );
               })}
-            </QueryContentState>
+            </QueryContentState>}
           </div>
         </>
       )}

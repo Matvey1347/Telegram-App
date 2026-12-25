@@ -51,6 +51,9 @@ type TelegramPostPreviewProps = {
   buttonRows?: TelegramPostButtonRows;
   customEmojiPacks?: TelegramCustomEmojiPackSummary[];
   compact?: boolean;
+  fitContent?: boolean;
+  /** Replaces the channel pill above the post. */
+  header?: ReactNode;
   /** When the post went out. Without it the preview shows the current time and no date. */
   publishedAt?: string | null;
 };
@@ -74,6 +77,8 @@ export function TelegramPostPreview({
   buttonRows = [],
   customEmojiPacks,
   compact = false,
+  fitContent,
+  header,
   publishedAt,
 }: TelegramPostPreviewProps) {
   const { ensureNamespaces, locale, t } = useI18n();
@@ -137,6 +142,8 @@ export function TelegramPostPreview({
           channelTitle={channelTitle}
           channelPhotoUrl={channelPhotoUrl}
           compact={compact}
+          fitContent={fitContent}
+          header={header}
         >
           {hasContent ? (
             <div className="max-w-full space-y-2">

@@ -3,7 +3,7 @@ id: 9878
 title: "Локальную базу владельца нельзя заменить копией прода"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9878
 depends: []
 links:

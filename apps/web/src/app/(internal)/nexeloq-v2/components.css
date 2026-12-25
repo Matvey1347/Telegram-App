@@ -9,6 +9,8 @@ html[data-design="v2"] .nx-btn[data-variant="primary"]:enabled:active { backgrou
 html[data-design="v2"] .nx-btn[data-variant="secondary"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--nx-ink); }
 html[data-design="v2"] .nx-btn[data-variant="danger"] { background: var(--color-rose-600); }
 html[data-design="v2"] .nx-btn[data-variant="danger-soft"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--color-rose-300); }
+/* An emoji stands on its own in v2: no tile behind it, whichever screen or theme drew it. */
+html[data-design="v2"] [data-emoji] { background: none !important; border-radius: 0 !important; }
 html[data-design="v2"] .nx-field { width: 100%; padding: 12px; font-size: 16px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
@@ -26,27 +28,42 @@ html[data-design="v2"] :has(> [data-app-modal]) { background: #07190f66; backdro
 html[data-design="v2"] .nx-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 92%; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 12px 48px #07190f26; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] { height: 92%; }
 /* Close on the left, the title in the middle of the window, an action of the window on the right. */
-html[data-design="v2"] .nx-head { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto) minmax(72px, 1fr); align-items: center; gap: 12px; min-height: 52px; }
+html[data-design="v2"] .nx-head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); align-items: center; gap: 12px; min-height: 52px; }
 html[data-design="v2"] .nx-head:has(> fieldset:first-child) { display: flex; }
 html[data-design="v2"] .nx-head > button { justify-self: start; }
 html[data-design="v2"] .nx-head > h2 + fieldset > * { justify-self: end; }
 html[data-design="v2"] .nx-head button { color: var(--color-blue-300); font-size: 15px; }
+/* Room for the focus outline: the word itself stays on the edge of the sheet. */
+html[data-design="v2"] .nx-head > button { flex: none; padding-inline: 8px; margin-inline-start: -8px; }
 html[data-design="v2"] .nx-head h2 { font-size: 18px; font-weight: 640; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
 html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
 html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; min-width: 0; }
 /* Step window: title in the middle, steps as thin bars, a footer that never scrolls away. */
-html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
+html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-self: start; font-weight: 560; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
 /* Parts of a question: a labelled box, a line of a list, a fold. */
-html[data-design="v2"] .nx-box { display: flex; flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 13px; border: 1px solid var(--color-neutral-700); border-radius: 12px; }
-html[data-design="v2"] .nx-box:focus-within { border-color: var(--action); }
-html[data-design="v2"] .nx-box > span { font-size: 12.5px; line-height: 1.3; color: var(--text-muted); }
-html[data-design="v2"] .nx-box :is(input, .nx-select) { width: 100%; min-height: 32px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
-/* The whole box opens its select, not only the 32 px line of the value. */
-html[data-design="v2"] .nx-box:has(> .nx-select) { position: relative; }
-html[data-design="v2"] .nx-box > .nx-select::after { content: ""; position: absolute; inset: 0; }
-html[data-design="v2"] .nx-box[data-big] input { font-size: 24px; font-weight: 700; }
+html[data-design="v2"] .nx-box { position: relative; padding: 1px 14px; }
+html[data-design="v2"] .nx-box-control { display: flex; flex-direction: column; justify-content: center; min-height: 46px; }
+/* The visible label covers the gap that the invisible legend, the same text in the same font, opens in the border. */
+html[data-design="v2"] :is(.nx-box-label, .nx-box-line legend) { height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-design="v2"] .nx-box-label { position: absolute; top: -8px; left: 14px; max-width: calc(100% - 28px); color: var(--text-muted); }
+html[data-design="v2"] .nx-box-line { position: absolute; inset: -8px 0 0; min-width: 0; margin: 0; padding: 0 9px; border: 1px solid var(--color-neutral-700); border-radius: 12px; pointer-events: none; }
+html[data-design="v2"] .nx-box-line legend { max-width: 100%; padding: 0 4px; visibility: hidden; }
+html[data-design="v2"] .nx-box-line legend::before { content: attr(data-label); }
+html[data-design="v2"] .nx-box:focus-within .nx-box-line { padding: 0 8px; border: 2px solid var(--action); }
+html[data-design="v2"] .nx-box:focus-within .nx-box-label { color: var(--color-blue-300); }
+html[data-design="v2"] .nx-box:has(:disabled) :is(.nx-box-line, .nx-box-label) { opacity: .5; }
+html[data-design="v2"] .nx-box[data-invalid] .nx-box-line { border-color: var(--color-rose-400); }
+html[data-design="v2"] .nx-box[data-invalid] .nx-box-label { color: var(--color-rose-300); }
+html[data-design="v2"] .nx-box-control :is(input, button) { width: 100%; min-height: 46px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
+/* A long sum stops before its currency. */
+html[data-design="v2"] .nx-box-control .relative > input:has(+ span) { padding-right: 48px; }
+/* The whole box opens its select or calendar, not only the line of the value. */
+html[data-design="v2"] .nx-box-control button::after { content: ""; position: absolute; inset: 0; }
+html[data-design="v2"] .nx-box-control :has(> button) { position: static; }
+html[data-design="v2"] .nx-box-control .relative > span { right: 0; font-size: 15px; color: var(--text-muted); }
+html[data-design="v2"] .nx-box[data-big] input { min-height: 54px; font-size: 24px; font-weight: 700; }
 html[data-design="v2"] .nx-line:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 html[data-design="v2"] .nx-mark { flex: none; width: 22px; height: 22px; border: 2px solid var(--color-neutral-700); border-radius: 50%; }
 html[data-design="v2"] .nx-mark[data-mark="radio"][data-on] { border: 7px solid var(--action); }
@@ -85,9 +102,12 @@ html[data-design="v2"] .nx-option small { display: block; color: var(--text-mute
 html[data-design="v2"] .nx-layer[data-menu] input { position: sticky; top: 0; }
 html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: var(--nx-ink); color: var(--surface); border-radius: 16px; }
 html[data-design="v2"] .nx-undo button { font-weight: 700; }
+/* A photo stands alone: the letters and their colour are a placeholder only while there is no picture. */
+html[data-design="v2"] [data-entity-avatar="photo"] { border: 0; background: none; }
+html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
 /* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
 @media (max-width: 767px) {
-  html[data-design="v2"] .nx-sheet:is([data-tall="true"], :has(.nx-exit))::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
+  html[data-design="v2"] .nx-sheet::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
   html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
   /* min-width wins over the size classes of the modal without !important. */
   html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }

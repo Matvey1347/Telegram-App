@@ -2,12 +2,14 @@ import "@/components/ui/v2/dialog-test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { accountsApi, transactionCategoriesApi, transactionsApi, transfersApi } from "@/lib/api";
-import { InternalFinanceOverview } from "../internal-finance-overview";
+import { InternalFinanceOverview, type SaleWindowProps } from "../internal-finance-overview";
+import ruCommon from "@/i18n/locales/ru/common";
+import { I18nProvider } from "@/providers/i18n-provider";
 import styles from "./money.module.css";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
@@ -36,7 +38,7 @@ vi.mock("@/lib/api", () => {
     withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
     getDashboardSummary: async () => ({ primaryCurrency: "USD", advertisingRevenueForPeriod: 100, cashFlowForPeriod: { expenses: 150 } }),
     accountsApi: { listPage: vi.fn(({ scope }: { scope?: string }) => page([scope === "archived" ? archived : account])()), update: vi.fn(), balances: async () => [account], list: async () => [account] },
-    transactionCategoriesApi: { listAll: vi.fn(async () => categories) },
+    transactionCategoriesApi: { listAll: vi.fn(async () => categories), create: vi.fn(async value => ({ id: "new", ...value })), update: vi.fn(async (id, value) => ({ ...categories.find(item => item.id === id), ...value })), remove: vi.fn() },
     transfersApi: { listPage: vi.fn(page([transfer])), update: vi.fn(), remove: vi.fn() }, currenciesApi: { getSettings: vi.fn() },
     transactionsApi: { update: vi.fn(), remove: vi.fn(), listPage: vi.fn(page([...operations, ...receipts.map(adSalePayment => ({
       id: adSalePayment.saleTitle, account, type: adSalePayment.kind === "reversal" ? "expense" : "income",
@@ -46,14 +48,21 @@ vi.mock("@/lib/api", () => {
 });
 
 afterEach(() => {
+  dealGone = false;
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
-function openMoney(hash = "accounts") {
+function openMoney(hash = "accounts", locale?: "ru") {
   window.history.replaceState(null, "", "/finance#" + hash);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  render(<QueryClientProvider client={new QueryClient()}><InternalFinanceOverview /></QueryClientProvider>);
+  const page = <QueryClientProvider client={new QueryClient()}><InternalFinanceOverview saleWindow={SaleWindow} /></QueryClientProvider>;
+  if (locale) renderPlain(<I18nProvider initialLocale={locale} preloadedCatalogs={{ common: ruCommon }}>{page}</I18nProvider>);
+  else render(page);
+}
+let dealGone = false;
+function SaleWindow({ saleId, onClose, fallback }: SaleWindowProps) {
+  return dealGone ? fallback : <div role="dialog" aria-label={"Deal " + saleId}><button onClick={onClose}>Close deal</button></div>;
 }
 
 it("opens one switchable window for the menu's Finance and the single window for an old expense link", async () => {
@@ -70,20 +79,141 @@ it("opens one switchable window for the menu's Finance and the single window for
   expect(screen.queryByRole("group", { name: "What to record" })).not.toBeInTheDocument();
 });
 
-it("opens account operations, links to the sale and offers all three recording paths", async () => {
+it.each([
+  ["", "Accounts", "Bank"], ["analytics", "Accounts", "Bank"], ["manage", "Accounts", "Bank"],
+  ["categories", "Categories", "expense"], ["transactions", "Operations", "Manual income"], ["transfers", "Operations", "Archived → Bank"],
+])("shows the list of the tab on the page for #%s", async (hash, tab, row) => {
+  openMoney(hash);
+  const tabs = within(screen.getByRole("navigation", { name: "Money" }));
+  expect(["button", "link"].flatMap(role => tabs.queryAllByRole(role)).map(item => item.textContent)).toEqual(["Accounts", "Categories", "Operations"]);
+  expect(tabs.getByRole("button", { name: tab })).toHaveAttribute("aria-current", "page");
+  expect((await screen.findAllByText(row))[0]).toBeVisible();
+  expect(!!screen.queryByRole("dialog")).toBe(hash === "transfers");
+});
+
+it("points income up to the right, expenses down to the left and says it in words", async () => {
+  openMoney("transactions");
+  const arrow = async (name: RegExp) => within(await screen.findByRole("button", { name })).getByRole("img").firstElementChild;
+  expect(await arrow(/^Income.*Manual income/)).toHaveClass("lucide-arrow-up-right");
+  expect(await arrow(/^Expense.*Manual expense/)).toHaveClass("lucide-arrow-down-left");
+  fireEvent.click(screen.getByText("Manual expense"));
+  expect(within(screen.getByRole("dialog", { name: "Operation" })).getByRole("img", { name: "Expense" }).firstElementChild)
+    .toHaveClass("lucide-arrow-down-left");
+});
+
+it("draws every icon of a list in one size and without a plate", async () => {
+  // The test runner does not load styles, so the rules of the module are put on the page under the names the elements have.
+  const css = readFileSync(resolve(__dirname, "money.module.css"), "utf8").replaceAll(".icon", "." + styles.icon);
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = css + ".h-7 { height: 28px } .w-7 { width: 28px } .bg-neutral-800 { background: gray } .\\!bg-transparent { background: none !important }";
+  const page = await accountsApi.listPage({} as never);
+  const [bank] = page.items;
+  vi.mocked(accountsApi.listPage).mockResolvedValueOnce({ ...page, items: [bank, { ...bank, id: "flag", name: "Flag", iconPresentation: { type: "unicode", value: "🏁" } }] } as never);
+  openMoney("accounts");
+  const icon = async (name: RegExp) => {
+    const first = (await screen.findByRole("button", { name })).firstElementChild!;
+    return getComputedStyle(first.classList.contains(styles.icon) ? first : first.firstElementChild!);
+  };
+  for (const style of [await icon(/Bank/), await icon(/Flag/)]) {
+    expect([style.width, style.height]).toEqual(["28px", "28px"]);
+    expect(style.backgroundColor).toMatch(/^(|none|transparent|rgba\(0, 0, 0, 0\))$/);
+  }
+  sheet.remove();
+});
+
+it("opens account operations, marks payments of deals and offers all three recording paths", async () => {
   openMoney();
-  expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
   fireEvent.click(await screen.findByText("Bank"));
+  fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
   await waitFor(() => expect(transactionsApi.listPage).toHaveBeenCalledWith(expect.objectContaining({ accountId: "bank" })));
-  expect(await screen.findByRole("link", { name: /Sale invoice/ })).toHaveAttribute("href", "/ad-sales/sales?saleId=a+b");
-  expect(screen.getByRole("link", { name: /Void invoice/ })).toHaveTextContent("Voided payment");
-  expect(screen.getByRole("link", { name: /Refund/ })).toHaveTextContent("Payment reversal");
-  expect(screen.getByRole("link", { name: /Mismatch/ })).toHaveTextContent("Requires review");
+  expect(await screen.findByRole("button", { name: /Void invoice/ })).toHaveTextContent("Voided payment");
+  expect(screen.getByRole("button", { name: /Refund/ })).toHaveTextContent("Payment reversal");
+  expect(screen.getByRole("button", { name: /Mismatch/ })).toHaveTextContent("Requires review");
   expect(screen.getAllByText(/Requires review/)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Record money" }));
   for (const name of ["Income", "Expense", "Transfer between accounts"]) {
     expect(within(screen.getByRole("dialog")).getByRole("button", { name })).toBeVisible();
   }
+});
+
+it("opens the deal of an advertising payment and returns to the same list and filters", async () => {
+  openMoney("transactions");
+  await screen.findByText("Manual income");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Income" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Sale invoice/ }));
+  expect(screen.getByRole("dialog", { name: "Deal a b" })).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "Operation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close deal" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.hash).toBe("#transactions");
+  expect(screen.getByRole("button", { name: "Remove filter: income only" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: /Sale invoice/ })).toHaveFocus());
+});
+
+it("keeps the plain window for an advertising payment whose deal cannot be opened", async () => {
+  dealGone = true;
+  openMoney("transactions");
+  fireEvent.click(await screen.findByRole("button", { name: /Sale invoice/ }));
+  const plain = screen.getByRole("dialog", { name: "Operation" });
+  expect(plain).toHaveTextContent("Sale invoice");
+  // The payment belongs to the deal: Finance cannot delete it.
+  expect(within(plain).queryByRole("button", { name: "Delete operation" })).toBeNull();
+});
+
+it("names what the system recorded in the language of the interface and leaves the rest as written", async () => {
+  const page = await transactionsApi.listPage({} as never);
+  const base = page.items[0];
+  const row = (id: string, name: string, more = {}) => ({ ...base, id, description: undefined, category: name,
+    categoryRef: { id, name, type: "income", isSystem: true }, adSalePayment: null, ...more });
+  const deal = (more: object) => ({ adSalePayment: { ...page.items.at(-1)!.adSalePayment, saleTitle: "Ad sale", ...more } });
+  const system = (description: string) => ({ description, systemDescription: true });
+  const own = { categoryRef: { id: "own", name: "Salary", type: "income", isSystem: false } };
+  vi.mocked(transactionsApi.listPage).mockResolvedValueOnce({ ...page, items: [
+    row("1", "Ad Sales", deal({ untitled: true })), row("2", "Investment", system("Opening investment")),
+    row("3", "Investment", system("Investment from Mary")), row("4", "Investment"),
+    // The same words from a member stay as they were typed.
+    row("5", "Ad Sales", deal({})), row("6", "Investment", { description: "Opening investment" }),
+    row("7", "Investment", { description: "Investment from Ann" }), row("8", "Salary", own),
+    row("9", "Advertising", { categoryRef: undefined }),
+  ] } as never);
+  openMoney("transactions", "ru");
+  for (const name of ["Начальная инвестиция", "Инвестиция: Mary", "Инвестиция",
+    "Ad sale", "Opening investment", "Investment from Ann", "Salary", "Advertising"])
+    expect(await screen.findByText(name)).toBeVisible();
+  expect(screen.getByRole("button", { name: /Доход Реклама/ })).toBeVisible();
+});
+
+it("names the client of an advertising payment unless the deal has a name of its own", async () => {
+  const page = await transactionsApi.listPage({} as never);
+  const payment = page.items.at(-1)!;
+  const deal = (id: string, more: object) => ({ ...payment, id, adSalePayment: { ...payment.adSalePayment, saleTitle: "Ad sale", untitled: true, ...more } });
+  vi.mocked(transactionsApi.listPage).mockResolvedValueOnce({ ...page, items: [
+    deal("1", { client: "Анна К.", dealKind: "PLACEMENT" }), deal("2", { client: "Олег", dealKind: "LEADS" }),
+    deal("3", { client: "Мария", dealKind: "PLACEMENT", saleTitle: "Осенний пакет", untitled: undefined }),
+  ] } as never);
+  openMoney("transactions", "ru");
+  for (const name of ["Реклама · Анна К.", "Заявки · Олег", "Осенний пакет"]) expect(await screen.findByText(name)).toBeVisible();
+  expect(screen.queryByText(/Мария/)).toBeNull();
+});
+
+it("tells apart the categories that read the same after translation", async () => {
+  const category = (id: string, name: string, type: string, isSystem: boolean) => ({ id, name, type, isSystem });
+  vi.mocked(transactionCategoriesApi.listAll).mockResolvedValueOnce([
+    category("1", "Advertising", "expense", true), category("2", ruCommon["money.categoryAdvertising"], "income", false),
+    category("3", "Salary", "expense", true), category("4", ruCommon["money.categorySalary"], "expense", false),
+  ] as never);
+  openMoney("transactions", "ru");
+  fireEvent.click(await screen.findByRole("button", { name: ruCommon["money.more"] }));
+  const name = ruCommon["money.categoryAdvertising"];
+  for (const key of ["money.expenseCategory", "money.incomeCategory"] as const)
+    expect(await screen.findByRole("button", { name: ruCommon[key].replace("{name}", name) })).toBeVisible();
+  // Both are expenses, so the system one keeps its stored name.
+  for (const own of ["Salary", ruCommon["money.categorySalary"]]) expect(screen.getByRole("button", { name: own })).toBeVisible();
+  // The filter left on the page is named the same way as the choice.
+  fireEvent.click(screen.getByRole("button", { name: "Salary" }));
+  expect(await screen.findByRole("button", { name: ruCommon["money.removeFilter"].replace("{name}", "Salary") })).toBeInTheDocument();
 });
 
 it("edits both sides of a matching transfer and deletes it from the transfers list", async () => {
@@ -177,18 +307,39 @@ it("opens all operations for an account after another category was selected", as
 });
 
 it("opens the other lists over the current tab and returns to it", async () => {
-  openMoney("transactions");
+  openMoney("categories");
   fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Categories" }));
-  const list = await screen.findByRole("dialog", { name: "Categories" });
-  expect(window.location.hash).toBe("#transactions/categories");
-  // Both kinds at once, each with its own way to add one.
-  expect(await within(within(list).getByRole("region", { name: "Income" })).findByRole("button", { name: /income$/ })).toBeVisible();
-  expect(within(list).getByRole("region", { name: "Expenses" })).toHaveTextContent("+ Expense category");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "All transfers" }));
+  const list = await screen.findByRole("dialog", { name: "Transfers between accounts" });
+  expect(window.location.hash).toBe("#categories/transfers");
   fireEvent.click(within(list).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(window.location.hash).toBe("#transactions");
+  expect(window.location.hash).toBe("#categories");
 });
+
+it.each([["income", "Income", "+ Income category"], ["expense", "Expenses", "+ Expense category"]])(
+  "adds, edits and deletes a category of %s on its tab", async (type, title, add) => {
+    openMoney("categories");
+    const list = within(screen.getByRole("region", { name: title }));
+    const name = async (value: string) => {
+      const field = await waitFor(() => document.querySelector<HTMLInputElement>('[role="dialog"] input[name="name"]') ?? Promise.reject(new Error("no form")));
+      fireEvent.change(field, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    };
+    fireEvent.click(list.getByRole("button", { name: add }));
+    await name("New one");
+    await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "New one", type })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const open = async () => fireEvent.click(await list.findByRole("button", { name: type }));
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+    await name("Renamed");
+    await waitFor(() => expect(transactionCategoriesApi.update).toHaveBeenLastCalledWith(type, expect.objectContaining({ name: "Renamed" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Delete category" }));
+    await waitFor(() => expect(transactionCategoriesApi.remove).toHaveBeenLastCalledWith(type));
+  });
 
 it("closes an editor when its underlying window is dismissed or navigated away", async () => {
   openMoney("transfers");
@@ -209,8 +360,8 @@ it("closes an editor when its underlying window is dismissed or navigated away",
 it("shows the category loading state once while both groups load", async () => {
   vi.mocked(transactionCategoriesApi.listAll).mockReturnValueOnce(new Promise(() => {}));
   openMoney("categories");
-  const list = await screen.findByRole("dialog", { name: "Categories" });
-  expect(within(list).getAllByRole("status")).toHaveLength(1);
+  await screen.findByRole("region", { name: "Income" });
+  expect(screen.getAllByText("…", { selector: "[role=status]" })).toHaveLength(1);
 });
 
 it("keeps a transfer editor and its entered amount when navigation is attempted during a failed save", async () => {
@@ -231,14 +382,13 @@ it("keeps a transfer editor and its entered amount when navigation is attempted 
   expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
 });
 
-it("archives an account and opens its operations from the totals window", async () => {
-  openMoney("manage");
-  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
-  fireEvent.click(await within(list).findByRole("button", { name: /Bank/ }));
+it("archives an account, restores it and opens its operations", async () => {
+  openMoney("accounts");
+  fireEvent.click(await screen.findByRole("button", { name: /Bank/ }));
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
   await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("bank", { isActive: false }));
-  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  const old = () => within(list).findByText("Archived", { selector: "span" });
+  fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+  const old = () => screen.findByRole("button", { name: /Archived\s*USD/ });
   fireEvent.click(await old());
   fireEvent.click(screen.getByRole("button", { name: "Restore from archive" }));
   await waitFor(() => expect(accountsApi.update).toHaveBeenCalledWith("old", { isActive: true }));
@@ -248,27 +398,14 @@ it("archives an account and opens its operations from the totals window", async 
   expect(window.location.hash).toBe("#transactions");
 });
 
-it("offers what fits the account itself while the list of another scope is loading", async () => {
-  openMoney("manage");
-  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
-  await within(list).findByRole("button", { name: /Bank/ });
+it.each([["All", "Archived", /Bank/], ["Archived", "Mine", /Archived\s*USD/]])("hides the accounts of %s while %s are loading", async (from, to, row) => {
+  openMoney("accounts");
+  fireEvent.click(screen.getByRole("button", { name: from }));
+  await screen.findByRole("button", { name: row });
   vi.mocked(accountsApi.listPage).mockReturnValueOnce(new Promise(() => {}));
-  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  fireEvent.click(within(list).getByRole("button", { name: /Bank/ }));
-  expect(screen.getByRole("button", { name: "Archive" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Restore from archive" })).toBeNull();
-});
-
-it("offers to restore an archived account while the active ones are loading", async () => {
-  openMoney("manage");
-  const list = await screen.findByRole("dialog", { name: "Accounts and totals" });
-  fireEvent.click(within(list).getByRole("button", { name: "Archived" }));
-  const old = await within(list).findByText("Archived", { selector: "span" });
-  vi.mocked(accountsApi.listPage).mockReturnValueOnce(new Promise(() => {}));
-  fireEvent.click(within(list).getByRole("button", { name: "Mine" }));
-  fireEvent.click(old);
-  expect(screen.getByRole("button", { name: "Restore from archive" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: to }));
+  expect(screen.queryByRole("button", { name: row })).toBeNull();
+  expect(screen.getByText("…")).toBeVisible();
 });
 
 it("keeps transfers of the previous page out of reach until the next ones come", async () => {
