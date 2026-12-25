@@ -10,7 +10,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
-import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
+import { hasLinkedPlacementPost, placementProductLabel } from "../ad-placement-lifecycle";
 import { PostMetrics } from "../ad-sale-post-metrics";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
 import { PlacementPostComposer } from "../placement-post/placement-post-composer";
@@ -125,7 +125,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
     </StepField>
     <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips mb-2.5">
       {formats.map((product) => <Chip key={product.id} on={product.id === draft.telegramAdProductId}
-        onClick={() => props.onChange({ telegramAdProductId: product.id })}>{adProductLabel(product.name, locale === "ru")}</Chip>)}
+        onClick={() => props.onChange({ telegramAdProductId: product.id })}>{adProductLabel(placementProductLabel(placement, product), locale === "ru")}</Chip>)}
     </div>
     </>}
     {part === "price" && <>
