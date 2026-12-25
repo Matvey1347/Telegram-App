@@ -6,7 +6,8 @@ import { formatFinanceAmount, formatMoney, toDisplayMoney } from "@/lib/features
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
-export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMoney; compact?: boolean }) {
+/** `trimZeroCents` stays for callers; empty cents are always trimmed now. */
+export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMoney; compact?: boolean; trimZeroCents?: boolean }) {
   const i18n = useOptionalI18n();
   const shown = toDisplayMoney(money.amount, money.currency, useFinanceDisplay().rates);
   return (
