@@ -17,9 +17,9 @@ import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
 import { SystemBotProfile } from "../system-bot-profile";
-import { TelegramSupportInbox } from "../telegram-support-inbox";
 import { useSystemBot } from "../use-system-bot";
 import { ManagedBotCard, SystemBotCardV2 } from "./bot-card-v2";
+import { SupportInboxV2 } from "./support-inbox-v2";
 import { botAvatarUrl, botName, botPurpose, botStatus, userName } from "./bot-presentation";
 
 export type BotsV2Props = {
@@ -104,7 +104,7 @@ export function BotsV2(props: BotsV2Props) {
         ]}
       />
       {tab === "support" ? (
-        <TelegramSupportInbox product={product} onProduct={onProduct} />
+        <SupportInboxV2 product={product} onProduct={onProduct} />
       ) : (
         <>
           <Button className="w-full" onClick={onConnect}>

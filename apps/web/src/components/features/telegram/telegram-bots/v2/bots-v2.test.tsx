@@ -135,6 +135,9 @@ describe("Telegram bots in v2", () => {
     groshly.runtimes.push({ ...groshly.runtimes[0]!, id: "fin-local", environment: "LOCAL" });
     groshly.applicationSummary = { applicationType: "FINANCE", finance: { PRODUCTION: metrics(901), LOCAL: metrics(17) } };
     vi.spyOn(telegramBotsApi, "list").mockResolvedValue([groshly]);
+    vi.spyOn(botBillingApi, "overview").mockImplementation(async (_, environment) => ({
+      analytics: { ...metrics(environment === "LOCAL" ? 17 : 901), mrr: [], collectedRevenue: [] },
+    }) as unknown as Awaited<ReturnType<typeof botBillingApi.overview>>);
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
     expect(screen.getByText("901")).toBeInTheDocument();
@@ -167,6 +170,19 @@ describe("Telegram bots in v2", () => {
     const view = renderPage();
     expect(await screen.findByText("No connected bots yet.")).toBeInTheDocument();
     expect(view.container.querySelector(".border-dashed")).toBeNull();
+  });
+
+  it("prefers the freshly read numbers over the ones cached in the list", async () => {
+    const groshly = bot("fin", "FINANCE", "Groshly");
+    const stale = { registeredUsers: 39, paidUsers: 3, activeSubscriptions: 0, failedPayments: 0 };
+    groshly.applicationSummary = { applicationType: "FINANCE", finance: { PRODUCTION: stale } };
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([groshly]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
+    const figures = await screen.findByLabelText("Bot metrics");
+    await screen.findByText("25.0%");
+    expect(figures.textContent).toContain("Registered40");
+    expect(figures.textContent).toContain("Paid10");
   });
 
   it("reports a failed system bot load and retries", async () => {

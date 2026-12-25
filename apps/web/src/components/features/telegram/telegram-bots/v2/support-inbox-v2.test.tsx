@@ -3,10 +3,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { telegramSupportApi } from "@/lib/features/telegram/telegram-support-api";
-import { TelegramSupportInbox } from "./telegram-support-inbox";
+import { SupportInboxV2 } from "./support-inbox-v2";
 
 let locale = "ru";
-vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => ({ locale }) }));
 
 afterEach(() => {
@@ -18,7 +17,7 @@ function renderInbox(onProduct = vi.fn()) {
   vi.spyOn(telegramSupportApi, "list").mockResolvedValue({ items: [], nextCursor: null });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TelegramSupportInbox onProduct={onProduct} />
+      <SupportInboxV2 onProduct={onProduct} />
     </QueryClientProvider>,
   );
   return onProduct;
