@@ -10,6 +10,7 @@ import type { DashboardPeriod } from "../dashboard-period";
 import { useTheoryReportItems } from "../dashboard-theory-period-report";
 import { useDashboardTheories, useIntakeTest } from "../use-dashboard-theories";
 import styles from "./analytics-v2.module.css";
+import { channelName } from "@/lib/channel-name";
 
 /** Running tests. Dates, results by network and finished tests are in the detailed view. */
 export function AnalyticsTests({ evidence, period, onDetails }: {
@@ -39,7 +40,7 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
       <dl className={styles.rows}>
         {data.channels.map((channel) => (
           <div key={channel.id}>
-            <dt><span className={styles.testAvatar}><IconAvatar icon={channel.avatarPresentation} label={channel.title} decorative /></span>{channel.title}</dt>
+            <dt><span className={styles.testAvatar}><IconAvatar icon={channel.avatarPresentation} label={channel.title} decorative /></span>{channelName(channel.title)}</dt>
             <dd>{channel.admitted} {ru ? "из" : "of"} {data.sample}</dd>
           </div>
         ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppPathname } from "@/hooks/use-app-pathname";
@@ -8,15 +8,14 @@ import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
 import { adSaleSeedFromSlot, type AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { AppShell } from "@/components/layout/app-shell";
-import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { Button, PageHeader } from "@/components/ui/primitives";
-import { AdSaleModal } from "@/components/features/growth/ad-sales/ad-sale-modal";
 import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-sales-workspace-hero";
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
+import { SalesHeader } from "@/components/features/growth/ad-sales/v2/sales-header";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
@@ -25,10 +24,10 @@ import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad
 import { AdSalesCheckoutDialogs } from "@/components/features/growth/ad-sales/ad-sales-checkout-dialogs";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { routeTabFromPathname, sameStringArray, tabRouteMap } from "@/components/features/growth/ad-sales/ad-sales-calendar-range";
-import { accountsApi, authApi, currenciesApi, getTelegramChannelPosts, telegramAdSalesApi, telegramSystemBotApi, telegramChannelNetworksApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
+import { currenciesApi, getTelegramChannelPosts, telegramAdSalesApi } from "@/lib/api";
 import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
-import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
-import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
@@ -38,8 +37,8 @@ import { useCreateRequest } from "@/hooks/use-create-request";
 import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
-import { useAdSalesChannels } from "./use-ad-sales-channels";
 import { useSelectedSale } from "./use-selected-sale";
+import { useAdSaleCheckout, useAdSaleProducts, useAdSaleWindowData, type CreatedAdSale } from "./use-ad-sale-window";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
 
 const adSalesDataCacheOptions = {
@@ -57,9 +56,11 @@ export function AdSalesPage() {
   return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
+const SUBTITLE = "See every available and booked advertising slot across your Telegram channels.";
+
 function LegacyAdSalesPage() {
   const isV2 = useIsV2(), SalesView = isV2 ? SalesListV2 : SalesTab;
-  const crmText = useCrmSalesCopy();
+  const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
@@ -119,52 +120,18 @@ useEffect(() => {
       router.replace(tabRouteMap.sales);
     }
   }, [pathname, router]);
-const { data: settings } = useQuery({
-    queryKey: ["currency-settings"],
-    queryFn: currenciesApi.getSettings,
-  });
-  const { data: me } = useQuery({
-    queryKey: ["auth", "me"],
-    queryFn: authApi.me,
-    staleTime: 5 * 60 * 1000,
-    enabled: shouldLoadAdSalesWorkspaceTimezone(
-      tab,
-      adSaleModalOpen,
-      Boolean(selectedSaleId),
-    ),
-  });
   const { data: rates } = useQuery({
     queryKey: ["currency-rates-latest"],
     queryFn: currenciesApi.listLatestRates,
   });
-  const {
-    query: channelsQuery,
-    channels,
-    saleableChannels,
-  } = useAdSalesChannels(tab !== "clients" || adSaleModalOpen);
-  const networksQuery = useQuery({
-    queryKey: networkKeys.list(),
-    queryFn: telegramChannelNetworksApi.list,
-    enabled: tab === "calendar" || adSaleModalOpen,
+  const saleWindow = useAdSaleWindowData(adSaleModalOpen, {
+    channels: tab !== "clients",
+    networks: tab === "calendar",
+    timezone: shouldLoadAdSalesWorkspaceTimezone(tab, adSaleModalOpen, Boolean(selectedSaleId)),
+    details: Boolean(selectedSaleId),
   });
-  const networks = useMemo(
-    () => networksQuery.data ?? [],
-    [networksQuery.data],
-  );
-  const { data: accounts = [] } = useQuery({
-    queryKey: ["accounts"],
-    queryFn: accountsApi.list,
-    enabled: adSaleModalOpen || Boolean(selectedSaleId),
-    staleTime: 60 * 1000,
-  });
-  const systemBotConnectionQuery = useQuery({
-    queryKey: telegramSystemBotKeys.connection(),
-    queryFn: telegramSystemBotApi.connection,
-    enabled: adSaleModalOpen || Boolean(selectedSaleId),
-    staleTime: 60 * 1000,
-    refetchOnWindowFocus: "always",
-  });
-  const workspaceTimezone = me?.workspace.timezone || "Europe/Warsaw";
+  const { settings, me, workspaceTimezone, channelsQuery, channels, saleableChannels, networksQuery, saleableNetworks, accounts, systemBot,
+    saleableChannelIds: saleableChannelIdsList } = saleWindow;
   useCreateRequest(["sale"], (_, slot) => {
     setAdSaleSeedSlot(slot && adSaleSeedFromSlot(slot, workspaceTimezone));
     setAdSaleModalOpen(true);
@@ -226,38 +193,17 @@ const { data: settings } = useQuery({
     if (selectedSaleQuery.isError) setSelectedSaleId(null);
   }, [selectedSaleQuery.isError, setSelectedSaleId]);
 
-  const saleableChannelIdsList = useMemo(
-    () => saleableChannels.map((channel) => channel.id),
-    [saleableChannels],
-  );
   const allCalendarChannelIds = useMemo(
     () => channels.map((channel) => channel.id),
     [channels],
   );
-  const saleableChannelIds = useMemo(
-    () => new Set(saleableChannelIdsList),
-    [saleableChannelIdsList],
-  );
-  const saleableNetworks = useMemo(
-    () =>
-      networks
-        .map((network) => ({
-          ...network,
-          channels: network.channels.filter((channel) =>
-            saleableChannelIds.has(channel.id),
-          ),
-        }))
-        .filter((network) => network.channels.length > 0),
-    [networks, saleableChannelIds],
-  );
-
   const effectiveChannelIds = useMemo(
     () =>
       expandNetworkChannelIds({
         selectedChannelIds,
         allChannelIds: saleableChannelIdsList,
         selectedNetworkId: selectedNetworkId || null,
-        networks: saleableNetworks as TelegramChannelNetwork[],
+        networks: saleableNetworks,
       }),
     [
       saleableChannelIdsList,
@@ -306,16 +252,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       selectedSaleQuery.data?.placements,
     ],
   );
-  const channelProductsQuery = useQuery({
-    queryKey: telegramAdSalesKeys.productsByChannels(productQueryChannelIds),
-    queryFn: () =>
-      telegramAdSalesApi.listProductsByChannels(productQueryChannelIds),
-    enabled:
-      (adSaleModalOpen || Boolean(selectedSaleId)) &&
-      productQueryChannelIds.length > 0,
-    staleTime: 60 * 1000,
-  });
-  const productsByChannelId = channelProductsQuery.data ?? {};
+  const productsByChannelId = useAdSaleProducts(productQueryChannelIds, adSaleModalOpen || Boolean(selectedSaleId));
 
   const filteredSales = salesQuery.data?.items ?? [];
   const calendarAvailabilityParams = useMemo(
@@ -344,228 +281,108 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     [calendarAvailabilityQuery.data?.slots],
   );
 
-  async function handleCreateSale(
-    payload: Parameters<
-      NonNullable<React.ComponentProps<typeof AdSaleModal>["onSubmit"]>
-    >[0],
-    onProgress?: (
-      item: { operation: string; message: string },
-      current: number,
-      total: number,
-    ) => void,
-    workspaceId?: string,
-  ) {
-    const seedSlot = adSaleSeedSlot;
-    const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
-    const idempotencyKey = attempt.key;
-    const workflow = await telegramAdSalesApi.checkoutSaleWorkflow(
-      {
-        externalChannelOwner: payload.externalChannelOwner,
-        advertiserId: payload.advertiserId,
-        createAdvertiser: payload.createAdvertiser,
-        advertiserName: payload.advertiserName,
-        advertiserTelegram: payload.advertiserTelegram,
-        advertiserContact: payload.advertiserContact,
-        dealKind: payload.dealKind,
-        leadUnitPrice: payload.leadUnitPrice,
-        leadCount: payload.leadCount,
-        origin: payload.origin,
-        settlementCurrency: payload.paymentCurrency,
-        assignedMemberId: payload.assignedMemberId,
-        financeSkipped: payload.financeSkipped,
-        idempotencyKey: payload.financeSkipped ? idempotencyKey : undefined,
-        rejectReplay: payload.rejectReplay,
-        priceAllocation: payload.priceAllocation,
-        placements: payload.placements.map((placement) => ({
-          telegramChannelId: placement.channelId,
-          telegramAdProductId: placement.productId,
-          inventoryOpportunityKey: placement.inventoryOpportunityKey,
-          scheduledAt: placement.scheduledAt,
-          timezone: placement.timezone,
-          agreedPrice: placement.agreedPrice,
-          recommendedPrice: placement.recommendedPrice,
-          minimumPrice: placement.minimumPrice,
-          expectedViews: placement.expectedViews,
-          pricingMode: placement.pricingMode,
-          currency: payload.paymentCurrency,
-          manualPriceReason: placement.manualPriceReason,
-          telegramPostId: placement.telegramPostId,
-          managedPostDraft: placement.managedPostDraft,
-        })),
-        payment: payload.financeSkipped
-          ? undefined
-          : {
-              accountId: payload.accountId!,
-              amount: payload.paymentAmount!,
-              currency: payload.paymentCurrency,
-              paidAt: payload.paymentPaidAt!,
-              idempotencyKey,
-            },
-      },
-      onProgress ?? (() => undefined),
-      workspaceId,
-    );
-    const reserved = workflow.sale;
-    try {
-      if (workflow.failures.length) {
-        const firstFailure = workflow.failures[0];
-        throw new AdSalePostFailure(
-          `${workflow.summary.successful} successful · ${workflow.summary.failed} failed · ${workflow.summary.skipped} skipped. ${firstFailure.operation}: ${firstFailure.message}. Check the saved sale.`,
-          firstFailure.message,
-        );
-      }
-      clearAdSaleCheckoutAttempt(idempotencyKey, attempt.workspaceId);
-      if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) {
-        return { sale: reserved, workflowSummary: workflow.summary };
-      }
-      reconcileTelegramAdSaleCache(queryClient, {
-        type: "create",
-        sale: reserved,
-      });
-      const calendarSelection = revealCreatedPlacementChannels({
+  /** What only this page does once a sale is saved: shows its channels in the calendar and links a post to a past place. */
+  function afterSaleCreated({ sale: reserved, payload, seedSlot, workspaceId, attemptWorkspaceId }: CreatedAdSale) {
+    const calendarSelection = revealCreatedPlacementChannels({
+      selectedChannelIds,
+      selectedNetworkId,
+      activeChannelIds: effectiveChannelIds,
+      saleableChannelIds: saleableChannelIdsList,
+      createdChannelIds: reserved.placements.map(
+        (placement) => placement.telegramChannelId,
+      ),
+    });
+    if (
+      !sameStringArray(
         selectedChannelIds,
-        selectedNetworkId,
-        activeChannelIds: effectiveChannelIds,
-        saleableChannelIds: saleableChannelIdsList,
-        createdChannelIds: reserved.placements.map(
-          (placement) => placement.telegramChannelId,
-        ),
-      });
-      if (
-        !sameStringArray(
-          selectedChannelIds,
-          calendarSelection.selectedChannelIds,
-        ) ||
-        selectedNetworkId !== calendarSelection.selectedNetworkId
-      ) {
-        setSelectedChannelIds(calendarSelection.selectedChannelIds);
-        setSelectedNetworkId(calendarSelection.selectedNetworkId);
-        const preferences = {
-          selectedChannelIds: calendarSelection.selectedChannelIds,
-          selectedNetworkId: calendarSelection.selectedNetworkId || null,
-          calendarView:
-            calendarRangeMode === "threeMonths" ? "month" : calendarRangeMode,
-          initialized: true,
-        };
-        if (workspaceId) {
-          void telegramAdSalesApi.updatePreferences(preferences, workspaceId).then((value) => {
-            if (localStorage.getItem("selected-workspace-id") === workspaceId) queryClient.setQueryData(telegramAdSalesKeys.preferences(), value);
-          }).catch(() => undefined);
-        } else savePreferences(preferences);
-      }
-      void invalidateTelegramAdSalesDerivedQueries(queryClient, {
-        availability: reserved.placements.length > 0,
-        analytics: true,
-        finance: !payload.financeSkipped,
-        recognition: !payload.financeSkipped,
-        managedPosts: reserved.placements.length > 0,
-        channelSummaries: reserved.placements.length > 0,
-        crmContacts: true,
-        publicationCalendar: reserved.placements.length > 0,
-        channelIds: reserved.placements.map(
-          (placement) => placement.telegramChannelId,
-        ),
-      }).catch(() => undefined);
-      if (
-        (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) &&
-        reserved.placements.length > 0 && seedSlot?.state === "PAST" && seedSlot.channelId &&
-        !payload.placements.some((placement) => placement.telegramPostId)
-      ) {
-        const placement =
-          reserved.placements.find((item) =>
-            seedSlot.inventoryOpportunityKey
-              ? item.inventoryOpportunityKey ===
-                seedSlot.inventoryOpportunityKey
-              : item.telegramChannelId === seedSlot.channelId &&
-                item.scheduledAt === seedSlot.scheduledAt,
-          ) ??
-          reserved.placements.find(
-            (item) => item.telegramChannelId === seedSlot.channelId,
+        calendarSelection.selectedChannelIds,
+      ) ||
+      selectedNetworkId !== calendarSelection.selectedNetworkId
+    ) {
+      setSelectedChannelIds(calendarSelection.selectedChannelIds);
+      setSelectedNetworkId(calendarSelection.selectedNetworkId);
+      const preferences = {
+        selectedChannelIds: calendarSelection.selectedChannelIds,
+        selectedNetworkId: calendarSelection.selectedNetworkId || null,
+        calendarView:
+          calendarRangeMode === "threeMonths" ? "month" : calendarRangeMode,
+        initialized: true,
+      };
+      if (workspaceId) {
+        void telegramAdSalesApi.updatePreferences(preferences, workspaceId).then((value) => {
+          if (localStorage.getItem("selected-workspace-id") === workspaceId) queryClient.setQueryData(telegramAdSalesKeys.preferences(), value);
+        }).catch(() => undefined);
+      } else savePreferences(preferences);
+    }
+    if (
+      (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) &&
+      reserved.placements.length > 0 && seedSlot?.state === "PAST" && seedSlot.channelId &&
+      !payload.placements.some((placement) => placement.telegramPostId)
+    ) {
+      const placement =
+        reserved.placements.find((item) =>
+          seedSlot.inventoryOpportunityKey
+            ? item.inventoryOpportunityKey ===
+              seedSlot.inventoryOpportunityKey
+            : item.telegramChannelId === seedSlot.channelId &&
+              item.scheduledAt === seedSlot.scheduledAt,
+        ) ??
+        reserved.placements.find(
+          (item) => item.telegramChannelId === seedSlot.channelId,
+        );
+      const slotTime = new Date(seedSlot.scheduledAt).getTime();
+      void getTelegramChannelPosts(
+        seedSlot.channelId,
+        {
+          page: 1,
+          pageSize: 100,
+          from: new Date(slotTime - 36 * 60 * 60 * 1000).toISOString(),
+          to: new Date(slotTime + 36 * 60 * 60 * 1000).toISOString(),
+        },
+        false,
+        attemptWorkspaceId === "default" ? undefined : attemptWorkspaceId,
+      ).then((publishedPosts) => {
+        if (!isAdSaleCheckoutWorkspace(attemptWorkspaceId)) return;
+        const candidates = publishedPosts.items
+          .filter(
+            (item) =>
+              channelLocalDateKey(item.postDate, seedSlot.timezone) ===
+              channelLocalDateKey(seedSlot.scheduledAt, seedSlot.timezone),
+          )
+          .map((item) => ({
+            id: item.id,
+            title:
+              item.text?.trim()?.split("\n").find(Boolean)?.slice(0, 80) ||
+              "Telegram post",
+            kind: "telegram" as const,
+            status: "PUBLISHED",
+            dateValue: item.postDate,
+          }));
+        if (placement && candidates.length) {
+          setPastSlotAssignment({
+            saleId: reserved.id,
+            placementId: placement.id,
+            channelTitle:
+              saleableChannels.find(
+                (channel) => channel.id === seedSlot.channelId,
+              )?.title || "Channel",
+            slotDateLabel: formatDate(seedSlot.scheduledAt),
+            posts: candidates,
+          });
+          setSelectedPastPostId(candidates[0]?.id ?? "");
+        } else {
+          pushToast(
+            "Sale was created, but no post from that day was found to link to the past slot.",
+            "error",
           );
-        const slotTime = new Date(seedSlot.scheduledAt).getTime();
-        void getTelegramChannelPosts(
-          seedSlot.channelId,
-          {
-            page: 1,
-            pageSize: 100,
-            from: new Date(slotTime - 36 * 60 * 60 * 1000).toISOString(),
-            to: new Date(slotTime + 36 * 60 * 60 * 1000).toISOString(),
-          },
-          false,
-          attempt.workspaceId === "default" ? undefined : attempt.workspaceId,
-        ).then((publishedPosts) => {
-          if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) return;
-          const candidates = publishedPosts.items
-            .filter(
-              (item) =>
-                channelLocalDateKey(item.postDate, seedSlot.timezone) ===
-                channelLocalDateKey(seedSlot.scheduledAt, seedSlot.timezone),
-            )
-            .map((item) => ({
-              id: item.id,
-              title:
-                item.text?.trim()?.split("\n").find(Boolean)?.slice(0, 80) ||
-                "Telegram post",
-              kind: "telegram" as const,
-              status: "PUBLISHED",
-              dateValue: item.postDate,
-            }));
-          if (placement && candidates.length) {
-            setPastSlotAssignment({
-              saleId: reserved.id,
-              placementId: placement.id,
-              channelTitle:
-                saleableChannels.find(
-                  (channel) => channel.id === seedSlot.channelId,
-                )?.title || "Channel",
-              slotDateLabel: formatDate(seedSlot.scheduledAt),
-              posts: candidates,
-            });
-            setSelectedPastPostId(candidates[0]?.id ?? "");
-          } else {
-            pushToast(
-              "Sale was created, but no post from that day was found to link to the past slot.",
-              "error",
-            );
-          }
-        }).catch(() => {
-          if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) pushToast("Sale was created, but posts could not be loaded for the past slot.", "error");
-        });
-      }
-      return { sale: reserved, workflowSummary: workflow.summary };
-    } catch (error) {
-      if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: reserved.id }).catch(() => undefined);
-      throw error;
+        }
+      }).catch(() => {
+        if (isAdSaleCheckoutWorkspace(attemptWorkspaceId)) pushToast("Sale was created, but posts could not be loaded for the past slot.", "error");
+      });
     }
   }
 
-  async function submitAdSale(
-    payload: Parameters<
-      NonNullable<React.ComponentProps<typeof AdSaleModal>["onSubmit"]>
-    >[0],
-    workspaceId?: string,
-  ) {
-    const attemptWorkspaceId = getAdSaleCheckoutAttemptContext(workspaceId).workspaceId;
-    const create = async () => {
-      try {
-        return await handleCreateSale(payload, undefined, workspaceId);
-      } catch (error) {
-        if (isAdSaleCheckoutWorkspace(attemptWorkspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        throw error;
-      }
-    };
-    const result = await saleAction.run(create, {
-      successMessage: (created) =>
-        created.workflowSummary.failed > 0
-          ? `Ad sale created, ${created.workflowSummary.failed} step(s) failed.`
-          : `${payload.advertiserName || "Ad sale"}: sale created.`,
-      // The v2 window first asks the server what became of the sale, and then says it.
-      errorMessage: isV2 ? "" : undefined,
-      rethrow: true,
-    });
-    if (result.status !== "success") throw new Error("Could not create the ad sale.");
-    return result.value;
-  }
+  const { submitAdSale, submitting } = useAdSaleCheckout(adSaleSeedSlot, afterSaleCreated);
 
   async function refreshSaleAfterMutation(
     saleId: string,
@@ -591,27 +408,29 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     selectedSaleQuery.data?.id === selectedSaleId
       ? selectedSaleQuery.data
       : null;
+  const openNewSale = () => {
+    setAdSaleSeedSlot(null);
+    setAdSaleModalOpen(true);
+  };
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
-      <PageHeader
-        title="Selling"
-        subtitle="See every available and booked advertising slot across your Telegram channels."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap"
-              onClick={() => {
-                setAdSaleSeedSlot(null);
-                setAdSaleModalOpen(true);
-              }}
-            >
-              <Plus size={18} />
-              {crmText("crmClients.sellAd")}
-            </Button>
-          </div>
-        }
-      />
+      {isV2 ? (
+        <SalesHeader title="Selling" subtitle={SUBTITLE} onCreate={openNewSale} />
+      ) : (
+        <PageHeader
+          title="Selling"
+          subtitle={SUBTITLE}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
+                <Plus size={18} />
+                {t("crmClients.sellAd")}
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       <CrmNavigation />
       {tab === "calendar" ? (
@@ -675,10 +494,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           rates={rates}
           onOpenSale={setSelectedSaleId}
           onPayLeads={() => setPayLeadsOpen(true)}
-          onCreateSale={() => {
-            setAdSaleSeedSlot(null);
-            setAdSaleModalOpen(true);
-          }}
+          onCreateSale={openNewSale}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(
@@ -710,18 +526,18 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       <AdSalesCheckoutDialogs
         adSaleModalOpen={adSaleModalOpen}
         setAdSaleModalOpen={setAdSaleModalOpen}
-        accounts={accounts as Account[]}
+        accounts={accounts}
         channels={saleableChannels}
-        networks={saleableNetworks as TelegramChannelNetwork[]}
+        networks={saleableNetworks}
         productsByChannelId={productsByChannelId}
         settings={settings}
         workspaceTimezone={workspaceTimezone}
         adSaleSeedSlot={adSaleSeedSlot}
-        systemBotConnected={systemBotConnectionQuery.data?.connected}
-        systemBotUsername={systemBotConnectionQuery.data?.botUsername}
-        systemBotWorkspaceId={systemBotConnectionQuery.data?.currentWorkspaceId}
+        systemBotConnected={systemBot?.connected}
+        systemBotUsername={systemBot?.botUsername}
+        systemBotWorkspaceId={systemBot?.currentWorkspaceId}
         submitAdSale={submitAdSale}
-        submitting={saleAction.pending}
+        submitting={submitting}
         initialAdvertiser={initialAdvertiser}
       />
 
@@ -730,14 +546,14 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         selectedSaleId={selectedSaleId}
         workspaceTimezone={workspaceTimezone}
         setSelectedSaleId={setSelectedSaleId}
-        accounts={accounts as Account[]}
+        accounts={accounts}
         channels={channels}
         productsByChannelId={productsByChannelId}
         settings={settings}
         rates={rates}
-        systemBotConnected={systemBotConnectionQuery.data?.connected}
-        systemBotUsername={systemBotConnectionQuery.data?.botUsername}
-        systemBotWorkspaceId={systemBotConnectionQuery.data?.currentWorkspaceId}
+        systemBotConnected={systemBot?.connected}
+        systemBotUsername={systemBot?.botUsername}
+        systemBotWorkspaceId={systemBot?.currentWorkspaceId}
         queryClient={queryClient}
         setPostEditorPlacement={setPostEditorPlacement}
         setPostTitle={setPostTitle}
