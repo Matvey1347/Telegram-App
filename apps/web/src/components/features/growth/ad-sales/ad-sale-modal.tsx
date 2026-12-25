@@ -99,8 +99,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     setAssignedMemberId,
     saleOrigin,
     setSaleOrigin,
-    financeSkipped,
-    setFinanceSkipped,
+    financeSkipped, paymentLater, unpaid, choosePayment,
     accountId,
     setAccountId,
     accountManuallySelectedRef,
@@ -564,12 +563,13 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 {!leads && <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                     <SectionHeading number="3" title="Payment and financial tracking" />
-                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
+                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!unpaid} onChange={(checked) => choosePayment("free", !checked)} />}
                   </div>
                   <div className="mt-4 space-y-3">
+                    {paymentLater && <p className="text-xs text-neutral-400">Paid later: no payment is recorded now. Switch «Payment» on if the money has come.</p>}
                     {!financeSkipped ? (
                     <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_button]:max-w-full [&_button]:min-w-0">
-                        <FormField label="Financial account" required>
+                        <FormField label={paymentLater ? "Expected account" : "Financial account"} required={!paymentLater}>
                           <CustomSelect
                             value={accountId}
                             onChange={(nextAccountId) => {
@@ -609,9 +609,11 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                           quotesReady={quotePreview.hasResolvedQuote}
                           onTotalPriceChange={networkPricing.setTotalPrice}
                         />}
-                        <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
-                        <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
-                        <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        {!paymentLater && <>
+                          <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
+                          <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
+                          <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        </>}
                       </div>
                     ) : null}
                   </div>

@@ -1428,3 +1428,20 @@ it("does not let the classic window send a sale as paid later", async () => {
   expect(vi.mocked(classic.props.onSubmit).mock.calls[0][0]).toMatchObject({ financeSkipped: false, accountId: "account-1" });
   expect(vi.mocked(classic.props.onSubmit).mock.calls[0][0].paymentLater).toBeFalsy();
 });
+
+it("keeps a draft that is paid later unpaid in the classic window, until the seller says the money came", async () => {
+  api.availability.mockResolvedValue({ slots: [] });
+  schedule.occurrencesByChannels.mockResolvedValue({});
+  const classic = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")], paymentLater: true, accountId: "account-2" }) }, "classic");
+  fireEvent.click(await screen.findByRole("button", { name: /draft|Back/i }));
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  expect(await screen.findByRole("switch", { name: "Financial transaction" })).not.toBeChecked();
+  expect(screen.queryByLabelText("Payment date")).toBeNull();
+  expect(screen.getByText(/Paid later: no payment is recorded now/)).toBeVisible();
+  await waitFor(() => expect(button("Create sale")).toBeEnabled());
+  fireEvent.click(button("Create sale"));
+  await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(classic.props.onSubmit).mock.calls[0][0];
+  expect(sent).toMatchObject({ financeSkipped: false, paymentLater: true, accountId: "account-2" });
+  expect(sent.paymentPaidAt).toBeUndefined();
+});

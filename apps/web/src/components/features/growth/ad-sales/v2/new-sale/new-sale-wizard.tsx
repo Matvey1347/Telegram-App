@@ -39,7 +39,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const i18n = useI18n(), { t } = i18n;
   const background = useOptionalBackgroundModal(), workspaceId = background?.workspaceId || undefined;
   const attempt = useCheckoutAttempt(props);
-  const sale = useAdSaleModalController({ ...props, onSubmit: attempt.onSubmit }, { clientByName: true, timeByDay: true, ownTotal: true, payLater: true });
+  const sale = useAdSaleModalController({ ...props, onSubmit: attempt.onSubmit }, { clientByName: true, timeByDay: true, ownTotal: true });
   const [choice, setChoice] = useState<PostChoice | null>(null);
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);

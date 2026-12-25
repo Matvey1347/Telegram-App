@@ -43,9 +43,8 @@ import type { AdSaleModalProps } from "./ad-sale-modal-types";
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
  * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
  * `ownTotal`: the window fills in the total price itself.
- * `payLater`: the window offers «Оплата будет позже»; elsewhere a draft that says so is an ordinary paid sale.
  */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false, payLater = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -100,7 +99,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     networkPricing,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
-  const paymentLater = payLater && !externalSale && !financeSkipped && laterChosen;
+  // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
+  const paymentLater = !externalSale && !financeSkipped && laterChosen;
   /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
   const unpaid = financeSkipped || paymentLater;
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -469,7 +469,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
-    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater,
+    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater, unpaid,
     // One answer about the money at a time: a free deal is not one paid later.
     choosePayment: (kind: "free" | "later", on: boolean) => { setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
