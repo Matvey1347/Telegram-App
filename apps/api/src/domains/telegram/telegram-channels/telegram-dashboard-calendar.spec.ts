@@ -540,7 +540,12 @@ it.each([
 );
 
 it('takes one payment as settling the deal and a deal per request by its rest', async () => {
-  const deal = (id: string, payments: number[], financeSkipped = false, dealKind = 'PLACEMENT') => ({
+  const deal = (
+    id: string,
+    payments: number[],
+    financeSkipped = false,
+    dealKind = 'PLACEMENT',
+  ) => ({
     ...ad,
     id,
     managedPostId: id === 'paid' ? 'post' : null,
