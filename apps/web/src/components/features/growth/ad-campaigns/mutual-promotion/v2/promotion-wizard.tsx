@@ -120,7 +120,8 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
     {
       id: "when", question: direct ? say("Когда и на сколько?", "When and for how long?") : say("Когда выйдет?", "When does it go out?"),
       review: review.when, validate: checkWhen,
-      content: <WhenStep exits={exits} onChange={change} channels={channels} products={products} timezone={timezone} repeatable={direct} />,
+      content: <WhenStep exits={exits} onChange={change} channels={channels} products={products} timezone={timezone} repeatable={direct}
+        suggestTime={form.timeOpen} onSuggest={setExits} onTimeChosen={form.closeTime} />,
     },
     {
       id: "their", question: direct ? say("Какие мои каналы рекламирует партнёр?", "Which of my channels does the partner advertise?") : say("Что продвигаем?", "What do we advertise?"),

@@ -11,7 +11,10 @@ describe('AI Posting Autopilot next to a sold ad', () => {
   afterEach(() => jest.useRealTimers());
 
   /** What the autopilot schedules on 25.12 in a workspace of the given timezone. */
-  const run = async (tops: { at: Date; until: Date }[][], timezone = 'Europe/Kyiv') => {
+  const run = async (tops: { at: Date; until: Date }[][], timezone = 'Europe/Kyiv',
+    posts: { scheduledAt: Date; revisions: { scheduledAt: Date }[] }[] = [],
+    times = plan,
+  ) => {
     let read = 0;
     const prisma = {
       telegramAiPostingSettings: {
@@ -30,17 +33,17 @@ describe('AI Posting Autopilot next to a sold ad', () => {
       telegramChannelPublicationScheduleAssignment: {
         findFirst: jest.fn().mockResolvedValue({
           selectionMode: 'FULL', selectedSlots: [],
-          schedule: { slots: plan.map((time) => ({ id: time, time })) },
+          schedule: { slots: times.map((time) => ({ id: time, time })) },
         }),
         findMany: jest.fn().mockResolvedValue([{
           channelId: 'channel', selectionMode: 'FULL', selectedSlots: [],
-          schedule: { slots: plan.map((time) => ({ id: time, time, title: time, kind: 'CONTENT', isActive: true })) },
+          schedule: { slots: times.map((time) => ({ id: time, time, title: time, kind: 'CONTENT', isActive: true })) },
         }]),
       },
       telegramManagedPost: {
         count: jest.fn().mockResolvedValue(100),
         findMany: jest.fn().mockImplementation(async ({ where }) => where.status?.in
-          ? [] : Array.from({ length: 100 }, (_, i) => ({ id: `draft-${i}`, text: 'Text' }))),
+          ? posts.map((post, i) => ({ ...post, id: String(i), telegramChannelId: 'channel' })) : Array.from({ length: 100 }, (_, i) => ({ id: `draft-${i}`, text: 'Text' }))),
       },
       telegramAiPostingAutopilotRun: { update: jest.fn() },
       telegramAiPostingAutopilotStage: { create: jest.fn() },
@@ -65,6 +68,24 @@ describe('AI Posting Autopilot next to a sold ad', () => {
     };
   };
   const top = (minutes: number) => [{ at: adAt, until: new Date(+adAt + minutes * 60_000) }];
+
+  const ordinary = (time: string, previous?: string) => {
+    const at = (hhmm: string) => new Date(`2026-12-25T${hhmm}:00+02:00`);
+    return { scheduledAt: at(time), revisions: previous ? [{ scheduledAt: at(previous) }] : [] };
+  };
+  const regular = ['09:10', '12:10', '17:10', '20:10'];
+
+  it('does not add a fifth post after a move off the grid, even without an ad or revision', async () => {
+    const posts = ['09:10', '13:10', '17:10', '20:10'].map((time) => ordinary(time));
+    const { day, others } = await run([[]], 'Europe/Kyiv', posts, regular);
+    expect(day).toEqual([]);
+    expect(others).toEqual(regular);
+  });
+
+  it('keeps the vacated time free and fills a different gap on the same day', async () => {
+    const posts = [ordinary('09:10'), ordinary('13:10', '12:10'), ordinary('20:10')];
+    expect((await run([[]], 'Europe/Kyiv', posts, regular)).day).toEqual(['17:10']);
+  });
 
   it('leaves the 12:10 slot empty while an ad sold for 12:00 is on top', async () => {
     const { day, others, summary } = await run([top(60)]);
