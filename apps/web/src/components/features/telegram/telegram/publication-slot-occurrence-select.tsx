@@ -12,6 +12,7 @@ import {
 } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
+import { AdTopNotice } from "./ad-top-notice";
 
 const occurrenceDateKey = (scheduledAt: string, timezone: string) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -135,6 +136,9 @@ function PublicationSlotOccurrenceSelectState({
           onChange(next);
         }}
       />
+      {scheduledAt && Number.isFinite(Date.parse(scheduledAt)) ? (
+        <AdTopNotice channelId={channelId} at={scheduledAt} zone={scheduleTimezone} />
+      ) : null}
     </div>
   );
 }

@@ -28,15 +28,18 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     sale.outstandingAmount || sale.totalAgreedAmount,
   );
   const now = new Date();
-  const [payment, setPayment] = useState<PaymentDraft>({
+  const [draft, setDraft] = useState<PaymentDraft>({
     id: "new-payment",
     accountId: preferredAccount?.id ?? "",
-    amount: initialAmount ? String(initialAmount) : "",
+    amount: "",
     currency: preferredAccount?.currency ?? defaultCurrency,
     paidDate: channelLocalDateKey(now, paymentTimezone),
     paidTime: channelLocalTime(now, paymentTimezone),
     notes: "",
   });
+  // Until a sum is typed, the suggested one follows the deal.
+  const [amountTyped, setAmountTyped] = useState(false);
+  const payment = amountTyped ? draft : { ...draft, amount: initialAmount ? String(initialAmount) : "" };
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -94,6 +97,9 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
   };
   return {
     payment, amount, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit,
-    change: (patch: Partial<PaymentDraft>) => setPayment((current) => ({ ...current, ...patch })),
+    change: (patch: Partial<PaymentDraft>) => {
+      if (patch.amount !== undefined) setAmountTyped(true);
+      setDraft((current) => ({ ...current, ...patch }));
+    },
   };
 }

@@ -10,6 +10,7 @@ import { commonAdSaleFormats } from "../ad-sale-placement-draft";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { canCancelPlacement } from "./placement-stage";
 import { TopChoice } from "./top-choice";
+import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
 
 /** The placements a change for all may still touch: what is out, cancelled or whose time has passed keeps its time. */
@@ -17,7 +18,9 @@ export const placementsAhead = (sale: DealOverviewProps["sale"], now: number) =>
   sale.placements.filter((placement) => canCancelPlacement(placement) && Date.parse(placement.scheduledAt) > now);
 
 /** «Для всех размещений»: one date, time or format; an empty field changes nothing. */
-export function ApplyAllView({ overview, onSave }: { overview: DealOverviewProps; onSave: (changes: AdSaleApplyAllChanges) => Promise<void> }) {
+export function ApplyAllView({ overview, onSave, onPending }: {
+  overview: DealOverviewProps; onSave: (changes: AdSaleApplyAllChanges) => Promise<void>; onPending?: (pending: boolean) => void;
+}) {
   const { t, locale } = useDealText();
   const { sale, productsByChannelId } = overview;
   const [changes, setChanges] = useState<AdSaleApplyAllChanges>({});
@@ -29,6 +32,7 @@ export function ApplyAllView({ overview, onSave }: { overview: DealOverviewProps
   const formats = commonAdSaleFormats({ channelIds: ahead.map((placement) => placement.telegramChannelId), productsByChannelId });
   const change = (patch: AdSaleApplyAllChanges) => setChanges((current) => ({ ...current, ...patch }));
   const chosen = Object.fromEntries(Object.entries(changes).filter(([, value]) => value)) as AdSaleApplyAllChanges;
+  usePending(Object.keys(chosen).length > 0, onPending);
   return <>
     <StepHint>{t("dealCard.all.scope", { count: ahead.length })}</StepHint>
     {timezone && <StepHint>{t("dealCard.all.timezone", { timezone })}</StepHint>}

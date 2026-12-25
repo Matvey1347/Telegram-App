@@ -7,7 +7,7 @@ import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Select, StatusPill } from "@/components/ui/v2/primitives";
 import { Chip, StepAvatar, StepChoice, StepField, StepFold, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
-import { sumMoneyAmounts } from "@/lib/features/growth/telegram-ad-sales";
+import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
@@ -19,6 +19,7 @@ import { PlacementPostComposer } from "../placement-post/placement-post-composer
 import { hasPlacementPostContent } from "../placement-post/placement-post-content";
 import { usePlacementPost } from "../use-placement-post";
 import { AskWindow } from "./ask-window";
+import { outstandingAmount, placementMoney, receivedMoney } from "./deal-figures";
 import type { DealPart } from "./deal-view";
 import type { BusyTime } from "./placement-overlap";
 import { withDraftTime } from "./placement-draft";
@@ -27,6 +28,7 @@ import { canCancelPlacement, placementStage, stageTone } from "./placement-stage
 import { placementStateText } from "./sales-list-model";
 import { TopChoice } from "./top-choice";
 import { useDealMoney } from "./use-deal-money";
+import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
 
 type Source = "bot" | "write" | "select" | "link";
@@ -44,10 +46,13 @@ export function OverlapWarning({ overlap, channel, timezone, onMove }: { overlap
 }
 
 /** One question of the sale window about one placement, over the same drafts and save as the classic editor. */
-export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEditorProps & { part: DealPart; overlap?: BusyTime; onCancel: () => Promise<void> }) {
+export function PlacementView({ part, overlap, onCancel, onPending, ...props }: PlacementEditorProps & {
+  part: DealPart; overlap?: BusyTime; onCancel: () => Promise<void>; onPending?: (pending: boolean) => void;
+}) {
   const { t, locale } = useDealText();
   const format = useDealMoney();
   const post = usePlacementPost(props);
+  usePending(post.pending, onPending);
   const now = useMinuteClock(props.sale);
   const { sale, placement, draft, currency, channelName } = props;
   const [source, setSource] = useState<Source | "">("");
@@ -56,7 +61,8 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
   const paid = (sale.payments ?? []).some((payment) => payment.status !== "VOIDED" &&
     payment.allocations?.some((allocation) => allocation.telegramAdSalePlacementId === placement.id));
   // A payment closes a regular deal, so only a deal paid per lead still waits for a part of the price.
-  const left = sale.dealKind === "LEADS" ? sumMoneyAmounts([draft.agreedPrice, -Number(placement.paidAllocatedAmount || 0)]) : 0;
+  const { foreign } = receivedMoney((sale.payments ?? []).filter((payment) => payment.status !== "VOIDED"), placement.currency);
+  const left = sale.dealKind === "LEADS" ? outstandingAmount({ leads: true, total: toNumber(draft.agreedPrice), received: placementMoney(sale, placement).received, foreign }) : null;
   // The server leaves the post of a cancelled placement in Telegram's queue, so it has to be deleted first (9862).
   const hasPost = hasLinkedPlacementPost(placement);
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
@@ -136,7 +142,7 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
       <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency })} value={draft.agreedPrice}
         onChange={(event) => props.onChange({ agreedPrice: event.target.value })} />
     </StepField>
-    {paid && left > 0 && <p className="mb-2.5 flex justify-between gap-3 text-[15px]">
+    {paid && left !== null && left > 0 && <p className="mb-2.5 flex justify-between gap-3 text-[15px]">
       <span className="text-neutral-500">{t("dealCard.placement.left")}</span><b className="font-[600] tabular-nums">{format(left, placement.currency)}</b></p>}
     </>}
 

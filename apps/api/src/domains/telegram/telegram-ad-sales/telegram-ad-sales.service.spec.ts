@@ -2237,6 +2237,82 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.$executeRaw.mock.calls[0]).toContain(48);
   });
 
+  it('never moves the post in Telegram for a format-only edit, although the form sends the time', async () => {
+    const { service, prisma, telegramChannelsService } = createService();
+    const scheduledAt = new Date('2099-08-25T12:00:00.000Z');
+    const current = makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'managed-post-1',
+      // The post and the placement disagree about the time.
+      managedPost: { status: TelegramManagedPostStatus.SCHEDULED, scheduledAt: new Date('2099-08-25T10:00:00.000Z') },
+      scheduledAt,
+      telegramAdProductId: 'format-24',
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$executeRaw.mockResolvedValue(1);
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
+      telegramAdProductId: 'format-48',
+      scheduledAt: scheduledAt.toISOString(),
+    });
+
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves the format before it moves the post to a new time, and moves nothing when the format is refused', async () => {
+    const { service, prisma, telegramChannelsService } = createService();
+    const current = makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'managed-post-1',
+      scheduledAt: new Date('2099-08-25T12:00:00.000Z'),
+      telegramAdProductId: 'format-24',
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+    prisma.$queryRaw.mockResolvedValue([{}]);
+    const edit = () => service.updatePlacement('user-1', 'sale-1', 'placement-1', {
+      telegramAdProductId: 'format-48',
+      scheduledAt: '2099-08-26T12:00:00.000Z',
+    });
+
+    // The post is being sent.
+    prisma.$executeRaw.mockResolvedValue(0);
+    await expect(edit()).rejects.toThrow('before the ad is published');
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+
+    prisma.$executeRaw.mockResolvedValue(1);
+    await edit();
+    const [formatSaved, timeSaved] = prisma.telegramAdSalePlacement.update.mock.invocationCallOrder;
+    const [moved] = telegramChannelsService.scheduleManagedPost.mock.invocationCallOrder;
+    expect(formatSaved).toBeLessThan(moved);
+    expect(moved).toBeLessThan(timeSaved);
+  });
+
+  it.each([
+    ['managedPostId', 'telegramManagedPost', 'Managed post not found'],
+    ['telegramPostId', 'telegramPost', 'Telegram post not found'],
+  ] as const)('refuses a %s of another workspace or channel', async (field, model, message) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement());
+    const { findFirst } = (prisma as unknown as Record<string, { findFirst: jest.Mock }>)[model];
+    findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { [field]: 'foreign' }),
+    ).rejects.toThrow(message);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: 'foreign', workspaceId: 'ws-1', telegramChannelId: 'channel-1' },
+      select: { id: true },
+    });
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+  });
+
   it('saves nothing when the publication started while the format was being changed', async () => {
     const { service, prisma } = createService();
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(

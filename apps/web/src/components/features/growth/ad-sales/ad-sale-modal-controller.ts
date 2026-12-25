@@ -41,8 +41,8 @@ function channelKey(channelId: string, date: string) {
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
-/** `clientByName`: a new client may be typed by name, phone or email, not only by @username. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false } = {}) {
+/** `clientByName`: a new client may be typed by name, phone or email, not only by @username. `everyFeed`: also feeds the channel has no format for. */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -122,11 +122,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => withEveryFeed({
-      ...providedProductsByChannelId,
-      ...(modalProductsQuery.data ?? {}),
-    }, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency),
-    [channels, defaultCurrency, modalProductsQuery.data, providedProductsByChannelId],
+    () => {
+      const own = { ...providedProductsByChannelId, ...(modalProductsQuery.data ?? {}) };
+      return everyFeed ? withEveryFeed(own, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency) : own;
+    },
+    [channels, defaultCurrency, everyFeed, modalProductsQuery.data, providedProductsByChannelId],
   );
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === accountId),

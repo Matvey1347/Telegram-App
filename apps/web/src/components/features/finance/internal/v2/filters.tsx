@@ -6,6 +6,7 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useI18n } from "@/providers/i18n-provider";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { shortDate } from "./day-label";
+import { categoryNames } from "./names";
 import { Heading, Window } from "./window";
 import styles from "./money.module.css";
 
@@ -35,9 +36,11 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
   const account = t("money.account");
   const category = t("money.category");
   const categories = (m.categories ?? []).filter(item => f.type === "all" || item.type === f.type);
+  type Category = typeof categories[number];
+  const name = categoryNames(categories, t);
   // "Other" exists among both income and expenses, so the same name says which one it is.
-  const label = (item: typeof categories[number]) => categories.some(other => other !== item && other.name === item.name)
-    ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: item.name }) : item.name;
+  const label = (item: Category) => categories.some(other => other !== item && name(other) === name(item))
+    ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: name(item) }) : name(item);
   const dates = [["from", t("money.from")], ["to", t("money.to")]] as const;
   return <Window title={t("money.operations")} onClose={onClose}>
     <Input type="search" aria-label={search} placeholder={search} value={f.search} onChange={e => f.setSearch(e.target.value)} />
@@ -62,7 +65,7 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
 }
 
 /** What narrows the list stays on the page, each with its own cross. */
-export function FilterChips({ model: m, transfers }: { model: FinanceOverview; transfers: boolean }) {
+export function FilterChips({ model: m, transfers }: { model: FinanceOverview; transfers?: boolean }) {
   const { t, locale } = useI18n();
   const ru = locale === "ru";
   const { f, setPeriod, account, category } = useFilters(m);
@@ -72,7 +75,7 @@ export function FilterChips({ model: m, transfers }: { model: FinanceOverview; t
     if (f.accountId) chips.push([account ? accountDisplayName(account) : t("money.account"), () => f.setAccountId("")]);
     if (f.type !== "all") chips.push([f.type === "income" ? t("money.incomeOnly")
       : t("money.expensesOnly"), () => f.setType("all")]);
-    if (f.categoryId) chips.push([category?.name ?? t("money.category"), () => f.setCategoryId("")]);
+    if (f.categoryId) chips.push([category ? categoryNames(m.categories ?? [], t)(category) : t("money.category"), () => f.setCategoryId("")]);
     if (f.search) chips.push([`«${f.search}»`, () => f.setSearch("")]);
   }
   if (from) chips.push([t("money.fromDate", { date: shortDate(from, ru, "UTC") }), () => setPeriod({ from: "", to })]);

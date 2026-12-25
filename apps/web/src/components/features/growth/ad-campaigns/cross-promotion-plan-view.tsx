@@ -19,7 +19,7 @@ import {
   resolveTelegramChannelScopeIds,
   TelegramChannelScopeSelector,
 } from "@/components/features/telegram/telegram/telegram-channel-scope-selector";
-import { crossPromotionBotFlowForTarget, type CrossPromotionBotFlow } from "./cross-promotion-bot-flow-status";
+import { crossPromotionBotFlowForTarget, importCrossPromotionPost, type CrossPromotionBotFlow } from "./cross-promotion-bot-flow-status";
 import { CrossPromotionPlacementSettings } from "./cross-promotion-placement-settings";
 import { CrossPromotionPartnerSide } from "./cross-promotion-partner-side";
 import { CrossPromotionOwnTargets } from "./cross-promotion-own-targets";
@@ -149,6 +149,7 @@ export function CrossPromotionPlanView({
     setPartnerTelegram,
     targets,
     setTargets,
+    applyDefault,
     post,
     setPost,
     additionalPublisherPosts,
@@ -226,24 +227,8 @@ export function CrossPromotionPlanView({
       onUpdate: onUpdatePublicationChannelSchedule,
       onReplace: onReplacePublicationChannelSchedule,
     });
-  const importPost = async (target: string) => {
-    const previousTarget = botFlowTarget;
-    setBotFlowTarget(target);
-    if (botTargetStorageKey) window.localStorage.setItem(botTargetStorageKey, target);
-    const started = await botFlow.startImport();
-    // A cancelled Replace dialog must leave the spinner on the actual active
-    // post, rather than moving it to the button the user just clicked.
-    if (!started) {
-      setBotFlowTarget(previousTarget);
-      if (botTargetStorageKey) {
-        if (previousTarget) {
-          window.localStorage.setItem(botTargetStorageKey, previousTarget);
-        } else {
-          window.localStorage.removeItem(botTargetStorageKey);
-        }
-      }
-    }
-  };
+  const importPost = (target: string) =>
+    importCrossPromotionPost({ flow: botFlow, target, previousTarget: botFlowTarget, setTarget: setBotFlowTarget, storageKey: botTargetStorageKey });
   const sendPost = (target: "post" | "outbound", targetIndex?: number) => {
     setBotFlowTarget(target);
     if (target === "post") {
@@ -634,19 +619,18 @@ export function CrossPromotionPlanView({
                 onPartnerAdvertiserChange={(advertiser) => setPartnerAdvertiserId(advertiser?.id ?? null)}
                 onSearchAdvertisers={searchAdvertisers}
                 targets={targets}
-                onTargetsChange={setTargets}
-                onAddTarget={() => {
+                onTargetsChange={(next, automatic) => automatic ? applyDefault("targets", targets, next) : setTargets(next)}
+                onAddTarget={(automatic) => {
                   const source = targets.at(-1) ?? targets[0];
                   const channelId = source?.telegramChannelId ?? ownChannels[0]?.id;
                   if (!channelId) return;
-                  setTargets((current) => [
-                    ...current,
-                    {
-                      telegramChannelId: channelId,
-                      promoId: outboundMode === "CUSTOM" ? null : (source?.promoId ?? ""),
-                      inviteLinkId: source?.inviteLinkId ?? "",
-                    },
-                  ]);
+                  const added = {
+                    telegramChannelId: channelId,
+                    promoId: outboundMode === "CUSTOM" ? null : (source?.promoId ?? ""),
+                    inviteLinkId: source?.inviteLinkId ?? "",
+                  };
+                  if (automatic) applyDefault("targets", targets, [...targets, added]);
+                  else setTargets((current) => [...current, added]);
                 }}
                 onResolved={(channelId, resolved) => {
                   resolvedTargets.current.set(channelId, resolved);

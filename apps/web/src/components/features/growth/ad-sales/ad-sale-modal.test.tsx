@@ -298,6 +298,18 @@ describe("AdSaleModal", () => {
     ]);
   });
 
+  it("starts a sale on the chosen day with the channels still to choose", async () => {
+    const onRequestQuotePreview = vi.fn().mockResolvedValue({ items: [] });
+    const seed = adSaleSeedFromSlot({ channelId: null, day: "2099-12-26" }, "Europe/Warsaw");
+    renderModal({ initialChannelId: seed.channelId, initialScheduledAt: seed.scheduledAt, initialTime: seed.time, onRequestQuotePreview });
+    fireEvent.click(screen.getByRole("button", { name: "Choose network" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Improvement/ }));
+    await waitFor(() => expect(onRequestQuotePreview).toHaveBeenCalled());
+    expect(onRequestQuotePreview.mock.lastCall![0]).toEqual([
+      expect.objectContaining({ telegramChannelId: "channel-1", scheduledAt: "2099-12-26T11:00:00.000Z" }),
+    ]);
+  });
+
   it("does not persist an untouched prop-seeded sale", async () => {
     const onRequestQuotePreview = vi.fn().mockResolvedValue({ items: [] });
     renderModal({
@@ -876,6 +888,9 @@ describe("AdSaleModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
     expect(screen.getAllByRole("option", { name: "1/48" })).toHaveLength(1);
+    // Feeds outside the price list are offered by the v2 windows only.
+    expect(screen.queryByRole("option", { name: "1/72" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "No auto-delete" })).toBeNull();
   });
 
   it("uses one converted quote for both totals of a single placement", async () => {

@@ -194,14 +194,38 @@ it("sells a feed the channel has no format for", async () => {
   await timesKnown();
   await user.click(button("1/72"));
   await next();
-  // The quote of the test answers 100 for a placement without a format of the channel.
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
+  // The price list has no such format: no price appears by itself, it is typed.
+  expect(screen.getByRole("textbox", { name: "Amount" })).toBeEnabled();
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  const asked = vi.mocked(props.onRequestQuotePreview).mock.calls.length;
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "70" } });
   await next();
   await next();
   await question("Review");
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 100, placements: [{ channelId: "channel-2", productId: "feed:72", agreedPrice: 100 }] });
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 70, placements: [{ channelId: "channel-2", productId: "feed:72", agreedPrice: 70 }] });
+  expect(props.onRequestQuotePreview).toHaveBeenCalledTimes(asked);
+});
+
+it("does not split the price of the format chosen before between placements without a price", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-2", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await user.click(button("Thu 18"));
+  await timesKnown();
+  await waitFor(() => expect(props.onRequestQuotePreview).toHaveBeenCalled());
+  await user.click(button("1/72"));
+  await next();
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } });
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 90, placements: [{ agreedPrice: 45 }, { agreedPrice: 45 }] });
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {

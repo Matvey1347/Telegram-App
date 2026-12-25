@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import { BadRequestException } from '@nestjs/common';
 import {
   Prisma,
@@ -191,6 +192,7 @@ export class TelegramAdSalesAvailabilityReader {
                     imageUrl: true,
                   },
                 },
+                telegramPhotoUrl: true,
                 crmPeers: {
                   where: { photoUrl: { not: null } },
                   orderBy: { updatedAt: 'desc' },
@@ -245,7 +247,7 @@ export class TelegramAdSalesAvailabilityReader {
             saleReceivedAmount: totalPaid,
             saleReceivedCurrency: latestPayment?.currency,
             settlementCurrency: sale.settlementCurrency,
-            advertiserPhotoUrl: sale.advertiser?.crmPeers[0]?.photoUrl ?? null,
+            advertiserPhotoUrl: advertiserPhotoUrl(sale.advertiser),
             advertiserAvatarPresentation: iconToResolvedEmoji(
               sale.advertiser?.avatarIcon,
             ),
