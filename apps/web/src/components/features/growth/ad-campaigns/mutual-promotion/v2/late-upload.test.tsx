@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import type { CrossPromotionPlan, TelegramSystemBotPostDraft } from "@telegram-system/shared";
@@ -9,9 +9,11 @@ import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-pl
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
 
-const editor = vi.hoisted(() => ({ changes: [] as ((post: TelegramSystemBotPostDraft) => void)[] }));
+const editor = vi.hoisted(() => ({ changes: [] as ((post: TelegramSystemBotPostDraft) => void)[], drafts: [] as TelegramSystemBotPostDraft[] }));
 vi.mock("@/components/features/telegram/telegram/telegram-post-draft-editor", () => ({
-  TelegramPostDraftEditor: ({ onChange }: { onChange: (post: TelegramSystemBotPostDraft) => void }) => { editor.changes.push(onChange); return null; },
+  TelegramPostDraftEditor: ({ draft, onChange }: { draft: TelegramSystemBotPostDraft; onChange: (post: TelegramSystemBotPostDraft) => void }) => {
+    editor.drafts.push(draft); editor.changes.push(onChange); return null;
+  },
 }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
@@ -28,6 +30,7 @@ let clock = 0;
 beforeEach(() => {
   localStorage.clear();
   editor.changes = [];
+  editor.drafts = [];
   vi.spyOn(performance, "now").mockImplementation(() => clock += 1000);
   vi.spyOn(authApi, "me").mockResolvedValue({ workspace: { timezone: "Europe/Warsaw" }, user: {} } as Awaited<ReturnType<typeof authApi.me>>);
   vi.spyOn(telegramSystemBotApi, "connection").mockResolvedValue({ connected: false } as Awaited<ReturnType<typeof telegramSystemBotApi.connection>>);
@@ -39,18 +42,39 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-it("keeps the days chosen while a picture was still uploading", async () => {
-  const user = userEvent.setup();
+async function writeHere(user: UserEvent) {
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" initial={null} mode="create" channels={channels} networks={[]} loading={false} saving={false}
       onSubmit={vi.fn()} onSaveDraft={vi.fn()} onClose={vi.fn()} onKind={vi.fn()} />
   </QueryClientProvider>);
   await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
+}
+const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
+const written = (text: string) => ({ title: "", text, imageUrls: [], buttonRows: [] }) as unknown as TelegramSystemBotPostDraft;
+
+it("keeps the days chosen while a picture was still uploading", async () => {
+  const user = userEvent.setup();
+  await writeHere(user);
   // The editor keeps the callback it had when the upload began.
   const uploaded = editor.changes.at(-1)!;
-  await user.click(within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[2]);
+  await user.click(days()[2]);
   expect(screen.getByText("Goes out on these days: 2")).toBeVisible();
-  act(() => uploaded({ title: "", text: "Uploaded", imageUrls: [], buttonRows: [] } as unknown as TelegramSystemBotPostDraft));
+  act(() => uploaded(written("Uploaded")));
   expect(screen.getByText("Goes out on these days: 2")).toBeVisible();
+});
+
+it("drops an upload whose publication was removed instead of writing it over the next one", async () => {
+  const user = userEvent.setup();
+  await writeHere(user);
+  const first = days().find((day) => day.getAttribute("aria-pressed") === "true")!.textContent!;
+  const uploaded = editor.changes.at(-1)!;
+  await user.click(days()[2]);
+  await user.click(screen.getByRole("button", { name: "Another post: One more post 1" }));
+  act(() => editor.changes.at(-1)!(written("Second")));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await user.click(days().find((day) => day.textContent === first)!);
+  expect(editor.drafts.at(-1)!.text).toBe("Second");
+  act(() => uploaded(written("First picture")));
+  expect(editor.drafts.at(-1)!.text).toBe("Second");
 });
