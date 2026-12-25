@@ -93,8 +93,9 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
   const page = await context.newPage();
   await page.goto(baseUrl + '/new/login');
   for (let iteration = 0; iteration < 50; iteration++) {
-    const navigation = page.waitForNavigation({ waitUntil: 'load' });
-    await page.evaluate(() => { window.location.href = '/new/login'; });
+    // Выход: защищённая страница получает 401 на /auth/ и уходит на вход тем же путём, что logout (leaveForLogin).
+    const navigation = page.waitForURL(/\/new\/login/, { waitUntil: 'load', timeout: 30000 });
+    await page.evaluate(() => { window.location.href = '/new/finance?tab=overview'; });
     await navigation;
     await page.waitForTimeout(900);
     const result = await page.evaluate(() => {
