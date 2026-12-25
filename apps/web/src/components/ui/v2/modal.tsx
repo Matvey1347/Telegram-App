@@ -35,7 +35,10 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
     };
     place();
     window.addEventListener("resize", place);
-    dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+    const first = dialog.querySelector<HTMLElement>("[data-initial-focus]");
+    if (first) first.focus();
+    // The browser picks the header's close button, which then looks already chosen; the window itself is the neutral start.
+    else if (document.activeElement === panel.querySelector(".nx-head > button")) panel.focus({ preventScroll: true });
     return () => {
       window.removeEventListener("resize", place);
       dialog.close();
@@ -73,7 +76,7 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
       if (backdropPress.current && e.target === e.currentTarget) close();
       backdropPress.current = false;
     }}>
-    <section className="nx-sheet" data-tall={stableHeight} aria-busy={loading}>
+    <section className="nx-sheet outline-none" tabIndex={-1} data-tall={stableHeight} aria-busy={loading}>
       <header className="nx-head">
         {leadingHeaderAction && <fieldset className="contents" disabled={locked}>{leadingHeaderAction}</fieldset>}
         <button type="button" disabled={loading && !allowCloseWhileLoading} onClick={close}>

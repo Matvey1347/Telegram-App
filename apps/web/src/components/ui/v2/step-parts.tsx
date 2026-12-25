@@ -48,7 +48,7 @@ export function StepFold({ title, invalid, children }: { title: ReactNode; inval
 export function StepAvatar({ name, url, channel, size = "md" }: { name: string; url?: string | null; channel?: boolean; size?: "sm" | "md" }) {
   let hue = 0;
   for (const char of name) hue = (hue * 31 + char.charCodeAt(0)) % 360;
-  return <span className={`shrink-0 ${size === "md" ? "[&>div]:size-10" : ""} ${channel && !url ? size === "md" ? "[&>div]:rounded-xl" : "[&>div]:rounded-lg" : ""}`}>
+  return <span className={`shrink-0 ${size === "md" ? "[&>div]:size-10" : ""}`}>
     <TelegramEntityAvatar imageUrl={url} size={size} kind={channel ? "channel" : "person"} alt=""
     fallback={<span className="grid size-full place-items-center text-sm font-[660]"
       style={channel ? { background: `hsl(${hue} 45% 32%)`, color: "#fff" } : { background: `hsl(${hue} 60% 88%)`, color: `hsl(${hue} 60% 28%)` }}>

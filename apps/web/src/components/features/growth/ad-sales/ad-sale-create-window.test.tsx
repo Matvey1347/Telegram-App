@@ -1,0 +1,94 @@
+import type { ComponentProps, ReactNode } from "react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
+import { AdSaleCreateWindow } from "./ad-sale-create-window";
+import type { AdSalesCheckoutDialogs } from "./ad-sales-checkout-dialogs";
+import { useAdSaleWindowData } from "./use-ad-sale-window";
+
+const api = vi.hoisted(() => {
+  const ok = <T,>(value: T) => vi.fn().mockResolvedValue(value);
+  return {
+    me: ok({ workspace: { timezone: "Europe/Kyiv" } }),
+    settings: ok({ primaryCurrency: "UAH" }),
+    accounts: ok([{ id: "cash" }]),
+    channels: ok([{ id: "city", title: "City", canPostMessages: true }, { id: "read-only", title: "Other", canPostMessages: false }]),
+    networks: ok([{ id: "net", channels: [{ id: "city" }, { id: "read-only" }] }]),
+    connection: ok({ connected: true, botUsername: "bot", currentWorkspaceId: "w1" }),
+    products: ok({ city: [{ id: "format" }] }),
+    checkout: vi.fn(),
+  };
+});
+vi.mock("@/lib/api", () => ({
+  authApi: { me: api.me },
+  currenciesApi: { getSettings: api.settings },
+  accountsApi: { list: api.accounts },
+  telegramChannelsApi: { select: api.channels },
+  telegramChannelNetworksApi: { list: api.networks },
+  telegramSystemBotApi: { connection: api.connection },
+  telegramAdSalesApi: { listProductsByChannels: api.products, checkoutSaleWorkflow: api.checkout },
+}));
+vi.mock("@/hooks/use-modal-action", () => ({
+  useModalAction: () => ({ pending: false, run: async (action: () => Promise<unknown>) => ({ status: "success", value: await action() }) }),
+}));
+type DialogProps = ComponentProps<typeof AdSalesCheckoutDialogs>;
+const seen = vi.hoisted(() => ({ props: null as unknown }));
+vi.mock("./ad-sales-checkout-dialogs", () => ({
+  AdSalesCheckoutDialogs: (props: DialogProps) => {
+    seen.props = props;
+    return props.adSaleModalOpen ? <div role="dialog" aria-label="New sale"><button type="button" onClick={() => props.setAdSaleModalOpen(false)}>Cancel</button></div> : null;
+  },
+}));
+
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const wrapper = (queryClient = client()) => function Providers({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+};
+const props = () => seen.props as DialogProps;
+
+describe("«Продал рекламу» over any page", () => {
+  beforeEach(() => {
+    for (const mock of Object.values(api)) mock.mockClear();
+    localStorage.clear();
+  });
+
+  it("asks the server for nothing but the currency until the window is open", async () => {
+    const closed = renderHook(() => useAdSaleWindowData(false), { wrapper: wrapper() });
+    await waitFor(() => expect(closed.result.current.settings).toEqual({ primaryCurrency: "UAH" }));
+    for (const request of [api.me, api.accounts, api.channels, api.networks, api.connection]) expect(request).not.toHaveBeenCalled();
+    renderHook(() => useAdSaleWindowData(true), { wrapper: wrapper() });
+    await waitFor(() => expect(api.connection).toHaveBeenCalledOnce());
+    for (const request of [api.me, api.accounts, api.channels, api.networks]) expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("fills the channel, the day and the workspace time of the free place, and sells only where posting is allowed", async () => {
+    const onClose = vi.fn();
+    render(<AdSaleCreateWindow slot={{ channelId: "city", at: "2026-12-22T16:30:00.000Z" }} onClose={onClose} />, { wrapper: wrapper() });
+    // The time of the place depends on the workspace timezone, so the window waits for it.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByRole("dialog", { name: "New sale" });
+    expect(props().adSaleSeedSlot).toMatchObject({ channelId: "city", time: "18:30", scheduledAt: "2026-12-22T12:00:00.000Z", timezone: "Europe/Kyiv" });
+    await waitFor(() => expect(props().productsByChannelId).toEqual({ city: [{ id: "format" }] }));
+    expect(props().channels.map((channel) => channel.id)).toEqual(["city"]);
+    expect(props().networks.map((network) => network.channels.map((channel) => channel.id))).toEqual([["city"]]);
+    expect(props()).toMatchObject({ workspaceTimezone: "Europe/Kyiv", systemBotConnected: true, systemBotUsername: "bot", accounts: [{ id: "cash" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("opens at once without a place, and a saved sale refreshes the lists of the page under the window", async () => {
+    const queryClient = client();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    render(<AdSaleCreateWindow slot={null} onClose={vi.fn()} />, { wrapper: wrapper(queryClient) });
+    expect(screen.getByRole("dialog", { name: "New sale" })).toBeVisible();
+    expect(props().adSaleSeedSlot).toBeNull();
+    const sale = { id: "sale-1", placements: [{ id: "p1", telegramChannelId: "city" }] };
+    api.checkout.mockResolvedValue({ sale, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } });
+    const payload = { placements: [{ channelId: "city" }], paymentCurrency: "UAH", financeSkipped: true };
+    await expect(props().submitAdSale!(payload as never)).resolves.toMatchObject({ sale });
+    expect(api.checkout).toHaveBeenCalledOnce();
+    // The board of the main page and the publication calendar read under this key.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramPublicationScheduleKeys.calendarRoot() }));
+  });
+});

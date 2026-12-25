@@ -1,10 +1,15 @@
 import type { DashboardAdPlacement, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CreateWindowHost } from "@/components/layout/v2/create-window-host";
 import { DayBoard } from "./day-board";
 import { calendarItems, shortFormat } from "./day-calendar-model";
 import type { DayCalendar } from "./use-day-calendar";
 
+vi.mock("@/components/layout/v2/create-windows", () => ({
+  CreateWindows: ({ kind, slot }: { kind: string; slot: { channelId: string; at: string } | null }) =>
+    <div role="dialog" aria-label={`window ${kind}`}>{slot?.channelId} {slot?.at}</div>,
+}));
 const access = vi.hoisted(() => ({ isOwner: true, permissionKeys: [] as string[] }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => null, useI18n: () => ({ t: (key: string) => key }) }));
@@ -20,14 +25,14 @@ const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => (
 const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT") =>
   ({ id, channelId: "city", title: id, kind, status: "SCHEDULED" as const, at: at(time), managedPostId: id });
 
-function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")]) {
+function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], shell = false) {
   const onOpenSale = vi.fn();
   render(<DayBoard onOpenSale={onOpenSale} calendar={{
     now: new Date(at("11:20")), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
-  } as unknown as DayCalendar} />);
+  } as unknown as DayCalendar} />, shell ? { wrapper: ({ children }) => <CreateWindowHost pathname="/">{children}</CreateWindowHost> } : undefined);
   return onOpenSale;
 }
 const columns = () => screen.getAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
@@ -74,6 +79,20 @@ describe("day board", () => {
       expect.stringMatching(/create-new=own-channels&create-channel=city/),
       expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
     ]);
+  });
+
+  it("opens the sale of a free slot over the main page, with its channel and time, and keeps the post a page", async () => {
+    window.history.replaceState(null, "", "/new");
+    show({}, undefined, undefined, true);
+    fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
+    const sheet = screen.getByRole("dialog", { name: "today, 18:30" });
+    expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
+    ]);
+    expect(within(sheet).getByRole("button", { name: "navigation.create.mutual" })).toBeVisible();
+    fireEvent.click(within(sheet).getByRole("button", { name: "navigation.create.sale" }));
+    expect(await screen.findByRole("dialog", { name: "window sale" })).toHaveTextContent("city 2026-12-22T18:30:00.000Z");
+    expect(window.location.pathname).toBe("/new");
   });
 
   it("warns about another ad's top and does not offer the place without the right to create", () => {

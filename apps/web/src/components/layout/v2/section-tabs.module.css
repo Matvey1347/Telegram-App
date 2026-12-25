@@ -7,6 +7,9 @@
 .tab[aria-current="page"]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; border-radius: 2px; background: var(--nx-ink); animation: grow 200ms cubic-bezier(.23, 1, .32, 1); }
 .tab:focus-visible { outline: 2px solid var(--color-blue-500); outline-offset: -2px; border-radius: 8px; }
 .badge { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--color-blue-950); color: var(--color-blue-300); font-size: 12px; font-weight: 650; line-height: 20px; text-align: center; }
+/* With a button the tabs take what is left and scroll: the row never wraps under the button. */
+.wrap[data-action] .row { flex-basis: 0; }
+.action { display: flex; flex: none; }
 .trailing { flex: none; max-width: 100%; }
 .barSpace { position: fixed; inset: auto 0 0; z-index: -1; height: calc(var(--v2-bar) + env(safe-area-inset-bottom)); visibility: hidden; pointer-events: none; }
 @keyframes grow { from { transform: scaleX(.4); opacity: 0; } }

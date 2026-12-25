@@ -22,6 +22,7 @@ import { SaveFooter } from "../ad-sales-sale-detail-editors";
 import { DealFinanceTransaction } from "../deal-finance-transaction";
 import { DealPlacements, useDeletePublications } from "../deal-placements";
 import { PaymentStatus } from "./payment-status";
+import { channelName } from "@/lib/channel-name";
 
 /** The deal card of the v2 design: the same fields and handlers as DealOverview, rare actions folded. */
 export function DealOverviewV2(props: DealOverviewProps) {
@@ -119,7 +120,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
             onFreeDeal={props.onFreeDeal}
             expectedAccount={props.expectedAccount}
             paymentTimezone={props.paymentTimezone}
-            channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
+            channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channelName(channel.title)]))}
           />
         </div>
         <button type="button" onClick={() => setEditing(true)}

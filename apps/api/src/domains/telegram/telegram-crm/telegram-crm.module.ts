@@ -15,7 +15,10 @@ import { TelegramCrmChatOperations } from './telegram-crm-chat-operations.servic
 import { TelegramCrmChatMedia } from './telegram-crm-chat-media.service';
 import { TelegramCrmChatTransferGuard } from './telegram-crm-chat-transfer.guard';
 import { TelegramCrmVideoController } from './telegram-crm-video.controller';
-import { TelegramCrmChatController } from './telegram-crm-chat.controller';
+import {
+  TelegramCrmBlockedChatsController,
+  TelegramCrmChatController,
+} from './telegram-crm-chat.controller';
 import { TelegramLeadPreparationController } from './lead-discovery/lead-preparation.controller';
 import { TelegramLeadPreparationQueueService } from './lead-discovery/lead-preparation-queue.service';
 import { TelegramLeadPreparationReadService } from './lead-discovery/lead-preparation-read.service';
@@ -114,6 +117,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
   imports: [OperationsNotificationsModule, AiModule],
   controllers: [
     TelegramCrmChatController,
+    TelegramCrmBlockedChatsController,
     TelegramCrmVideoController,
     TelegramLeadPreparationController,
     TelegramLeadDiscoveryController,
