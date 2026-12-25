@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { AppearanceProvider } from "@/providers/appearance-provider";
@@ -106,7 +106,7 @@ function renderPage(withNavigation = false, channelTitle = "Channel", design: "c
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <AppearanceProvider initialAppearance={{ design, theme: "light" }}><TestI18nProvider>
       <QueryClientProvider client={client}>
         <AiPostingPage
@@ -121,6 +121,7 @@ function renderPage(withNavigation = false, channelTitle = "Channel", design: "c
       </QueryClientProvider>
     </TestI18nProvider></AppearanceProvider>,
   );
+  return { ...view, client };
 }
 
 describe("AiPostingPage", () => {
@@ -157,7 +158,7 @@ describe("AiPostingPage", () => {
     expect(screen.queryByRole("button", { name: "Детальный анализ канала" })).toBeNull();
     expect(screen.queryByRole("button", { name: /via Bot API/ })).toBeNull();
     expect(screen.queryByText("Число постов")).toBeNull();
-    expect(screen.getByLabelText("Число публикаций")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Number of posts" })).toBeVisible();
   });
 
   it("keeps the label, the switch and the analysis in the classic design", async () => {
@@ -168,16 +169,57 @@ describe("AiPostingPage", () => {
     expect(screen.getByRole("group", { name: "Разделы AI Posting" })).not.toHaveClass("@min-[54rem]:ml-auto");
   });
 
-  it("saves other settings of the new design without touching the hidden Bot API choice", async () => {
+  // The draft is made while the server holds `true`; then someone turns the choice off elsewhere.
+  async function editWithStaleBotApiChoice(design: "classic" | "v2") {
+    let viaBot = true;
     mocks.get.mockImplementation(async (url?: string) => ({
-      data: url?.includes("/test-runs") ? [] : { ...settings, configuration: { ...settings.configuration, autopilotScheduleViaBot: true } },
+      data: url?.includes("/test-runs") ? [] : {
+        ...settings,
+        configurationVersion: viaBot ? 1 : 2,
+        configuration: { ...settings.configuration, autopilotScheduleViaBot: viaBot },
+      },
     }));
-    renderPage(false, "Channel", "v2");
+    const { client } = renderPage(false, "Channel", design);
     fireEvent.click(await screen.findByRole("link", { name: "Идея канала" }));
-    fireEvent.change(screen.getByDisplayValue("Readers"), { target: { value: "New readers" } });
+    const audience = screen.getByDisplayValue("Readers");
+    fireEvent.change(audience, { target: { value: "New readers" } });
+    viaBot = false;
+    await act(async () => {
+      await client.invalidateQueries();
+      // The query library tells the page about new data on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return audience;
+  }
+
+  it.each([["v2", false], ["classic", true]] as const)(
+    "in the %s design a stale draft sends the Bot API choice: %s",
+    async (design, sent) => {
+      await editWithStaleBotApiChoice(design);
+      fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
+      await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+      const body = mocks.put.mock.calls[0][1];
+      expect(body.expectedConfigurationVersion).toBe(2);
+      expect(body.configuration.audience).toBe("New readers");
+      expect("autopilotScheduleViaBot" in body.configuration).toBe(sent);
+      if (sent) expect(body.configuration.autopilotScheduleViaBot).toBe(true);
+    },
+  );
+
+  it.each(["Autopilot", "Как писать", "Медиа"])("leaves the hidden choice out when saved from the %s tab", async (tab) => {
+    await editWithStaleBotApiChoice("v2");
+    fireEvent.click(screen.getByRole("link", { name: tab }));
     fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
     await waitFor(() => expect(mocks.put).toHaveBeenCalled());
-    expect(mocks.put.mock.calls[0][1].configuration).toMatchObject({ audience: "New readers", autopilotScheduleViaBot: true });
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("autopilotScheduleViaBot");
+  });
+
+  it("does not call the new design's form changed because of the hidden Bot API choice", async () => {
+    const audience = await editWithStaleBotApiChoice("v2");
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    expect(save).toBeEnabled();
+    fireEvent.change(audience, { target: { value: "Readers" } });
+    await waitFor(() => expect(save).toBeDisabled());
   });
 
   it("opens Autopilot first when the URL does not select a settings tab", async () => {

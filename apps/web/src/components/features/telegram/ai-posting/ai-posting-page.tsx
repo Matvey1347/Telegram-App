@@ -154,6 +154,12 @@ export function isAiPostingConfigDirty(current?: Config, saved?: Config) {
     JSON.stringify(comparableConfig(saved))
   );
 }
+/** The new design hides this choice: without the field the server keeps the saved one. */
+function withoutBotApiChoice(config: Config): Config {
+  const visible = { ...config };
+  delete visible.autopilotScheduleViaBot;
+  return visible;
+}
 const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
@@ -263,6 +269,8 @@ export function AiPostingPage({
   );
   const effectiveConfig = {
     ...config,
+    // The new design hides this choice, so an old draft of it must not count as an edit.
+    ...(v2 ? { autopilotScheduleViaBot: settings.data?.configuration?.autopilotScheduleViaBot } : {}),
     mediaPreferences: normalizeAiPostingMediaPreferences(config),
   };
   const save = useMutation({
@@ -271,10 +279,10 @@ export function AiPostingPage({
       local: configs[channelId],
       configuration,
     }),
-    mutationFn: async (configuration?: Config) =>
+    mutationFn: async (configuration: Config = effectiveConfig) =>
       (
         await api.put(`/telegram-channels/${channelId}/ai-posting`, {
-          configuration: configuration ?? effectiveConfig,
+          configuration: v2 ? withoutBotApiChoice(configuration) : configuration,
           expectedConfigurationVersion: settings.data?.configurationVersion,
         })
       ).data,
