@@ -164,6 +164,12 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_PUBLICATION_UPDATE_FAILED",
   "CROSS_PROMOTION_PUBLICATION_UPDATE_REFUSED",
   "CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED",
+  "AD_SALE_CHECKOUT_FAILED",
+  "AD_SALE_CHECKOUT_POST_FAILED",
+  "AD_SALE_CHECKOUT_SCHEDULE_FAILED",
+  "AD_SALE_CHECKOUT_TIME_PASSED",
+  "AD_SALE_CHECKOUT_PLACEMENT_GONE",
+  "AD_SALE_CHECKOUT_NEEDS_CHECK",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -267,6 +273,12 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionPublicationUpdateRefused",
   CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED:
     "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded",
+  AD_SALE_CHECKOUT_FAILED: "telegramPosts.errors.adSaleCheckoutFailed",
+  AD_SALE_CHECKOUT_POST_FAILED: "telegramPosts.errors.adSaleCheckoutPostFailed",
+  AD_SALE_CHECKOUT_SCHEDULE_FAILED: "telegramPosts.errors.adSaleCheckoutScheduleFailed",
+  AD_SALE_CHECKOUT_TIME_PASSED: "telegramPosts.errors.adSaleCheckoutTimePassed",
+  AD_SALE_CHECKOUT_PLACEMENT_GONE: "telegramPosts.errors.adSaleCheckoutPlacementGone",
+  AD_SALE_CHECKOUT_NEEDS_CHECK: "telegramPosts.errors.adSaleCheckoutNeedsCheck",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,

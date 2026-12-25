@@ -88,10 +88,7 @@ export class TelegramAdSalesCheckoutAdmissionService {
     const sale = await this.checkout.create(userId, intent);
     // The job of so old a sale is no longer kept. A new one could schedule
     // again a post the user has since removed.
-    if (
-      Date.now() - Date.parse(sale.createdAt) >
-      WORKSPACE_JOB_RETENTION_MS
-    ) {
+    if (Date.now() - Date.parse(sale.createdAt) > WORKSPACE_JOB_RETENTION_MS) {
       return { sale, job: null, replayed: true };
     }
     const placements = new Map(
@@ -113,7 +110,10 @@ export class TelegramAdSalesCheckoutAdmissionService {
         id: sale.id,
         title: sale.title || sale.advertiserName,
       },
-      payload: { drafts } as unknown as Prisma.InputJsonValue,
+      payload: {
+        drafts,
+        admittedAt: new Date().toISOString(),
+      } as unknown as Prisma.InputJsonValue,
       // A post and its scheduling for every placement with a draft. A sale
       // without any still gets its job: it keeps the request's fingerprint.
       total: drafted.length * 2,

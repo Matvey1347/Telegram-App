@@ -3,12 +3,15 @@ import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
+import { workspaceMembersApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { DealOverviewV2 } from "./deal-overview-v2";
 import { SalesListV2 } from "./sales-list-v2";
 
-vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => <p>Seller field</p> }));
-vi.mock("@/components/features/growth/crm/crm-client-field", () => ({ CrmClientField: () => <p>Client field</p> }));
+vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ onChange }: { onChange: (id: string) => void }) =>
+  <button type="button" onClick={() => onChange("m2")}>Seller field</button> }));
+vi.mock("@/components/features/growth/crm/crm-client-field", () => ({ CrmClientField: ({ onSelect }: { onSelect: (advertiser: unknown) => void }) =>
+  <button type="button" onClick={() => onSelect({ id: "b", displayName: "Bob" })}>Client field</button> }));
 // Like the real block, the stand-in keeps the typed draft in its own state.
 vi.mock("../deal-finance-transaction", () => ({ DealFinanceTransaction: ({ open }: { open: boolean }) =>
   <div><p>Payments block</p>{open && <input aria-label="Payment amount" defaultValue="" />}</div> }));
@@ -138,6 +141,27 @@ describe("DealOverviewV2", () => {
     unmount();
     wrap(overview(deal("10", "0")));
     expect(screen.queryByRole("button", { name: /payment$/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the client and seller picked in the edit view before they are saved", async () => {
+    vi.spyOn(workspaceMembersApi, "select").mockResolvedValue([{ id: "m2", user: { name: "Sam" } }] as never);
+    function Card() {
+      const [advertiser, setAdvertiser] = useState<string | null>("a-client");
+      const [seller, setSeller] = useState("");
+      const [picked, setPicked] = useState<Parameters<NonNullable<React.ComponentProps<typeof DealOverviewV2>["onSelectAdvertiser"]>>[0]>(null);
+      return overview({ ...deal("0", "10"), advertiserId: "a-client" }, {
+        selectedAdvertiserId: advertiser, selectedClient: { id: "a-client", displayName: "Ann" },
+        pickedAdvertiser: picked,
+        onSelectAdvertiser: (next) => { setAdvertiser(next?.id ?? null); setPicked(next); }, sellerMemberId: seller, onSellerMember: setSeller,
+      });
+    }
+    wrap(<Card />);
+    fireEvent.click(screen.getByRole("button", { name: /^Client: Ann/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Client field" }));
+    fireEvent.click(screen.getByRole("button", { name: "Seller field" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the deal" }));
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Bob");
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Client: Bob/ })).toHaveTextContent("Sam"));
   });
 
   it("edits client, origin and seller in their own view, keeps rare actions under More", async () => {

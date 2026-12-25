@@ -39,8 +39,9 @@ describe("DealOverviewV2 payment", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to the deal" }));
     expect(screen.getByLabelText("Amount (USD)")).toHaveValue("7");
     fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
-    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(1));
+    expect(onCreatePayment).toHaveBeenCalledWith(expect.objectContaining({
       accountId: "usd", amount: 7, currency: "USD", allocations: [{ placementId: "p", amount: 7 }],
-    })));
+    }));
   });
 });

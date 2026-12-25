@@ -8,6 +8,7 @@ import { Button, FormField } from "@/components/ui/primitives";
 import { channelAvatarEmojiApi } from "@/lib/features/telegram/channel-avatar-emoji-api";
 import { patchTelegramChannelCaches } from "@/lib/features/telegram/telegram-channel-cache";
 import { workspaceKeys } from "@/lib/query-keys";
+import { useWindowText } from "./use-window-text";
 
 export function ChannelAvatarEmojiControl({
   channel,
@@ -20,6 +21,7 @@ export function ChannelAvatarEmojiControl({
   selectionDirty?: boolean;
   onChange: (iconId: string | null, manualChange?: boolean) => void;
 }) {
+  const { say } = useWindowText();
   const client = useQueryClient();
   const [result, setResult] = useState<{
     source: TelegramChannel;
@@ -49,7 +51,7 @@ export function ChannelAvatarEmojiControl({
     },
   });
   return (
-    <FormField label="Channel emoji">
+    <FormField label={say("channelWindows.channelEmoji")}>
       <div className="space-y-2" aria-busy={operation.isPending}>
         <div className="flex flex-wrap items-center gap-2">
           <IconPicker
@@ -59,7 +61,7 @@ export function ChannelAvatarEmojiControl({
             allowImages={false}
             disabled={operation.isPending}
             compact
-            buttonLabel="Choose emoji"
+            buttonLabel={say("channelWindows.chooseEmoji")}
             iconOnly
           />
           <div className="flex flex-wrap gap-2">
