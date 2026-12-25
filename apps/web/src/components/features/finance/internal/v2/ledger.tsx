@@ -1,19 +1,17 @@
-import { useState } from "react";
-import Link from "@/components/navigation/link";
-import { Info } from "lucide-react";
+import { useRef, useState } from "react";
 import type { Transaction } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
-import type { FinanceOverview } from "../internal-finance-overview";
+import type { FinanceOverview, InternalFinanceOverviewProps } from "../internal-finance-overview";
 import { FinancePagination } from "../finance-pagination";
-import { linkedAdSaleHref, paymentNeedsReview } from "../linked-ad-sale-transaction";
+import { linkedAdSaleEditable, paymentNeedsReview } from "../linked-ad-sale-transaction";
 import { Amount } from "./accounts";
 import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
 import { FilterChips } from "./filters";
+import { operationCategory, operationTitle } from "./names";
 import { Detail } from "./window";
 import styles from "./money.module.css";
 
-const categoryName = (t: Transaction) => t.categoryRef?.name ?? t.category;
 const shown = (t: Transaction) => t.displayAmount ?? { amount: String(t.amount), currency: t.currency };
 
 function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
@@ -27,12 +25,41 @@ function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
   </p>;
 }
 
-export function Ledger({ model: m }: { model: FinanceOverview }) {
+function Operation({ item, model: m, onClose }: { item: Transaction; model: FinanceOverview; onClose: () => void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const payment = item.adSalePayment;
+  const title = operationTitle(item, t);
+  const category = operationCategory(item, t);
+  const edit = (caption: string) => ({ caption, onClick: () => m.setEditor({ kind: "transaction" as const, item }) });
+  return <Detail onClose={onClose} title={t("money.operation")}
+    // A payment is changed and deleted in its deal; here only its note.
+    remove={payment ? undefined : { label: t("money.deleteOperation"), onClick: () => m.setDeleting({ kind: "transaction", item }) }}
+    edit={!payment ? edit(t("money.operationParts")) : linkedAdSaleEditable(payment) ? edit(t("money.paymentNote")) : undefined}>
+    <div className="pt-1 pb-4 text-center">
+      <strong className={"flex items-center justify-center gap-1 text-4xl font-bold tracking-[-.04em]" + (item.type === "income" ? " text-emerald-300" : "")}>
+        <Direction kind={item.type} label={t(`money.${item.type}`)} />
+        <span>{item.type === "income" ? "+" : "−"}<Amount money={shown(item)} /></span></strong>
+      <b className="mt-2 block text-[15px] font-[640] wrap-anywhere">{title || category}</b>
+      <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(item.date, i18n, m.timezone), item.account?.name,
+        title && category, item.member?.user.name, item.telegramChannel?.title].filter(Boolean).join(", ")}</p>
+    </div>
+  </Detail>;
+}
+
+export function Ledger({ model: m, saleWindow: SaleWindow }: { model: FinanceOverview } & InternalFinanceOverviewProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const [detail, setDetail] = useState<Transaction>();
   const { transactions: query } = m;
   const rows = query.data?.items ?? [];
+  const opener = useRef<HTMLElement>(null);
+  const close = () => {
+    setDetail(undefined);
+    // The deal window does not give the focus back by itself; whatever opens next keeps its own.
+    requestAnimationFrame(() => { if (document.activeElement === document.body) opener.current?.focus({ preventScroll: true }); });
+  };
+  const plain = detail && <Operation item={detail} model={m} onClose={close} />;
   return <>
     <FilterChips model={m} />
     {query.error ? <p role="alert">{t("money.operationsFailed")}</p> :
@@ -42,12 +69,11 @@ export function Ledger({ model: m }: { model: FinanceOverview }) {
         <Flow rows={rows} partial={query.data.pagination.totalPages > 1} />
         {rows.map(item => {
           const linked = item.adSalePayment;
-          const edit = () => m.setEditor({ kind: "transaction", item });
-          const label = linked?.saleTitle || item.description || categoryName(item);
-          const content = <><Direction kind={item.type} />
+          return <button type="button" key={item.id} className={styles.row} onClick={e => { opener.current = e.currentTarget; setDetail(item); }}>
+            <Direction kind={item.type} label={t(`money.${item.type}`)} />
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-3">
-                <span className="line-clamp-2 min-w-0">{label}</span>
+                <span className="line-clamp-2 min-w-0">{operationTitle(item, t) || operationCategory(item, t)}</span>
                 <span className={"shrink-0 whitespace-nowrap" + (item.type === "income" ? " text-emerald-300" : "")}>
                   {item.type === "income" ? "+" : "−"}<Amount money={shown(item)} /></span>
               </span>
@@ -59,27 +85,12 @@ export function Ledger({ model: m }: { model: FinanceOverview }) {
                 <span className="min-w-0 flex-1 truncate">{[dayLabel(item.date, i18n, m.timezone), item.account?.name].filter(Boolean).join("\u00a0 ·\u00a0 ")}</span>
                 {shown(item).currency !== item.currency && <span><Amount money={{ amount: String(item.amount), currency: item.currency }} /></span>}
               </span>
-            </span></>;
-          return <div key={item.id} className={styles.row}>
-            {linked ? <>
-              <Link className="flex min-w-0 flex-1 items-center gap-3" href={linkedAdSaleHref(linked)}>{content}</Link>
-              <button className="grid size-11 place-items-center" aria-label={t("money.paymentDetails")} onClick={edit}><Info size={18} /></button>
-            </> : <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setDetail(item)}>{content}</button>}
-          </div>;
+            </span>
+          </button>;
         })}
       </>}
-    {detail && <Detail onClose={() => setDetail(undefined)} title={t("money.operation")}
-      remove={{ label: t("money.deleteOperation"), onClick: () => m.setDeleting({ kind: "transaction", item: detail }) }}
-      edit={{ caption: t("money.operationParts"),
-        onClick: () => m.setEditor({ kind: "transaction", item: detail }) }}>
-      <div className="pt-1 pb-4 text-center">
-        <strong className={"block text-4xl font-bold tracking-[-.04em]" + (detail.type === "income" ? " text-emerald-300" : "")}>
-          {detail.type === "income" ? "+" : "−"}<Amount money={shown(detail)} /></strong>
-        <b className="mt-2 block text-[15px] font-[640] wrap-anywhere">{detail.description || categoryName(detail)}</b>
-        <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(detail.date, i18n, m.timezone), detail.account?.name,
-          detail.description && categoryName(detail), detail.member?.user.name, detail.telegramChannel?.title].filter(Boolean).join(", ")}</p>
-      </div>
-    </Detail>}
+    {detail && (detail.adSalePayment && SaleWindow
+      ? <SaleWindow saleId={detail.adSalePayment.saleId} onClose={close} fallback={plain} /> : plain)}
     {query.data && <FinancePagination data={query.data.pagination} loading={query.isFetching}
       state={m.transactionPage} setState={m.setTransactionPage} />}
   </>;
