@@ -3,7 +3,7 @@ id: 9980
 title: Массовое добавление рекламы записывает срок удаления формата
 project: nexeloq
 stage: 1
-status: planned
+status: backlog
 order: 5
 depends: [9956, 9974]
 links:
