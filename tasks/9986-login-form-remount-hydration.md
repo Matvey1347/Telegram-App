@@ -2,7 +2,7 @@
 id: 9986
 title: "Форма входа изредка пересоздаётся сразу после загрузки, введённое теряется"
 project: nexeloq
-stage: 2
+stage: 1
 status: queued
 order: 9986
 depends: []
