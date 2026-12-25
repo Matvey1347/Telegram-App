@@ -346,6 +346,7 @@ describe("TelegramChannelMessageTemplatesModal", () => {
   });
 
   it("speaks Russian on the Prices tab and keeps only the variables hint", async () => {
+    mocks.design = "v2";
     const user = userEvent.setup();
     renderModal({
       russian: true,
@@ -464,6 +465,11 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(screen.getByText(/add line breaks here when\s+you want space before/)).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Channel info" }));
     expect(screen.getByText(/public invite link\./)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Prices" }));
+    expect(screen.getByText(/Uncheck a format to hide it/)).toBeVisible();
+    expect(screen.getByText(/actual\s+total/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Offer settings" }));
+    expect(screen.getByText(/Package totals are summed automatically/)).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Views" }));
     expect(screen.getByText(/Show estimated totals/)).toBeVisible();
     expect(

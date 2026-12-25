@@ -9,6 +9,9 @@ import { Input, Select } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useMessageTemplateText } from "./use-message-template-text";
 
+/** The heading the message itself uses (format.ts), whatever the interface language. */
+const NO_NETWORK_GROUP = "No network";
+
 export function TelegramChannelMessageTemplateOrder({
   channels,
   groupChannels,
@@ -32,9 +35,9 @@ export function TelegramChannelMessageTemplateOrder({
   onGroupLabelsChange: (labels: Record<string, string>) => void;
   onGroupHeaderTemplateChange: (value: string) => void;
 }) {
-  const { say } = useMessageTemplateText();
+  const { say, v2 } = useMessageTemplateText();
   const networkLabel = (channel: TelegramMessageTemplateChannelSource) =>
-    channel.networkGroups[0]?.name || say("messageTemplates.order.noNetwork");
+    channel.networkGroups[0]?.name || NO_NETWORK_GROUP;
   const groupLabel = (channel: TelegramMessageTemplateChannelSource) =>
     groupLabels[channel.id]?.trim() ||
     (groupMode === "NETWORK" ? networkLabel(channel) : "");
@@ -139,6 +142,11 @@ export function TelegramChannelMessageTemplateOrder({
       <h3 className="text-sm font-medium text-white">
         {say("messageTemplates.order.title")}
       </h3>
+      {v2 ? null : (
+        <p className="!mt-0 text-xs text-neutral-400">
+          Move channels into the order you want in the message.
+        </p>
+      )}
       {groupChannels && groupMode === "NETWORK" ? (
         <div className="space-y-2">
           {networkGroups.map((group, groupIndex) => {
@@ -219,7 +227,14 @@ export function TelegramChannelMessageTemplateOrder({
           checked={groupChannels}
           onChange={(event) => onGroupChannelsChange(event.target.checked)}
         />
-        <span>{say("messageTemplates.order.group")}</span>
+        <span>
+          {say("messageTemplates.order.group")}
+          {v2 ? null : (
+            <span className="block text-xs text-neutral-400">
+              Keep related channels together under a heading.
+            </span>
+          )}
+        </span>
       </label>
       {groupChannels ? (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -249,7 +264,10 @@ export function TelegramChannelMessageTemplateOrder({
               aria-label={say("messageTemplates.order.heading")}
               className="mt-1"
               maxLength={160}
-              placeholder="{{group}} — {{count}} saved channels"
+              placeholder={say("messageTemplates.order.headingExample", {
+                group: "{{group}}",
+                count: "{{count}}",
+              })}
               value={groupHeaderTemplate}
               onChange={(event) =>
                 onGroupHeaderTemplateChange(event.target.value)

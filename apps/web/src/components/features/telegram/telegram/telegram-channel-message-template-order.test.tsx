@@ -2,6 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramMessageTemplateChannelSource } from "@telegram-system/shared";
 import { TelegramChannelMessageTemplateOrder } from "./telegram-channel-message-template-order";
+import { I18nProvider } from "@/providers/i18n-provider";
+
+const appearance = vi.hoisted(() => ({ design: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: appearance.design, theme: "light" } }),
+}));
 
 const channel = (
   id: string,
@@ -132,5 +138,34 @@ describe("TelegramChannelMessageTemplateOrder", () => {
       screen.getByRole("button", { name: "Move Business group down" }),
     );
     expect(onOrderChange).toHaveBeenCalledWith(["growth", "business"]);
+  });
+
+  it("keeps the saved group name independent of the interface language", () => {
+    appearance.design = "v2";
+    const onGroupLabelsChange = vi.fn();
+    render(
+      <I18nProvider initialLocale="ru">
+        <TelegramChannelMessageTemplateOrder
+          channels={[channel("first", "First")]}
+          groupChannels={true}
+          groupMode="CUSTOM"
+          groupLabels={{}}
+          groupHeaderTemplate=""
+          onOrderChange={vi.fn()}
+          onGroupChannelsChange={vi.fn()}
+          onGroupModeChange={vi.fn()}
+          onGroupLabelsChange={onGroupLabelsChange}
+          onGroupHeaderTemplateChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByPlaceholderText("{{group}} — каналов: {{count}}"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Группировать каналы по" }));
+    fireEvent.click(screen.getByRole("option", { name: /Сеть/ }));
+    expect(onGroupLabelsChange).toHaveBeenCalledWith({ first: "No network" });
+    appearance.design = "classic";
   });
 });

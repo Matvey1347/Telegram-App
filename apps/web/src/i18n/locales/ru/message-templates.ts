@@ -120,7 +120,6 @@ const messageTemplates = {
   "messageTemplates.order.network": "Сеть",
   "messageTemplates.order.custom": "Своё название",
   "messageTemplates.order.heading": "Заголовок группы",
-  "messageTemplates.order.noNetwork": "Без сети",
   "messageTemplates.order.groupFor": "Группа для {name}",
   "messageTemplates.order.groupExample": "Группа, например «Бизнес»",
   "messageTemplates.order.moveUp": "Поднять {name}",
@@ -132,6 +131,7 @@ const messageTemplates = {
   "messageTemplates.order.groupDown": "Опустить группу {name}",
   "messageTemplates.order.groupUpShort": "Группу выше",
   "messageTemplates.order.groupDownShort": "Группу ниже",
+  "messageTemplates.order.headingExample": "{group} — каналов: {count}",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default messageTemplates;

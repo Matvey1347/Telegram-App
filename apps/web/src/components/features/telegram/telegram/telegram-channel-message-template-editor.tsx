@@ -591,6 +591,13 @@ export function TelegramChannelMessageTemplateEditor({
                   }
                   placeholder="1150"
                 />
+                {v2 ? null : (
+                  <p className="mt-1 text-xs text-neutral-400">
+                    Prices are proportionally adjusted in the preview; actual
+                    total: {targetTotal || "channel prices"}{" "}
+                    {priceCurrency || "UAH"}.
+                  </p>
+                )}
               </FormField>
             </div>
           ) : null}

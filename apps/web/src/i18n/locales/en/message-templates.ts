@@ -121,7 +121,6 @@ const messageTemplates = {
   "messageTemplates.order.network": "Network",
   "messageTemplates.order.custom": "Custom name",
   "messageTemplates.order.heading": "Group heading",
-  "messageTemplates.order.noNetwork": "No network",
   "messageTemplates.order.groupFor": "Group for {name}",
   "messageTemplates.order.groupExample": "Group, e.g. Business",
   "messageTemplates.order.moveUp": "Move {name} up",
@@ -133,6 +132,7 @@ const messageTemplates = {
   "messageTemplates.order.groupDown": "Move {name} group down",
   "messageTemplates.order.groupUpShort": "Move group up",
   "messageTemplates.order.groupDownShort": "Move group down",
+  "messageTemplates.order.headingExample": "{group} — {count} saved channels",
 } as const satisfies TranslationCatalog;
 
 export default messageTemplates;

@@ -47,7 +47,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
   onBundleBasePriceOverridesChange: (value: Record<string, string>) => void;
   onBundleOfferTemplateChange: (value: string) => void;
 }) {
-  const { say } = useMessageTemplateText();
+  const { say, v2 } = useMessageTemplateText();
   const roundingOptions = [
     { value: "NONE", label: say("messageTemplates.prices.exact") },
     { value: "NEAREST_5", label: say("messageTemplates.prices.round5") },
@@ -101,6 +101,11 @@ export function TelegramChannelMessageTemplatePriceOptions({
           <legend className="text-sm font-medium text-white">
             {say("messageTemplates.prices.include")}
           </legend>
+          {v2 ? null : (
+            <p className="mt-0.5 text-xs text-neutral-400">
+              Uncheck a format to hide it in every channel.
+            </p>
+          )}
           <div className="mt-3 space-y-2">
             {productNames.map((name) => {
               const checked = !excludedProductNames.includes(name);
@@ -183,6 +188,12 @@ export function TelegramChannelMessageTemplatePriceOptions({
                   )
                 }
               />
+              {v2 ? null : (
+                <p className="mt-1.5 text-xs text-neutral-400">
+                  Internal CPM uses the calculated internal placement price.
+                  Missing internal prices are shown as an em dash.
+                </p>
+              )}
             </FormField>
             <FormField label={say("messageTemplates.prices.rounding")}>
               <CustomSelect
@@ -195,6 +206,12 @@ export function TelegramChannelMessageTemplatePriceOptions({
                   )
                 }
               />
+              {v2 ? null : (
+                <p className="mt-1.5 text-xs text-neutral-400">
+                  Applies only to the generated message; saved channel prices
+                  stay unchanged.
+                </p>
+              )}
             </FormField>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
               <input
@@ -206,8 +223,15 @@ export function TelegramChannelMessageTemplatePriceOptions({
                   onBundleOfferEnabledChange(event.target.checked)
                 }
               />
-              <span className="block text-sm font-medium text-white">
-                {say("messageTemplates.prices.package")}
+              <span>
+                <span className="block text-sm font-medium text-white">
+                  {say("messageTemplates.prices.package")}
+                </span>
+                {v2 ? null : (
+                  <span className="block text-xs text-neutral-400">
+                    Show totals and a discount for placement in every channel.
+                  </span>
+                )}
               </span>
             </label>
             <FormField label={say("messageTemplates.prices.discount")}>
@@ -233,12 +257,27 @@ export function TelegramChannelMessageTemplatePriceOptions({
               onChange={onBundleOfferTemplateChange}
             />
             <p className="mt-1.5 text-xs text-neutral-400">
-              {say("messageTemplates.prices.tokens", {
-                tokens:
-                  "{{bundle_rows}}, {{format}}, {{price}}, {{original_price}}, {{currency}}, {{channel_count}}, {{discount_percent}}",
-              })}
+              {v2 ? (
+                say("messageTemplates.prices.tokens", {
+                  tokens:
+                    "{{bundle_rows}}, {{format}}, {{price}}, {{original_price}}, {{currency}}, {{channel_count}}, {{discount_percent}}",
+                })
+              ) : (
+                <>
+                  Use {"{{bundle_rows}}"} for all formats, or {"{{format}}"},{" "}
+                  {"{{price}}"}, {"{{currency}}"} and {"{{original_price}}"} for
+                  one format. {"{{channel_count}}"} and{" "}
+                  {"{{discount_percent}}"} are also available.
+                </>
+              )}
             </p>
           </FormField>
+          {v2 ? null : (
+            <p className="text-xs text-neutral-500 lg:col-span-2">
+              Package totals are summed automatically. Enter a value beside a
+              format only when you want to set its original total manually.
+            </p>
+          )}
         </div>
       )}
     </div>
