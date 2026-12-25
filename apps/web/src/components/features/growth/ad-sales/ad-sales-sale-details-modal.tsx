@@ -196,7 +196,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     );
     setBuyerContact(savedBuyer(sourceSale));
     setSelectedAdvertiserId(sourceSale.advertiserId);
-    setPickedAdvertiser(null);
+    setPickedClient(null);
     setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
     setReturnComment(sourceSale.returnComment ?? "");
     setPriceDraft(pricingDraft(sourceSale));
