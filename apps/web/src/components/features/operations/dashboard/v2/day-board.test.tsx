@@ -563,6 +563,25 @@ it("shows a VP that came out late in the week at its planned time, like the day 
   expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["10:10"]);
 });
 
+it("keeps a late VP at its planned time when it came out in the minute of another ad slot", async () => {
+  // The server marks both slots with the post: the planned one and the one it came out in.
+  const slots = { city: [{ ...slot("10:10", "OCCUPIED"), postId: "swap" }, { ...slot("10:12", "OCCUPIED"), postId: "swap" }] };
+  const swap: DashboardPublication = { ...post("swap", "10:12", "VP"), status: "PUBLISHED", scheduledAt: at("10:10") };
+  reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [swap], adSlotsByChannel: slots });
+  reads.occurrences.mockResolvedValue([]);
+  show({ slots }, [], [swap]);
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  await week.findByLabelText(/10:12, VP swap/);
+  expect(within(week.getByRole("row", { name: /10:10/ })).getByLabelText(/10:12, VP swap/)).toBeVisible();
+  expect(within(week.getByRole("row", { name: /^10:12/ })).queryByLabelText(/VP swap/)).toBeNull();
+});
+
+it("shows a channel without a photo by one initial, like the rest of the board", () => {
+  show({ channels: [{ id: "city", title: "Big City" }] } as unknown as Partial<DayCalendar>, [], []);
+  expect(screen.getByRole("link", { name: "Big City" })).toHaveTextContent(/^B$/);
+});
+
 it("checks the clock when a slot or a custom time is pressed, not when the week was opened", async () => {
   reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [], adSlotsByChannel: { city: [slot("12:00"), slot("18:30")] } });
   reads.occurrences.mockResolvedValue([]);
