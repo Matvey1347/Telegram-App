@@ -6,11 +6,13 @@ import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegra
 import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { hydrateManagedTelegramPosts } from './telegram-ad-sales-managed-post-metrics';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { paymentInclude } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { settleSale } from './domain/sale-settlement';
 
-export function mapPlacement(_operations: unknown, placement: any) {
+export function mapPlacement(_operations: unknown, linked: any) {
+  const placement: any = withOwnPosts(linked);
   const hasLifecyclePolicy = placement.isPermanentSnapshot || placement.deleteAfterHoursSnapshot != null;
   const effectivePlannedDeleteAt = calculateAdPlacementDeleteAt({
     scheduledAt: placement.scheduledAt,
@@ -171,6 +173,7 @@ export function includeSaleRelations(_operations: unknown) {
         managedPost: {
           select: {
             id: true,
+            workspaceId: true,
             title: true,
             text: true,
             imageUrls: true,
@@ -192,6 +195,7 @@ export function includeSaleRelations(_operations: unknown) {
         telegramPost: {
           select: {
             id: true,
+            workspaceId: true,
             telegramMessageId: true,
             viewsCount: true,
             forwardsCount: true,
@@ -329,11 +333,12 @@ export async function getSaleDetails(
   workspaceId: string,
   id: string,
 ) {
-  const sale = await operations.prisma.telegramAdSale.findFirst({
+  const row = await operations.prisma.telegramAdSale.findFirst({
     where: { id, workspaceId },
     include: operations.includeSaleRelations(),
   });
-  if (!sale) throw new NotFoundException('Telegram ad sale not found');
+  if (!row) throw new NotFoundException('Telegram ad sale not found');
+  const sale = { ...row, placements: row.placements.map(withOwnPosts) };
   await hydrateManagedTelegramPosts(operations.prisma, workspaceId, [sale]);
   return sale;
 }

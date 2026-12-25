@@ -14,6 +14,7 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { TelegramSystemBotNotificationsService } from '../telegram-system-bot/telegram-system-bot-notifications.service';
 import { sendWithScheduledConfirmationClaim } from '../telegram-system-bot/scheduled-confirmation-claim';
 import { renderPublicationConfirmation } from '../telegram-system-bot/telegram-system-bot-publication-confirmation';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import { publicationNotificationChannelSelect } from '../../operations/notifications/publication-notification-message';
 
 @Injectable()
@@ -119,6 +120,7 @@ export class TelegramAdSaleBotNotificationService {
           placements: {
             orderBy: { scheduledAt: 'asc' },
             select: {
+              workspaceId: true,
               status: true,
               scheduledAt: true,
               deleteAfterHoursSnapshot: true,
@@ -127,6 +129,7 @@ export class TelegramAdSaleBotNotificationService {
               telegramChannelId: true,
               managedPost: {
                 select: {
+                  workspaceId: true,
                   status: true,
                   title: true,
                   publishedAt: true,
@@ -140,7 +143,7 @@ export class TelegramAdSaleBotNotificationService {
       })
       .then((sale) => {
         if (!sale) throw new NotFoundException('Telegram ad sale not found');
-        return sale;
+        return { ...sale, placements: sale.placements.map(withOwnPosts) };
       });
   }
 

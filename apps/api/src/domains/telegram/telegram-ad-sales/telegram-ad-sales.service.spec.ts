@@ -216,6 +216,7 @@ function createService() {
     transactionCategory: { findFirst: jest.fn() },
     transaction: { create: jest.fn(), deleteMany: jest.fn() },
     telegramManagedPost: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
@@ -327,6 +328,7 @@ function createService() {
       update: jest.fn(),
     },
     telegramPost: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn(),
       findFirst: jest.fn(),
@@ -556,7 +558,7 @@ describe('TelegramAdSalesService', () => {
       assignedMember: null,
       placements: [
         makePlacement({
-          managedPost: { telegramMessageIds: ['42'] },
+          managedPost: { workspaceId: 'ws-1', telegramMessageIds: ['42'] },
           telegramPost: null,
         }),
       ],
@@ -688,7 +690,7 @@ describe('TelegramAdSalesService', () => {
         assignedMember: null,
         placements: [
           makePlacement({
-            managedPost: { telegramMessageIds: ['42'] },
+            managedPost: { workspaceId: 'ws-1', telegramMessageIds: ['42'] },
             telegramPost: null,
           }),
         ],
@@ -697,6 +699,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramPost.findMany.mockResolvedValue([
       {
         id: 'wrong-channel-post-42',
+        workspaceId: 'ws-1',
         telegramChannelId: 'channel-2',
         telegramMessageId: '42',
         viewsCount: 879,
@@ -707,6 +710,7 @@ describe('TelegramAdSalesService', () => {
       },
       {
         id: 'telegram-post-42',
+        workspaceId: 'ws-1',
         telegramChannelId: 'channel-1',
         telegramMessageId: '42',
         viewsCount: 1,
@@ -905,8 +909,8 @@ describe('TelegramAdSalesService', () => {
         placements: [
           makePlacement({
             publishedAt: null,
-            managedPost: { id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
-            telegramPost: { id: 'telegram-post-1', telegramMessageId: '42' },
+            managedPost: { workspaceId: 'ws-1', id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
+            telegramPost: { workspaceId: 'ws-1', id: 'telegram-post-1', telegramMessageId: '42' },
           }),
         ],
       }),
@@ -955,7 +959,7 @@ describe('TelegramAdSalesService', () => {
           makePlacement({
             publishedAt: new Date('2026-08-22T09:00:00.000Z'),
             deletedAt: null,
-            managedPost: { id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
+            managedPost: { workspaceId: 'ws-1', id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
           }),
         ],
       }),
@@ -978,6 +982,7 @@ describe('TelegramAdSalesService', () => {
       makePlacement({
         publishedAt: null,
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'managed-post-1',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['81'],
@@ -1007,6 +1012,7 @@ describe('TelegramAdSalesService', () => {
         id: 'placement-2',
         publishedAt: null,
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'managed-post-2',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['82'],
@@ -1027,6 +1033,7 @@ describe('TelegramAdSalesService', () => {
       const future = makePlacement({
         publishedAt: null,
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'managed-post-2',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['82'],
@@ -1084,6 +1091,7 @@ describe('TelegramAdSalesService', () => {
           makePlacement({
             publishedAt: null,
             managedPost: {
+              workspaceId: 'ws-1',
               id: 'managed-post-1',
               telegramMessageIds: [],
               telegramScheduledMessageIds: ['81'],
@@ -1543,6 +1551,7 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: new Date(),
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'managed-post-1',
           telegramMessageIds: ['42'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1603,6 +1612,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: new Date('2026-08-25T17:00:00.000Z'),
         plannedDeleteAt: new Date('2026-08-27T18:00:00.000Z'),
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'managed-post-1',
           telegramMessageIds: ['42'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1691,6 +1701,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: new Date('2026-08-26T17:00:00.000Z'),
         plannedDeleteAt: new Date('2026-08-27T18:00:00.000Z'),
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'legacy-managed-shell',
           telegramMessageIds: [],
           telegramIdVerificationStatus: 'UNVERIFIED',
@@ -1699,6 +1710,7 @@ describe('TelegramAdSalesService', () => {
           publishedAt: null,
         },
         telegramPost: {
+          workspaceId: 'ws-1',
           id: 'telegram-post-8411',
           telegramMessageId: '8411',
         },
@@ -1769,6 +1781,7 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: new Date(),
         managedPost: {
+          workspaceId: 'ws-1',
           id: 'managed-post-1',
           telegramMessageIds: ['86'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -2138,6 +2151,7 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.SCHEDULED,
         managedPostId: 'managed-post-1',
         managedPost: {
+          workspaceId: 'ws-1',
           status: TelegramManagedPostStatus.SCHEDULED,
           scheduledAt,
         },
@@ -2163,6 +2177,7 @@ describe('TelegramAdSalesService', () => {
       status: TelegramAdPlacementStatus.RESERVED,
       managedPostId: 'managed-post-1',
       managedPost: {
+        workspaceId: 'ws-1',
         status: TelegramManagedPostStatus.SCHEDULED,
         scheduledAt: new Date('2099-08-25T10:00:00.000Z'),
       },
@@ -2203,7 +2218,7 @@ describe('TelegramAdSalesService', () => {
     const current = makePlacement({
       status: TelegramAdPlacementStatus.SCHEDULED,
       managedPostId: 'managed-post-1',
-      managedPost: { status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
+      managedPost: { workspaceId: 'ws-1', status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
       scheduledAt,
       telegramAdProductId: 'old-format',
     });
@@ -3281,6 +3296,7 @@ describe('TelegramAdSalesService', () => {
         managedPostId: 'managed-post-1',
         telegramPostId: 'post-1',
         telegramPost: {
+          workspaceId: 'ws-1',
           id: 'post-1',
           postDate: new Date('2026-08-01T09:00:00.000Z'),
           viewsCount: 500,
@@ -4489,6 +4505,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue({
       ...makePlacement({ status: TelegramAdPlacementStatus.SCHEDULED }),
       managedPost: {
+        workspaceId: 'ws-1',
         status: TelegramManagedPostStatus.PUBLISHED,
         telegramIdVerificationStatus: 'VERIFIED',
         publishedAt,

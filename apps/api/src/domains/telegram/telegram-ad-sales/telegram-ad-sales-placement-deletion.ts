@@ -10,6 +10,7 @@ import {
   resolveAdPlacementDeletionMessageIds,
   selectAdPlacementDeletionSource,
 } from './domain/deletion-source';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function deletePublishedPlacement(
@@ -28,7 +29,7 @@ export async function deletePublishedPlacement(
   placementId: string,
   options: { notifyScheduler?: boolean } = {},
 ) {
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
+  const row = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId },
     include: {
       managedPost: { include: { group: true } },
@@ -36,7 +37,8 @@ export async function deletePublishedPlacement(
       telegramChannel: true,
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = withOwnPosts(row);
   const messageIds = resolveAdPlacementDeletionMessageIds(placement);
   if (!messageIds.length) {
     throw new BadRequestException('Managed post has no published telegram messages');

@@ -4,6 +4,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { adPlacementLifecycleReadyWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 
 /** Synchronizes the sales lifecycle only after the managed post identity is verified. */
@@ -15,7 +16,7 @@ export class TelegramAdPlacementLifecycleService {
   ) {}
 
   async reconcilePublishedPlacements(limit = 100) {
-    const placements = await this.prisma.telegramAdSalePlacement.findMany({
+    const rows = await this.prisma.telegramAdSalePlacement.findMany({
       where: adPlacementLifecycleReadyWhere(),
       select: {
         id: true,
@@ -24,16 +25,45 @@ export class TelegramAdPlacementLifecycleService {
         telegramChannelId: true,
         scheduledAt: true,
         status: true,
+        managedPostId: true,
         telegramPostId: true,
         deleteAfterHoursSnapshot: true,
         isPermanentSnapshot: true,
         managedPost: {
-          select: { publishedAt: true, telegramMessageIds: true },
+          select: {
+            workspaceId: true,
+            publishedAt: true,
+            telegramMessageIds: true,
+          },
         },
-        telegramPost: { select: { id: true, postDate: true } },
+        telegramPost: {
+          select: { id: true, workspaceId: true, postDate: true },
+        },
       },
       take: Math.max(1, Math.min(500, limit)),
     });
+    const placements: typeof rows = [];
+    for (const row of rows) {
+      const { managedPostId, telegramPostId } = withOwnPosts(row);
+      if (
+        managedPostId === row.managedPostId &&
+        telegramPostId === row.telegramPostId
+      ) {
+        placements.push(row);
+        continue;
+      }
+      // Such a row stays due for ever: without this the wake would repeat at
+      // once. The next pass decides by the links that are left, so a link that
+      // was replaced meanwhile stays and a foreign one makes nothing published.
+      await this.prisma.telegramAdSalePlacement.updateMany({
+        where: {
+          id: row.id,
+          managedPostId: row.managedPostId,
+          telegramPostId: row.telegramPostId,
+        },
+        data: { managedPostId, telegramPostId },
+      });
+    }
     let reconciled = 0;
     for (const placement of placements) {
       const managedPost = placement.managedPost;
