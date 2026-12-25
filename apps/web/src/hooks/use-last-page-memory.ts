@@ -1,7 +1,8 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import {
   LAST_PAGE_SCOPE,
   LAUNCH_PENDING_ATTRIBUTE,
@@ -27,7 +28,7 @@ export function useLastPageMemory(
   workspaceId: string | null | undefined,
   canOpen?: (path: string) => boolean,
 ) {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const router = useRouter();
   const lastSeen = useRef<{ workspaceId: string; pathname: string } | null>(null);
   const canOpenRef = useRef(canOpen);

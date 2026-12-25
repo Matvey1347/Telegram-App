@@ -168,11 +168,10 @@ async function deletedBy(
             botPublicationConfirmedAt: now,
           },
         ]),
-        update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        updateMany: jest.fn(({ data }: { data: Record<string, unknown> }) => {
           planWrite = data;
-          return Promise.resolve({});
+          return Promise.resolve({ count: 1 });
         }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramManagedPost: {
         findMany: jest.fn().mockResolvedValue(posts),

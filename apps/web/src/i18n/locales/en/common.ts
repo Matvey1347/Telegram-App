@@ -1,14 +1,23 @@
 import type { TranslationCatalog } from "@/i18n/types";
+import crmClients from "./crm-clients";
 import actions from "./common-actions";
 import feedback from "./common-feedback";
+import money from "./money";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import newSale from "./new-sale";
 
 const common = {
   ...agents,
+  ...newSale,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  "common.previousMonth": "Previous month",
+  "common.nextMonth": "Next month",
+  "common.syncStatus": "Sync status",
+  "common.syncInfo": "About sync",
+  "common.addFormat": "Add format",
   "adSale.belowReceived": "Less than already received: edit the payment first.",
   "adSale.unpaidBalance": "Received {received}, not paid {outstanding}",
   "adSale.dealKind": "Deal type",
@@ -42,6 +51,7 @@ const common = {
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
   "adSale.differentSale": "Start a different sale",
+  ...money,
   "copilot.extra_0": "Stop waiting",
   "copilot.extra_1": "Generation may continue and incur cost; reopen Copilot to recover. No automatic retry.",
   "copilot.extra_2": "Load more products",
@@ -164,6 +174,7 @@ const common = {
   "aiSection.title": "AI",
   "aiSection.sections": "AI sections",
   "aiSection.spending": "Spending",
+  "aiSection.limits": "Limits",
   "aiUsage.ai_usage_permission_is_required_for_this_workspace": "AI usage permission is required for this workspace.",
   "aiUsage.workspace_access_could_not_be_loaded": "Workspace access could not be loaded.",
   "aiUsage.copy.83": "Usage could not be loaded. Check the date range and retry.",
@@ -182,6 +193,7 @@ const common = {
   "common.filters": "Filters",
   "common.hide_filters": "Hide filters",
   "aiSection.agents": "Agents",
+  ...crmClients,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
@@ -571,6 +583,12 @@ const common = {
     "Old posts could not be removed from Telegram. Try again.",
   "telegramPosts.errors.crossPromotionStreamRetired":
     "This page is out of date. Refresh the page and try again.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateFailed":
+    "Telegram did not accept the change of the partner post in any channel.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateRefused":
+    "The partner post cannot be updated: its time or posts have changed. Open the promotion and try again.",
+  "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
+    "The promotion has changed since this update was started, so the old text was not applied. Open it and update the post again.",
 } as const satisfies TranslationCatalog;
 
 export default common;

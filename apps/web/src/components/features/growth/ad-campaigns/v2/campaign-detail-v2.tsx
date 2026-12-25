@@ -8,6 +8,7 @@ import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format"
 import { Card, PageHeader, Row, StatusPill } from "@/components/ui/v2/primitives";
 import { AdmissionViewAnalyticsPanel, AnalyticsPanel, AttributionPreview, formatDateTime, formatNumber } from "../ad-campaign-detail-panels";
 import { AdCampaignFunnelInsights } from "../ad-campaign-funnel-insights";
+import { PlacementsPanel } from "../ad-campaign-placements-panel";
 import { RetentionPanel } from "../ad-campaign-retention-panel";
 import { displayCampaignTitle } from "../campaign-display-title";
 import { campaignRowNumbers, subscriberPrice } from "../campaign-row-numbers";
@@ -66,6 +67,7 @@ export function CampaignDetailV2({ id }: { id: string }) {
       <AdCampaignFunnelInsights key={campaign.id} campaign={campaign} />
       <AdmissionViewAnalyticsPanel campaign={campaign} />
       <RetentionPanel data={retention} isLoading={retentionLoading} />
+      <PlacementsPanel campaignId={id} />
 
       <Card>
         <h2 className={BLOCK_TITLE}>Attribution</h2>

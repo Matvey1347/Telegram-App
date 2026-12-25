@@ -127,6 +127,21 @@ export class CrossPromotionPlansController {
     return this.admission.publishNow(user.sub, id, dto, key);
   }
 
+  /** Starts the job that edits partner posts in place in every channel. */
+  @Post(':id/publication-update-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublicationUpdate(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query('publicationId') publicationId: string | string[] | undefined,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    const ids = [...new Set([publicationId ?? []].flat())];
+    return this.admission.updatePublication(user.sub, id, ids, dto, key);
+  }
+
   @Post('drafts')
   @VpPermission('advertising.create')
   saveDraft(
@@ -237,29 +252,10 @@ export class CrossPromotionPlansController {
     throw retiredStreamRoute(':id/publish-now-jobs');
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Patch(':id/publications/:publicationId/telegram')
-  @VpPermission('posts.publish', 'advertising.editAny')
-  @UseInterceptors(CrossPromotionPlanHold)
-  updatePublicationInTelegram(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Param('publicationId') publicationId: string,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.publication_update_stream',
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.updatePublicationInTelegram(
-          user.sub,
-          id,
-          publicationId,
-          dto,
-          onProgress,
-          signal,
-        ),
-    });
+  retiredPublicationUpdateStream() {
+    throw retiredStreamRoute(':id/publication-update-jobs');
   }
 
   /**
