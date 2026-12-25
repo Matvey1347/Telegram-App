@@ -103,6 +103,7 @@ export function CrmClientLinks({
       <DateInput
         value={value.addedOn}
         aria-label={t("crmClients.links.addedOn")}
+        placeholder={t("crmClients.links.addedOn")}
         onChange={(event) => set({ ...value, addedOn: event.target.value })}
       />
     </>
