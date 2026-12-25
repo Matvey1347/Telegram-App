@@ -5,6 +5,7 @@ import {
   type Prisma,
   type TelegramAdSalePlacement,
 } from '@prisma/client';
+import { updateIdentityIfUnchanged } from '../telegram-channels/managed-post-identity-write';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   attachManagedPost,
@@ -117,7 +118,11 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
         }) as never,
       notifyAdDeletionDueWorkChanged: () => undefined,
     };
+    const addPostsToGroup = jest.fn(() => Promise.resolve());
+    const scheduleManagedPost = jest.fn(() => Promise.resolve());
     return {
+      addPostsToGroup,
+      scheduleManagedPost,
       scope,
       managedPost,
       placement,
@@ -127,7 +132,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
             ...base,
             telegramPostGroupsService: {
               ensureAdvertiseSystemGroup: () => Promise.resolve({ id: 'g' }),
-              addPostsToGroup: () => Promise.resolve(),
+              addPostsToGroup,
             } as never,
           },
           userId,
@@ -143,7 +148,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
             invalidateAvailabilityCache: () => undefined,
             notificationProjector: undefined,
             telegramManagedPostPublicationService: {
-              scheduleManagedPost: () => Promise.resolve(),
+              scheduleManagedPost,
             } as never,
           },
           userId,
@@ -304,16 +309,17 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
   it.each(['publishing', 'claimed', 'sending'])(
     'refuses a %s post at once and leaves the sale and the post unchanged',
     async (state) => {
-      const { attach, managedPost, post, scope, stored } = await world({
-        status: state === 'publishing' ? 'PUBLISHING' : 'SCHEDULED',
-        scheduledAt: publishedAt,
-        ...(state === 'claimed'
-          ? {
-              deliveryClaimOwner: 'worker',
-              deliveryClaimExpiresAt: new Date(Date.now() + 60_000),
-            }
-          : {}),
-      });
+      const { addPostsToGroup, attach, managedPost, post, scope, stored } =
+        await world({
+          status: state === 'publishing' ? 'PUBLISHING' : 'SCHEDULED',
+          scheduledAt: publishedAt,
+          ...(state === 'claimed'
+            ? {
+                deliveryClaimOwner: 'worker',
+                deliveryClaimExpiresAt: new Date(Date.now() + 60_000),
+              }
+            : {}),
+        });
       if (state === 'sending')
         await db.telegramManagedPostSendOperation.create({
           data: {
@@ -330,10 +336,133 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
       await expect(attach({ managedPostId: managedPost.id })).rejects.toThrow(
         'being published right now',
       );
+      expect(addPostsToGroup).not.toHaveBeenCalled();
       expect((await stored()).managedPostId).toBeNull();
       expect(await post()).toEqual(managedPost);
     },
   );
+
+  it('moves no schedule when the new post is being published', async () => {
+    const first = await world({
+      status: 'SCHEDULED',
+      scheduledAt: publishedAt,
+      deleteAfterHours: 48,
+    });
+    await db.telegramAdSalePlacement.update({
+      where: { id: first.placement.id },
+      data: { managedPostId: first.managedPost.id, status: 'SCHEDULED' },
+    });
+    const { id: publishing } = await db.telegramManagedPost.create({
+      data: {
+        ...first.scope,
+        title: 'Being published',
+        text: 'Being published',
+        assignedMemberId: first.managedPost.assignedMemberId,
+        status: 'PUBLISHING',
+        deleteAfterHours: 24,
+      },
+    });
+    await expect(
+      first.patch({
+        managedPostId: publishing,
+        scheduledAt: after(1).toISOString(),
+      }),
+    ).rejects.toThrow('being published right now');
+    expect(first.scheduleManagedPost).not.toHaveBeenCalled();
+    expect((await first.stored()).managedPostId).toBe(first.managedPost.id);
+  });
+
+  it('leaves the managed post of the placement when another message is linked', async () => {
+    const { attach, managedPost, placement, post, scope } =
+      await world(published);
+    await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: { managedPostId: managedPost.id },
+    });
+    const other = await db.telegramPost.create({
+      data: { ...scope, telegramMessageId: '777002', postDate: publishedAt },
+    });
+    await attach({ telegramPostId: other.id });
+    expect(await post()).toEqual(managedPost);
+  });
+
+  it('follows the same product when its removal time was edited', async () => {
+    const { managedPost, patch, placement, post, product, stored } =
+      await world(published);
+    const { id } = await product('Two days', { hours: 48 });
+    await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: {
+        managedPostId: managedPost.id,
+        telegramAdProductId: id,
+        deleteAfterHoursSnapshot: 24,
+        status: 'PUBLISHED',
+        publishedAt,
+        plannedDeleteAt: after(24),
+      },
+    });
+    await patch({ telegramAdProductId: id });
+    expect(await post()).toMatchObject({
+      deleteAfterHours: 48,
+      deleteAt: after(48),
+    });
+    expect((await stored()).plannedDeleteAt).toEqual(after(48));
+  });
+
+  it('keeps the longest time when two sales share the post', async () => {
+    const { attach, managedPost, placement, post } = await world(published);
+    const other = await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId: placement.workspaceId,
+        telegramAdSaleId: placement.telegramAdSaleId,
+        telegramChannelId: placement.telegramChannelId,
+        managedPostId: managedPost.id,
+        status: 'PUBLISHED',
+        scheduledAt: publishedAt,
+        timezone: 'UTC',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 10,
+        minimumPrice: 0,
+        agreedPrice: 10,
+        currency: 'UAH',
+        deleteAfterHoursSnapshot: 72,
+      },
+    });
+    await attach({ managedPostId: managedPost.id });
+    expect((await post()).deleteAfterHours).toBe(72);
+    await db.telegramAdSalePlacement.update({
+      where: { id: other.id },
+      data: { status: 'CANCELLED' },
+    });
+    await attach({ managedPostId: managedPost.id });
+    expect((await post()).deleteAfterHours).toBe(48);
+  });
+
+  it('corrects a deadline that does not match the sold time', async () => {
+    const { attach, managedPost, post } = await world({
+      ...published,
+      deleteAfterHours: 48,
+    });
+    await attach({ managedPostId: managedPost.id });
+    expect((await post()).deleteAt).toEqual(after(48));
+  });
+
+  it('refuses a deadline counted from the old time by an identity check', async () => {
+    const { attach, managedPost, post } = await world(published);
+    await attach({ managedPostId: managedPost.id });
+    expect(
+      await updateIdentityIfUnchanged(prisma, managedPost, {
+        deleteAt: after(24),
+      }),
+    ).toBe(false);
+    expect((await post()).deleteAt).toEqual(after(48));
+    expect(
+      await updateIdentityIfUnchanged(prisma, await post(), {
+        deleteAt: after(48),
+      }),
+    ).toBe(true);
+  });
 
   it('does not wait for a row that a publication is writing', async () => {
     const { attach, managedPost, stored } = await world();
