@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { isPublisherCheckout, launchdPlist, refreshCheckout, watchTick } from "./progress-publisher.mjs";
+import { keepNewestSnapshot } from "./snapshot.mjs";
 
 const cli = fileURLToPath(new URL("./progress.mjs", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -149,4 +150,68 @@ test("the launchd wrapper still starts the watcher when the checkout cannot be f
   const res = spawnSync("sh", [wrapper, checkout, stub], { encoding: "utf8" });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "started\n");
+});
+
+test("after a successful publish only the newest snapshot and index.json stay", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keep-newest-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const snaps = join(dir, "snapshots");
+  const data = join(dir, "data");
+  mkdirSync(snaps); mkdirSync(data);
+  for (const f of ["2026-12-25T04-00-00.000Z.json", "2026-12-25T05-00-00.000Z.json"]) writeFileSync(join(snaps, f), "{}");
+  for (const f of ["2026-12-25T04-00-00.000Z.json", "2026-12-25T05-00-00.000Z.json", "index.json"]) writeFileSync(join(data, f), "{}");
+  assert.equal(keepNewestSnapshot(snaps, data), "2026-12-25T05-00-00.000Z.json");
+  assert.deepEqual(readdirSync(snaps), ["2026-12-25T05-00-00.000Z.json"]);
+  assert.deepEqual(readdirSync(data).sort(), ["2026-12-25T05-00-00.000Z.json", "index.json"]);
+});
+
+test("failed deploy, then retry with the same signature and a new timestamp: the pending snapshot that was published stays", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "retry-keep-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const snaps = join(dir, "snapshots");
+  const data = join(dir, "data");
+  mkdirSync(snaps); mkdirSync(data);
+  // The failed attempt stored its snapshot; the retry keeps it (same signature) and does not save a new one.
+  const pending = "2026-12-25T04-00-00.000Z.json";
+  writeFileSync(join(snaps, pending), "{}");
+  // Site data built from the store at publish time, then the retry succeeds.
+  writeFileSync(join(data, pending), "{}");
+  writeFileSync(join(data, "index.json"), JSON.stringify([{ file: pending }]));
+  assert.equal(keepNewestSnapshot(snaps, data), pending);
+  assert.deepEqual(readdirSync(snaps), [pending]);
+  const index = JSON.parse(readFileSync(join(data, "index.json"), "utf8"));
+  for (const row of index) assert.equal(existsSync(join(data, row.file)), true);
+});
+
+test("deploy-failed then a successful retry through the CLI leaves one snapshot and a consistent index", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "retry-cli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls = join(dir, "host-calls");
+  const failFlag = join(dir, "fail-once");
+  const fakeHost = join(dir, "fake-host.mjs");
+  writeFileSync(failFlag, "");
+  writeFileSync(fakeHost, `import { appendFileSync, existsSync, unlinkSync } from "node:fs";
+if (existsSync(${JSON.stringify(failFlag)})) { unlinkSync(${JSON.stringify(failFlag)}); process.exit(1); }
+appendFileSync(${JSON.stringify(calls)}, "published\\n");`);
+  const sha = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: fakeHost, PROGRESS_PUBLISH_SECRET: "fixture", NEXELOQ_SKIP_CHECKOUT_REFRESH: "1", NEXELOQ_PUBLISHER_ROOT: repo };
+  const run = () => spawnSync(process.execPath, [cli, "site"], { encoding: "utf8", env });
+  const first = run();
+  assert.match(first.stderr, /progress host: host-failed/);
+  const pub1 = JSON.parse(readFileSync(join(dir, "site-publication.json"), "utf8"));
+  assert.equal(pub1.pending?.reason, "deploy-failed");
+  // The retry is paced by the last attempt; move that attempt back past the 15-minute gap.
+  const old = new Date(Date.now() - 60 * 60_000);
+  utimesSync(join(dir, "site-last-attempt"), old, old);
+  const second = run();
+  assert.match(second.stderr, /progress host: host-published/);
+  assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1);
+  const pub2 = JSON.parse(readFileSync(join(dir, "site-publication.json"), "utf8"));
+  assert.equal(pub2.pending, undefined);
+  const snaps = readdirSync(join(dir, "snapshots")).filter((f) => f.endsWith(".json"));
+  assert.equal(snaps.length, 1);
+  const data = join(dir, "site", "data");
+  const index = JSON.parse(readFileSync(join(data, "index.json"), "utf8"));
+  assert.ok(index.length >= 1);
+  for (const row of index) assert.equal(existsSync(join(data, row.file)), true, row.file);
 });

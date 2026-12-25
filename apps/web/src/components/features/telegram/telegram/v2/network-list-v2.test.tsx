@@ -7,6 +7,7 @@ import { testChannel } from "./channel-fixture";
 import { TrafficBlockV2 } from "./traffic-block-v2";
 import { useChannelText } from "./use-channel-text";
 import { NetworkListV2 } from "./network-list-v2";
+import { I18nProvider } from "@/providers/i18n-provider";
 
 vi.mock("./channel-windows-v2", () => ({ ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p> }));
 vi.mock("../channel-traffic-attribution-modal", () => ({ TrafficAttributionModal: () => <p>sources window</p> }));
@@ -37,11 +38,46 @@ const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 /** The channel in the list to choose from, not its row above. */
 const choice = (name: string) => screen.getAllByRole("button", { name }).find((button) => button.hasAttribute("aria-pressed"))!;
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+
+const rows = () => screen.getAllByRole("button").filter((button) => button.textContent!.includes("Network"));
+
+it("shows full cards with the money and prices of the whole network", async () => {
+  show([network("1", channels.slice(0, 2), {}, { pendingJoinRequestsCount: 1754 })]);
+  const card = text(screen.getByRole("article"));
+  expect(card).toContain("2,4001,754 requests");
+  expect(card).toContain("Views: 12.5%");
+  expect(card).toContain("Spent1,000 ₴Payback50%Earned500 ₴To break even4 ads");
+  expect(card).toContain("24 hours120 ₴600 views");
+  expect(card).toContain("2 channelslost 1,240, since Jan 20");
+  await click("Network 1");
+  expect(actions.onOpen).toHaveBeenCalledWith("1");
+});
+
+it("says the full card in Russian, with no untranslated key", () => {
+  render(<I18nProvider initialLocale="ru"><NetworkListV2 networks={[network("1", channels.slice(0, 2), {}, { pendingJoinRequestsCount: 89 })]} loading={false} failed={false} saving={false} channelActions={channelActions} {...actions} /></I18nProvider>);
+  const page = text(document.body);
+  expect(page).toContain("1 сеть");
+  expect(page).toContain("89 заявок");
+  expect(page).toContain("До окупаемости4 рекламы");
+  expect(page).not.toContain("channelsV2.");
+});
+
+it("remembers the brief list", async () => {
+  const first = show([network("1", channels.slice(0, 2))]);
+  await click("Brief");
+  expect(screen.queryByRole("article")).toBeNull();
+  first.unmount();
+  show([network("1", channels.slice(0, 2))]);
+  expect(screen.queryByRole("article")).toBeNull();
+  await click("Detailed");
+  expect(screen.getByRole("article")).toBeInTheDocument();
+});
 
 it("lists networks by size with people, losses and payback", async () => {
+  localStorage.setItem("v2:networks:brief", "1");
   show([network("small", channels.slice(0, 2)), network("big", channels)]);
-  const [big, small] = screen.getAllByRole("button");
+  const [big, small] = rows();
   expect(text(big)).toContain("+3Network big7,2006 channels−50 in 30 dayslost 1,240, since Jan 20");
   expect(text(big)).toContain("subscribers50% paid back");
   expect(text(small)).toContain("Network small2,400");
@@ -50,8 +86,9 @@ it("lists networks by size with people, losses and payback", async () => {
 });
 
 it("does not invent losses or payback without data", () => {
+  localStorage.setItem("v2:networks:brief", "1");
   show([network("1", channels.slice(0, 2), {}, { trafficAttribution: null, assetEconomics: undefined, audienceTrend: null })]);
-  const row = text(screen.getByRole("button"));
+  const [row] = rows().map(text);
   expect(row).not.toContain("lost");
   expect(row).toContain("no data");
 });
