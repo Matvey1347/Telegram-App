@@ -2,10 +2,11 @@
 
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale, TelegramAdvertiser } from "@telegram-system/shared";
 import { useDealText } from "../use-deal-text";
 import { canonicalTelegramUsername } from "../crm/crm-client-field";
+import { adFormatRequest, pickFormat, placementFormatId, withEveryFeed } from "./ad-format-choice";
 import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
@@ -26,6 +27,7 @@ import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { DealCardLoading, DealCardWindow } from "./v2/deal-card-window";
 import type { DealView } from "./v2/deal-view";
+import { canCancelPlacement } from "./v2/placement-stage";
 import { withSharedTime } from "./v2/placement-draft";
 
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
@@ -43,6 +45,9 @@ type SaveDraft = {
     currency: string;
     manualPriceReason: string | null;
     telegramAdProductId?: string | null;
+    topDurationMinutes?: number;
+    feedDurationHours?: number | null;
+    isPermanent?: boolean;
     managedPostDraft?: PlacementManagedPostDraft;
     postAttachment?: { telegramPostUrl?: string; telegramPostId?: string };
   }>;
@@ -112,6 +117,11 @@ type SaleDetailsModalProps = {
   workspaceTimezone?: string;
 };
 
+/** A save that stored the new format of a placement and nothing after it; the message says so. */
+export class SavedInPartError extends Error {
+  constructor(message: string, readonly placementId: string) { super(message); }
+}
+
 export function SaleDetailsModal(props: SaleDetailsModalProps) {
   const { t } = useDealText();
   const v2 = useIsV2();
@@ -151,6 +161,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     if (!v2) setPaymentOpen(false);
     setResets((count) => count + 1);
   };
+  /** Placement whose format a failed save has stored, and the drafts to keep over the fresh deal. */
+  const [savedInPart, setSavedInPart] = useState("");
+  const kept = useRef<{ placements: PlacementDraft[]; payments: PaymentDraft[] } | null>(null);
   /** After a finished action the classic card closes; the v2 one shows the fresh deal. */
   const finish = () => v2 ? reload() : props.onClose();
 
@@ -159,6 +172,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   // Payments whose allocations the user edited by hand; their allocations no longer follow the amount.
   const [explicitAllocationIds, setExplicitAllocationIds] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const productsByChannelId = useMemo(() => !v2 ? props.productsByChannelId : withEveryFeed(props.productsByChannelId, () => props.sale?.settlementCurrency ?? "",
+    props.sale?.placements.map((placement) => placement.telegramChannelId)), [props.productsByChannelId, props.sale, v2]);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [origin, setOrigin] = useState<TelegramAdSale["origin"]>("DIRECT");
   const [sellerMemberId, setSellerMemberId] = useState("");
@@ -188,6 +203,25 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
 
   useEffect(() => {
+    const saved = props.sale.placements.find((item) => item.id === savedInPart);
+    const draft = placements.find((item) => item.id === savedInPart);
+    // Goes on from the fresh deal once it holds the stored format, so a retry sends only what is left.
+    if (!saved || !draft || !stale || placementFormatId(saved) !== draft.telegramAdProductId || saved.topDurationMinutesSnapshot !== draft.topDurationMinutes) return;
+    // What moved meanwhile was saved earlier by the same request or by somebody else: the fresh values win.
+    const unsaved = (id: string, now: { id: string; updatedAt?: string }[], before: { id: string; updatedAt?: string }[]) =>
+      now.some((item) => item.id === id && item.updatedAt === before.find((old) => old.id === id)?.updatedAt);
+    kept.current = {
+      placements: placements.filter(({ id }) => id === savedInPart || unsaved(id, props.sale.placements, sourceSale.placements)),
+      payments: payments.filter(({ id }) => unsaved(id, props.sale.payments ?? [], sourceSale.payments ?? [])),
+    };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSavedInPart("");
+    setSourceSale(props.sale);
+  }, [savedInPart, props.sale, stale, placements, payments, sourceSale]);
+
+  useEffect(() => {
+    const drafts = kept.current;
+    kept.current = null;
     // Initialize the form after the selected deal has loaded.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOrigin(sourceSale.origin);
@@ -199,16 +233,19 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setPickedClient(null);
     setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
     setReturnComment(sourceSale.returnComment ?? "");
-    setPriceDraft(pricingDraft(sourceSale));
-    setFreeDeal(false);
-    setSelectedId(null);
-    setSharedPostOpen(false);
-    setView("card");
-    setPaymentToDelete(null);
-    setExplicitAllocationIds(new Set());
-    setError("");
+    if (!drafts) {
+      setPriceDraft(pricingDraft(sourceSale));
+      setFreeDeal(false);
+      setSelectedId(null);
+      setSharedPostOpen(false);
+      setView("card");
+      setPaymentToDelete(null);
+      setExplicitAllocationIds(new Set());
+      setError("");
+      setSavedInPart("");
+    }
     setPlacements(
-      sourceSale.placements.map((p) => ({
+      sourceSale.placements.map((p) => drafts?.placements.find((item) => item.id === p.id) ?? ({
         id: p.id,
         date: channelLocalDateKey(p.scheduledAt, p.timezone),
         time: channelLocalTime(p.scheduledAt, p.timezone),
@@ -217,7 +254,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         recommendedPrice: p.recommendedPrice,
         minimumPrice: p.minimumPrice,
         manualPriceReason: p.manualPriceReason ?? "",
-        telegramAdProductId: p.telegramAdProductId ?? "",
+        telegramAdProductId: placementFormatId(p),
+        topDurationMinutes: p.topDurationMinutesSnapshot,
         managedPostId: p.managedPostId ?? "",
         telegramPostId: p.telegramPostId ?? "",
       })),
@@ -226,7 +264,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setPayments(
       (sourceSale.payments ?? [])
         .filter((p) => p.status !== "VOIDED")
-        .map((p) => ({
+        .map((p) => drafts?.payments.find((item) => item.id === p.id) ?? ({
           id: p.id,
           accountId: p.accountId,
           amount: p.amount,
@@ -259,7 +297,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     explicitAllocationIds.has(id) || !AMOUNT_PATTERN.test(amount.trim()) || Number(amount) <= 0 || Number(amount) >= 1e15
       ? null
       : followPaymentAmount(sale, id, amount.trim(), { payments: paymentDrafts, agreedPrices: new Map(placementDrafts.map((p) => [p.id, p.agreedPrice])) });
-  const changePlacement = (patch: Partial<PlacementDraft>) => {
+  const changePlacement = (change: Partial<PlacementDraft>) => {
+    const patch = placement && change.telegramAdProductId !== undefined
+      ? { ...change, telegramAdProductId: pickFormat(placement, change.telegramAdProductId, productsByChannelId[placement.telegramChannelId] ?? []) } : change;
     const nextPlacements = placements.map((p) => (p.id === selectedId ? { ...p, ...patch } : p));
     setPlacements(nextPlacements);
     if (patch.agreedPrice === undefined) return;
@@ -291,7 +331,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         );
         const product =
           placement && changes.formatName
-            ? props.productsByChannelId[placement.telegramChannelId]?.find(
+            ? productsByChannelId[placement.telegramChannelId]?.find(
                 (candidate) => candidate.name === changes.formatName,
               )
             : undefined;
@@ -304,7 +344,10 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             ...(changes.date !== undefined ? { date: changes.date } : {}),
             ...(changes.time !== undefined ? { time: changes.time } : {}),
           }),
-          ...(product ? { telegramAdProductId: product.id } : {}),
+          // What is already out keeps the format it was sold in.
+          ...(product && placement && canCancelPlacement(placement)
+            ? { telegramAdProductId: pickFormat(placement, product.id, productsByChannelId[placement.telegramChannelId] ?? []) } : {}),
+          ...(changes.topMinutes && placement && canCancelPlacement(placement) ? { topDurationMinutes: changes.topMinutes } : {}),
         };
       });
       setPlacements(nextPlacements);
@@ -326,7 +369,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       return !original ||
         placementDraft.date !== channelLocalDateKey(original.scheduledAt, original.timezone) ||
         placementDraft.time !== channelLocalTime(original.scheduledAt, original.timezone) ||
-        placementDraft.telegramAdProductId !== (original.telegramAdProductId ?? "") ||
+        placementDraft.telegramAdProductId !== placementFormatId(original) ||
+        placementDraft.topDurationMinutes !== original.topDurationMinutesSnapshot ||
         toNumber(placementDraft.agreedPrice) !== toNumber(original.agreedPrice);
   };
   const paymentChanged = (payment: PaymentDraft) => {
@@ -434,7 +478,6 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           const sameSchedule = original &&
             p.date === channelLocalDateKey(original.scheduledAt, original.timezone) &&
             p.time === channelLocalTime(original.scheduledAt, original.timezone);
-          const productId = p.telegramAdProductId || null;
           return {
             id: p.id,
             expectedUpdatedAt: original?.updatedAt,
@@ -445,7 +488,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             minimumPrice: toNumber(p.minimumPrice),
             currency: original?.currency ?? sale.settlementCurrency,
             manualPriceReason: p.manualPriceReason.trim() || null,
-            ...(productId !== (original?.telegramAdProductId ?? null) ? { telegramAdProductId: productId } : {}),
+            ...(original && (p.telegramAdProductId !== placementFormatId(original) || p.topDurationMinutes !== original.topDurationMinutesSnapshot)
+              // "No format" is said in so many words: the server keeps a sold feed that an edit does not name.
+              ? { ...adFormatRequest(p.telegramAdProductId, p.topDurationMinutes), ...(p.telegramAdProductId ? {} : { feedDurationHours: null }) } : {}),
             ...(managedPostDraft && receivesPost(p.id) ? { managedPostDraft } : {}),
             ...(postAttachment && receivesPost(p.id) ? { postAttachment } : {}),
           };
@@ -467,6 +512,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           };
         }),
       }), { successMessage: t("dealCard.saved") });
+      // What was saved and what was not stays in the window after the alert is gone.
+      if (result.status === "error" && result.error instanceof SavedInPartError) { setError(result.error.message); setSavedInPart(result.error.placementId); }
       if (result.status !== "success") return false;
       finish();
       return true;
@@ -548,7 +595,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           else setSharedPostOpen(true);
         }
       : undefined,
-    productsByChannelId: props.productsByChannelId,
+    productsByChannelId: productsByChannelId,
     onApplyAll: applyChangesToAllPlacements,
     drafts: placements,
     onTogglePayment: () => {
@@ -624,7 +671,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     currency,
     channelName: channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"),
     channelPhotoUrl: channels.get(placement.telegramChannelId)?.photoUrl ?? null,
-    products: props.productsByChannelId[placement.telegramChannelId] ?? [],
+    products: productsByChannelId[placement.telegramChannelId] ?? [],
     onChange: changePlacement,
     onLoadPosts: () => props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([]),
     onSave: (managedPostDraft, postAttachment) => save(placement.id, managedPostDraft, postAttachment),

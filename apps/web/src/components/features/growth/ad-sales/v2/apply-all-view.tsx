@@ -9,6 +9,7 @@ import type { AdSaleApplyAllChanges } from "../ad-sale-deal-placement-actions";
 import { commonAdSaleFormats } from "../ad-sale-placement-draft";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { canCancelPlacement } from "./placement-stage";
+import { TopChoice } from "./top-choice";
 import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
 
@@ -39,6 +40,7 @@ export function ApplyAllView({ overview, onSave, onPending }: {
       {formats.map((format) => <Chip key={format.id} on={changes.formatName === format.name}
         onClick={() => change({ formatName: changes.formatName === format.name ? undefined : format.name })}>{adProductLabel(format.name, locale === "ru")}</Chip>)}
     </div>}
+    <TopChoice startOpen minutes={changes.topMinutes} onChange={(topMinutes) => change({ topMinutes })} />
     <div className="mt-3">
       <StepField label={t("dealCard.placement.date")} plain>
         <DateInput aria-label={t("dealCard.all.date")} triggerLabel={t("dealCard.placement.pickDate", { label: t("dealCard.all.date") })}

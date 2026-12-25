@@ -14,6 +14,7 @@ import {
   type SupportCopy,
 } from "../support-presentation";
 import { TelegramSupportInbox } from "../telegram-support-inbox";
+import { groshlyMark, nexeloqMark } from "./bot-presentation";
 
 const ru: SupportCopy = {
   open: "Открытые", closed: "Закрытые", allApplications: "Все приложения", application: "Приложение",
@@ -33,8 +34,8 @@ const ru: SupportCopy = {
   editLabel: "Текст сообщения", changeError: "Telegram не подтвердил изменение. Повторите.",
 };
 
-// The v2 design carries the current Nexeloq mark.
-const icons = { NEXELOQ: "/brand/v2/app-icon-192.png", GROSHLY: "/brand/groshly-icon.png" };
+// Bare marks: the app icons have a tile that shows inside the chip.
+const icons = { NEXELOQ: nexeloqMark, GROSHLY: groshlyMark };
 
 export function SupportInboxV2({ product, onProduct }: {
   product?: SupportProduct;

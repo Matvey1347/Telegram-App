@@ -12,6 +12,7 @@ import {
   isolatedDatabaseUrl,
   localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
+  shownSystemBotEnvironment,
   localTestBucketEnvironment,
   persistedLocalSecrets,
   readEnvFile,
@@ -111,6 +112,7 @@ async function main() {
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
     systemBot: localSystemBotEnvironment(envFileContents),
     mtproto: localReadonlyMtprotoEnvironment(envFileContents),
+    shownSystemBot: shownSystemBotEnvironment(envFileContents),
     secrets: persistedLocalSecrets(),
   });
 
