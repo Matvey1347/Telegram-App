@@ -69,6 +69,7 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
+import { assertDealEditCanMoveRemoval } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
@@ -475,6 +476,9 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
     if (dto.returnType !== undefined) this.responseCache.clearWorkspacePath(sale.workspaceId, '/telegram-crm/contacts');
     return sale;
   }
+  assertDealEditCanMoveRemoval = async (userId: string, saleId: string, edits: Parameters<typeof assertDealEditCanMoveRemoval>[3]) =>
+    assertDealEditCanMoveRemoval(this.prisma, await this.operations.workspace(userId), saleId, edits);
+
   assertActiveAccounts = async (userId: string, ids: string[]) =>
     saleRecords.assertActiveAccounts(this.prisma, await this.operations.workspace(userId), ids);
   deleteSale(userId: string, id: string) {

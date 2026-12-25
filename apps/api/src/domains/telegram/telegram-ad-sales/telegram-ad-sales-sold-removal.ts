@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma, type TelegramAdSalePlacement } from '@prisma/client';
+import type { PrismaService } from '../../../prisma/prisma.service';
 
 type SoldPlacement = Pick<
   TelegramAdSalePlacement,
@@ -39,6 +40,15 @@ const busy = Prisma.sql`(post."status" = 'PUBLISHING' OR (
   )
 ))`;
 
+/** Whether the message `id` was sent by the post. */
+const sentAs = (id: Prisma.Sql) => Prisma.sql`EXISTS (
+  SELECT 1 FROM "TelegramPost" AS message
+  WHERE message."id" = ${id}
+    AND message."telegramChannelId" = post."telegramChannelId"
+    AND (message."id" = post."telegramPostId"
+      OR message."telegramMessageId" = ANY(post."telegramMessageIds"))
+)`;
+
 /** The linked posts whose removal time is not the sold one, with that time. */
 async function postsToMove(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
@@ -66,19 +76,14 @@ async function postsToMove(
         WHERE other."id" <> ${id} AND other."workspaceId" = ${workspaceId}
           AND other."status" <> 'CANCELLED' AND other."deletedAt" IS NULL
           AND (other."managedPostId" = post."id" OR (other."managedPostId" IS NULL
-            AND other."telegramPostId" = post."telegramPostId"))
+            AND ${sentAs(Prisma.sql`other."telegramPostId"`)}))
       ) AS "soldElsewhere"
     FROM "TelegramManagedPost" AS post
     WHERE post."workspaceId" = ${workspaceId}
       AND post."telegramChannelId" = ${telegramChannelId}
       AND post."telegramRemoteStatus" <> 'AUTO_DELETED'
-      AND (post."id" = ${managedPostId} OR EXISTS (
-        SELECT 1 FROM "TelegramPost" AS message
-        WHERE message."id" = ${telegramPostId}
-          AND message."telegramChannelId" = post."telegramChannelId"
-          AND (post."telegramPostId" = message."id"
-            OR message."telegramMessageId" = ANY(post."telegramMessageIds"))
-      ))`;
+      AND (post."id" = ${managedPostId}
+        OR ${sentAs(Prisma.sql`${telegramPostId}`)})`;
   return posts.flatMap((post) => {
     // One post can serve two sales: neither may lose the time it paid for.
     const longest = Math.max(sold, post.soldElsewhere ?? 0);
@@ -110,6 +115,113 @@ export async function assertSoldRemovalCanMove(
 }
 
 /**
+ * The same question for a whole edit of a deal, before its first write: its
+ * payments and placements are saved one by one, so a later refusal keeps them.
+ */
+export async function assertDealEditCanMoveRemoval(
+  db: Pick<
+    PrismaService,
+    'telegramAdSalePlacement' | 'telegramAdProduct' | '$queryRaw'
+  >,
+  workspaceId: string,
+  saleId: string,
+  edits: Array<{
+    id: string;
+    telegramAdProductId?: string | null;
+    postAttachment?: { managedPostId?: string } | null;
+  }>,
+) {
+  const asked = edits.filter(
+    (edit) => edit.telegramAdProductId || edit.postAttachment?.managedPostId,
+  );
+  if (!asked.length) return;
+  const [placements, products] = await Promise.all([
+    db.telegramAdSalePlacement.findMany({
+      where: {
+        id: { in: asked.map((edit) => edit.id) },
+        workspaceId,
+        telegramAdSaleId: saleId,
+      },
+    }),
+    db.telegramAdProduct.findMany({
+      where: {
+        id: { in: asked.flatMap((edit) => edit.telegramAdProductId || []) },
+        workspaceId,
+      },
+    }),
+  ]);
+  for (const edit of asked) {
+    const placement = placements.find((item) => item.id === edit.id);
+    if (!placement) continue;
+    const product = products.find(
+      (item) => item.id === edit.telegramAdProductId,
+    );
+    const next = {
+      ...placement,
+      managedPostId:
+        edit.postAttachment?.managedPostId ?? placement.managedPostId,
+      ...(product
+        ? {
+            deleteAfterHoursSnapshot: product.deleteAfterHours,
+            isPermanentSnapshot: product.isPermanent,
+          }
+        : {}),
+    };
+    if (
+      next.managedPostId !== placement.managedPostId ||
+      (product && product.id !== placement.telegramAdProductId) ||
+      next.deleteAfterHoursSnapshot !== placement.deleteAfterHoursSnapshot ||
+      next.isPermanentSnapshot !== placement.isPermanentSnapshot
+    )
+      await assertSoldRemovalCanMove(db, next);
+  }
+}
+
+/**
+ * The managed post a placement keeps when a message is linked to it. The two
+ * links are one advert: a managed post that sent other messages, or a message
+ * that another managed post sent, ends the old link. Otherwise the deal would
+ * go on changing and deleting the post that was replaced.
+ */
+export async function managedPostKeptWithMessage(
+  db: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
+  placement: Pick<
+    SoldPlacement,
+    'workspaceId' | 'telegramChannelId' | 'managedPostId'
+  >,
+  telegramPostId: string,
+) {
+  const { managedPostId, workspaceId, telegramChannelId } = placement;
+  if (!managedPostId) return null;
+  const scope = { workspaceId, telegramChannelId };
+  const message = await db.telegramPost.findFirst({
+    where: { id: telegramPostId, ...scope },
+    select: { telegramMessageId: true },
+  });
+  if (!message) return managedPostId;
+  const sent = [
+    { telegramPostId },
+    { telegramMessageIds: { has: message.telegramMessageId } },
+  ];
+  const posts = await db.telegramManagedPost.findMany({
+    where: { ...scope, OR: [{ id: managedPostId }, ...sent] },
+    select: { id: true, telegramPostId: true, telegramMessageIds: true },
+  });
+  const current = posts.find((post) => post.id === managedPostId);
+  if (
+    current?.telegramPostId === telegramPostId ||
+    current?.telegramMessageIds.includes(message.telegramMessageId)
+  )
+    return managedPostId;
+  const sentByAnother = posts.some((post) => post.id !== managedPostId);
+  return sentByAnother ||
+    current?.telegramPostId ||
+    current?.telegramMessageIds.length
+    ? null
+    : managedPostId;
+}
+
+/**
  * A managed post has a removal time of its own and is removed by it, whatever
  * the deal says. Call this in the transaction that links a post to a placement
  * or changes the sold format: the linked post then takes the sold removal time.
@@ -118,16 +230,15 @@ export async function assertSoldRemovalCanMove(
  *
  * A placement without a sold removal time leaves the post as it is. Nothing here
  * waits for a publication or holds it: a post that is being sent, or a row that
- * is being written, refuses the change. `updatedAt` stays, because schedules and
- * sends use it to see that the post itself changed.
+ * is being written, refuses the change. `updatedAt` and `scheduleIntentRevision`
+ * stay, because schedules, sends and moves use them to see that the post changed.
  */
 export async function moveSoldRemovalToPost(
   tx: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>,
   placement: SoldPlacement,
 ) {
   for (const { id, hours } of await postsToMove(tx, placement)) {
-    // The state is checked again under the lock. The revision makes a check of
-    // the native schedule that read the old removal time write nothing.
+    // The state is checked again under the lock.
     const moved = await tx.$executeRaw`
       WITH free AS (
         SELECT post."id" FROM "TelegramManagedPost" AS post
@@ -137,9 +248,7 @@ export async function moveSoldRemovalToPost(
       UPDATE "TelegramManagedPost" AS post
       SET "deleteAfterHours" = ${hours}::int,
         "deleteAt" = CASE WHEN post."status" = 'PUBLISHED'
-          THEN post."publishedAt" + ${hours}::int * interval '1 hour' END,
-        "scheduleIntentRevision" = post."scheduleIntentRevision"
-          + CASE WHEN post."status" = 'SCHEDULED' THEN 1 ELSE 0 END
+          THEN post."publishedAt" + ${hours}::int * interval '1 hour' END
       FROM free WHERE post."id" = free."id"`;
     if (!moved) throw beingPublished();
   }
