@@ -20,9 +20,9 @@ const onEdit = vi.fn();
 const times = () => screen.getByTestId("times").textContent;
 const turn = () => fireEvent.click(screen.getByText("turn"));
 
-function Steps({ date = day }: { date?: string }) {
+function Steps({ date = day, saved }: { date?: string; saved?: string[] }) {
   const [step, setStep] = useState<"when" | "settings">("when");
-  const [items, setItems] = useState([placement("c1"), placement("c2")].map(item => ({ ...item, date })));
+  const [items, setItems] = useState([placement("c1"), placement("c2")].map((item, i) => ({ ...item, date, ...(saved ? { time: saved[i], autoTime: undefined } : {}) })));
   const sale = { placements: items, setPlacements: setItems, dayChosen: true, setDayChosen: vi.fn(), placementDates: [date], effectiveChannelIds: ["c1", "c2"], commonFormats: products,
     productsByChannelId: { c1: products, c2: products }, networkPricing: { mode: "total" } } as unknown as NewSale;
   const free = useFreeTimes({ channelIds: ["c1", "c2"], dates: [date], timezone: "UTC", enabled: true });
@@ -59,6 +59,26 @@ it("offers the ad slots of the publication schedule, without busy ones, posts an
   show();
   await screen.findByRole("button", { name: "21:00" });
   expect(chips()).toEqual(["10:00", "21:00", "Own time"]);
+});
+
+it("keeps the different times of an older draft with one tap and names only the place that is taken", async () => {
+  api.occurrencesByChannels.mockResolvedValue({ c1: [slot("15:45", "OCCUPIED"), slot("18:00")], c2: [slot("15:45"), slot("18:00")] });
+  show({ saved: ["15:45", "20:10"] });
+  const region = screen.getByRole("region", { name: "Time, UTC" });
+  // Not before it is known whether the places are still there.
+  expect(screen.getByRole("button", { name: "Keep 15:45, 20:10" })).toBeDisabled();
+  await vi.waitFor(() => expect(region).toHaveTextContent(/Already taken: City, [^;]* 15:45\./));
+  expect(times()).toBe("15:45,20:10");
+  fireEvent.click(screen.getByRole("button", { name: "Keep 15:45, 20:10" }));
+  expect(times()).toBe("15:45,20:10");
+  expect(region).not.toHaveTextContent("The draft had");
+  expect(screen.queryByRole("button", { name: /^Keep/ })).toBeNull();
+});
+
+it("opens an older draft that has no day yet", async () => {
+  api.occurrencesByChannels.mockResolvedValue({});
+  show({ date: "", saved: ["15:45", "15:45"] });
+  expect(await screen.findByRole("button", { name: "Keep 15:45" })).toBeVisible();
 });
 
 it("does not offer a time that has already passed today, and still takes one typed by hand", async () => {

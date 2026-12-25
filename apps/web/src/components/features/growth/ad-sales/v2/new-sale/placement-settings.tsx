@@ -9,7 +9,7 @@ import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
-import { isTimeOpen, isTimeUnanswered } from "../../ad-sale-placement-time";
+import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import { isPriceWrong, isTimeWrong } from "./sale-problems";
 import { isDate, type NewSale } from "./shared";
@@ -36,9 +36,9 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
           <StepField label={t("newSale.date")} plain invalid={wrongTime(placement) && !isDate(placement.date)}><DateInput aria-label={label(t("newSale.date"))} value={placement.date} onChange={event => { sale.setDayChosen(true); update(placement.key, item => ({
             ...item, date: event.target.value, inventoryOpportunityKey: null, telegramPostId: null,
             // A suggested time was free on the old day only.
-            autoTime: isTimeOpen(item) ? { time: item.time, free: false } : undefined })); }} /></StepField>
+            autoTime: isTimeOpen(item) ? { time: item.time, free: false } : isTimeUnconfirmed(item) ? undefined : null })); }} /></StepField>
           <StepField label={t("newSale.time")} invalid={wrongTime(placement) && isDate(placement.date)}><TimeInput noIcon aria-label={label(t("newSale.time"))} value={isTimeUnanswered(placement) ? "" : placement.time}
-            onChange={event => update(placement.key, item => ({ ...item, time: event.target.value, autoTime: undefined }))} /></StepField>
+            onChange={event => update(placement.key, item => ({ ...item, time: event.target.value, autoTime: null }))} /></StepField>
           <StepField label={t("newSale.format")} plain><Select aria-label={label(t("newSale.format"))} value={placement.productId} onChange={event => update(placement.key,
             item => applyProductToPlacement(item, products.find(product => product.id === event.target.value)))}>
             <option value="">{t("newSale.defaultFormat")}</option>

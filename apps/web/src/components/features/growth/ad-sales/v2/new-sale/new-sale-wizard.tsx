@@ -16,7 +16,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
-import { isTimeOpen, isTimeUnanswered } from "../../ad-sale-placement-time";
+import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { PostStep, postChoiceOf, type PostChoice } from "./post-step";
@@ -116,10 +116,13 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: currencyLabel(sale.leadPricing.currency, i18n.locale), to: currencyLabel(sale.paymentCurrency, i18n.locale) });
     return key && t(key);
   };
-  /** Why a placement has no time yet: nobody chose one and no free one could be suggested. */
+  /** Why a placement has no time yet: nobody chose one and no free one could be suggested, or an older draft waits for its time to be confirmed. */
   const timeMissing = () => {
     const open = sale.placements.find(item => isTimeUnanswered(item) || isTimeOpen(item) && !times.free([item.date]).includes(item.time));
-    return open && t(times.missing([open.date]) ?? times.missing(saleDays(sale)) ?? "newSale.problem.timeOpen", { days: DAYS_AHEAD });
+    if (!open) return undefined;
+    // While the places are read, that is what the window says; after it the time of the draft is the thing to answer.
+    if (!times.pending && sale.placements.some(isTimeUnconfirmed)) return t("newSale.problem.timeDraft");
+    return t(times.missing([open.date]) ?? times.missing(saleDays(sale)) ?? "newSale.problem.timeOpen", { days: DAYS_AHEAD });
   };
   const submit = async () => {
     if (creating.current || isAdSaleCheckoutUncertain()) return false;
