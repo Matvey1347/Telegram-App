@@ -5,6 +5,7 @@ import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared"
 import { Pencil } from "lucide-react";
 import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/primitives";
 import { publicWebEnvironment } from "@/config/public-env";
+import { placementProductLabel } from "./ad-placement-lifecycle";
 import { commonAdSaleFormats } from "./ad-sale-placement-draft";
 import { useDealText } from "../use-deal-text";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
@@ -51,14 +52,15 @@ export function AdSaleDealPlacementActions({
   const commonSelectedFormat = useMemo(() => {
     const names = sale.placements.map((placement) => {
       const productId = drafts.find((draft) => draft.id === placement.id)?.telegramAdProductId;
-      return productsByChannelId[placement.telegramChannelId]?.find(
-        (product) => product.id === productId,
-      )?.name ?? "";
+      const product = productsByChannelId[placement.telegramChannelId]?.find(
+        (item) => item.id === productId,
+      );
+      return product ? placementProductLabel(placement, product) : "";
     });
-    return names.length && names[0] && names.every((name) => name === names[0])
+    return formats.some((format) => format.name === names[0]) && names.every((name) => name === names[0])
       ? names[0]
       : "";
-  }, [drafts, productsByChannelId, sale.placements]);
+  }, [drafts, formats, productsByChannelId, sale.placements]);
   const canEditSharedPost =
     Boolean(onSharedPost) &&
     sale.placements.length > 1 &&
