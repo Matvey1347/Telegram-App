@@ -20,9 +20,11 @@
 .row:hover { background: var(--color-neutral-950); }
 .row:disabled { opacity: .55; }
 .caption { display: flex; align-items: center; gap: 12px; color: var(--text-muted); margin-top: 4px; font-size: 13px; font-weight: 400; }
-.icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-neutral-300); background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); }
-.icon[data-kind="income"] { background: var(--color-emerald-950); color: var(--color-emerald-300); }
-.icon[data-kind="expense"] { background: var(--color-rose-950); color: var(--color-rose-300); }
+/* The icon itself, without a plate: one size and one left edge for the whole list. */
+.icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; color: var(--color-neutral-300); }
+.icon > svg { width: 24px; height: 24px; }
+.icon[data-kind="income"] { color: var(--color-emerald-300); }
+.icon[data-kind="expense"] { color: var(--color-rose-300); }
 
 .page [data-v2-section-tabs] nav > * { font-weight: 500; font-size: 14px; }
 .page [data-v2-section-tabs] nav > [aria-current] { font-weight: 600; }
