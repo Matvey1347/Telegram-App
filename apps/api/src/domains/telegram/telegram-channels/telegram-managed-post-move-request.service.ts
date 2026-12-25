@@ -112,6 +112,7 @@ export class TelegramManagedPostMoveRequestService {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_INVALID_SCHEDULE',
         'This publication was moved too many times; wait for the moves to settle.',
+        { reason: 'MANAGED_POST_MOVE_TIMES_LIMIT' },
       );
     const revision = post.scheduleIntentRevision + 1;
     const written = await this.prisma.telegramManagedPost.updateMany({

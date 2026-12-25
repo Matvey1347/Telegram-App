@@ -95,8 +95,10 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
         // what the user entered; saving again repeats only what is still
         // different from Telegram (the server compares with its own state).
         pushToast(
-          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
-            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
+          report.moveLimit
+            ? i18n?.t("telegramPosts.saveReport.moveLimit") ?? "This post has been moved too many times. Wait for the previous moves to settle."
+            : i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
+              `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
           "error",
         );
         return;

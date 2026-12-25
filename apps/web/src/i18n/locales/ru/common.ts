@@ -664,6 +664,7 @@ const common = {
     "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
   "telegramPosts.saveReport.partial":
     "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
+  "telegramPosts.saveReport.moveLimit": "Пост переносили слишком много раз. Дождитесь завершения предыдущих переносов.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":
