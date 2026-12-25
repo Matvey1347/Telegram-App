@@ -245,7 +245,8 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
               type="button"
               onClick={() => void createSale()}
               loading={busy}
-              disabled={!canSubmit || uncertain}
+              // A save on its way would leave the sold draft on the server.
+              disabled={!canSubmit || uncertain || savingDraft}
               aria-label={submissionError && !uncertain ? "Retry sale creation" : "Create sale"}
             >
               {busy ? null : <Plus size={16} aria-hidden="true" />}

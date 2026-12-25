@@ -271,3 +271,44 @@ it("the classic window keeps the link of a draft whose save was answered on the 
   await press("Save draft");
   await waitFor(() => expect(server.onSaveDraft).toHaveBeenLastCalledWith(expect.objectContaining({ advertiserContact: "@first" }), "draft-1"));
 });
+
+/** A draft deleted elsewhere was saved anew: the payload still names the old row. */
+it.each(["v2", "classic"] as const)("the %s window deletes a saved draft by its own row, whatever its payload names", async design => {
+  const onDeleteSavedDraft = vi.fn();
+  const row = (saved as { payload: object }[])[0];
+  sale(design, { savedDrafts: [{ ...row, id: "draft-2", payload: { ...row.payload, savedDraftId: "draft-1" } }] as never, onDeleteSavedDraft });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Delete draft/);
+  expect(onDeleteSavedDraft).toHaveBeenCalledWith("draft-2");
+});
+
+it("the v2 window parts a copy from the server draft that another one was saved over", async () => {
+  const onSaveDraft = vi.fn().mockResolvedValue("draft-1"), onDeleteSavedDraft = vi.fn();
+  await changedCopy("v2", { savedDrafts: saved, onSaveDraft, onDeleteSavedDraft });
+  await press("Create new");
+  await filled(false);
+  await answer("v2", "@second");
+  await press("Cancel");
+  await press("Save draft");
+  await waitFor(() => expect(kept()).toEqual([["own", "@renamed"]]));
+  cleanup();
+  sale("v2", { savedDrafts: saved, onDeleteSavedDraft });
+  fireEvent.click((await screen.findAllByRole("button", { name: /Delete draft/ }))[0]);
+  expect(onDeleteSavedDraft).not.toHaveBeenCalled();
+});
+
+it("the classic window records the sale only after the draft on its way is saved, and then removes it", async () => {
+  const server = savingLate(), onDeleteSavedDraft = vi.fn(), onSubmit = vi.fn().mockResolvedValue({ sale: {} });
+  sale("classic", { ...slot, onSaveDraft: server.onSaveDraft, onDeleteSavedDraft, onSubmit });
+  await filled(true);
+  await answer("classic", "@first");
+  const create = screen.getByRole("button", { name: "Create sale" });
+  await waitFor(() => expect(create).toBeEnabled());
+  await press("Save draft");
+  expect(create).toBeDisabled();
+  await server.answer();
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  await waitFor(() => expect(onDeleteSavedDraft).toHaveBeenCalledWith("draft-1", undefined));
+});

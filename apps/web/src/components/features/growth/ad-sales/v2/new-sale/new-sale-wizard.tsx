@@ -224,7 +224,10 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     onSaveDraft={props.onSaveDraft && (async () => {
       // The key goes with the draft, so another device sends this sale under it too.
       const checkoutKey = attempt.shareKey(draftIds, savedDraftId, draftKey, workspaceId);
-      await props.onSaveDraft?.({ ...sale.currentDraft, checkoutKey }, savedDraftId);
+      const from = sale.currentDraftId;
+      const id = await props.onSaveDraft?.({ ...sale.currentDraft, checkoutKey }, savedDraftId);
+      // The server keeps one draft: a copy here of the one just saved over must stop pointing at it.
+      if (from && id) sale.keepDraftAs(from, id);
     })}
     notice={<>
       {sale.submissionError && <p role="alert" className="mb-3 text-sm text-rose-300">{sale.submissionError}</p>}

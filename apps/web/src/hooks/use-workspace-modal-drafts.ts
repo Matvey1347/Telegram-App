@@ -139,6 +139,8 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     useState<WorkspaceFormDraft<T> | null>(null);
   const [currentGeneration, setCurrentGeneration] = useState(0);
   const readyRef = useRef(false);
+  const currentRef = useRef(currentDraft);
+  useLayoutEffect(() => { currentRef.current = currentDraft; }, [currentDraft]);
   const generationRef = useRef(0);
   const latestRef = useRef({
     createInitialValue,
@@ -268,14 +270,14 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
   );
 
   const clearCurrentDraft = useCallback(() => {
-    if (!enabled || !currentDraft) return;
-    removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
+    // By id as it is now: a rename just before this call has not rendered yet.
+    const current = currentRef.current;
+    if (!enabled || !current) return;
+    removeWorkspaceModalDraft(window.localStorage, config, current.id);
     readyRef.current = false;
     setCurrentDraft(null);
-  }, [config, currentDraft, enabled]);
+  }, [config, enabled]);
 
-  const currentRef = useRef(currentDraft);
-  useLayoutEffect(() => { currentRef.current = currentDraft; }, [currentDraft]);
   /**
    * The draft `from` got its id elsewhere, on the server: its copy in this browser goes on under that id. The answer
    * may come late, so the draft is found by its id, on the screen or not. A copy of another draft that already has the
@@ -304,7 +306,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     const stored = find(from);
     if (stored) move(stored, to, linked(stored.form));
     if (current?.id === from) {
-      if (from !== to) setCurrentDraft({ ...current, id: to });
+      if (from !== to) setCurrentDraft(currentRef.current = { ...current, id: to });
       result = "renamed";
     }
     return result;

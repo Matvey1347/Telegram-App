@@ -156,7 +156,8 @@ export function hasMeaningfulAdSaleDraft(
 export function savedSaleDraftRows(saved: TelegramAdSaleDraft[]): WorkspaceFormDraft<AdSaleModalDraft>[] {
   return saved.flatMap((draft) => {
     const form = normalizeAdSaleModalDraft(draft.payload);
-    return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
+    // The row's own id is what the server knows it by; the payload may still name a draft that was deleted before this one was saved.
+    return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form: { ...form, savedDraftId: draft.id }, preview: { title: draft.title ?? undefined } }] : [];
   });
 }
 
