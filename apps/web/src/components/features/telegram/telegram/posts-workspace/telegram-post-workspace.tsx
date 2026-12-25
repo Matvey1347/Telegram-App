@@ -203,8 +203,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
           viewNavigation={viewNavigation}
           channelId={channelId}
           channelTitle={channelTitle}
-          captionLengthMax={props.channelPublishingCapabilities?.captionLengthMax}
-          messageLengthMax={props.channelPublishingCapabilities?.messageLengthMax}
+          publishingCapabilities={props.channelPublishingCapabilities}
         />
       ) : postView === "calendar" ? (
         <TelegramPostCalendar model={model} />

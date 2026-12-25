@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { TelegramPublishingCapabilities } from "@telegram-system/shared";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
@@ -101,7 +102,11 @@ const completedRun = {
   feedback: [],
 };
 
-function renderPage(withNavigation = false, channelTitle = "Channel") {
+function renderPage(
+  withNavigation = false,
+  channelTitle = "Channel",
+  publishingCapabilities?: TelegramPublishingCapabilities,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -111,6 +116,7 @@ function renderPage(withNavigation = false, channelTitle = "Channel") {
         <AiPostingPage
           channelId="channel-1"
           channelTitle={channelTitle}
+          publishingCapabilities={publishingCapabilities}
           viewNavigation={withNavigation ? <TelegramPostsViewNavigation
             view="ai-posting"
             onViewChange={vi.fn()}
@@ -240,6 +246,54 @@ describe("AiPostingPage", () => {
       screen.queryByText("Сначала сохраните текущие настройки AI Posting."),
     ).not.toBeInTheDocument();
   });
+
+  it.each([
+    { sourceType: "BOT", viaBot: false, characters: 4096, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: true, characters: 4096, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: false, characters: 4096, messages: 2 },
+    { sourceType: "BOT", viaBot: false, characters: 4097, messages: 2 },
+  ] as const)(
+    "previews a $characters-character photo post for $sourceType (autopilot via Bot API: $viaBot)",
+    async ({ sourceType, viaBot, characters, messages }) => {
+      const signature = "Ментор | Саморозвиток";
+      const channelLink = "https://t.me/mentor_example";
+      const body = "А".repeat(characters - signature.length - 2);
+      const run = {
+        ...completedRun,
+        publications: [{
+          ...completedRun.publications[0],
+          savedPostId: "saved-post",
+          imageUrl: "https://media.example/photo.jpg",
+          text: `${body}
+
+[${signature}](${channelLink})`,
+        }],
+      };
+      mocks.get.mockImplementation(async (url: string) => ({
+        data: url.endsWith("/test-runs") ? [run] : {
+          ...settings,
+          configuration: { ...settings.configuration, autopilotScheduleViaBot: viaBot },
+        },
+      }));
+
+      renderPage(false, "Channel", {
+        source: { sourceId: "publisher", sourceType, displayName: "Publisher", isPremium: false },
+        captionLengthMax: 1024,
+        messageLengthMax: 4096,
+        maxUploadFileSizeMb: null,
+        supportsCustomEmoji: false,
+        canPublishInlineButtons: false,
+        checkedAt: null,
+        isFallback: false,
+      });
+
+      const carousel = await screen.findByRole("region", { name: "Предпросмотр публикаций" });
+      expect(carousel.querySelectorAll(".telegram-message-bubble")).toHaveLength(messages);
+      if (messages === 1) {
+        expect(within(carousel).getByRole("link", { name: signature })).toHaveAttribute("href", channelLink);
+      }
+    },
+  );
 
   it("uses the current channel title across publications even when the selector title is stale", async () => {
     mocks.get.mockImplementation(async (url: string) => ({
