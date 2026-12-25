@@ -9,8 +9,19 @@ export function normalizeClientLink(input: string): string | null {
   if (!raw) return null;
   const handle = /^@([a-z\d_]{4,32})$/i.exec(raw);
   if (handle) return `t.me/${handle[1].toLowerCase()}`;
-  const resolve = /^tg:\/\/resolve\?domain=([a-z\d_]{4,32})\b/i.exec(raw);
-  if (resolve) return `t.me/${resolve[1].toLowerCase()}`;
+  const resolve = /^tg:\/\/resolve\?(.+)$/i.exec(raw);
+  if (resolve) {
+    // Everything but the name stays: `start`, `post` and the like lead elsewhere.
+    const query = new URLSearchParams(resolve[1]);
+    const domain = query.get('domain') ?? '';
+    if (/^[a-z\d_]{4,32}$/i.test(domain)) {
+      const post = query.get('post');
+      query.delete('domain');
+      query.delete('post');
+      const rest = query.toString();
+      return `t.me/${domain.toLowerCase()}${post ? `/${post}` : ''}${rest ? `?${rest}` : ''}`;
+    }
+  }
   const join = /^tg:\/\/join\?invite=([\w-]+)/i.exec(raw);
   if (join) return `t.me/+${join[1]}`;
   let url: URL;

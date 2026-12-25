@@ -21,6 +21,5 @@ CREATE UNIQUE INDEX "TelegramAdvertiserLink_workspaceId_advertiserId_normalizedU
 ALTER TABLE "TelegramAdvertiserLink" ADD CONSTRAINT "TelegramAdvertiserLink_advertiserId_workspaceId_fkey" FOREIGN KEY ("advertiserId", "workspaceId") REFERENCES "TelegramAdvertiser"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 ALTER TABLE "TelegramAdSalePlacement" ADD COLUMN "advertiserLinkId" TEXT;
--- Placements are in use: add the key NOT VALID, then validate without blocking writes.
+-- Placements are in use: add the key NOT VALID here; the next migration validates it.
 ALTER TABLE "TelegramAdSalePlacement" ADD CONSTRAINT "TelegramAdSalePlacement_advertiserLinkId_fkey" FOREIGN KEY ("advertiserLinkId") REFERENCES "TelegramAdvertiserLink"("id") ON DELETE SET NULL ON UPDATE CASCADE NOT VALID;
-ALTER TABLE "TelegramAdSalePlacement" VALIDATE CONSTRAINT "TelegramAdSalePlacement_advertiserLinkId_fkey";

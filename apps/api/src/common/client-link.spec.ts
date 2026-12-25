@@ -29,6 +29,18 @@ describe('normalizeClientLink', () => {
     );
   });
 
+  it('keeps the parameters of a tg:// link, so two bot entries stay apart', () => {
+    const key = (query: string) =>
+      normalizeClientLink(`tg://resolve?${query}`);
+    expect(key('domain=News_Bot&start=a')).toBe('t.me/news_bot?start=a');
+    expect(key('start=b&domain=news_bot')).toBe('t.me/news_bot?start=b');
+    expect(key('domain=News_Bot&start=a')).toBe(
+      normalizeClientLink('https://t.me/news_bot?start=a'),
+    );
+    expect(key('domain=news&post=15')).toBe('t.me/news/15');
+    expect(key('start=a')).toBeNull();
+  });
+
   it('keeps what makes two links different', () => {
     expect(normalizeClientLink('t.me/news/15')).toBe('t.me/news/15');
     expect(normalizeClientLink('t.me/news_bot?start=dima')).toBe(
