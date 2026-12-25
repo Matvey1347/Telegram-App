@@ -3,6 +3,9 @@
 // go on working at 300k tokens or launch through T3 tools, and every request
 // re-reads that context. The dispatcher therefore tells it to move to a new
 // thread. Only live threads are told: waking an idle one would cost a full read.
+import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { COORDINATOR_CONTEXT_LIMIT } from "./coordinator-context.mjs";
 
 export const REPEAT_MS = 4 * 3600_000;
@@ -17,40 +20,51 @@ export const HANDOFF_MESSAGE = (context, limit = COORDINATOR_CONTEXT_LIMIT) =>
   "без секретов; создай новый тред с тем же названием (t3_thread_launch), первым сообщением дай путь к файлу, " +
   "перенеси закрепление и заверши этот тред (t3_thread_organize settle). Правило: docs/agents/MULTI_AGENT.md, лимит контекста координатора.";
 
+// The provider session each T3 thread is using now: Map session id -> thread id.
+// A worktree is not enough: finished and live threads can share one. This reads
+// T3's own database, read-only; when it is unreadable nobody is told.
+export function activeSessions(file = join(homedir(), ".t3", "userdata", "statev2.sqlite")) {
+  const sql = `SELECT t.thread_id AS thread, json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS session
+    FROM orchestration_v2_projection_threads t
+    JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id = t.active_provider_thread_id`;
+  // The sqlite3 command, not node:sqlite: the repository still supports Node 20.
+  const out = execFileSync("sqlite3", ["-readonly", "-json", file, sql], { encoding: "utf8", maxBuffer: 64 << 20, timeout: 20_000 });
+  return new Map(JSON.parse(out || "[]").filter((r) => r.session).map((r) => [r.session, r.thread]));
+}
+
 // threads: `t3 thread list` rows. overLimit(): coordinator sessions over the
-// limit ({ cwd, context }). worktreeOf(id): the thread's worktree, which is the
-// session's cwd. Marks each request in `state`; returns one label per request.
-export function requestHandoffs({ threads, state, overLimit, worktreeOf, send, now = Date.now(), dryRun = false }) {
-  const live = threads.filter((t) => !t.settledAt && LIVE.includes(t.status) && !EXECUTOR.test(t.title));
-  if (!live.some((t) => now - (state[`handoff:${t.threadId}`] ?? 0) >= REPEAT_MS)) return [];
-  const contexts = new Map();
-  for (const s of overLimit()) {
-    const known = contexts.get(s.cwd);
-    if (!known || Date.parse(s.at) > Date.parse(known.at)) contexts.set(s.cwd, s);
-  }
-  if (!contexts.size) return [];
-  const byWorktree = new Map();
-  for (const t of live) {
-    try {
-      const cwd = worktreeOf(t.threadId);
-      if (contexts.has(cwd)) byWorktree.set(cwd, [...(byWorktree.get(cwd) ?? []), t]);
-    } catch (e) { console.error(`handoff: thread ${t.threadId} unreadable (${String(e.message).slice(0, 80)})`); }
-  }
+// limit ({ session, context }). sessions(): see activeSessions. Marks each request
+// in `state` and returns one label per request. Never throws: the dispatcher goes
+// on to launch tasks whatever fails here.
+export function requestHandoffs({ threads, state, overLimit, sessions = activeSessions, send, save, now = Date.now(), dryRun = false, warn = console.error }) {
   const asked = [];
-  for (const [cwd, [t, ...others]] of byWorktree) {
-    // Several live threads share the worktree: the session's owner is unknown.
-    if (others.length) continue;
-    const key = `handoff:${t.threadId}`;
-    if (now - (state[key] ?? 0) < REPEAT_MS) continue;
-    const { context } = contexts.get(cwd);
-    if (!dryRun) {
-      try { send(t.threadId, HANDOFF_MESSAGE(context)); } catch (e) {
-        console.error(`handoff ${t.threadId} failed: ${String(e.message).slice(0, 120)}`);
-        continue;
-      }
-      state[key] = now;
+  const due = new Map(threads.filter((t) => !t.settledAt && LIVE.includes(t.status) && !EXECUTOR.test(t.title)
+    && now - (state[`handoff:${t.threadId}`] ?? 0) >= REPEAT_MS).map((t) => [t.threadId, t]));
+  if (!due.size) return asked;
+  try {
+    const threadOf = sessions();
+    for (const { session, context } of overLimit()) {
+      const t = due.get(threadOf.get(session));
+      if (!t) continue;
+      if (!dryRun && !ask(t, context)) continue;
+      asked.push(`${t.title.slice(0, 40)} ${k(context)}`);
     }
-    asked.push(`${t.title.slice(0, 40)} ${k(context)}`);
-  }
+  } catch (e) { warn(`handoff: ${String(e.message).slice(0, 120)}`); }
   return asked;
+
+  // Saved before sending: a request that cannot be remembered would be repeated on every tick.
+  function ask(t, context) {
+    const key = `handoff:${t.threadId}`;
+    const before = state[key];
+    try {
+      state[key] = now;
+      save(state);
+      send(t.threadId, HANDOFF_MESSAGE(context));
+      return true;
+    } catch (e) {
+      if (before === undefined) delete state[key]; else state[key] = before;
+      warn(`handoff ${t.threadId} failed: ${String(e.message).slice(0, 120)}`);
+      return false;
+    }
+  }
 }

@@ -496,6 +496,15 @@ test("anonymous t3-* threads whose first prompt is an executor task count as dev
   assert.equal(out.coordination.usd, 0);
 });
 
+test("a t3-* thread whose brief is a pasted task file belongs to that task, not to coordination", () => {
+  const cwd = "/Users/x/.t3/worktrees/Telegram-App/t3-b1e58209-0123456789abcdef";
+  const file = "---\nid: 9872\ntitle: \"ВП\"\nstatus: accepting\n---\nТекст";
+  const taskIds = new Set([9872]);
+  for (const prompt of [file, `[T3 Code: the agent in T3 thread "mcp:1" sent this message, not the user.]\n\n${file}`])
+    assert.deepEqual(classifyCwd(cwd, { prompt, taskIds }), { task: 9872, role: "impl" });
+  assert.equal(classifyCwd(cwd, { prompt: `Ты координатор. Пример задачи:\n${file}`, taskIds }).role, "coordination");
+});
+
 test("codex sessions keep the first real user prompt so executor t3-* threads are not coordinators", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-prompt-"));
   const day = join(home, "2026", "12", "17");

@@ -310,15 +310,11 @@ async function tickUnlocked({ dryRun = false } = {}) {
   // A stopped thread stays live until it settles, so its task is not relaunched meanwhile.
   let stopped = [];
   try { stopped = await enforceBudget(github(), raw, state, dryRun); } catch (e) { console.error(`budget: ${String(e.message).slice(0, 120)}`); }
+  if (stopped.length && !dryRun) saveState(STATE, state);
   // A coordinator thread over the context limit is told to move to a new thread (#9874).
-  let handoffs = [];
-  try {
-    handoffs = requestHandoffs({ threads: raw, state, dryRun,
-      overLimit: () => coordinatorContext({ projectsDir: join(homedir(), ".claude", "projects") }).over,
-      worktreeOf: (id) => JSON.parse(sh("t3", ["thread", "show", id, "--messages", "0", "--json"])).thread?.worktreePath,
-      send: (id, text) => sh("t3", ["thread", "send", id, text]) });
-  } catch (e) { console.error(`handoff: ${String(e.message).slice(0, 120)}`); }
-  if ((stopped.length || handoffs.length) && !dryRun) saveState(STATE, state);
+  const handoffs = requestHandoffs({ threads: raw, state, dryRun, save: (s) => saveState(STATE, s),
+    overLimit: () => coordinatorContext({ projectsDir: join(homedir(), ".claude", "projects") }).over,
+    send: (id, text) => sh("t3", ["thread", "send", id, text]) });
   const threads = raw
     .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
   let prs;

@@ -244,6 +244,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
       const w = WEIGHTS.codex;
       spend.push({
         provider: "codex",
+        session: basename(file, ".jsonl").slice(-36), // rollout-<time>-<uuid>
         account,
         cwd,
         prompt,
@@ -312,7 +313,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, prompt, model, ...r, latestContext: model === latestModel });
+      if (r.tokens) spend.push({ provider: "claude", session: basename(file, ".jsonl"), account: "claude", cwd, prompt, model, ...r, latestContext: model === latestModel });
   }
   return spend;
 }
@@ -354,12 +355,14 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
 
 // An anonymous `t3-<id>` thread is development, not coordination, when its
 // first prompt is an executor brief ("Ты исполнитель … ЗАДАЧА:\n#N",
-// "Задача владельца …") or a T3 delegation ("Act as the review sub-agent").
+// "Задача владельца …"), a pasted tasks/ file, or a T3 delegation ("Act as the review sub-agent").
 export const DELEGATED_PROMPT = /Act as the [a-z]+ sub-agent/;
 const EXECUTOR_PROMPT = new RegExp(`Ты исполнитель|Задача владельца|${DELEGATED_PROMPT.source}`);
+const TASK_FILE_PROMPT = /^(?:\[T3 Code:[^\]]*\]\s*)?---\nid: (\d+)\ntitle: /;
 function executorPrompt(prompt, taskIds) {
-  if (!prompt || !EXECUTOR_PROMPT.test(prompt)) return null;
-  const n = /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
+  const file = TASK_FILE_PROMPT.exec((prompt ?? "").trimStart())?.[1];
+  if (!prompt || (!file && !EXECUTOR_PROMPT.test(prompt))) return null;
+  const n = file ?? /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
   const role = prompt.includes("Act as the review sub-agent") ? "review" : "impl";
   if (n && (!taskIds || taskIds.has(Number(n)))) return { task: Number(n), role };
   return { task: null, role: "unassigned-dev" };
@@ -536,7 +539,8 @@ export function readT3Spend(home = HOME) {
 
 // `base` is an earlier collect() result: its spend is reused as is (reading every
 // transcript takes about half a minute), while limits are read again, so they are
-// the same as after a full read.
+// the same as after a full read. `recent` therefore ends at base.at: a base serves
+// one short pass, never a later spend report.
 export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {}, base = null } = {}) {
   // Dollars are kept for the whole history the agents left on disk.
   const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
