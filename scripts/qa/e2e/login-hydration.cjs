@@ -93,7 +93,11 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
   });
 
   const page = await context.newPage();
-  await page.goto(baseUrl + '/new/login');
+  // Старт тоже через выход: активная сессия, защищённый раздел, 401, переход на вход.
+  await page.goto(baseUrl + '/health');
+  await page.evaluate(() => localStorage.setItem('telegram_system_session_state', 'active'));
+  await page.goto(baseUrl + '/new/finance?tab=overview');
+  await page.waitForURL(/\/new\/login/, { waitUntil: 'load', timeout: 30000 });
   for (let iteration = 0; iteration < 50; iteration++) {
     // Выход: защищённая страница получает 401 на /auth/ и уходит на вход тем же путём, что logout (leaveForLogin).
     const before = unauthorized;
@@ -102,8 +106,10 @@ async function runWorker(baseUrl, workerIndex, failedRuns) {
       localStorage.setItem('telegram_system_session_state', 'active');
       window.location.href = '/new/finance?tab=overview';
     });
+    // Сначала защищённая страница, потом НОВЫЙ документ входа: старый документ не может засчитаться.
     await page.waitForURL(/\/new\/finance/, { waitUntil: 'commit', timeout: 30000 });
-    await page.waitForURL(/\/new\/login/, { waitUntil: 'load', timeout: 30000 });
+    await page.waitForURL(/\/new\/login/, { waitUntil: 'commit', timeout: 30000 });
+    await page.waitForLoadState('load');
     await page.waitForTimeout(900);
     const result = await page.evaluate(() => {
       const state = window.__loginHydration;
