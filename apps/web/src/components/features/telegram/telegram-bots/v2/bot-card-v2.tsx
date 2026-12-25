@@ -20,11 +20,10 @@ import type {
 import { Card, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
 import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { AccessBotSummary } from "../access-bot-summary";
-import { BotAudienceMetrics } from "../bot-audience-metrics";
 import { RuntimeDetails, RuntimeSetupState } from "../bot-card-shell";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
 import type { useSystemBot } from "../use-system-bot";
+import { AccessFigures, AudienceFigures, FinanceFigures } from "./bot-figures";
 import { botAvatarUrl, botName, botPurpose, userName } from "./bot-presentation";
 import type { BotsV2Props } from "./bots-v2";
 
@@ -135,14 +134,9 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
         {runtime || finance ? (
           <div className="mt-3">
             {finance ? (
-              <BotAudienceMetrics
-                label="Finance business metrics"
-                registered={metrics?.registeredUsers}
-                active={metrics?.activeUsers}
-                paid={{ total: metrics?.paidUsers, active: metrics?.activePaidUsers }}
-              />
+              <FinanceFigures botId={bot.id} environment={environment} metrics={metrics} />
             ) : (
-              <AccessBotSummary summary={bot.channelAccessSummary} />
+              <AccessFigures summary={bot.channelAccessSummary} />
             )}
           </div>
         ) : null}
@@ -217,8 +211,7 @@ export function SystemBotCardV2({ system, support, onSupport }: SupportProps & {
           value={runtime?.configured ? (ru ? "подключён" : "connected") : ru ? "не подключён" : "not connected"}
         />
         <div className="mt-3">
-          <BotAudienceMetrics
-            label="System bot audience"
+          <AudienceFigures
             registered={systemBot?.analytics.registeredUsers}
             active={systemBot?.analytics.activeUsers}
           />

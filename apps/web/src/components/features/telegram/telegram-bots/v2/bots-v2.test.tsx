@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramBotsApi, type TelegramBot } from "@/lib/api";
+import { botBillingApi } from "@/lib/features/finance/bot-billing-api";
 import { configuredBotsApi } from "@/lib/features/telegram/configured-bots-api";
 import { TelegramBotsPage } from "../telegram-bots-page";
 
@@ -62,6 +63,13 @@ function renderPage() {
 describe("Telegram bots in v2", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(botBillingApi, "overview").mockResolvedValue({
+      analytics: {
+        registeredUsers: 40, paidUsers: 10, grantedUsers: 2, freeUsers: 28, activeSubscriptions: 9,
+        monthly: 6, yearly: 3, canceled: 1, failedPayments: 4,
+        mrr: [{ currency: "XTR", amountMinor: 500 }], collectedRevenue: [],
+      },
+    } as unknown as Awaited<ReturnType<typeof botBillingApi.overview>>);
     vi.spyOn(telegramBotsApi, "list").mockResolvedValue([
       bot("access", "NONE", "Access bot"),
       bot("fin", "FINANCE", "Groshly"),
@@ -132,6 +140,16 @@ describe("Telegram bots in v2", () => {
     await userEvent.click(screen.getByRole("button", { name: "Local" }));
     expect(screen.getByText("17")).toBeInTheDocument();
     expect(screen.queryByText("901")).toBeNull();
+  });
+
+  it("shows every Groshly number on the card at once", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /@fin_bot/ }));
+    const figures = await screen.findByLabelText("Bot metrics");
+    await screen.findByText("25.0%");
+    for (const text of ["Registered40", "Paid10", "Conversion25.0%", "Active subscriptions9", "Failed payments4", "MRR500 XTR", "Collected revenue0"])
+      expect(figures.textContent).toContain(text);
+    expect(botBillingApi.overview).toHaveBeenCalledWith("fin", "PRODUCTION");
   });
 
   it("reports a failed system bot load and retries", async () => {
