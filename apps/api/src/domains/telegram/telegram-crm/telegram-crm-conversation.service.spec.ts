@@ -63,6 +63,7 @@ describe('TelegramCrmConversationService', () => {
           defaultCrmSenderAccountId: 'account-default',
         }),
       },
+      telegramCrmBlockedChat: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const authorization = {
       require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
@@ -85,6 +86,22 @@ describe('TelegramCrmConversationService', () => {
       ),
     };
   };
+
+  it('does not start a chat that was removed for good', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramCrmBlockedChat.findMany.mockResolvedValue([
+      { telegramUserId: '42', allowedAt: null },
+    ]);
+
+    await expect(
+      service.create('user-1', {
+        telegramCrmPeerId: 'peer-1',
+        accountId: 'account-1',
+        telegramDialogId: 'dialog-123',
+      }),
+    ).rejects.toMatchObject({ message: 'CRM_CHAT_BLOCKED' });
+    expect(prisma.telegramCrmConversation.create).not.toHaveBeenCalled();
+  });
 
   it('allows one peer to have Conversations through multiple MTProto accounts', async () => {
     const { service, prisma } = setup();

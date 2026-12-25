@@ -70,6 +70,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
 | `groshly-debt` | Lend money in Groshly with the cash movement recorded, then settle the whole debt; debt is settled, ledger has two entries and the account returns to its opening balance |
 | `groshly-recurring-payment` | Existing payment moved to another account and marked required; database and reopened editor agree after a cold-cache reload |
+| `crm-delete-for-good` | CRM inbox (Russian): Delete conversation warns that the chat leaves Nexeloq and stays in Telegram, offers no "for the other person" choice; after confirmation the conversation and its messages are gone, the ad client and its sale stay, the chat stays away after a reload. CRM settings → Deleted conversations lists it; Allow again empties the list and marks the block as allowed. |
 
 The Groshly scenarios use a dormant bot and a one-time browser transfer to
 establish the real session without Telegram. The refund scenario uses the

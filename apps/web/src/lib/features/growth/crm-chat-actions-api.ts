@@ -1,4 +1,4 @@
-import type { CrmChatActionRequest, CrmChatActionResult, CrmChatCapabilities, CrmDeleteConversationRequest, CrmReactionAssetsResponse } from "@telegram-system/shared";
+import type { CrmBlockedChat, CrmChatActionRequest, CrmChatActionResult, CrmChatCapabilities, CrmDeleteConversationRequest, CrmReactionAssetsResponse } from "@telegram-system/shared";
 import { apiBaseUrl, silentFeedbackConfig } from "@/lib/http/api-client";
 import { api } from "@/lib/api";
 
@@ -9,7 +9,8 @@ export const crmChatActionsApi = {
   execute: async (id: string, body: CrmChatActionRequest) => (await api.post<CrmChatActionResult>(`${path(id)}/message-actions`, body, silentFeedbackConfig)).data,
   check: async (id: string, operationId: string) => (await api.get<CrmChatActionResult>(`${path(id)}/message-actions/${encodeURIComponent(operationId)}`)).data,
   deleteHistory: async (id: string, body: CrmDeleteConversationRequest) => (await api.post<CrmChatActionResult>(`${path(id)}/delete-history`, body, silentFeedbackConfig)).data,
-  checkHistoryDeletion: async (id: string, operationId: string) => (await api.get<CrmChatActionResult>(`${path(id)}/delete-history/${encodeURIComponent(operationId)}`, silentFeedbackConfig)).data,
+  blockedChats: async (signal?: AbortSignal) => (await api.get<CrmBlockedChat[]>("/telegram-crm/blocked-chats", { signal })).data,
+  allowBlockedChat: async (id: string) => (await api.post<{ id: string }>(`/telegram-crm/blocked-chats/${encodeURIComponent(id)}/allow`)).data,
   upload: async (id: string, body: FormData, signal?: AbortSignal) => (await api.post<CrmChatActionResult>(`${path(id)}/media`, body, { ...silentFeedbackConfig, signal })).data,
   openVideo: async (id: string, messageId: string, signal: AbortSignal) => {
     const url = `${path(id)}/messages/${encodeURIComponent(messageId)}/video`;
