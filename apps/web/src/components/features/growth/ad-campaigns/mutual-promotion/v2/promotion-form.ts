@@ -47,6 +47,9 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
       state.applyDefault("publisherSettings", exits.publisherSettings, next.publisherSettings);
       state.applyDefault("additionalPublisherPosts", exits.additionalPublisherPosts, next.additionalPublisherPosts);
     },
+    /** Nobody chose the time yet, so the wizard may suggest one. */
+    timeOpen: state.timeOpen,
+    closeTime: state.closeTime,
     contact: state.partnerContact,
     advertiserId: state.partnerAdvertiserId,
     username: state.partnerTelegram,
@@ -79,6 +82,7 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     repeat: (plan: CrossPromotionPlan, channels: readonly TelegramChannel[]) => {
       const partner = promotionPartner(plan);
       if (partner) pickPartner(partner);
+      state.closeTime();
       const known = (id: string) => channels.some((channel) => channel.id === id);
       const placements = plan.publicationPost.publisherPublications?.[0]?.placements ?? plan.publicationPost.publisherPlacements ?? [];
       setExits(withPublishers({

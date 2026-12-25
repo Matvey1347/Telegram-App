@@ -2,13 +2,13 @@ import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import { Landmark } from "lucide-react";
 import type { DisplayMoney } from "@telegram-system/shared";
-import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { Amount } from "@/components/ui/v2/amount";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAccountTotal } from "../finance-account-total";
 import type { AccountScope } from "../account-groups";
+import { EntityIcon } from "./window";
 import styles from "./money.module.css";
 
 export function nativeBalance(account: Account): DisplayMoney | undefined {
@@ -53,8 +53,8 @@ export function AccountList({ items, complete, onOpen }: {
     {visible.slice(0, expanded ? undefined : 8).map(({ account, money, value }) => {
       const percent = positive && value != null && value > 0 ? 100 * value / positive : 0;
       return <button type="button" className={styles.row} key={account.id} onClick={() => onOpen(account)}>
-        {account.iconPresentation ? <IconAvatar icon={account.iconPresentation} label={account.name} /> :
-          <span className={styles.icon}><Landmark size={19} strokeWidth={1.6} /></span>}
+        {account.iconPresentation ? <EntityIcon icon={account.iconPresentation} label={account.name} /> :
+          <span className={styles.icon}><Landmark strokeWidth={1.6} /></span>}
         <span className="min-w-0 flex-1">
           <span className="flex justify-between gap-3 wrap-anywhere">
             <span>{accountDisplayName(account)}</span>

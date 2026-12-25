@@ -6,13 +6,15 @@ import { FilterButton, useFilterPresentation } from "@/components/ui/filter-pres
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/ui/primitives";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AdsSectionTabs, useAdsSection, type AdsSection } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
 import { adsSectionHeader } from "@/components/features/growth/ad-campaigns/ads-section-header";
 import { AdCampaignsPage } from "@/components/features/growth/ad-campaigns/ads-workspace";
 
 function AdCampaignSectionSkeleton() {
   const section = useAdsSection();
-  const header = adsSectionHeader(section);
+  const v2 = useIsV2(), ru = useOptionalI18n()?.locale === "ru";
+  const header = adsSectionHeader(section, v2 && ru);
 
   return (
     <AppShell>
