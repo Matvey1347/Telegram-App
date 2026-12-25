@@ -24,6 +24,7 @@ import {
   permissionIsEnabled,
   summarizeRole,
 } from "./role-copy";
+import { useWorkspaceText } from "../use-workspace-text";
 
 type Props = {
   open: boolean;
@@ -34,34 +35,34 @@ type Props = {
   onSave: (input: WorkspaceRoleInput) => void;
 };
 
-const PRESET_LABELS = {
-  investor: "Investor",
-  seller: "Seller",
-  contentManager: "Content manager",
+const PRESET_KEYS = {
+  investor: "common.roles.preset.investor",
+  seller: "common.roles.preset.seller",
+  contentManager: "common.roles.preset.contentManager",
 } as const;
 
 const LEVELS = [
   {
     id: "none",
-    label: "No access",
+    label: "common.roles.level.none",
     Icon: EyeOff,
     capabilities: [],
   },
   {
     id: "view",
-    label: "View",
+    label: "common.roles.level.view",
     Icon: Eye,
     capabilities: ["view", "viewOwn"],
   },
   {
     id: "own",
-    label: "Own data",
+    label: "common.roles.level.own",
     Icon: UserRound,
     capabilities: ["view", "viewOwn", "create", "editOwn", "deleteOwn", "manageOwn"],
   },
   {
     id: "manage",
-    label: "Full access",
+    label: "common.roles.level.manage",
     Icon: ShieldCheck,
     capabilities: [
       "view",
@@ -88,6 +89,7 @@ export function RoleEditor({
   onSave,
 }: Props) {
   const formId = useId();
+  const { text, roleName } = useWorkspaceText();
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
@@ -146,16 +148,16 @@ export function RoleEditor({
     setKeys(inverted);
     setMode(nextMode);
   };
-  const applyPreset = (id: keyof typeof PRESET_LABELS) => {
+  const applyPreset = (id: keyof typeof PRESET_KEYS) => {
     const preset = WORKSPACE_ROLE_PRESETS.find((item) => item.id === id);
     if (!preset) return;
-    setName(PRESET_LABELS[id]);
+    setName(text(PRESET_KEYS[id]));
     setMode(preset.mode);
     setKeys(new Set(preset.permissionKeys));
   };
   const summary = useMemo(
-    () => summarizeRole(features, mode, keys),
-    [features, keys, mode],
+    () => summarizeRole(features, mode, keys, text),
+    [features, keys, mode, text],
   );
 
   return (
@@ -166,14 +168,14 @@ export function RoleEditor({
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {text("common.roles.cancel")}
           </Button>
           <Button type="submit" form={formId} loading={saving} disabled={!name.trim()}>
-            Save role
+            {text("common.roles.save")}
           </Button>
         </div>
       }
-      title={role ? `Edit ${role.name}` : "Create role"}
+      title={role ? text("common.roles.editTitle", { name: roleName(role.name) }) : text("common.roles.create")}
       size="xl"
     >
       <form
@@ -193,32 +195,33 @@ export function RoleEditor({
       >
         {!role && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-neutral-400">Start from a preset:</span>
+            <span className="text-xs text-neutral-400">{text("common.roles.preset")}</span>
             {WORKSPACE_ROLE_PRESETS.map((preset) => (
               <Button
                 key={preset.id}
                 type="button"
                 variant="secondary"
-                aria-label={`Preset: ${PRESET_LABELS[preset.id]}`}
+                aria-label={text("common.roles.presetLabel", { name: text(PRESET_KEYS[preset.id]) })}
                 onClick={() => applyPreset(preset.id)}
               >
-                {PRESET_LABELS[preset.id]}
+                {text(PRESET_KEYS[preset.id])}
               </Button>
             ))}
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-[44px_1fr]">
-          <FormField label="Icon">
+          <FormField label={text("common.roles.icon")}>
             <IconPicker
               compact
               iconId={iconId}
               icon={role?.iconPresentation}
               onChange={setIconId}
-              buttonLabel="Choose role icon"
+              iconOnly
+              ariaLabel={text("common.roles.chooseIcon")}
               className="!h-10 !w-10"
             />
           </FormField>
-          <FormField label="Role name" required>
+          <FormField label={text("common.roles.name")} required>
             <Input
               value={name}
               maxLength={80}
@@ -226,7 +229,7 @@ export function RoleEditor({
             />
           </FormField>
         </div>
-        <FormField label="What is this role for?">
+        <FormField label={text("common.roles.purpose")}>
           <Textarea
             value={description}
             maxLength={300}
@@ -237,7 +240,7 @@ export function RoleEditor({
 
         <fieldset className="rounded-xl border border-neutral-800 bg-neutral-950/50 p-4">
           <legend className="px-1 text-sm font-medium text-white">
-            Permission strategy
+            {text("common.roles.strategy")}
           </legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {(["ALLOWLIST", "DENYLIST"] as const).map((value) => (
@@ -252,14 +255,10 @@ export function RoleEditor({
                   onChange={() => changeMode(value)}
                 />
                 <span className="text-sm font-medium">
-                  {value === "ALLOWLIST"
-                    ? "Only selected access"
-                    : "Broad role with exceptions"}
+                  {text(value === "ALLOWLIST" ? "common.roles.allowlist" : "common.roles.denylist")}
                 </span>
                 <span className="mt-1 block text-xs text-neutral-400">
-                  {value === "ALLOWLIST"
-                    ? "Starts closed and grants selected capabilities."
-                    : "Starts open and stores only denied capabilities."}
+                  {text(value === "ALLOWLIST" ? "common.roles.allowlistHint" : "common.roles.denylistHint")}
                 </span>
               </label>
             ))}
@@ -268,7 +267,7 @@ export function RoleEditor({
 
         <div className="space-y-3">
           {features.map((feature) => {
-            const copy = featureCopy(feature);
+            const copy = featureCopy(feature, text);
             const FeatureIcon =
               workspaceFeatureIcons[feature.id] ?? ShieldCheck;
             const standard = feature.permissions.filter(
@@ -338,7 +337,7 @@ export function RoleEditor({
                           className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs ${current === level.id ? "bg-blue-600 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`}
                         >
                           <LevelIcon size={14} aria-hidden="true" />
-                          {level.label}
+                          {text(level.label)}
                         </button>
                       );
                     })}
@@ -353,8 +352,7 @@ export function RoleEditor({
                         setAdvanced(advanced === feature.id ? null : feature.id)
                       }
                     >
-                      {advanced === feature.id ? "Hide" : "Advanced"} sensitive
-                      actions
+                      {text(advanced === feature.id ? "common.roles.advancedHide" : "common.roles.advancedShow")}
                     </button>
                     {advanced === feature.id ? (
                       <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -372,10 +370,10 @@ export function RoleEditor({
                             />
                             <span>
                               <span className="block text-neutral-200">
-                                {capabilityLabel(permission.capability)}
+                                {capabilityLabel(permission.capability, text)}
                               </span>
                               <span className="text-xs text-amber-300">
-                                {permission.sensitivity}
+                                {permission.sensitivity === "standard" ? null : text(`common.roles.sensitivity.${permission.sensitivity}`)}
                               </span>
                             </span>
                           </label>
@@ -391,7 +389,7 @@ export function RoleEditor({
 
         <div className="rounded-xl border border-blue-900/70 bg-blue-950/20 p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-blue-300">
-            Access overview
+            {text("common.roles.overview")}
           </p>
           <p className="mt-2 text-sm text-neutral-200">{summary}</p>
         </div>

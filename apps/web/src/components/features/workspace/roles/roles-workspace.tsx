@@ -33,6 +33,7 @@ import {
   workspaceRolesApi,
   type WorkspaceRoleInput,
 } from "@/lib/features/workspace/workspace-roles-api";
+import { useWorkspaceText } from "../use-workspace-text";
 import { RoleEditor } from "./role-editor";
 import { permissionIsEnabled } from "./role-copy";
 
@@ -47,6 +48,7 @@ function RoleCapabilityBadges({
   role: WorkspaceRoleContract;
   features: readonly FeatureDefinition[];
 }) {
+  const { text } = useWorkspaceText();
   const configured = new Set(role.permissionKeys);
   const enabled = features.flatMap((feature) =>
     feature.permissions.filter(
@@ -57,7 +59,7 @@ function RoleCapabilityBadges({
   );
   const badges = [
     {
-      label: "Full access",
+      label: text("common.roles.badge.full"),
       visible:
         role.systemKey === "OWNER" ||
         role.summaries.some((summary) => summary.level === "manage"),
@@ -65,7 +67,7 @@ function RoleCapabilityBadges({
       tone: "text-blue-300",
     },
     {
-      label: "Edit",
+      label: text("common.roles.badge.edit"),
       visible: enabled.some((item) =>
         ["editOwn", "editAny"].includes(item.capability),
       ),
@@ -73,7 +75,7 @@ function RoleCapabilityBadges({
       tone: "text-emerald-300",
     },
     {
-      label: "Delete",
+      label: text("common.roles.badge.delete"),
       visible: enabled.some((item) =>
         ["deleteOwn", "deleteAny", "delete"].includes(item.capability),
       ),
@@ -81,7 +83,7 @@ function RoleCapabilityBadges({
       tone: "text-rose-300",
     },
     {
-      label: "Schedule",
+      label: text("common.roles.badge.schedule"),
       visible: enabled.some((item) => item.capability === "schedule"),
       Icon: CalendarClock,
       tone: "text-amber-300",
@@ -90,7 +92,7 @@ function RoleCapabilityBadges({
 
   if (!badges.length) return null;
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Role capabilities">
+    <div className="mt-3 flex flex-wrap gap-1.5" aria-label={text("common.roles.capabilities")}>
       {badges.map(({ label, Icon, tone }) => (
         <span
           key={label}
@@ -107,6 +109,7 @@ function RoleCapabilityBadges({
 
 export function RolesWorkspace() {
   const qc = useQueryClient();
+  const { text, roleName, roleAbout } = useWorkspaceText();
   const [assigning, setAssigning] = useState<WorkspaceRoleContract | null>(
     null,
   );
@@ -184,23 +187,23 @@ export function RolesWorkspace() {
   return (
     <>
       <PageHeader
-        title="Roles & access"
-        subtitle="Create reusable roles and control what members can see and change."
+        title={text("common.roles.title")}
+        subtitle={text("common.roles.subtitle")}
         action={
           canManageRoles ? (
             <Button onClick={() => setEditing("new")}>
               <Plus size={16} />
-              Create role
+              {text("common.roles.create")}
             </Button>
           ) : undefined
         }
       />
       {roles.isLoading || registry.isLoading ? (
-        <LoadingState text="Loading roles…" />
+        <LoadingState text={text("common.roles.loading")} />
       ) : null}
       {roles.error || registry.error ? (
         <Card className="border-red-900 text-red-300">
-          Roles could not be loaded. Check your access and try again.
+          {text("common.roles.loadFailed")}
         </Card>
       ) : null}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -214,7 +217,7 @@ export function RolesWorkspace() {
                 {role.iconPresentation ? (
                   <IconAvatar
                     icon={role.iconPresentation}
-                    label={role.name}
+                    label={roleName(role.name)}
                     size="md"
                     className="!h-10 !w-10 rounded-lg bg-neutral-950"
                   />
@@ -235,45 +238,45 @@ export function RolesWorkspace() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="truncate font-semibold text-white">
-                      {role.name}
+                      {roleName(role.name)}
                     </h2>
                     {role.systemKey === "OWNER" ? (
                       <span className="rounded-full bg-blue-950 px-2 py-1 text-xs text-blue-300">
-                        Protected
+                        {text("common.roles.protected")}
                       </span>
                     ) : null}
                   </div>
                   <p className="mt-0.5 line-clamp-1 text-xs text-neutral-400">
-                    {role.description || "No description"}
+                    {roleAbout(role.name, role.description ?? "") || text("common.roles.noDescription")}
                   </p>
                 </div>
                 {canManageRoles && role.systemKey !== "OWNER" ? (
-                  <ActionMenu label={`Actions for ${role.name}`}>
+                  <ActionMenu label={text("common.roles.actions", { name: roleName(role.name) })}>
                     <ActionMenuItem
                       icon={<Users size={15} />}
                       onClick={() => openAssignments(role)}
                     >
-                      Assign members
+                      {text("common.roles.assign")}
                     </ActionMenuItem>
                     <ActionMenuItem
                       icon={<Copy size={15} />}
                       onClick={() => copy.mutate(role.id)}
                       disabled={copy.isPending}
                     >
-                      Copy role
+                      {text("common.roles.copy")}
                     </ActionMenuItem>
                     <ActionMenuItem
                       icon={<Pencil size={15} />}
                       onClick={() => setEditing(role)}
                     >
-                      Edit role
+                      {text("common.roles.edit")}
                     </ActionMenuItem>
                     <ActionMenuItem
                       danger
                       icon={<Trash2 size={15} />}
                       onClick={() => setDeleting(role)}
                     >
-                      Delete role
+                      {text("common.roles.delete")}
                     </ActionMenuItem>
                   </ActionMenu>
                 ) : null}
@@ -281,17 +284,11 @@ export function RolesWorkspace() {
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-800 pt-3 text-xs">
                 <span className="flex items-center gap-1.5 text-neutral-400">
                   <Users size={13} />
-                  <strong className="text-neutral-200">
-                    {role.membersCount}
-                  </strong>{" "}
-                  members
+                  {text("common.roles.membersCount", { count: role.membersCount })}
                 </span>
                 <span className="flex items-center gap-1.5 text-neutral-400">
                   <ShieldCheck size={13} />
-                  <strong className="text-neutral-200">
-                    {role.systemKey === "OWNER" ? featureCount : visible.length}
-                  </strong>{" "}
-                  features
+                  {text("common.roles.featuresCount", { count: role.systemKey === "OWNER" ? featureCount : visible.length })}
                 </span>
               </div>
               <RoleCapabilityBadges
@@ -303,7 +300,7 @@ export function RolesWorkspace() {
         })}
       </div>
       {!roles.isLoading && !roles.data?.length ? (
-        <EmptyState text="No roles yet. Create the first reusable workspace role." />
+        <EmptyState text={text("common.roles.empty")} />
       ) : null}
 
       <RoleEditor
@@ -325,7 +322,7 @@ export function RolesWorkspace() {
         loading={assign.isPending}
         footer={
           <div className="flex items-center justify-between">
-            <span className="text-xs text-neutral-400">{assignedCount} selected</span>
+            <span className="text-xs text-neutral-400">{text("common.roles.selected", { count: assignedCount })}</span>
             <Button
               loading={assign.isPending}
               disabled={!assigning || assignedCount === 0}
@@ -334,19 +331,19 @@ export function RolesWorkspace() {
                 assign.mutate({ roleId: assigning.id, ids: [...memberIds] })
               }
             >
-              Assign selected
+              {text("common.roles.assignSelected")}
             </Button>
           </div>
         }
-        title={`Assign ${assigning?.name ?? "role"}`}
+        title={text("common.roles.assignTitle", { name: roleName(assigning?.name ?? "") })}
         size="sm"
       >
         <QueryContentState
           isLoading={members.isLoading}
           isError={members.isError}
           isEmpty={!currentMembers?.length}
-          emptyText="No workspace members available."
-          errorText="Could not load workspace members."
+          emptyText={text("common.roles.noMembers")}
+          errorText={text("common.roles.membersFailed")}
           onRetry={() => void members.refetch()}
         >
           <div className="space-y-2">
@@ -386,8 +383,7 @@ export function RolesWorkspace() {
           </div>
         </QueryContentState>
         <p className="mt-3 text-xs text-neutral-500">
-          Selected members will be moved from their current role. Existing
-          assignments not selected stay unchanged.
+          {text("common.roles.assignHint")}
         </p>
       </Modal>
       <ConfirmDeleteModal
@@ -398,9 +394,7 @@ export function RolesWorkspace() {
         onConfirm={() =>
           deleting ? remove.mutateAsync(deleting.id) : Promise.resolve()
         }
-        entityName={deleting?.name ?? "role"}
-        label="Delete role"
-        description="Members must be reassigned before a role can be deleted."
+        entityName={deleting?.name}
       />
     </>
   );
