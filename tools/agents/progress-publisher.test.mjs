@@ -37,7 +37,7 @@ test("watch tick: unchanged SHA is idle, moved SHA and pending publish, offline 
 test("launchd plist polls every 5 minutes, runs once per start and keeps no logs", () => {
   const plist = launchdPlist({ node: "/n/node", script: "/r/tools/agents/progress.mjs", root: "/r", home: "/h" });
   assert.match(plist, /<integer>300<\/integer>/);
-  assert.match(plist, /<string>watch<\/string><string>--once<\/string>/);
+  assert.match(plist, /<string>\/bin\/sh<\/string><string>\/r\/tools\/agents\/progress-publisher-main.sh<\/string>/);
   assert.match(plist, /StandardOutPath<\/key><string>\/dev\/null/);
   assert.doesNotMatch(plist, /TOKEN|SECRET|KeepAlive/);
 });
@@ -56,7 +56,7 @@ test("deploy runs only from the publisher; unchanged SHA does not collect or dep
   const fakeHost = join(dir, "fake-host.mjs");
   writeFileSync(fakeHost, `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");`);
   const sha = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: fakeHost, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: fakeHost, PROGRESS_PUBLISH_SECRET: "fixture", NEXELOQ_SKIP_CHECKOUT_REFRESH: "1" };
   delete base.NEXELOQ_PUBLISHER_ROOT;
   const run = (args, extra = {}) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env: { ...base, ...extra } });
   const worktree = execFileSync("git", ["-C", repo, "rev-parse", "--git-dir"], { encoding: "utf8" }).trim() !== execFileSync("git", ["-C", repo, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();

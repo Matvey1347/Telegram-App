@@ -501,8 +501,9 @@ async function main([cmd, ...rest]) {
         if (!deploy) { console.error(`site: ${publishNow({ deploy })}`); return; }
         // The watcher's own checkout must follow origin/main, or it keeps publishing old code.
         // A failed update is recorded (stderr goes to /dev/null under launchd), not dropped.
-        const checkout = refreshCheckout(ROOT);
-        recordCheckout(dir, checkout);
+        // The launchd wrapper already updated the checkout; NEXELOQ_SKIP_CHECKOUT_REFRESH=1 is for fixtures.
+        const checkout = process.env.NEXELOQ_SKIP_CHECKOUT_REFRESH === "1" ? { ok: true, moved: false } : refreshCheckout(ROOT);
+        if (process.env.NEXELOQ_SKIP_CHECKOUT_REFRESH !== "1") recordCheckout(dir, checkout);
         // A failed update is not published with old code under a new SHA: the reason is recorded
         // and shown in the digest, and the next tick retries. A moved checkout publishes on the next run.
         if (!checkout.ok) { console.error(`checkout: ${checkout.reason}`); return; }

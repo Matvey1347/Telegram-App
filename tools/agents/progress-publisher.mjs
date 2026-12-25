@@ -48,7 +48,9 @@ export function watchTick({ sha, handledSha, pending, publish }) {
 
 export function launchdPlist({ node, script, root, home = homedir() }) {
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const args = [node, script, "watch", "--once"].map((a) => `<string>${esc(a)}</string>`).join("");
+  // The wrapper updates the checkout first (best effort), then runs the watcher once.
+  const wrapper = join(root, "tools", "agents", "progress-publisher-main.sh");
+  const args = ["/bin/sh", wrapper, root, node].map((a) => `<string>${esc(a)}</string>`).join("");
   // No log files: output goes to /dev/null so nothing is collected on disk.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
