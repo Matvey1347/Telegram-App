@@ -35,6 +35,10 @@ export function publishingDb(
           ? { ...row }
           : null;
       },
+      findUnique: jest.fn(
+        async ({ where }: { where: { lockKey: string } }) =>
+          leases.get(where.lockKey) ?? null,
+      ),
       upsert: jest.fn(async ({ create }: { create: Lease }) =>
         leases.set(create.lockKey, create),
       ),

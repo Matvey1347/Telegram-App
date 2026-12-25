@@ -7,7 +7,7 @@ import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 /** Shared by all reads of one account, so a refusal also ends its later reads. */
 export type TelegramCarefulRead = {
   stoppedBy(): Error | null;
-  /** Waits until the account may send its next request. */
+  /** Before every request: waits for the account's turn, then checks for a stop of another process. */
   pause(): Promise<void>;
   /** Counts one request, right before it is sent. */
   spend(): void;

@@ -1,5 +1,6 @@
 import { TelegramChannelDataType } from '@prisma/client';
 import { TelegramSourceAccessService } from '../../../telegram/shared/imports/telegram-source-access.service';
+import { carefulTelegramReader } from '../../../telegram/shared/mtproto/telegram-careful-reader';
 import { publishingDb } from './__fixtures__/publishing-invite-readers.fixture';
 import {
   NIGHTLY_REQUEST_LIMIT,
@@ -262,6 +263,51 @@ describe('invite-link reader when accounts also publish', () => {
     await expect(other.blockedBy('same-elsewhere')).resolves.toContain(
       'until the next night',
     );
+  });
+
+  /** A read in progress: its own process, one connection stand-in. */
+  async function reading(readers: PublishingInviteReaders, invoke: jest.Mock) {
+    await expect(readers.blockedBy('publisher')).resolves.toBeNull();
+    const { carefulRead } = readers.readOptions({ id: 'publisher' });
+    return carefulTelegramReader({ invoke } as never, carefulRead!);
+  }
+
+  it('sends no further request after another process was rate limited', async () => {
+    const { publishers, restarted } = fixture([
+      { id: 'publisher', publishing: true },
+    ]);
+    const limited = jest
+      .fn()
+      .mockRejectedValue(new Error('A wait of 45 seconds is required'));
+    const sent = jest.fn().mockResolvedValue({});
+    const first = await reading(publishers, limited);
+    const other = restarted();
+    const second = await reading(other, sent);
+    await second.invoke({} as never);
+    await expect(first.invoke({} as never)).rejects.toThrow('A wait of 45');
+    await expect(second.invoke({} as never)).rejects.toThrow('stopped');
+    expect(sent).toHaveBeenCalledTimes(1);
+    await expect(other.blockedBy('publisher')).resolves.toContain(
+      'until the next night',
+    );
+  });
+
+  it('sends nothing and closes the account for the run when the stop cannot be read', async () => {
+    const { publishers, nightly, db } = fixture([
+      { id: 'publisher', publishing: true },
+    ]);
+    const sent = jest.fn().mockResolvedValue({});
+    const reader = await reading(publishers, sent);
+    db.scheduledTaskLease.findUnique.mockRejectedValueOnce(
+      new Error('no database'),
+    );
+    await expect(reader.invoke({} as never)).rejects.toThrow('unknown');
+    await expect(reader.invoke({} as never)).rejects.toThrow('unknown');
+    expect(sent).not.toHaveBeenCalled();
+    await expect(publishers.blockedBy('publisher')).resolves.toContain(
+      'did not answer',
+    );
+    await expect(nightly().blockedBy('publisher')).resolves.toBeNull();
   });
 
   it('stays closed while the stop cannot be stored and stores it later', async () => {

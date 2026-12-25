@@ -78,6 +78,8 @@ export class PublishingInviteReaders {
   /** Requests each account may still send in this run. */
   private readonly granted = new Map<string, number>();
   private readonly telegramIds = new Map<string, string>();
+  /** Accounts this run no longer reads through: their stored stop could not be checked. */
+  private readonly closed = new Map<string, Error>();
   private readonly reported = new Set<string>();
 
   constructor(
@@ -114,6 +116,7 @@ export class PublishingInviteReaders {
       carefulRead: {
         stoppedBy: () =>
           this.stopOf(account.id)?.error ??
+          this.closed.get(account.id) ??
           this.pausedBy(account.id) ??
           this.spentBy(account.id),
         pause: async () => {
@@ -124,6 +127,8 @@ export class PublishingInviteReaders {
           slots.set(key, slot + REQUEST_PAUSE_MS);
           if (slot > now)
             await new Promise((resolve) => setTimeout(resolve, slot - now));
+          // Last, right before the request: another process may have been stopped.
+          await this.recallStop(account.id);
         },
         spend: () =>
           void this.granted.set(account.id, this.left(account.id) - 1),
@@ -138,6 +143,8 @@ export class PublishingInviteReaders {
     const now = new Date(this.now());
     if (!isNight(now.getTime()))
       return `links are read through a publishing account only from ${NIGHT_STARTS}:00 to 0${NIGHT_ENDS}:00 UTC`;
+    if (this.closed.has(accountId))
+      return 'the database did not answer whether its link reads are stopped';
     if (this.stopOf(accountId)) await this.store(account);
     if (
       this.stopOf(accountId) ||
@@ -256,6 +263,25 @@ export class PublishingInviteReaders {
       stops.set(this.telegramIds.get(accountId)!, { error, until });
     }
     await this.store(await this.account(accountId));
+  }
+
+  /** Takes over a stop another process has stored. Without an answer this run reads no more. */
+  private async recallStop(accountId: string) {
+    if (this.stopOf(accountId) || this.closed.has(accountId)) return;
+    try {
+      const { stopKey, telegramId } = await this.account(accountId);
+      const row = await this.prisma.scheduledTaskLease.findUnique({
+        where: { lockKey: stopKey },
+        select: { expiresAt: true },
+      });
+      const until = row?.expiresAt.getTime() ?? 0;
+      if (until <= this.now() || this.stopOf(accountId)) return;
+      const error = new Error('Another process stopped the link reads');
+      this.shared.stops.set(telegramId, { error, until, stored: true });
+    } catch {
+      this.closed.set(accountId, new Error('Link read stop is unknown'));
+      this.report(accountId, 'the stored stop could not be read');
+    }
   }
 
   /** Until this succeeds the account stays closed, and every check tries again. */
