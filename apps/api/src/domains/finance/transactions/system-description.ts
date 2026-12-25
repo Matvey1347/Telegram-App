@@ -11,7 +11,7 @@ type Described = {
   memberCompensationSettlement: { notes: string | null } | null;
 };
 
-const GENERATED_INVESTMENT_TEXT = /^(Investment from|Reinvestment withdrawn by) .+$/;
+export const GENERATED_INVESTMENT_TEXT = /^(Investment from|Reinvestment withdrawn by) .+$/;
 
 /** An account's opening investment is dated by its own creation; a member's form sends a day without a time. */
 const DATED_BY_CREATION_MS = 60_000;
