@@ -94,6 +94,7 @@ import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writ
 import { TelegramCrmReadService } from './telegram-crm-read.service';
 import { TelegramCrmRecoveryService } from './telegram-crm-recovery.service';
 import { TelegramCrmRuntimeController } from './telegram-crm-runtime.controller';
+import { TelegramAdvertiserPhotoService } from './telegram-advertiser-photo.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 import { OperationsNotificationsModule } from '../../operations/notifications/operations-notifications.module';
 import { TelegramCrmNotificationRecipientService } from './telegram-crm-notification-recipient.service';
@@ -216,6 +217,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmReadService,
     TelegramCrmRecoveryService,
     TelegramCrmRuntimeManager,
+    TelegramAdvertiserPhotoService,
     TelegramCrmNotificationRecipientService,
     TelegramCrmNotificationEligibilityService,
     TelegramCrmNotificationDeliveryPolicy,
@@ -228,6 +230,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmRuntimeLeaseService,
   ],
   exports: [
+    TelegramAdvertiserPhotoService,
     TelegramLeadRetentionService,
     TelegramCrmAiDraftRetentionService,
     TelegramAdSalesCrmTasksService,

@@ -70,6 +70,22 @@ describe('SystemBotBrandingStartupService', () => {
     expect(botApi.setMyProfilePhoto).not.toHaveBeenCalled();
   });
 
+  it('sends the green System bot photo to Telegram, not the blue classic logo', async () => {
+    await service.onModuleInit();
+    const photo = botApi.setMyProfilePhoto.mock.calls[0][1];
+    const { data } = await sharp(photo).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    for (let index = 0; index < data.length; index += 3) {
+      red += data[index];
+      green += data[index + 1];
+      blue += data[index + 2];
+    }
+    expect(green).toBeGreaterThan(blue);
+    expect(green).toBeGreaterThan(red);
+  });
+
   it('does not save a hash if Telegram rejects the photo', async () => {
     botApi.setMyProfilePhoto.mockRejectedValue(
       new Error('Telegram unavailable'),

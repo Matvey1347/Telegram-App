@@ -471,7 +471,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       }).catch(() => undefined);
       if (
         (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) &&
-        reserved.placements.length > 0 && seedSlot?.state === "PAST" &&
+        reserved.placements.length > 0 && seedSlot?.state === "PAST" && seedSlot.channelId &&
         !payload.placements.some((placement) => placement.telegramPostId)
       ) {
         const placement =

@@ -1,10 +1,10 @@
 ---
-id: 9920
+id: 9921
 title: "CI: проверка типов API падает по памяти"
 project: nexeloq
 stage: 1
 status: in_progress
-order: 9920
+order: 9921
 depends: []
 links: ""
 origin: agent
