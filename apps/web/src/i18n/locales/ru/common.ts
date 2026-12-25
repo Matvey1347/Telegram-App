@@ -661,6 +661,18 @@ const common = {
     "Пост партнёра нельзя обновить: изменилось его время или посты. Откройте ВП и повторите.",
   "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
     "ВП изменилась после запуска этого обновления, поэтому старый текст не применён. Откройте её и обновите пост заново.",
+  "telegramPosts.errors.adSaleCheckoutFailed":
+    "Не удалось подготовить рекламные посты.",
+  "telegramPosts.errors.adSaleCheckoutPostFailed":
+    "Не удалось создать рекламный пост.",
+  "telegramPosts.errors.adSaleCheckoutScheduleFailed":
+    "Не удалось запланировать рекламный пост.",
+  "telegramPosts.errors.adSaleCheckoutTimePassed":
+    "Время публикации прошло. Опубликуйте пост из карточки сделки.",
+  "telegramPosts.errors.adSaleCheckoutPlacementGone":
+    "Размещение удалено или отменено.",
+  "telegramPosts.errors.adSaleCheckoutNeedsCheck":
+    "Проверьте пост перед повторной отправкой.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;
