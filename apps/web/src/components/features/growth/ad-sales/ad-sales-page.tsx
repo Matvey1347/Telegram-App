@@ -19,6 +19,7 @@ import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-t
 import { DealsHeader } from "@/components/features/growth/ad-sales/v2/deals-header";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -60,6 +61,7 @@ export function AdSalesPage() {
 function LegacyAdSalesPage() {
   const v2 = useIsV2();
   const SalesView = v2 ? SalesListV2 : SalesTab;
+  const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
@@ -471,7 +473,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       }).catch(() => undefined);
       if (
         (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) &&
-        reserved.placements.length > 0 && seedSlot?.state === "PAST" &&
+        reserved.placements.length > 0 && seedSlot?.state === "PAST" && seedSlot.channelId &&
         !payload.placements.some((placement) => placement.telegramPostId)
       ) {
         const placement =
@@ -635,7 +637,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
               }}
             >
               <Plus size={18} />
-              Sell ad
+              {t("crmClients.sellAd")}
             </Button>
           </div>
         }

@@ -8,6 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramUserAccountsApi } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications, setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
@@ -186,6 +187,14 @@ describe("CrmInbox", () => {
     });
   });
 
+  it("keeps the classic design's empty right side as it was, in any language", () => {
+    render(<I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient()}>
+      <CrmInbox canManage canSendManual conversationId={null} peerId={null} />
+    </QueryClientProvider></I18nProvider>);
+    expect(screen.getByRole("heading", { name: "Your conversations, in one place" })).toBeInTheDocument();
+    expect(screen.getByText("Choose a conversation to read or reply.")).toBeInTheDocument();
+  });
+
   it("shows the same unread conversation count in navigation and the inbox filter", async () => {
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 3, unread: 2,
       statuses: { UNCLASSIFIED: 3, INTERESTED: 0, CLOSED: 0, HUMAN_REVIEW: 0, NO_REPLY: 0, SCHEDULED: 0, VIP: 0, VP: 0 }, tags: [] });
@@ -297,30 +306,33 @@ describe("CrmInbox", () => {
     expect(screen.getByRole("button", { name: "Архив чатов" })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("requires confirmation and removes the conversation only after Telegram confirms", async () => {
+  it("warns that the chat leaves Nexeloq but stays in Telegram, then removes it after confirmation", async () => {
     vi.mocked(listCrmInboxConversations).mockResolvedValue({
       items: [listed("chat-to-delete", "Chat to delete")], nextCursor: null, hasMore: false,
     });
-    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (_id, { operationId }) => ({
-      operationId, status: "UNKNOWN", conversationId: "chat-to-delete",
-    }));
-    const check = vi.spyOn(crmChatActionsApi, "checkHistoryDeletion").mockImplementation(async (_id, operationId) => ({
-      operationId, status: "CONFIRMED", conversationId: "chat-to-delete", conversationState: "IGNORED",
-    }));
+    let attempts = 0;
+    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (_id, { operationId }) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("network");
+      return { operationId, status: "CONFIRMED", conversationId: "chat-to-delete", conversationState: "IGNORED" };
+    });
     renderInbox(null, null);
     fireEvent.contextMenu(await screen.findByRole("option", { name: /Chat to delete/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
     const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
     expect(confirmation.getByText("Chat to delete")).toBeInTheDocument();
+    expect(confirmation.getByText("The conversation will be removed from Nexeloq and will no longer be synced. It stays in Telegram.")).toBeInTheDocument();
+    // Nothing is deleted in Telegram, so there is no "for the other person" choice.
+    expect(confirmation.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
-    expect(await confirmation.findByRole("checkbox", { name: "Also delete for the other person" })).toBeChecked();
     await userEvent.click(confirmation.getByRole("button", { name: "Delete conversation" }));
-    expect(remove).toHaveBeenCalledWith("chat-to-delete", expect.objectContaining({ revoke: true }));
-    expect(await screen.findByRole("option", { name: /Chat to delete/ })).toBeInTheDocument();
-    await userEvent.click(await confirmation.findByRole("button", { name: "Check deletion result" }));
-    expect(check).toHaveBeenCalledWith("chat-to-delete", remove.mock.calls[0][1].operationId);
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(await confirmation.findByRole("alert")).toHaveTextContent("Could not delete the conversation");
+    expect(remove.mock.calls[0][1]).not.toHaveProperty("revoke");
+    expect(screen.getByRole("option", { name: /Chat to delete/ })).toBeInTheDocument();
+    // A lost answer is simply asked again: removing twice is harmless.
+    await userEvent.click(confirmation.getByRole("button", { name: "Delete conversation" }));
     await waitFor(() => expect(screen.queryByRole("option", { name: /Chat to delete/ })).not.toBeInTheDocument());
+    expect(remove).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("Conversation deleted")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
     expect(screen.queryByText("Conversation deleted")).not.toBeInTheDocument();
@@ -374,25 +386,24 @@ describe("CrmInbox", () => {
       const dialog = within(screen.getByRole("dialog", { name: "Delete 2 chats" }));
       await userEvent.click(dialog.getByRole("button", { name: "Delete 2 chats" }));
       await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
-      expect(remove).toHaveBeenCalledWith("c1", expect.objectContaining({ revoke: true }));
+      expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument();
       expect(new Set(remove.mock.calls.map(([, body]) => body.operationId)).size).toBe(2);
       expect(await dialog.findByRole("alert")).toHaveTextContent("Second chat");
       expect(dialog.getByRole("alert")).toHaveTextContent("failed");
     });
 
-    it("retries only unconfirmed chats, re-checking an UNKNOWN one by its operationId instead of deleting again", async () => {
+    it("retries only the chats that were not removed", async () => {
       vi.mocked(listCrmInboxConversations).mockResolvedValue({
         items: [listed("c1", "First chat"), listed("c2", "Second chat"), listed("c3", "Third chat")], nextCursor: null, hasMore: false,
       });
-      let c3Attempts = 0;
-      const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (id, { operationId }) => {
-        if (id === "c1") return { operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" };
-        if (id === "c2") throw Object.assign(new Error("network"), {});
-        c3Attempts += 1;
-        return c3Attempts === 1 ? { operationId, status: "FAILED", conversationId: id } : { operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" };
+      const attempts = new Map<string, number>();
+      vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (id, { operationId }) => {
+        const attempt = (attempts.get(id) ?? 0) + 1;
+        attempts.set(id, attempt);
+        if (id === "c2" && attempt === 1) throw new Error("network");
+        if (id === "c3" && attempt === 1) return { operationId, status: "FAILED", conversationId: id };
+        return { operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" };
       });
-      const check = vi.spyOn(crmChatActionsApi, "checkHistoryDeletion").mockImplementation(async (id, operationId) =>
-        ({ operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" }));
       renderInbox(null, null);
       await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
       for (const row of screen.getAllByRole("checkbox")) await userEvent.click(row);
@@ -400,33 +411,8 @@ describe("CrmInbox", () => {
       const dialog = within(screen.getByRole("dialog", { name: "Delete 3 chats" }));
       await userEvent.click(dialog.getByRole("button", { name: "Delete 3 chats" }));
       await userEvent.click(await dialog.findByRole("button", { name: "Retry unconfirmed (2)" }));
-      await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
-      const c2Call = remove.mock.calls.find(([id]) => id === "c2")!;
-      expect(check).toHaveBeenCalledWith("c2", c2Call[1].operationId);
-      expect(remove.mock.calls.filter(([id]) => id === "c1")).toHaveLength(1);
-      expect(remove.mock.calls.filter(([id]) => id === "c2")).toHaveLength(1);
-      expect(remove.mock.calls.filter(([id]) => id === "c3")).toHaveLength(2);
       expect(await dialog.findByText("Conversation deleted")).toBeInTheDocument();
-    });
-
-    it("keeps an UNKNOWN operationId after the dialog is closed and reuses it when reopened", async () => {
-      two();
-      const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (id, { operationId }) =>
-        ({ operationId, status: "UNKNOWN", conversationId: id }));
-      const check = vi.spyOn(crmChatActionsApi, "checkHistoryDeletion").mockImplementation(async (id, operationId) =>
-        ({ operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" }));
-      renderInbox(null, null);
-      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
-      await userEvent.click(screen.getByRole("checkbox", { name: /First chat/ }));
-      await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
-      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 1 chats" }));
-      await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
-      const firstOperation = remove.mock.calls[0][1].operationId;
-      await userEvent.click(await screen.findByRole("button", { name: "Close" }));
-      await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
-      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 1 chats" }));
-      await waitFor(() => expect(check).toHaveBeenCalledWith("c1", firstOperation));
-      expect(remove).toHaveBeenCalledTimes(1);
+      expect(Object.fromEntries(attempts)).toEqual({ c1: 1, c2: 2, c3: 2 });
     });
 
     it("marks only the selected chats read, or all unread ones when nothing is selected", async () => {
@@ -455,38 +441,28 @@ describe("CrmInbox", () => {
     });
   });
 
-  it("labels a Telegram bot in the header and hides the delete-for-everyone checkbox", async () => {
+  it("labels a Telegram bot in the header", async () => {
     vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null, peerKind: "BOT" });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({
       items: [listed("conversation-exact", "News feed")], nextCursor: null, hasMore: false,
     });
-    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (_id, { operationId }) => ({
-      operationId, status: "CONFIRMED", conversationId: "conversation-exact", conversationState: "IGNORED",
-    }));
     renderInbox();
     expect(await screen.findByText("Bot", { exact: true })).toBeInTheDocument();
-    fireEvent.contextMenu(await screen.findByRole("option", { name: /News feed/ }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
-    const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
-    expect(confirmation.queryByRole("checkbox")).not.toBeInTheDocument();
-    await userEvent.click(confirmation.getByRole("button", { name: "Delete conversation" }));
-    expect(remove).toHaveBeenCalledWith("conversation-exact", expect.objectContaining({ revoke: false }));
-    expect(await screen.findByText("Conversation deleted")).toBeInTheDocument();
   });
 
-  it("does not delete until Telegram identifies the chat type", async () => {
+  it("removes a chat without asking Telegram what kind of chat it is", async () => {
     vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null, peerKind: null });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({
       items: [listed("unknown-chat", "Unknown profile")], nextCursor: null, hasMore: false,
     });
-    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory");
+    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (_id, { operationId }) => ({
+      operationId, status: "CONFIRMED", conversationId: "unknown-chat", conversationState: "IGNORED",
+    }));
     renderInbox(null, null);
     fireEvent.contextMenu(await screen.findByRole("option", { name: /Unknown profile/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
-    const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
-    expect(await confirmation.findByRole("alert")).toHaveTextContent("Telegram could not verify");
-    expect(confirmation.getByRole("button", { name: "Delete conversation" })).toBeDisabled();
-    expect(remove).not.toHaveBeenCalled();
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Delete conversation" })).getByRole("button", { name: "Delete conversation" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("unknown-chat", expect.anything()));
   });
 
   it("does not show a status badge or move action for an archived conversation", async () => {

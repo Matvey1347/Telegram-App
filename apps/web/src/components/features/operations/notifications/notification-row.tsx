@@ -1,7 +1,8 @@
 "use client";
 
 import type { OperationsNotificationItem } from "@telegram-system/shared";
-import { AlertTriangle, ArrowUpRight, BellRing } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BellRing, ChevronRight, FileText, MessageCircle, Send, Smartphone, Sparkles } from "lucide-react";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import Link from "@/components/navigation/link";
 import { formatDateTime } from "@/lib/date-format";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -18,11 +19,50 @@ export function NotificationRow({
   onOpen: (notification: OperationsNotificationItem) => void;
 }) {
   const copy = notificationCopy(russian);
+  const unread = !notification.readAt;
+  const critical = notification.type === "TELEGRAM_ACCOUNT_REAUTH_REQUIRED";
+  if (useIsV2()) {
+    const source = notification.presentation;
+    const chat = source?.kind === "crm-message" ? source : null;
+    const account = source?.kind === "telegram-account" ? source.label : null;
+    const title = critical
+      ? copy.types.TELEGRAM_ACCOUNT_REAUTH_REQUIRED ?? notification.title
+      : chat?.senderName || notification.title;
+    const description = critical && account ? `${account} · ${copy.reconnectQr}` : notification.body;
+    const [Icon, tone] = rowIcon(notification);
+    const fallback = <span className={`grid size-full place-items-center rounded-full ${tone}`}><Icon size={18} aria-hidden /></span>;
+    return (
+      <Link href={notification.targetUrl} onClick={() => onOpen(notification)}
+        aria-description={description}
+        aria-label={unread ? `${copy.unread} ${title}` : title}
+        className="mx-3 flex items-center gap-3 border-b border-neutral-800 px-1 py-3 hover:bg-neutral-900 focus-visible:outline-2">
+        <div className="relative size-11 shrink-0">
+          {source?.avatarUrl ? (
+            <TelegramEntityAvatar imageUrl={source.avatarUrl} alt={account || title} fallback={fallback}
+              kind={chat ? "person" : "mtproto"} size="md" />
+          ) : fallback}
+          {critical && (
+            <span role="img" aria-label={copy.reconnect}
+              className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-rose-600 text-white ring-2 ring-neutral-950">
+              <AlertTriangle size={13} aria-hidden />
+            </span>
+          )}
+        </div>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[15px] font-[640]">
+            {unread && <span title={copy.unread} aria-hidden className="size-2 shrink-0 rounded-full bg-blue-500" />}
+            <span className={critical ? "truncate text-rose-300" : "truncate"}>{title}</span>
+            {chat && chat.messageCount > 1 && <span className="shrink-0 text-xs text-neutral-500">{copy.messages(chat.messageCount)}</span>}
+          </span>
+          <span className="block truncate text-[13px] text-neutral-500">{description}</span>
+        </span>
+        <ChevronRight size={16} aria-hidden className="shrink-0 text-neutral-500" />
+      </Link>
+    );
+  }
   const typeLabel = notification.type === "CRM_AI_LEAD_QUALIFIED" || notification.type === "SYSTEM_TEST" || notification.type === "CHANNEL_POSTS_REMINDER"
     ? <NewNotificationTypeLabel type={notification.type} /> : copy.types[notification.type];
-  const unread = !notification.readAt;
   const lowPriority = notification.priority === "LOW";
-  const critical = notification.type === "TELEGRAM_ACCOUNT_REAUTH_REQUIRED";
   const crmMessage =
     notification.presentation?.kind === "crm-message"
       ? notification.presentation
@@ -136,4 +176,13 @@ export function NotificationRow({
 function NewNotificationTypeLabel({ type }: { type: "CRM_AI_LEAD_QUALIFIED" | "SYSTEM_TEST" | "CHANNEL_POSTS_REMINDER" }) {
   const { t } = useI18n();
   return <>{t(type === "CHANNEL_POSTS_REMINDER" ? "channelReminders.notificationType" : type === "SYSTEM_TEST" ? "notifications.types.pushTest" : "notifications.types.aiLeadQualified")}</>;
+}
+
+function rowIcon({ type, priority }: OperationsNotificationItem) {
+  if (type === "TELEGRAM_ACCOUNT_REAUTH_REQUIRED") return [Smartphone, "bg-rose-950 text-rose-300"] as const;
+  if (priority === "HIGH") return [AlertTriangle, "bg-amber-950 text-amber-300"] as const;
+  if (type === "CHANNEL_POSTS_REMINDER") return [FileText, "bg-blue-950 text-blue-300"] as const;
+  if (type === "AI_POSTING_AUTOPILOT") return [Sparkles, "bg-violet-950 text-violet-300"] as const;
+  if (type === "CRM_MESSAGE_RECEIVED") return [Send, "bg-violet-950 text-violet-300"] as const;
+  return [type.startsWith("CRM_") ? MessageCircle : BellRing, "bg-sky-950 text-sky-300"] as const;
 }

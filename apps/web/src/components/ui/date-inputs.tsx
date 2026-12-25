@@ -145,6 +145,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
         aria-label={
           triggerLabel ?? (props["aria-label"] ? `Select ${props["aria-label"]}` : undefined)
         }
+        aria-describedby={props["aria-describedby"]}
         onClick={() => setOpen((v) => !v)}
         className={`flex min-h-9 w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm outline-none ring-blue-500 focus:ring ${props.className ?? ""}`}
       >

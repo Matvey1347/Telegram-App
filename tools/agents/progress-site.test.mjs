@@ -230,3 +230,12 @@ test("a snapshot replaced after the index was read is loaded from a fresh index"
   for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
   assert.match(el("#view").innerHTML, /готово 1 из 4/);
 });
+
+test("the owner digest names a failed checkout update, and says nothing when it is current", async () => {
+  const { publicationNote } = await import("./digest-html.mjs");
+  const now = new Date("2026-12-25T12:00:00Z");
+  const at = "2026-12-25T10:00:00Z";
+  const failed = publicationNote({ publishedAt: at, checkoutError: { ok: false, reason: "fetch: network", at } }, now);
+  assert.match(failed, /Код публикации не обновлён: fetch: network/);
+  assert.doesNotMatch(publicationNote({ publishedAt: at, checkoutError: null }, now), /Код публикации/);
+});
