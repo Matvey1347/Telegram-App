@@ -11,6 +11,8 @@ import { workspaceMembersApi } from "@/lib/api";
 import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { memberKeys } from "@/lib/query-keys";
+import { useAuth } from "@/hooks/use-auth";
+import { SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
@@ -68,11 +70,16 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // The seller is the current user until another one, or nobody, is chosen by hand. While a draft is being picked
   // nothing is filled in: the late default would replace the seller of the draft that is restored in the same moment.
   const pickingDraft = sale.pendingDrafts.length > 0;
-  const { assignedMemberId, setAssignedMemberId, sellerChosen } = sale;
+  const { assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen } = sale;
   const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
   useEffect(() => {
     if (open && !pickingDraft && currentMemberId && !assignedMemberId && !sellerChosen) setAssignedMemberId(currentMemberId);
   }, [open, pickingDraft, currentMemberId, assignedMemberId, sellerChosen, setAssignedMemberId]);
+  // Only an owner or an admin may leave a sale without a seller; an older draft of anyone else means themselves.
+  const role = useAuth().workspace?.role, sellsAlone = Boolean(role) && role !== "owner" && role !== "admin";
+  useEffect(() => {
+    if (open && !pickingDraft && sellsAlone && !assignedMemberId && sellerChosen) setSellerChosen(false);
+  }, [open, pickingDraft, sellsAlone, assignedMemberId, sellerChosen, setSellerChosen]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -114,7 +121,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // The seller's id goes out with the sale: without a name in the list the reason is said, never left out.
   const seller = members.data?.find(item => item.id === assignedMemberId)?.user.name;
   const sellerState = !assignedMemberId || seller ? null : members.isPending || members.isFetching ? "loading" : members.data ? "gone" : "unknown";
-  const sellerName = seller ?? (sellerState && t(sellerState === "loading" ? "common.loading" : sellerState === "gone" ? "newSale.sellerGone" : "newSale.sellerUnknown"));
+  // Left alone and not filled in yet, the seller is the current user: the server puts them there.
+  const sellerName = seller ?? (!assignedMemberId && !sellerChosen ? t("newSale.sellerYou") : sellerState && t(sellerState === "loading" ? "common.loading" : sellerState === "gone" ? "newSale.sellerGone" : "newSale.sellerUnknown"));
 
   const problem = (id: SaleStepId) => {
     if (id === "who" && sellerState === "gone") return t("newSale.problem.seller");
@@ -166,7 +174,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
       <WhoStep sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
-        onSeller={id => { sale.setSellerChosen(true); onEdit(); sale.setAssignedMemberId(id); }} />
+        onSeller={id => { const self = id === SELF_MEMBER; setSellerChosen(!self); onEdit(); setAssignedMemberId(self ? "" : id); }} />
     </>),
     ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")} invalid={!sale.externalChannelOwner.trim()}>
       <input value={sale.externalChannelOwner} maxLength={160} placeholder={t("newSale.ownerPlaceholder")} onChange={event => sale.setExternalChannelOwner(event.target.value)} />

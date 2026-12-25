@@ -24,6 +24,7 @@ const newSale = {
   "newSale.origin.COLLABORATOR_PRO": "Collaborator.pro",
   "newSale.origin.TELEGA_IO": "telega.io",
   "newSale.seller": "Продал",
+  "newSale.sellerYou": "Вы",
   "newSale.sellerGone": "Больше нет в пространстве",
   "newSale.sellerUnknown": "Имя не загрузилось",
   "newSale.noSeller": "Не назначен",

@@ -8,8 +8,9 @@ import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 
 const members = vi.hoisted(() => ({ select: vi.fn() }));
+const auth = vi.hoisted(() => ({ role: "owner" }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: auth.role } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), workspaceMembersApi: members,
@@ -17,7 +18,7 @@ vi.mock("@/lib/api", async original => ({
 }));
 
 beforeEach(() => {
-  localStorage.clear(); sessionStorage.clear();
+  localStorage.clear(); sessionStorage.clear(); auth.role = "owner";
   localStorage.setItem("selected-workspace-id", "workspace-1");
   vi.useFakeTimers({ toFake: ["performance"] });
 });
@@ -166,4 +167,75 @@ it("says on the review that the seller's name could not be loaded and leaves the
   press("Record the sale");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect(onSubmit.mock.calls[0][0]).toMatchObject({ assignedMemberId: "member-2" });
+});
+
+/** A sale of someone else's channel, on its review; the seller is changed only by `atSeller`. */
+async function reviewSale(atSeller?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+  const user = userEvent.setup(), view = open();
+  type(/Client/, "client@example.com");
+  await user.click(screen.getByRole("button", { name: "What was sold" }));
+  await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
+  await atSeller?.(user);
+  press(/^Next/); type("Channel owner", "@publisher");
+  press(/^Next/); type("Amount received", "125");
+  press(/^Next/);
+  return view;
+}
+const unavailable = () => members.select.mockRejectedValue(new Error("unavailable"));
+const sent = async (onSubmit: ReturnType<typeof open>["onSubmit"]) => {
+  press("Record the sale");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  return onSubmit.mock.calls[0][0].assignedMemberId;
+};
+
+it.each(["owner", "admin", "member"].flatMap(role => (["failed", "loading"] as const).map(list => [role, list] as const)))(
+  "tells the %s that they are the seller while the list of members is %s, and leaves them to the server", async (role, list) => {
+    auth.role = role;
+    if (list === "failed") unavailable(); else members.select.mockReturnValue(new Promise(() => {}));
+    const { onSubmit } = await reviewSale(async () => { await waitFor(() => expect(seller()).toHaveTextContent("You")); });
+    expect(screen.getByText("Sold by").parentElement).toHaveTextContent("You");
+    expect(await sent(onSubmit)).toBeUndefined();
+  });
+
+it("sends nobody as the seller when that is chosen without the list, and the current user when they are chosen again", async () => {
+  unavailable();
+  const choose = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+    await waitFor(() => expect(seller()).toBeEnabled());
+    await user.click(seller()); await user.click(await screen.findByRole("option", { name }));
+    await waitFor(() => expect(seller()).toHaveTextContent(name));
+  };
+  const nobody = await reviewSale(user => choose(user, /Not assigned$/));
+  expect(screen.queryByText("Sold by")).toBeNull();
+  expect(await sent(nobody.onSubmit)).toBeNull();
+  nobody.unmount(); localStorage.clear(); localStorage.setItem("selected-workspace-id", "workspace-1");
+  const again = await reviewSale(async user => { await choose(user, /Not assigned$/); await choose(user, /You$/); });
+  expect(screen.getByText("Sold by").parentElement).toHaveTextContent("You");
+  expect(await sent(again.onSubmit)).toBeUndefined();
+});
+
+it("names the current user once the list loads on another try", async () => {
+  unavailable();
+  const { onSubmit } = await reviewSale();
+  expect(screen.getByText("Sold by").parentElement).toHaveTextContent("You");
+  members.select.mockResolvedValue([sam, ann]);
+  press("Step 1");
+  await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
+  press("Step 4");
+  expect(screen.getByText("Sold by").parentElement).toHaveTextContent("Sam");
+  expect(await sent(onSubmit)).toBe("member-1");
+});
+
+it.each([["member", "You", undefined], ["owner", null, null]] as const)("an older draft without a seller, continued by the %s, goes out as the review shows it", async (role, shown, id) => {
+  auth.role = role; unavailable();
+  (await reviewSale()).unmount();
+  const key = Object.keys(localStorage).find(name => localStorage.getItem(name)!.includes('"sellerChosen"'))!, stored = JSON.parse(localStorage.getItem(key)!);
+  delete stored.drafts[0].form.sellerChosen;
+  localStorage.setItem(key, JSON.stringify(stored));
+  const { onSubmit } = open();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await screen.findByRole("textbox", { name: "Channel owner" });
+  press(/^Next/); press(/^Next/);
+  if (shown) expect(screen.getByText("Sold by").parentElement).toHaveTextContent(shown); else expect(screen.queryByText("Sold by")).toBeNull();
+  const value = await sent(onSubmit);
+  if (id === null) expect(value).toBeNull(); else expect(value).toBeUndefined();
 });

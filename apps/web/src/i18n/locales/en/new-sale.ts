@@ -20,6 +20,7 @@ const newSale = {
   "newSale.origin.COLLABORATOR_PRO": "Collaborator.pro",
   "newSale.origin.TELEGA_IO": "telega.io",
   "newSale.seller": "Sold by",
+  "newSale.sellerYou": "You",
   "newSale.sellerGone": "No longer in the workspace",
   "newSale.sellerUnknown": "Could not load the name",
   "newSale.noSeller": "Not assigned",
