@@ -77,7 +77,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const close = () => { if (background) background.close(); else props.onClose(); };
   const stored = savedDrafts.flatMap(draft => {
     const form = normalizeAdSaleModalDraft(draft.payload);
-    return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
+    return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form }] : [];
   });
   const resume = (form: AdSaleModalDraft) => {
     // A draft keeps every answer it has, "nobody" as the seller too.
@@ -92,13 +92,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     originTouchedRef.current = sellerTouchedRef.current = false;
     setAssignedMemberId(currentMemberId ?? "");
   };
-  // The form's own preview is English and shared with the classic window.
-  const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
-    title: draft.form.advertiserContact || t("newSale.draftUntitled"),
-    subtitle: draft.form.externalSale ? draft.form.externalChannelOwner || t("newSale.externalChannels")
-      : counted(i18n, "channels", draft.form.selectedChannelIds.length || draft.form.placements.length) } }));
+  // The form's own preview and the title kept in the workspace are English and shared with the classic window.
+  const named = (list: typeof sale.pendingDrafts) => list.map(draft => {
+    const { form } = draft, count = form.selectedChannelIds.length || form.placements.length;
+    return { ...draft, preview: { ...draft.preview, title: form.advertiserContact || t("newSale.draftUntitled"),
+      subtitle: form.externalSale ? form.externalChannelOwner || t("newSale.externalChannels") : count ? counted(i18n, "channels", count) : undefined } };
+  });
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
-    pendingDrafts: viewingSaved ? [...named(sale.pendingDrafts), ...stored] : named(sale.pendingDrafts),
+    pendingDrafts: named(viewingSaved ? [...sale.pendingDrafts, ...stored] : sale.pendingDrafts),
     clearCurrentDraft: sale.clearCurrentDraft,
     createNewDraft: restart,
     continueDraft: draft => {

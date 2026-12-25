@@ -350,6 +350,17 @@ const toPost = async () => {
   await question("Where is the post?");
 };
 
+it("names a draft kept in the workspace by its client and channels, without the English title of the classic window", async () => {
+  const [empty] = savedSale({ advertiserContact: "", placements: [] }) as object[], [full] = savedSale({ advertiserContact: "@anna", selectedChannelIds: ["channel-1", "channel-2"], placements: [] }) as object[];
+  renderSale({ savedDrafts: [{ ...empty, title: "Unfinished ad sale" }, { ...full, id: "draft-2", title: "@anna" }] as never });
+  fireEvent.click(await screen.findByRole("button", { name: /Saved drafts: 2/ }));
+  expect(await screen.findByText("No client yet")).toBeVisible();
+  expect(screen.queryByText(/Unfinished ad sale/i)).toBeNull();
+  expect(screen.queryByText("0 channels")).toBeNull();
+  expect(screen.getByText("@anna")).toBeVisible();
+  expect(screen.getByText("2 channels")).toBeVisible();
+});
+
 it("records both written posts after the sale was left on an unpicked published post and reopened", async () => {
   const first = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
     placements: [savedPlacement("channel-1", "a-24", "First ad"), savedPlacement("channel-2", "b-24", "Second ad")] }) });
