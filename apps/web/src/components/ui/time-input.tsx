@@ -62,6 +62,7 @@ export function TimeInput(props: InputHTMLAttributes<HTMLInputElement>) {
           }
           onBlur?.(event);
         }}
+        data-field
         className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 pr-11 text-sm text-white outline-none ring-blue-500 focus:ring ${className ?? ""}`}
       />
       <Clock3

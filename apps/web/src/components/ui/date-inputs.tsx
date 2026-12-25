@@ -143,6 +143,7 @@ export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
           props["aria-label"] ? `Select ${props["aria-label"]}` : undefined
         }
         onClick={() => setOpen((v) => !v)}
+        data-field
         className={`flex min-h-9 w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm outline-none ring-blue-500 focus:ring ${props.className ?? ""}`}
       >
         <span className={selectedIso ? "text-white" : "text-neutral-400"}>
@@ -358,6 +359,7 @@ export function DateRangeInput({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
+        data-field
         className="flex w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm outline-none ring-blue-500 focus:ring disabled:opacity-50"
       >
         <span className={start || end ? "text-white" : "text-neutral-400"}>

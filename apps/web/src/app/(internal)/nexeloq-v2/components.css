@@ -17,7 +17,9 @@ html[data-design="v2"] .nx-btn.nx-add { flex: none; width: auto; min-height: 40p
   html[data-design="v2"] [data-v2-section-tabs] .nx-btn.nx-add { width: 44px; min-height: 44px; padding: 0; }
   html[data-design="v2"] [data-v2-section-tabs] .nx-add > span { display: none; }
 }
-html[data-design="v2"] .nx-field { width: 100%; padding: 12px; font-size: 16px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
+html[data-design="v2"] .nx-field { width: 100%; padding: 10px 12px; font-size: 16px; line-height: 24px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
+/* One height for every field of v2: text, date, time and select, ours and the shared classic ones. A labelled box sizes its own line. */
+html[data-design="v2"] :is(.nx-field, [data-field]):not(textarea, .nx-box *) { box-sizing: border-box; min-height: 46px; }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
 html[data-design="v2"] .nx-tabs { display: flex; overflow: auto; border-bottom: 1px solid var(--nx-line); }
@@ -69,7 +71,7 @@ html[data-design="v2"] .nx-fold { margin-top: 12px; padding: 0 14px; border: 1px
 html[data-design="v2"] .nx-fold summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 8px 0; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
 html[data-design="v2"] .nx-fold summary::-webkit-details-marker { display: none; }
 html[data-design="v2"] .nx-fold[open] summary svg { rotate: 180deg; }
-html[data-design="v2"] .nx-qty { flex: none; width: 72px; min-height: 44px; padding: 0 8px; text-align: center; font-size: 16px; font-weight: 600; background: var(--surface); border: 1px solid var(--color-neutral-700); border-radius: 12px; }
+html[data-design="v2"] .nx-qty { flex: none; width: 72px; min-height: 46px; padding: 0 8px; text-align: center; font-size: 16px; font-weight: 600; background: var(--surface); border: 1px solid var(--color-neutral-700); border-radius: 12px; }
 html[data-design="v2"] .nx-chips [data-partial] { border: 1px dashed var(--action); }
 html[data-design="v2"] .nx-exit .nx-btn { padding-inline: 8px; font-size: 14px; }
 html[data-design="v2"] .nx-count { font-size: 13px; text-align: right; color: var(--text-muted); }

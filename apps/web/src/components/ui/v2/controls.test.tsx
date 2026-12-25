@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { AddButton, Button, Modal, Select, UndoBar } from "./primitives";
+import { CustomSelect, DateInput, DateRangeInput, MultiSelect, Select as ClassicSelect, TimeInput } from "../primitives";
+import { AddButton, Button, Input, Modal, Select, Textarea, UndoBar } from "./primitives";
 
 const shared = readFileSync(resolve(__dirname, "../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
 
@@ -119,4 +120,27 @@ it("keeps the add button of a page small and leaves only its plus in the tabs ro
   const phone = shared.slice(shared.indexOf("@media (max-width: 767px)"));
   expect(phone).toMatch(/\[data-v2-section-tabs\] \.nx-add > span \{ display: none; \}/);
   expect(phone).toMatch(/\[data-v2-section-tabs\] \.nx-btn\.nx-add \{ width: 44px; min-height: 44px;/);
+});
+
+it("gives text, date, time and select fields one height in v2, ours and the shared classic ones", () => {
+  render(<>
+    <Input aria-label="Name" />
+    <Select aria-label="Format"><option>One</option></Select>
+    <DateInput aria-label="Day" value="2026-12-25" onChange={vi.fn()} />
+    <DateRangeInput from="" to="" onChange={vi.fn()} />
+    <TimeInput aria-label="Time" value="18:10" onChange={vi.fn()} />
+    <ClassicSelect aria-label="Account"><option>One</option></ClassicSelect>
+    <CustomSelect ariaLabel="Channel" value="" onChange={vi.fn()} options={[]} />
+    <MultiSelect ariaLabel="Channels" value={[]} onChange={vi.fn()} options={[]} />
+    <Textarea aria-label="Note" />
+  </>);
+  const fields = [screen.getByLabelText("Name"), screen.getByRole("button", { name: "Format" }), screen.getByRole("button", { name: "Select Day" }),
+    screen.getByLabelText("Time"), screen.getByRole("button", { name: "Account" }), screen.getByRole("button", { name: "Channel" }),
+    screen.getByRole("button", { name: "Channels" })];
+  for (const field of fields) expect(field.matches(".nx-field, [data-field]")).toBe(true);
+  expect(document.querySelectorAll("[data-field]")).toHaveLength(7);
+  // One rule sets the height; a text of several lines and the line inside a labelled box keep their own.
+  expect(shared).toMatch(/:is\(\.nx-field, \[data-field\]\):not\(textarea, \.nx-box \*\) \{ box-sizing: border-box; min-height: 46px; \}/);
+  // 24 px of text, 10 px above and below and the border: the same 46 px for a select button and an input.
+  expect(shared).toMatch(/\.nx-field \{ width: 100%; padding: 10px 12px; font-size: 16px; line-height: 24px;/);
 });
