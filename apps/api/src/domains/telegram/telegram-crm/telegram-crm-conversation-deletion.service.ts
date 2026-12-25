@@ -20,6 +20,9 @@ import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmNotificationGroups } from './telegram-crm-notification-groups';
 
 const send = 'adSales.crm.sendManualMessages';
+const view = 'adSales.crm.view';
+const viewOwn = 'adSales.crm.viewOwn';
+const viewAny = 'adSales.crm.viewAny';
 const editOwn = 'adSales.crm.editOwn';
 const editAny = 'adSales.crm.editAny';
 
@@ -96,7 +99,6 @@ export class TelegramCrmConversationDeletion {
             ? `@${peer.username}`
             : `Telegram ${peer.telegramUserId}`),
         username: peer.username,
-        ownerMemberId: current.contact?.ownerMemberId ?? null,
         createdByUserId: userId,
       };
       await tx.telegramCrmBlockedChat.upsert({
@@ -157,52 +159,57 @@ export class TelegramCrmConversationDeletion {
   }
 
   async blocked(userId: string): Promise<CrmBlockedChat[]> {
-    const access = await this.authorization.require(userId, send);
-    const any = await this.authorization
-      .requireOwnOrAny(userId, { assignedMemberId: null }, editOwn, editAny)
-      .then(
-        () => true,
-        () => false,
-      );
+    const access = await this.requireList(userId);
     const rows = await this.prisma.telegramCrmBlockedChat.findMany({
-      where: {
-        workspaceId: access.workspaceId,
-        allowedAt: null,
-        ...(any ? {} : { ownerMemberId: access.memberId }),
-      },
+      where: { workspaceId: access.workspaceId, allowedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 500,
       select: {
         id: true,
+        telegramUserId: true,
         title: true,
         username: true,
         createdAt: true,
         account: { select: { label: true } },
       },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      username: row.username,
-      accountName: row.account.label || null,
-      removedAt: row.createdAt.toISOString(),
-    }));
+    const owners = await this.currentOwners(
+      access.workspaceId,
+      rows.map((row) => row.telegramUserId),
+    );
+    const visible = await Promise.all(
+      rows.map((row) =>
+        this.requireClientAccess(userId, owners.get(row.telegramUserId)).then(
+          () => true,
+          (error: unknown) => {
+            if (error instanceof ForbiddenException) return false;
+            throw error;
+          },
+        ),
+      ),
+    );
+    return rows
+      .filter((_, index) => visible[index])
+      .map((row) => ({
+        id: row.id,
+        title: row.title,
+        username: row.username,
+        accountName: row.account.label || null,
+        removedAt: row.createdAt.toISOString(),
+      }));
   }
 
   /** Sync takes the chat in again; messages sent before this moment stay out. */
   async allow(userId: string, id: string) {
-    const access = await this.authorization.require(userId, send);
+    const access = await this.requireList(userId);
     const row = await this.prisma.telegramCrmBlockedChat.findFirst({
       where: { id, workspaceId: access.workspaceId, allowedAt: null },
-      select: { id: true, ownerMemberId: true },
+      select: { id: true, telegramUserId: true },
     });
     if (!row) throw new NotFoundException('CRM_BLOCKED_CHAT_NOT_FOUND');
-    await this.authorization.requireOwnOrAny(
-      userId,
-      { assignedMemberId: row.ownerMemberId },
-      editOwn,
-      editAny,
-    );
+    const owners = await this.currentOwners(access.workspaceId, [
+      row.telegramUserId,
+    ]);
+    await this.requireClientAccess(userId, owners.get(row.telegramUserId));
     await this.prisma.telegramCrmBlockedChat.updateMany({
       where: { id: row.id, allowedAt: null },
       data: { allowedAt: new Date() },
@@ -210,8 +217,39 @@ export class TelegramCrmConversationDeletion {
     return { id: row.id };
   }
 
+  private async requireList(userId: string) {
+    await this.authorization.require(userId, view);
+    return this.authorization.require(userId, send);
+  }
+
+  /** The same view and edit rules as on the chat, by the client's owner today. */
+  private async requireClientAccess(
+    userId: string,
+    ownerMemberId: string | null | undefined,
+  ) {
+    const owner = { assignedMemberId: ownerMemberId ?? null };
+    await this.authorization.requireOwnOrAny(userId, owner, viewOwn, viewAny);
+    await this.authorization.requireOwnOrAny(userId, owner, editOwn, editAny);
+  }
+
+  private async currentOwners(workspaceId: string, telegramUserIds: string[]) {
+    const peers = await this.prisma.telegramCrmPeer.findMany({
+      where: { workspaceId, telegramUserId: { in: telegramUserIds } },
+      select: {
+        telegramUserId: true,
+        contact: { select: { ownerMemberId: true } },
+      },
+    });
+    return new Map(
+      peers.map((peer) => [
+        peer.telegramUserId,
+        peer.contact?.ownerMemberId ?? null,
+      ]),
+    );
+  }
+
   private async removedEarlier(userId: string, conversationId: string) {
-    const access = await this.authorization.require(userId, send);
+    const access = await this.requireList(userId);
     return Boolean(
       await this.prisma.telegramCrmBlockedChat.findFirst({
         where: { workspaceId: access.workspaceId, conversationId },

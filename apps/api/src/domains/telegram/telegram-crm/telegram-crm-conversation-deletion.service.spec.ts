@@ -8,6 +8,15 @@ jest.mock('../../../config/deployment-config', () => ({
 
 // What is removed, what stays and the race are proven on PostgreSQL in
 // telegram-crm-conversation-deletion.postgres.spec.ts; here: who may do it.
+const row = (id: string, telegramUserId: string) => ({
+  id,
+  telegramUserId,
+  title: id,
+  username: null,
+  createdAt: new Date(),
+  account: { label: 'Sales' },
+});
+
 function setup() {
   const prisma = {
     $transaction: jest.fn(),
@@ -16,6 +25,7 @@ function setup() {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    telegramCrmPeer: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const access = { conversation: jest.fn() };
   const authorization = {
@@ -78,49 +88,72 @@ describe('removing a CRM chat: permissions', () => {
     });
   });
 
-  it('shows a member without "edit any" only the chats of their own clients', async () => {
+  it('needs the CRM view right for the list and for allowing again', async () => {
     const { service, authorization, prisma } = setup();
-    authorization.requireOwnOrAny.mockRejectedValue(new ForbiddenException());
-
-    await service.blocked('actor');
-
-    expect(prisma.telegramCrmBlockedChat.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          workspaceId: 'workspace',
-          allowedAt: null,
-          ownerMemberId: 'member',
-        },
-      }),
+    authorization.require.mockImplementation((_user: string, key: string) =>
+      key === 'adSales.crm.view'
+        ? Promise.reject(new ForbiddenException())
+        : Promise.resolve({ workspaceId: 'workspace', memberId: 'member' }),
     );
-  });
 
-  it('allows a chat again only with the right to edit that client', async () => {
-    const { service, authorization, prisma } = setup();
-    prisma.telegramCrmBlockedChat.findFirst.mockResolvedValue({
-      id: 'block',
-      ownerMemberId: 'other-member',
-    });
-    authorization.requireOwnOrAny.mockRejectedValue(new ForbiddenException());
-
+    await expect(service.blocked('actor')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
     await expect(service.allow('actor', 'block')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(authorization.requireOwnOrAny).toHaveBeenCalledWith(
-      'actor',
-      { assignedMemberId: 'other-member' },
-      'adSales.crm.editOwn',
-      'adSales.crm.editAny',
+    expect(prisma.telegramCrmBlockedChat.findMany).not.toHaveBeenCalled();
+    expect(prisma.telegramCrmBlockedChat.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('judges a chat by the current owner of its client', async () => {
+    const { service, authorization, prisma } = setup();
+    prisma.telegramCrmBlockedChat.findMany.mockResolvedValue([
+      row('mine', '1'),
+      row('theirs', '2'),
+    ]);
+    prisma.telegramCrmPeer.findMany.mockResolvedValue([
+      { telegramUserId: '1', contact: { ownerMemberId: 'member' } },
+      { telegramUserId: '2', contact: { ownerMemberId: 'other-member' } },
+    ]);
+    authorization.requireOwnOrAny.mockImplementation(
+      (_user: string, owner: { assignedMemberId: string | null }) =>
+        owner.assignedMemberId === 'member'
+          ? Promise.resolve({})
+          : Promise.reject(new ForbiddenException()),
+    );
+
+    await expect(service.blocked('actor')).resolves.toEqual([
+      expect.objectContaining({ id: 'mine' }),
+    ]);
+    // The list is not cut off silently.
+    expect(prisma.telegramCrmBlockedChat.findMany).toHaveBeenCalledWith(
+      expect.not.objectContaining({ take: expect.anything() as unknown }),
+    );
+
+    prisma.telegramCrmBlockedChat.findFirst.mockResolvedValue(
+      row('theirs', '2'),
+    );
+    await expect(service.allow('actor', 'theirs')).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
     expect(prisma.telegramCrmBlockedChat.updateMany).not.toHaveBeenCalled();
 
-    authorization.requireOwnOrAny.mockResolvedValue({});
-    await expect(service.allow('actor', 'block')).resolves.toEqual({
-      id: 'block',
+    prisma.telegramCrmBlockedChat.findFirst.mockResolvedValue(row('mine', '1'));
+    await expect(service.allow('actor', 'mine')).resolves.toEqual({
+      id: 'mine',
     });
-    expect(prisma.telegramCrmBlockedChat.updateMany).toHaveBeenCalledWith({
-      where: { id: 'block', allowedAt: null },
-      data: { allowedAt: expect.any(Date) },
-    });
+    expect(authorization.requireOwnOrAny).toHaveBeenCalledWith(
+      'actor',
+      { assignedMemberId: 'member' },
+      'adSales.crm.viewOwn',
+      'adSales.crm.viewAny',
+    );
+    expect(authorization.requireOwnOrAny).toHaveBeenCalledWith(
+      'actor',
+      { assignedMemberId: 'member' },
+      'adSales.crm.editOwn',
+      'adSales.crm.editAny',
+    );
   });
 });

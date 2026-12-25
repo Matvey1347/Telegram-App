@@ -7527,8 +7527,6 @@ model TelegramCrmBlockedChat {
   username         String?
   /// The removed conversation, so a repeated delete request gets the same answer.
   conversationId   String
-  /// Contact owner at removal: restoring follows the same own/any rule as removing.
-  ownerMemberId    String?
   createdByUserId  String?
   createdAt        DateTime @default(now())
   /// Set by "allow again": sync resumes, messages sent before this moment stay out.

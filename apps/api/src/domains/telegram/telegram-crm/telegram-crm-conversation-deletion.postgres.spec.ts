@@ -392,9 +392,13 @@ if (database) {
       nextBeforeTelegramMessageId: null,
       exhausted: true,
     });
+    // Telegram dates have whole seconds: a message of the very second of "allow" stays.
+    const sameSecond = new Date(Math.floor(Date.now() / 1000) * 1000);
     await store.applyUpdates({
       ...context,
-      updates: [{ type: 'message.new', message: message(user, 'fresh') }],
+      updates: [
+        { type: 'message.new', message: message(user, 'fresh', sameSecond) },
+      ],
     });
     expect((await conversation(user))!.messages.map((row) => row.text)).toEqual(
       ['fresh'],

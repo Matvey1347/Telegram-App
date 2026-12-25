@@ -21,7 +21,7 @@ import {
   CreateCrmConversationDto,
   CrmConversationsQueryDto,
 } from './telegram-crm.dto';
-import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
+import { guardCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { isPrismaUniqueConflict } from './telegram-crm-prisma-errors';
 import {
   crmAccountSummarySelect,
@@ -118,24 +118,28 @@ export class TelegramCrmConversationService {
       throw new BadRequestException('A default CRM sender account is required');
     }
     await this.accountAccess.requireUsableSender(access.workspaceId, accountId);
-    const { blocked } = await readCrmBlockedChats(
-      this.prisma,
-      { workspaceId: access.workspaceId, accountId },
-      [peer.telegramUserId],
-    );
-    // Removed for good: it comes back only through "allow again" in CRM settings.
-    if (blocked.size) throw new ConflictException('CRM_CHAT_BLOCKED');
-
     try {
-      const row = await this.prisma.telegramCrmConversation.create({
-        data: {
-          workspaceId: access.workspaceId,
-          telegramCrmPeerId: peer.id,
-          contactId: peer.contactId,
-          mtprotoAccountId: accountId,
-          telegramDialogId: peer.telegramUserId,
-        },
-        select: crmConversationListSelect,
+      // One transaction with the block check, so a removal running now either
+      // finishes first or removes what is created here.
+      const row = await this.prisma.$transaction(async (tx) => {
+        const { blocked, allowedAt } = await guardCrmBlockedChats(
+          tx,
+          { workspaceId: access.workspaceId, accountId },
+          [peer.telegramUserId],
+        );
+        // Removed for good: it comes back only through "allow again" in CRM settings.
+        if (blocked.size) throw new ConflictException('CRM_CHAT_BLOCKED');
+        return tx.telegramCrmConversation.create({
+          data: {
+            workspaceId: access.workspaceId,
+            telegramCrmPeerId: peer.id,
+            contactId: peer.contactId,
+            mtprotoAccountId: accountId,
+            telegramDialogId: peer.telegramUserId,
+            messagesHiddenBefore: allowedAt.get(peer.telegramUserId) ?? null,
+          },
+          select: crmConversationListSelect,
+        });
       });
       return mapCrmConversationListItem(row);
     } catch (error) {

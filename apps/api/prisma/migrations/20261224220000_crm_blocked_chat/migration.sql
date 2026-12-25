@@ -7,7 +7,6 @@ CREATE TABLE "TelegramCrmBlockedChat" (
     "title" TEXT NOT NULL,
     "username" TEXT,
     "conversationId" TEXT NOT NULL,
-    "ownerMemberId" TEXT,
     "createdByUserId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "allowedAt" TIMESTAMP(3),

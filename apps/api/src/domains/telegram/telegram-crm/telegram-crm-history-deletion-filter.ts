@@ -33,7 +33,13 @@ export async function excludePurgedCrmHistory(
   return inputs.filter(({ conversation, message }) => {
     const row = rows.get(conversation.id);
     if (row?.gone) return false;
-    if (row?.hiddenBefore && message.sentAt < row.hiddenBefore) return false;
+    // Telegram dates carry whole seconds: a message of that very second stays.
+    if (
+      row?.hiddenBefore &&
+      message.sentAt.getTime() <
+        Math.floor(row.hiddenBefore.getTime() / 1000) * 1000
+    )
+      return false;
     return message.telegramMessageId > (row?.through ?? 0);
   });
 }

@@ -62,7 +62,7 @@ export class TelegramCrmChatController {
   ) {
     return this.operations.capabilities(user.sub, id);
   }
-  @Post('delete-history') deleteHistory(
+  @Post('remove') removeConversation(
     @CurrentUser() user: JwtUser,
     @Param('conversationId') id: string,
     @Body() input: CrmDeleteConversationDto,
