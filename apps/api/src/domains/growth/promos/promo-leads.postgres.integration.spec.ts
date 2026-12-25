@@ -112,6 +112,26 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     ).resolves.toMatchObject({ isLeads: false, leadTypes: [] });
   });
 
+  it('keeps a type or a client when two edits each take one away', async () => {
+    for (let round = 0; round < 8; round++) {
+      const promo = await create(`Race ${round}`, {
+        advertiserId: dima,
+        leadTypes: ['Спорт'],
+      });
+      const results = await Promise.allSettled([
+        service.update(user, promo.id, { advertiserId: null }),
+        service.update(user, promo.id, { leadTypes: [] }),
+      ]);
+      const stored = await db.promo.findUniqueOrThrow({
+        where: { id: promo.id },
+      });
+      expect(Boolean(stored.advertiserId) || stored.leadTypes.length > 0).toBe(
+        true,
+      );
+      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    }
+  });
+
   it('keeps leads creatives in their own category', async () => {
     await create('Leads', { leadTypes: ['Спорт'] });
     await service.create(user, { title: 'Usual' });

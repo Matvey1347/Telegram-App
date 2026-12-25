@@ -72,7 +72,6 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const [bulkChats, setBulkChats] = useState<Array<{ id: string; title: string }> | null>(null);
   const [pendingDeletions] = useState(() => new Map<string, string>());
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const columns = useCrmStatusColumns();
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
     queryKey: telegramCrmKeys.tags(),
@@ -117,7 +116,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
   }, [list.data]);
   const selectedItems = useMemo(() => items.filter((item) => selection.ids.has(item.id)), [items, selection.ids]);
-  const chatItems = useMemo(() => items.map(toChatConversation), [items]);
+  const columns = useCrmStatusColumns();
+  const chatItems = useMemo(() => items.map((item) => toChatConversation(item, columns)), [items, columns]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
     queryFn: ({ signal }) => telegramCrmApi.getConversation(conversationId!, signal),

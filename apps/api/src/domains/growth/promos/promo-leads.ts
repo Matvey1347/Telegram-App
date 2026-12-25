@@ -1,12 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { PrismaService } from '../../../prisma/prisma.service';
+import { Prisma, PrismaClient } from '@prisma/client';
+
+type Promos = Pick<PrismaClient | Prisma.TransactionClient, 'promo'>;
 
 /** The workspace's own list of types is whatever its leads creatives carry. */
-export async function listLeadTypes(
-  prisma: PrismaService,
-  workspaceId: string,
-) {
+export async function listLeadTypes(prisma: Promos, workspaceId: string) {
   const rows = await prisma.promo.findMany({
     where: { workspaceId, isLeads: true },
     select: { leadTypes: true },
@@ -33,7 +31,7 @@ function distinct(types: string[]) {
  * behind: not a client promo at once, and a type or a pinned client.
  */
 export async function leadsFields(
-  prisma: PrismaService,
+  prisma: Promos,
   workspaceId: string,
   next: {
     isLeads: boolean;
