@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import Link from "@/components/navigation/link";
 import type { ReactNode } from "react";
 import type { DisplayMoney } from "@telegram-system/shared";
@@ -132,7 +133,7 @@ export function TelegramChannelAdSalesSection({
                     <td className="px-3 py-2">
                       {sale.displayAgreedPrice ? (
                         <DisplayMoneyAmount compact={false} money={sale.displayAgreedPrice} />
-                      ) : <>{renderMoney(sale.agreedPrice)} {sale.currency}</>}
+                      ) : moneyLabel(sale.agreedPrice, sale.currency)}
                     </td>
                     <td className="px-3 py-2">{sale.status}</td>
                   </tr>

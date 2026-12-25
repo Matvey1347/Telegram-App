@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import {
   CalendarDays,
   Users,
@@ -35,11 +36,7 @@ export function AdSaleModalSummary({
   const visibleScheduleGroups = scheduleGroups ?? (dateLabel
     ? [{ date: dateLabel, time: "Not set" }]
     : []);
-  const formattedAmount = new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: currency || "UAH",
-    maximumFractionDigits: 2,
-  }).format(amount);
+  const formattedAmount = moneyLabel(amount, currency || "UAH");
   return (
     <aside className="hidden lg:sticky lg:top-2 lg:block lg:rounded-2xl lg:border lg:border-neutral-800 lg:bg-neutral-950/70 lg:p-5">
       <div className="hidden items-center justify-between gap-2 lg:flex">

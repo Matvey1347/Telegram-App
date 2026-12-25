@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { Check, Gift } from "lucide-react";
 import type { RefObject } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
@@ -22,7 +23,7 @@ export function AccountField({ accounts, value, onChange }: { accounts: Account[
       {accounts.filter(account => account.isActive).map(account => <option key={account.id} value={account.id}
         data-icon-url={account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined}
         data-icon-emoji={account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined}
-        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${account.currency})`}</option>)}
+        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${currencyLabel(account.currency)})`}</option>)}
     </Select>
   </StepField>;
 }

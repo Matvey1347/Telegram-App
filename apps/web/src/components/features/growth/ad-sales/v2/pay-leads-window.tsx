@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { Users } from "lucide-react";
 import Link from "@/components/navigation/link";
 import { useState } from "react";
@@ -53,7 +54,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
   };
   const unpaid = deals.filter(sale => !paidBefore(sale)), paid = deals.filter(paidBefore);
   const state = pay.failed ? t("adSale.paymentError") : pay.loading ? t("common.loading")
-    : !pay.active.length ? t("adSale.noAccount") : !deals.length ? t("adSale.noLeads", { currency }) : "";
+    : !pay.active.length ? t("adSale.noAccount") : !deals.length ? t("adSale.noLeads", { currency: currencyLabel(currency) }) : "";
 
   return <>
     <Modal open stableHeight loading={pay.pending} title={t("adSale.payLeads")} onClose={() => dirty ? setExiting(true) : onClose()}

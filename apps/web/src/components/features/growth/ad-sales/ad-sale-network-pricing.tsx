@@ -1,4 +1,5 @@
 "use client";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import {
@@ -201,7 +202,7 @@ export function AdSaleNetworkPricing({
           {!placementCount
             ? "Select placements to set the sale total."
             : quotesReady
-              ? `Recommended price for ${placementCount} placement${placementCount === 1 ? "" : "s"}: ${recommendedTotal.toFixed(2)} ${currency}`
+              ? `Recommended price for ${placementCount} placement${placementCount === 1 ? "" : "s"}: ${moneyLabel(recommendedTotal, currency)}`
               : "Calculating recommended price…"}
         </p>
       </FormField>

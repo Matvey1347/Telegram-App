@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel, moneyNumber } from "@/lib/features/finance/currency-label";
 import { Fragment, type ReactNode } from "react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import type { TelegramChannel, TelegramChannelFinancialSummary } from "@/lib/api";
@@ -314,7 +315,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         tone="good"
         label="Target CPA"
         display={
-          goodTo ? `to ${formatNumber(goodTo, 2)} ${settings.kpiCurrency}` : "-"
+          goodTo ? `to ${moneyLabel(goodTo, settings.kpiCurrency)}` : "-"
         }
         compact
       />
@@ -323,7 +324,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         label="Acceptable CPA"
         display={
           goodTo && stopFrom
-            ? `${formatNumber(goodTo, 2)}–${formatNumber(stopFrom, 2)} ${settings.kpiCurrency}`
+            ? `${moneyNumber(goodTo)}–${moneyLabel(stopFrom, settings.kpiCurrency)}`
             : "-"
         }
         compact
@@ -333,7 +334,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         label="Stop CPA"
         display={
           stopFrom
-            ? `from ${formatNumber(stopFrom, 2)} ${settings.kpiCurrency}`
+            ? `from ${moneyLabel(stopFrom, settings.kpiCurrency)}`
             : "-"
         }
         compact

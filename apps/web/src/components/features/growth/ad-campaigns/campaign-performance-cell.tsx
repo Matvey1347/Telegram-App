@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, moneyLabel, moneyNumber } from "@/lib/features/finance/currency-label";
 import { type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { KpiStatusBadge } from "./campaign-kpi-status-badge";
@@ -65,18 +66,18 @@ export function KpiTooltip({
       style={{ left, top, width: 430 }}
     >
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <span className="text-white">KPI ({currency}):</span>
+        <span className="text-white">KPI ({currencyLabel(currency)}):</span>
         <KpiRangeChip
           tone="target"
-          label={`target ${goodTo == null ? "-" : `to ${formatMetric(goodTo, 2)} ${currency}`}`}
+          label={`target ${goodTo == null ? "-" : `to ${moneyLabel(goodTo, currency)}`}`}
         />
         <KpiRangeChip
           tone="ok"
-          label={`ok ${goodTo != null && stopFrom != null ? `${formatMetric(goodTo, 2)}-${formatMetric(stopFrom, 2)} ${currency}` : "-"}`}
+          label={`ok ${goodTo != null && stopFrom != null ? `${moneyNumber(goodTo)}-${moneyLabel(stopFrom, currency)}` : "-"}`}
         />
         <KpiRangeChip
           tone="stop"
-          label={`stop ${stopFrom == null ? "-" : `from ${formatMetric(stopFrom, 2)} ${currency}`}`}
+          label={`stop ${stopFrom == null ? "-" : `from ${moneyLabel(stopFrom, currency)}`}`}
         />
       </div>
     </div>

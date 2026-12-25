@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import { Button, Modal } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
@@ -59,8 +60,7 @@ export function DealFinanceTransactionDeleteModal({
             Also clear the deal value
           </span>
           <span className="mt-0.5 block text-xs leading-5 text-neutral-400">
-            Sets all placement prices to zero. Current deal value: {dealAmount}{" "}
-            {currency}.
+            Sets all placement prices to zero. Current deal value: {moneyLabel(dealAmount, currency)}.
           </span>
         </span>
       </label>

@@ -1,3 +1,4 @@
+import { withCurrency } from "@/lib/features/finance/currency-label";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { formatDate } from "@/lib/date-format";
@@ -18,12 +19,12 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
   const amount = kept(original?.amount, payment.amount);
   const allocated = sum(allocations.map((allocation) => kept(storedShares.get(allocation.placementId), allocation.amount)));
   const exceeds = allocated > amount;
-  const gap = `${text(exceeds ? allocated - amount : amount - allocated)} ${payment.currency}`;
+  const gap = withCurrency(text(exceeds ? allocated - amount : amount - allocated), payment.currency);
   const stored = new Map((original?.allocations ?? [])
     .map((allocation) => [allocation.telegramAdSalePlacementId, toNumber(allocation.amount)]));
   const draft = new Map(allocations.map((allocation) => [allocation.placementId, toNumber(allocation.amount)]));
   // Exact values: the money format can hide fractional changes (e.g. fractions of JPY).
-  const showChange = (before: number, after: number) => `${before} → ${after} ${payment.currency}`;
+  const showChange = (before: number, after: number) => `${before} → ${withCurrency(after, payment.currency)}`;
   const pendingChanges = sale.placements.filter((placement) => (stored.get(placement.id) ?? 0) !== (draft.get(placement.id) ?? 0));
   return (
     <div className="space-y-2">

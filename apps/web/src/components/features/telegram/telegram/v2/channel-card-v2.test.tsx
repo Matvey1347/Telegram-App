@@ -55,7 +55,7 @@ describe("ChannelCardV2", () => {
     const channel = testChannel("1", {}, {}, { formatPricing });
     render(<ChannelEconomicsSummary channel={channel} />);
     const classic = text(document.body);
-    expect(classic).toContain("134.9 UAH");
+    expect(classic).toContain("134.9грн");
     cleanup();
     expect(text(card(channel))).toContain("No deletion134.9 ₴675 views");
   });

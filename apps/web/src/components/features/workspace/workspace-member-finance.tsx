@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, Landmark, TrendingUp } from "lucide-react";
@@ -307,10 +308,10 @@ export function WorkspaceMemberFinance({
           Available commission: <DisplayMoneyAmount compact={false} money={payable} />
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <FormField label={`Amount, ${inputCurrency}`}>
+          <FormField label={`Amount, ${currencyLabel(inputCurrency)}`}>
             <CurrencyAmountInput
               type="number"
-              aria-label={`Amount, ${inputCurrency}`}
+              aria-label={`Amount, ${currencyLabel(inputCurrency)}`}
               currency={inputCurrency}
               min="0.01"
               step="0.01"

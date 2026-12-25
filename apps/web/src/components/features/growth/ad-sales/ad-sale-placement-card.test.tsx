@@ -75,7 +75,7 @@ describe("AdSalePlacementCard bot actions", () => {
     ).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Channel one" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit channel settings" }));
-    expect(screen.getByText("UAH")).toBeInTheDocument();
+    expect(screen.getByText("грн")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send from bot" }));
 
     await waitFor(() =>

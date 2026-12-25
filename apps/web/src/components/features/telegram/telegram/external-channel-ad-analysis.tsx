@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import type { TelegramChannel, TelegramChannelAdAnalysis, TelegramChannelAdAnalysisStatus } from "@/lib/api";
 import { MemberBadge } from "@/components/features/workspace/member-badge";
 import { Button, IconButton } from "@/components/ui/primitives";
@@ -9,12 +10,6 @@ const statusLabels = {
   NEW: "channelWindows.statusNew", APPROVED: "channelWindows.statusApproved", REJECTED: "channelWindows.statusRejected",
   WATCH_LATER: "channelWindows.statusWatch", BLACKLIST: "channelWindows.statusBlacklist", TESTED: "channelWindows.statusTested",
 } as const satisfies Record<TelegramChannelAdAnalysisStatus, string>;
-function formatNumber(value: unknown, decimals: number, locale?: string) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toLocaleString(locale, {
-    maximumFractionDigits: decimals,
-  }) : "-";
-}
 function formatLocalDate(value: string | Date | null | undefined, locale?: string) {
   if (!value) return "-";
   const date = new Date(value);
@@ -59,11 +54,10 @@ export function ExternalChannelAdAnalysis({
       {hasPrice ? (
         <>
           <span className={chip}>
-            {latest.currency} {formatNumber(latest.price, 2, locale)}
+            {moneyLabel(latest.price, latest.currency, locale)}
           </span>
           <span className={chip}>
-            CPM {latest.currency}{" "}
-            {latest.cpm == null ? "-" : formatNumber(latest.cpm, 2, locale)}
+            CPM {latest.cpm == null ? "-" : moneyLabel(latest.cpm, latest.currency, locale)}
           </span>
         </>
       ) : null}

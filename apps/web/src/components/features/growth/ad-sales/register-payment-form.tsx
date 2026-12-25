@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import { useMemo, useState } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
@@ -80,7 +81,7 @@ export function RegisterPaymentForm({
   return (
     <div className="space-y-4">
       <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone}), independent of the placement schedule.</p>
-      {!preferredAccount && <p className="text-sm text-amber-300" role="status">No active account in the deal currency ({sale.settlementCurrency}). Select or create a matching account in Finance. Cross-currency allocations are not supported.</p>}
+      {!preferredAccount && <p className="text-sm text-amber-300" role="status">No active account in the deal currency ({currencyLabel(sale.settlementCurrency)}). Select or create a matching account in Finance. Cross-currency allocations are not supported.</p>}
       <PaymentEditor
         payment={payment}
         accounts={matchingAccounts}
@@ -100,7 +101,7 @@ export function RegisterPaymentForm({
       </div>
       {allocation.unallocatedAmount !== "0" ? (
         <p className="text-sm text-sky-300">
-          {allocation.unallocatedAmount} {payment.currency} will be recorded as
+          {withCurrency(allocation.unallocatedAmount, payment.currency)} will be recorded as
           an unallocated payment amount, not attributed to a placement.
         </p>
       ) : null}

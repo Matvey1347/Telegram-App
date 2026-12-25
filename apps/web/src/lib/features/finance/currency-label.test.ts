@@ -1,0 +1,73 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+import { currencyLabel, moneyLabel, withCurrency } from "./currency-label";
+import { formatCompactMoney, formatFinanceAmount, formatMoney } from "./money";
+
+describe("hryvnia wording (owner, 24.12.2026)", () => {
+  it("writes hryvnias as small «грн» in any language and keeps other codes", () => {
+    expect(currencyLabel("uah")).toBe("грн");
+    expect(currencyLabel("UAH")).toBe("грн");
+    expect(currencyLabel("USD")).toBe("USD");
+    expect(currencyLabel(null)).toBe("");
+  });
+
+  it("puts no gap between the number and «грн» and keeps it for other currencies", () => {
+    expect(withCurrency("12.5K", "UAH")).toBe("12.5Kгрн");
+    expect(withCurrency(200, "usd")).toBe("200 USD");
+    expect(moneyLabel(200, "UAH", "ru")).toBe("200грн");
+    expect(moneyLabel(-1300, "UAH", "ru")).toMatch(/^-1\s300грн$/);
+    expect(moneyLabel(1050.82, "UAH", "ru")).toMatch(/^1\s050,82грн$/);
+    expect(moneyLabel("1050.82", "UAH", "en")).toBe("1,050.82грн");
+    expect(moneyLabel(200, "USD", "ru")).toBe("200 USD");
+  });
+
+  it("never shows empty cents, whatever the currency", () => {
+    expect(moneyLabel("200.00", "EUR", "en")).toBe("200 EUR");
+    expect(moneyLabel(1050.5, "EUR", "en")).toBe("1,050.50 EUR");
+    for (const format of [formatMoney, formatCompactMoney]) {
+      expect(format(200, "UAH")).toBe("200грн");
+      expect(format(200, "USD")).toBe("200 USD");
+      expect(format(493.5, "UAH", "code", "en")).toBe("493.50грн");
+      expect(format(1050.82, "UAH", "code", "ru")).toMatch(/^1\s050,82грн$/);
+      expect(format(500, "UAH", "symbol")).toBe("₴ 500");
+    }
+    expect(formatFinanceAmount(12400, "UAH", undefined, "en")).toBe("12,400 ₴");
+    expect(formatFinanceAmount(12400.5, "USD", undefined, "en")).toBe("12,400.50 $");
+    expect(formatFinanceAmount(-1300, "UAH", undefined, "ru")).toMatch(/^-1\s300 ₴$/);
+  });
+});
+
+/**
+ * Nexeloq screens must not glue a currency code to a number or a caption by
+ * hand: `${price} ${currency}`, `{price} {currency}`, `Price (${currency})`.
+ * They go through currencyLabel / withCurrency / moneyLabel instead.
+ */
+describe("no hand-written currency code in Nexeloq components", () => {
+  const root = join(__dirname, "../../../components");
+  /** Not shown to the owner as an amount: bot post text and stored keys. */
+  const allowed = new Set([
+    "features/telegram/telegram/telegram-channel-message-template-format.ts",
+    "features/telegram/telegram/telegram-channel-message-template-price-options.tsx",
+  ]);
+  const bare = /(?<![=\w])\$?\{[\w.?!]*[cC]urrency(Code)?\}/;
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? files(join(dir, entry.name))
+        : /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+          ? [join(dir, entry.name)]
+          : [],
+    );
+
+  it("finds no bare currency interpolation", () => {
+    const found = files(root).flatMap((file) => {
+      const name = relative(root, file);
+      if (allowed.has(name)) return [];
+      return readFileSync(file, "utf8")
+        .split("\n")
+        .flatMap((line, index) => (bare.test(line) ? [`${name}:${index + 1}: ${line.trim()}`] : []));
+    });
+    expect(found).toEqual([]);
+  });
+});

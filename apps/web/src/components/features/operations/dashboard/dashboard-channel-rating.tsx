@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import type { DashboardComparison } from "@telegram-system/shared";
 import { Card } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
@@ -161,7 +162,7 @@ export function DashboardChannelRating({
                       {text("CPM карточки", "Card CPM")}:{" "}
                       {row.raw.cpm == null
                         ? "—"
-                        : `${row.raw.cpm.toFixed(2)} ${data.currency}`}{" "}
+                        : moneyLabel(row.raw.cpm, data.currency)}{" "}
                       ·{" "}
                       {text(
                         "расчётная цена размещения (CPM × охват / 1000)",
@@ -170,7 +171,7 @@ export function DashboardChannelRating({
                       :{" "}
                       {row.raw.placementCost == null
                         ? "—"
-                        : `${row.raw.placementCost.toFixed(2)} ${data.currency}`}
+                        : moneyLabel(row.raw.placementCost, data.currency)}
                     </p>
                     <p>
                       {row.raw.actualRequestPrice != null
@@ -183,7 +184,7 @@ export function DashboardChannelRating({
                             "Dashboard-wide request price / channel CPA target",
                           )}
                       : {row.raw.actualRequestPrice ?? row.raw.requestPrice ?? "—"} /{" "}
-                      {row.raw.targetCpa ?? "—"} {data.currency}.{" "}
+                      {row.raw.targetCpa == null ? "—" : moneyLabel(row.raw.targetCpa, data.currency)}.{" "}
                       {row.raw.actualRequestPrice == null &&
                         text(
                           "По каналу нет измеренной цены заявки: рекламы с приходом за период нет.",

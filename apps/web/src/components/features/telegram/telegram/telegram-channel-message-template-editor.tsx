@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Save } from "lucide-react";
@@ -562,7 +563,7 @@ export function TelegramChannelMessageTemplateEditor({
                 <p className="mt-1 text-xs text-neutral-400">
                   Prices are proportionally adjusted in the preview; actual
                   total: {targetTotal || "channel prices"}{" "}
-                  {priceCurrency || "UAH"}.
+                  {currencyLabel(priceCurrency || "UAH")}.
                 </p>
               </FormField>
             </div>

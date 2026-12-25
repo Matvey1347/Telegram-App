@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useState } from "react";
@@ -360,7 +361,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         throw new Error("Allocation amounts must be nonnegative and cannot exceed the received payment.");
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
-        throw new Error(`Payment and account currency must match the deal currency (${sale.settlementCurrency}). Resolve any historical mismatch before editing cash fields.`);
+        throw new Error(`Payment and account currency must match the deal currency (${currencyLabel(sale.settlementCurrency)}). Resolve any historical mismatch before editing cash fields.`);
       }
       if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).some((allocation) =>
         sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {

@@ -262,7 +262,7 @@ it("asks for the lead price again when a channel in another currency is chosen",
   await next(); await next();
   await question("How much per lead?");
   await next();
-  expect(screen.getByRole("alert")).toHaveTextContent("given in UAH, but the chosen channels sell in EUR");
+  expect(screen.getByRole("alert")).toHaveTextContent("given in грн, but the chosen channels sell in EUR");
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "1.2" } });
   await next();
   await question("Where is the post?");
@@ -337,7 +337,7 @@ it("records both written posts after the sale was left on an unpicked published 
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.channelId, item.managedPostDraft?.text])).toEqual([["channel-1", "First ad"], ["channel-2", "Second ad"]]);
 });
 
-it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in UAH, but the chosen channels sell in EUR"]])(
+it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in грн, but the chosen channels sell in EUR"]])(
   "does not record the lead price of %s in another currency", async (_name, leadCurrency, message) => {
     const user = userEvent.setup();
     const mixed = { ...products, "channel-2": [{ ...product("b-24", "1/24", "300"), currency: "EUR" }] };

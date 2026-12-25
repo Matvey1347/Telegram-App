@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Fragment, useState } from "react";
 import { CreditCard, Trash2 } from "lucide-react";
@@ -119,16 +120,16 @@ export function DealFinanceTransaction({
       {open && payments.length ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
           <p className="text-xs text-neutral-400">{onChangeCurrency
-            ? `The deal is in ${dealCurrency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.`
-            : `Use an account in the deal currency (${dealCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.`}</p>
+            ? `The deal is in ${currencyLabel(dealCurrency)}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.`
+            : `Use an account in the deal currency (${currencyLabel(dealCurrency)}). Cross-currency allocations require separate review; there is no implicit currency conversion.`}</p>
           {freeToggle}
           {pending ? (
             <div className="space-y-3 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
-              <p>Change the deal currency from {dealCurrency} to {pending.currency}? Amounts stay the same; there is no conversion.</p>
+              <p>Change the deal currency from {currencyLabel(dealCurrency)} to {currencyLabel(pending.currency)}? Amounts stay the same; there is no conversion.</p>
               {changeError ? <p role="alert" className="text-rose-300">{changeError}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>Change currency to {pending.currency}</Button>
-                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>Keep {dealCurrency}</Button>
+                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>Change currency to {currencyLabel(pending.currency)}</Button>
+                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>Keep {currencyLabel(dealCurrency)}</Button>
               </div>
             </div>
           ) : null}
@@ -152,7 +153,7 @@ export function DealFinanceTransaction({
             </div>
           ))}
           {onDeletePayment && payments.length > 1 ? payments.map((payment) => (
-            <button key={payment.id} type="button" aria-label={`Delete transaction ${payment.amount} ${payment.currency}`}
+            <button key={payment.id} type="button" aria-label={`Delete transaction ${moneyLabel(payment.amount, payment.currency)}`}
               className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300"
               onClick={() => onDeletePayment(payment.id)}>
               <Trash2 size={16} />

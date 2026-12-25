@@ -613,7 +613,7 @@ describe("AdSaleModal", () => {
     );
     fireEvent.click(externalNewSaleOption);
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     await waitFor(() =>
       expect(
         window.localStorage.getItem("telegram-ad-sales:draft:default"),
@@ -708,7 +708,7 @@ describe("AdSaleModal", () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     expect(
       screen.queryByRole("switch", {
         name: "Use one advertising post for all channels",
@@ -801,7 +801,7 @@ describe("AdSaleModal", () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     fireEvent.click(screen.getByRole("switch", { name: "Advertising post" }));
     expect(
       screen.queryByRole("button", { name: "Create shared post" }),
@@ -823,7 +823,7 @@ describe("AdSaleModal", () => {
       },
     );
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toEqual(
@@ -840,7 +840,7 @@ describe("AdSaleModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose network" }));
     fireEvent.click(await screen.findByRole("button", { name: /Improvement/ }));
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
 
     fireEvent.change(screen.getByLabelText("Time"), {
       target: { value: "18:30" },
@@ -861,7 +861,7 @@ describe("AdSaleModal", () => {
   it("fills the calculated Setup price and refreshes it when the format changes", async () => {
     renderModal();
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
 
     fireEvent.change(screen.getByLabelText("Time"), {
       target: { value: "18:30" },
@@ -871,7 +871,7 @@ describe("AdSaleModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
     fireEvent.click(await screen.findByRole("option", { name: "2/48" }));
 
-    await screen.findByText(/2\/48 · 250 UAH/);
+    await screen.findByText(/2\/48 · 250грн/);
 
 
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
