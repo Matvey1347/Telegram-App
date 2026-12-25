@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { IconButton } from "@/components/ui/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import type { TelegramChannel } from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
@@ -15,6 +14,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
 import { PostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
+import { PlacementCountdown } from "./placement-countdown";
 import { allowedSaleActions, type SaleActionKey } from "./sale-status-actions";
 import { useDealText } from "../use-deal-text";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
@@ -49,21 +49,6 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
   onPlacement: (placementId: string) => void;
 }) {
   const { t, locale } = useDealText();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const hasCountdown = sale.placements.some(
-      (placement) =>
-        (!placement.publishedAt &&
-          new Date(placement.scheduledAt).getTime() > Date.now()) ||
-        (placement.publishedAt &&
-          placement.plannedDeleteAt &&
-          !placement.deletedAt &&
-          new Date(placement.plannedDeleteAt).getTime() > Date.now()),
-    );
-    if (!hasCountdown) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [sale.placements]);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
       {sale.placements.map((placement) => {
@@ -77,7 +62,8 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
           : placement.scheduledAt;
         const p = { ...placement, scheduledAt };
         const format = product?.name ?? placementFormatLabel(p, t);
-        const timer = linked ? placementTimer(p, now, t) : null;
+        // Only the phase is read here; it does not depend on the current time.
+        const phase = linked ? placementTimer(p, 0)?.phase : undefined;
         return (
         <div
           key={p.id}
@@ -122,12 +108,12 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                 `Scheduled ${formatDateTime(p.scheduledAt, locale, p.timezone)}`}
             </span>
             {format ? <span className="text-neutral-400">Format {format}</span> : null}
-            {timer ? <LifecycleCountdown value={timer} /> : null}
+            {linked ? <PlacementCountdown placement={p} /> : null}
           </div>
           {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {timer?.phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
+                {phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
                   <span className="text-emerald-400">Post published</span>
                 ) : null}
                 {p.managedPostId ||
@@ -147,7 +133,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         Open in system <ExternalLink size={12} />
                       </a>
                     ) : null}
-                    {timer?.phase !== "complete" &&
+                    {phase !== "complete" &&
                     (p.telegramPostUrl ??
                       p.managedPost?.telegramMessageUrls[0]) ? (
                       <a

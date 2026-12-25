@@ -219,7 +219,6 @@ const dealCard = {
   "dealCard.operator.publish": "Опубликовать размещение",
   "dealCard.operator.reconcile": "Сверить публикацию",
   "dealCard.operator.error": "Действие не удалось.",
-  "dealCard.placements.booked": "забронировано",
   "dealCard.placements.scheduled": "запланировано",
   "dealCard.placements.published": "опубликовано",
   "dealCard.placements.completed": "завершено",

@@ -66,7 +66,8 @@ export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChan
               {placementDateText(placement.publishedAt ?? placement.scheduledAt, placement.timezone, locale)}
               {[formatName, timer].filter(Boolean).map((fact) => ` · ${fact}`)}
             </span>
-            <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />
+            {/* «Забронировано» is what every placement is until something happens to it, so it is not said (owner, 24.12). */}
+            {stage !== "booked" && <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />}
           </span>
         </span>
       </button>;

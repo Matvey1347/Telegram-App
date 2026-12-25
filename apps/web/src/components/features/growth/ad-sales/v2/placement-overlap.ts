@@ -15,12 +15,10 @@ const MAX_WINDOW = 60 * DAY;
 /** What else goes out in these channels: other deals' ads with their time on top, and single posts. `from` is where the days read begin. */
 export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements" | "publications" | "carriedTops">, sale: TelegramAdSale, from: string): BusyTime[] {
   const ownPosts = new Set(sale.placements.map((placement) => placement.managedPostId).filter(Boolean));
-  // The deal's own long top is compared by its typed time, not by the stored one.
-  const ownEnds = new Set(sale.placements.filter((placement) => placement.topDurationMinutesSnapshot != null).map((placement) =>
-    `${placement.telegramChannelId}:${Date.parse(placement.publishedAt ?? placement.scheduledAt) + placement.topDurationMinutesSnapshot! * MINUTE}`));
   return [
     // An API deployed a moment later than the web app does not send them yet.
-    ...(calendar.carriedTops ?? []).filter((top) => !ownEnds.has(`${top.channelId}:${Date.parse(top.until)}`)).map((top) =>
+    // The deal's own long top is compared by its typed time, not by the stored one.
+    ...(calendar.carriedTops ?? []).filter((top) => top.adSaleId !== sale.id).map((top) =>
       ({ channelId: top.channelId, at: Date.parse(from), until: Date.parse(top.until), title: "", carried: true })),
     ...calendar.placements.filter((item) => item.adSaleId !== sale.id && !item.deletedAt).map((item) => {
       const at = Date.parse(item.publishedAt ?? item.scheduledAt);

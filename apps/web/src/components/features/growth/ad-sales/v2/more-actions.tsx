@@ -1,7 +1,7 @@
 "use client";
 
 import { BarChart3, Send, Trash2 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState } from "react";
 import { StepFold, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { publicWebEnvironment } from "@/config/public-env";

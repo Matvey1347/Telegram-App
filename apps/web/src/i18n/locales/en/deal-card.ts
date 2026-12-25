@@ -218,7 +218,6 @@ const dealCard = {
   "dealCard.operator.publish": "Publish selected placement",
   "dealCard.operator.reconcile": "Reconcile publication",
   "dealCard.operator.error": "Operator action failed.",
-  "dealCard.placements.booked": "booked",
   "dealCard.placements.scheduled": "scheduled",
   "dealCard.placements.published": "published",
   "dealCard.placements.completed": "completed",

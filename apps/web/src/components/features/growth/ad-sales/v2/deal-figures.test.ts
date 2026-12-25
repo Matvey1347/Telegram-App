@@ -14,6 +14,7 @@ describe("the money of a deal", () => {
     expect(outstandingAmount({ leads: true, total: 100, received: 40 })).toBe(60);
     expect(outstandingAmount({ leads: true, total: 0.3, received: 0.1 })).toBe(0.2);
     expect(outstandingAmount({ leads: true, total: 100, received: 140 })).toBe(0);
+    expect(outstandingAmount({ leads: true, total: 100, received: 40, foreign: ["EUR"] })).toBeNull();
   });
 
   it("follows typed prices and payments; a cleared price counts as zero, as it is saved", () => {
@@ -31,7 +32,8 @@ describe("the money of a deal", () => {
     const euro = { amount: "50", currency: "EUR" }, dollars = { amount: "40", currency: "USD" };
     const mixed = (payments: object[], extra: object = {}) => figures(["60", "40"], [], { payments, ...extra }, { settlementCurrency: "USD" });
     expect(receivedMoney([euro, dollars, { ...euro, amount: "5" }], "USD")).toEqual({ received: 40, foreign: [{ amount: 55, currency: "EUR" }] });
-    expect(mixed([dollars, euro], { leadFields: "fields" })).toMatchObject({ received: 40, foreign: [{ amount: 50, currency: "EUR" }], outstanding: 60, owed: true });
+    expect(mixed([dollars, euro], { leadFields: "fields" })).toMatchObject({ received: 40, foreign: [{ amount: 50, currency: "EUR" }], outstanding: null, owed: false });
+    expect(mixed([euro], { leadFields: "fields" })).toMatchObject({ received: 0, outstanding: null, owed: false });
     // Any payment closes a regular deal, whatever its currency.
     expect(mixed([euro])).toMatchObject({ received: 0, foreign: [{ amount: 50, currency: "EUR" }], outstanding: 0, owed: false });
     expect(mixed([dollars, euro], { freeDeal: true })).toMatchObject({ received: 0, foreign: [], free: true });

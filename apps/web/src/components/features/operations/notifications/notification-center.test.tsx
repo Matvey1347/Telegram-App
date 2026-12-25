@@ -2,10 +2,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { OperationsNotificationItem } from "@telegram-system/shared";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { operationsNotificationsApi } from "@/lib/features/operations/operations-notifications-api";
+import navigation from "@/i18n/locales/en/navigation";
+import { DEFAULT_APPEARANCE } from "@/lib/appearance";
 import { NotificationCenter } from "./notification-center";
 
+const design = vi.hoisted(() => ({ value: "classic", locale: "en" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { ...DEFAULT_APPEARANCE, design: design.value } }),
+}));
+
+vi.mock("@/providers/i18n-provider", () => {
+  const i18n = { t: (key: keyof typeof navigation) => navigation[key] ?? key };
+  return { useI18n: () => i18n, useOptionalI18n: () => ({ ...i18n, locale: design.locale }) };
+});
 vi.mock("./use-notification-realtime", () => ({
   useNotificationRealtime: vi.fn(),
 }));
@@ -51,6 +62,12 @@ function renderCenter(compact = false) {
   return client;
 }
 
+// jsdom has no modal dialogs.
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) { this.setAttribute("open", ""); },
+  close(this: HTMLDialogElement) { this.removeAttribute("open"); },
+});
+
 describe("NotificationCenter", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -74,6 +91,32 @@ describe("NotificationCenter", () => {
     expect(
       await screen.findByRole("button", { name: "Notifications, 101 unread" }),
     ).toHaveClass("h-8", "w-8");
+  });
+
+  it("opens the big sheet on phones and the side panel on desktop in the new design", async () => {
+    vi.spyOn(operationsNotificationsApi, "list").mockResolvedValue({ items: [item("high", "HIGH")], nextCursor: null });
+    const width = window.innerWidth;
+    design.value = "v2";
+    try {
+      window.innerWidth = 390;
+      renderCenter(true);
+      const bell = await screen.findByRole("button", { name: "Notifications, 101 unread" });
+      await userEvent.click(bell);
+      expect(await screen.findByRole("link", { name: "Unread HIGH notification" })).toBeInTheDocument();
+      expect(document.querySelector("dialog .nx-sheet[data-tall]")).not.toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+      expect(operationsNotificationsApi.markAllRead).toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(document.querySelector("dialog")).toBeNull();
+
+      window.innerWidth = 1440;
+      await userEvent.click(bell);
+      expect(await screen.findByRole("button", { name: "Mark visible read" })).toBeInTheDocument();
+      expect(document.querySelector("dialog")).toBeNull();
+    } finally {
+      design.value = "classic";
+      window.innerWidth = width;
+    }
   });
 
   it("shows notifications without exposing obsolete preference controls", async () => {
@@ -313,5 +356,32 @@ describe("NotificationCenter", () => {
         name: "Unread Telegram account disconnected",
       }),
     ).toHaveClass("bg-rose-950/25");
+  });
+});
+
+describe("bell window in Russian", () => {
+  beforeEach(() => {
+    design.locale = "ru";
+    vi.spyOn(operationsNotificationsApi, "unreadCount").mockResolvedValue({ unread: 1 });
+    vi.spyOn(operationsNotificationsApi, "list").mockResolvedValue({ items: [item("one", "HIGH")], nextCursor: null });
+  });
+  afterEach(() => { design.locale = "en"; design.value = "classic"; vi.restoreAllMocks(); });
+
+  it("speaks Russian on a computer in the new design", async () => {
+    design.value = "v2";
+    renderCenter();
+    await userEvent.click(await screen.findByRole("button", { name: "Уведомления, непрочитанных: 1" }));
+    expect(await screen.findByRole("dialog", { name: "Уведомления" })).toHaveTextContent(/Новых: 1.*Прочитать все.*Прочитать видимые/);
+    expect(await screen.findByText("Ошибка размещения")).toBeInTheDocument();
+    expect(screen.getByText("Важное")).toBeInTheDocument();
+    expect(screen.queryByText(/unread|Mark|High priority|End of/i)).toBeNull();
+  });
+
+  it("leaves the classic design as it was", async () => {
+    design.value = "classic";
+    renderCenter();
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    expect(await screen.findByRole("dialog", { name: "Notifications" })).toHaveTextContent(/1 unread.*Mark all read.*Mark visible read/);
+    expect(await screen.findByText("Placement failure")).toBeInTheDocument();
   });
 });

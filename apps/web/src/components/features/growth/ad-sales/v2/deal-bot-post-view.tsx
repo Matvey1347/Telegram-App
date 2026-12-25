@@ -10,6 +10,7 @@ import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { PlacementPostComposer, type PlacementManagedPostDraft } from "../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../placement-post/placement-post-content";
 import { canCancelPlacement } from "./placement-stage";
+import { usePending } from "./use-pending";
 
 export type DealBot = { connected?: boolean; username?: string | null; workspaceId?: string | null };
 
@@ -18,12 +19,14 @@ export const placementsWithoutPost = (sale: DealOverviewProps["sale"], now: numb
   canCancelPlacement(placement) && !hasLinkedPlacementPost(placement) && Date.parse(placement.scheduledAt) > now);
 
 /** One post from the bot for every placement that has none; it is shown before it is saved. */
-export function DealBotPostView({ overview, bot, onSave }: {
+export function DealBotPostView({ overview, bot, onSave, onPending }: {
   overview: DealOverviewProps; bot: DealBot; onSave: (placementIds: string[], draft: PlacementManagedPostDraft) => Promise<void>;
+  onPending?: (pending: boolean) => void;
 }) {
   const { t } = useDealText();
   const { sale, channels, saving } = overview;
   const [draft, setDraft] = useState<PlacementManagedPostDraft | null>(null);
+  usePending(draft !== null, onPending);
   const [now] = useState(() => Date.now());
   const targets = placementsWithoutPost(sale, now);
   const names = targets.map((placement) => channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"));

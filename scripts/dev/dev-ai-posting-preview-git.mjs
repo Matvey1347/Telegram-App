@@ -28,6 +28,8 @@ export function classifyChanges(files) {
   return {
     install: files.some((file) => /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/u.test(file)),
     prisma: files.some((file) => file.startsWith("apps/api/prisma/")),
+    // API and web run packages/shared/dist, which is not in git.
+    shared: files.some((file) => /^packages\/shared\/(src\/|package\.json$|tsconfig[^/]*\.json$)/u.test(file)),
   };
 }
 
@@ -101,45 +103,82 @@ export function writeState(file, state) {
   writeFileSync(file, JSON.stringify(state, null, 2));
 }
 
+const MAIN = "refs/remotes/origin/main";
+
+/** Merged by ancestry, adding nothing on top of main (squash), or a PR main names as merged (its ref never disappears). */
+function alreadyInMain(cwd, target, ref) {
+  if (git(cwd, ["merge-base", "--is-ancestor", ref, MAIN], { allowFail: true }).ok) return true;
+  const merged = git(cwd, ["merge-tree", "--write-tree", MAIN, ref], { allowFail: true });
+  if (merged.ok && merged.out === git(cwd, ["rev-parse", `${MAIN}^{tree}`]).out) return true;
+  if (target.kind !== "pr") return false;
+  const subject = new RegExp(`^Merge pull request #${target.number} |\\(#${target.number}\\)$`, "u");
+  return git(cwd, ["log", "--first-parent", "--format=%s", `${ref}..${MAIN}`]).out.split("\n").some((line) => subject.test(line));
+}
+
+/** The preview holds a version of the branch that was since rewritten (rebase, amend): it can conflict with itself forever. */
+function holdsRewrittenVersion(cwd, { target, ref }) {
+  const merges = git(cwd, ["log", "--first-parent", "--merges", "--format=%P%x09%s", `${MAIN}..HEAD`]).out.split("\n");
+  const last = merges.find((line) => line.split("\t")[1] === `local-preview: ${targetLabel(target)}`);
+  const oldTip = last?.split("\t")[0].split(" ")[1];
+  return Boolean(oldTip) && !git(cwd, ["merge-base", "--is-ancestor", oldTip, ref], { allowFail: true }).ok;
+}
+
+/** The target with its conflict marker set (the time of the first conflict is kept) or cleared. */
+export function markConflict({ conflict: previous, ...target }, files, now = new Date()) {
+  return files ? { ...target, conflict: { files, since: previous?.since ?? now.toISOString() } } : target;
+}
+
 /**
  * Catches the preview up: origin/main first, then the tip of every tracked
- * branch. Branches that are gone (merged and deleted) or no longer merge
- * cleanly are dropped from the list and reported; an unreachable origin keeps
- * everything as it is. When main cannot be merged on top of what the preview
- * holds (typically a squash-merged branch whose later changes differ), the
- * preview is rebuilt from origin/main plus the tracked branches.
+ * branch. Only branches that are gone or already in main leave the list. One
+ * that no longer merges cleanly stays with a conflict marker and is retried by
+ * every refresh. An unreachable origin keeps everything as it is. The preview
+ * is rebuilt from origin/main plus the tracked branches when main cannot be
+ * merged on top of what it holds (typically a squash-merged branch whose later
+ * changes differ) or when it holds a rewritten version of a conflicting branch.
  */
-export function refreshPreview(cwd, state) {
+export function refreshPreview(cwd, state, { now = new Date() } = {}) {
   git(cwd, ["fetch", "origin", "main"]);
   const notes = [];
   const before = git(cwd, ["rev-parse", "HEAD"]).out;
-  if (mergeRef(cwd, "refs/remotes/origin/main", "origin/main").status === "conflict") {
-    git(cwd, ["reset", "--hard", "refs/remotes/origin/main"]);
-    notes.push("превью пересобрано с нуля из origin/main (старые слияния конфликтовали с main)");
-  }
-  const kept = [];
+  const rebuild = (reason) => {
+    git(cwd, ["reset", "--hard", MAIN]);
+    notes.push(`превью пересобрано с нуля из origin/main (${reason})`);
+  };
+  const mainConflicts = mergeRef(cwd, MAIN, "origin/main").status === "conflict";
+  if (mainConflicts) rebuild("старые слияния конфликтовали с main");
+  const tracked = [];
   for (const target of state.refs) {
     let ref;
     try {
       ref = fetchTarget(cwd, target);
     } catch (error) {
       notes.push(`${targetLabel(target)}: ${error.message}; ветка оставлена в списке`);
-      kept.push(target);
+      tracked.push({ target, ref: null });
       continue;
     }
-    if (!ref) {
-      notes.push(`${targetLabel(target)}: ветки больше нет (влита в main?), убрана из превью`);
-      continue;
-    }
-    const result = mergeRef(cwd, ref, targetLabel(target));
-    if (result.status === "conflict") {
-      notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), убрана из превью до исправления`);
-      continue;
-    }
-    kept.push(target);
+    if (!ref) notes.push(`${targetLabel(target)}: ветки больше нет (влита в main?), убрана из превью`);
+    else if (alreadyInMain(cwd, target, ref)) notes.push(`${targetLabel(target)}: уже в main, убрана из списка превью`);
+    else tracked.push({ target, ref });
   }
+  const mergeTracked = () => tracked.map((entry) => ({ ...entry, result: entry.ref && mergeRef(cwd, entry.ref, targetLabel(entry.target)) }));
+  let merged = mergeTracked();
+  const rewritten = merged.some((entry) => entry.result?.status === "conflict" && holdsRewrittenVersion(cwd, entry));
+  if (rewritten && !mainConflicts && tracked.every((entry) => entry.ref)) {
+    rebuild("в превью была старая версия переписанной ветки");
+    merged = mergeTracked();
+  }
+  const refs = merged.map(({ target, result }) => {
+    if (!result) return target;
+    if (result.status === "conflict") {
+      if (!target.conflict) notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), осталась в списке и повторится при каждом обновлении`);
+      return markConflict(target, result.conflicts, now);
+    }
+    if (target.conflict) notes.push(`${targetLabel(target)}: конфликт ушёл, ветка снова в превью`);
+    return markConflict(target, null);
+  });
   const files = git(cwd, ["diff", "--name-only", before, "HEAD"]).out.split("\n").filter(Boolean);
-  return { state: { ...state, refs: kept }, files, notes };
+  return { state: { ...state, refs }, files, notes };
 }
 
 /** Serializes preview commands (an agent's merge and the launcher's periodic refresh). */

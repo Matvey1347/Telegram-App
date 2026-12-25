@@ -15,7 +15,7 @@ import { resolvePaymentTime } from "../payment-time";
 import type { RegisterPaymentPayload } from "../register-payment-form";
 import { useDealCurrencyChange } from "../use-deal-currency-change";
 import { useRegisterPayment } from "../use-register-payment";
-import { outstandingAmount, receivedMoney } from "./deal-figures";
+import { outstandingAmount, placementMoney, receivedMoney } from "./deal-figures";
 import type { DealView } from "./deal-view";
 import { PaymentFields } from "./payment-fields";
 import { placementDateText } from "./placement-rows";
@@ -67,6 +67,13 @@ export function PaymentView({ overview, payment, dirty }: { overview: DealOvervi
   const change = useDealCurrencyChange({ sale, accounts: overview.accounts, onChangeCurrency: overview.onChangeCurrency, onPayment: overview.onPayment });
   const channel = (id: string) => channels.get(id)?.title ?? t("dealCard.channelFallback");
   const currency = sale.settlementCurrency;
+  // What another currency brought is told next to it: added up, the two would be neither.
+  const covered = (placement: { id: string; currency: string; paidAllocatedAmount?: string | null }) => {
+    const money = placementMoney(sale, placement);
+    if (!money.foreign.length) return format(placement.paidAllocatedAmount || 0, placement.currency);
+    return [...(money.received > 0 ? [{ amount: money.received, currency: placement.currency }] : []), ...money.foreign]
+      .map((item) => format(item.amount, item.currency)).join(" + ");
+  };
   return <>
     <header className="mb-5 text-center">
       <h3 className="text-[34px] font-bold tabular-nums text-blue-300"><PaymentSum sale={sale} payment={payment} /></h3>
@@ -78,7 +85,7 @@ export function PaymentView({ overview, payment, dirty }: { overview: DealOvervi
         {activePlacements(sale).map((placement) => <li key={placement.id} className="flex min-h-11 items-center justify-between gap-3 border-b border-neutral-800 py-2 last:border-0">
           <span className="min-w-0 wrap-anywhere">{channel(placement.telegramChannelId)}</span>
           <span className="shrink-0 tabular-nums text-neutral-500">{t("dealCard.pay.of", {
-            paid: format(placement.paidAllocatedAmount || 0, placement.currency), price: format(placement.agreedPrice, placement.currency) })}</span>
+            paid: covered(placement), price: format(placement.agreedPrice, placement.currency) })}</span>
         </li>)}
       </ul>
     </StepGroup>}
@@ -112,18 +119,16 @@ export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewP
   const leads = sale.dealKind === "LEADS";
   const { received, foreign } = receivedMoney((sale.payments ?? []).filter((payment) => payment.status !== "VOIDED"), currency);
   const left = (paid: number) => outstandingAmount({ leads, total: toNumber(sale.totalAgreedAmount), received: paid, foreign });
-  // Money in another currency is not converted, so what is left after it has no exact sum.
-  const exact = !leads || !foreign.length;
-  const after = left(sumMoneyAmounts([received, form.amount]));
+  const rest = left(received) ?? 0, after = left(sumMoneyAmounts([received, form.amount])) ?? 0;
   const covered = form.allocation.allocations.length;
   return <>
-    {leads && exact && left(received) > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
-      total: format(sale.totalAgreedAmount, currency), received: format(received, currency), left: format(left(received), currency) })}</p>}
+    {leads && rest > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
+      total: format(sale.totalAgreedAmount, currency), received: format(received, currency), left: format(rest, currency) })}</p>}
     {!form.preferredAccount && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.noAccount", { currency: currencyLabel(currency, locale) })}</p>}
     <PaymentFields payment={form.payment} accounts={form.matchingAccounts} timezone={paymentTimezone} onChange={form.change} />
     {form.amount > 0 && <div className="mb-4 rounded-2xl border border-neutral-800 px-4 py-3 text-[15px]">
       {covered > 0 && <p>{t(covered === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: covered })}</p>}
-      {exact && left(received) > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}
+      {rest > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}
       {form.allocation.unallocatedAmount !== "0" && <p className="text-[13px] text-neutral-500">
         {t("dealCard.payment.unallocated", { amount: `${form.allocation.unallocatedAmount} ${currencyLabel(form.payment.currency, locale)}` })}</p>}
     </div>}

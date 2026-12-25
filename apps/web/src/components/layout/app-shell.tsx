@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { publicWebEnvironment } from "@/config/public-env";
 import { useEffect, useState } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";

@@ -12,7 +12,7 @@ import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import type { PlacementDraft } from "../ad-sales-sale-detail-editors";
 import { ApplyAllView } from "./apply-all-view";
 import { MoneyStep, PlacementsStep } from "./deal-steps";
-import { NewPaymentView } from "./payment-views";
+import { NewPaymentView, PaymentView } from "./payment-views";
 import { withSharedTime } from "./placement-draft";
 import { PlacementView } from "./placement-view";
 import { dealAccess } from "./use-deal-access";
@@ -87,12 +87,15 @@ describe("the money step", () => {
   });
 
   it("reads the rights the server asks for", () => {
-    const can = (...permissionKeys: string[]) => dealAccess({ isOwner: false, permissionKeys });
+    const can = (...permissionKeys: string[]) => dealAccess({ isOwner: false, permissionKeys }, false);
     expect(can("adSales.sales.view")).toEqual({ edit: false, pay: false, remove: false });
     expect(can("adSales.sales.registerPayment")).toEqual({ edit: false, pay: false, remove: false });
     expect(can("adSales.sales.editOwn", "adSales.sales.deleteAny")).toEqual({ edit: true, pay: false, remove: true });
     expect(can("adSales.sales.editAny", "adSales.sales.registerPayment")).toEqual({ edit: true, pay: true, remove: false });
-    expect(dealAccess(undefined).edit).toBe(false);
+    expect(dealAccess(undefined, true).edit).toBe(false);
+    // The server deletes only the member's own deal by this right.
+    const own = { isOwner: false, permissionKeys: ["adSales.sales.editAny", "adSales.sales.deleteOwn"] };
+    expect([dealAccess(own, false).remove, dealAccess(own, true).remove]).toEqual([false, true]);
   });
 
   it("does not mix currencies in what is left", () => {
@@ -101,6 +104,16 @@ describe("the money step", () => {
     expect(screen.getByLabelText("Amount (USD)")).toHaveValue("");
     fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "1" } });
     expect(screen.queryByText(/left/i)).toBeNull();
+  });
+
+  it("calls the rest of a placement paid partly in euros neither dollars nor a debt", () => {
+    const part = (amount: string, currency: string) => ({ id: currency, status: "ACTIVE", amount, currency, allocations: [{ telegramAdSalePlacementId: "p", amount }] });
+    const mixed = { ...deal("LEADS"), placements: [{ ...placement, paidAllocatedAmount: "9" }], payments: [part("4", "USD"), part("5", "EUR")] } as unknown as TelegramAdSale;
+    const { unmount } = show(placementView(mixed, "price"));
+    expect(screen.queryByText("Left to receive")).toBeNull();
+    unmount();
+    show(<PaymentView overview={overview(mixed)} payment={{ ...paid, id: "USD" } as never} dirty={false} />);
+    expect(screen.getByText(/of 10 USD/)).toHaveTextContent("4 USD + 5 EUR of 10 USD");
   });
 });
 
@@ -139,6 +152,28 @@ describe("one time for all placements", () => {
 });
 
 describe("placement steps", () => {
+  const booked = () => screen.queryByText("booked");
+  const missed = { ...deal("PLACEMENT"), placements: [{ ...placement, status: "MISSED" }] } as unknown as TelegramAdSale;
+  it.each(["where", "when", "price", "post"] as const)("does not say «booked» on the «%s» screen, and still says what went wrong", (part) => {
+    const { unmount } = show(placementView(deal("PLACEMENT"), part));
+    expect(booked()).toBeNull();
+    unmount();
+    show(placementView(missed, part));
+    expect(screen.getByText("not published")).toBeInTheDocument();
+  });
+
+  it.each(["where", "when", "post"] as const)("does not say «booked» in the list of the «%s» step", (part) => {
+    show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part={part} bot={{}} onView={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /^News/ })).toBeInTheDocument();
+    expect(booked()).toBeNull();
+  });
+
+  it("does not say «booked» under the price of the payment step", () => {
+    show(<MoneyStep overview={overview(deal("PLACEMENT"))} canPay dirty={false} onView={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /^News/ })).toBeInTheDocument();
+    expect(booked()).toBeNull();
+  });
+
   it("does not call a missing post a problem", () => {
     show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part="when" bot={{}} onView={vi.fn()} />);
     expect(screen.getByRole("button", { name: /^News/ })).not.toHaveTextContent(/post/i);
@@ -182,6 +217,21 @@ describe("placement steps", () => {
     save();
     await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(undefined, { telegramPostUrl: "https://t.me/news/5" }));
     expect(onSave).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the chosen published post of a refused save for the next try", async () => {
+    const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    show(placementView(deal("PLACEMENT"), "post", { onSave, onLoadPosts: async () => [{ id: "tg-1", title: "Autumn sale", publishedAt: "2030-01-01T00:00:00.000Z" }] }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Select post/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Published post" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Autumn sale" }));
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave).toHaveBeenLastCalledWith(undefined, { telegramPostId: "tg-1" });
   });
 
   it("names another placement of the same deal in the overlap warning", () => {

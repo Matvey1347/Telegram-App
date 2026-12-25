@@ -165,6 +165,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
               <div className="mb-2 flex items-center justify-between">
                 <button
                   type="button"
+                  aria-label={i18n?.t("common.previousMonth") ?? "Previous month"}
                   className="rounded p-1 hover:bg-neutral-800"
                   onClick={() =>
                     setCursor(
@@ -182,6 +183,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
                 </p>
                 <button
                   type="button"
+                  aria-label={i18n?.t("common.nextMonth") ?? "Next month"}
                   className="rounded p-1 hover:bg-neutral-800"
                   onClick={() =>
                     setCursor(
@@ -378,6 +380,7 @@ export function DateRangeInput({
               <div className="mb-2 flex items-center justify-between">
                 <button
                   type="button"
+                  aria-label={i18n?.t("common.previousMonth") ?? "Previous month"}
                   className="rounded p-1 hover:bg-neutral-800"
                   onClick={() =>
                     setCursor(
@@ -402,6 +405,7 @@ export function DateRangeInput({
                 </p>
                 <button
                   type="button"
+                  aria-label={i18n?.t("common.nextMonth") ?? "Next month"}
                   className="rounded p-1 hover:bg-neutral-800"
                   onClick={() =>
                     setCursor(

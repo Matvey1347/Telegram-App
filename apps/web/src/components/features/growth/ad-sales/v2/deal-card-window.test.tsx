@@ -267,7 +267,11 @@ describe("v2 deal: money in two currencies", () => {
     expect(money).toHaveTextContent("Received4 USD + 50 EUR");
     expect(money).not.toHaveTextContent("Left to receive");
     expect(screen.queryByTestId("leads-outstanding")).toBeNull();
+    // How much is left is unknown, so the deal is not called unpaid; the payment step still takes one more part.
+    expect(screen.queryByText("Not paid")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
     edit("Payment");
+    expect(button("One more payment")).toBeInTheDocument();
     expect(screen.queryByTestId("lead-balance")).toBeNull();
   });
 
@@ -275,6 +279,10 @@ describe("v2 deal: money in two currencies", () => {
     render(card({ ...deal, totalPaidAmount: "50", outstandingAmount: "0", payments: [euro] } as TelegramAdSale));
     expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent("Received50 EUR");
     expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+    // The payment step does not offer a second payment either.
+    edit("Payment");
+    expect(button(/^\+50 EUR/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /payment$/i })).toBeNull();
   });
 });
 
