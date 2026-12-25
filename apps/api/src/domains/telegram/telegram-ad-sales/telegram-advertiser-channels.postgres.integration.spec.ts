@@ -15,6 +15,7 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
   let workspaceId: string;
   let links: TelegramAdvertiserLinksService;
   let channels: TelegramAdvertiserChannelsService;
+  const lookup = { find: jest.fn() };
   const client = async () =>
     (
       await db.telegramAdvertiser.create({
@@ -43,8 +44,13 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
     } as never;
     links = new TelegramAdvertiserLinksService(db as never, workspace);
-    channels = new TelegramAdvertiserChannelsService(db as never, workspace);
+    channels = new TelegramAdvertiserChannelsService(
+      db as never,
+      workspace,
+      lookup as never,
+    );
   });
+  beforeEach(() => lookup.find.mockReset().mockResolvedValue({}));
   afterAll(async () => {
     if (workspaceId) await db.workspace.delete({ where: { id: workspaceId } });
     await db?.$disconnect();
@@ -211,5 +217,86 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     expect(await links.list('user', target)).toEqual([
       expect.objectContaining({ channelId: channel.id, channelName: 'Named' }),
     ]);
+  });
+
+  it('names the channel as Telegram does, and asks for a name when it cannot', async () => {
+    const dima = await client();
+    lookup.find.mockResolvedValueOnce({
+      title: 'From Telegram',
+      photoUrl: 'data:image/webp;base64,AA',
+      telegramChatId: '501',
+      access: 'NONE',
+    });
+    const seen = await channels.create('user', dima, { url: 't.me/+Seen' });
+    expect(seen).toMatchObject({
+      title: 'From Telegram',
+      photoUrl: 'data:image/webp;base64,AA',
+      access: 'NONE',
+    });
+    lookup.find.mockResolvedValueOnce({ problem: 'EXPIRED' });
+    await expect(
+      channels.create('user', dima, { url: 't.me/+Expired' }),
+    ).rejects.toMatchObject({
+      response: { code: 'CHANNEL_NAME_REQUIRED', problem: 'EXPIRED' },
+    });
+    expect(await channels.list('user', dima)).toHaveLength(1);
+    // Named by a person: saved without asking Telegram again.
+    await add(dima, 'By hand', 't.me/+Expired');
+    expect(lookup.find).toHaveBeenLastCalledWith(
+      workspaceId,
+      't.me/+Expired',
+      false,
+    );
+  });
+
+  it('puts a second link to a channel the client has into that channel', async () => {
+    const dima = await client();
+    lookup.find.mockResolvedValue({ title: 'Same', telegramChatId: '502' });
+    const first = await channels.create('user', dima, { url: 't.me/+S1' });
+    await channels.setArchived('user', dima, first.id, true);
+    const second = await channels.create('user', dima, { url: 't.me/+S2' });
+    expect(second).toMatchObject({ id: first.id, archivedAt: null });
+    expect(second.links).toHaveLength(2);
+  });
+
+  it('asks nothing about a link that is already saved', async () => {
+    const dima = await client();
+    await add(dima, 'One', 't.me/+Known');
+    lookup.find.mockClear();
+    await expect(
+      channels.create('user', dima, { url: 't.me/joinchat/Known' }),
+    ).rejects.toThrow('This client already has this link');
+    expect(lookup.find).not.toHaveBeenCalled();
+  });
+
+  it('checks the access again once a minute and keeps the name a person gave', async () => {
+    const dima = await client();
+    const channel = await add(dima, 'My name', 't.me/+Check');
+    await links.create('user', dima, {
+      channelId: channel.id,
+      url: 't.me/+Check2',
+    });
+    lookup.find
+      .mockReset()
+      .mockResolvedValueOnce({ problem: 'EXPIRED' })
+      .mockResolvedValue({
+        title: 'Telegram name',
+        telegramChatId: '503',
+        access: 'ADMIN',
+      });
+    const at = new Date('2026-12-25T12:00:00Z');
+    const again = await channels.check('user', dima, channel.id, at);
+    expect(again).toMatchObject({
+      problem: null,
+      channel: { title: 'My name', access: 'ADMIN' },
+    });
+    expect(lookup.find).toHaveBeenCalledTimes(2);
+    await channels.check('user', dima, channel.id, new Date(+at + 30_000));
+    expect(lookup.find).toHaveBeenCalledTimes(2);
+    await channels.check('user', dima, channel.id, new Date(+at + 61_000));
+    expect(lookup.find).toHaveBeenCalledTimes(3);
+    await expect(
+      channels.check('user', await client(), channel.id),
+    ).rejects.toThrow('Channel not found');
   });
 });

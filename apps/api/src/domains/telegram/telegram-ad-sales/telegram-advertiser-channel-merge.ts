@@ -40,6 +40,7 @@ export async function moveClientChannels(
       telegramChatId: twin.telegramChatId ?? row.telegramChatId,
       telegramChannelId: twin.telegramChannelId ?? row.telegramChannelId,
       photoUrl: twin.photoUrl ?? row.photoUrl,
+      access: twin.access ?? row.access,
       archivedAt: row.archivedAt ? twin.archivedAt : null,
     };
     await tx.telegramAdvertiserChannel.update({
