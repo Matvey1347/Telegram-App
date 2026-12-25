@@ -10,6 +10,7 @@ import {
 import { Button, DateInput, Input } from "@/components/ui/primitives";
 import en from "@/i18n/locales/en/crm-clients";
 import { telegramAdSalesApi } from "@/lib/api";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type Key = Extract<keyof typeof en, `crmClients.links.${string}`>;
@@ -23,12 +24,15 @@ function useLinkText() {
     i18n
       ? i18n.t(key, values)
       : en[key].replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? "");
+  // A calendar day (`YYYY-MM-DD`) is read as UTC midnight, so it is shown in UTC.
   const day = (value: string) => {
     const date = new Date(value);
-    const sameYear = date.getFullYear() === new Date().getFullYear();
+    const calendar = value.length === 10;
+    const sameYear = (calendar ? date.getUTCFullYear() : date.getFullYear()) === new Date().getFullYear();
     return new Intl.DateTimeFormat(i18n?.locale === "ru" ? "ru-RU" : "en-GB", {
       day: "numeric",
       month: "short",
+      ...(calendar ? { timeZone: "UTC" } : {}),
       ...(sameYear ? {} : { year: "numeric" }),
     })
       .format(date)
@@ -37,14 +41,17 @@ function useLinkText() {
   return { t, day };
 }
 
+type Props = { advertiserId: string; canEdit: boolean };
+
 /** The links a client gave us to advertise, with when each one last went out. */
-export function CrmClientLinks({
+export function CrmClientLinks(props: Props) {
+  return useAppearance().appearance.design === "v2" ? <ClientLinks {...props} /> : null;
+}
+
+function ClientLinks({
   advertiserId,
   canEdit,
-}: {
-  advertiserId: string;
-  canEdit: boolean;
-}) {
+}: Props) {
   const { t, day } = useLinkText();
   const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
@@ -55,6 +62,8 @@ export function CrmClientLinks({
     queryKey: [...root, archived],
     queryFn: () => telegramAdSalesApi.listAdvertiserLinks(advertiserId, archived),
   });
+  const loadStatus = (links.error as { response?: { status?: number } } | null)
+    ?.response?.status;
   const change = useMutation({
     mutationFn: (run: () => Promise<unknown>) => run(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: root }),
@@ -146,6 +155,9 @@ export function CrmClientLinks({
       <span>{t("crmClients.links.given", { date: day(link.addedOn) })}</span>
     </p>
   );
+
+  // An API without client links answers 404: nothing to show and nothing to press.
+  if (!archived && !links.data && (links.isPending || loadStatus === 404)) return null;
 
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
