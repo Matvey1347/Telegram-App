@@ -1,6 +1,7 @@
 import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
@@ -191,6 +192,7 @@ const common = {
   "aiSection.agents": "Агенты",
   ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
