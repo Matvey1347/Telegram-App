@@ -4,7 +4,7 @@ title: Сделки на заявки — переработка модалок 
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9440
 depends: []
 links: чат владельца 2026-12-21; продолжение 304/305
