@@ -114,10 +114,11 @@ export function nextPaymentVersion(payment: PaymentVersion): Date {
 
 /** A Serializable transaction lost to a concurrent one, in a query or at commit. */
 export function isWriteConflict(error: unknown) {
-  if (error instanceof Prisma.PrismaClientKnownRequestError)
-    return error.code === 'P2034';
-  // The commit is not a query: Prisma leaves the driver's own error there.
-  const { cause } = (error ?? {}) as { cause?: { kind?: string } };
+  const known = error instanceof Prisma.PrismaClientKnownRequestError;
+  if (known && error.code === 'P2034') return true;
+  // A raw query wraps the driver's error, and a commit leaves it as it is.
+  const failure = known ? error.meta?.driverAdapterError : error;
+  const { cause } = (failure ?? {}) as { cause?: { kind?: string } };
   return cause?.kind === 'TransactionWriteConflict';
 }
 

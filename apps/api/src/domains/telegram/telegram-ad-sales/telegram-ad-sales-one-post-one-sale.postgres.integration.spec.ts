@@ -19,6 +19,7 @@ import {
 } from './telegram-ad-sales-sale-projections';
 import { cancelSalePublications } from './telegram-ad-sales-publication-lifecycle';
 import { deleteSale } from './telegram-ad-sales-sale-records';
+import { serializableWithRetry } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -459,6 +460,25 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       ),
     );
     expect(await w.placements({ managedPostId: { not: null } })).toBe(5);
+  });
+
+  it('repeats a transaction that lost to a concurrent one in a raw query', async () => {
+    const w = await world();
+    const { id } = await w.sold();
+    let attempts = 0;
+    await serializableWithRetry(prisma, async (tx) => {
+      attempts += 1;
+      await tx.telegramAdSalePlacement.findUniqueOrThrow({ where: { id } });
+      if (attempts === 1)
+        await db.telegramAdSalePlacement.update({
+          where: { id },
+          data: { expectedViews: 200 },
+        });
+      await tx.$executeRaw`UPDATE "TelegramAdSalePlacement"
+        SET "expectedViews" = "expectedViews" + 1 WHERE "id" = ${id}`;
+    });
+    expect(attempts).toBe(2);
+    expect((await w.stored({ id })).expectedViews).toBe(201);
   });
 
   describe('an old deal whose post was sold again', () => {
