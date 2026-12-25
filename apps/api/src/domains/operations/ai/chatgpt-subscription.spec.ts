@@ -61,6 +61,7 @@ function database(row: Row | null) {
       return Promise.resolve(1);
     }),
     aiSubscriptionLease: {
+      updateMany: jest.fn((_args: any) => Promise.resolve({ count: 0 })),
       deleteMany: jest.fn(({ where }: any) => {
         for (const [account, token] of held) if (token === where.token) held.delete(account);
         return Promise.resolve({});
@@ -453,6 +454,10 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     expect(work).not.toHaveBeenCalled();
     prisma.held.delete(leaseKeys('account')[3]);
     await renewal;
+    // Slots taken before the wait were prolonged, so a long wait cannot lose them.
+    const [{ where, data }] = prisma.aiSubscriptionLease.updateMany.mock.calls.at(-1) as any;
+    expect(where.token).toEqual(expect.any(String));
+    expect(data.until.getTime()).toBeGreaterThan(Date.now() + 200_000);
     expect(work).toHaveBeenCalledTimes(1);
     expect(prisma.held.size).toBe(0);
   }, 20_000);

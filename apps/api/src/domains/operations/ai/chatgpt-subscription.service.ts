@@ -262,6 +262,11 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       const reason = await this.unusable(connectionId);
       if (reason) return reason;
       const now = new Date();
+      // Slots already held by this turn stay held while the next one is awaited.
+      await this.prisma.aiSubscriptionLease.updateMany({
+        where: { token },
+        data: { until: new Date(now.getTime() + LEASE_MS) },
+      });
       for (const key of keys) {
         const taken = await this.prisma.$executeRaw`
           INSERT INTO "AiSubscriptionLease" ("account", "token", "until")
