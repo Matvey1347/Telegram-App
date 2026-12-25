@@ -15,6 +15,9 @@ export type AdSaleAttempt = {
   posts?: string[];
   /** A request with other answers may have gone out under the key too: a deal found by it may hold those. */
   mixed?: boolean;
+  /** A deal found by the key may not come from this request: it was there before, the server could not say, or another
+   * device has the key. Only the server's answer to the request itself can tell. */
+  unproven?: boolean;
   /** The seller already knows what became of it. */
   told?: boolean;
   at: number;

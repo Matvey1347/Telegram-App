@@ -92,3 +92,49 @@ describe('checkout replay price allocation (#342)', () => {
     ).toThrow(ConflictException);
   });
 });
+
+describe('checkout replay of a leads deal', () => {
+  const leads = (leadCount: number, leadUnitPrice: number) =>
+    ({
+      dealKind: 'LEADS',
+      settlementCurrency: 'USD',
+      financeSkipped: true,
+      leadCount,
+      leadUnitPrice,
+      placements: [
+        {
+          telegramChannelId: 'big',
+          scheduledAt,
+          currency: 'USD',
+          agreedPrice: 0,
+        },
+      ],
+    }) as never;
+  const recorded = {
+    dealKind: 'LEADS',
+    settlementCurrency: 'USD',
+    financeSkipped: true,
+    status: 'PLANNED',
+    payments: [],
+    leadCount: 100,
+    leadUnitPrice: '0.5',
+    placements: [
+      { telegramChannelId: 'big', scheduledAt, currency: 'USD', agreedPrice: 0 },
+    ],
+  } as never;
+
+  it('accepts the same lead count and price', () => {
+    expect(() =>
+      assertCheckoutReplayMatches(recorded, leads(100, 0.5), 'key-1'),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['count', leads(200, 0.5)],
+    ['price per lead', leads(100, 0.7)],
+  ])('refuses another %s', (_, other) => {
+    expect(() =>
+      assertCheckoutReplayMatches(recorded, other, 'key-1'),
+    ).toThrow(ConflictException);
+  });
+});

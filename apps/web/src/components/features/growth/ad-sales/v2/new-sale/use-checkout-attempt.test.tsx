@@ -77,15 +77,19 @@ it("shows the reason of a refusal that came inside the answer or before it, and 
 });
 
 it("sends nothing while the server cannot say what became of the first try", async () => {
-  const send = sending(lost), result = mount(send);
+  let answers = false;
+  const send = sending(() => answers ? { sale: { id: "sale-1" } } : lost()), result = mount(send);
   findCheckoutAttempt.mockRejectedValue(new Error("Network Error"));
   await refused(result, "The server did not answer");
   await refused(result, "The server did not answer");
   expect(send).toHaveBeenCalledOnce();
   findCheckoutAttempt.mockResolvedValue(found());
+  // The deal is there: the same request goes to the server, which says whether it is this one.
+  await refused(result, "The server did not answer");
+  answers = true;
   await press(result);
-  expect(send).toHaveBeenCalledOnce();
-  expect(push).toHaveBeenCalledWith("/ad-sales/sales?saleId=sale-1");
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(new Set(keys).size).toBe(1);
 });
 
 it.each([["its reason", () => { throw new AdSalePostFailure("1 failed", "The bot is not an admin"); }, "(The bot is not an admin)"], ["a lost answer", lost, "its post is not scheduled. Press"]])(
@@ -153,4 +157,55 @@ it("does not make a second deal of a sale the classic window left without an ans
   await refused(result, "already recorded with the earlier answers");
   expect(findCheckoutAttempt).toHaveBeenLastCalledWith(key, "workspace-1");
   expect(send).not.toHaveBeenCalled();
+});
+
+const draftKept = (result: ReturnType<typeof mount>) => waitFor(() => expect(result.current.recorded.map(deal => deal.kind)).toEqual(["earlierChanged"]));
+const absent = () => Object.assign(new Error("Not Found"), { response: { status: 404 } });
+
+it("does not take the deal another device recorded for this form's own answers", async () => {
+  // Device B changed the price of a saved draft that device A had recorded; the refusal and the question are both lost.
+  findCheckoutAttempt.mockResolvedValueOnce(found()).mockRejectedValue(new Error("Network Error"));
+  const send = sending(lost), result = mount(send, ["draft-b"], "saved-1");
+  await refused(result, "The server did not answer", sale({ assignedMemberId: "edited" }));
+  send.mockImplementation(async () => { throw new ApiStreamError("Used", { status: 409, code: AD_SALE_CHECKOUT_KEY_USED }); });
+  findCheckoutAttempt.mockReset().mockResolvedValue(found());
+  await refused(result, /recorded/i, sale({ assignedMemberId: "edited" }));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(push).not.toHaveBeenCalled();
+});
+
+it.each([["was there before the form was sent", found()], ["could not be asked about", undefined]])("keeps the draft when the deal %s and the answer was lost", async (_, before) => {
+  if (before) findCheckoutAttempt.mockResolvedValueOnce(before);
+  else findCheckoutAttempt.mockRejectedValueOnce(new Error("Network Error"));
+  findCheckoutAttempt.mockRejectedValue(new Error("Network Error"));
+  const first = mount(sending(lost), ["draft-b"]);
+  await refused(first, /./);
+  first.unmount();
+  findCheckoutAttempt.mockReset().mockResolvedValue(found());
+  await draftKept(mount(sending(lost), []));
+});
+
+it("sends the first sale to an API that has no lookup yet without what it does not know", async () => {
+  findCheckoutAttempt.mockRejectedValue(absent());
+  const send = sending(() => ({ sale: { id: "sale-1" } })), result = mount(send);
+  await press(result);
+  expect(send.mock.calls[0][0]).not.toHaveProperty("rejectReplay");
+});
+
+it("lets an older API compare the retry of a lost answer", async () => {
+  findCheckoutAttempt.mockRejectedValue(absent());
+  let answers = false;
+  const send = sending(() => answers ? { sale: { id: "sale-1" } } : lost()), result = mount(send);
+  await refused(result, "Failed to fetch");
+  answers = true;
+  await press(result);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][0]).not.toHaveProperty("rejectReplay");
+});
+
+it("asks about every earlier attempt, not only the latest ones", async () => {
+  for (const n of [1, 2, 3, 4, 5]) saveAdSaleAttempt({ key: `draft-${n}`, draftIds: [`${n}`], sent: "x", at: Date.now() }, "workspace-1");
+  findCheckoutAttempt.mockImplementation(async (key: string) => key === "draft-1" ? found() : none);
+  const result = mount(sending(lost), []);
+  await waitFor(() => expect(result.current.recorded.map(deal => deal.attempt.key)).toEqual(["draft-1"]));
 });

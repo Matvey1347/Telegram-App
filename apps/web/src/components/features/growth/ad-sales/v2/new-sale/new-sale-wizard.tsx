@@ -218,7 +218,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     readOnlyReason={background?.workspaceId && selectedWorkspace() !== background.workspaceId ? t("newSale.otherWorkspace") : undefined}
     onSaveDraft={props.onSaveDraft && (async () => {
       // The key goes with the draft, so another device sends this sale under it too.
-      const checkoutKey = attempt.keyOf(draftIds, savedDraftId, draftKey, workspaceId);
+      const checkoutKey = attempt.shareKey(draftIds, savedDraftId, draftKey, workspaceId);
       await props.onSaveDraft?.({ ...sale.currentDraft, checkoutKey }, savedDraftId);
     })}
     notice={<>
