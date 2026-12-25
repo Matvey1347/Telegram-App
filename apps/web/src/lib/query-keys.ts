@@ -65,6 +65,8 @@ export const dashboardKeys = {
     ["dashboard-summary", "comparison", dateFrom, dateTo, "v2", ...(displayCurrency ? [displayCurrency] : [])] as const,
   theoryEvidence: (dateFrom: string, dateTo: string, workspaceId = "", timezone = "") =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v2", workspaceId, timezone] as const,
+  /** Under the summary root, so a payment or a deal refreshes it as well. */
+  todos: (workspaceId: string) => ["dashboard-summary", "todos", workspaceId] as const,
   theories: () => ["dashboard-theories"] as const,
   intakeTest: () => ["dashboard-theories", "intake-test", "v1"] as const,
   summary: (

@@ -1,3 +1,4 @@
+import workspaceSettings from "./workspace-settings";
 import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
@@ -13,6 +14,7 @@ import newSale from "./new-sale";
 const common = {
   ...agents,
   ...newSale,
+  ...workspaceSettings,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",

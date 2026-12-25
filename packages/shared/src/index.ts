@@ -90,6 +90,7 @@ export * from "./types/telegram-support";
 export * from "./types/workspace-creatives";
 
 export type * from "./types/dashboard-insights";
+export type * from "./types/dashboard-todos";
 export * from "./types/telegram-bot-ads";
 export { publicationConfirmationDestinations, publicationNotificationDestinations } from './types/publication-notifications';
 export type {
