@@ -412,7 +412,9 @@ function createService() {
       .mockResolvedValue({ id: 'advertise-group-1' }),
     addPostsToGroup: jest.fn(),
   };
-  const mtprotoClient: any = { deletePublishedMessages: jest.fn() };
+  const mtprotoClient: any = {
+    deletePublishedMessages: jest.fn(({ messageIds }) => Promise.resolve(messageIds)),
+  };
   const sourceAccessService: any = { sourcesForChannel: jest.fn() };
   const encryptionService: any = { decrypt: jest.fn() };
   const telegramChannelAccessService: any = {
@@ -1511,7 +1513,7 @@ describe('TelegramAdSalesService', () => {
     jest
       .spyOn(service as any, 'deletePublishedPlacement')
       .mockRejectedValue(new Error('Telegram unavailable'));
-    prisma.telegramAdSalePlacement.update.mockResolvedValue({});
+    prisma.telegramAdSalePlacement.updateMany.mockResolvedValue({ count: 1 });
     const wake = jest.fn();
     scheduledTaskWakeNotifier.on('changed', wake);
     try {
@@ -1523,8 +1525,11 @@ describe('TelegramAdSalesService', () => {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
 
-    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith({
-      where: { id: 'placement-1' },
+    expect(prisma.telegramAdSalePlacement.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'placement-1',
+        workspaceId: 'ws-1',
+      }),
       data: {
         lastDeletionAttemptAt: new Date('2026-08-19T10:00:00.000Z'),
         lastDeletionError: 'Telegram unavailable',
@@ -1559,6 +1564,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(remove).toHaveBeenCalledWith('ws-1', 'placement-1', {
       notifyScheduler: false,
+      dueAt: new Date('2026-08-28T08:31:00.000Z'),
     });
   });
 
@@ -1864,6 +1870,7 @@ describe('TelegramAdSalesService', () => {
     await (service as any).deletePublishedPlacement('ws-1', 'placement-1');
 
     expect(mtprotoClient.deletePublishedMessages).toHaveBeenCalledWith({
+      keep: expect.any(Function),
       apiId: 123,
       apiHash: 'decrypted-api-hash',
       session: 'decrypted-session',
