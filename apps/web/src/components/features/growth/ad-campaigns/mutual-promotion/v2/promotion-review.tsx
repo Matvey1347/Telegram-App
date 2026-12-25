@@ -6,6 +6,7 @@ import type { ReviewBlock } from "@/components/ui/v2/step-window";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { SummaryAvatar, SummaryChannels, SummaryValue } from "../../../ad-sales/v2/new-sale/summary-value";
 import { estimateViews } from "../../cross-promotion-plan-summary";
+import { ownPromotionPost } from "../../own-promotion-publications";
 import { renderSelectedPromoDraft } from "../../promo-invite-template";
 import { describeChannels } from "./channel-picker";
 import { orderedPublications } from "./exits";
@@ -97,10 +98,36 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
     ].join("\n");
   };
   const side = direct ? say("Партнёр рекламирует", "The partner advertises") : say("Продвигаем", "We advertise");
-  const wholePost = (id: string) => {
+  /** What the partner is given. A post whose link is not there yet is not ready, so it is not shown as one. */
+  const partnerPost = (id: string) => {
     const source = sources[id];
+    if (!source?.link) return undefined;
     if (form.usesOwnPost) return hasCrossPromotionPostContent(form.ownPost) ? form.ownPost : undefined;
-    return source?.promo ? renderSelectedPromoDraft(source.promo, source.link?.url ?? "") : undefined;
+    return source.promo && renderSelectedPromoDraft(source.promo, source.link.url);
+  };
+  /** The posts of my channels, built as they are sent. Channels with links of their own get different posts. */
+  const ownPosts = () => {
+    const groups = new Map<string, { post: TelegramSystemBotPostDraft; ids: string[] }>();
+    for (const id of exits.publisherIds) {
+      const post = ownPromotionPost(form.usesOwnPost ? "CUSTOM" : "PROMO", form.ownPost, targets, ({ telegramChannelId }) => ({
+        promo: sources[telegramChannelId]?.promo, inviteLink: linkOf(telegramChannelId) }), id);
+      if (!post) continue;
+      const key = JSON.stringify(post), group = groups.get(key);
+      if (group) group.ids.push(id);
+      else groups.set(key, { post, ids: [id] });
+    }
+    return [...groups.values()];
+  };
+  const postRow = (id: string): ReactNode => {
+    const text = postText(id);
+    if (direct) return withPreview(text, title(id), partnerPost(id), channelOf(id));
+    const posts = ownPosts();
+    if (!posts.length) return text;
+    if (posts[0].ids.length === exits.publisherIds.length) return withPreview(text, title(id), posts[0].post, channelOf(posts[0].ids[0]));
+    return <><div>{text}</div>{posts.map(({ post, ids }) => {
+      const names = ids.map(title).join(", ");
+      return <div key={ids[0]}>{withPreview(names, names, post, channelOf(ids[0]))}</div>;
+    })}</>;
   };
   const creative: ReviewBlock[] = !direct && targets.length > 2
     ? [{ title: `${side}: ${channelsCount(copy, targets.length)}`, rows: targets.map((target) =>
@@ -109,7 +136,7 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
       title: `${direct ? say("У партнёра", "At the partner") : side}: ${title(target.telegramChannelId)}`,
       icon: face(target.telegramChannelId),
       rows: [
-        ...(postText(target.telegramChannelId) ? [[say("Пост", "Post"), withPreview(postText(target.telegramChannelId), title(target.telegramChannelId), wholePost(target.telegramChannelId), channelOf(target.telegramChannelId))] as const] : []),
+        ...(postText(target.telegramChannelId) ? [[say("Пост", "Post"), postRow(target.telegramChannelId)] as const] : []),
         [say("Ссылка", "Link"), links(target, say("не выбрана", "not chosen"))] as const,
       ],
     }));
