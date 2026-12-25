@@ -68,6 +68,7 @@ describe("post window of the day board", () => {
   const draftState = { status: "DRAFT", scheduledAt: null };
   it.each([
     ["someone else put the same draft here", refusal("Already going out"), here, here, "Already going out"],
+    ["it is too late", refusal("The post is about to go out and can no longer be replaced"), draftState, here, "no later than 5 minutes before"],
     ["the answer is lost and the old post is still scheduled", lost, here, here, "not confirmed"],
     ["the answer is lost and nothing took the place yet", lost, draftState, here, "not confirmed"],
     ["the server failed after the cancellation", new ApiStreamError("Bad gateway", { status: 502 }), draftState, here, "not confirmed"],
@@ -84,10 +85,14 @@ describe("post window of the day board", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it("asks to look into Telegram when an interrupted replacement is unclear", async () => {
-    api.managedPost.mockResolvedValue({ id: "p1", text: "Tea", imageUrls: [], mediaItems: [], lastError: "REPLACEMENT_UNCONFIRMED: check" });
+  it.each([
+    ["REPLACEMENT_UNCONFIRMED: check", false, "not confirmed to go out. Check the channel and the queue"],
+    ["NATIVE_SCHEDULE_MISSING", true, "did not go out: it was not found in Telegram"],
+  ])("says what to do when the post has the error %s", async (lastError, link, shown) => {
+    api.managedPost.mockResolvedValue({ id: "p1", text: "Tea", imageUrls: [], mediaItems: [], lastError });
     show();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Check the queue and the channel");
+    expect(await screen.findByRole("alert")).toHaveTextContent(shown);
+    expect(!!screen.queryByRole("link", { name: "Open the post" })).toBe(link);
   });
 
   it("says why ready posts with buttons are missing", async () => {

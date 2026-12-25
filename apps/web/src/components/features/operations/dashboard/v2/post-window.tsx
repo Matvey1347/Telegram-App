@@ -83,6 +83,14 @@ export function PostWindow({ item, channel, timezone, now, ru, close }: {
   const busy = move.isPending || remove.isPending || replacing;
   const failure = move.error ?? remove.error;
 
+  const missed = post.data?.lastError === "NATIVE_SCHEDULE_MISSING";
+  const trouble = post.data?.lastError?.startsWith("REPLACEMENT_UNCONFIRMED")
+    ? t("Замена прервалась, выход этого поста не подтверждён. Проверьте канал и очередь в Telegram. Система проверяет сама и не отправит пост, пока это неясно.",
+      "The replacement was interrupted, and this post is not confirmed to go out. Check the channel and the queue in Telegram. The system keeps checking and does not send the post until this is clear.")
+    : missed
+      ? t("Пост не вышел: в Telegram его не нашли. Проверьте канал и очередь; если поста там нет, поставьте его снова.",
+        "The post did not go out: it was not found in Telegram. Check the channel and the queue; if it is not there, schedule it again.")
+      : null;
   const photo = post.data?.imageUrls?.[0];
   const text = telegramPreviewPlainText(post.data?.text ?? "").replace(/\s+/g, " ").trim();
   const action = (key: Action, Icon: LucideIcon, label: string) => <button type="button" className={styles.action} aria-expanded={open === key}
@@ -103,10 +111,7 @@ export function PostWindow({ item, channel, timezone, now, ru, close }: {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {photo && <img src={photo} alt="" loading="lazy" />}
       </div>
-      {post.data?.lastError?.startsWith("REPLACEMENT_UNCONFIRMED") && <p role="alert" className={styles.failure}>
-        {t("Замена прервалась, и в Telegram неясно, стоит ли этот пост в очереди. Проверьте очередь и канал: сам он не отправится, пока это не ясно.",
-          "The replacement was interrupted, and it is unclear whether Telegram still has this post. Check the queue and the channel: it is not sent until this is clear.")}
-      </p>}
+      {trouble && <p role="alert" className={styles.failure}>{trouble}</p>}
       {post.data && action("preview", Eye, t("Посмотреть превью", "See the preview"))}
       {open === "preview" && post.data && <TelegramPostPreview compact channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl}
         text={post.data.text ?? ""} imageUrls={post.data.imageUrls ?? []} mediaItems={post.data.mediaItems} buttonRows={post.data.buttonRows ?? undefined} />}
@@ -129,7 +134,7 @@ export function PostWindow({ item, channel, timezone, now, ru, close }: {
       </div>}
       {/* The schedule stream refuses with a plain Error that already carries the reason. */}
       {failure && <p role="alert" className={styles.failure}>{isAxiosError(failure) ? apiErrorMessage(failure) : failure.message}</p>}
-      {!own && <Link href={buildTelegramPostsUrl({ channelId, postId, postView: "editor" })} prefetch={false}>{t("Открыть пост", "Open the post")}</Link>}
+      {(!own || missed) && <Link href={buildTelegramPostsUrl({ channelId, postId, postView: "editor" })} prefetch={false}>{t("Открыть пост", "Open the post")}</Link>}
     </div>
   </Modal>;
 }

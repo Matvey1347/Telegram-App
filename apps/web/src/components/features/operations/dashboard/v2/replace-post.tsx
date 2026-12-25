@@ -33,7 +33,10 @@ export function ReplacePost({ postId, channelId, at, channel, ru, onBusy, onSett
       try {
         await telegramChannelsApi.replaceScheduledPost(channelId, postId, { draftId: draft.id, draftUpdatedAt: draft.updatedAt, scheduledAt: at });
       } catch (error) {
-        if (isAnsweredRefusal(error)) throw error;
+        if (isAnsweredRefusal(error)) throw /about to go out/.test((error as Error).message)
+          ? new Error(t("Менять уже поздно: пост вот-вот выйдет. Пост из очереди Telegram можно заменить не позже чем за 5 минут до выхода.",
+            "It is too late to replace: the post is about to go out. A post in the Telegram queue can be replaced no later than 5 minutes before its time."))
+          : error;
         // The answer was lost. Only both halves together are a finished replacement: someone else
         // could have put this draft here, and an interrupted one still has the old post scheduled.
         const [post, old] = await Promise.all([draft.id, postId].map((id) => telegramChannelsApi.managedPost(channelId, id).catch(() => null)));
