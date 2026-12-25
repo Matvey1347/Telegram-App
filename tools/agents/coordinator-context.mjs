@@ -6,11 +6,13 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { claudeSessions, classifyCwd, codexSessions, DELEGATED_PROMPT } from "./usage-collect.mjs";
 
-// Tokens a coordinator may add to its first request. A new thread already starts
-// at about 52k and is past 80k once it has read the handoff, so a limit on the
-// whole prompt made every successor hand off in its first turn (#9874).
-export const COORDINATOR_CONTEXT_LIMIT = 100_000;
-export const COORDINATOR_CONTEXT_CEILING = 180_000; // whatever the start was
+// Tokens a coordinator may add to its start (`start` in usage-collect.mjs: about
+// 85k once the tool list has arrived). A move costs a new start and a written
+// handoff, so the cheapest limit is far above the start: a model of the price per
+// request puts it near 250k (#10000). A smaller one sent threads in circles (#9874).
+export const COORDINATOR_CONTEXT_GROWTH = 165_000;
+export const COORDINATOR_CONTEXT_CEILING = 250_000; // whatever the start was
+export const COORDINATOR_CONTEXT_LIMIT = 100_000; // the whole prompt, when the start is unknown
 const DAY_MS = 24 * 3600 * 1000;
 // Tiers that start new executor work. Reviews, quick searches and critical
 // (publication, money) launches are never held.
@@ -19,7 +21,7 @@ const HELD_TIERS = new Set(["standard", "complex"]);
 // The largest allowed last prompt for a session that started at `start` tokens.
 // An unknown start leaves the plain limit.
 export const contextLimit = (start) =>
-  start > 0 ? Math.min(start + COORDINATOR_CONTEXT_LIMIT, COORDINATOR_CONTEXT_CEILING) : COORDINATOR_CONTEXT_LIMIT;
+  start > 0 ? Math.min(start + COORDINATOR_CONTEXT_GROWTH, COORDINATOR_CONTEXT_CEILING) : COORDINATOR_CONTEXT_LIMIT;
 
 const k = (n) => `${Math.round(n / 1000)}k`;
 
@@ -40,7 +42,7 @@ export function overLimitCoordinators(spend, { limit: fixed, now = Date.now(), a
 }
 
 export function contextLine(over) {
-  if (!over.length) return `Контекст координатора в норме (лимит: старт треда + ${k(COORDINATOR_CONTEXT_LIMIT)}, не выше ${k(COORDINATOR_CONTEXT_CEILING)} токенов).`;
+  if (!over.length) return `Контекст координатора в норме (лимит: старт треда + ${k(COORDINATOR_CONTEXT_GROWTH)}, не выше ${k(COORDINATOR_CONTEXT_CEILING)} токенов).`;
   const top = over[0];
   return `Контекст координатора ${k(top.context)} > ${k(top.limit)}: передача по скиллу handoff в docs/agents/COORDINATOR_HANDOFF.md и новый тред (${over.length}).`;
 }
