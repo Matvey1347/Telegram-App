@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
 describe('TelegramPublicationSchedulesService', () => {
@@ -158,12 +159,43 @@ describe('TelegramPublicationSchedulesService', () => {
         publishedAt: null,
       },
     ]);
+    // Sold, but its post is not written yet.
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      {
+        telegramChannelId: 'channel-2',
+        scheduledAt: new Date('2026-10-24T05:00:00.000Z'),
+      },
+    ]);
 
-    const rows = await service.occurrencesByChannels('user-1', {
+    const query = {
       channelIds: 'channel-1,channel-2,channel-3',
       from: '2026-10-24T00:00:00.000Z',
       to: '2026-10-26T00:00:00.000Z',
-    });
+    };
+    const read = (...permissionKeys: string[]) =>
+      new TelegramPublicationSchedulesController(service, {
+        context: () =>
+          Promise.resolve({
+            featureIds: ['channels', 'adSales.sales'],
+            permissionKeys,
+            isOwner: false,
+          }),
+      } as never).occurrences({ sub: 'user-1' } as never, query);
+    // Everybody sees that the ad slot is taken; that a sale took it, only those who may see the sales.
+    const hidden = [
+      await read('channels.view'),
+      await read('adSales.sales.view', 'adSales.sales.editOwn'),
+    ];
+    expect(JSON.stringify(hidden)).not.toContain('adSold');
+    for (const answer of hidden)
+      expect(answer['channel-2']?.[0]).toMatchObject({
+        state: 'OCCUPIED',
+        postId: null,
+        postTitle: null,
+      });
+    prisma.telegramManagedPost.findMany.mockClear();
+
+    const rows = await read('adSales.sales.view', 'adSales.sales.editAny');
     expect(rows['channel-1']).toEqual([
       expect.objectContaining({
         scheduledAt: '2026-10-24T05:00:00.000Z',
@@ -172,7 +204,10 @@ describe('TelegramPublicationSchedulesService', () => {
       }),
       expect.objectContaining({ scheduledAt: '2026-10-25T06:00:00.000Z' }),
     ]);
-    expect(rows['channel-2']).toHaveLength(2);
+    expect(rows['channel-2']?.map((row) => row.adSold)).toEqual([
+      true,
+      undefined,
+    ]);
     expect(rows['channel-2']?.[0]?.postId).toBeNull();
     expect(rows['channel-3']).toEqual([]);
     expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(1);

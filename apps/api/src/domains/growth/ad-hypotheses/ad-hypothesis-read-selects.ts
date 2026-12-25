@@ -1,4 +1,5 @@
 import { WorkspaceService } from '../../../common/workspace.service';
+import { COUNTED_LINK_SELECT } from '../ad-campaigns/ad-campaign-effective-windows';
 
 export const AD_HYPOTHESIS_DETAIL_INCLUDE = {
   assignedMember: WorkspaceService.assignedMemberInclude,
@@ -9,7 +10,6 @@ export const AD_HYPOTHESIS_DETAIL_INCLUDE = {
     include: {
       adCampaign: {
         include: {
-          _count: { select: { inviteLinkWindows: true } },
           assignedMember: WorkspaceService.assignedMemberInclude,
           telegramChannel: {
             include: {
@@ -26,15 +26,12 @@ export const AD_HYPOTHESIS_DETAIL_INCLUDE = {
           },
           inviteLinks: {
             select: {
-              id: true,
+              ...COUNTED_LINK_SELECT,
               telegramChannelId: true,
               adCampaignId: true,
               name: true,
               url: true,
-              joinedCount: true,
-              requestedCount: true,
               isRevoked: true,
-              lastSyncedAt: true,
               createdAt: true,
               updatedAt: true,
               creatorTelegramUserId: true,
@@ -126,7 +123,7 @@ export const AD_HYPOTHESIS_LIST_SELECT = {
               stopCpa: true,
             },
           },
-          inviteLinks: { select: { id: true, joinedCount: true, requestedCount: true } },
+          inviteLinks: { select: COUNTED_LINK_SELECT },
           advertisingTelegramChannels: {
             select: {
               telegramChannel: { select: { title: true, username: true } },

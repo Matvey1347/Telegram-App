@@ -40,6 +40,8 @@ const money: Record<keyof typeof en, string> = {
   "money.expenseCategory": "{name}, расход",
   "money.period": "Период",
   "money.from": "С",
+  "money.anyDate": "Любая дата",
+  "money.saved": "Сохранено",
   "money.to": "По",
   "money.incomeOnly": "только доходы",
   "money.expensesOnly": "только расходы",

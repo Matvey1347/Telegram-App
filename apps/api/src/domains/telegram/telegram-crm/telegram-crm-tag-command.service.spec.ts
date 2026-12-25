@@ -46,6 +46,61 @@ describe('TelegramCrmTagCommandService', () => {
     expect(events.emit).toHaveBeenCalledTimes(1);
   });
 
+  it('adds a tag to a dialog without removing the tags it has by now', async () => {
+    const row = (id: string) => ({ id, name: id, color: null, emoji: null, systemKey: null, audienceKey: null });
+    const tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dialog' }]),
+      telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue({ contactId: null }) },
+      telegramAdvertiserTag: {
+        findMany: jest.fn().mockResolvedValueOnce([row('tag-b')]).mockResolvedValueOnce([row('tag-a'), row('tag-b')]),
+      },
+      telegramCrmConversationTagAssignment: {
+        findMany: jest.fn().mockResolvedValue([{ tagId: 'tag-a' }]),
+        deleteMany: jest.fn(),
+        createMany: jest.fn(),
+      },
+    };
+    const service = new TelegramCrmTagCommandService({
+      $transaction: (work: (db: typeof tx) => unknown) => work(tx),
+    } as never, {
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      scope: jest.fn().mockResolvedValue({}),
+    } as never);
+
+    const assigned = await service.addConversationTags('user-1', 'dialog', { tagIds: ['tag-b'] });
+    expect(assigned.map(({ id }) => id)).toEqual(['tag-a', 'tag-b']);
+    expect(tx.telegramCrmConversationTagAssignment.deleteMany).not.toHaveBeenCalled();
+    expect(tx.telegramCrmConversationTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ workspaceId: 'workspace-1', conversationId: 'dialog', tagId: 'tag-b' }],
+      skipDuplicates: true,
+    });
+  });
+
+  it('adds a tag to the client of a linked dialog and keeps the others', async () => {
+    const tx = {
+      $executeRaw: jest.fn(),
+      telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue({ contactId: 'contact-1', contact: { ownerMemberId: null } }) },
+      telegramAdvertiserTag: { findMany: jest.fn().mockResolvedValue([{ id: 'tag-b' }]) },
+      telegramAdvertiserTagAssignment: { deleteMany: jest.fn(), createMany: jest.fn() },
+    };
+    const service = new TelegramCrmTagCommandService({
+      $transaction: (work: (db: typeof tx) => unknown) => work(tx),
+      telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue({ id: 'contact-1', workspaceId: 'workspace-1', ownerMemberId: null, archivedAt: null }) },
+      telegramAdvertiserTag: { findMany: jest.fn().mockResolvedValue([]) },
+    } as never, {
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      scope: jest.fn().mockResolvedValue({}),
+      context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'member-1' }),
+      can: jest.fn().mockResolvedValue(true),
+      requireOwnOrAny: jest.fn(),
+    } as never);
+
+    await service.addConversationTags('user-1', 'dialog', { tagIds: ['tag-b'] });
+    expect(tx.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalled();
+    expect(tx.telegramAdvertiserTagAssignment.deleteMany).not.toHaveBeenCalled();
+  });
+
   it('deletes a workspace tag and remembers removal of a built-in audience tag', async () => {
     const remove = jest.fn().mockResolvedValue({ audienceKey: 'внеш' });
     const upsert = jest.fn();
