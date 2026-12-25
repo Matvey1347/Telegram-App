@@ -3,7 +3,7 @@ id: 9991
 title: "Мастер продажи рекламы: лишние «Created successfully.» и «4 подписчиков»"
 project: nexeloq
 stage: 2
-status: ready
+status: queued
 order: 9991
 depends: []
 origin: agent
