@@ -113,6 +113,19 @@ describe('SystemBotBrandingStartupService', () => {
     },
   );
 
+  it('does not touch the bot on a stand with a closed transport', async () => {
+    const previous = process.env.TELEGRAM_TRANSPORT_DISABLED;
+    process.env.TELEGRAM_TRANSPORT_DISABLED = 'true';
+    try {
+      await service.onModuleInit();
+      expect(botApi.setMyProfilePhoto).not.toHaveBeenCalled();
+      expect(prisma.telegramConfiguredBotAvatar.upsert).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.TELEGRAM_TRANSPORT_DISABLED;
+      else process.env.TELEGRAM_TRANSPORT_DISABLED = previous;
+    }
+  });
+
   it('does not save a hash if Telegram rejects the photo', async () => {
     botApi.setMyProfilePhoto.mockRejectedValue(
       new Error('Telegram unavailable'),
