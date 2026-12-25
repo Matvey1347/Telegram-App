@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "@/components/navigation/link";
-import { useState, type DragEvent } from "react";
+import { useCallback, useState, type DragEvent } from "react";
 import { Plus } from "lucide-react";
-import { Button, StatusPill } from "@/components/ui/v2/primitives";
+import { Button, Modal, StatusPill } from "@/components/ui/v2/primitives";
+import { chosenFormat } from "@/components/features/operations/dashboard/v2/day-calendar-model";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "../../telegram/telegram-entity-avatar";
 import { groupDealEvents, dealGroupAmount } from "../publication-calendar-deal-groups";
-import { offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
+import { calendarWeek } from "./calendar-week";
+import { calendarCopy } from "./calendar-copy";
+import { isOpenSlot, offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
 import s from "./calendar-views.module.css";
 
 export type ViewProps = {
-  withPosts?: boolean;
   ru: boolean; now: number; period: Period; today: string; day: string; days: string[];
   channels: Channel[]; allChannels?: Channel[]; partial?: boolean; data: Map<string, Day>; kind?: Event["kind"];
   select: (day: string) => void; showDay: (day: string) => void;
@@ -88,8 +90,9 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
         <Link aria-label={c.title} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
         <div className="min-w-0"><b>{c.title}</b><div className={s.places}>
           {items.map(item => "state" in item ?
-            <button key={item.slotId} data-warning={item.top} onClick={() => p.add(d,item)}>
-              {item.time}{item.top && (ru ? " топ" : " top")}</button> :
+            <button key={item.slotId} data-warning={item.top} disabled={!isOpenSlot(item,p.now)}
+              onClick={() => { if (isOpenSlot(item,Date.now())) p.add(d,item); }}>
+              {item.time}{item.state==="OCCUPIED" ? " · "+calendarCopy(ru).occupied : item.top && (ru ? " топ" : " top")}</button> :
             <button key={item.id} data-kind={tone(item)} data-past={Date.parse(item.scheduledAt)<=p.now} onClick={() => p.open([item])}>
               <b>{item.time}</b> {item.title}</button>)}
           {!p.partial && !items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
@@ -105,8 +108,12 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
 
 export function CalendarViews(p: ViewProps) {
   const { days, day, period, ru, today } = p;
-  const [past,setPast] = useState(false);
-  const [expanded,setExpanded] = useState<string[]>([]);
+  const focusDay = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const current = node.querySelector<HTMLElement>('[data-current="true"]');
+    if (current) node.scrollLeft = current.getBoundingClientRect().left - node.getBoundingClientRect().left - 6;
+  }, []);
+  const [choices,setChoices] = useState<{day:string;group:Event[]}[]>([]);
   const [drag,setDrag] = useState<Event>();
   const [over,setOver] = useState("");
   const drop = (d: string) => ({
@@ -118,65 +125,63 @@ export function CalendarViews(p: ViewProps) {
       setOver(""); setDrag(undefined);
     },
   });
-  const list = (d: string) => {
-    const { groups,slots } = entries(p,d);
-    const free = slots.filter(slot => !slot.top).length;
-    const posts = p.kind ? [] : groups.flat().filter(e => e.kind === "CONTENT");
-    const rows = posts.length ? groups.filter(([e]) => e.kind !== "CONTENT") : groups;
-    const all = expanded.includes(d);
-    const missing = p.channels.length - new Set(posts.map(e=>e.channelId)).size;
-    const showEmpty = !p.partial && p.withPosts && d>=today && (!p.kind || p.kind==="CONTENT") &&
-      !groups.some(([e])=>e.kind==="CONTENT");
-    const row = (group: Event[], regular = false) => {
-      const first = group[0], kind = first.kind;
-      const channels = p.channels.filter(c => group.some(e => e.channelId === c.id));
-      const movable = !regular && (group.length === 1 || kind === "VP") && group.every(p.canMove);
-      const title = regular ? (ru ? "Обычные посты: " : "Regular posts: ") + group.length : first.title;
-      const past = group.every(e => Date.parse(e.scheduledAt) <= p.now);
-      const alert = group.some(e=>e.conflict) ? (ru?"топ пересекается":"overlap") :
-        group.some(e=>e.placement?.violation) ? (ru?"формат нарушен":"format broken") : "";
-      return <button key={first.id} className={s.event} data-kind={tone(first)} data-regular={regular}
-        data-past={past} draggable={movable}
-        onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
-        onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => p.open(group)}>
-        <span className={s.time}>{first.time}{regular && group.at(-1)?.time!==first.time && <small>{group.at(-1)?.time}</small>}</span>
-        <Mosaic channels={channels}/>
-        <span className={s.info}><b>{title || (ru?"Без названия":"Untitled")}</b><small>
-          {alert && <><strong>{alert}</strong> · </>}
-          {!p.partial && regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
-          {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
-          {formatAd(first) && " · " + formatAd(first)}
-        </small></span>
-        {!regular && <EventPill event={first} ru={ru}/>}
-      </button>;
-    };
-    return <section key={d} {...drop(d)} className={s.date} data-current={period==="week" && today===d} data-old={d<today} aria-label={dateLabel(d,ru)}>
-      <div className={s.head}><h2><span>{heading(d,today,ru)}</span><span>{dateLabel(d,ru,{weekday:"short"})} <b>{+d.slice(-2)}</b></span></h2>
-        {d>=today && <button onClick={() => p.showDay(d)}>{free ? (ru?"свободно ":"free ")+free : (ru?"добавить":"add")}</button>}
-      </div>
-      {rows.slice(0,all?undefined:8).map(group => row(group))}
-      {rows.length>8 && <button className={s.more} onClick={() => setExpanded(all?expanded.filter(x=>x!==d):[...expanded,d])}>
-        {all ? (ru?"Свернуть":"Less") : (ru?"Ещё ":"More ")+(rows.length-8)}</button>}
-      {!!posts.length && row(posts,true)}
-      {showEmpty && <button className={s.event} data-kind="empty" onClick={()=>p.showDay(d)}>
-        <span className={s.time}/><Mosaic channels={p.channels}/>
-        <span className={s.info}><b>{ru?"Постов нет":"No posts"}</b><small>{ru?counted(missing,["канал","канала","каналов"]):missing+" channels"}</small></span><small>{ru?"добавить":"add"}</small>
-      </button>}
-      {!p.partial && !showEmpty && !groups.length && <p>{d<today ? (ru?"Ничего не было":"Nothing published") : (ru?"Ничего не выходит":"Nothing scheduled")}</p>}
-    </section>;
-  };
-  if (period==="week") {
-    const old = days.filter(d=>d<today);
-    const cut = days.includes(today) && old.length>0;
-    const count = old.reduce((n,d)=>n+planned(p,d).length,0);
-    return <div className={s.week} data-cut={cut&&!past}>
-      {cut && <button className={s.more} aria-expanded={past} onClick={()=>setPast(!past)}>
-        {past ? (ru?"Спрятать прошедшие дни":"Hide past days") : (ru?"Прошедшие дни: ":"Past days: ")+(count ? (ru?counted(count,["выход","выхода","выходов"]):count+" releases") : ru?"пусто":"empty")}</button>}
-      {days.map(list)}
+  const week = (dates: string[]) => {
+    const start = (new Date(dates[0]).getUTCDay()+6)%7+1;
+    const columns = dates.map(day=>({day,...entries(p,day)}));
+    const tiles = calendarWeek(columns,!p.kind);
+    const copy = calendarCopy(ru);
+    return <div key={dates[0]} className={s.week}>
+      {columns.map(({day:d,slots},i)=>{
+        const free = slots.filter(slot=>isOpenSlot(slot,p.now) && !slot.top).length;
+        return <section key={d} {...drop(d)} style={{gridColumn:start+i,gridRow:1}} className={s.date}
+          data-current={today===d} data-old={d<today} aria-label={dateLabel(d,ru)}>
+          <button className={s.head} onClick={()=>p.showDay(d)}>
+            <b>{dateLabel(d,ru,{weekday:"short"})} {+d.slice(-2)}</b>
+            {free ? <span>{copy.freeCount} {free}</span> : d>=today && <Plus size={15} aria-label={copy.add}/>}
+          </button>
+        </section>;
+      })}
+      {tiles.map(({column,end,row,slots,releases,regular=false})=>{
+        const d = dates[column];
+        const style = {gridColumn:(start+column)+" / span "+(end-column+1),gridRow:row};
+        if (slots.length) {
+          const occupied = slots.filter(slot=>slot.state==="OCCUPIED").length;
+          const available = slots.filter(slot=>isOpenSlot(slot,p.now));
+          const top = available.filter(slot=>slot.top).length;
+          const free = available.length-top;
+          const counts = [free && copy.free+" "+free, occupied && copy.occupied+" "+occupied, top && copy.top+" "+top]
+            .filter(Boolean).join(" · ") || copy.past;
+          return <button key={slots[0].scheduledAt} {...drop(d)} style={style} className={s.slot}
+            disabled={!available.length} aria-label={slots[0].time+" · "+copy.adSlot+" · "+counts}
+            onClick={()=>p.showDay(d)}><b>{slots[0].time}</b> {counts}</button>;
+        }
+        const group = releases.flatMap(r=>r.group);
+        const first = group[0], kind = first.kind;
+        const channels = p.channels.filter(c => group.some(e => e.channelId === c.id));
+        const movable = releases.length===1 && !regular && (group.length===1 || kind==="VP") && group.every(p.canMove);
+        const title = regular ? (ru ? "Обычные посты: " : "Regular posts: ") + group.length : first.title;
+        const past = group.every(e => Date.parse(e.scheduledAt) <= p.now);
+        const formats = [...new Set(group.map(e=>e.placement && chosenFormat(e.placement,ru)).filter(Boolean))].join(", ");
+        const alert = group.some(e=>e.conflict) ? (ru?"топ пересекается":"overlap") :
+          group.some(e=>e.placement?.violation) ? (ru?"формат нарушен":"format broken") : "";
+        return <button key={first.id} {...drop(d)} style={style} className={s.event} data-kind={tone(first)} data-regular={regular}
+          data-past={past} draggable={movable} title={title}
+          onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
+          onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => releases.length>1 ? setChoices(releases) : p.open(group)}>
+          <span className={s.time}>{[...new Set(releases.map(r=>r.group[0].time))].join(" · ")}{regular && group.at(-1)?.time!==first.time && <small>{group.at(-1)?.time}</small>}</span>
+          <Mosaic channels={channels}/>
+          <span className={s.info}><b>{title || (ru?"Без названия":"Untitled")}</b><small>
+            {alert && <><strong>{alert}</strong> · </>}
+            {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
+            {formats && " · " + formats}
+          </small></span>
+          {!regular && <EventPill event={first} ru={ru}/>}
+        </button>;
+      })}
     </div>;
-  }
+  };
   const strip = period==="day", compact = period==="threeMonths";
-  const grid = (dates: string[]) => <div className={s.grid} data-strip={strip} data-large={!strip&&!compact}>
+  const grid = (dates: string[]) => <div className={s.grid} data-strip={strip}>
     {!strip && Array.from({length:7},(_,i)=><small key={i}>{dateLabel(offset("2024-01-01",i),ru,{weekday:"short"})}</small>)}
     {dates.map((d,i)=>{
       const groups = planned(p,d);
@@ -185,18 +190,25 @@ export function CalendarViews(p: ViewProps) {
         aria-current={day===d?"date":undefined} aria-label={dateLabel(d,ru)+": "+groups.length} onClick={()=>p.select(d)}>
         {strip && <small>{dateLabel(d,ru,{weekday:"short"})}</small>}<b>{+d.slice(-2)}</b>
         <span className={s.dots}>{groups.slice(0,strip?3:4).map(([e])=><i key={e.id} data-kind={tone(e)}/>)}</span>
-        {!strip&&!compact && <span className={s.lines}>{groups.slice(0,2).map(([e])=><span key={e.id} data-kind={tone(e)}>{e.time} {e.title}</span>)}
-          {groups.length>2 && <small>{ru?"ещё ":"more "}{groups.length-2}</small>}</span>}
       </button>;
     })}
   </div>;
   if (strip) return <>{grid(days)}<ChannelDay p={p} d={day}/></>;
   const sales = !p.partial && period==="month" ? days.flatMap(d=>entries(p,d).groups.flat().filter(e=>e.placementAmount)) : [];
   const total = sales.length && dealGroupAmount(sales.map(e=>({...e,dealAmount:undefined})));
+  const weeks: string[][] = [];
+  for (const d of days) {
+    if (!weeks.length || new Date(d).getUTCDay()===1) weeks.push([]);
+    weeks.at(-1)!.push(d);
+  }
   return <>
     {compact ? <div className={s.months}>{days.filter(d=>d.endsWith("-01")).map(m=>
-      <div key={m}><h2>{dateLabel(m,ru,{month:"long"})}</h2>{grid(days.filter(d=>d.slice(0,7)===m.slice(0,7)))}</div>)}</div> : grid(days)}
+      <div key={m}><h2>{dateLabel(m,ru,{month:"long"})}</h2>{grid(days.filter(d=>d.slice(0,7)===m.slice(0,7)))}</div>)}</div> : <div key={days[0]} ref={focusDay} className={s.scroller}>{weeks.map(week)}</div>}
     {!!total && <p className="mb-3 text-sm text-neutral-500">{ru?"Реклама этого месяца: продано на ":"Ads sold this month: "}<DisplayMoneyAmounts amounts={total.amounts}/></p>}
-    {list(day)}
+    {compact && <ChannelDay p={p} d={day}/>}
+    {!!choices.length && <Modal open onClose={()=>setChoices([])} title={calendarCopy(ru).releases}>
+      {choices.map(({day,group})=><Button className="w-full mb-2" variant="secondary" key={group[0].id}
+        onClick={()=>{setChoices([]);p.open(group);}}>{dateLabel(day,ru)} · {group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>c.title).join(", ")}</Button>)}
+    </Modal>}
   </>;
 }

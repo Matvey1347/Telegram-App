@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import "@/components/ui/v2/dialog-test";
 import { CalendarViews } from "./calendar-views";
 import { calendarDays } from "./calendar-data";
 
@@ -63,4 +64,43 @@ it("mutes what is already out, never blames an ad for having no post and leaves 
   expect(row(/^09:00 Early/)).toHaveAttribute("data-past","true");
   expect(row(/^18:00 Late/)).toHaveAttribute("data-kind","due");
   expect(row(/^2 января: 4$/)).toBeVisible();
+});
+
+it.each(["week","threeWeeks","month"] as const)("shows slot availability and a continuous card per deal or VP in %s",period=>{
+  const day="2030-01-02", next="2030-01-03";
+  const event={id:"vp",kind:"VP" as const,title:"Partner",crossPromotionPlanId:"plan",publicationId:"p",
+    channelId:"a",slotId:null,time:"10:00",scheduledAt:day+"T10:00:00Z"};
+  const sale={...event,id:"sale",kind:"AD" as const,title:"Shop",adSaleId:"s",time:"12:00",scheduledAt:day+"T12:00:00Z"};
+  const vp2={...event,id:"vp2",publicationId:"p2",scheduledAt:next+"T10:00:00Z"};
+  const sale2={...sale,id:"sale2",scheduledAt:next+"T13:00:00Z",time:"13:00"};
+  const slot={slotId:"slot",kind:"AD" as const,title:"",channelId:"a",time:"14:00",scheduledAt:day+"T14:00:00Z",
+    state:"AVAILABLE" as const,timezone:"UTC",top:false};
+  const open=vi.fn(),showDay=vi.fn();
+  render(<CalendarViews period={period} now={Date.parse(day)} days={calendarDays(period,day)} day={day} today={day} ru={false}
+    channels={[{id:"a",title:"A"},{id:"b",title:"B"}]} data={new Map([
+      [day,{events:[event,{...event,id:"other",channelId:"b"},sale],slots:[slot,{...slot,channelId:"b",state:"OCCUPIED" as const}]}],
+      [next,{events:[vp2,sale2],slots:[]}],
+    ])} select={vi.fn()} open={open} showDay={showDay} add={vi.fn()} canMove={()=>true} move={vi.fn()}/>);
+  expect(screen.getAllByRole("region")).toHaveLength(period==="week"?7:period==="month"?31:21);
+  fireEvent.click(screen.getByRole("button",{name:/14:00.*Available 1.*Occupied 1/}));
+  expect(showDay).toHaveBeenCalledWith(day);
+  expect(screen.getAllByText("Shop")).toHaveLength(1);
+  fireEvent.click(screen.getByText("Partner"));
+  fireEvent.click(screen.getByRole("button",{name:/3 January.*10:00/}));
+  expect(open).toHaveBeenCalledWith([vp2]);
+});
+
+it("does not offer expired or anonymous slots, or merge unrelated bookings across a gap",()=>{
+  const day="2030-01-02", later="2030-01-04";
+  const event={id:"sale",kind:"AD" as const,title:"Shop",adSaleId:"first",channelId:"a",slotId:null,time:"10:00",scheduledAt:day+"T10:00:00Z"};
+  const slot={slotId:"slot",kind:"AD" as const,title:"",channelId:"a",time:"11:00",scheduledAt:day+"T11:00:00Z",
+    state:"AVAILABLE" as const,timezone:"UTC",top:false};
+  render(<CalendarViews period="week" now={Date.parse(day+"T12:00:00Z")} days={calendarDays("week",day)} day={day} today={day} ru={false}
+    channels={[{id:"a",title:"A"}]} data={new Map([
+      [day,{events:[event,{...event,id:"other",adSaleId:"second"}],slots:[slot]}],
+      [later,{events:[{...event,id:"later",scheduledAt:later+"T10:00:00Z"}],slots:[{...slot,state:"OCCUPIED" as const,scheduledAt:later+"T11:00:00Z"}]}],
+    ])} select={vi.fn()} open={vi.fn()} showDay={vi.fn()} add={vi.fn()} canMove={()=>true} move={vi.fn()}/>);
+  expect(screen.getAllByText("Shop")).toHaveLength(3);
+  expect(screen.getByRole("button",{name:/11:00.*Time passed/})).toBeDisabled();
+  expect(screen.getByRole("button",{name:/11:00.*Occupied 1/})).toBeDisabled();
 });
