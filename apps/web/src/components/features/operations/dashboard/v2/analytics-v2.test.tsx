@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardComparison } from "@telegram-system/shared";
 import { getDashboardComparison, getDashboardSummary, workspaceMembersApi, type DashboardSummary, type WorkspaceInfo } from "@/lib/api";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AnalyticsV2 } from "./analytics-v2";
 import { requestsText } from "./analytics-money";
@@ -86,6 +87,12 @@ describe("v2 Analytics", () => {
     expect(row).toHaveAttribute("href", "/workspace-members");
     expect(row).toHaveTextContent(/all time3,000\.5 \$/);
     expect(within(row).getByRole("img", { name: "Bob, Ann" })).toBeVisible();
+  });
+
+  it("keeps /new when the investors row opens the team page", async () => {
+    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000)]);
+    show(<NewDesignNavigation active>{page}</NewDesignNavigation>);
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveAttribute("href", "/new/workspace-members");
   });
 
   it("does not ask for the investors for a role that may only add finance records", async () => {

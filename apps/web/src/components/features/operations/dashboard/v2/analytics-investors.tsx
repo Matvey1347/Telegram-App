@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { Amount } from "@/components/ui/v2/amount";

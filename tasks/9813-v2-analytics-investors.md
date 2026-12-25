@@ -3,10 +3,10 @@ id: 9813
 title: "Аналитика v2: «Кто сколько вложил» и суммы как в «Деньгах»"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9748]
-links: "PR #2054"
+links: "PR #2054, PR #2091"
 origin: owner
 estimate: 1
 ---

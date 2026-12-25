@@ -496,6 +496,15 @@ test("anonymous t3-* threads whose first prompt is an executor task count as dev
   assert.equal(out.coordination.usd, 0);
 });
 
+test("a t3-* thread whose brief is a pasted task file belongs to that task, not to coordination", () => {
+  const cwd = "/Users/x/.t3/worktrees/Telegram-App/t3-b1e58209-0123456789abcdef";
+  const file = "---\nid: 9872\ntitle: \"ВП\"\nstatus: accepting\n---\nТекст";
+  const taskIds = new Set([9872]);
+  for (const prompt of [file, `[T3 Code: the agent in T3 thread "mcp:1" sent this message, not the user.]\n\n${file}`])
+    assert.deepEqual(classifyCwd(cwd, { prompt, taskIds }), { task: 9872, role: "impl" });
+  assert.equal(classifyCwd(cwd, { prompt: `Ты координатор. Пример задачи:\n${file}`, taskIds }).role, "coordination");
+});
+
 test("codex sessions keep the first real user prompt so executor t3-* threads are not coordinators", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-prompt-"));
   const day = join(home, "2026", "12", "17");
@@ -537,4 +546,34 @@ test("collect with a base reuses its spend and still sees limits reported after 
   assert.equal(pct(next, DIMA), 30, "older readings come from the base");
   assert.deepEqual(next.perTask, base.perTask);
   assert.deepEqual(next.accounts, collect({ home, config, tasks, now: at("2026-12-11T10:06:00Z") }).accounts, "same limits as a full read");
+});
+
+test("the last seven days are counted per request, apart from the whole history", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-recent-"));
+  const now = Date.parse("2026-12-25T12:00:00Z");
+  const [old, fresh] = ["2026-12-10T10:00:00Z", "2026-12-24T10:00:00Z"];
+  const claude = join(home, ".claude", "projects", "p");
+  const codex = join(home, ".codex", "sessions", "2026", "12", "10");
+  for (const dir of [claude, codex]) mkdirSync(dir, { recursive: true });
+  const request = (cwd, id, timestamp, input) => JSON.stringify({ type: "assistant", cwd, timestamp,
+    message: { id, model: "claude-opus-5-6", usage: { input_tokens: input, output_tokens: 0 } } });
+  const coord = "/w/Telegram-App";
+  const worker = "/w/.t3/worktrees/Telegram-App/r1-x-0123456789abcdef";
+  // One coordinator session spans both periods: only its fresh request is recent.
+  writeFileSync(join(claude, "c.jsonl"), [request(coord, "1", old, 3_000_000), request(coord, "2", fresh, 1_000_000)].join("\n"));
+  writeFileSync(join(claude, "w.jsonl"), request(worker, "3", fresh, 2_000_000));
+  const turn = (timestamp, input, total) => ({ type: "event_msg", timestamp, payload: { type: "token_count", info: {
+    total_token_usage: { input_tokens: total, cached_input_tokens: 0, output_tokens: 0, total_tokens: total },
+    last_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0 } } } });
+  writeFileSync(join(codex, "rollout-w.jsonl"), [
+    { type: "session_meta", timestamp: old, payload: { cwd: worker, timestamp: old } },
+    { type: "turn_context", payload: { model: "gpt-6.2-sol" } },
+    turn(old, 200_000, 200_000), turn(fresh, 100_000, 300_000),
+  ].map((l) => JSON.stringify(l)).join("\n"));
+  const state = collect({ home, config, tasks: [{ id: 1, links: "" }], now });
+  const { recent, coordination, perTask } = state;
+  assert.equal(recent.days, 7);
+  assert.ok(Math.abs(recent.coordUsd - coordination.usd / 4) < 0.02, JSON.stringify(recent));
+  assert.ok(Math.abs(recent.devUsd - (perTask[1].usdClaude + perTask[1].usdCodex / 3)) < 0.02, JSON.stringify(recent));
+  assert.deepEqual(collect({ home, config, base: state, now }).recent, recent, "a base keeps its spend");
 });
