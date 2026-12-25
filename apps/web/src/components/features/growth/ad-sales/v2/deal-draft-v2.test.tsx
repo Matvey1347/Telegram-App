@@ -6,6 +6,9 @@ import { workspaceMembersApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 
+const ANN = "data:image/png;base64,ann";
+const BOB = "data:image/png;base64,bob";
+
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ onChange }: { onChange: (id: string) => void }) =>
   <button type="button" onClick={() => onChange("m2")}>Pick Sam</button> }));
@@ -14,7 +17,7 @@ vi.mock("@/components/features/growth/crm/crm-client-field", () => ({
     onSelect: (advertiser: unknown) => void; onContactChange: (value: string) => void; selectedClient: { displayName: string } | null;
   }) => <div>
     <p data-testid="field-client">{selectedClient?.displayName}</p>
-    <button type="button" onClick={() => onSelect({ id: "b", displayName: "Bob" })}>Pick Bob</button>
+    <button type="button" onClick={() => onSelect({ id: "b", displayName: "Bob", photoUrl: BOB })}>Pick Bob</button>
     <button type="button" onClick={() => { onSelect(null); onContactChange(""); }}>Clear client</button>
   </div>,
 }));
@@ -58,6 +61,25 @@ describe("v2 deal draft", () => {
     press("Save changes");
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.anything(),
       expect.objectContaining({ advertiserId: "b", sellerMemberId: "m2" })));
+  });
+
+  it("shows the client's photo in the head, and the picked client's one after a change", () => {
+    render(modal(deal({ advertiser: { id: "a", displayName: "Ann", telegramUsername: "ann", photoUrl: ANN } })));
+    expect(screen.getByRole("img", { name: "Ann" })).toHaveAttribute("src", ANN);
+    press(/^Client: Ann/);
+    press("Pick Bob");
+    press("Back to the deal");
+    expect(screen.getByRole("img", { name: "Bob" })).toHaveAttribute("src", BOB);
+    press(/^Client: Bob/);
+    press("Clear client");
+    press("Back to the deal");
+    expect(screen.queryByRole("img", { name: /Ann|Bob|No client/ })).toBeNull();
+  });
+
+  it("prefers a picture set by hand to the Telegram photo", () => {
+    render(modal(deal({ advertiser: { id: "a", displayName: "Ann", photoUrl: ANN,
+      avatarPresentation: { type: "image", id: "i", name: "Logo", url: BOB } } })));
+    expect(screen.getByRole("img", { name: "Ann" })).toHaveAttribute("src", BOB);
   });
 
   it("says there is no client once it is cleared, also after a placement", () => {

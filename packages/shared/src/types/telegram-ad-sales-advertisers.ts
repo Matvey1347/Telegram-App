@@ -1,4 +1,5 @@
 import type { PaginatedResponse } from "../pagination";
+import type { ResolvedEmoji } from "./resolved-emoji";
 import type { TelegramAdSale } from "./telegram-ad-sales";
 import type {
   TelegramAdvertiserStatus,
@@ -72,6 +73,8 @@ export type TelegramAdvertiser = {
   workspaceId: string;
   displayName: string;
   photoUrl?: string | null;
+  /** A picture set by hand; it wins over the Telegram photo. */
+  avatarPresentation?: ResolvedEmoji | null;
   companyName: string | null;
   telegramUsername: string | null;
   telegramUserId: string | null;

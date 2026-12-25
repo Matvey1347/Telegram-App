@@ -5,7 +5,9 @@ import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Trash2 } from "lucide-react";
 import { CrmClientField } from "@/components/features/growth/crm/crm-client-field";
+import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { MemberSelect } from "@/components/features/workspace/member-select";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
@@ -18,6 +20,7 @@ import { adSaleOriginOptions } from "../ad-sale-origin";
 import { adSaleClientLabel } from "../ad-sales-sales-tab";
 import { AdSalePostMetrics } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
+import { crmClientPhotoUrl } from "../crm/crm-client-photo";
 import { SaveFooter } from "../ad-sales-sale-detail-editors";
 import { DealFinanceTransaction } from "../deal-finance-transaction";
 import { DealPlacements, useDeletePublications } from "../deal-placements";
@@ -42,6 +45,8 @@ export function DealOverviewV2(props: DealOverviewProps) {
     const typed = props.buyerContact.trim().replace(/^@+/, "");
     return typed || (sale.advertiserId ? (ru ? "Клиент не выбран" : "No client") : adSaleClientLabel(listed));
   })();
+  // Same source as the name above: the picked client, else the stored one; a typed or cleared client has no face.
+  const face = picked ?? (props.selectedAdvertiserId && props.selectedAdvertiserId === sale.advertiserId ? sale.advertiser : null);
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
   const storedSeller = sale.sellerMemberId ?? sale.assignedMemberId ?? "";
   const seller = props.sellerMemberId === storedSeller
@@ -85,6 +90,12 @@ export function DealOverviewV2(props: DealOverviewProps) {
       {/* Hidden, not unmounted: the payment form keeps its typed draft. */}
       <div hidden={editing} className="space-y-5">
         <header className="space-y-1 text-center">
+          {face && <div className="flex justify-center">
+            {face.avatarPresentation
+              ? <IconAvatar icon={face.avatarPresentation} label={client} size="lg" />
+              : <TelegramEntityAvatar kind="person" alt={client} size="lg"
+                  imageUrl={crmClientPhotoUrl(null, face.photoUrl, face.telegramUsername)} />}
+          </div>}
           <h3 className="text-[17px] font-[640] [overflow-wrap:anywhere]">{client}</h3>
           <p className="text-[32px] font-bold tabular-nums"><DisplayMoneyAmounts amounts={value} /></p>
           <PaymentStatus sale={listed} ru={ru} />
