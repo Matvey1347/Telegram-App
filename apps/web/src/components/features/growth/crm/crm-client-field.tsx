@@ -5,6 +5,7 @@ import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { CustomSelect, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { uiCopy } from "@/lib/ui-i18n";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { useDealText } from "../use-deal-text";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -85,7 +86,7 @@ export function CrmClientField(props: {
     searchingLabel?: string;
   };
 }) {
-  const { t } = useDealText();
+  const { t, locale } = useDealText();
   const existingOnly = props.existingOnly;
   const [mode, setMode] = useState<"new" | "existing">(
     props.selectedAdvertiserId || existingOnly ? "existing" : "new",
@@ -290,6 +291,13 @@ export function CrmClientField(props: {
             loading={isSearchingClients}
             loadingLabel={existingOnly?.searchingLabel ?? t("dealCard.client.searching")}
             onSearchChange={setSearch}
+            emptyLabel={
+              locale
+                ? search.trim().length < 2
+                  ? t("dealCard.client.typeMore")
+                  : uiCopy(locale).noOptions
+                : undefined
+            }
             searchPlaceholder={
               existingOnly?.searchPlaceholder ?? t("dealCard.client.search")
             }
