@@ -33,4 +33,17 @@ describe("Money v2 account and category forms", () => {
     rerender(wrap(<CategoryModal v2 open initial={category} initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
     expect(screen.getByText(editCategory)).toBeInTheDocument();
   });
+
+  it("translates empty currency search in v2 and keeps classic labels in Russian", () => {
+    const wrap = (v2: boolean) => <I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient()}>
+      <AccountModal v2={v2} open currencies={["USD", "EUR", "GBP", "PLN", "CHF", "JPY"]} onClose={vi.fn()} onSubmit={vi.fn()} />
+    </QueryClientProvider></I18nProvider>;
+    const { rerender } = render(wrap(true));
+    fireEvent.click(screen.getByRole("button", { name: /USD/ }));
+    fireEvent.change(screen.getByPlaceholderText("Поиск…"), { target: { value: "zzzzzz" } });
+    expect(screen.getByText("Ничего не найдено")).toBeInTheDocument();
+    rerender(wrap(false));
+    expect(screen.getByText("Create account")).toBeInTheDocument();
+    expect(screen.getByText("Name")).toBeInTheDocument();
+  });
 });
