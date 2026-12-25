@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import { postImportStorageKey } from "@/hooks/telegram-post-import-poll-coordinator";
-import { hasOldRowImports, settleOldRowImports } from "./old-row-imports";
+import { dropOldRowImports, hasOldRowImports, settleOldRowImports } from "./old-row-imports";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 
 export type PostChoiceBot = ReturnType<typeof usePostChoiceBot>;
@@ -68,6 +68,7 @@ export function usePostChoiceBot({ workspaceId, botUsername, connected, scope, w
   };
   /** Ends the wait of this row, or of any without a row. Another row's one goes on. */
   const cancel = (owner?: string) => {
+    if (base) dropOldRowImports(base, owner === wholeRow ? undefined : owner);
     if (owner !== undefined && owner !== waiting && owner !== starting) return;
     flow.dropImport();
     forget(); setStarting("");

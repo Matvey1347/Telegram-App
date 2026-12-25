@@ -24,8 +24,8 @@ let rows: Record<string, PostValue>;
 const empty = (): PostValue => ({ source: "bot", draft: null });
 
 /** Two rows of one window; a row can be closed, with its value kept, or deleted. */
-function Rows({ scope = "draft-1", sources = ALL, wholeRow }: { scope?: string; sources?: PostSource[]; wholeRow?: string }) {
-  const [values, setValues] = useState<Record<string, PostValue>>({ a: empty(), b: empty() }), [closed, setClosed] = useState<string[]>([]);
+function Rows({ scope = "draft-1", sources = ALL, wholeRow, initial }: { initial?: Record<string, PostValue>; scope?: string; sources?: PostSource[]; wholeRow?: string }) {
+  const [values, setValues] = useState<Record<string, PostValue>>({ a: empty(), b: empty(), ...initial }), [closed, setClosed] = useState<string[]>([]);
   useEffect(() => { rows = values; });
   const change = (row: string, update: (current: PostValue) => PostValue) => setValues(all => all[row] ? { ...all, [row]: update(all[row]) } : all);
   const bot = usePostChoiceBot({ workspaceId: "w1", botUsername: "@sys_bot", connected: true, scope, wholeRow, onImported: (owner, draft) => change(owner, value => withBotPost(value, draft)) });
@@ -190,6 +190,23 @@ it("gives a post asked for before the update to the row it was for", async () =>
   api.readPostImport.mockResolvedValue(result("COMPLETED", "For b"));
   await waitFor(() => expect(rows.b.draft?.text).toBe("For b"), { timeout: 3_000 });
   expect(rows.a.draft?.text).toBe("For a");
+  expect(localStorage).toHaveLength(0);
+});
+
+it.each([
+  ["an edit", () => write("a", "Mine"), "Mine"],
+  ["another source", () => pick("a", /Add later/), undefined],
+])("does not put a post asked for before the update over %s made while it was being read", async (_name, change, text) => {
+  localStorage.setItem(`${BASE}:a`, "old-a"); localStorage.setItem(`${BASE}:a:owner`, "draft-1:a");
+  let come!: (value: unknown) => void;
+  api.readPostImport.mockReturnValue(new Promise(resolve => { come = resolve; }));
+  renderWithI18n(<Rows initial={{ a: { source: "bot", draft: { title: "x", text: "From the bot", imageUrls: [], buttonRows: [] } } }} />);
+  await waitFor(() => expect(api.readPostImport).toHaveBeenCalledWith("old-a"));
+  if (text) fireEvent.click(row("a").getByRole("button", { name: "Edit" }));
+  change();
+  expect(api.cancelPostImport).toHaveBeenCalledExactlyOnceWith("old-a");
+  await act(async () => come(result("COMPLETED", "Old post")));
+  expect(rows.a.draft?.text).toBe(text);
   expect(localStorage).toHaveLength(0);
 });
 

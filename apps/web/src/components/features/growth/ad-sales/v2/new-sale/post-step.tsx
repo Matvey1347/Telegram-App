@@ -3,7 +3,7 @@
 import { FileText } from "lucide-react";
 import { useState } from "react";
 import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
-import { hasPost, titledPost, withSource, type PostSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { hasPost, titledPost, type PostSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepGroup, StepHint, StepIcon, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
@@ -18,7 +18,7 @@ import { PostLinkField } from "./post-link-field";
 import { ALL_PLACEMENTS, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
 import { dayLabel, type NewSale } from "./shared";
 
-const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"], LEAD_SOURCES: readonly PostSource[] = ["bot", "write", "creative", "later", "none"];
+const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"], PAST_SOURCES: readonly PostSource[] = ["later", "none"], LEAD_SOURCES: readonly PostSource[] = ["bot", "write", "creative", "later", "none"];
 
 /** The post of the sale: one for every placement, or a separate one for each. */
 export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
@@ -43,7 +43,17 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
       below={draft && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
         onEdit={() => bot.cancel(owner)} onChange={next => { onEdit(); change(current => ({ ...current, draft: titledPost(next) })); }} />} />;
   };
-  const row = (item: SalePlacementDraft) => item.telegramPostId ? <div className="flex min-h-16 items-center gap-3 py-2.5">
+  // The sale is written down afterwards: all that is left to say of a placement is whether another service has published its post.
+  const pastRow = (item: SalePlacementDraft) => {
+    const value = postValue(item);
+    return <PostChoice owner={item.key} bot={bot} sources={PAST_SOURCES} value={{ ...value, source: value.source === "none" ? "none" : "later" }} channel={{}}
+      onChange={update => {
+        onEdit(); bot.cancel();
+        if (placements.length > 1) setPostMode("individual");
+        updatePlacement(sale, item.key, current => withPostValue(current, update(postValue(current))));
+      }} />;
+  };
+  const row = (item: SalePlacementDraft) => past ? pastRow(item) : item.telegramPostId ? <div className="flex min-h-16 items-center gap-3 py-2.5">
     <StepIcon Icon={FileText} tone="sky" />
     <span className="min-w-0 flex-1 text-[15px] font-[600]">{t("newSale.postExisting")}</span>
     <Button variant="secondary" onClick={() => { onEdit(); updatePlacement(sale, item.key, withoutPublished); }}>{t("newSale.detachPost")}</Button>
@@ -54,27 +64,19 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
     return hasPost(draft) ? t("newSale.postReady") : t(source === "none" ? "postChoice.none" : "postChoice.later");
   };
 
-  // The sale is written down afterwards: the only thing left to say is that another service has published the post.
-  if (past) return <>
-    <StepHint>{t("newSale.postPast")}</StepHint>
-    <div className="pt-3"><StepSwitch label={t("postChoice.none")} caption={t("postChoice.noneHint")} checked={placements.every(item => postValue(item).source === "none")}
-      onChange={checked => {
-        onEdit(); bot.cancel();
-        setPlacements(current => current.map(item => withPostValue(item, withSource(postValue(item), checked ? "none" : "bot"))));
-      }} /></div>
-  </>;
   return <>
-    {!separate && placements.length > 0 && choice(ALL_PLACEMENTS, sharedPost(placements), channelOf(placements[0]), update =>
+    {past && <StepHint>{t("newSale.postPast")}</StepHint>}
+    {!past && !separate && placements.length > 0 && choice(ALL_PLACEMENTS, sharedPost(placements), channelOf(placements[0]), update =>
       setPlacements(current => { const next = update(sharedPost(current)); return current.map(item => withPostValue(item, next)); }))}
-    {separate && placements.length === 1 && row(placements[0])}
-    {placements.length > 1 && !attached && <div className="pt-3"><StepSwitch label={t("newSale.separatePosts")} checked={separate} onChange={checked => {
+    {(separate || past) && placements.length === 1 && row(placements[0])}
+    {!past && placements.length > 1 && !attached && <div className="pt-3"><StepSwitch label={t("newSale.separatePosts")} checked={separate} onChange={checked => {
       onEdit();
       // A post still on its way was asked for the previous rows.
       bot.cancel();
       setPostMode(checked ? "individual" : "shared");
       if (!checked) setPlacements(current => current.map(item => withPostValue(item, sharedPost(current))));
     }} /></div>}
-    {separate && placements.length > 1 && <div className="pt-3"><StepGroup title={t("newSale.postsByPlacement")}>
+    {(separate || past) && placements.length > 1 && <div className="pt-3"><StepGroup title={t("newSale.postsByPlacement")}>
       {placements.map(item => {
         const channel = channelOf(item), name = channelName(channel?.title) || item.channelId;
         return <div key={item.key}>

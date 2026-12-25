@@ -294,6 +294,22 @@ it("records every placement that got no post as added later, and never sends a p
   expect(sentPlacements(some.props).map(item => [item.managedPostDraft?.text, item.postPlan])).toEqual([["Own post", undefined], [undefined, "LATER"]]);
 });
 
+it("records different answers for the placements of a sale whose time has passed", async () => {
+  const past = (channelId: string, productId: string) => ({ ...savedPlacement(channelId, productId), date: "2026-06-10" });
+  const { props } = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "shared", networkPricingMode: "total", networkTotalPrice: "100",
+    placementDates: ["2026-06-10"], placementDateRange: { from: "2026-06-10", to: "2026-06-10" }, placements: [past("channel-1", "a-24"), past("channel-2", "b-24")] }) });
+  await openSaved();
+  await toPost("100");
+  fireEvent.click(screen.getByRole("button", { name: /City.*Add later/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /No post/ }));
+  await next(); await question("Review");
+  expect(screen.getByText(/^No post: City/)).toBeVisible();
+  expect(screen.getByText(/^Add later: News/)).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props).map(item => [item.channelId, item.postPlan])).toEqual([["channel-1", "NONE"], ["channel-2", "LATER"]]);
+});
+
 it("keeps /new in the link to the sales of an unconfirmed checkout", async () => {
   markAdSaleCheckoutUncertain();
   renderSale({}, "v2", true);

@@ -167,15 +167,23 @@ it("does not take a new post for a time that has passed, but keeps the one the s
   expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
 });
 
-it("lets a sale written down afterwards say that another service has published the post", () => {
-  renderWithI18n(<Step items={[placement("c1", null, { date: "2020-01-01" }), placement("c2", null, { date: "2020-01-01" })]} />);
-  const none = screen.getByRole("switch", { name: /No post/ });
-  expect(none).not.toBeChecked();
-  fireEvent.click(none);
-  expect(state()).toBe("shared,none,none");
-  expect(none).toBeChecked();
-  fireEvent.click(none);
-  expect(state()).toBe("shared,bot,bot");
+it("asks of every placement of a sale written down afterwards whether another service has published its post", () => {
+  const { unmount } = renderWithI18n(<Step items={[placement("c1", null, { date: "2020-01-01" }), placement("c2", null, { date: "2020-01-01" })]} />);
+  const city = screen.getByRole("button", { name: /City/ }), news = screen.getByRole("button", { name: /News/ });
+  expect(city).toHaveTextContent("Add later");
+  fireEvent.click(city);
+  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getByRole("radio", { name: /Add later/ })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: /No post/ }));
+  expect(city).toHaveTextContent("No post");
+  expect(news).toHaveTextContent("Add later");
+  expect(state()).toBe("individual,none,empty");
+  fireEvent.click(screen.getByRole("radio", { name: /Add later/ }));
+  expect(state()).toBe("individual,later,empty");
+  unmount();
+  renderWithI18n(<Step items={[placement("c1", null, { date: "2020-01-01" })]} />);
+  fireEvent.click(screen.getByRole("radio", { name: /No post/ }));
+  expect(state()).toBe("shared,none");
 });
 
 it("gives up the post still on its way from the bot when another choice is made", async () => {
