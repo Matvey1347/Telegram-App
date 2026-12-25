@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import navigation from "@/i18n/locales/en/navigation";
 import type { NavigationAccess } from "../navigation-model";
@@ -41,15 +41,22 @@ describe("NavigationV2", () => {
     expect(link(navigation["navigation.overview"])).not.toHaveAttribute("aria-current");
   });
 
-  it("shows AI as a group with its own pages, for members with AI access only", () => {
+  it("keeps only AI under Operations and hides the empty group without AI access", () => {
     const { unmount } = show("/ai/agents");
-    expect(screen.getByRole("button", { name: "AI" })).toHaveAttribute("aria-expanded", "true");
-    for (const [name, href] of [["Spending", "/ai/usage"], ["Limits", "/ai/limits"], ["Agents", "/ai/agents"], ["AI settings", "/ai/settings"]])
-      expect(link(name)).toHaveAttribute("href", href);
-    expect(link("Agents")).toHaveAttribute("aria-current", "page");
+    const operations = within(screen.getByRole("region", { name: "Operations" }));
+    expect(operations.getAllByRole("link")).toEqual([link("AI")]);
+    expect(link("AI")).toHaveAttribute("href", "/ai");
+    expect(link("AI")).toHaveAttribute("aria-current", "page");
+    for (const name of ["Agents", "Scheduled tasks", "Trash"]) expect(screen.queryByRole("link", { name })).toBeNull();
     unmount();
-    show("/", { canViewAdmin: false, effectiveFeatureIds: ["dashboard"], effectivePermissionKeys: [] });
-    expect(screen.queryByRole("link", { name: "Limits" })).toBeNull();
+    show("/", { canViewAdmin: false, effectiveFeatureIds: ["operations"], effectivePermissionKeys: [] });
+    expect(screen.queryByRole("region", { name: "Operations" })).toBeNull();
+  });
+
+  it("keeps Posts active without a submenu on a direct calendar link", () => {
+    show("/telegram-posts/c1/calendar");
+    expect(link("Posts")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
   });
 
   it("remembers sections folded by hand after the page mounts a new shell", () => {
@@ -77,7 +84,6 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/clients/1", none, "campaigns")).toBe("contacts");
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
-    expect(activeSubPage("/telegram-posts", "/telegram-posts/c1/calendar", none, "campaigns")).toBe("calendar");
   });
 
   it("opens resources without sub-pages and keeps the item lit on every old tab link", () => {
