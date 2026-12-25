@@ -3,7 +3,7 @@ id: 9856
 title: "Окно «Продажа рекламы» v2: иконки и фото на шаге «Всё верно?»"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9820]
 origin: owner
