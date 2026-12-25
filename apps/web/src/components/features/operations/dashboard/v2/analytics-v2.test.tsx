@@ -11,7 +11,7 @@ import { AnalyticsV2 } from "./analytics-v2";
 import { requestsText } from "./analytics-money";
 
 vi.mock("@/providers/finance-display-provider", () => ({
-  useFinanceDisplay: () => ({}),
+  useFinanceDisplay: () => ({ rates: [{ baseCurrency: "CNY", targetCurrency: "UAH", rate: "6" }] }),
   useFinanceValuationCurrency: () => undefined,
 }));
 vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
@@ -106,10 +106,16 @@ describe("v2 Analytics", () => {
     expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(/all time1,245 ₴/);
   });
 
-  it.each([["0.015", "0.04"], ["0.014", "0.02"], ["18102.385", "36,204.78"]])("rounds each investor's %s like the team page before adding", async (amount, total) => {
+  it.each([["0.015", "0.04"], ["0.014", "0.02"], ["18102.385", "36,204.78"], ["1.004999999999999", "2"]])("rounds each investor's %s like the team page before adding", async (amount, total) => {
     investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount, currency: "UAH" }) });
     show();
     expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(`all time${total} ₴`);
+  });
+
+  it("converts each investor's yuan like the team page before rounding", async () => {
+    investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount: "0.014", currency: "CNY" }) });
+    show();
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent("all time0.16 ₴");
   });
 
   it("keeps /new when the investors row opens the team page", async () => {
