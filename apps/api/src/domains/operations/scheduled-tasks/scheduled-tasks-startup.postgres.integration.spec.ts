@@ -34,6 +34,8 @@ integration('Scheduler startup with real PostgreSQL', () => {
   let workspaceIds: string[];
   let postId: string | undefined;
   let recoveries: Array<Promise<unknown>> = [];
+  let liveWorkspaces = 0;
+  let maxLiveWorkspaces = 0;
 
   beforeAll(async () => {
     const target = new URL(connectionString!);
@@ -101,8 +103,15 @@ integration('Scheduler startup with real PostgreSQL', () => {
   afterEach(async () => {
     // Shutdown does not stop a recovery that is already running. Let it end
     // here, or its queries are counted in the next test.
-    await Promise.allSettled(recoveries);
+    let settled = false;
+    void Promise.allSettled(recoveries).then(() => (settled = true));
+    const drained = await waitFor(() => settled).then(
+      () => true,
+      () => false,
+    );
+    const seen = { drained, starts: recoveries.length, maxLiveWorkspaces };
     recoveries = [];
+    liveWorkspaces = maxLiveWorkspaces = 0;
     await admin.scheduledTaskConfig.deleteMany({
       where: {
         OR: [
@@ -112,6 +121,11 @@ integration('Scheduler startup with real PostgreSQL', () => {
       },
     });
     await admin.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
+    // Counted over the whole test, not sampled: recovery never starts twice
+    // and never works on two workspaces at once.
+    expect(seen.drained).toBe(true);
+    expect(seen.starts).toBeLessThanOrEqual(1);
+    expect(seen.maxLiveWorkspaces).toBeLessThanOrEqual(1);
   });
 
   afterAll(async () => {
@@ -206,7 +220,10 @@ integration('Scheduler startup with real PostgreSQL', () => {
     const internals = service as unknown as {
       logger: { warn: (message: string) => void; log: () => void };
       wakeTimer: { scheduleNext: () => Promise<void> };
-      automaticEligibility: { recover: () => Promise<void> };
+      automaticEligibility: {
+        recover: () => Promise<void>;
+        refreshWorkspace: (workspaceId: string) => Promise<void>;
+      };
     };
     const eligibility = internals.automaticEligibility;
     const recover = eligibility.recover.bind(
@@ -217,6 +234,20 @@ integration('Scheduler startup with real PostgreSQL', () => {
       recoveries.push(running);
       return running;
     });
+    const refresh = eligibility.refreshWorkspace.bind(eligibility) as (
+      workspaceId: string,
+    ) => Promise<void>;
+    jest
+      .spyOn(eligibility, 'refreshWorkspace')
+      .mockImplementation(async (workspaceId) => {
+        liveWorkspaces += 1;
+        maxLiveWorkspaces = Math.max(maxLiveWorkspaces, liveWorkspaces);
+        try {
+          await refresh(workspaceId);
+        } finally {
+          liveWorkspaces -= 1;
+        }
+      });
     const warn = jest
       .spyOn(internals.logger, 'warn')
       .mockImplementation(() => undefined);
@@ -414,6 +445,7 @@ integration('Scheduler startup with real PostgreSQL', () => {
       expect(await blockedRecoveryQueries()).toBe(0);
     } finally {
       service.onApplicationShutdown();
+      await release();
     }
   });
 
