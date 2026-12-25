@@ -20,6 +20,13 @@ type Unpaid = {
   at: Date | null;
   total: number;
 };
+type SaleWithoutPost = {
+  id: string;
+  title: string;
+  placements: number;
+  at: Date;
+  total: number;
+};
 type PlanWithoutPost = {
   id: string;
   title: string;
@@ -41,8 +48,9 @@ const hasContent = (post: Content) =>
   Boolean(text(post.text)) || filled(post.imageUrls) || filled(post.mediaItems);
 
 /**
- * "To do" of the Today screen: debts, VPs without a post, bot posts without a channel. A deal without
- * a post is not here: that is a choice, its post goes out through another service.
+ * "To do" of the Today screen: debts, ads whose post is to be added later, VPs without a post, bot posts
+ * without a channel. Any other deal without a post is not here: that is a choice, its post goes out
+ * through another service.
  */
 @Injectable()
 export class DashboardTodosService {
@@ -69,8 +77,11 @@ export class DashboardTodosService {
       '00:00',
       timezone,
     );
-    const [unpaid, promotions, botPosts] = await Promise.all([
+    const [unpaid, ads, promotions, botPosts] = await Promise.all([
       access.sales ? this.unpaid(workspaceId, now) : ([] as Unpaid[]),
+      access.sales
+        ? this.salesWithoutPost(workspaceId, today)
+        : ([] as SaleWithoutPost[]),
       access.traffic ? this.promotionsWithoutPost(workspaceId, today) : none,
       this.botPosts(workspaceId, userId, now),
     ]);
@@ -88,11 +99,26 @@ export class DashboardTodosService {
         at: sale.at?.toISOString() ?? null,
       }),
     );
-    const items = [...debts, ...promotions.items, ...botPosts];
+    const adsWithoutPost = ads.map(
+      (sale): DashboardTodo => ({
+        kind: 'AD_WITHOUT_POST',
+        saleId: sale.id,
+        title: sale.title,
+        placements: sale.placements,
+        at: sale.at.toISOString(),
+      }),
+    );
+    const items = [
+      ...debts,
+      ...adsWithoutPost,
+      ...promotions.items,
+      ...botPosts,
+    ];
     return {
       items,
       total:
         (unpaid[0]?.total ?? 0) +
+        (ads[0]?.total ?? 0) +
         promotions.total +
         botPosts.length,
     };
@@ -123,6 +149,22 @@ export class DashboardTodosService {
         AND (pay.paid = 0 OR (s."dealKind" = 'LEADS'
           AND ROUND(pay.paid, 2) < ROUND(COALESCE(s."externalAgreedAmount", place.agreed, 0), 2)))
       ORDER BY ABS(EXTRACT(EPOCH FROM COALESCE(place.at, s."createdAt") - ${now.toISOString()}::timestamp)), s.id
+      LIMIT ${LIMIT}`;
+  }
+
+  /** Only where "add the post later" was chosen by hand: an unmarked placement and "no post" never remind. */
+  private salesWithoutPost(workspaceId: string, today: Date) {
+    return this.prisma.$queryRaw<SaleWithoutPost[]>`
+      SELECT s.id, COALESCE(NULLIF(s.title, ''), s."advertiserName") AS title,
+        COUNT(*)::int AS placements, MIN(p."scheduledAt") AS at, (COUNT(*) OVER ())::int AS total
+      FROM "TelegramAdSalePlacement" p
+      JOIN "TelegramAdSale" s ON s.id = p."telegramAdSaleId"
+      WHERE p."workspaceId" = ${workspaceId} AND p."postPlan" = 'LATER'
+        AND p."managedPostId" IS NULL AND p."telegramPostId" IS NULL AND p."publishedAt" IS NULL
+        AND p.status IN ('DRAFT', 'RESERVED', 'SCHEDULED') AND s.status NOT IN ('DRAFT', 'CANCELLED')
+        AND p."scheduledAt" >= ${today.toISOString()}::timestamp
+      GROUP BY s.id
+      ORDER BY at, s.id
       LIMIT ${LIMIT}`;
   }
 

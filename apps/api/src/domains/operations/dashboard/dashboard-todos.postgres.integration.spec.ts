@@ -125,7 +125,11 @@ integration('dashboard to-do list in PostgreSQL', () => {
     await sale('Paid, no post', { days: 2, price: 500, paid: 500 });
     // What came in is what the deal brought: nobody chases the last hryvnia.
     await sale('A little less', { days: 1, price: 200, paid: 199 });
-    await sale('Split sums', { days: 1, price: 1650, paid: 1649.9999999999998 });
+    await sale('Split sums', {
+      days: 1,
+      price: 1650,
+      paid: 1649.9999999999998,
+    });
     await sale('Paid', { days: -2, price: 500, paid: 500, ...posted });
     await sale('Free', { days: -2, financeSkipped: true, ...posted });
     await sale('Cancelled', { status: 'CANCELLED' });
@@ -199,6 +203,73 @@ integration('dashboard to-do list in PostgreSQL', () => {
     const hidden = await read(['dashboard.view'], false);
     expect(hidden.items.map(saleId)).toEqual(['BOT_POST']);
     expect(hidden.total).toBe(1);
+  });
+
+  it('reminds of an ad only where "add the post later" was chosen, until it has a post', async () => {
+    const paid = { price: 500, paid: 500 };
+    const later = (title: string, days: number, place = {}, more = {}) =>
+      sale(title, {
+        days,
+        ...paid,
+        place: { postPlan: 'LATER', ...place },
+        ...more,
+      });
+    const { id } = await later('Later', 3);
+    await sale('Never', { days: 3, ...paid, place: { postPlan: 'NONE' } });
+    await sale('Unmarked', { days: 3, ...paid });
+    await later('Cancelled place', 3, { status: 'CANCELLED' });
+    await later('Missed place', 3, { status: 'MISSED' });
+    await later('Out already', 0, {
+      status: 'PUBLISHED',
+      publishedAt: new Date(),
+    });
+    await later('Its day is over', -2);
+    await later('Cancelled sale', 3, {}, { status: 'CANCELLED' });
+    const ads = async (keys: string[] = [], isOwner = true) =>
+      (await read(keys, isOwner)).items.filter(
+        (todo) => todo.kind === 'AD_WITHOUT_POST',
+      );
+
+    const [todo, ...others] = await ads();
+    expect(todo).toMatchObject({ saleId: id, title: 'Later', placements: 1 });
+    expect(others).toEqual([]);
+    expect(await ads(['dashboard.view'], false)).toEqual([]);
+
+    // Several placements of one sale are one thing to do, counted once in the total.
+    const where = { telegramAdSaleId: id };
+    const before = (await read([])).total;
+    const first = await db.telegramAdSalePlacement.findFirstOrThrow({ where });
+    const second = await db.telegramAdSalePlacement.create({
+      data: {
+        ...first,
+        id: undefined,
+        creativeSnapshot: undefined,
+        scheduledAt: inDays(2),
+      },
+    });
+    expect(await ads()).toMatchObject([
+      { saleId: id, placements: 2, at: second.scheduledAt.toISOString() },
+    ]);
+    expect((await read([])).total).toBe(before);
+
+    const { id: assignedMemberId } = await db.workspaceMember.create({
+      data: { workspaceId, userId } as never,
+    });
+    const post = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId,
+        title: 'Ad',
+        text: 'Ad',
+      },
+    });
+    await db.telegramAdSalePlacement.updateMany({
+      where,
+      data: { managedPostId: post.id },
+    });
+    expect(await ads()).toEqual([]);
+    await db.telegramManagedPost.delete({ where: { id: post.id } });
   });
 
   describe('saved promotion drafts', () => {
