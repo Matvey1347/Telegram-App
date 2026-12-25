@@ -72,6 +72,7 @@ export async function withOwnPostIds<
 /**
  * Posts an edit links must be posts of the placement's own channel. A link that
  * stays is not checked again: pass a placement read through `withOwnPosts`.
+ * Returns the managed post that replaces the current one.
  */
 export async function assertOwnPosts(
   prisma: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
@@ -89,18 +90,24 @@ export async function assertOwnPosts(
       workspaceId: placement.workspaceId,
       telegramChannelId: placement.telegramChannelId,
     },
-    select: { id: true },
   });
-  if (
-    dto.managedPostId &&
-    dto.managedPostId !== placement.managedPostId &&
-    !(await prisma.telegramManagedPost.findFirst(own(dto.managedPostId)))
-  )
+  const replacement =
+    dto.managedPostId && dto.managedPostId !== placement.managedPostId
+      ? await prisma.telegramManagedPost.findFirst({
+          ...own(dto.managedPostId),
+          select: { id: true, status: true, scheduledAt: true },
+        })
+      : undefined;
+  if (replacement === null)
     throw new NotFoundException('Managed post not found');
   if (
     dto.telegramPostId &&
     dto.telegramPostId !== placement.telegramPostId &&
-    !(await prisma.telegramPost.findFirst(own(dto.telegramPostId)))
+    !(await prisma.telegramPost.findFirst({
+      ...own(dto.telegramPostId),
+      select: { id: true },
+    }))
   )
     throw new NotFoundException('Telegram post not found');
+  return replacement;
 }

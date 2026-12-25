@@ -19,6 +19,7 @@ import {
   cancelPlacement,
   reconcileSale,
 } from './telegram-ad-sales-publication-lifecycle';
+import { assertOwnPosts } from './telegram-ad-sales-own-posts';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
 import {
@@ -254,6 +255,21 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
       managedPostId: own.managedPost.id,
       telegramPostId: own.telegramPost.id,
     });
+  });
+
+  it('returns the managed post that replaces the current one', async () => {
+    const { own, stored } = await world();
+    const placement = await stored();
+    const { id, status, scheduledAt } = own.managedPost;
+    const dto = { managedPostId: id };
+    expect(await assertOwnPosts(prisma, placement, dto)).toEqual({
+      id,
+      status,
+      scheduledAt,
+    });
+    expect(
+      await assertOwnPosts(prisma, { ...placement, managedPostId: id }, dto),
+    ).toBeUndefined();
   });
 
   it('shows nothing of a foreign post that is already linked', async () => {
