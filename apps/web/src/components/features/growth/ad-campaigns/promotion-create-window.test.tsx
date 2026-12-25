@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
@@ -69,39 +69,28 @@ const props = () => seen.props as PlanProps;
 describe("«Взаимопиар» over any page", () => {
   beforeEach(() => { for (const mock of Object.values(api)) mock.mockClear(); });
 
-  it("asks for the type first and reads no channels until the promotion window is open", async () => {
+  it("opens the promotion at once with the channel and time of the free place and offers its drafts itself", async () => {
     const onClose = show();
-    expect(screen.getByRole("dialog", { name: "Promotion type" })).toBeVisible();
-    expect(api.channels).not.toHaveBeenCalled();
-    expect(api.networks).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("dialog", { name: "plan DIRECT_MUTUAL" })).toBeVisible();
+    expect(props()).toMatchObject({ slot, mode: "create", initial: null, initialDraftId: undefined });
+    await waitFor(() => expect(props().channels).toEqual([{ id: "city", title: "City" }]));
+    await waitFor(() => expect(props().networks).toEqual([{ id: "net" }]));
+    act(() => props().onClose());
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("opens the promotion with the channel and time of the free place, and Back returns to the type", async () => {
+  it("changes the type as a tab of the window: own channels, then a folder", async () => {
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Continue draft" }));
-    expect(screen.getByRole("dialog", { name: "plan DIRECT_MUTUAL" })).toBeVisible();
-    expect(props()).toMatchObject({ slot, mode: "create", initial: null, initialDraftId: "draft-7" });
-    await waitFor(() => expect(props().channels).toEqual([{ id: "city", title: "City" }]));
-    await waitFor(() => expect(props().networks).toEqual([{ id: "net" }]));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByRole("dialog", { name: "Promotion type" })).toBeVisible();
-  });
-
-  it("opens the folder window for a folder, with its draft", async () => {
-    show();
-    fireEvent.click(screen.getByRole("button", { name: "Folder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue draft" }));
-    expect(await screen.findByRole("dialog", { name: "folder create draft-7" })).toBeVisible();
-    expect(api.channels).not.toHaveBeenCalled();
+    act(() => props().onKind?.("OWN_CHANNELS"));
+    expect(screen.getByRole("dialog", { name: "plan OWN_CHANNELS" })).toBeVisible();
+    act(() => props().onKind?.("FOLDER"));
+    expect(await screen.findByRole("dialog", { name: "folder create undefined" })).toBeVisible();
   });
 
   it("schedules the promotion, refreshes the promotions and the calendar under the window and closes", async () => {
     const queryClient = client();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const onClose = show(vi.fn(), queryClient);
-    fireEvent.click(screen.getByRole("button", { name: "New" }));
     const payload = { kind: "DIRECT_MUTUAL", title: "Swap" };
     await act(async () => { await props().onSubmit(payload as never); });
     expect(api.schedule).toHaveBeenCalledExactlyOnceWith(payload);
@@ -112,7 +101,6 @@ describe("«Взаимопиар» over any page", () => {
 
   it("saves a draft of the promotion and closes", async () => {
     const onClose = show();
-    fireEvent.click(screen.getByRole("button", { name: "New" }));
     await act(async () => { await props().onSaveDraft({ title: "Swap" }, undefined); });
     expect(api.saveDraft).toHaveBeenCalledExactlyOnceWith("DIRECT_MUTUAL", { title: "Swap" }, undefined);
     expect(onClose).toHaveBeenCalledOnce();

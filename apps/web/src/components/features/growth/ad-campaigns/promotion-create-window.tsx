@@ -13,12 +13,14 @@ const FolderModals = dynamic(() =>
   import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
 );
 
-type Step = { at: "kind" } | { at: "plan"; kind: CrossPromotionPlanKind; draftId: string | null } | { at: "folder"; draftId: string | null };
+// An undefined draft lets the window offer its unfinished drafts itself.
+type Step = { at: "kind" } | { at: "plan"; kind: CrossPromotionPlanKind; draftId?: string | null } | { at: "folder"; draftId?: string | null };
 
-/** «Взаимопиар» over any page: the type, then the promotion or the folder window of the promotions page, with its loaders and saving. */
+/** «Взаимопиар» over any page: the window of the promotions page, with its loaders and saving; the type is its tab. */
 export function PromotionCreateWindow({ slot, onClose }: { slot: CreateSlot | null; onClose: () => void }) {
   const [kind, setKind] = useState<PromotionKind>("DIRECT_MUTUAL");
-  const [step, setStep] = useState<Step>({ at: "kind" });
+  const [step, setStep] = useState<Step>({ at: "plan", kind: "DIRECT_MUTUAL" });
+  const openKind = (next: PromotionKind) => setStep(next === "FOLDER" ? { at: "folder" } : { at: "plan", kind: next });
   const planKind = step.at === "plan" ? step.kind : "DIRECT_MUTUAL";
   const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
     usePromotionPlanWindow({ open: step.at === "plan", modalKind: planKind, onSaved: onClose });
@@ -27,15 +29,17 @@ export function PromotionCreateWindow({ slot, onClose }: { slot: CreateSlot | nu
     <>
       <PromotionKindWindow open={step.at === "kind"} kind={kind} onSelect={setKind} onClose={onClose}
         onOpen={(draftId) => setStep(kind === "FOLDER" ? { at: "folder", draftId } : { at: "plan", kind, draftId })} />
-      {step.at === "folder" && <FolderModals flow={{ kind: "create", initialDraftId: step.draftId }} onClose={onClose} onBack={toKind} />}
+      {step.at === "folder" && <FolderModals flow={{ kind: "create", initialDraftId: step.draftId }} onClose={onClose} onBack={toKind} onKind={openKind} />}
       <BackgroundModalMount
-        id={`vp:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${planKind}`}
+        // The promotions page under it keeps a closed window of its own: it must not take this one away.
+        id={`vp:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${planKind}:create-menu`}
         open={step.at === "plan"} onClose={onClose}
       >
         <CrossPromotionPlanModal
           open={step.at === "plan"}
           kind={planKind}
           onBack={toKind}
+          onKind={openKind}
           initial={null}
           initialDraftId={step.at === "plan" ? step.draftId : null}
           slot={slot}
