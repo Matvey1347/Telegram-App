@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Plus } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
-import { Button, PageHeader, Select } from "@/components/ui/v2/primitives";
+import { AddButton, PageHeader, Select } from "@/components/ui/v2/primitives";
 import type { TelegramChannelsTab } from "../telegram-channels-route-state";
 import { type ChannelSort, DEFAULT_DIRECTION, type SortDirection } from "./channel-figures";
 import styles from "./channels-v2.module.css";
@@ -56,13 +56,11 @@ export function ChannelsHeadV2({ tab, onTab, sort, direction = DEFAULT_DIRECTION
         label={say("channelsV2.channels")}
         tabs={([["channels", say("channelsV2.channels")], ["networks", say("channelsV2.networks")], ["accounts", say("channelsV2.accounts")]] as const)
           .map(([id, label]) => ({ id, label, active: tab === id, onSelect: () => onTab(id) }))}
+        action={onAdd ? (
+          <AddButton onClick={onAdd}
+            label={list ? say("channelsV2.addChannel") : tab === "networks" ? say("channelsV2.createNetwork") : say("channelsV2.connectAccount")} />
+        ) : undefined}
       />
-      {onAdd ? (
-        <Button className={styles.cta} onClick={onAdd}>
-          <Plus size={20} aria-hidden />
-          {list ? say("channelsV2.addChannel") : tab === "networks" ? say("channelsV2.createNetwork") : say("channelsV2.connectAccount")}
-        </Button>
-      ) : null}
     </>
   );
 }

@@ -2,7 +2,11 @@ import "./dialog-test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { Button, Modal, Select, UndoBar } from "./primitives";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { AddButton, Button, Modal, Select, UndoBar } from "./primitives";
+
+const shared = readFileSync(resolve(__dirname, "../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
 
 it("searches metadata, skips disabled rows and dismisses only the active sheet", async () => {
   const user = userEvent.setup(), close = vi.fn();
@@ -101,4 +105,18 @@ it("filters options sharing a value without leaving stale choices", async () => 
   await user.click(screen.getByRole("button", { name: "Channel" }));
   await user.keyboard("six");
   expect(screen.getAllByRole("option").map(o => o.textContent)).toEqual(["Sixth"]);
+});
+
+it("keeps the add button of a page small and leaves only its plus in the tabs row of a phone", async () => {
+  const add = vi.fn();
+  render(<AddButton label="Add channel" onClick={add} />);
+  const button = screen.getByRole("button", { name: "Add channel" });
+  expect(button).toHaveClass("nx-btn", "nx-add");
+  expect(button).toHaveTextContent("Add channel");
+  await userEvent.click(button);
+  expect(add).toHaveBeenCalledOnce();
+  expect(shared).toMatch(/\.nx-btn\.nx-add \{[^}]*width: auto;[^}]*min-height: 40px;/);
+  const phone = shared.slice(shared.indexOf("@media (max-width: 767px)"));
+  expect(phone).toMatch(/\[data-v2-section-tabs\] \.nx-add > span \{ display: none; \}/);
+  expect(phone).toMatch(/\[data-v2-section-tabs\] \.nx-btn\.nx-add \{ width: 44px; min-height: 44px;/);
 });

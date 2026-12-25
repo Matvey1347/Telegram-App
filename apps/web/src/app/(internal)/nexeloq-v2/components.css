@@ -11,6 +11,12 @@ html[data-design="v2"] .nx-btn[data-variant="danger"] { background: var(--color-
 html[data-design="v2"] .nx-btn[data-variant="danger-soft"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--color-rose-300); }
 /* An emoji stands on its own in v2: no tile behind it, whichever screen or theme drew it. */
 html[data-design="v2"] [data-emoji] { background: none !important; border-radius: 0 !important; }
+/* The "add" button of a page: small, beside the title or the tabs; on a phone in the tabs row only the plus is left. */
+html[data-design="v2"] .nx-btn.nx-add { flex: none; width: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 767px) {
+  html[data-design="v2"] [data-v2-section-tabs] .nx-btn.nx-add { width: 44px; min-height: 44px; padding: 0; }
+  html[data-design="v2"] [data-v2-section-tabs] .nx-add > span { display: none; }
+}
 html[data-design="v2"] .nx-field { width: 100%; padding: 12px; font-size: 16px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }

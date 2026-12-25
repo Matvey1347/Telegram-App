@@ -282,6 +282,23 @@ describe("ChannelsHeadV2", () => {
     view.rerender(<ChannelsHeadV2 {...head} sort="content" />);
     expect(screen.getByRole("button", { name: "Order: ascending. Change to: descending" })).toBeInTheDocument();
   });
+
+  it("puts the one add button into the tabs row, small, for each tab", () => {
+    const onAdd = vi.fn();
+    const view = render(<ChannelsHeadV2 {...head} onAdd={onAdd} />);
+    for (const [tab, name] of [["channels", "Add channel"], ["networks", "Create network"], ["accounts", "Connect account"]] as const) {
+      view.rerender(<ChannelsHeadV2 {...head} tab={tab} onAdd={onAdd} />);
+      const add = screen.getByRole("button", { name });
+      expect(add).toHaveClass("nx-add");
+      expect(add.closest("[data-v2-section-tabs]")).not.toBeNull();
+    }
+  });
+
+  it("sorts only the list of channels", () => {
+    render(<ChannelsHeadV2 {...head} tab="networks" sort="payback" />);
+    expect(screen.queryByRole("button", { name: "Sorting" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "first: payback" })).toBeNull();
+  });
 });
 
 it("counts people from the audience snapshot first and never turns unknown into zero", () => {

@@ -51,6 +51,9 @@ describe("SalesListV2", () => {
     expect(screen.getByText("Received")).toBeInTheDocument();
     expect(screen.getByText("Partially received")).toBeInTheDocument();
     expect(screen.getAllByText("Not paid")).toHaveLength(2);
+    // Small, in the row of the search, not a bar as wide as the page.
+    expect(screen.getByRole("button", { name: "Sold an ad" })).toHaveClass("nx-add");
+    expect(screen.getByRole("button", { name: "Sold an ad" }).parentElement).toContainElement(screen.getByLabelText("Search deals"));
     fireEvent.click(screen.getByRole("button", { name: "Sold an ad" }));
     expect(onCreateSale).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Open deal Bob" }));
