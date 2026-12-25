@@ -71,7 +71,7 @@ export function CalendarScreen() {
   // Paging keeps the date inside the period, so forward and back returns to it.
   const anchor = period==="day" ? day : cursor||today;
   const p: ViewProps = {
-    allChannels, partial, days, day, today, now, ru, period, channels:visible, data, kind,
+    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, now, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
     add:(add,slot)=>setPanel({add,slot}), canMove:e=>canMove(e,workspace?.access,now),
     move:(move,initial)=>setPanel({move,initial}),

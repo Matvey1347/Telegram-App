@@ -15,6 +15,7 @@ import { isOpenSlot, offset, type Channel, type Day, type Event, type Period, ty
 import s from "./calendar-views.module.css";
 
 export type ViewProps = {
+  withPosts?: boolean;
   ru: boolean; now: number; period: Period; today: string; day: string; days: string[];
   channels: Channel[]; allChannels?: Channel[]; partial?: boolean; data: Map<string, Day>; kind?: Event["kind"];
   select: (day: string) => void; showDay: (day: string) => void;
@@ -32,8 +33,8 @@ export function heading(d: string, today: string, ru: boolean) {
   return word + ", " + dateLabel(d,ru);
 }
 const plural = new Intl.PluralRules("ru");
-function counted(n: number, forms: [string,string,string]) {
-  const form = plural.select(n);
+function counted(n: number, forms: readonly [string,string,string], ru = true) {
+  const form = ru ? plural.select(n) : n===1 ? "one" : "other";
   return n+" "+forms[form==="one"?0:form==="few"?1:2];
 }
 export function Avatar({ channel }: { channel: Channel }) {
@@ -97,7 +98,7 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
               <b>{item.time}</b> {item.title}</button>)}
           {!p.partial && !items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
         </div>
-        {!p.partial && d >= p.today && !p.kind && <small>{posts.length ? (ru ? "посты: " : "posts: ") + posts.map(e => e.time).join(", ")
+        {p.withPosts && !p.partial && d >= p.today && !p.kind && <small>{posts.length ? (ru ? "посты: " : "posts: ") + posts.map(e => e.time).join(", ")
           : <span className="text-amber-300">{ru ? "постов нет" : "No posts"}</span>}</small>}</div>
       </div>;
     })}
@@ -116,12 +117,17 @@ export function CalendarViews(p: ViewProps) {
   const [choices,setChoices] = useState<{day:string;group:Event[]}[]>([]);
   const [drag,setDrag] = useState<Event>();
   const [over,setOver] = useState("");
-  const drop = (d: string) => ({
-    "data-over": over === d,
-    onDragOver: (e: DragEvent) => { if (drag && d >= today) { e.preventDefault(); setOver(d); } },
+  const drop = (dateAt: (e: DragEvent) => string | undefined) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!drag) return;
+      const d = dateAt(e);
+      if (d && d >= today) { e.preventDefault(); setOver(d); }
+      else setOver("");
+    },
     onDrop: (e: DragEvent) => {
       e.preventDefault();
-      if (drag && d >= today) p.move(drag,d);
+      const d = dateAt(e);
+      if (drag && d && d >= today) p.move(drag,d);
       setOver(""); setDrag(undefined);
     },
   });
@@ -130,14 +136,26 @@ export function CalendarViews(p: ViewProps) {
     const columns = dates.map(day=>({day,...entries(p,day)}));
     const tiles = calendarWeek(columns,!p.kind);
     const copy = calendarCopy(ru);
-    return <div key={dates[0]} className={s.week}>
-      {columns.map(({day:d,slots},i)=>{
+    // A tile may span several days. Use the full week's seven equal columns,
+    // including the empty cells, relative to the scrolled grid in viewport coordinates.
+    const dateAt = (e: DragEvent) => {
+      const { left, width } = e.currentTarget.getBoundingClientRect();
+      return dates[Math.floor((e.clientX-left)*7/width) - (start-1)];
+    };
+    return <div key={dates[0]} className={s.week} {...drop(dateAt)} data-dragging={!!drag}>
+      {columns.map(({day:d,slots,groups},i)=>{
         const free = slots.filter(slot=>isOpenSlot(slot,p.now) && !slot.top).length;
-        return <section key={d} {...drop(d)} style={{gridColumn:start+i,gridRow:1}} className={s.date}
+        const report = p.withPosts && !p.partial && d>=today && (!p.kind || p.kind==="CONTENT");
+        const posted = report ? new Set(groups.flat().filter(e=>e.kind==="CONTENT").map(e=>e.channelId)).size : 0;
+        const missing = p.channels.length-posted;
+        const warning = !posted ? copy.noPosts : !p.kind && d===today && missing>0
+          ? copy.missing+" "+counted(missing,copy.missingChannels,ru) : "";
+        return <section key={d} data-over={over===d} style={{gridColumn:start+i,gridRow:1}} className={s.date}
           data-current={today===d} data-old={d<today} aria-label={dateLabel(d,ru)}>
           <button className={s.head} onClick={()=>p.showDay(d)}>
             <b>{dateLabel(d,ru,{weekday:"short"})} {+d.slice(-2)}</b>
             {free ? <span>{copy.freeCount} {free}</span> : d>=today && <Plus size={15} aria-label={copy.add}/>}
+            {report && warning && <span className={s.postHint}>{warning}</span>}
           </button>
         </section>;
       })}
@@ -151,7 +169,7 @@ export function CalendarViews(p: ViewProps) {
           const free = available.length-top;
           const counts = [free && copy.free+" "+free, occupied && copy.occupied+" "+occupied, top && copy.top+" "+top]
             .filter(Boolean).join(" · ") || copy.past;
-          return <button key={slots[0].scheduledAt} {...drop(d)} style={style} className={s.slot}
+          return <button key={slots[0].scheduledAt} style={style} className={s.slot}
             disabled={!available.length} aria-label={slots[0].time+" · "+copy.adSlot+" · "+counts}
             onClick={()=>p.showDay(d)}><b>{slots[0].time}</b> {counts}</button>;
         }
@@ -164,7 +182,7 @@ export function CalendarViews(p: ViewProps) {
         const formats = [...new Set(group.map(e=>e.placement && chosenFormat(e.placement,ru)).filter(Boolean))].join(", ");
         const alert = group.some(e=>e.conflict) ? (ru?"топ пересекается":"overlap") :
           group.some(e=>e.placement?.violation) ? (ru?"формат нарушен":"format broken") : "";
-        return <button key={first.id} {...drop(d)} style={style} className={s.event} data-kind={tone(first)} data-regular={regular}
+        return <button key={first.id} style={style} className={s.event} data-kind={tone(first)} data-regular={regular}
           data-past={past} draggable={movable} title={title}
           onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
           onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => releases.length>1 ? setChoices(releases) : p.open(group)}>
@@ -185,7 +203,7 @@ export function CalendarViews(p: ViewProps) {
     {!strip && Array.from({length:7},(_,i)=><small key={i}>{dateLabel(offset("2024-01-01",i),ru,{weekday:"short"})}</small>)}
     {dates.map((d,i)=>{
       const groups = planned(p,d);
-      return <button key={d} {...drop(d)} data-old={d<today} data-current={d===today}
+      return <button key={d} {...drop(()=>d)} data-over={over===d} data-old={d<today} data-current={d===today}
         style={!i ? {gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}:undefined}
         aria-current={day===d?"date":undefined} aria-label={dateLabel(d,ru)+": "+groups.length} onClick={()=>p.select(d)}>
         {strip && <small>{dateLabel(d,ru,{weekday:"short"})}</small>}<b>{+d.slice(-2)}</b>
