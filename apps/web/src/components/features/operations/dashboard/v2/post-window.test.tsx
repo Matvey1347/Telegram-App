@@ -5,7 +5,7 @@ import type { DayItem } from "./day-calendar-model";
 import { PostWindow } from "./post-window";
 
 const access = vi.hoisted(() => ({ isOwner: true, permissionKeys: [] as string[] }));
-const api = vi.hoisted(() => ({ managedPost: vi.fn(), scheduleManagedPost: vi.fn(), deleteUnpublishedManagedPost: vi.fn() }));
+const api = vi.hoisted(() => ({ managedPost: vi.fn(), scheduleManagedPost: vi.fn(), deleteUnpublishedManagedPost: vi.fn(), slotDrafts: vi.fn(), replaceScheduledPost: vi.fn() }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws", access } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => null, useI18n: () => ({ t: (key: string) => key, locale: "en", ensureNamespaces: async () => undefined }) }));
 vi.mock("@/lib/api", () => ({ telegramChannelsApi: api, telegramAdSalesApi: {} }));
@@ -18,7 +18,9 @@ function show(over: Partial<DayItem> = {}) {
   </QueryClientProvider>);
   return close;
 }
-const change = () => screen.getByRole("button", { name: "Change time" });
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const change = () => screen.getByRole("button", { name: "Move" });
+const draft = (id: string) => ({ id, updatedAt: "2026-12-20T09:00:00.000Z", title: id, text: `Text of ${id}`, imageUrls: [], mediaItems: [], buttonRows: null });
 const typeTime = (value: string) => fireEvent.change(screen.getByLabelText("Time"), { target: { value } });
 
 beforeEach(() => {
@@ -30,13 +32,60 @@ beforeEach(() => {
   api.managedPost.mockReset().mockResolvedValue({ id: "p1", text: "Green tea at five", imageUrls: [], mediaItems: [] });
   api.scheduleManagedPost.mockReset().mockResolvedValue({});
   api.deleteUnpublishedManagedPost.mockReset().mockResolvedValue({});
+  api.slotDrafts.mockReset().mockResolvedValue({ drafts: [draft("d1"), draft("d2")], sameTypeSkipped: 0 });
+  api.replaceScheduledPost.mockReset().mockResolvedValue({});
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("post window of the day board", () => {
-  it("shows the post and moves it to any typed time", async () => {
+  it("shows the post in short with four actions, the preview only when asked", async () => {
+    show();
+    expect(await screen.findByText("Green tea at five")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { expanded: false }).map((button) => [button.textContent, !!button.querySelector("svg")])).toEqual([
+      ["See the preview", true], ["Change time", true], ["Replace with another post", true], ["Delete post", true],
+    ]);
+    expect(api.slotDrafts).not.toHaveBeenCalled();
+    press("See the preview");
+    expect(screen.getAllByText("Green tea at five")).toHaveLength(2);
+  });
+
+  it("puts the chosen ready post on the same time", async () => {
+    const close = show();
+    press("Replace with another post");
+    expect(await screen.findByText("Text of d1")).toBeInTheDocument();
+    expect(api.slotDrafts).toHaveBeenCalledWith("city", item.at, "p1");
+    press("Another one");
+    expect(screen.getByText("Text of d2")).toBeInTheDocument();
+    press("Replace");
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(api.replaceScheduledPost.mock.calls).toEqual([["city", "p1", { draftId: "d2", draftUpdatedAt: "2026-12-20T09:00:00.000Z", scheduledAt: item.at }]]);
+  });
+
+  it("says why the replacement is refused, and closes when only its answer was lost", async () => {
+    api.replaceScheduledPost.mockRejectedValue(new Error("Already going out"));
+    const close = show();
+    press("Replace with another post");
+    await screen.findByText("Text of d1");
+    api.managedPost.mockResolvedValue({ status: "DRAFT", scheduledAt: null });
+    press("Replace");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Already going out");
+    expect(close).not.toHaveBeenCalled();
+    api.managedPost.mockResolvedValue({ status: "SCHEDULED", scheduledAt: item.at });
+    press("Replace");
+    await waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
+  it("does not offer a replacement without the right to edit posts", () => {
+    Object.assign(access, { isOwner: false, permissionKeys: ["posts.schedule"] });
+    show();
+    expect(screen.getByRole("button", { name: "Change time" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Replace with another post" })).toBeNull();
+  });
+
+  it("moves it to any typed time", async () => {
     const close = show();
     expect(await screen.findByText("Green tea at five")).toBeInTheDocument();
+    press("Change time");
     expect(change()).toBeDisabled();
     typeTime("10:00");
     expect(change()).toBeDisabled();
@@ -58,6 +107,7 @@ describe("post window of the day board", () => {
   it("stays open and says why when the move is refused", async () => {
     api.scheduleManagedPost.mockRejectedValue(new Error("Telegram refused"));
     const close = show();
+    press("Change time");
     typeTime("17:43");
     fireEvent.click(change());
     expect(await screen.findByRole("alert")).toHaveTextContent("Telegram refused");
@@ -66,16 +116,16 @@ describe("post window of the day board", () => {
 
   it("offers no change for a post that is out, and none without the rights", () => {
     show({ status: "PUBLISHED" } as Partial<DayItem>);
-    expect(screen.queryByRole("button", { name: /Change time|Delete post/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change time|Replace|Delete post/ })).toBeNull();
     cleanup();
     Object.assign(access, { isOwner: false, permissionKeys: [] });
     show();
-    expect(screen.queryByRole("button", { name: /Change time|Delete post/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change time|Replace|Delete post/ })).toBeNull();
   });
 
   it("leaves a VP to the VP itself", () => {
     show({ kind: "VP" });
-    expect(screen.queryByRole("button", { name: /Change time|Delete post/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change time|Replace|Delete post/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Open the post" })).toHaveAttribute("href", "/telegram-posts/city/editor?postId=p1");
   });
 });
