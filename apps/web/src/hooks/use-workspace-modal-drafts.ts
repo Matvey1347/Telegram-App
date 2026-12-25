@@ -274,12 +274,29 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     setCurrentDraft(null);
   }, [config, currentDraft, enabled]);
 
-  /** The draft got its id elsewhere, on the server: the copy in this browser goes on under that id. */
-  const renameCurrentDraft = useCallback((id: string) => {
-    if (!enabled || !currentDraft || currentDraft.id === id) return;
-    removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
-    setCurrentDraft({ ...currentDraft, id });
-  }, [config, currentDraft, enabled]);
+  const currentRef = useRef(currentDraft);
+  useLayoutEffect(() => { currentRef.current = currentDraft; }, [currentDraft]);
+  /**
+   * The draft `from` got its id elsewhere, on the server: its copy in this browser goes on under that id. The answer
+   * may come late, so only that draft is renamed; true when it is still the one on the screen.
+   */
+  const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T) => {
+    if (!enabled) return false;
+    const current = currentRef.current;
+    if (current?.id === from) {
+      if (from !== to) {
+        removeWorkspaceModalDraft(window.localStorage, config, from);
+        setCurrentDraft({ ...current, id: to });
+      }
+      return true;
+    }
+    const stored = readWorkspaceModalDrafts(window.localStorage, config).find((draft) => draft.id === from);
+    if (!stored) return false;
+    removeWorkspaceModalDraft(window.localStorage, config, from);
+    const renamed = writeWorkspaceModalDraft(window.localStorage, config, { ...stored, id: to, form: linked(stored.form) });
+    setPendingDrafts((list) => list.map((draft) => (draft.id === from ? renamed : draft)));
+    return false;
+  }, [config, enabled]);
 
   const storageKey = workspaceModalDraftStorageKey(namespace, workspaceId);
   useLayoutEffect(() => {
@@ -320,7 +337,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     deleteDraft,
     createNewDraft: startCleanDraft,
     clearCurrentDraft,
-    renameCurrentDraft,
+    renameDraft,
     clearMatchingSingleDraft,
     showDraftPicker,
   };

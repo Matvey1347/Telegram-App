@@ -122,7 +122,8 @@ export function useAdSaleModalSession(
   const initialDraftRef = useRef<AdSaleModalDraft | null>(null);
   /** The first seller of the form is the current member, put there by the window; null when the form came with one. */
   const defaultSellerRef = useRef<string | null>(undefined);
-  const assignSeller = useCallback((id: string) => {
+  /** The window's own choice of the current member. A choice by hand goes to the state directly. */
+  const fillSeller = useCallback((id: string) => {
     defaultSellerRef.current ??= id || null;
     setAssignedMemberId(id);
   }, []);
@@ -191,12 +192,19 @@ export function useAdSaleModalSession(
   /** The key the sale goes out under. It is part of the draft, so every copy of the draft sends it under the same one. */
   const [checkoutKey, setCheckoutKey] = useState<string>();
 
+  const [savedDraftId, setSavedDraftId] = useState<string>();
+
   const restoreDraft = useCallback(
     (
       draft: AdSaleModalDraft,
       storedDraft?: WorkspaceFormDraft<AdSaleModalDraft>,
     ) => {
-      initialDraftRef.current = storedDraft ? null : draft;
+      // An older draft has no payment day; the window puts today there, once: a later change of it is an answer.
+      const now = new Date();
+      const paymentDay = draft.paymentDate ?? channelLocalDateKey(now, workspaceTimezone);
+      const paymentHour = draft.paymentTime ?? channelLocalTime(now, workspaceTimezone);
+      initialDraftRef.current = storedDraft ? null : { ...draft, paymentDate: paymentDay, paymentTime: paymentHour };
+      setSavedDraftId(draft.savedDraftId);
       defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
@@ -218,8 +226,8 @@ export function useAdSaleModalSession(
       setFinanceSkipped(draft.financeSkipped ?? false);
       accountManuallySelectedRef.current = Boolean(draft.accountId);
       setAccountId(draft.accountId);
-      setPaymentDate(draft.paymentDate ?? channelLocalDateKey(new Date(), workspaceTimezone));
-      setPaymentTime(draft.paymentTime ?? channelLocalTime(new Date(), workspaceTimezone));
+      setPaymentDate(paymentDay);
+      setPaymentTime(paymentHour);
       setChannelSelectionMode(draft.channelSelectionMode);
       setSelectedNetworkId(draft.selectedNetworkId);
       setSelectedChannelIds(draft.selectedChannelIds);
@@ -264,8 +272,10 @@ export function useAdSaleModalSession(
       networkTotalPrice: networkPricing.totalPrice,
       priceTyped: networkPricing.typed,
       ...(checkoutKey ? { checkoutKey } : {}),
+      ...(savedDraftId ? { savedDraftId } : {}),
     }),
     [
+      savedDraftId,
       checkoutKey,
       leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
@@ -308,9 +318,6 @@ export function useAdSaleModalSession(
         ...opened,
         assignedMemberId: opened.assignedMemberId || defaultSellerRef.current || "",
         accountId: accountManuallySelectedRef.current ? opened.accountId : draft.accountId,
-        // An older draft has no payment day; the window puts today there.
-        paymentDate: opened.paymentDate ?? draft.paymentDate,
-        paymentTime: opened.paymentTime ?? draft.paymentTime,
       });
     },
     previewFor: (draft) => ({
@@ -354,7 +361,8 @@ export function useAdSaleModalSession(
     advertiserMatches,
     setAdvertiserMatches,
     assignedMemberId,
-    setAssignedMemberId: assignSeller,
+    setAssignedMemberId,
+    fillSeller,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
@@ -389,8 +397,15 @@ export function useAdSaleModalSession(
     clearCurrentDraft: drafts.clearCurrentDraft,
     continueDraft: drafts.continueDraft,
     /** A draft kept on the server goes on under its own id, so its copy in this browser is the same draft, and it is no copy until an answer changes. */
-    continueSavedDraft: (saved: WorkspaceFormDraft<AdSaleModalDraft>) => { drafts.continueDraft(saved); restoreDraft(saved.form); },
-    keepDraftAs: drafts.renameCurrentDraft,
+    continueSavedDraft: (saved: WorkspaceFormDraft<AdSaleModalDraft>) => {
+      const form = { ...saved.form, savedDraftId: saved.id };
+      drafts.continueDraft({ ...saved, form });
+      restoreDraft(form);
+    },
+    /** `from` was saved on the server as `to`. By then another draft may be on the screen, which stays as it is. */
+    keepDraftAs: (from: string, to: string) => {
+      if (drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to }))) setSavedDraftId(to);
+    },
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,
     showDraftPicker: drafts.showDraftPicker,

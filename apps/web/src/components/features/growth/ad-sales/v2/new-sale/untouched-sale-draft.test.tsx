@@ -1,7 +1,8 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -39,7 +40,7 @@ function sale(design: Design, more: Partial<Props> = {}) {
   const view = renderWithI18n(tree());
   return { ...view, change: (next: Partial<Props>) => view.rerender(tree(next)) };
 }
-const drafts = () => (JSON.parse(localStorage.getItem("telegram-ad-sales:draft:workspace-1") ?? "{}") as { drafts?: { id: string; form: { advertiserContact: string } }[] }).drafts ?? [];
+const drafts = () => (JSON.parse(localStorage.getItem("telegram-ad-sales:draft:workspace-1") ?? "{}") as { drafts?: { id: string; form: { advertiserContact: string; assignedMemberId?: string; paymentDate?: string } }[] }).drafts ?? [];
 /** Everything the window fills in by itself is there: the seller, the account and, with a channel, its price. */
 async function filled(priced: boolean) {
   await waitFor(() => expect(members.select).toHaveBeenCalled());
@@ -166,4 +167,70 @@ it("the classic window keeps one draft after «Save draft»: the saved one and i
   view.change({ onSaveDraft, savedDrafts: [{ ...(saved as { id: string }[])[0], id: "draft-9", payload: onSaveDraft.mock.calls[0][0] }] as never });
   await press(/saved drafts/i);
   await waitFor(() => expect(rows()).toHaveLength(1));
+});
+
+/** The list of saved drafts has not answered yet when the copy in this browser is continued, and it answers later. */
+it.each(["v2", "classic"] as const)("the %s window knows the saved draft of a copy before the list has loaded", async design => {
+  const onSaveDraft = vi.fn().mockResolvedValue("draft-1");
+  await changedCopy(design, { savedDrafts: saved });
+  cleanup();
+  sale(design, { savedDrafts: [], onSaveDraft });
+  await press(/Continue draft/);
+  if (design === "v2") await press("Cancel");
+  await press("Save draft");
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledWith(expect.anything(), "draft-1"));
+});
+
+it.each(["v2", "classic"] as const)("the %s window deletes a copy with its saved draft before the list has loaded", async design => {
+  const onDeleteSavedDraft = vi.fn();
+  await changedCopy(design, { savedDrafts: saved });
+  cleanup();
+  sale(design, { savedDrafts: [], onDeleteSavedDraft });
+  await press(/Delete draft/);
+  expect(onDeleteSavedDraft).toHaveBeenCalledWith("draft-1");
+});
+
+const withoutSeller = [{ ...(saved as { payload: object }[])[0], payload: { ...(saved as { payload: object }[])[0].payload, assignedMemberId: "" } }] as never;
+
+it.each(["v2", "classic"] as const)("the %s window keeps a seller chosen by hand in a draft that had none", async design => {
+  members.select.mockResolvedValue([{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }, { id: "member-2", user: { name: "Kim" } }]);
+  sale(design, { savedDrafts: withoutSeller });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Continue draft/);
+  await filled(true);
+  if (design === "v2") await press("Step 1");
+  // The step window drops a click that follows a move too soon; it counts real time.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: design === "v2" ? "Sold by" : /Sam/ }));
+  await user.click(await screen.findByRole("option", { name: /Kim/ }));
+  await waitFor(() => expect(drafts().map(draft => draft.form.assignedMemberId)).toEqual(["member-2"]));
+});
+
+it("keeps a payment day changed in a draft that was saved without one", async () => {
+  sale("classic", { savedDrafts: saved });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Continue draft/);
+  await filled(true);
+  expect(drafts()).toEqual([]);
+  fireEvent.click(await screen.findByRole("button", { name: "Select Payment date" }));
+  fireEvent.click((await screen.findAllByRole("button", { name: "10" }))[0]);
+  await waitFor(() => expect(drafts().map(draft => draft.form.paymentDate)).toEqual(["2026-06-10"]));
+});
+
+it("the classic window does not give the id of a saved draft to the draft continued while it was being saved", async () => {
+  let answered!: (id: string) => void;
+  const onSaveDraft = vi.fn(() => new Promise<string>(resolve => { answered = resolve; }));
+  sale("classic", { savedDrafts: saved, onSaveDraft });
+  await filled(false);
+  await answer("classic", "@first");
+  await press("Save draft");
+  await press("Back to saved drafts");
+  await press(/Continue draft (Unfinished|@newclient)/);
+  await filled(true);
+  await act(async () => { answered("draft-9"); });
+  await answer("classic", "@second");
+  expect(drafts().map(draft => [draft.id, draft.form.advertiserContact]).sort()).toEqual([["draft-1", "@second"], ["draft-9", "@first"]]);
 });

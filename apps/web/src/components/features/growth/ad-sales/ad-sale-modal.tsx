@@ -70,7 +70,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   } = props;
   const background = useOptionalBackgroundModal();
   const busy = background ? background.pending : externalBusy;
-  const [savedDraftId, setSavedDraftId] = useState<string | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
   const [expandPlacementSettings, setExpandPlacementSettings] = useState(false);
   const [returnToDrafts, setReturnToDrafts] = useState(false);
@@ -97,6 +96,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     setAdvertiserMatches,
     assignedMemberId,
     setAssignedMemberId,
+    fillSeller,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
@@ -136,7 +136,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     canSubmit,
     submit,
     sharedPostActive,
-    continueDraft, continueSavedDraft, keepDraftAs,
+    continueDraft, continueSavedDraft, keepDraftAs, currentDraftId,
     deleteDraft,
     createNewDraft,
     showDraftPicker,
@@ -149,18 +149,20 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     if (!onSaveDraft) return;
     setSavingDraft(true);
     try {
+      const from = currentDraftId;
       const id = await onSaveDraft(
         currentDraft,
         savedDraftId,
       );
-      setSavedDraftId(id);
       // The copy in this browser and the saved draft are one draft from now on.
-      keepDraftAs(id);
+      if (from) keepDraftAs(from, id);
     } finally {
       setSavingDraft(false);
     }
   };
   const storedDrafts = savedSaleDraftRows(savedDrafts);
+  // The copy of a saved draft names it itself; an older copy is known by its id once the list has loaded.
+  const savedDraftId = currentDraft.savedDraftId ?? storedDrafts.find(({ id }) => id === currentDraftId)?.id;
   const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
   const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
@@ -172,7 +174,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
       const published = await submit();
       if (published && savedDraftId && onDeleteSavedDraft) {
         await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
-        setSavedDraftId(undefined);
       }
     } finally { creatingSale.current = false; }
   };
@@ -211,7 +212,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
-          if (!background?.pending) setSavedDraftId(undefined);
           if (background) background.close(); else onClose();
         }}
         title="New ad sale"
@@ -262,7 +262,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
             <p className="mt-3">{t("adSale.differentSaleNotice")}</p>
             <Button className="mt-2" variant="secondary" onClick={() => {
               startDifferentAdSaleAttempt();
-              setSavedDraftId(undefined);
               createNewDraft();
             }}>{t("adSale.differentSale")}</Button>
           </div>
@@ -277,20 +276,19 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
               setReturnToDrafts(true);
               setViewingSavedDrafts(false);
               const stored = storedDrafts.find(({ id }) => id === draft.id);
-              setSavedDraftId(stored?.id);
               // The copy in this browser holds what was typed after the last save.
               if (stored && !isLocalDraft(draft.id)) continueSavedDraft(stored);
               else continueDraft(draft);
             }}
             onDelete={(draft) => {
               // One row is one draft: its saved copy and the copy in this browser go together.
-              if (storedDrafts.some(({ id }) => id === draft.id)) void onDeleteSavedDraft?.(draft.id);
+              const linked = draft.form.savedDraftId ?? storedDrafts.find(({ id }) => id === draft.id)?.id;
+              if (linked) void onDeleteSavedDraft?.(linked);
               if (isLocalDraft(draft.id)) deleteDraft(draft);
             }}
             onCreateNew={() => {
               setReturnToDrafts(true);
               setViewingSavedDrafts(false);
-              setSavedDraftId(undefined);
               createNewDraft();
             }}
           />
@@ -366,6 +364,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                         <MemberSelect
                           value={assignedMemberId}
                           onChange={setAssignedMemberId}
+                          onDefault={fillSeller}
                           defaultToCurrent
                         />
                       </div>

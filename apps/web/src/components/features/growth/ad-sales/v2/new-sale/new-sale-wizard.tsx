@@ -41,7 +41,6 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const attempt = useCheckoutAttempt(props);
   const sale = useAdSaleModalController({ ...props, onSubmit: attempt.onSubmit }, { clientByName: true, timeByDay: true, ownTotal: true });
   const [choice, setChoice] = useState<PostChoice | null>(null);
-  const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);
   // Whether the suggestions of a resumed draft must wait: a deal may already exist by its key.
   const [held, setHeld] = useState(false);
@@ -56,6 +55,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
   });
+  // The copy of a saved draft names it itself; an older copy is known by its id once the list has loaded.
+  const savedDraftId = sale.currentDraft.savedDraftId ?? props.savedDrafts?.find(draft => draft.id === sale.currentDraftId)?.id;
   const draftIds = [sale.currentDraftId, savedDraftId].filter(id => id !== undefined);
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select(), enabled: open });
 
@@ -64,7 +65,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     originTouchedRef.current = sellerTouchedRef.current = false;
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
+    setChoice(null); setStartAt(undefined); setViewingSaved(false); setEdited(false);
     setHeld(false); resumedRef.current = "";
   }, [open, props.initialScheduledAt, props.initialTime]);
 
@@ -77,11 +78,11 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   useSuggestedTime({ sale, times, enabled: suggests && !locked && !held });
   useListPrice({ sale, enabled: suggests && !locked && !held });
   // The seller is the current user until another one, or nobody, is chosen by hand.
-  const { assignedMemberId, setAssignedMemberId } = sale;
+  const { assignedMemberId, fillSeller } = sale;
   const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
   useEffect(() => {
-    if (open && currentMemberId && !assignedMemberId && !sellerTouchedRef.current) setAssignedMemberId(currentMemberId);
-  }, [open, currentMemberId, assignedMemberId, setAssignedMemberId]);
+    if (open && currentMemberId && !assignedMemberId && !sellerTouchedRef.current) fillSeller(currentMemberId);
+  }, [open, currentMemberId, assignedMemberId, fillSeller]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -98,9 +99,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { attempt.forget(); setHeld(false); resumedRef.current = ""; setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
+  const restart = () => { attempt.forget(); setHeld(false); resumedRef.current = ""; setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
     originTouchedRef.current = sellerTouchedRef.current = false;
-    setAssignedMemberId(currentMemberId ?? "");
+    fillSeller(currentMemberId ?? "");
   };
   // The form's own preview is English and shared with the classic window.
   const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
@@ -113,8 +114,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     createNewDraft: restart,
     continueDraft: draft => {
       const saved = stored.find(item => item.id === draft.id);
-      setSavedDraftId(saved?.id);
-      const key = resumedRef.current = attempt.keyOf(saved ? [] : [draft.id], saved?.id, draft.form.checkoutKey, workspaceId);
+      const savedId = saved?.id ?? draft.form.savedDraftId;
+      const key = resumedRef.current = attempt.keyOf(savedId ? [] : [draft.id], savedId, draft.form.checkoutKey, workspaceId);
       setHeld(true);
       void attempt.dealExists(key, workspaceId).then(exists => { if (resumedRef.current === key) setHeld(exists); });
       // The copy in this browser holds what was typed after the last save.
@@ -123,7 +124,11 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       resume(draft.form);
     },
     // One row is one draft: its saved copy and the copy in this browser go together.
-    deleteDraft: draft => { if (stored.some(item => item.id === draft.id)) void props.onDeleteSavedDraft?.(draft.id); if (isLocal(draft.id)) sale.deleteDraft(draft); },
+    deleteDraft: draft => {
+      const linked = draft.form.savedDraftId ?? stored.find(item => item.id === draft.id)?.id;
+      if (linked) void props.onDeleteSavedDraft?.(linked);
+      if (isLocal(draft.id)) sale.deleteDraft(draft);
+    },
   };
 
   const { recorded, formRef } = attempt;

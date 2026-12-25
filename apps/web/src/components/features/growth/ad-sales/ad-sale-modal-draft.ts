@@ -6,6 +6,8 @@ import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
   /** The key the sale goes out under; a draft saved on the server carries it to other devices. */
   checkoutKey?: string;
+  /** The saved draft on the server that this one is the copy of; known before the list of saved drafts has loaded. */
+  savedDraftId?: string;
   leads?: boolean;
   leadPrice?: string;
   leadCount?: string;
@@ -119,6 +121,7 @@ function answers(draft: AdSaleModalDraft) {
   const dayOpen = draft.dayChosen === false, oneTotal = draft.networkPricingMode === "total";
   return {
     ...draft,
+    savedDraftId: null,
     ...(dayOpen ? { placementDates: null, placementDateRange: null } : {}),
     ...(oneTotal && draft.priceTyped === false ? { networkTotalPrice: null } : {}),
     placements: draft.placements.map((item) => ({
