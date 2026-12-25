@@ -13,6 +13,7 @@ import { normalizeTelegramPostMediaItems } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { Promo } from "@/lib/api";
 import type { TranslationKey } from "@/i18n/catalog";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import {
   CardActionsMenu,
@@ -60,7 +61,10 @@ export function PromoCard({
   onToggleArchive?: () => void;
   onToggleClient?: () => void;
 }) {
-  const i18n = useOptionalI18n();
+  const provided = useOptionalI18n();
+  // Bot-ad cards and the classic design keep the card they had.
+  const named = useAppearance().appearance.design === "v2" && !botActions;
+  const i18n = named ? provided : null;
   const tr = (key: TranslationKey, fallback: string) =>
     i18n?.t(key) ?? fallback;
   const [quickSendOpen, setQuickSendOpen] = useState(false);
@@ -87,6 +91,73 @@ export function PromoCard({
     onEdit || onDelete || onToggleArchive || onToggleClient || botActions || canSend,
   );
 
+  const menu = hasMenu ? (
+    <CardActionsMenu
+      label={
+        i18n?.t("ads.promo_actions_for", { title: promo.title }) ??
+        `Actions for ${promo.title}`
+      }
+      triggerClassName={
+        named
+          ? "rounded-full !text-[#101512] hover:!bg-white/70"
+          : undefined
+      }
+      onEdit={onEdit}
+      editLabel={tr("ads.promo_action_edit", "Edit")}
+      onDelete={onDelete}
+      deleteLabel={tr("ads.promo_action_delete", "Delete")}
+    >
+      {botActions?.onPlace ? (
+        <CardMenuAction
+          label={tr("ads.promo_action_place", "Create placement")}
+          icon={<Megaphone size={16} />}
+          onClick={botActions.onPlace}
+        />
+      ) : null}
+      {botActions ? (
+        <CardMenuAction
+          label={tr("ads.promo_action_analytics", "View analytics")}
+          icon={<BarChart3 size={16} />}
+          onClick={botActions.onAnalytics}
+        />
+      ) : canSend ? (
+        <CardMenuAction
+          label={tr("ads.promo_action_send", "Send to bot")}
+          icon={<Send size={16} />}
+          onClick={() => setQuickSendOpen(true)}
+        />
+      ) : null}
+      {onToggleClient ? (
+        <CardMenuAction
+          label={
+            promo.isClient
+              ? tr("ads.promo_action_to_own", "Move to own promos")
+              : tr("ads.promo_action_to_client", "Move to client promos")
+          }
+          icon={<BriefcaseBusiness size={16} />}
+          onClick={onToggleClient}
+        />
+      ) : null}
+      {onToggleArchive ? (
+        <CardMenuAction
+          label={
+            promo.archivedAt
+              ? tr("ads.promo_action_restore", "Restore from archive")
+              : tr("ads.promo_action_archive", "Archive")
+          }
+          icon={
+            promo.archivedAt ? (
+              <ArchiveRestore size={16} />
+            ) : (
+              <Archive size={16} />
+            )
+          }
+          onClick={() => onToggleArchive?.()}
+        />
+      ) : null}
+    </CardActionsMenu>
+  ) : null;
+
   const header = (
     <div className="flex items-start gap-1.5">
       <div className="telegram-preview-header flex min-w-0 max-w-full items-center gap-2 rounded-2xl py-1 pl-1 pr-3">
@@ -112,77 +183,49 @@ export function PromoCard({
       </div>
       {hasMenu ? (
         <div className="telegram-preview-header ml-auto shrink-0 rounded-full">
-          <CardActionsMenu
-            label={
-              i18n?.t("ads.promo_actions_for", { title: promo.title }) ??
-              `Actions for ${promo.title}`
-            }
-            triggerClassName="rounded-full !text-[#101512] hover:!bg-white/70"
-            onEdit={onEdit}
-            editLabel={tr("ads.promo_action_edit", "Edit")}
-            onDelete={onDelete}
-            deleteLabel={tr("ads.promo_action_delete", "Delete")}
-          >
-            {botActions?.onPlace ? (
-              <CardMenuAction
-                label={tr("ads.promo_action_place", "Create placement")}
-                icon={<Megaphone size={16} />}
-                onClick={botActions.onPlace}
-              />
-            ) : null}
-            {botActions ? (
-              <CardMenuAction
-                label={tr("ads.promo_action_analytics", "View analytics")}
-                icon={<BarChart3 size={16} />}
-                onClick={botActions.onAnalytics}
-              />
-            ) : canSend ? (
-              <CardMenuAction
-                label={tr("ads.promo_action_send", "Send to bot")}
-                icon={<Send size={16} />}
-                onClick={() => setQuickSendOpen(true)}
-              />
-            ) : null}
-            {onToggleClient ? (
-              <CardMenuAction
-                label={
-                  promo.isClient
-                    ? tr("ads.promo_action_to_own", "Move to own promos")
-                    : tr("ads.promo_action_to_client", "Move to client promos")
-                }
-                icon={<BriefcaseBusiness size={16} />}
-                onClick={onToggleClient}
-              />
-            ) : null}
-            {onToggleArchive ? (
-              <CardMenuAction
-                label={
-                  promo.archivedAt
-                    ? tr("ads.promo_action_restore", "Restore from archive")
-                    : tr("ads.promo_action_archive", "Archive")
-                }
-                icon={
-                  promo.archivedAt ? (
-                    <ArchiveRestore size={16} />
-                  ) : (
-                    <Archive size={16} />
-                  )
-                }
-                onClick={() => onToggleArchive?.()}
-              />
-            ) : null}
-          </CardActionsMenu>
+          {menu}
         </div>
       ) : null}
     </div>
   );
 
+  const creator = promo.createdByUser?.name?.trim() || "Unknown creator";
+
   return (
     <article className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950/80 transition-colors hover:border-neutral-700">
+      {named ? null : (
+        <div className="flex min-h-12 items-center justify-between gap-3 border-b border-neutral-800 px-3 py-2">
+          {botActions ? (
+            <div className="flex min-w-0 items-center gap-2">
+              {promo.iconPresentation ? (
+                <IconAvatar icon={promo.iconPresentation} size="xs" decorative />
+              ) : null}
+              <p className="truncate text-sm font-medium" title={promo.title}>
+                {promo.title}
+              </p>
+            </div>
+          ) : (
+            <p
+              className="min-w-0 truncate text-xs text-neutral-400"
+              title={`Created by ${creator}`}
+            >
+              Created by{" "}
+              <span className="font-medium text-neutral-200">{creator}</span>
+            </p>
+          )}
+          {menu ? <div className="shrink-0">{menu}</div> : null}
+        </div>
+      )}
       <TelegramPostPreview
-        channelTitle={owner?.name ?? ""}
-        channelPhotoUrl={owner?.photoUrl}
-        header={header}
+        channelTitle={
+          named
+            ? (owner?.name ?? "")
+            : promo.telegramChannel?.title || "Telegram channel"
+        }
+        channelPhotoUrl={
+          named ? owner?.photoUrl : promo.telegramChannel?.photoUrl
+        }
+        header={named ? header : undefined}
         {...previewPost}
         compact
       />

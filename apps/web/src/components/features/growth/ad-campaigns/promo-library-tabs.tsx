@@ -1,6 +1,7 @@
 "use client";
 
 import { Archive, BriefcaseBusiness, CheckCircle2 } from "lucide-react";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const tabs = [
@@ -26,7 +27,8 @@ export function PromoLibraryTabs({
   value: PromoLibraryTab;
   onChange: (tab: PromoLibraryTab) => void;
 }) {
-  const i18n = useOptionalI18n();
+  const provided = useOptionalI18n();
+  const i18n = useAppearance().appearance.design === "v2" ? provided : null;
   return (
     <div
       className="mb-4 flex flex-wrap gap-2"

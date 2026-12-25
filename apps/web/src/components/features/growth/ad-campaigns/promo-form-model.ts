@@ -75,15 +75,23 @@ export function promoPayloadOwner(input: {
   isClient: boolean;
   channelId: string;
   client: PromoClient | null;
-  initial?: Pick<Promo, "isClient" | "telegramChannelId">;
+  initial?: Pick<Promo, "isClient" | "telegramChannelId" | "advertiserId">;
 }) {
+  const clientId = input.isClient ? input.client?.id : undefined;
+  // The web is released before the API, which refuses fields it does not know:
+  // the client is sent only when there is one, or a saved one has to be cleared.
+  const advertiser = clientId
+    ? { advertiserId: clientId }
+    : input.initial?.advertiserId
+      ? { advertiserId: null }
+      : {};
   if (!input.isClient)
-    return { telegramChannelId: input.channelId || null, advertiserId: null };
+    return { telegramChannelId: input.channelId || null, ...advertiser };
   return {
     telegramChannelId: input.initial?.isClient
       ? (input.initial.telegramChannelId ?? null)
       : null,
-    advertiserId: input.client?.id ?? null,
+    ...advertiser,
   };
 }
 

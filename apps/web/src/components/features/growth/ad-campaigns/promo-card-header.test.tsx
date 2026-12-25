@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import ruAdSales from "@/i18n/locales/ru/ad-sales/common";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -12,6 +12,11 @@ vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
     startOperation: () => ({ succeed: vi.fn(), fail: vi.fn() }),
   }),
+}));
+
+const look = vi.hoisted(() => ({ design: "v2" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: look.design, theme: "light" } }),
 }));
 
 const longTitle =
@@ -162,5 +167,50 @@ describe("promo library in Russian", () => {
       "@[100rem]:grid-cols-4",
     );
     expect(grid.className).not.toMatch(/(^|\s)(md|lg|xl):grid-cols-/);
+  });
+});
+
+describe("outside the new promo section", () => {
+  afterEach(() => {
+    look.design = "v2";
+  });
+  const section = () =>
+    renderWithI18n(
+      <PromosSection
+        promos={[promo]}
+        loading={false}
+        error={null}
+        access={{ isOwner: true, permissionKeys: [] }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onToggleArchive={vi.fn()}
+        onToggleClient={vi.fn()}
+      />,
+    );
+
+  it("keeps the classic card, grid and English tabs", () => {
+    look.design = "classic";
+    const { container } = section();
+    expect(screen.getByTitle("Created by Матвей")).toBeInTheDocument();
+    expect(container.querySelector(".grid")).toHaveClass("xl:grid-cols-4");
+    expect(container.querySelector(".grid")?.className).not.toContain("@4xl");
+    ru(<PromoLibraryTabs value="active" onChange={vi.fn()} />);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Active",
+      "Client",
+      "Archive",
+    ]);
+  });
+
+  it("leaves the bot-ad card as it was, also in the new design", () => {
+    renderWithI18n(
+      <PromoCard
+        promo={promo}
+        botActions={{ onAnalytics: vi.fn() }}
+        canSend={false}
+      />,
+    );
+    // Its title has its own row above the post, not the pill inside the preview.
+    expect(zone()).not.toContainElement(screen.getByText("Крео 1"));
   });
 });

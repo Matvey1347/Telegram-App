@@ -10,6 +10,7 @@ import {
 import { PromoCard } from "@/components/features/growth/ad-campaigns/promo-card";
 import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 /** Columns follow the content width: 3 from 896 px, 4 only from 1600 px. */
@@ -35,9 +36,11 @@ export function PromosSection({
   onToggleArchive: (promo: Promo) => void;
   onToggleClient: (promo: Promo) => void;
 }) {
-  const i18n = useOptionalI18n();
+  const provided = useOptionalI18n();
+  const v2 = useAppearance().appearance.design === "v2";
+  const i18n = v2 ? provided : null;
   return (
-    <div className="@container">
+    <div className={v2 ? "@container" : undefined}>
       {loading ? <LoadingState /> : null}
       {error ? (
         <ErrorState
@@ -48,7 +51,10 @@ export function PromosSection({
         <EmptyState text={i18n?.t("ads.promo_empty") ?? "No promos yet."} />
       ) : null}
       {promos.length ? (
-        <MasonryGrid columnsClassName={PROMO_GRID_COLUMNS}>
+        <MasonryGrid
+          columnsClassName={v2 ? PROMO_GRID_COLUMNS : undefined}
+          className={v2 ? "" : "xl:grid-cols-4"}
+        >
           {promos.map((promo) => (
             <PromoCard
               key={promo.id}

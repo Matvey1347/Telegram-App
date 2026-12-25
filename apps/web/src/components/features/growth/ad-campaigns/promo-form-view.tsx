@@ -26,6 +26,7 @@ import {
 import { CrmClientField } from "../crm/crm-client-field";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useAppearance } from "@/providers/appearance-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 
 const searchClients = (query: string) =>
@@ -82,9 +83,10 @@ export function PromoFormView(props: {
   titleValue: string;
 }) {
   const p = props;
+  const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) =>
-    i18n?.t(key) ?? fallback;
+    (v2 ? i18n?.t(key) : undefined) ?? fallback;
   return (
     <DraftModalScaffold
       open={p.open}
@@ -119,7 +121,7 @@ export function PromoFormView(props: {
             />
           </FormField>
         </div>
-        {p.initial?.createdByUser?.name?.trim() ? (
+        {v2 && !p.botAds && p.initial?.createdByUser?.name?.trim() ? (
           <p className="text-xs text-neutral-400">
             {tr("ads.promo_created_by", "Created by")}{" "}
             <span className="font-medium text-neutral-200">
@@ -130,7 +132,7 @@ export function PromoFormView(props: {
         {!p.botAds ? (
           <>
             <div className="grid gap-3">
-              {p.isClient ? (
+              {v2 && p.isClient ? (
                 <FormField label={tr("ads.promo_field_client", "Client")}>
                   <CrmClientField
                     existingOnly={{

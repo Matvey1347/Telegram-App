@@ -4,11 +4,7 @@ import type { Promo } from "@/lib/api";
 import { PromosSection } from "./ads-workspace-promos";
 
 vi.mock("@/components/features/telegram/telegram/telegram-post-preview", () => ({
-  TelegramPostPreview: ({ header }: { header?: React.ReactNode }) => (
-    <div>
-      {header}Promo preview
-    </div>
-  ),
+  TelegramPostPreview: () => <div>Promo preview</div>,
 }));
 
 const promo = { id: "1", title: "Example", text: "Text" } as Promo;

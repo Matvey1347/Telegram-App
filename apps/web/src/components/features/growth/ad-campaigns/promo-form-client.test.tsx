@@ -38,6 +38,11 @@ vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: () => <button type="button">Add emoji</button>,
 }));
 
+const look = vi.hoisted(() => ({ design: "v2" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: look.design, theme: "light" } }),
+}));
+
 const dima = { id: "client-1", displayName: "Дима", photoUrl: "https://cdn.test/d.jpg" };
 const form = (props: Partial<Parameters<typeof PromoFormModal>[0]>) => {
   const onSubmit = vi.fn();
@@ -126,10 +131,41 @@ describe("client of a client promo", () => {
         client: null,
         initial: { isClient: false, telegramChannelId: "channel-1" },
       }),
-    ).toEqual({ telegramChannelId: null, advertiserId: null });
+    ).toStrictEqual({ telegramChannelId: null });
     expect(
-      promoPayloadOwner({ isClient: false, channelId: "channel-1", client: dima }),
-    ).toEqual({ telegramChannelId: "channel-1", advertiserId: null });
+      promoPayloadOwner({
+        isClient: false,
+        channelId: "channel-1",
+        client: dima,
+        initial: { isClient: true, telegramChannelId: null, advertiserId: "client-1" },
+      }),
+    ).toStrictEqual({ telegramChannelId: "channel-1", advertiserId: null });
+  });
+
+  it("sends an old API no client field when there is no client to send", () => {
+    expect(
+      promoPayloadOwner({ isClient: false, channelId: "channel-1", client: null }),
+    ).toStrictEqual({ telegramChannelId: "channel-1" });
+    expect(
+      promoPayloadOwner({
+        isClient: true,
+        channelId: "",
+        client: null,
+        initial: { isClient: true, telegramChannelId: null },
+      }),
+    ).toStrictEqual({ telegramChannelId: null });
+  });
+
+  it("keeps the channel field for a client promo in the classic design", async () => {
+    look.design = "classic";
+    window.localStorage.clear();
+    const onSubmit = form({ defaultIsClient: true });
+    expect(screen.getByRole("button", { name: "No channel" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "No client" })).toBeNull();
+    await userEvent.type(screen.getByPlaceholderText("Promo title"), "Classic");
+    await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("advertiserId");
+    look.design = "v2";
   });
 
   it("keeps the chosen client in an unfinished draft", () => {

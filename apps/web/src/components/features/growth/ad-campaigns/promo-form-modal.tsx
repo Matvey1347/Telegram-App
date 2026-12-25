@@ -32,6 +32,7 @@ import {
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
 
+import { useAppearance } from "@/providers/appearance-provider";
 import {
   emptyPromoPost as emptyPost,
   emptyPromoModalDraft,
@@ -72,6 +73,8 @@ export function PromoFormModal({
   const [channelId, setChannelId] = useState("");
   const [client, setClient] = useState<PromoClient | null>(null);
   const [isClient, setIsClient] = useState(defaultIsClient);
+  // Picking a client belongs to the new design; the classic window stays as it was.
+  const v2 = useAppearance().appearance.design === "v2";
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -282,7 +285,7 @@ export function PromoFormModal({
     );
     try {
       await onSubmit({
-        ...(botAdsScope
+        ...(botAdsScope || !v2
           ? { telegramChannelId: channelId || null }
           : promoPayloadOwner({ isClient, channelId, client, initial })),
         assignedMemberId,
