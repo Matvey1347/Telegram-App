@@ -129,7 +129,12 @@ export function BotsV2(props: BotsV2Props) {
             ) : system.overview.isError ? (
               <ErrorState text="Could not load system bot analytics." onRetry={() => void system.overview.refetch()} />
             ) : null}
-            <QueryContentState
+            {!bots.length && !botsQuery.isLoading && !botsQuery.isError ? (
+              // Nothing to list: one line, and only once it is known there is no system bot either.
+              !systemRuntime && system.overview.isSuccess ? (
+                <p className="text-sm text-neutral-400">{ru ? "Подключённых ботов пока нет." : "No connected bots yet."}</p>
+              ) : null
+            ) : <QueryContentState
               isLoading={botsQuery.isLoading}
               isError={botsQuery.isError}
               isEmpty={!bots.length}
@@ -158,7 +163,7 @@ export function BotsV2(props: BotsV2Props) {
                   />
                 );
               })}
-            </QueryContentState>
+            </QueryContentState>}
           </div>
         </>
       )}

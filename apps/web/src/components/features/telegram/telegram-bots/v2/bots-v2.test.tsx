@@ -153,6 +153,22 @@ describe("Telegram bots in v2", () => {
     expect(botBillingApi.overview).toHaveBeenCalledWith("fin", "PRODUCTION");
   });
 
+  it("draws no empty frame under the system bot", async () => {
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([]);
+    const view = renderPage();
+    await screen.findByRole("button", { name: /Nexeloq System/ });
+    expect(view.container.querySelector(".border-dashed")).toBeNull();
+    expect(screen.queryByText("No connected bots yet.")).toBeNull();
+  });
+
+  it("says in one line that there are no bots at all", async () => {
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([]);
+    vi.spyOn(configuredBotsApi, "overview").mockResolvedValue({ financeBot: null, systemBot: null });
+    const view = renderPage();
+    expect(await screen.findByText("No connected bots yet.")).toBeInTheDocument();
+    expect(view.container.querySelector(".border-dashed")).toBeNull();
+  });
+
   it("reports a failed system bot load and retries", async () => {
     const overview = vi.spyOn(configuredBotsApi, "overview").mockRejectedValue(new Error("boom"));
     renderPage();
