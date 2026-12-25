@@ -1,5 +1,6 @@
 import type { TelegramAdProduct, TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import { emptyCrossPromotionPost, type AdditionalCrossPromotionPublisherPost, type CrossPromotionModalDraft, type MainPublication } from "../../cross-promotion-plan-draft";
+import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import type { CrossPromotionPlacementSettingsValue } from "../../cross-promotion-placement-settings";
 
 /** Everything that says where, when and with which format the partner post goes out on my side. */
@@ -176,6 +177,13 @@ export function changeChannel(exits: Exits, id: string, channelId: string, key: 
 export function removePublication(exits: Exits, id: string): Exits {
   const rest = publications(exits).filter((item) => item.id !== id);
   return rest.length ? withPublications(exits, rest) : withDay(exits, "");
+}
+
+/** Taking the day off would erase something a person entered. The last publication only loses its day, so nothing is erased. */
+export function dayHoldsWork(exits: Exits, date: string) {
+  const all = publications(exits);
+  return all.length > 1 && all.some((item) => item.date === date && (item.timeChosen || item.formatChosen
+    || hasCrossPromotionPostContent(item.post) || new Set(Object.values(item.settings.dates ?? {})).size > 1));
 }
 
 /** A day chip: puts one more publication on the day, or takes off every publication that stands there. */

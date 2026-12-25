@@ -10,7 +10,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
 import { ChannelDifferences } from "./channel-differences";
-import { changeChannel, commonFormat, commonFormats, commonTime, everyTimeChosen, exitSlots, followingSlots, publications, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
+import { changeChannel, commonFormat, commonFormats, commonTime, dayHoldsWork, everyTimeChosen, exitSlots, followingSlots, publications, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
 import { SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -43,6 +43,8 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
 }) {
   const copy = useCopy(), { say, locale } = copy;
   const [ownTime, setOwnTime] = useState(false);
+  /** The day a person tapped to take off while its publications hold something entered by hand. */
+  const [leaving, setLeaving] = useState("");
   const today = channelLocalDateKey(new Date(), timezone);
   const [main] = publications(exits), time = commonTime(exits);
   const dates = publications(exits).map(({ date }) => date).filter(Boolean);
@@ -61,7 +63,11 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const suggested = suggestTime && !everyTimeChosen(exits) ? free.at(-1) : undefined;
   useEffect(() => { if (suggested && suggested !== time) onSuggest(withTime(exits, suggested)); });
   const chooseTime = (next: string) => { onTimeChosen(); onChange(withTime(exits, next)); };
-  const pick = (date: string) => onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
+  const pick = (date: string) => {
+    if (repeatable && date !== leaving && dayHoldsWork(exits, date)) return setLeaving(date);
+    setLeaving("");
+    onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
+  };
 
   return <>
     <h4 className={styles.title}>{say("День", "Day")}</h4>
@@ -72,6 +78,9 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
       <DateInput key={dates.join()} value="" min={today} placeholder={say("Другой", "Other")} className={styles.other}
         aria-label={say("Другая дата", "Another date")} onChange={(event) => event.target.value >= today && pick(event.target.value)} />
     </div>
+    {leaving && dayHoldsWork(exits, leaving) && <Warning title={`${say("Убрать день", "Take the day off")}: ${dayLabel(leaving, locale, today)}?`}
+      action={say("Убрать", "Take off")} onAction={() => pick(leaving)} keep={say("Оставить", "Keep")} onKeep={() => setLeaving("")}>
+      {say("Пропадёт введённое для этого дня: пост, время и формат.", "What was entered for this day will be lost: the post, time and format.")}</Warning>}
     {repeatable && <p className={styles.hint}>{dates.length > 1
       ? `${say("Выйдет в эти дни", "Goes out on these days")}: ${dates.length}` : say("Можно выбрать несколько.", "You can pick several.")}</p>}
 

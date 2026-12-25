@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
-import { addExit, changeChannel, changePublication, chosenFormat, commonFormat, commonTime, commonFormats, exitSlots, toggleDay, withDay, withFormat, withMissingFormats, publications, removePublication, withPublishers, withTime, type Exits } from "./exits";
+import { addExit, changeChannel, changePublication, chosenFormat, commonFormat, commonTime, dayHoldsWork, commonFormats, exitSlots, toggleDay, withDay, withFormat, withMissingFormats, publications, removePublication, withPublishers, withTime, type Exits } from "./exits";
 
 const products = {
   a: [{ id: "a24", name: "1/24" }, { id: "a48", name: "2/48" }],
@@ -101,6 +101,15 @@ describe("exits of a promotion", () => {
     expect(publications(exits).map(({ settings }) => settings.formatIds.a)).toEqual(["a48", "a24"]);
     // Taking the last untouched day off leaves the common time nothing to move but the publication set by hand.
     expect(withTime(removePublication(exits, "one"), "09:00").time).toBe("09:00");
+  });
+
+  it("knows when taking a day off erases something entered by hand", () => {
+    const two = addExit(withPublishers(start, ["a", "b"]), "2030-01-11", "one"), day = "2030-01-11";
+    expect(dayHoldsWork(two, day)).toBe(false);
+    for (const patch of [{ post: post("own") }, { time: "09:00" }, { formatIds: { a: "a48" } }]) expect(dayHoldsWork(changePublication(two, "one", patch), day)).toBe(true);
+    expect(dayHoldsWork(changeChannel(two, "one", "b", "dates", "2030-01-12"), day)).toBe(true);
+    // The only publication keeps its post and time without a day.
+    expect(dayHoldsWork(changePublication(withPublishers(start, ["a"]), "main", { post: post("own") }), "2030-01-10")).toBe(false);
   });
 
   it("moves one channel of one publication", () => {
