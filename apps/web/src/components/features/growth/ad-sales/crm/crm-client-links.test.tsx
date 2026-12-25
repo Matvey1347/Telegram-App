@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
 }));
 
+const design = vi.hoisted(() => ({ value: "v2" }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: design.value } }) }));
+
 vi.mock("@/lib/api", () => ({
   telegramAdSalesApi: {
     listAdvertiserLinks: mocks.list,
@@ -48,6 +51,8 @@ function show(canEdit = true) {
 describe("CrmClientLinks", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.unstubAllEnvs();
+    design.value = "v2";
     mocks.list.mockResolvedValue([
       link({}),
       link({
@@ -134,5 +139,25 @@ describe("CrmClientLinks", () => {
     await screen.findByRole("link", { name: "t.me/cooking" });
     expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit Cooking" })).toBeNull();
+  });
+
+  it("shows the given day itself west of UTC", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    mocks.list.mockResolvedValue([link({ addedOn: "2026-12-12" })]);
+    show();
+    expect(await screen.findByText(/12 Dec/)).toBeInTheDocument();
+  });
+
+  it("leaves the classic contact window as it was and asks the API nothing", () => {
+    design.value = "classic";
+    expect(show().container).toBeEmptyDOMElement();
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing against an API that has no client links", async () => {
+    mocks.list.mockRejectedValue({ response: { status: 404 } });
+    const view = show();
+    await waitFor(() => expect(mocks.list).toHaveBeenCalled());
+    await waitFor(() => expect(view.container).toBeEmptyDOMElement());
   });
 });
