@@ -9,7 +9,6 @@ export const AD_HYPOTHESIS_DETAIL_INCLUDE = {
     include: {
       adCampaign: {
         include: {
-          _count: { select: { inviteLinkWindows: true } },
           assignedMember: WorkspaceService.assignedMemberInclude,
           telegramChannel: {
             include: {

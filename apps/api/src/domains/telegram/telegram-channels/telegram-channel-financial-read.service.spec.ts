@@ -78,6 +78,7 @@ describe('TelegramChannelFinancialReadService', () => {
 
   it('loads every financial, pricing, and currency source once for repeated 100-channel derivations', async () => {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       adCampaign: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
       transaction: { findMany: jest.fn().mockResolvedValue([]) },
@@ -149,6 +150,7 @@ describe('TelegramChannelFinancialReadService', () => {
 
   it('uses linked ledger transactions for purchase price, ad spend, and revenue', async () => {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       adCampaign: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -328,6 +330,7 @@ describe('TelegramChannelFinancialReadService', () => {
       }),
     );
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       adCampaign: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
       transaction: {

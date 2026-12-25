@@ -15,6 +15,7 @@ describe('AdHypothesesService', () => {
   const snapshotFindMany = jest.fn();
   const prepareHistoricalRateSources = jest.fn();
   const queryRaw = jest.fn();
+  const windowFindMany = jest.fn();
 
   const prisma = {
     adHypothesis: {
@@ -31,6 +32,7 @@ describe('AdHypothesesService', () => {
     telegramInviteLinkSnapshot: { findMany: snapshotFindMany },
     $transaction: transaction,
     $queryRaw: queryRaw,
+    adCampaignInviteLinkWindow: { findMany: windowFindMany },
   };
 
   const workspaceService = {
@@ -115,8 +117,7 @@ describe('AdHypothesesService', () => {
     const campaign = (id: string, price: number, joinedCount: number) => ({
       id, price, priceInPrimaryCurrency: price, currency: 'USD',
       joinedCount, placementDate, telegramChannel,
-      inviteLinks: [{ id: `${id}-link`, joinedCount, requestedCount: 0 }],
-      _count: { inviteLinkWindows: windowed ? 1 : 0 },
+      inviteLinks: [{ id: `${id}-link`, joinedCount: windowed ? 500 : joinedCount, requestedCount: 0 }],
     });
     const hypothesis = {
       id: 'hypothesis', telegramChannel,
@@ -125,10 +126,16 @@ describe('AdHypothesesService', () => {
     };
     findMany.mockResolvedValueOnce([hypothesis]);
     findFirst.mockResolvedValueOnce(hypothesis);
-    queryRaw.mockResolvedValueOnce([{
+    const peaks = [{
       adCampaignId: 'expensive', peakJoinedCount: 20,
       peakRequestedCount: 0, peakTotalAttributed: 20,
-    }]);
+    }];
+    // Raw reads: which windows are effective, then the peaks of campaigns without one.
+    queryRaw.mockImplementation((query: TemplateStringsArray | { sql: string }) =>
+      Promise.resolve('sql' in query ? peaks : windowed ? ['cheap-1', 'cheap-2', 'expensive'].map((id) => ({ id })) : []));
+    windowFindMany.mockResolvedValue([['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
+      adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, inviteLink: { memberLimit: null },
+    })));
     prepareHistoricalRateSources.mockResolvedValue(new Map([
       [placementDate.toISOString(), { getRate: () => 40 }],
     ]));
@@ -141,7 +148,6 @@ describe('AdHypothesesService', () => {
       currency: 'UAH', cpa: 400, peakCpa: windowed ? null : 200,
       kpi: expect.objectContaining({ targetCpa: 40, stopCpaFrom: 120, status: 'bad' }),
     }));
-    expect(queryRaw).toHaveBeenCalledTimes(windowed ? 0 : 1);
   });
 
   it('lists hypotheses without wrapping read queries in a Prisma transaction', async () => {

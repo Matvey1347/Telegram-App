@@ -34,12 +34,10 @@ type Campaign = {
   activeSubscribersFromAd: number | null;
   activeRate: unknown;
   retention7d: unknown;
-};
-
-type InviteLink = {
-  adCampaignId: string | null;
-  joinedCount: number;
-  requestedCount: number;
+  /** Counters after the campaign's effective windows (narrowCampaignLinks). */
+  inviteLinks?: Array<{ joinedCount: number; requestedCount: number }>;
+  requestedCount?: number;
+  countsUnavailable?: boolean;
 };
 
 type FinancialRow = {
@@ -66,7 +64,6 @@ type AdSaleAllocation = FinancialRow & {
 export type TelegramChannelFinancialSummarySources = {
   channels: TelegramChannelFinancialPreviewInput[];
   campaigns: Campaign[];
-  inviteLinks: InviteLink[];
   transactions: Transaction[];
   adSaleAllocations: AdSaleAllocation[];
   primaryCurrency: string;
@@ -91,18 +88,6 @@ export function prepareTelegramChannelFinancialSummaries(
   const preparedChannelsById = new Map(
     sources.channels.map((channel) => [channel.id, channel]),
   );
-  const inviteLinksByCampaignId = new Map<
-    string,
-    Array<{ joinedCount: number; requestedCount: number }>
-  >();
-  for (const inviteLink of sources.inviteLinks) {
-    if (!inviteLink.adCampaignId) continue;
-    appendByKey(inviteLinksByCampaignId, inviteLink.adCampaignId, {
-      joinedCount: Number(inviteLink.joinedCount || 0),
-      requestedCount: Number(inviteLink.requestedCount || 0),
-    });
-  }
-
   const campaignsByChannelId = new Map<string, Campaign[]>();
   for (const campaign of sources.campaigns) {
     appendByKey(campaignsByChannelId, campaign.telegramChannelId, campaign);
@@ -201,7 +186,6 @@ export function prepareTelegramChannelFinancialSummaries(
           options,
           sources,
           campaignsByChannelId,
-          inviteLinksByCampaignId,
           transactionsByChannelId,
           adSaleAllocationsByChannelId,
           sumInCurrency,
@@ -222,10 +206,6 @@ async function buildChannelSummary(
   options: TelegramChannelFinancialSummaryOptions,
   sources: TelegramChannelFinancialSummarySources,
   campaignsByChannelId: Map<string, Campaign[]>,
-  inviteLinksByCampaignId: Map<
-    string,
-    Array<{ joinedCount: number; requestedCount: number }>
-  >,
   transactionsByChannelId: Map<string, Transaction[]>,
   adSaleAllocationsByChannelId: Map<string, AdSaleAllocation[]>,
   sumInCurrency: (
@@ -263,24 +243,21 @@ async function buildChannelSummary(
     acquisitionCost == null || totalAdSpend == null
       ? null
       : totalAdSpend + acquisitionCost;
-  const normalizedCampaigns = channelCampaigns.map((campaign) => ({
-    ...campaign,
-    inviteLinks: inviteLinksByCampaignId.get(campaign.id) ?? [],
-  }));
-  const totalJoinedSubscribers = normalizedCampaigns.reduce(
+  const totalJoinedSubscribers = channelCampaigns.reduce(
     (sum, campaign) => sum + effectiveCampaignJoinedSubscribers(campaign),
     0,
   );
-  const totalPendingSubscribers = normalizedCampaigns.reduce(
+  const totalPendingSubscribers = channelCampaigns.reduce(
     (sum, campaign) => sum + effectiveCampaignPendingSubscribers(campaign),
     0,
   );
-  const totalAttributedSubscribers = normalizedCampaigns.reduce(
+  const totalAttributedSubscribers = channelCampaigns.reduce(
     (sum, campaign) => sum + effectiveCampaignAttributedSubscribers(campaign),
     0,
   );
   const avgCpa =
-    totalAdSpend != null && totalAttributedSubscribers > 0
+    totalAdSpend != null && totalAttributedSubscribers > 0 &&
+    !channelCampaigns.some((campaign) => campaign.countsUnavailable)
       ? totalAdSpend / totalAttributedSubscribers
       : null;
   const campaignActiveSubscribersEstimate = channelCampaigns.reduce(

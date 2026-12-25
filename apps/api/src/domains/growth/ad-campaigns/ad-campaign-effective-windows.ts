@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 
 const startOf = (alias: Prisma.Sql) =>
   Prisma.sql`COALESCE(${alias}."startedAt", ${alias}."placementDate", ${alias}."createdAt")`;
@@ -38,6 +39,69 @@ export async function loadEffectiveWindowIds(prisma: PrismaService, campaignIds:
     WHERE c.id IN (${Prisma.join(campaignIds)}) AND ${effectiveWindowSql}
   `;
   return new Set(rows.map((row) => row.id));
+}
+
+type CountedLink = { id: string; joinedCount: number; requestedCount: number };
+type CampaignWithLinks = {
+  id: string;
+  startedAt?: Date | null;
+  placementDate?: Date | null;
+  inviteLinks?: CountedLink[] | null;
+};
+export type NarrowedCampaign = {
+  joinedCount?: number;
+  requestedCount?: number;
+  /** An effective window cuts the numbers, so link history and stored totals do not describe them. */
+  linksNarrowed?: boolean;
+  /** A window that cuts the numbers is not counted yet: no cost per subscriber can be shown. */
+  countsUnavailable?: boolean;
+};
+
+/**
+ * Campaigns whose link counters are what the campaign list shows: an effective
+ * window replaces the link's own counters, and the stored campaign totals go
+ * with it. Summaries that add up link counters pass their campaigns through here.
+ */
+export async function narrowCampaignLinks<C extends CampaignWithLinks>(
+  prisma: PrismaService,
+  campaigns: C[],
+): Promise<Array<C & NarrowedCampaign>> {
+  const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
+  const effective = await loadEffectiveWindowIds(prisma, [...new Set(linked.map(({ id }) => id))]);
+  if (!effective.size) return campaigns;
+  const windows = await prisma.adCampaignInviteLinkWindow.findMany({
+    where: { id: { in: [...effective] } },
+    select: {
+      adCampaignId: true, inviteLinkId: true, fromDate: true, currentRequests: true, timezone: true,
+      joinedCount: true, pendingCount: true, inviteLink: { select: { memberLimit: true } },
+    },
+  });
+  const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
+  return campaigns.map((campaign) => {
+    let narrowed = false;
+    let unavailable = false;
+    const inviteLinks = (campaign.inviteLinks ?? []).map((link) => {
+      const window = byLink.get(`${campaign.id}:${link.id}`);
+      if (!window) return link;
+      narrowed = true;
+      const counts = campaignInviteWindowMetrics(
+        [{ ...link, memberLimit: window.inviteLink.memberLimit }],
+        [window],
+        campaign.startedAt ?? campaign.placementDate,
+      );
+      if (counts.joined == null || counts.pending == null) unavailable = true;
+      return { ...link, joinedCount: counts.joined ?? 0, requestedCount: counts.pending ?? 0 };
+    });
+    if (!narrowed) return campaign;
+    return {
+      ...campaign,
+      inviteLinks,
+      joinedCount: inviteLinks.reduce((sum, link) => sum + link.joinedCount, 0),
+      requestedCount: inviteLinks.reduce((sum, link) => sum + link.requestedCount, 0),
+      linksNarrowed: true,
+      countsUnavailable: unavailable,
+    };
+  });
 }
 
 /** Which of these campaign links need a default window: only the reused ones. */

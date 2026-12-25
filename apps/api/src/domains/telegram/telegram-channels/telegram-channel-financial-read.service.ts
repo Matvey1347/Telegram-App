@@ -10,6 +10,7 @@ import {
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueCurrentMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { valueChannelSummarySnapshots } from './telegram-channel-financial-summary-display';
+import { narrowCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
 import type { TelegramChannelFinancialPreviewInput } from './telegram-channel-financial-read.types';
@@ -123,6 +124,8 @@ export class TelegramChannelFinancialReadService {
         select: {
           id: true,
           telegramChannelId: true,
+          startedAt: true,
+          placementDate: true,
           priceInPrimaryCurrency: true,
           currency: true,
           price: true,
@@ -142,6 +145,7 @@ export class TelegramChannelFinancialReadService {
           adCampaignId: { not: null },
         },
         select: {
+          id: true,
           telegramChannelId: true,
           adCampaignId: true,
           joinedCount: true,
@@ -184,6 +188,17 @@ export class TelegramChannelFinancialReadService {
       }),
       this.adPricingReadService.windowsForChannels(workspaceId, channels),
     ]);
+    const linksByCampaign = new Map<string, typeof inviteLinks>();
+    for (const link of inviteLinks) {
+      if (!link.adCampaignId) continue;
+      const links = linksByCampaign.get(link.adCampaignId);
+      if (links) links.push(link);
+      else linksByCampaign.set(link.adCampaignId, [link]);
+    }
+    const countedCampaigns = await narrowCampaignLinks(
+      this.prisma,
+      campaigns.map((campaign) => ({ ...campaign, inviteLinks: linksByCampaign.get(campaign.id) ?? [] })),
+    );
     let rateSourcePromise: ReturnType<
       CurrencyConversionService['prepareRateSource']
     > | null = null;
@@ -202,8 +217,7 @@ export class TelegramChannelFinancialReadService {
     const tomorrow = zonedDateTimeToUtc(nextDay, '00:00', timezone);
     return prepareTelegramChannelFinancialSummaries({
       channels,
-      campaigns,
-      inviteLinks,
+      campaigns: countedCampaigns,
       transactions,
       adSaleAllocations: await valueChannelAdSaleRevenue(
         adSaleAllocations.filter((allocation) => allocation.date < tomorrow),
