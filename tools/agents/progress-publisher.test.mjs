@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { isPublisherCheckout, launchdPlist, refreshCheckout, watchTick } from "./progress-publisher.mjs";
+import { keepNewestSnapshot } from "./snapshot.mjs";
 
 const cli = fileURLToPath(new URL("./progress.mjs", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -149,4 +150,17 @@ test("the launchd wrapper still starts the watcher when the checkout cannot be f
   const res = spawnSync("sh", [wrapper, checkout, stub], { encoding: "utf8" });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "started\n");
+});
+
+test("after a successful publish only the newest snapshot and index.json stay", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keep-newest-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const snaps = join(dir, "snapshots");
+  const data = join(dir, "data");
+  mkdirSync(snaps); mkdirSync(data);
+  for (const f of ["2026-12-25T04-00-00.000Z.json", "2026-12-25T05-00-00.000Z.json"]) writeFileSync(join(snaps, f), "{}");
+  for (const f of ["2026-12-25T04-00-00.000Z.json", "2026-12-25T05-00-00.000Z.json", "index.json"]) writeFileSync(join(data, f), "{}");
+  assert.equal(keepNewestSnapshot(snaps, data), "2026-12-25T05-00-00.000Z.json");
+  assert.deepEqual(readdirSync(snaps), ["2026-12-25T05-00-00.000Z.json"]);
+  assert.deepEqual(readdirSync(data).sort(), ["2026-12-25T05-00-00.000Z.json", "index.json"]);
 });
