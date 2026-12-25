@@ -27,8 +27,8 @@ it("lists every placement next to its channel, repeated and different ones inclu
     additionalPublisherPosts: [{ id: "second", post, settings: { formatIds: { a: "a24", b: "b48" }, dates: { a: "2030-01-10", b: "2030-01-12" }, times: { a: "18:00", b: "09:00" } } }],
   });
   expect(when[0].rows).toEqual([
-    ["Channel a", "Thu Jan 10 18:00 · 1/24\nThu Jan 10 18:00 · 1/24"],
-    ["Channel b", "Fri Jan 11 20:00 · 1/48\nSat Jan 12 09:00 · 1/48"],
+    ["Channel a", "Thu 10 Jan 18:00 · 1/24\nThu 10 Jan 18:00 · 1/24"],
+    ["Channel b", "Fri 11 Jan 20:00 · 1/48\nSat 12 Jan 09:00 · 1/48"],
   ]);
   expect(posts[0].rows[1]).toEqual(["One more post 1", "differs per channel"]);
 });
