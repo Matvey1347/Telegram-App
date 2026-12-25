@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { Plus, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import type {
   SupportBotView,
   SupportProduct,
@@ -12,7 +12,7 @@ import type {
 import { CardMenuLink } from "@/components/ui/card-actions-menu";
 import { ErrorState } from "@/components/ui/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
-import { Button, PageHeader, Row, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
+import { AddButton, Button, PageHeader, Row, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
 import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
@@ -79,6 +79,7 @@ export function BotsV2(props: BotsV2Props) {
     <div className="space-y-4">
       <PageHeader
         title={ru ? "Боты" : "Telegram Bots"}
+        action={tab === "bots" ? <AddButton label={ru ? "Подключить бота" : "Connect bot"} onClick={onConnect} /> : undefined}
         menu={{
           label: ru ? "Ещё" : "More",
           children: (
@@ -107,10 +108,6 @@ export function BotsV2(props: BotsV2Props) {
         <SupportInboxV2 product={product} onProduct={onProduct} />
       ) : (
         <>
-          <Button className="w-full" onClick={onConnect}>
-            <Plus size={18} aria-hidden />
-            {ru ? "Подключить бота" : "Connect bot"}
-          </Button>
           <div>
             {systemRuntime ? (
               <BotRow

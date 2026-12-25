@@ -435,6 +435,23 @@ export class TelegramChannelsController {
     return this.service.deleteManagedPost(user.sub, id, postId);
   }
 
+  /**
+   * Refuses a post that went out while the caller still showed it as planned.
+   * Its own address, not an option of the route above: an API that does not
+   * know it answers 404 and deletes nothing.
+   */
+  @Delete(':id/managed-posts/:postId/unpublished')
+  async deleteUnpublishedManagedPost(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
+    return this.service.deleteManagedPost(user.sub, id, postId, {
+      onlyUnpublished: true,
+    });
+  }
+
   @Get(':id/ad-analyses')
   adAnalyses(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.adAnalyses(user.sub, id);
