@@ -149,6 +149,8 @@ const crmClients = {
   "crmClients.channels.problemNotFound": "No channel was found by this link.",
   "crmClients.channels.problemLimited": "Telegram asks to wait before the next check.",
   "crmClients.channels.problemUnavailable": "Telegram did not show the channel.",
+  "crmClients.channels.checkedOn": "checked {date}",
+  "crmClients.channels.problemPublish": "Every connected account publishes posts, so none is used to look up other channels.",
   "crmClients.channels.problemNoAccount": "No connected Telegram account to look it up.",
   "crmClients.channels.problemNotTelegram": "This is not a Telegram channel link.",
 } as const satisfies TranslationCatalog;

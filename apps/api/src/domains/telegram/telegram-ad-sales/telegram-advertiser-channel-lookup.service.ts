@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
+  Prisma,
   TelegramAdvertiserChannelAccess,
+  TelegramSourceType,
   TelegramUserAccountStatus,
 } from '@prisma/client';
 import {
@@ -15,6 +17,11 @@ import {
 import { telegramAccountCredentials } from '@api/telegram/shared/mtproto/telegram-account-credentials';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  claimPreview,
+  findPreviewAccounts,
+  pausePreview,
+} from './telegram-channel-preview-accounts';
 
 /** One person's click asks at most this many accounts, one after another. */
 const MAX_ACCOUNTS = 5;
@@ -48,30 +55,33 @@ export class TelegramAdvertiserChannelLookupService {
     private readonly previews: TelegramInvitePreviewService,
   ) {}
 
+  /** `urls` all lead to one channel; a link that no longer works gives way to the next. */
   async find(
     workspaceId: string,
-    url: string,
+    urls: string[],
     askTelegram = true,
   ): Promise<FoundClientChannel> {
-    const reference = referenceOf(url);
-    if (!reference) return { problem: 'NOT_TELEGRAM' };
-    const own = await this.own(
-      workspaceId,
-      'username' in reference
-        ? { username: { equals: reference.username, mode: 'insensitive' } }
-        : {
-            OR: [
-              { inviteLink: { in: spellings(reference.inviteHash) } },
-              {
-                inviteLinks: {
-                  some: { url: { in: spellings(reference.inviteHash) } },
+    const references = urls.flatMap((url) => referenceOf(url) ?? []);
+    if (!references.length) return { problem: 'NOT_TELEGRAM' };
+    for (const reference of references) {
+      const own = await this.own(
+        workspaceId,
+        'username' in reference
+          ? { username: { equals: reference.username, mode: 'insensitive' } }
+          : {
+              OR: [
+                { inviteLink: { in: spellings(reference.inviteHash) } },
+                {
+                  inviteLinks: {
+                    some: { url: { in: spellings(reference.inviteHash) } },
+                  },
                 },
-              },
-            ],
-          },
-    );
-    if (own || !askTelegram) return own ?? {};
-    return this.ask(workspaceId, reference);
+              ],
+            },
+      );
+      if (own) return own;
+    }
+    return askTelegram ? this.ask(workspaceId, references) : {};
   }
 
   /** The channel in our own list by its chat; asks Telegram nothing. */
@@ -83,97 +93,106 @@ export class TelegramAdvertiserChannelLookupService {
 
   private async ask(
     workspaceId: string,
-    reference: TelegramChannelReference,
+    references: TelegramChannelReference[],
   ): Promise<FoundClientChannel> {
-    const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
-      where: {
-        workspaceId,
-        isActive: true,
-        status: TelegramUserAccountStatus.connected,
-        sessionEncrypted: { not: null },
-      },
-      orderBy: [{ isPreferredInviteLinkAccount: 'desc' }, { id: 'asc' }],
-      take: MAX_ACCOUNTS + 1,
-      select: {
-        apiId: true,
-        apiHashEncrypted: true,
-        apiHashIv: true,
-        apiHashAuthTag: true,
-        sessionEncrypted: true,
-        sessionIv: true,
-        sessionAuthTag: true,
-      },
-    });
-    if (!accounts.length) return { problem: 'NO_ACCOUNT' };
+    const { connected, free } = await findPreviewAccounts(
+      this.prisma,
+      workspaceId,
+    );
+    if (!free.length)
+      return { problem: connected ? 'ACCOUNTS_PUBLISH' : 'NO_ACCOUNT' };
     const deadline = Date.now() + BUDGET_MS;
+    const working = [...references];
     let found: FoundClientChannel | undefined;
-    let problem: TelegramAdvertiserChannelProblem = 'UNAVAILABLE';
-    let everyoneAsked = accounts.length <= MAX_ACCOUNTS;
-    for (const account of accounts.slice(0, MAX_ACCOUNTS)) {
-      if (Date.now() >= deadline) {
-        everyoneAsked = false;
+    let problem: TelegramAdvertiserChannelProblem = 'LIMITED';
+    let answers = 0;
+    for (const { telegramUserId, ...account } of free.slice(0, MAX_ACCOUNTS)) {
+      if (Date.now() >= deadline) break;
+      if (!(await claimPreview(this.prisma, telegramUserId))) continue;
+      while (working.length && Date.now() < deadline) {
+        const seen = await this.previews.read(
+          telegramAccountCredentials(this.encryption, account),
+          working[0],
+          !found?.photoUrl,
+        );
+        if ('problem' in seen) {
+          problem = seen.problem;
+          if (seen.problem === 'EXPIRED' || seen.problem === 'NOT_FOUND') {
+            // Bad for every account, so nobody else is asked about it.
+            working.shift();
+            continue;
+          }
+          await pausePreview(
+            this.prisma,
+            telegramUserId,
+            seen.problem === 'LIMITED' ? seen.waitSeconds : null,
+          );
+          break;
+        }
+        answers += 1;
+        const telegramChatId = normalizeTelegramChannelId(seen.telegramChatId);
+        found = {
+          title: seen.title,
+          photoUrl: seen.photoUrl ?? found?.photoUrl ?? null,
+          telegramChatId: telegramChatId ?? found?.telegramChatId ?? null,
+        };
+        const own =
+          telegramChatId && (await this.ownByChat(workspaceId, telegramChatId));
+        if (own) found = { ...found, ...own };
+        if (seen.admin) return { ...found, access: 'ADMIN' };
+        if (own) return found;
         break;
       }
-      const seen = await this.previews.read(
-        telegramAccountCredentials(this.encryption, account),
-        reference,
-        !found?.photoUrl,
-      );
-      if ('problem' in seen) {
-        everyoneAsked = false;
-        problem = seen.problem;
-        // The link itself is bad, or Telegram asks to wait: another account changes nothing.
-        if (problem !== 'UNAVAILABLE') break;
-        continue;
-      }
-      const telegramChatId = normalizeTelegramChannelId(seen.telegramChatId);
-      found = {
-        title: seen.title,
-        photoUrl: seen.photoUrl ?? found?.photoUrl ?? null,
-        telegramChatId: telegramChatId ?? found?.telegramChatId ?? null,
-      };
-      const own =
-        telegramChatId && (await this.ownByChat(workspaceId, telegramChatId));
-      if (own) found = { ...found, ...own };
-      if (seen.admin || own)
-        return {
-          ...found,
-          access: seen.admin ? 'ADMIN' : own ? own.access : undefined,
-        };
+      if (!working.length) break;
     }
     if (!found) return { problem };
-    return { ...found, access: everyoneAsked ? 'NONE' : undefined };
+    // An account that publishes is not asked, so it may still be the admin.
+    return { ...found, access: answers === connected ? 'NONE' : undefined };
   }
 
   private async own(
     workspaceId: string,
-    where: NonNullable<
-      Parameters<PrismaService['telegramChannel']['findFirst']>[0]
-    >['where'],
+    where: Prisma.TelegramChannelWhereInput,
   ) {
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { ...where, workspaceId, isActive: true, archivedAt: null },
       select: { id: true, title: true, photoUrl: true, telegramChatId: true },
     });
     if (!channel) return null;
-    const admin = await this.prisma.telegramChannelAdminLink.findFirst({
-      where: {
-        workspaceId,
-        telegramChannelId: channel.id,
-        telegramUserAccountIntegration: {
-          isActive: true,
-          status: TelegramUserAccountStatus.connected,
-        },
-      },
-      select: { id: true },
-    });
     return {
       title: channel.title,
       photoUrl: channel.photoUrl,
       telegramChatId: normalizeTelegramChannelId(channel.telegramChatId),
       telegramChannelId: channel.id,
-      access: admin ? ('ADMIN' as const) : ('NONE' as const),
+      access: (await this.mayMakeLinks(workspaceId, channel.id))
+        ? ('ADMIN' as const)
+        : undefined,
     };
+  }
+
+  /** Only a right seen at the account proves access; its absence proves nothing. */
+  private async mayMakeLinks(workspaceId: string, channelId: string) {
+    const rights = await this.prisma.telegramChannelSourceAccess.findMany({
+      where: {
+        workspaceId,
+        channelId,
+        sourceType: TelegramSourceType.MTPROTO,
+        canManageInviteLinks: true,
+      },
+      select: { sourceId: true },
+    });
+    if (!rights.length) return false;
+    return Boolean(
+      await this.prisma.telegramUserAccountIntegration.findFirst({
+        where: {
+          id: { in: rights.map((right) => right.sourceId) },
+          workspaceId,
+          isActive: true,
+          status: TelegramUserAccountStatus.connected,
+        },
+        select: { id: true },
+      }),
+    );
   }
 }
 

@@ -21,6 +21,7 @@ const problemKeys = {
   LIMITED: "crmClients.channels.problemLimited",
   UNAVAILABLE: "crmClients.channels.problemUnavailable",
   NO_ACCOUNT: "crmClients.channels.problemNoAccount",
+  ACCOUNTS_PUBLISH: "crmClients.channels.problemPublish",
   NOT_TELEGRAM: "crmClients.channels.problemNotTelegram",
 } as const;
 const problemKey = (problem?: string) =>
@@ -69,7 +70,7 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
 }
 
 export function ClientChannelCard({ channel, canEdit, archived }: { channel: TelegramAdvertiserChannel; canEdit: boolean; archived: boolean }) {
-  const { t } = useLinkText();
+  const { t, day } = useLinkText();
   const { id, advertiserId } = channel;
   const change = useClientChange(advertiserId);
   const check = useClientChange(advertiserId);
@@ -110,7 +111,10 @@ export function ClientChannelCard({ channel, canEdit, archived }: { channel: Tel
               <Button type="button" variant="secondary" onClick={() => setTitle(null)}>{t("crmClients.links.cancel")}</Button>
             </form>
           )}
-          <p className="text-xs text-neutral-500">{t(access)}</p>
+          <p className="text-xs text-neutral-500">
+            {t(access)}
+            {channel.access && channel.accessCheckedAt ? <> · {t("crmClients.channels.checkedOn", { date: day(channel.accessCheckedAt) })}</> : null}
+          </p>
           <LinkUsage lastUsedAt={channel.lastUsedAt} plannedAt={channel.plannedAt} />
         </div>
         {canEdit && !archived && title === null ? (

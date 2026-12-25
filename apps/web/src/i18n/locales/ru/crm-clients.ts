@@ -149,6 +149,8 @@ const crmClients = {
   "crmClients.channels.problemNotFound": "По этой ссылке канал не нашёлся.",
   "crmClients.channels.problemLimited": "Telegram просит подождать перед следующей проверкой.",
   "crmClients.channels.problemUnavailable": "Telegram не показал канал.",
+  "crmClients.channels.checkedOn": "проверено {date}",
+  "crmClients.channels.problemPublish": "Все подключённые аккаунты публикуют посты, поэтому чужие каналы через них не смотрим.",
   "crmClients.channels.problemNoAccount": "Нет подключённого аккаунта Telegram, чтобы посмотреть канал.",
   "crmClients.channels.problemNotTelegram": "Это не ссылка на канал Telegram.",
 } as const satisfies Record<keyof typeof en, string>;

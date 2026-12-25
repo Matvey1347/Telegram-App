@@ -5,19 +5,13 @@ import { TelegramMtprotoClient } from '../mtproto/telegram-mtproto.client';
 import { withTelegramReadDeadline } from '../mtproto/telegram-publication-deadline';
 import { getTelegramFloodWaitSeconds } from '../mtproto/telegram-session-errors';
 
-/** The deadline aborts the session publications share: every call ends long before it. */
-const DEADLINE_MS = 30_000;
+/** The caller never passes an account that publishes: the deadline closes the connection. */
+const DEADLINE_MS = 20_000;
 const CALL_MS = 5_000;
 
 export type TelegramChannelReference =
   | { inviteHash: string }
   | { username: string };
-
-export type TelegramChannelPreviewProblem =
-  | 'EXPIRED'
-  | 'NOT_FOUND'
-  | 'LIMITED'
-  | 'UNAVAILABLE';
 
 export type TelegramChannelPreview =
   | {
@@ -28,18 +22,22 @@ export type TelegramChannelPreview =
       /** This account may make invite links there. */
       admin: boolean;
     }
-  | { problem: TelegramChannelPreviewProblem };
+  | { problem: 'EXPIRED' | 'NOT_FOUND' | 'UNAVAILABLE' }
+  | { problem: 'LIMITED'; waitSeconds: number };
 
-function problemOf(error: unknown): TelegramChannelPreviewProblem {
-  if (getTelegramFloodWaitSeconds(error) !== null) return 'LIMITED';
+function problemOf(
+  error: unknown,
+): Extract<TelegramChannelPreview, { problem: string }> {
+  const waitSeconds = getTelegramFloodWaitSeconds(error);
+  if (waitSeconds !== null) return { problem: 'LIMITED', waitSeconds };
   const failure = error as { errorMessage?: unknown; message?: unknown };
   const text = [failure?.errorMessage, failure?.message].join(' ');
-  if (text.includes('INVITE_HASH_EXPIRED')) return 'EXPIRED';
+  if (text.includes('INVITE_HASH_EXPIRED')) return { problem: 'EXPIRED' };
   return /INVITE_HASH_(?:INVALID|EMPTY)|USERNAME_(?:INVALID|NOT_OCCUPIED)/.test(
     text,
   )
-    ? 'NOT_FOUND'
-    : 'UNAVAILABLE';
+    ? { problem: 'NOT_FOUND' }
+    : { problem: 'UNAVAILABLE' };
 }
 
 /** Name, avatar and our rights in a channel by its link. Never joins and sends no join request. */
@@ -62,7 +60,7 @@ export class TelegramInvitePreviewService {
       });
     } catch (error) {
       // The error may quote the request, and the request holds the invite: only its kind leaves.
-      return { problem: problemOf(error) };
+      return problemOf(error);
     }
   }
 

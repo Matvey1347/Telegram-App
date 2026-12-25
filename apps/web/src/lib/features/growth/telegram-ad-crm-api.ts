@@ -18,6 +18,8 @@ import type {
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
 
+const advertiserChannels = (id: string) => `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/channels`;
+
 export function createTelegramAdCrmApi(
   api: AxiosInstance,
   getPaginated: <T>(
