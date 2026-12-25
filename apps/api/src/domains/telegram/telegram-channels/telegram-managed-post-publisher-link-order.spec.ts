@@ -4,7 +4,7 @@ import { TelegramManagedPostPublisherService } from './telegram-managed-post-pub
 
 /** Invite-link reads rely on this order, see `account-publication-work.ts`. */
 it.each(['MTPROTO', 'BOT'])(
-  'finds an unpublished link target before any Telegram request (%s)',
+  'finds an unpublished link target before any request through an account (%s)',
   async (sourceType) => {
     const requests: string[] = [];
     // Any use of a Telegram client or of an account's credentials is recorded.

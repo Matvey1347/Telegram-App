@@ -47,6 +47,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
         new Error('token=private-value provider request failed'),
       );
     const prisma = {
+      telegramInviteLink: { count: async () => 0 },
       workspace: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }),
       },
@@ -98,6 +99,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
       .fn()
       .mockResolvedValue({ status: 'partial', steps: [] });
     const prisma = {
+      telegramInviteLink: { count: async () => 0 },
       workspace: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }),
       },
@@ -357,6 +359,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
       ],
     });
     const prisma = {
+      telegramInviteLink: { count: async () => 0 },
       workspace: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }),
       },
@@ -530,10 +533,12 @@ it('counts channels with a failed section and warns about each without its links
   const syncNow = jest.fn()
     .mockResolvedValueOnce({ status: 'partial', steps: [{ step: 'posts', status: 'success' }, failedStep] })
     .mockResolvedValueOnce({ status: 'partial', steps: [partialStep] });
+  const count = jest.fn().mockResolvedValueOnce(7).mockRejectedValueOnce(new Error('db'));
   const service = new TelegramWorkspaceFullSyncService(
     {
       workspace: { findUniqueOrThrow: async () => ({ name: 'W' }) },
       workspaceMember: { findFirst: async () => ({ userId: 'actor' }) },
+      telegramInviteLink: { count },
       telegramChannel: { findMany: async () => [channel('c1', 'One'), channel('c2', 'Two')] },
     } as never,
     { registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }) } as never,
@@ -543,9 +548,13 @@ it('counts channels with a failed section and warns about each without its links
   expect(result).toMatchObject({ successful: 0, failed: 2, channelsWithErrors: 1 });
   const lines = warn.mock.calls.map(([line]) => String(line));
   expect(lines).toEqual([
-    'Channel sync incomplete for channel=c1: invite_links: No reader for [link] and [link]',
-    'Channel sync incomplete for channel=c2: invite_links: Invite-link visibility is partial',
+    'Channel sync incomplete for channel=c1, links not read=7: invite_links: No reader for [link] and [link]',
+    'Channel sync incomplete for channel=c2, links not read=unknown: invite_links: Invite-link visibility is partial',
   ]);
+  expect(count).toHaveBeenCalledWith({ where: {
+    workspaceId: 'w', telegramChannelId: 'c1', isRevoked: false,
+    OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: expect.any(Date) } }],
+  } });
   warn.mockRestore();
 });
 

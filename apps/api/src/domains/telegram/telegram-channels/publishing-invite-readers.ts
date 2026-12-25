@@ -43,12 +43,6 @@ const REQUEST_GRANT = 100;
 export const REQUEST_PAUSE_MS = 500;
 const USED_KEY = 'telegram.invite_reads.requests';
 
-/** Set to `true` to stop link reads through publishing accounts without a release. */
-export const publishingInviteReadsDisabled = (environment = process.env) =>
-  /^(1|true|yes)$/i.test(
-    environment.TELEGRAM_PUBLISHING_INVITE_READS_DISABLED?.trim() ?? '',
-  );
-
 type Account = Awaited<ReturnType<PublishingInviteReaders['load']>>;
 
 /** What all syncs of this process know about a Telegram account. */

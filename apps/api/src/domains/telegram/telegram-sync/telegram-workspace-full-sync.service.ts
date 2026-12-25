@@ -17,10 +17,8 @@ import type {
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
-import {
-  PublishingInviteReaders,
-  publishingInviteReadsDisabled,
-} from '../telegram-channels/publishing-invite-readers';
+import { publishingInviteReadsDisabled } from '../../../config/publishing-invite-reads-config';
+import { PublishingInviteReaders } from '../telegram-channels/publishing-invite-readers';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
@@ -220,6 +218,10 @@ export class TelegramWorkspaceFullSyncService {
         phase: 'channel_started',
         message: 'Starting channel synchronization…',
       });
+      const nightStartedAt =
+        input.actor.type === 'SCHEDULED_TASK' && input.actor.nightly
+          ? new Date()
+          : undefined;
       try {
         // Scheduled synchronization must select an account per capability,
         // not pin every section to the most recently linked administrator.
@@ -291,7 +293,7 @@ export class TelegramWorkspaceFullSyncService {
             outcome.steps?.some((step) => step.status === 'failed')
           )
             channelsWithErrors += 1;
-          this.warnChannel(channel.id, reason);
+          await this.warnChannel(input.workspaceId, channel.id, reason, nightStartedAt);
           failures.push({
             channelId: channel.id,
             channelTitle: channel.title,
@@ -312,7 +314,7 @@ export class TelegramWorkspaceFullSyncService {
         failed += 1;
         channelsWithErrors += 1;
         const reason = sanitizeOperationalError(error, 'Channel sync failed');
-        this.warnChannel(channel.id, reason);
+        await this.warnChannel(input.workspaceId, channel.id, reason, nightStartedAt);
         failures.push({
           channelId: channel.id,
           channelTitle: channel.title,
@@ -334,9 +336,20 @@ export class TelegramWorkspaceFullSyncService {
   }
 
   /** Production keeps warnings only; links never reach the log. */
-  private warnChannel(channelId: string, reason: string) {
+  private async warnChannel(workspaceId: string, channelId: string, reason: string, nightStartedAt?: Date) {
+    // Links Telegram did not confirm in this run, whatever the cause. They keep their last counters.
+    const unread = nightStartedAt && await this.prisma.telegramInviteLink
+      .count({
+        where: {
+          workspaceId,
+          telegramChannelId: channelId,
+          isRevoked: false,
+          OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: nightStartedAt } }],
+        },
+      })
+      .catch(() => 'unknown');
     this.logger.warn(
-      `Channel sync incomplete for channel=${channelId}: ${reason.replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]')}`,
+      `Channel sync incomplete for channel=${channelId}${unread === undefined ? '' : `, links not read=${unread}`}: ${reason.replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]')}`,
     );
   }
 
