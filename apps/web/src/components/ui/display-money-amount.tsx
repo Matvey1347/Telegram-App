@@ -17,7 +17,7 @@ export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMo
         : formatFinanceAmount(shown.amount, shown.currency, undefined, i18n?.locale)}
       {money.rateUnavailable || shown.rateUnavailable ? (
         <span className="ml-1 text-[0.85em] text-neutral-400">
-          {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+          {i18n?.t("common.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
         </span>
       ) : null}
     </>

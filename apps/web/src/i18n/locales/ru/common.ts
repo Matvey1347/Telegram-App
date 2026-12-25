@@ -1,7 +1,9 @@
 import workspaceSettings from "./workspace-settings";
+import workspaceRoles from "./workspace-roles";
 import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
@@ -12,6 +14,7 @@ const common = {
   ...agents,
   ...newSale,
   ...workspaceSettings,
+  ...workspaceRoles,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
@@ -193,6 +196,7 @@ const common = {
   "aiSection.agents": "Агенты",
   ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
@@ -234,6 +238,17 @@ const common = {
   "crmInbox.swipe.delete": "Удалить",
   "crmInbox.select.edit": "Изменить",
   "crmInbox.select.done": "Готово",
+  "crmInbox.select.editShort": "Изм.",
+  "crmInbox.folders.label": "Статусы чатов",
+  "crmInbox.folders.all": "Все",
+  "crmInbox.filter": "Фильтр",
+  "crmInbox.filter.unread": "Непрочитанные",
+  "crmInbox.filter.tag": "Тег",
+  "crmInbox.search": "Поиск",
+  "crmInbox.empty.title": "Все переписки в одном месте",
+  "crmInbox.empty.hint": "Выберите чат, чтобы прочитать или ответить.",
+  "crmInbox.archive.open": "Архив чатов",
+  "crmInbox.archive.back": "Вернуться к чатам",
   "crmInbox.select.count": "Выбрано: {count}",
   "crmInbox.bulk.deleteTitle": "Удалить чаты: {count}",
   "crmInbox.bulk.close": "Закрыть",
