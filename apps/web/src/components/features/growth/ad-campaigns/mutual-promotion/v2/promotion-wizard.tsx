@@ -16,11 +16,12 @@ import { placementLinkName } from "../../placement-link-name";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
 import { ChannelPicker } from "./channel-picker";
 import { CreativeStep } from "./creative-step";
-import { exitSlots, withMissingFormats, withPublishers, type Exits } from "./exits";
+import { exitSlots, orderedPublications, withMissingFormats, withPublishers, type Exits } from "./exits";
 import { PartnerPromosStep } from "./partner-promos-step";
 import { findSamePromotion } from "./partners";
 import type { WizardBot } from "./post-dialogs";
-import { PostStep, type PostMode } from "./post-step";
+import type { PostMode } from "./post-step";
+import { publicationName, PublicationRows, type ModeOf } from "./publication-rows";
 import { PublisherChannels } from "./publisher-channels";
 import type { PromotionForm } from "./promotion-form";
 import { missingParts, promotionReview } from "./promotion-review";
@@ -65,11 +66,12 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const copy = useCopy(), { say, locale } = copy;
   const { direct, exits, setExits, targets } = form;
   const [touched, setTouched] = useState(false);
-  const [chosenMode, setMode] = useState<PostMode | null>(null);
+  const [modes, setModes] = useState<Readonly<Record<string, PostMode>>>({});
   const [sources, setSources] = useState<Record<string, TargetSource>>({});
   const plans = useQuery({ queryKey: crossPromotionPlanKeys.combined, queryFn: crossPromotionPlansApi.listAll, enabled: direct }).data ?? NO_PLANS;
-  const hasPost = hasCrossPromotionPostContent(exits.post);
-  const postMode = chosenMode ?? (hasPost ? "write" : "later");
+  const modeOf: ModeOf = ({ id, post }) => modes[id] ?? (hasCrossPromotionPostContent(post) ? "write" : "later");
+  const placements = orderedPublications(exits);
+  const shown = placements.find((item) => hasCrossPromotionPostContent(item.post) && modeOf(item) !== "later")?.post;
   const targetIds = targets.map((target) => target.telegramChannelId);
   const planned = exitSlots(exits);
   const taken = usePromotionSlots(exits.publisherIds, planned.map(({ date }) => date), timezone).takenAt(planned);
@@ -88,8 +90,8 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   useLayoutEffect(() => { latest.current = exits; });
   const editExits = (update: (current: Exits) => Exits) => { setTouched(true); latest.current = update(latest.current); setExits(latest.current); };
   const wizardBot = { ...bot, take: act(bot.take) };
-  const missing = missingParts({ copy, form, postMode, channels, sources });
-  const review = promotionReview({ copy, form, postMode, channels, networks, products, sources });
+  const missing = missingParts({ copy, form, modeOf, channels, sources });
+  const review = promotionReview({ copy, form, modeOf, channels, networks, products, sources });
   const next = (count: number) => count ? say(`Далее: ${channelsCount(copy, count)}`, `Next: ${channelsCount(copy, count)}`) : undefined;
   const needChannel = (count: number) => count ? null : say("Выбери хотя бы один канал.", "Choose at least one channel.");
   const tabs = <KindTabs kind={form.kind} onKind={onKind} />;
@@ -107,6 +109,15 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
     const same = findSamePromotion(plans.filter(({ id }) => id !== plan?.id), form, planned.map(({ channelId, date, time }) =>
       ({ channelId, at: zonedDateTimeToUtc(date, time, timezone).getTime() })));
     return same && `${say("Такой ВП уже есть", "This promotion already exists")}: ${same.title}. ${say("Выбери другое время.", "Pick another time.")}`;
+  };
+
+  const checkPosts = () => {
+    const index = placements.findIndex((item) => modeOf(item) !== "later" && !hasCrossPromotionPostContent(item.post));
+    if (index < 0) return null;
+    const problem = modeOf(placements[index]) === "bot"
+      ? say("Пост из бота ещё не пришёл. Дождись или выбери «Добавить позже».", "The bot has not received the post yet. Wait or choose “Add later”.")
+      : say("Добавь текст или хотя бы одну картинку.", "Add a text or at least one picture.");
+    return placements.length > 1 ? `${publicationName(copy, index)}. ${problem}` : problem;
   };
 
   const who: WindowStep = {
@@ -154,13 +165,10 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
     content: <>
       <PublisherChannels channels={channels} networks={networks} value={exits.publisherIds} onChange={act(setPublishers)} />
       {whenStep}
-      <h4 className={styles.title}>{say("Пост партнёра", "The partner post")}</h4>
-      <PostStep exits={exits} mode={postMode} channel={channels.find(({ id }) => id === exits.publisherIds[0])} bot={wizardBot} timezone={timezone}
-        onMode={act(setMode)} onExits={editExits} />
+      <PublicationRows exits={exits} modeOf={modeOf} channels={channels} products={products} bot={wizardBot} timezone={timezone}
+        onMode={act((id: string, mode: PostMode) => setModes((current) => ({ ...current, [id]: mode })))} onExits={editExits} />
     </>,
-    validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? (hasPost || postMode === "later" ? null : postMode === "bot"
-      ? say("Пост из бота ещё не пришёл. Дождись или выбери «Добавить позже».", "The bot has not received the post yet. Wait or choose “Add later”.")
-      : say("Добавь текст или хотя бы одну картинку.", "Add a text or at least one picture.")),
+    validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? checkPosts(),
   };
   // Own channels start from what is advertised, a mutual promotion from the partner and ends with what goes out on my side.
   const ordered = direct ? [who, promos, mine] : [their, where, when, creative];
@@ -189,10 +197,10 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
           <Warning title={say("Одно из времён уже прошло", "One of the times has passed")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)} />}
         {missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
       </>}
-      reviewEnd={direct && hasPost && postMode !== "later" && <>
+      reviewEnd={direct && shown && <>
         <h4 className={styles.title}>{say("Так будет в Telegram", "How it looks in Telegram")}</h4>
-        <TelegramPostPreview compact channelTitle={channels.find(({ id }) => id === exits.publisherIds[0])?.title ?? ""} text={exits.post.text} plainText={exits.post.plainText}
-          formattedHtml={exits.post.formattedHtml} imageUrls={exits.post.imageUrls} mediaItems={exits.post.mediaItems} buttonRows={exits.post.buttonRows} />
+        <TelegramPostPreview compact channelTitle={channels.find(({ id }) => id === exits.publisherIds[0])?.title ?? ""} text={shown.text} plainText={shown.plainText}
+          formattedHtml={shown.formattedHtml} imageUrls={shown.imageUrls} mediaItems={shown.mediaItems} buttonRows={shown.buttonRows} />
       </>}
       onSubmit={save} />
   </>;
