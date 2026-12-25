@@ -255,17 +255,20 @@ export function RuntimeDetails({
   appType,
   botId,
   hideEnvironmentLabel,
+  ru = false,
 }: {
   runtime: TelegramBotRuntimeSummary;
   appType: TelegramBotApplicationType;
   botId: string;
   hideEnvironmentLabel: boolean;
+  /** Russian v2 copy; classic keeps its English labels. */
+  ru?: boolean;
 }) {
   const statusLabel = runtimeStatusLabel(runtime);
   return (
     <>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Tooltip content={runtimeStatusTooltip(runtime)}>
+        <Tooltip content={runtimeStatusTooltip(runtime, ru)}>
           <StatusBadge tone={runtimeStatusTone(runtime)}>
             {statusLabel === "RUNNING" ? (
               <CheckCircle2 size={13} />
@@ -274,7 +277,7 @@ export function RuntimeDetails({
             ) : (
               <CircleX size={13} />
             )}
-            {statusLabel}
+            {ru ? RU_STATUS[statusLabel] : statusLabel}
           </StatusBadge>
         </Tooltip>
         <StatusBadge tone={appType === "NONE" ? "muted" : "info"}>
@@ -282,10 +285,11 @@ export function RuntimeDetails({
         </StatusBadge>
         {appType === "FINANCE" ? (
           <span className="ml-auto text-xs text-neutral-500">
-            Finance App:{" "}
+            {ru ? "Приложение Finance:" : "Finance App:"}{" "}
             <RuntimeAppLink
               runtime={runtime}
               url={financeAppUrl(runtime, appType, botId)}
+              ru={ru}
             />
           </span>
         ) : null}
@@ -332,12 +336,14 @@ export function RuntimeDetails({
 function RuntimeAppLink({
   runtime,
   url,
+  ru,
 }: {
   runtime: TelegramBotRuntimeSummary;
   url: string | null;
+  ru: boolean;
 }) {
   const running = runtime.isProcessOwner && runtime.runtimeStatus === "ACTIVE";
-  if (!running || !url) return <>NOT RUNNING</>;
+  if (!running || !url) return <>{ru ? "не запущено" : "NOT RUNNING"}</>;
   return (
     <a
       href={url}
@@ -345,7 +351,7 @@ function RuntimeAppLink({
       rel="noreferrer"
       className="break-all text-sky-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
     >
-      RUNNING
+      {ru ? "запущено" : "RUNNING"}
     </a>
   );
 }
@@ -418,8 +424,20 @@ function webhookIsRunning(runtime: TelegramBotRuntimeSummary) {
     runtime.webhookConnectionStatus === "CONNECTED"
   );
 }
-function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary) {
+const RU_STATUS: Record<ReturnType<typeof runtimeStatusLabel>, string> = {
+  RUNNING: "работает",
+  STARTING: "запускается",
+  ERROR: "ошибка",
+  STOPPED: "выключен",
+};
+function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary, ru: boolean) {
   const label = runtimeStatusLabel(runtime);
+  if (ru) {
+    if (label === "RUNNING") return "Runtime активен, webhook подключён.";
+    if (label === "STARTING") return "Runtime запускается.";
+    if (label === "ERROR") return "Runtime остановлен из-за ошибки.";
+    return "Runtime или его webhook остановлен.";
+  }
   if (label === "RUNNING") {
     return "Runtime is active and its webhook is connected.";
   }
