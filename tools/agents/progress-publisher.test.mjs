@@ -136,3 +136,17 @@ test("refreshCheckout fast-forwards a clean checkout, and reports a dirty or unr
   assert.equal(unreachable.ok, false);
   assert.match(unreachable.reason, /^fetch:/);
 });
+
+test("the launchd wrapper still starts the watcher when the checkout cannot be fetched", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "wrapper-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, "checkout");
+  execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+  execFileSync("git", ["-C", checkout, "remote", "add", "origin", join(dir, "missing.git")]);
+  const stub = join(dir, "node-stub");
+  writeFileSync(stub, "#!/bin/sh\necho started\n", { mode: 0o755 });
+  const wrapper = fileURLToPath(new URL("./progress-publisher-main.sh", import.meta.url));
+  const res = spawnSync("sh", [wrapper, checkout, stub], { encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "started\n");
+});
