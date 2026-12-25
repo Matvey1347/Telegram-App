@@ -28,7 +28,8 @@ const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
 const postDate = new Date('2026-12-01T09:00:00.000Z');
-type PlacementData = Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput>;
+type PlacementData =
+  Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput>;
 type SaleData = Partial<Prisma.TelegramAdSaleUncheckedCreateInput>;
 
 /** Two running ads with one post: the shorter one would remove it for both. */
@@ -392,11 +393,49 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     const item = await w.published();
     const first = await w.sold({ managedPostId: item.post.id });
     const second = await db.telegramAdSalePlacement.create({
-      data: { ...first, id: undefined, managedPostId: null, creativeSnapshot: undefined },
+      data: {
+        ...first,
+        id: undefined,
+        managedPostId: null,
+        creativeSnapshot: undefined,
+      },
     });
     await expect(
       w.attach(second, { managedPostId: item.post.id }),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('knows an album by any of its messages', async () => {
+    const w = await world();
+    const album = async () => {
+      const [first, second] = [await w.published(), await w.published()];
+      await db.telegramManagedPost.delete({ where: { id: second.post.id } });
+      await db.telegramManagedPost.update({
+        where: { id: first.post.id },
+        data: {
+          telegramMessageIds: [first, second].map(
+            ({ message }) => message.telegramMessageId,
+          ),
+        },
+      });
+      return [first.message.id, second.message.id] as const;
+    };
+    const [first, second] = await album();
+    await w.sold({ status: 'PUBLISHED', telegramPostId: first });
+    const next = await w.sold();
+    const free = await album();
+
+    const refusals = [
+      () => w.attach(next, { telegramPostId: second }),
+      () => w.patch(next, { telegramPostId: second }),
+      () => w.checkout([second]),
+      () => w.bulk([second]),
+      () => w.checkout([...free]),
+      () => w.bulk([...free]),
+    ];
+    for (const refused of refusals)
+      await expect(refused()).rejects.toThrow(ConflictException);
+    expect(await w.placements()).toBe(2);
   });
 
   it('keeps its own post through a repeated attach and an edit', async () => {
@@ -958,7 +997,10 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         } as never);
       return { w, item, reserve, claim, commit, assertAvailable, sales };
     }
-    const newDeal = (w: World) => ({ channelId: w.channel.id, formatName: '1/24' });
+    const newDeal = (w: World) => ({
+      channelId: w.channel.id,
+      formatName: '1/24',
+    });
 
     it('refuses a sold post before it creates or takes a deal', async () => {
       const { w, item, reserve, claim, commit } = await bot();

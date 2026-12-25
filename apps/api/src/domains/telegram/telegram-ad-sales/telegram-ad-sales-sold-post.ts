@@ -8,7 +8,10 @@ type Db = Pick<
   PrismaService,
   'telegramAdSalePlacement' | 'telegramManagedPost' | 'telegramPost'
 >;
-type PostLink = { managedPostId?: string | null; telegramPostId?: string | null };
+type PostLink = {
+  managedPostId?: string | null;
+  telegramPostId?: string | null;
+};
 type Buyer = {
   workspaceId: string;
   /** The placement that gets the post: its own link is no obstacle. */
@@ -64,14 +67,10 @@ export const notOnSale = () => ({ adSalePlacements: { none: holdsItsPost() } });
 export class PostAlreadySoldException extends ConflictException {}
 
 /**
- * Placements with the same message in the channel. One ad may be linked to our
- * post and another to the message itself, so the numbers are compared as well.
+ * The channel and every message of what a link points at. An album is one post
+ * of several messages, and a link may name any of them.
  */
-async function samePost(
-  db: Db,
-  workspaceId: string,
-  link: PostLink,
-): Promise<Prisma.TelegramAdSalePlacementWhereInput | null> {
+async function linkedPost(db: Db, workspaceId: string, link: PostLink) {
   const { managedPostId, telegramPostId } = link;
   const [post, message] = await Promise.all([
     managedPostId
@@ -90,16 +89,43 @@ async function samePost(
   const telegramChannelId =
     post?.telegramChannelId ?? message?.telegramChannelId;
   if (!telegramChannelId) return null;
-  const scope = { workspaceId, telegramChannelId };
-  const messageIds = [
+  const albums = message
+    ? await db.telegramManagedPost.findMany({
+        where: {
+          workspaceId,
+          telegramChannelId,
+          telegramMessageIds: { has: message.telegramMessageId },
+        },
+        select: { telegramMessageIds: true },
+      })
+    : [];
+  const messageIds = new Set([
     ...(post?.telegramMessageIds ?? []),
     ...(message ? [message.telegramMessageId] : []),
-  ];
+    ...albums.flatMap((album) => album.telegramMessageIds),
+  ]);
+  return { telegramChannelId, messageIds: [...messageIds] };
+}
+
+/**
+ * Placements with the same message in the channel. One ad may be linked to our
+ * post and another to the message itself, so the numbers are compared as well.
+ */
+async function samePost(
+  db: Db,
+  workspaceId: string,
+  link: PostLink,
+): Promise<Prisma.TelegramAdSalePlacementWhereInput | null> {
+  const { managedPostId, telegramPostId } = link;
+  const linked = await linkedPost(db, workspaceId, link);
+  if (!linked) return null;
+  const { telegramChannelId, messageIds } = linked;
+  const scope = { workspaceId, telegramChannelId };
   return {
     ...scope,
     OR: [
-      ...(post ? [{ managedPostId }] : []),
-      ...(message ? [{ telegramPostId }] : []),
+      ...(managedPostId ? [{ managedPostId }] : []),
+      ...(telegramPostId ? [{ telegramPostId }] : []),
       {
         managedPost: { ...scope, telegramMessageIds: { hasSome: messageIds } },
       },
@@ -208,11 +234,20 @@ export async function claimPostsForAds(
   const sold = links
     .filter(keyOf)
     .sort((a, b) => (keyOf(a)! < keyOf(b)! ? -1 : 1));
-  if (new Set(sold.map(keyOf)).size < sold.length)
-    throw new PostAlreadySoldException(
-      'One post is chosen for several ads. Sell it once.',
+  const taken = new Set<string>();
+  for (const link of sold) {
+    const linked = await linkedPost(tx, workspaceId, link);
+    const messages = (linked?.messageIds ?? []).map(
+      (id) => `${linked?.telegramChannelId}:${id}`,
     );
-  for (const link of sold) await claimPostForAd(tx, { workspaceId }, link);
+    const names = new Set([keyOf(link)!, ...messages]);
+    if ([...names].some((name) => taken.has(name)))
+      throw new PostAlreadySoldException(
+        'One post is chosen for several ads. Sell it once.',
+      );
+    names.forEach((name) => taken.add(name));
+    await claimPostForAd(tx, { workspaceId }, link);
+  }
 }
 
 /** Gives the post to an ad before the deal goes on: a refusal changes nothing. */
