@@ -2,18 +2,20 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DashboardComparison } from "@telegram-system/shared";
-import { getDashboardComparison, getDashboardSummary, workspaceMembersApi, type DashboardSummary, type WorkspaceInfo } from "@/lib/api";
+import type { DashboardComparison, DisplayMoney } from "@telegram-system/shared";
+import { getDashboardComparison, getDashboardSummary, memberFinanceApi, workspaceMembersApi, type DashboardSummary, type WorkspaceInfo, type WorkspaceMember } from "@/lib/api";
+import type { MemberFinanceSummary } from "@/lib/api-types/core";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AnalyticsV2 } from "./analytics-v2";
 import { requestsText } from "./analytics-money";
 
 vi.mock("@/providers/finance-display-provider", () => ({
-  useFinanceDisplay: () => ({}),
+  useFinanceDisplay: () => ({ rates: [{ baseCurrency: "CNY", targetCurrency: "UAH", rate: "6" }] }),
   useFinanceValuationCurrency: () => undefined,
 }));
 vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
-vi.mock("@/lib/api", () => ({ getDashboardSummary: vi.fn(), getDashboardComparison: vi.fn(), workspaceMembersApi: { investmentsSummary: vi.fn() } }));
+vi.mock("@/lib/api", () => ({ getDashboardSummary: vi.fn(), getDashboardComparison: vi.fn(), memberFinanceApi: { summaries: vi.fn() }, workspaceMembersApi: { list: vi.fn() } }));
 
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
 const summary = (mix = [300, 700, 50, 150]) => ({
@@ -42,8 +44,16 @@ const comparison = (now: number | null, before: number | null, channels = [chann
   ],
 }) as unknown as DashboardComparison;
 
-const investor = (name: string, totalInvestedPrimary: number) =>
-  ({ member: { id: name, user: { id: name, name, email: `${name}@example.test` } }, totalInvestedPrimary });
+/** The two answers the team page is built from: the people and their all-time capital, reinvested profit included. */
+function investors(amounts: Record<string, number>, { hidden = [] as string[], shown }: { hidden?: string[]; shown?: (total: number) => DisplayMoney } = {}) {
+  const names = Object.keys(amounts);
+  vi.mocked(workspaceMembersApi.list).mockResolvedValue(names.map((name) =>
+    ({ id: name, isHidden: hidden.includes(name), user: { id: name, name, email: `${name}@example.test` } })) as unknown as WorkspaceMember[]);
+  vi.mocked(memberFinanceApi.summaries).mockResolvedValue(names.map((name) => ({
+    memberId: name, primaryCurrency: "USD", investments: { total: amounts[name] },
+    ...(shown && { displayMoney: { investedTotal: shown(amounts[name]) } }),
+  })) as unknown as MemberFinanceSummary[]);
+}
 
 const page = <AnalyticsV2>{() => <p>Classic blocks</p>}</AnalyticsV2>;
 function show(node: ReactNode = page, permissionKeys = ["dashboard.view", "finance.view"], client = newClient()) {
@@ -61,7 +71,9 @@ const block = async (name: string) => (await screen.findByRole("heading", { name
 beforeEach(() => {
   vi.mocked(getDashboardSummary).mockReset().mockResolvedValue(summary());
   vi.mocked(getDashboardComparison).mockReset().mockResolvedValue(comparison(0.25, 0.1));
-  vi.mocked(workspaceMembersApi.investmentsSummary).mockReset().mockResolvedValue([]);
+  vi.mocked(workspaceMembersApi.list).mockReset();
+  vi.mocked(memberFinanceApi.summaries).mockReset();
+  investors({});
 });
 
 describe("v2 Analytics", () => {
@@ -80,7 +92,7 @@ describe("v2 Analytics", () => {
   });
 
   it("says who invested how much for all time and leads to the team", async () => {
-    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000.5), investor("Bob", 2000), investor("Eve", 0)]);
+    investors({ Ann: 1000.5, Bob: 2000, Eve: 0, Hid: 500 }, { hidden: ["Hid"] });
     show();
     const row = await screen.findByRole("link", { name: /Who invested how much/ });
     expect(row).toHaveAttribute("href", "/workspace-members");
@@ -88,16 +100,41 @@ describe("v2 Analytics", () => {
     expect(within(row).getByRole("img", { name: "Bob, Ann" })).toBeVisible();
   });
 
+  it("adds up the amounts the team page shows in the chosen currency", async () => {
+    investors({ Ann: 10, Bob: 20 }, { shown: (total) => ({ amount: String(total * 41.5), currency: "UAH" }) });
+    show();
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(/all time1,245 ₴/);
+  });
+
+  it.each([["0.015", "0.04"], ["0.014", "0.02"], ["18102.385", "36,204.78"], ["1.004999999999999", "2"]])("rounds each investor's %s like the team page before adding", async (amount, total) => {
+    investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount, currency: "UAH" }) });
+    show();
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(`all time${total} ₴`);
+  });
+
+  it("converts each investor's yuan like the team page before rounding", async () => {
+    investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount: "0.014", currency: "CNY" }) });
+    show();
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent("all time0.16 ₴");
+  });
+
+  it("keeps /new when the investors row opens the team page", async () => {
+    investors({ Ann: 1000 });
+    show(<NewDesignNavigation active>{page}</NewDesignNavigation>);
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveAttribute("href", "/new/workspace-members");
+  });
+
   it("does not ask for the investors for a role that may only add finance records", async () => {
-    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000)]);
+    investors({ Ann: 1000 });
     show(page, ["dashboard.view", "finance.create"]);
     await block("Capital contributions");
-    expect(workspaceMembersApi.investmentsSummary).not.toHaveBeenCalled();
+    expect(memberFinanceApi.summaries).not.toHaveBeenCalled();
+    expect(workspaceMembersApi.list).not.toHaveBeenCalled();
     expect(screen.queryByText("Who invested how much")).toBeNull();
   });
 
   it("hides investors that were loaded before finance.view was taken away", async () => {
-    vi.mocked(workspaceMembersApi.investmentsSummary).mockResolvedValue([investor("Ann", 1000)]);
+    investors({ Ann: 1000 });
     const client = newClient();
     const before = show(page, ["dashboard.view", "finance.view"], client);
     await screen.findByText("Who invested how much");
@@ -109,7 +146,7 @@ describe("v2 Analytics", () => {
 
   it("keeps cents and says when the investors fail to load", async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue(summary([300.25, 700, 50, 150]));
-    vi.mocked(workspaceMembersApi.investmentsSummary).mockRejectedValue(new Error("offline"));
+    vi.mocked(memberFinanceApi.summaries).mockRejectedValue(new Error("offline"));
     show();
     expect(await block("All spending")).toHaveTextContent(/1,000\.25 \$.*300\.25 \$/);
     expect(await screen.findByText("Could not load who invested how much")).toBeVisible();
@@ -128,7 +165,8 @@ describe("v2 Analytics", () => {
     expect(screen.queryByRole("region", { name: "Revenue minus expenses" })).toBeNull();
     expect(screen.queryByText("To win people back")).toBeNull();
     expect(screen.queryByRole("heading", { name: "All spending" })).toBeNull();
-    expect(workspaceMembersApi.investmentsSummary).not.toHaveBeenCalled();
+    expect(memberFinanceApi.summaries).not.toHaveBeenCalled();
+    expect(workspaceMembersApi.list).not.toHaveBeenCalled();
   });
 
   it("shows no bot block without traffic access instead of claiming zero requests", async () => {

@@ -81,5 +81,6 @@ export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, ini
     if (preset) select(preset);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening; a hand-made choice is kept by the ref
   }, [preset?.id]);
-  return { searching, settled, failed, found: found.data ?? [], pick, type, settle };
+  const loading = enabled && searching && !settled && !failed;
+  return { searching, settled, failed, loading, found: query === typed ? found.data ?? [] : [], pick, type, settle };
 }
