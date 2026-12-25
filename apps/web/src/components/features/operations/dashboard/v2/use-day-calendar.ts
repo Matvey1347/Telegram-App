@@ -15,8 +15,8 @@ import { useWakeAt } from "./use-wake-at";
 /** How long the board waits for the networks before it opens ordered by size alone. */
 const NETWORKS_WAIT_MS = 3000;
 
-/** One read for the whole screen: ad slots, publications and format checks of today and the next days. */
-export function useDayCalendar() {
+/** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
+export function useDayCalendar(skip = 0) {
   const { workspace } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
@@ -33,7 +33,7 @@ export function useDayCalendar() {
     return () => clearTimeout(timer);
   }, []);
   const today = boardDays(timezone, now)[0];
-  const days = useMemo(() => boardDays("UTC", new Date(`${today}T12:00:00Z`)), [today]);
+  const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${today}T12:00:00Z`) + skip * 86_400_000)), [today, skip]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   const networks = useQuery({ queryKey: networkKeys.options(), queryFn: telegramChannelNetworksApi.listOptions, staleTime: 5 * 60_000 });

@@ -1,7 +1,8 @@
 "use client";
 
 import { channelName } from "@/lib/channel-name";
-import { Clock } from "lucide-react";
+import { CalendarDays, Clock } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
@@ -15,6 +16,9 @@ import { changeChannel, commonFormat, commonFormats, commonTime, dayHoldsWork, e
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
 import { SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
+
+// The board of "Today" is large and opens on a tap only.
+const DaysCalendar = dynamic(() => import("./days-calendar"));
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
 const newId = () => `publisher-${crypto.randomUUID()}`;
@@ -46,6 +50,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const [ownTime, setOwnTime] = useState(false);
   /** The day a person tapped to take off while its publications hold something entered by hand. */
   const [leaving, setLeaving] = useState("");
+  const [calendar, setCalendar] = useState(false);
   const today = channelLocalDateKey(new Date(), timezone);
   const [main] = publications(exits), time = commonTime(exits);
   const dates = publications(exits).map(({ date }) => date).filter(Boolean);
@@ -79,7 +84,11 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
       </button>)}
       <DateInput key={dates.join()} value="" min={today} placeholder={say("Другой", "Other")} className={styles.other}
         aria-label={say("Другая дата", "Another date")} onChange={(event) => event.target.value >= today && pick(event.target.value)} />
+      <button type="button" onClick={() => setCalendar(true)}><CalendarDays size={18} aria-hidden />{say("Открыть календарик", "Open the calendar")}</button>
     </div>
+    {/* One day is the whole answer; of several, the calendar stays for the next one. Taking a day off may ask first, under it. */}
+    {calendar && <DaysCalendar dates={dates} onClose={() => setCalendar(false)}
+      onPick={(date) => { pick(date); if (!repeatable || dates.includes(date)) setCalendar(false); }} />}
     {leaving && dayHoldsWork(exits, leaving) && <Warning title={`${say("Убрать день", "Take the day off")}: ${dayLabel(leaving, locale, today)}?`}
       action={say("Убрать", "Take off")} onAction={() => change(leaving)} keep={say("Оставить", "Keep")} onKeep={() => setLeaving("")}>
       {say("Пропадёт введённое для этого дня: пост, время и формат.", "What was entered for this day will be lost: the post, time and format.")}</Warning>}
