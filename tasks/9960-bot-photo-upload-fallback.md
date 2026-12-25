@@ -7,7 +7,7 @@ status: in_progress
 order: 9960
 depends: []
 links: ""
-origin: prod
+origin: agent
 estimate: 1
 ---
 25.12.2026, «Листівки Привітання щодня»: пост на 11:10 UTC не вышел, `failed to get HTTP URL content`. Картинка
