@@ -29,11 +29,12 @@ module.exports = {
     const partner = 'partner_' + ctx.marker.split('-').pop();
     await page.getByLabel('Partner', { exact: true }).fill('@' + partner);
     await next('Next');
-    await question('Which of my channels does the partner advertise?');
-    await pick(beta);
-    await next('Next: 1 channel');
-    await page.getByRole('radio', { name: beta.title + ' post' }).waitFor();
-    await page.getByRole('button', { name: beta.title + ' link' }).waitFor();
+    // Promos are added one by one: a channel, then its ready promo; the default link arrives by itself.
+    await question('What does the partner advertise?');
+    await tap(page.getByRole('button', { name: /Add a promo/ }));
+    await next(beta.title);
+    await tap(page.getByRole('radio', { name: beta.title + ' post' }));
+    await page.getByRole('button', { name: new RegExp(beta.title + ' link') }).waitFor();
     await next('Next');
     // My channels, the day and the time of the partner post are asked together with the post itself.
     await question('What goes out on my side and when?');
@@ -57,7 +58,7 @@ module.exports = {
     assert.equal(await page.getByLabel('Partner', { exact: true }).inputValue(), '@' + partner);
     // An edit of the draft stays the same draft: nothing is scheduled by saving it.
     await page.getByLabel('Partner', { exact: true }).fill('@' + partner + 'x');
-    for (const label of ['Next', 'Next: 1 channel', 'Next', 'Next']) await next(label);
+    for (const label of ['Next', 'Next', 'Next']) await next(label);
     await next('Save as a draft');
     const [edited] = await eventually(() => ctx.db.crossPromotionPlan.findMany({ where: { workspaceId: ctx.workspaceId } }),
       (rows) => rows[0]?.publicationPost.formDraft.partnerTelegram === '@' + partner + 'x', 'the edited draft');
