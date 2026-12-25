@@ -3,12 +3,13 @@ import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
+import { apiBuildStatusFile, previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   ensureClean,
   fetchTarget,
   git,
+  heldLines,
   markConflict,
   mergeRef,
   parseTarget,
@@ -20,7 +21,8 @@ import {
   worktreeExists,
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
-import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps, touchApiEntry } from "./dev-ai-posting-preview-steps.mjs";
+import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps } from "./dev-ai-posting-preview-steps.mjs";
+import { apiBuildProblem, readApiBuild, readLastApiBuild, rejectOnApiFailure, requestApiRestart, waitForApiBuild } from "./dev-api-build-status.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 import { waitForHttpReady } from "./dev-service-readiness.mjs";
 
@@ -112,6 +114,7 @@ async function startStack({ takeover = false } = {}) {
   await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
   const left = runningStackRoot();
   if (left) throw new Error(`Порт ${ports.web} всё ещё занят (${left}), стек превью не запущен. Останови этот процесс и повтори --start`);
+  const since = Date.now();
   const log = openSync(join(HOME, "stack.log"), "a");
   const child = spawn(process.execPath, ["scripts/dev/dev-ai-posting.mjs"], {
     cwd: WORKTREE,
@@ -128,7 +131,12 @@ async function startStack({ takeover = false } = {}) {
   });
   child.unref();
   say(`стек запускается из превью (лог ${join(HOME, "stack.log")})`);
-  await waitForHttpReady(webUrl, { timeoutMs: 8 * 60_000 });
+  // The launcher starts the web only after the API answers, so a failed API build ends the wait.
+  const waiting = new AbortController();
+  await Promise.race([
+    waitForHttpReady(webUrl, { timeoutMs: 8 * 60_000 }),
+    rejectOnApiFailure(apiBuildStatusFile(), worktree, { since, signal: waiting.signal }),
+  ]).finally(() => waiting.abort());
   assertPortNotForeign("стек превью не запустился");
   say(`стек готов: ${webUrl}`);
 }
@@ -142,23 +150,54 @@ async function cleanWeb() {
   await startStack();
 }
 
-const settle = (state, files) =>
+const apiBuild = () => readApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE));
+
+/** The check that the API build started at or after `since` is good and answers. */
+const confirmApi = (since) => async () => {
+  await waitForApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE), { since });
+  say(`API собран без ошибок, новая сборка отвечает на http://localhost:${ports.api}/api`);
+};
+
+/** Restarts only the API of the preview stack and returns the check of its new build. */
+function restartApi() {
+  const since = requestApiRestart(apiBuildStatusFile(), realpathSync(WORKTREE));
+  if (since === null) {
+    if (stackRunsFromPreview()) throw new Error("packages/shared пересобран, но API не перезапущен: стек поднят прежней версией лаунчера и на просьбу не ответит. Один раз: pnpm dev:ai-posting:preview -- --start");
+    return undefined;
+  }
+  say("изменился packages/shared: перезапускаю только API и жду его сборку");
+  return confirmApi(since);
+}
+
+/** `stackStarts`: the caller starts the whole stack next, which gives the API a new watcher anyway. */
+const settle = (state, files, { stackStarts = false } = {}) =>
   settleSteps(state, files, {
     save: (next) => writeState(STATE_FILE, next),
     install,
     buildShared: () => pnpm(["--filter", "@telegram-system/shared", "build"], "изменился packages/shared"),
-    reloadApi: () => touchApiEntry(WORKTREE),
+    restartApi: stackStarts ? () => undefined : restartApi,
     restart: async () => {
-      if (stackRunsFromPreview()) await startStack();
+      if (!stackRunsFromPreview()) return undefined;
+      const since = Date.now();
+      await startStack();
+      return apiBuild() ? confirmApi(since) : undefined;
     },
   });
 
 const printConflicts = (state) => {
-  for (const line of conflictLines(state)) console.log(`[preview] ${line}`);
+  for (const line of [...heldLines(state), ...conflictLines(state)]) console.log(`[preview] ${line}`);
 };
 
+/** Settles the merge and returns the rest of the report, to run without the lock: the API build can take minutes. */
 async function report(label, files, state) {
-  await settle(state, files);
+  const confirmBuild = await settle(state, files);
+  return async () => {
+    await confirmBuild?.();
+    printMerged(label, files);
+  };
+}
+
+function printMerged(label, files) {
   if (stackRunsFromPreview()) {
     console.log(`[preview] ✓ ${label}: ${files.length} файл(ов) влито в ${PREVIEW_BRANCH}; видно на ${webUrl} (горячая перезагрузка, перезапуск не нужен; API подхватит за 10-60 с)`);
   } else {
@@ -169,7 +208,7 @@ async function report(label, files, state) {
 async function main() {
   const startOnly = flag("--start");
   const positional = args.filter((arg) => !arg.startsWith("--"));
-  await withLock(join(HOME, ".lock"), async () => {
+  const finish = await withLock(join(HOME, ".lock"), async () => {
     ensureWorktree();
     ensureClean(WORKTREE);
     const state = readState(STATE_FILE);
@@ -178,29 +217,31 @@ async function main() {
       const merged = state.refs.filter((target) => !target.conflict);
       console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${merged.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
       printConflicts(state);
-      if (merged.length < state.refs.length) process.exitCode = 2;
-      await settle(state, []);
+      const problem = apiBuildProblem(readLastApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE)));
+      for (const line of problem) console.log(`[preview] ${line}`);
+      if (problem.length || state.held || merged.length < state.refs.length) process.exitCode = 2;
+      return settle(state, []);
     } else if (flag("--reset")) {
       git(WORKTREE, ["fetch", "origin", "main"]);
       git(WORKTREE, ["reset", "--hard", "refs/remotes/origin/main"]);
       state.refs = [];
+      delete state.held;
       writeState(STATE_FILE, state);
-      await report("сброс к origin/main", git(WORKTREE, ["diff", "--name-only", "ORIG_HEAD", "HEAD"], { allowFail: true }).out.split("\n").filter(Boolean), state);
+      return report("сброс к origin/main", git(WORKTREE, ["diff", "--name-only", "ORIG_HEAD", "HEAD"], { allowFail: true }).out.split("\n").filter(Boolean), state);
     } else if (flag("--refresh")) {
       const { state: next, files, notes } = refreshPreview(WORKTREE, state);
       writeState(STATE_FILE, next);
       for (const note of notes) console.log(`[preview] ! ${note}`);
-      printConflicts(next);
-      if (files.length) await report("обновление с origin/main", files, next);
-      else {
-        await settle(next, []);
-        say("без изменений");
-      }
+      // The launcher repeats this every few minutes: a kept preview is reported once, by the notes above.
+      printConflicts({ ...next, held: undefined });
+      if (files.length) return report("обновление с origin/main", files, next);
+      say("без изменений");
+      return settle(next, []);
     } else if (flag("--clean-web")) {
-      await settle(state, []);
+      await settle(state, [], { stackStarts: true });
       await cleanWeb();
     } else if (startOnly) {
-      await settle(state, []);
+      await settle(state, [], { stackStarts: true });
       await startStack({ takeover: true });
     } else {
       if (!positional[0]) throw new Error("Укажи ветку или номер PR: pnpm dev:ai-posting:preview -- <branch|PR#> (также --refresh, --reset, --start, --status, --clean-web)");
@@ -219,13 +260,14 @@ async function main() {
       if (index >= 0) state.refs[index] = target;
       else state.refs.push(target);
       writeState(STATE_FILE, state);
-      if (result.status === "up-to-date") {
-        await settle(state, []);
-        say(`${targetLabel(target)} уже в превью (или влита в main), стек: ${webUrl}`);
-      } else await report(targetLabel(target), result.files, state);
       printConflicts(state);
+      if (result.status !== "up-to-date") return report(targetLabel(target), result.files, state);
+      say(`${targetLabel(target)} уже в превью (или влита в main), стек: ${webUrl}`);
+      return settle(state, []);
     }
+    return undefined;
   });
+  await finish?.();
 }
 
 main().catch((error) => {

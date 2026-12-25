@@ -6,8 +6,16 @@ import {
 import type { Promo } from "@/lib/api";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
+/** The client of a client promo, as much of it as the form has to show. */
+export type PromoClient = {
+  id: string;
+  displayName: string;
+  photoUrl?: string | null;
+};
+
 export type PromoFormPayload = {
   telegramChannelId?: string | null;
+  advertiserId?: string | null;
   assignedMemberId?: string | null;
   iconId?: string | null;
   title: string;
@@ -25,6 +33,7 @@ export type PromoModalDraft = {
   iconId: string | null;
   assignedMemberId: string | null;
   channelId: string;
+  client?: PromoClient | null;
   isClient: boolean;
   title: string;
   post: ReusablePromoPost;
@@ -41,6 +50,7 @@ export const emptyPromoModalDraft = (isClient = false): PromoModalDraft => ({
   iconId: null,
   assignedMemberId: null,
   channelId: "",
+  client: null,
   isClient,
   title: "",
   post: emptyPromoPost(),
@@ -52,8 +62,37 @@ export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
     draft.iconId ||
     draft.assignedMemberId ||
     draft.channelId ||
+    draft.client ||
     hasPromoPostContent(draft.post),
   );
+}
+
+/**
+ * A client promo is made for the client's channels, so it gets none of ours.
+ * One saved as a client promo with a channel before that rule keeps it.
+ */
+export function promoPayloadOwner(input: {
+  isClient: boolean;
+  channelId: string;
+  client: PromoClient | null;
+  initial?: Pick<Promo, "isClient" | "telegramChannelId" | "advertiserId">;
+}) {
+  const clientId = input.isClient ? input.client?.id : undefined;
+  // The web is released before the API, which refuses fields it does not know:
+  // the client is sent only when there is one, or a saved one has to be cleared.
+  const advertiser = clientId
+    ? { advertiserId: clientId }
+    : input.initial?.advertiserId
+      ? { advertiserId: null }
+      : {};
+  if (!input.isClient)
+    return { telegramChannelId: input.channelId || null, ...advertiser };
+  return {
+    telegramChannelId: input.initial?.isClient
+      ? (input.initial.telegramChannelId ?? null)
+      : null,
+    ...advertiser,
+  };
 }
 
 export function postFromPromo(promo?: Promo): ReusablePromoPost {
@@ -96,6 +135,7 @@ export function normalizePromoModalDraft(
     iconId: draft.iconId ?? null,
     assignedMemberId: draft.assignedMemberId ?? null,
     channelId: draft.channelId ?? "",
+    client: draft.client?.id ? draft.client : null,
     isClient: draft.isClient === true,
     title: draft.title,
     post: {

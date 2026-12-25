@@ -18,14 +18,17 @@ describe('ensureDefaultCampaignInviteWindows', () => {
       },
     ]);
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
-    const prisma = { telegramInviteLink: { findMany }, adCampaignInviteLinkWindow: { createMany } };
+    // Only links reused from an earlier campaign come back from this query.
+    const $queryRaw = jest.fn().mockResolvedValue([{ id: 'link-1' }, { id: 'link-2' }]);
+    const prisma = { $queryRaw, telegramInviteLink: { findMany }, adCampaignInviteLinkWindow: { createMany } };
 
     await ensureDefaultCampaignInviteWindows(prisma as never, 'ws-1', ['ch-1']);
 
     expect(findMany.mock.calls[0][0].where).toMatchObject({
       workspaceId: 'ws-1', telegramChannelId: { in: ['ch-1'] },
-      adCampaign: { endedAt: null },
+      adCampaignId: { not: null },
     });
+    expect(findMany.mock.calls[0][0].where).not.toHaveProperty('adCampaign');
     expect(findMany.mock.calls[0][0].where).not.toHaveProperty('isRevoked');
     expect(createMany).toHaveBeenCalledWith({
       data: [{
@@ -36,13 +39,24 @@ describe('ensureDefaultCampaignInviteWindows', () => {
     });
   });
 
+  it('gives no window to a link that only one campaign ever had', async () => {
+    const findMany = jest.fn().mockResolvedValue([{
+      id: 'link-4', campaignWindows: [],
+      adCampaign: { id: 'camp-4', startedAt: new Date('2026-12-07T00:00:00Z'), placementDate: null, workspace: { timezone: 'UTC' } },
+    }]);
+    const createMany = jest.fn();
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([]), telegramInviteLink: { findMany }, adCampaignInviteLinkWindow: { createMany } };
+    expect(await ensureDefaultCampaignInviteWindows(prisma as never, 'ws-1', ['ch-1'])).toBe(0);
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
   it('skips links that already have a window of the same campaign', async () => {
     const findMany = jest.fn().mockResolvedValue([{
       id: 'link-3', campaignWindows: [{ adCampaignId: 'camp-3' }],
       adCampaign: { id: 'camp-3', startedAt: new Date('2026-11-12T10:00:00Z'), placementDate: null, workspace: { timezone: 'UTC' } },
     }]);
     const createMany = jest.fn();
-    const prisma = { telegramInviteLink: { findMany }, adCampaignInviteLinkWindow: { createMany } };
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'link-3' }]), telegramInviteLink: { findMany }, adCampaignInviteLinkWindow: { createMany } };
     expect(await ensureDefaultCampaignInviteWindows(prisma as never, 'ws-1', ['ch-1'])).toBe(0);
     expect(createMany).not.toHaveBeenCalled();
   });

@@ -139,14 +139,16 @@ export function TelegramChannelMessageTemplateOrder({
 
   return (
     <section className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
-      <h3 className="text-sm font-medium text-white">
-        {say("messageTemplates.order.title")}
-      </h3>
-      {v2 ? null : (
-        <p className="!mt-0 text-xs text-neutral-400">
-          Move channels into the order you want in the message.
-        </p>
-      )}
+      <div>
+        <h3 className="text-sm font-medium text-white">
+          {say("messageTemplates.order.title")}
+        </h3>
+        {v2 ? null : (
+          <p className="text-xs text-neutral-400">
+            Move channels into the order you want in the message.
+          </p>
+        )}
+      </div>
       {groupChannels && groupMode === "NETWORK" ? (
         <div className="space-y-2">
           {networkGroups.map((group, groupIndex) => {

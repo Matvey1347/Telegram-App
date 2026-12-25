@@ -64,3 +64,11 @@ test("unassigned fix worktrees count as development spend", () => {
   const r = costRatio({ coordination: { usd: 50 }, unassignedDev: { usd: 50 }, perTask: { 1: { usd: 100 } } });
   assert.equal(r.devUsd, 150);
 });
+
+test("the last days are shown beside the whole history, which hides the effect of a measure", () => {
+  const { flags } = costFlags([], { ...state(100, 1000), recent: { days: 7, coordUsd: 51, devUsd: 100 } });
+  assert.match(flags[0], /Координация 10% от разработки/);
+  assert.match(flags[1], /За 7 дней: 51% \(\$51 из \$100, порог 25%\): превышен/);
+  assert.equal(costFlags([], state(100, 1000)).flags.length, 1, "older saved state has no recent figures");
+  assert.equal(costFlags([], { ...state(100, 1000), recent: { days: 7, coordUsd: 5, devUsd: 0 } }).flags.length, 1);
+});
