@@ -44,7 +44,7 @@ import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission'
 import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
-import { assertClientLinks } from './telegram-advertiser-link-rules';
+import { assertPlacementChoices } from './telegram-ad-sales-placement-choices';
 
 type CheckoutProduct = Prisma.TelegramAdProductGetPayload<
   Record<string, never>
@@ -616,7 +616,7 @@ export class TelegramAdSalesCheckoutService {
             });
           }
 
-          await assertClientLinks(tx, workspaceId, advertiserId, dto.placements);
+          await assertPlacementChoices(tx, workspaceId, advertiserId, dto.placements);
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
             const product = input.telegramAdProductId
@@ -669,6 +669,7 @@ export class TelegramAdSalesCheckoutService {
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
                 advertiserLinkId: input.advertiserLinkId || null,
+                promoId: input.promoId || null,
                 publishedAt: linkedPublishedAt,
                 plannedDeleteAt,
               },

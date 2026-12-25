@@ -293,6 +293,8 @@ export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSa
   @IsOptional() @IsString() telegramPostId?: string | null;
   /** The buying client's link this placement advertises. */
   @IsOptional() @IsString() advertiserLinkId?: string | null;
+  /** The leads creative this placement's post was copied from. */
+  @IsOptional() @IsString() promoId?: string | null;
   @IsOptional()
   @IsObject()
   @ValidateNested()

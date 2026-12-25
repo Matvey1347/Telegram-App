@@ -16,6 +16,7 @@ import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
+import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
 
@@ -90,6 +91,8 @@ const promoDetailSelect = {
   status: true,
   archivedAt: true,
   isClient: true,
+  isLeads: true,
+  leadTypes: true,
   assignedMemberId: true,
   createdByUserId: true,
   advertiserId: true,
@@ -202,9 +205,12 @@ export class PromosService {
       query.telegramChannelId,
       query.telegramChannelIds,
     );
+    const { AND: leadsAnd = [], ...category } = leadsWhere(query);
     const where: Prisma.PromoWhereInput = {
       workspaceId,
+      ...category,
       AND: [
+        ...[leadsAnd].flat(),
         promoChannelVisibleWhere(workspaceId),
         ...(channelScope
           ? [
@@ -269,6 +275,8 @@ export class PromosService {
           status: true,
           archivedAt: true,
           isClient: true,
+          isLeads: true,
+          leadTypes: true,
           assignedMemberId: true,
           advertiserId: true,
           advertiser: promoAdvertiserSelect,
@@ -294,6 +302,9 @@ export class PromosService {
       pagination,
     );
   }
+  async leadTypes(userId: string) {
+    return listLeadTypes(this.prisma, await this.workspace(userId));
+  }
   async findOne(userId: string, id: string) {
     const workspaceId = await this.workspace(userId);
     const row = await this.prisma.promo.findFirst({
@@ -318,10 +329,17 @@ export class PromosService {
       await this.validateChannel(workspaceId, dto.telegramChannelId);
     if (dto.advertiserId)
       await this.validateAdvertiser(workspaceId, dto.advertiserId);
+    const leads = await leadsFields(this.prisma, workspaceId, {
+      isLeads: dto.isLeads ?? false,
+      isClient: dto.isClient ?? false,
+      advertiserId: dto.advertiserId,
+      leadTypes: dto.leadTypes ?? [],
+    });
     const promo = await this.prisma.promo.create({
       data: {
         workspaceId,
         ...dto,
+        ...leads,
         mediaItems: dto.mediaItems,
         buttonRows: dto.buttonRows,
         iconId,
@@ -382,10 +400,20 @@ export class PromosService {
       await this.validateChannel(existing.workspaceId, telegramChannelId);
     if (dto.advertiserId && dto.advertiserId !== existing.advertiserId)
       await this.validateAdvertiser(existing.workspaceId, dto.advertiserId);
+    const leads = await leadsFields(this.prisma, existing.workspaceId, {
+      isLeads: dto.isLeads ?? existing.isLeads,
+      isClient: dto.isClient ?? existing.isClient,
+      advertiserId:
+        dto.advertiserId === undefined
+          ? existing.advertiserId
+          : dto.advertiserId,
+      leadTypes: dto.leadTypes ?? existing.leadTypes,
+    });
     const promo = await this.prisma.promo.update({
       where: { id },
       data: {
         ...dto,
+        ...leads,
         mediaItems: dto.mediaItems,
         buttonRows: dto.buttonRows,
         imageData:

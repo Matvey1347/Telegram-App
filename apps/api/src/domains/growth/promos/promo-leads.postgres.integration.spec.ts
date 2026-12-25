@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { assertPlacementChoices } from '../../telegram/telegram-ad-sales/telegram-ad-sales-placement-choices';
+import { PromosService } from './promos.service';
+
+const url = process.env.PROMO_TEST_DATABASE_URL;
+(url ? describe : describe.skip)('leads creatives in PostgreSQL', () => {
+  let db: PrismaClient;
+  let workspaceId: string;
+  let otherWorkspaceId: string;
+  let user: string;
+  let dima: string;
+  let olya: string;
+  let service: PromosService;
+  const client = async (displayName: string) =>
+    (await db.telegramAdvertiser.create({ data: { workspaceId, displayName } }))
+      .id;
+  const create = (title: string, rest: Record<string, unknown>) =>
+    service.create(user, { title, isLeads: true, ...rest });
+  const titles = async (query: Record<string, string>) =>
+    (await service.findAll(user, query)).items.map((item) => item.title).sort();
+  const sell = (advertiserId: string | null, ...promoIds: string[]) =>
+    assertPlacementChoices(
+      db,
+      workspaceId,
+      advertiserId,
+      promoIds.map((promoId) => ({ promoId })),
+    );
+
+  beforeAll(async () => {
+    const target = new URL(url!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
+      !/^\/(e2e_[a-z0-9_]+|telegram_system_qa_ci)$/.test(target.pathname)
+    )
+      throw new Error('A disposable localhost test database is required');
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url! }),
+    });
+    workspaceId = (
+      await db.workspace.create({ data: { name: `leads-${randomUUID()}` } })
+    ).id;
+    otherWorkspaceId = (
+      await db.workspace.create({ data: { name: `leads-${randomUUID()}` } })
+    ).id;
+    user = (
+      await db.user.create({
+        data: {
+          name: 'Leads creative fixture',
+          email: `${randomUUID()}@example.invalid`,
+          passwordHash: 'unused',
+        },
+      })
+    ).id;
+    service = new PromosService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+        resolveAssignedMemberId: () =>
+          Promise.resolve({ workspaceId, assignedMemberId: null }),
+      } as never,
+      {} as never,
+    );
+    dima = await client('Dima');
+    olya = await client('Olya');
+  });
+  afterAll(async () => {
+    for (const id of [workspaceId, otherWorkspaceId])
+      if (id) await db.workspace.delete({ where: { id } });
+    if (user) await db.user.delete({ where: { id: user } });
+    await db?.$disconnect();
+  });
+  afterEach(() => db.promo.deleteMany({ where: { workspaceId } }));
+
+  it('needs a type or a client', async () => {
+    await expect(create('Nobody', {})).rejects.toThrow(
+      'A leads creative needs a type or a client',
+    );
+    await expect(create('Blank', { leadTypes: ['  '] })).rejects.toThrow(
+      'A leads creative needs a type or a client',
+    );
+    await expect(
+      create('Pinned', { advertiserId: dima }),
+    ).resolves.toMatchObject({ isLeads: true, leadTypes: [] });
+  });
+
+  it('is never also a client promo', async () => {
+    await expect(
+      create('Both', { isClient: true, advertiserId: dima }),
+    ).rejects.toThrow('either a client promo or a leads creative');
+  });
+
+  it('keeps the workspace list of types, each written one way', async () => {
+    await create('One', { leadTypes: [' Кулинария ', 'кулинария', 'Спорт'] });
+    const second = await create('Two', { leadTypes: ['СПОРТ', 'Юмор'] });
+    expect(second.leadTypes).toEqual(['Спорт', 'Юмор']);
+    await expect(service.leadTypes(user)).resolves.toEqual([
+      'Кулинария',
+      'Спорт',
+      'Юмор',
+    ]);
+  });
+
+  it('checks the rule against what an edit leaves behind', async () => {
+    const promo = await create('Typed', { leadTypes: ['Спорт'] });
+    await expect(
+      service.update(user, promo.id, { leadTypes: [] }),
+    ).rejects.toThrow('needs a type or a client');
+    await expect(
+      service.update(user, promo.id, { isLeads: false }),
+    ).resolves.toMatchObject({ isLeads: false, leadTypes: [] });
+  });
+
+  it('keeps leads creatives in their own category', async () => {
+    await create('Leads', { leadTypes: ['Спорт'] });
+    await service.create(user, { title: 'Usual' });
+    await expect(titles({ isClient: 'false' })).resolves.toEqual(['Usual']);
+    await expect(titles({ isLeads: 'true' })).resolves.toEqual(['Leads']);
+  });
+
+  it('offers a client their own creatives and the unpinned ones', async () => {
+    await create('Free', { leadTypes: ['Спорт'] });
+    await create('Dima only', { advertiserId: dima });
+    await create('Olya only', { advertiserId: olya });
+    await expect(
+      titles({ isLeads: 'true', forAdvertiserId: dima }),
+    ).resolves.toEqual(['Dima only', 'Free']);
+  });
+
+  it("refuses another client's creative and anything that is not one", async () => {
+    const free = await create('Free', { leadTypes: ['Спорт'] });
+    const own = await create('Own', { advertiserId: dima });
+    const usual = await service.create(user, { title: 'Usual' });
+    const refused = 'This creative cannot be used for this client';
+    await expect(sell(dima, free.id, own.id, own.id)).resolves.toBeUndefined();
+    await expect(sell(null, free.id)).resolves.toBeUndefined();
+    await expect(sell(olya, own.id)).rejects.toThrow(refused);
+    await expect(sell(null, own.id)).rejects.toThrow(refused);
+    await expect(sell(dima, usual.id)).rejects.toThrow(refused);
+    const foreign = await db.promo.create({
+      data: {
+        workspaceId: otherWorkspaceId,
+        title: 'Foreign',
+        text: '',
+        isLeads: true,
+        leadTypes: ['Спорт'],
+      },
+    });
+    await expect(sell(dima, foreign.id)).rejects.toThrow(refused);
+    await service.setArchived(user, free.id, true);
+    await expect(sell(dima, free.id)).rejects.toThrow(refused);
+  });
+});
