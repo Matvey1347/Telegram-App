@@ -164,3 +164,21 @@ test("after a successful publish only the newest snapshot and index.json stay", 
   assert.deepEqual(readdirSync(snaps), ["2026-12-25T05-00-00.000Z.json"]);
   assert.deepEqual(readdirSync(data).sort(), ["2026-12-25T05-00-00.000Z.json", "index.json"]);
 });
+
+test("failed deploy, then retry with the same signature and a new timestamp: the pending snapshot that was published stays", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "retry-keep-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const snaps = join(dir, "snapshots");
+  const data = join(dir, "data");
+  mkdirSync(snaps); mkdirSync(data);
+  // The failed attempt stored its snapshot; the retry keeps it (same signature) and does not save a new one.
+  const pending = "2026-12-25T04-00-00.000Z.json";
+  writeFileSync(join(snaps, pending), "{}");
+  // Site data built from the store at publish time, then the retry succeeds.
+  writeFileSync(join(data, pending), "{}");
+  writeFileSync(join(data, "index.json"), JSON.stringify([{ file: pending }]));
+  assert.equal(keepNewestSnapshot(snaps, data), pending);
+  assert.deepEqual(readdirSync(snaps), [pending]);
+  const index = JSON.parse(readFileSync(join(data, "index.json"), "utf8"));
+  for (const row of index) assert.equal(existsSync(join(data, row.file)), true);
+});
