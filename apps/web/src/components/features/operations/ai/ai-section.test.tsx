@@ -15,6 +15,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
 }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams("from=link&tab=agents&tag=a&tag=b"),
   redirect: (path: string) => redirect(path),
 }));
 vi.mock("@/lib/features/operations/ai-api", () => ({
@@ -83,7 +84,7 @@ describe("AI in v2", () => {
     }
   });
 
-  it("opens Agents on the shared AI page and links all four tabs there", async () => {
+  it("opens Agents and changes only tab while preserving repeated query parameters", async () => {
     newDesign.on = true;
     try {
       const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
@@ -91,7 +92,7 @@ describe("AI in v2", () => {
       expect(await screen.findByText("agents-panel")).toBeVisible();
       expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
       expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-        "/ai?tab=usage", "/ai?tab=limits", "/ai?tab=agents", "/ai?tab=settings",
+        "/ai?from=link&tab=usage&tag=a&tag=b", "/ai?from=link&tab=limits&tag=a&tag=b", "/ai?from=link&tab=agents&tag=a&tag=b", "/ai?from=link&tab=settings&tag=a&tag=b",
       ]);
     } finally {
       newDesign.on = false;
