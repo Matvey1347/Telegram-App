@@ -18,6 +18,18 @@ type Occurrence = {
   exactSlot?: boolean;
 };
 
+/**
+ * Posts that hold their publication time against a new one. A failed post with
+ * a next attempt will still go out. Asked only when a post is being scheduled:
+ * delivery and its retries never check the slot.
+ */
+export const publicationSlotHolderWhere = {
+  OR: [
+    { status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] } },
+    { status: 'FAILED', deliveryNextAttemptAt: { not: null } },
+  ],
+} satisfies Prisma.TelegramManagedPostWhereInput;
+
 export class PublicationSlotOccupiedError extends StructuredBadRequestException {
   constructor(message: string) {
     super({ code: 'TELEGRAM_PUBLICATION_SLOT_OCCUPIED', message });
@@ -118,7 +130,7 @@ async function assertManagedPostPublicationSlotVacant(
       workspaceId,
       telegramChannelId: channelId,
       id: { not: postId },
-      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+      AND: [publicationSlotHolderWhere],
       ...(matchOccurrenceSecond
         ? {
             OR: [
@@ -226,7 +238,7 @@ export async function claimProtectedPublicationSlot(
     where: {
       ...scope,
       id: { not: postId },
-      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+      AND: [publicationSlotHolderWhere],
       scheduledAt,
     },
     select: { id: true, title: true },
