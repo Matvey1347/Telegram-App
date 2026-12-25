@@ -7,7 +7,8 @@
 .page [data-v2-section-tabs] nav > *::after { margin-inline: 10px; }
 .page :global(.nx-select).sort { width: auto; gap: 8px; border-color: var(--nx-line); font-size: 14px; font-weight: 560; }
 .page .sort > svg { margin-left: 0; }
-.cta { width: 100%; margin-bottom: 14px; font-weight: 600; }
+.direction { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--nx-line); border-radius: 12px; color: var(--nx-ink); }
+.direction:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .page .tiles b[data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="good"], .sheet [data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="bad"], .sheet [data-tone="bad"] { color: var(--color-rose-300); }

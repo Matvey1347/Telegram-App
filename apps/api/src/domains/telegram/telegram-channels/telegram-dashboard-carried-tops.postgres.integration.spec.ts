@@ -7,7 +7,8 @@ import { readCarriedTops } from './telegram-dashboard-carried-tops';
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
-const from = new Date('2026-03-30T00:00:00.000Z');
+// Test both sides of now for a calendar starting two hours from now.
+const from = new Date(Date.now() + 2 * 3600000);
 const at = (hours: number) => new Date(+from + hours * 3600000);
 
 integration('ad tops carried into the calendar in PostgreSQL', () => {
@@ -51,7 +52,7 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         row: {
           scheduledHours: number;
           minutes: number;
-          status?: 'PUBLISHED' | 'CANCELLED';
+          status?: 'PUBLISHED' | 'CANCELLED' | 'SCHEDULED';
           publishedAt?: Date;
           deletedAt?: Date;
           managedPostId?: string;
@@ -113,8 +114,12 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         telegramPostId: imported.id,
       });
       // A week-long promise, a shorter one beside it, and ones that do not count.
-      await ad(long, { scheduledHours: -100, minutes: 7 * 24 * 60 });
-      await ad(long, { scheduledHours: -1, minutes: 90 });
+      await ad(long, {
+        scheduledHours: -100,
+        publishedAt: at(-100),
+        minutes: 7 * 24 * 60,
+      });
+      await ad(long, { scheduledHours: -1, publishedAt: at(-1), minutes: 90 });
       await ad(long, {
         scheduledHours: -1,
         minutes: 99999,
@@ -124,14 +129,28 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       await ad(ended, {
         scheduledHours: -2,
         minutes: 600,
+        publishedAt: at(-2),
         deletedAt: at(-1),
       });
       await ad(ended, { scheduledHours: 1, minutes: 600 });
 
+      // Same promise, but only the future placement can still start on schedule.
+      const future = await channel();
+      await ad(future, {
+        scheduledHours: -1,
+        minutes: 240,
+        status: 'SCHEDULED',
+      });
+      await ad(ended, {
+        scheduledHours: -3,
+        minutes: 240,
+        status: 'SCHEDULED',
+      });
+
       const rows = await readCarriedTops(
         db as unknown as PrismaService,
         workspaceId,
-        [managed, native, long, ended],
+        [managed, native, long, ended, future],
         from,
       );
 
@@ -141,11 +160,16 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         [managed]: at(0.75).toISOString(),
         [native]: at(0.5).toISOString(),
         [long]: at(68).toISOString(),
+        [future]: at(3).toISOString(),
       });
-      expect(rows).toHaveLength(3);
+      expect(rows).toHaveLength(4);
 
       // The automatic choice of a slot reads the same tops, per channel.
-      const free = async (telegramChannelId: string, hours: number[], ws = workspaceId) =>
+      const free = async (
+        telegramChannelId: string,
+        hours: number[],
+        ws = workspaceId,
+      ) =>
         (
           await slotsOutsideAdTops(
             db as unknown as PrismaService,
@@ -154,13 +178,15 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
           )
         ).map(({ hour }) => hour);
       // Recorded on the linked post at -0.25 for an hour; the end is exclusive.
-      expect(await free(managed, [-0.5, -0.25, 0.5, 0.75])).toEqual([-0.5, 0.75]);
+      expect(await free(managed, [-0.5, -0.25, 0.5, 0.75])).toEqual([
+        -0.5, 0.75,
+      ]);
       // Another channel's ad and another workspace do not count.
       expect(await free(native, [0.5, 1.5])).toEqual([0.5, 1.5]);
       expect(await free(managed, [0.5], 'other')).toEqual([0.5]);
       // The cancelled ad promised 99999 minutes, the deleted one ended at -1.
       expect(await free(long, [67, 68])).toEqual([68]);
-      expect(await free(ended, [-1.5, -1, 0.9, 1, 10.9, 11])).toEqual([-1, 0.9, 11]);
+      expect(await free(ended, [-1.5, -1, 0.9, 1, 10.9, 11])).toEqual([11]);
 
       // The manual warning sees a week-long promise days after the ad went out.
       const topAt = async (telegramChannelId: string, hours: number) =>

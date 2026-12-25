@@ -27,6 +27,7 @@ import { canMove } from "./calendar-move";
 import { MoveDialog } from "./move-dialog";
 import { EventDetails } from "./event-details";
 import s from "./calendar-screen.module.css";
+import { channelName } from "@/lib/channel-name";
 
 type Panel = "menu" | "plans" | { day: string } | { add: string; slot?: Slot } |
   { group: Event[] } | { edit: Event } | { move: Event; initial: string };
@@ -106,10 +107,10 @@ export function CalendarScreen() {
     </div>
     {channels.length>1 && <div className={s.channels} role="group" aria-label={ru?"Какие каналы показать":"Channels"}>
       <button aria-pressed={!ids.length} onClick={()=>setIds([])}>{ru?"Все":"All"}</button>
-      {channels.map(c=><button key={c.id} aria-label={c.title} title={c.title} aria-pressed={ids.includes(c.id)}
+      {channels.map(c=><button key={c.id} aria-label={channelName(c.title)} title={channelName(c.title)} aria-pressed={ids.includes(c.id)}
         onClick={()=>setIds(ids.includes(c.id)?ids.filter(id=>id!==c.id):[...ids,c.id])}><Avatar channel={c}/></button>)}
     </div>}
-    {!!ids.length && <p className={s.filter}>{ru?"Только ":"Only "}{visible.length<3?visible.map(c=>c.title).join(", "):visible.length} · <button onClick={()=>setIds([])}>{ru?"Показать все":"Show all"}</button></p>}
+    {!!ids.length && <p className={s.filter}>{ru?"Только ":"Only "}{visible.length<3?visible.map(c=>channelName(c.title)).join(", "):visible.length} · <button onClick={()=>setIds([])}>{ru?"Показать все":"Show all"}</button></p>}
     {kind && <Button variant="secondary" onClick={()=>setKind(undefined)}>{kinds[kind]} <X size={15}/></Button>}
     {message && <p role="status">{message}</p>}
     {loading && <LoadingState text={ru?"Загружаем календарь…":"Loading calendar…"}/>}

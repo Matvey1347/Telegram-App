@@ -19,6 +19,9 @@ export async function readCarriedTops(
   const rows = await db.$queryRaw<{ channelId: string; until: Date }[]>`
     SELECT p."telegramChannelId" AS "channelId", max(${adTopUntil}) AS until ${soldAdTops}
       AND p."workspaceId" = ${workspaceId} AND p."telegramChannelId" IN (${Prisma.join(channelIds)})
+      -- An overdue ad that never went out promises nothing on the calendar.
+      AND (COALESCE(p."publishedAt", m."publishedAt", t."postDate") IS NOT NULL
+        OR p."scheduledAt" > ${new Date()})
       AND p."scheduledAt" < ${from} AND s.at < ${from}
     GROUP BY p."telegramChannelId"
     HAVING max(${adTopUntil}) > ${from}`;

@@ -9,6 +9,7 @@ import { offset, type Channel, type Slot } from "./calendar-data";
 import { Avatar } from "./calendar-avatar";
 import { dateLabel, heading } from "./calendar-views";
 import s from "./calendar-windows.module.css";
+import { channelName } from "@/lib/channel-name";
 
 const TEXT: Record<string, { ru: [string, string]; en: [string, string] }> = {
   sale: { ru:["Продал рекламу","платят мне"], en:["Sell an ad","they pay me"] },
@@ -25,7 +26,7 @@ export function AddWindow({ day, slot, channel, today, ru, access, close }: {
   const actions = createActionsFor(access).filter(a => a.kind in TEXT);
   const word = day===today ? (ru?"сегодня":"today") : day===offset(today,1) ? (ru?"завтра":"tomorrow") : dateLabel(day,ru);
   return <Modal open onClose={close} closeLabel={ru?"Закрыть":"Close"} title={slot ? heading(day,today,ru)+", "+slot.time : (ru?"Добавить на ":"Add on ")+word}>
-    {channel && <div className={s.head}><Avatar channel={channel}/><b>{channel.title}</b></div>}
+    {channel && <div className={s.head}><Avatar channel={channel}/><b>{channelName(channel.title)}</b></div>}
     {actions.map(action => {
       const [title,caption] = TEXT[action.kind][ru?"ru":"en"];
       return <Link key={action.kind} className={s.row} href={createHrefForSlot(action,slot ? {channelId:slot.channelId,at:slot.scheduledAt} : {channelId:null,day})}>

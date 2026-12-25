@@ -76,6 +76,43 @@ describe('checkout replay price allocation (#342)', () => {
     ).toThrow(ConflictException);
   });
 
+  it('a deal saved with another time on top is a conflict', () => {
+    const request = (topDurationMinutes?: number) =>
+      ({
+        settlementCurrency: 'USD',
+        financeSkipped: true,
+        placements: [
+          {
+            telegramChannelId: 'big',
+            scheduledAt,
+            currency: 'USD',
+            agreedPrice: 5,
+            topDurationMinutes,
+          },
+        ],
+      }) as never;
+    const saved = {
+      settlementCurrency: 'USD',
+      financeSkipped: true,
+      status: 'PLANNED',
+      payments: [],
+      placements: [
+        {
+          telegramChannelId: 'big',
+          scheduledAt,
+          currency: 'USD',
+          agreedPrice: 5,
+          topDurationMinutesSnapshot: 120,
+        },
+      ],
+    } as never;
+    for (const same of [request(), request(120)])
+      expect(() => assertCheckoutReplayMatches(saved, same, 'k')).not.toThrow();
+    expect(() => assertCheckoutReplayMatches(saved, request(60), 'k')).toThrow(
+      ConflictException,
+    );
+  });
+
   it('other prices are still a conflict', () => {
     expect(() =>
       assertCheckoutReplayMatches(sale([0.015, 0.005]), dto(), 'k'),

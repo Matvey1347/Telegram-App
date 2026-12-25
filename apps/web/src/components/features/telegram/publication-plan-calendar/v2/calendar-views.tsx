@@ -12,6 +12,7 @@ import { CardContent, SlotLine } from "./calendar-card";
 import { calendarCopy } from "./calendar-copy";
 import { isOpenSlot, offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
 import s from "./calendar-views.module.css";
+import { channelName } from "@/lib/channel-name";
 
 export type ViewProps = {
   withPosts?: boolean;
@@ -70,8 +71,8 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
       const posts = mine.filter(e => e.kind === "CONTENT");
       const items = [...mine,...slots.filter(slot => slot.channelId === c.id)].sort((a,b) => a.time.localeCompare(b.time));
       return <div key={c.id} className={s.channel}>
-        <Link aria-label={c.title} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
-        <div className="min-w-0"><b>{c.title}</b><div className={s.places}>
+        <Link aria-label={channelName(c.title)} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
+        <div className="min-w-0"><b>{channelName(c.title)}</b><div className={s.places}>
           {items.map(item => "state" in item ?
             <button key={item.slotId} data-warning={item.top} disabled={!isOpenSlot(item,p.now)}
               onClick={() => { if (isOpenSlot(item,Date.now())) p.add(d,item); }}>
@@ -175,7 +176,7 @@ export function CalendarViews(p: ViewProps) {
     {compact && <ChannelDay p={p} d={day}/>}
     {!!choices.length && <Modal open onClose={()=>setChoices([])} closeLabel={ru?"Закрыть":"Close"} title={calendarCopy(ru).releases}>
       {choices.map(group=><Button className="w-full mb-2" variant="secondary" key={group[0].id}
-        onClick={()=>{setChoices([]);p.open(group);}}>{group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>c.title).join(", ")}</Button>)}
+        onClick={()=>{setChoices([]);p.open(group);}}>{group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>channelName(c.title)).join(", ")}</Button>)}
     </Modal>}
   </>;
 }

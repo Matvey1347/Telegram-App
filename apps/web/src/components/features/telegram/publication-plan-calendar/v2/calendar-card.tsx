@@ -4,6 +4,7 @@ import { Eye, TriangleAlert } from "lucide-react";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
+import { channelName } from "@/lib/channel-name";
 import { dealGroupAmount } from "../publication-calendar-deal-groups";
 import { formatViewsInThousands } from "../publication-calendar-metrics";
 import { Avatar } from "./calendar-avatar";
@@ -27,7 +28,7 @@ function Places({ channels, networks }: { channels: Channel[]; networks: Telegra
   const network = channels.length > 1 && networks.find(n => n.channels.length === channels.length
     && n.channels.every(({ id }) => channels.some(c => c.id === id)));
   const extra = channels.length > 4 ? channels.length - 3 : 0;
-  return <span className={s.places} title={network ? network.name : channels.map(c => c.title).join(", ")}>
+  return <span className={s.places} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
     {network ? <IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/> : <>
       {channels.slice(0, extra ? 3 : 4).map(c => <Avatar key={c.id} channel={c}/>)}{extra > 0 && "+" + extra}</>}
   </span>;
