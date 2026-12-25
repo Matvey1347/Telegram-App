@@ -15,6 +15,9 @@ import {
 } from "./telegram-post-preview-markup";
 import { useI18n } from "@/providers/i18n-provider";
 
+export const TELEGRAM_PREVIEW_TEXT_CLASS =
+  "telegram-preview-text whitespace-pre-wrap break-words text-[15px] leading-[1.32] text-[var(--tg-text,#f5f5f5)]";
+
 export type PreviewLabels = {
   copy: string;
   copyCode: string;
@@ -363,7 +366,7 @@ export function RenderedPreviewText({
   return (
     <div
       ref={ref}
-      className="telegram-preview-text whitespace-pre-wrap break-words text-[14px] leading-[1.3] text-[#f5f5f5]"
+      className={TELEGRAM_PREVIEW_TEXT_CLASS}
       dangerouslySetInnerHTML={{
         __html: previewHtml(text, customEmojiPacks, {
           copy: t("telegram.posts.editorComponents.preview.copy"),

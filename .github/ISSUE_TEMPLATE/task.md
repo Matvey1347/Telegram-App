@@ -1,10 +1,10 @@
 ---
 name: Task
-about: Задача из docs/ROADMAP.md
+about: Задача из tasks/
 labels: enhancement
 ---
 
-## Задача в ROADMAP
+## Задача
 
 ## Цель
 

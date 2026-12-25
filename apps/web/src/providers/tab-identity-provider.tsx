@@ -12,7 +12,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import {
   buildEmojiFavicon,
   buildRouteTabIdentityCacheKey,
@@ -233,7 +234,7 @@ function resolveIconType(href: string) {
 }
 
 export function TabIdentityProvider({ children }: PropsWithChildren) {
-  const pathname = usePathname() || "/";
+  const pathname = useAppPathname() || "/";
   const searchParams = useSearchParams();
   const entriesRef = useRef(new Map<string, TabIdentityEntry>());
   const orderRef = useRef(0);

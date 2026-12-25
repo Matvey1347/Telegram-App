@@ -68,3 +68,11 @@ test("Astra trial requires a live Pro quota and stays within the daily cap", () 
     { starts: [now.toISOString(), now.toISOString(), now.toISOString()] },
   ]) assert.equal(routeCandidates({ ...opts, ...change })[0].model, "gpt-6.1-terra");
 });
+
+test("fableFirst puts Fable ahead for development, with Opus next for critical work only", () => {
+  const critical = models({ tier: "critical", fableFirst: true, prefer: "codex" });
+  assert.deepEqual(critical.slice(0, 2), ["claude-fable-5-2", "claude-opus-5-6"]);
+  assert.equal(critical.filter((m) => m === "claude-fable-5-2").length, 1);
+  for (const tier of ["standard", "complex"]) assert.equal(models({ tier, fableFirst: true })[0], "claude-fable-5-2");
+  for (const tier of ["quick", "review"]) assert.ok(!models({ tier, author: "codex", fableFirst: true }).includes("claude-fable-5-2"));
+});

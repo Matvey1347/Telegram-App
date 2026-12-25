@@ -2,7 +2,8 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
 import { adSaleSeedFromSlot, type AdSaleSeedSlot } from "./ad-sale-seed-slot";
@@ -17,6 +18,7 @@ import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-m
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -47,7 +49,7 @@ const adSalesDataCacheOptions = {
 } as const;
 
 export function AdSalesPage() {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const surface = resolveAdSalesSurface(pathname, searchParams);
   if (surface.kind !== "legacy") return <CrmWorkspace surface={surface} />;
@@ -56,8 +58,9 @@ export function AdSalesPage() {
 
 function LegacyAdSalesPage() {
   const SalesView = useIsV2() ? SalesListV2 : SalesTab;
+  const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
   const requestedSaleId = searchParams.get("saleId")?.trim() || null;
@@ -603,7 +606,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
               }}
             >
               <Plus size={18} />
-              Sell ad
+              {t("crmClients.sellAd")}
             </Button>
           </div>
         }

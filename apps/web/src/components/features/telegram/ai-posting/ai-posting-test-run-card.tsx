@@ -8,6 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { CheckCircle2, CircleX, Clock3, ImageOff, Loader2 } from "lucide-react";
 import { Button, Card, StatusPill } from "@/components/ui/primitives";
+import { useAppearance } from "@/providers/appearance-provider";
 import { AiPostingRunProgress } from "./ai-posting-run-progress";
 import { AiPostingTestConsoleError } from "./ai-posting-test-console-error";
 import {
@@ -106,6 +107,8 @@ export function AiPostingTestRunCard({
   onConfirmSuggestion: (suggestionId: string) => void;
 }) {
   const [editsOpen, setEditsOpen] = useState(false);
+  // The new design has no run totals and no written corrections.
+  const v2 = useAppearance().appearance.design === "v2";
   const running = run.status === "RUNNING" || run.status === "SYNCING";
   const searchIncomplete = run.status === "PARTIAL" && run.failures.length > 0 &&
     run.failures.every(({ code }) => code === "AI_POSTING_IMAGE_SEARCH_EXHAUSTED");
@@ -189,8 +192,8 @@ export function AiPostingTestRunCard({
         onRememberImageRule={onRememberImageRule}
       />}
 
-      {!running && <RunCosts run={run} />}
-      {!running && (editsOpen || run.publications.length === 0) && (
+      {!v2 && !running && <RunCosts run={run} />}
+      {!v2 && !running && (editsOpen || run.publications.length === 0) && (
         <div className="space-y-3 border-t border-neutral-800 pt-3">
           <AiPostingDictation
             label="Что нужно изменить в редакционных правилах?"

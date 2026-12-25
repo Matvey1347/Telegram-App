@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { DisplayMoney } from "@telegram-system/shared";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
@@ -10,7 +10,7 @@ import { useDashboardPeriod, useDashboardSummary } from "../use-dashboard-summar
 import styles from "./today-v2.module.css";
 
 const amounts = (list: DisplayMoney[]) =>
-  list.map((money) => <span key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></span>);
+  list.map((money) => <span key={money.currency}><DisplayMoneyAmount money={money} compact={false} trimZeroCents /></span>);
 
 /** Month revenue over the forest picture; opens Analytics. Figures a member may not see are left out. */
 export function TodayHero() {

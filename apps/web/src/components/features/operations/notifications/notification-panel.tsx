@@ -1,56 +1,18 @@
 "use client";
 
 import type { OperationsNotificationItem } from "@telegram-system/shared";
-import Link from "next/link";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import Link from "@/components/navigation/link";
 import { Bell, Settings, X } from "lucide-react";
 import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/primitives";
-import { NotificationRow } from "./notification-row";
+import { NotificationList, type NotificationPanelState } from "./notification-list";
+import { notificationCopy } from "./v2/notification-copy";
 
-export type NotificationPanelState = {
-  items: OperationsNotificationItem[];
-  loading: boolean;
-  error: boolean;
-  paginationError: boolean;
-  hasMore: boolean;
-  loadingMore: boolean;
-};
-
-function NotificationSkeletons() {
-  return (
-    <div
-      aria-label="Loading notifications"
-      className="divide-y divide-neutral-800"
-    >
-      {[0, 1, 2, 3].map((item) => (
-        <div key={item} className="flex animate-pulse gap-3 px-4 py-4">
-          <span className="h-8 w-8 rounded-lg bg-neutral-800" />
-          <span className="flex-1 space-y-2">
-            <span className="block h-3 w-24 rounded bg-neutral-800" />
-            <span className="block h-4 w-3/4 rounded bg-neutral-800" />
-            <span className="block h-3 w-full rounded bg-neutral-900" />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function NotificationPanel({
-  open,
-  onClose,
-  unread,
-  state,
-  busy,
-  onMarkAll,
-  onMarkVisible,
-  onOpenNotification,
-  onRetry,
-  onLoadMore,
-  anchorStyle,
-  actionError,
-}: {
+export type NotificationPanelProps = {
+  russian?: boolean;
   open: boolean;
   onClose: () => void;
   unread: number;
@@ -63,9 +25,28 @@ export function NotificationPanel({
   onLoadMore: () => void;
   anchorStyle?: CSSProperties;
   actionError?: string | null;
-}) {
+};
+
+export function NotificationPanel({
+  russian,
+  open,
+  onClose,
+  unread,
+  state,
+  busy,
+  onMarkAll,
+  onMarkVisible,
+  onOpenNotification,
+  onRetry,
+  onLoadMore,
+  anchorStyle,
+  actionError,
+}: NotificationPanelProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const copy = notificationCopy(russian);
+  const i18n = useOptionalI18n();
+  const settings = useIsV2() && i18n ? i18n.t("navigation.notifications.settings") : "Настройки уведомлений";
 
   useEffect(() => {
     if (!open) return;
@@ -111,7 +92,7 @@ export function NotificationPanel({
         type="button"
         className="fixed inset-0 z-40 cursor-default bg-black/60 lg:bg-black/30"
         onClick={onClose}
-        aria-label="Close notifications"
+        aria-label={copy.close}
       />
       <section
         ref={dialogRef}
@@ -129,10 +110,10 @@ export function NotificationPanel({
               id={titleId}
               className="min-w-0 flex-1 text-base font-semibold text-white"
             >
-              Notifications
+              {copy.title}
             </h2>
-            <span className="text-xs text-neutral-400">{unread} unread</span>
-            <Link href="/settings/notifications" onClick={onClose} aria-label="Настройки уведомлений" title="Настройки уведомлений"
+            <span className="text-xs text-neutral-400">{copy.unreadCount(unread)}</span>
+            <Link href="/settings/notifications" onClick={onClose} aria-label={settings} title={settings}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-800 hover:text-white">
               <Settings size={16} aria-hidden />
             </Link>
@@ -140,7 +121,7 @@ export function NotificationPanel({
               type="button"
               onClick={onClose}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-800 hover:text-white"
-              aria-label="Close notifications"
+              aria-label={copy.close}
             >
               <X size={17} />
             </button>
@@ -152,7 +133,7 @@ export function NotificationPanel({
               disabled={busy || unread === 0}
               onClick={onMarkAll}
             >
-              Mark all read
+              {copy.readAll}
             </Button>
             <button
               type="button"
@@ -160,7 +141,7 @@ export function NotificationPanel({
               onClick={onMarkVisible}
               className="ml-auto text-xs text-neutral-400 hover:text-white disabled:opacity-40"
             >
-              Mark visible read
+              {copy.readVisible}
             </button>
           </div>
           {actionError ? (
@@ -170,68 +151,13 @@ export function NotificationPanel({
           ) : null}
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {state.loading ? <NotificationSkeletons /> : null}
-          {state.error ? (
-            <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
-              <p className="text-sm font-medium text-white">
-                Notifications could not be loaded.
-              </p>
-              <p className="mt-1 text-xs text-neutral-500">
-                Your unread badge is kept separate.
-              </p>
-              <Button variant="secondary" className="mt-4" onClick={onRetry}>
-                Retry
-              </Button>
-            </div>
-          ) : null}
-          {!state.loading && !state.error && !state.items.length ? (
-            <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
-              <Bell
-                size={26}
-                className="mb-3 text-neutral-600"
-                aria-hidden="true"
-              />
-              <p className="text-sm text-neutral-300">
-                You’re all caught up. New workspace notifications will appear
-                here.
-              </p>
-            </div>
-          ) : null}
-          {!state.error
-            ? state.items.map((notification) => (
-                <NotificationRow
-                  key={notification.id}
-                  notification={notification}
-                  onOpen={onOpenNotification}
-                />
-              ))
-            : null}
-          {state.items.length || state.hasMore || state.paginationError ? (
-            <div className="p-3 text-center">
-              {state.paginationError ? (
-                <div>
-                  <p className="mb-2 text-xs text-rose-300">
-                    More notifications could not be loaded.
-                  </p>
-                  <Button variant="secondary" onClick={onLoadMore}>
-                    Retry
-                  </Button>
-                </div>
-              ) : state.hasMore ? (
-                <Button
-                  variant="secondary"
-                  disabled={state.loadingMore}
-                  onClick={onLoadMore}
-                >
-                  {state.loadingMore ? "Loading…" : "Load more"}
-                </Button>
-              ) : (
-                <p className="text-xs text-neutral-600">
-                  End of recent activity
-                </p>
-              )}
-            </div>
-          ) : null}
+          <NotificationList
+            russian={russian}
+            state={state}
+            onOpenNotification={onOpenNotification}
+            onRetry={onRetry}
+            onLoadMore={onLoadMore}
+          />
         </div>
       </section>
     </>,

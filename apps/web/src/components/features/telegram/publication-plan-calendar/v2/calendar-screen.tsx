@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { ChevronLeft, ChevronRight, Ellipsis, RefreshCw, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { PageTabHead } from "@/components/layout/page-tab-head";
-import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { createActionsFor } from "@/components/layout/v2/create-actions";
 import { Button, Modal, PageHeader, SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import { DateInput, ErrorState, LoadingState } from "@/components/ui/primitives";
@@ -20,7 +19,9 @@ import { PublicationCalendarEventEditor } from "../publication-calendar-event-ed
 import { calendarDateKey } from "../publication-calendar-index";
 import { calendarDays, shift, type Event, type Period, type Slot } from "./calendar-data";
 import { Avatar, CalendarViews, ChannelDay, dateLabel, heading, type ViewProps } from "./calendar-views";
+import { calendarCopy } from "./calendar-copy";
 import { useCalendar } from "./use-calendar";
+import { useNow } from "./use-now";
 import { canMove } from "./calendar-move";
 import { MoveDialog } from "./move-dialog";
 import { EventDetails } from "./event-details";
@@ -32,31 +33,31 @@ type Panel = "menu" | "plans" | { day: string } | { add: string; slot?: Slot } |
 function caption(period: Period, day: string, days: string[], ru: boolean) {
   const first = days[0], last = days[days.length-1];
   if (period==="day") return dateLabel(day,ru,{weekday:"short",day:"numeric",month:"long"});
-  if (period==="month") return dateLabel(first,ru,{month:"long",year:"numeric"});
+  if (period==="month") return dateLabel(first,ru,{month:"long"})+" "+first.slice(0,4);
   if (period==="threeMonths") return dateLabel(first,ru,{month:"long"})+" – "+dateLabel(last,ru,{month:"long"}).toLowerCase();
   if (first.slice(0,7)===last.slice(0,7)) return +first.slice(-2)+"–"+dateLabel(last,ru);
   const short = { month:"short",day:"numeric" } as const;
-  return dateLabel(first,ru,short)+" – "+dateLabel(last,ru,short);
+  return (dateLabel(first,ru,short)+" – "+dateLabel(last,ru,short)).replaceAll(".","");
 }
 
 export function CalendarScreen() {
   const zone = useWorkspaceTimezone();
   const { workspace } = useAuth();
   const ru = useOptionalI18n()?.locale==="ru";
-  const [now] = useState(()=>Date.now());
+  const now = useNow();
   const today = calendarDateKey(new Date(now).toISOString(),zone);
-  const [period,setPeriod] = useState<Period>("week");
+  const [period,setPeriod] = useState<Period>("threeWeeks");
   const [cursor,setCursor] = useState("");
   const [selected,setSelected] = useState("");
   const [ids,setIds] = useState<string[]>([]);
   const [kind,setKind] = useState<Event["kind"]>();
-  const [schedule,setSchedule] = useState("");
+  const [schedule,setSchedule] = useState<string>();
   const [panel,setPanel] = useState<Panel>();
   const [jump,setJump] = useState("");
   const [message,setMessage] = useState("");
   const days = calendarDays(period,cursor||today);
   const day = selected || cursor || today;
-  const { channels, allChannels, schedules, result, failed, partial, loading, refresh, displayCurrency } = useCalendar(days,schedule);
+  const { channels, allChannels, schedules, scheduleId, result, failed, partial, loading, refresh, displayCurrency } = useCalendar(days,schedule);
   const networks = useQuery({queryKey:networkKeys.options(),queryFn:telegramChannelNetworksApi.listOptions,enabled:panel==="menu",staleTime:300000});
   const visible = channels.filter(c=>!ids.length || ids.includes(c.id));
   const shown = new Set(visible.map(c=>c.id));
@@ -64,12 +65,13 @@ export function CalendarScreen() {
     const row = result.get(d);
     return [d,{ events:row?.events.filter(e=>shown.has(e.channelId))??[],slots:row?.slots.filter(e=>shown.has(e.channelId))??[] }];
   }));
-  const go = (d: string) => { setCursor(d); setSelected(""); setMessage(""); };
+  // Today is not pinned: after midnight an open calendar moves on to the new day.
+  const go = (d: string) => { setCursor(d===today?"":d); setSelected(""); setMessage(""); };
   const close = () => setPanel(undefined);
   // Paging keeps the date inside the period, so forward and back returns to it.
   const anchor = period==="day" ? day : cursor||today;
   const p: ViewProps = {
-    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, ru, period, channels:visible, data, kind,
+    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, now, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
     add:(add,slot)=>setPanel({add,slot}), canMove:e=>canMove(e,workspace?.access,now),
     move:(move,initial)=>setPanel({move,initial}),
@@ -79,17 +81,14 @@ export function CalendarScreen() {
   const creates = createActionsFor(workspace?.access).filter(a=>["sale","mutual-promotion","post"].includes(a.kind));
   const createHref = (href:string, slot?:Slot) => slot
     ? href+"&"+new URLSearchParams({"create-channel":slot.channelId,"create-at":slot.scheduledAt}) : href;
-  const title = ru?"Календарь и посты":"Calendar and posts";
+  const copy = calendarCopy(ru);
+  const { title } = copy;
   const here = period==="day" ? today===day : days.includes(today);
   return <div className={s.page}>
     <PageTabHead title={title} emoji="🗓️" color="#23734c" />
     <PageHeader title={title} action={<button className={s.more} aria-label={ru?"Ещё":"More"}
       onClick={()=>{setJump(day);setPanel("menu");}}><Ellipsis/></button>}/>
-    <SectionTabs label={title} tabs={[
-      {id:"calendar",active:true,label:ru?"Календарь":"Calendar",onSelect:()=>go(today)},
-      {id:"posts",active:false,label:kinds.CONTENT,href:"/telegram-posts"},
-      {id:"ai",active:false,label:ru?"AI-посты":"AI posts",href:"/telegram-posts?postView=ai-posting"},
-    ]}/>
+    <div className={s.toolbar}>
     <div className={s.bar}>
       <button aria-label={ru?"Назад":"Previous period"} onClick={()=>go(shift(period,anchor,-1))}><ChevronLeft size={20}/></button>
       <span><b>{caption(period,day,days,ru)}</b>{!here && <button onClick={()=>go(today)}>{ru?"к сегодня":"Today"}</button>}</span>
@@ -97,6 +96,15 @@ export function CalendarScreen() {
       <Select aria-label={ru?"Сколько показать":"View period"} value={period} onChange={e=>{go(day);setPeriod(e.target.value as Period);}}>
         {Object.entries(periods).map(([v,label])=><option key={v} value={v}>{label}</option>)}
       </Select>
+    </div>
+    <div className={s.plans}>
+      <Select aria-label={copy.plan} value={scheduleId} onChange={e=>{setSchedule(e.target.value);setIds([]);}}>
+        <option value="">{copy.all}</option>
+        {schedules.map(plan=><option data-icon-fallback="🗓️" key={plan.id} value={plan.id}>{plan.name}</option>)}
+      </Select>
+      {workspaceCan(workspace?.access,"channels.editAny") &&
+        <Button variant="secondary" onClick={()=>setPanel("plans")}>{copy.schedules}</Button>}
+    </div>
     </div>
     {channels.length>1 && <div className={s.channels} role="group" aria-label={ru?"Какие каналы показать":"Channels"}>
       <button aria-pressed={!ids.length} onClick={()=>setIds([])}>{ru?"Все":"All"}</button>
@@ -109,7 +117,7 @@ export function CalendarScreen() {
     {loading && <LoadingState text={ru?"Загружаем календарь…":"Loading calendar…"}/>}
     {partial && <ErrorState text={ru?"Часть данных календаря недоступна":"Some calendar data is unavailable"} onRetry={refresh}/>}
     {failed && <ErrorState text={ru?"Не удалось загрузить календарь":"Calendar unavailable"} onRetry={refresh}/>}
-    {!loading && !failed && (visible.length ? <CalendarViews {...p}/> :
+    {!loading && !failed && (visible.length ? <CalendarViews {...p}/> : scheduleId ? <p>{copy.unassigned}</p> :
       <p>{ru?"Каналов пока нет.":"No channels yet."} <Link href="/telegram-channels">{ru?"Добавить канал":"Add channel"}</Link></p>)}
     {panel==="menu" && <Modal open onClose={close} title={ru?"Что показать":"Filters"}>
       <div className="grid gap-4">
@@ -120,12 +128,8 @@ export function CalendarScreen() {
           const network=networks.data?.find(n=>n.id===e.target.value);
           setIds(network?.channels.map(c=>c.id).filter(id=>channels.some(c=>c.id===id))??[]);close();
         }}><option value="">{ru?"Все каналы":"All channels"}</option>{networks.data.map(n=><option data-icon-fallback="🌐" key={n.id} value={n.id}>{n.name}</option>)}</Select>}
-        <Select aria-label={ru?"План публикаций":"Publication plan"} value={schedule} onChange={e=>{setSchedule(e.target.value);setIds([]);close();}}>
-          <option value="">{ru?"Все планы":"All plans"}</option>{schedules.map(plan=><option data-icon-fallback="🗓️" key={plan.id} value={plan.id}>{plan.name}</option>)}
-        </Select>
         <label>{ru?"Перейти к дате":"Jump to date"}<DateInput value={jump} onChange={e=>setJump(e.target.value)}/></label>
         <Button disabled={!jump} onClick={()=>{go(jump);close();}}>{ru?"Показать этот день":"Show this day"}</Button>
-        <Button variant="secondary" onClick={()=>setPanel("plans")}>{ru?"Расписание слотов":"Schedules"}</Button>
         <Button variant="secondary" onClick={()=>{refresh();close();}}><RefreshCw size={16}/>{ru?"Обновить данные":"Refresh calendar"}</Button>
       </div>
     </Modal>}

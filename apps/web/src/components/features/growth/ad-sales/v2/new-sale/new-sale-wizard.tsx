@@ -1,7 +1,7 @@
 "use client";
 
 import { FileClock } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";

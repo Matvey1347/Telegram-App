@@ -6,6 +6,7 @@ const destinations = {
   autopilotErrorDestination: 'TELEGRAM_GROUP',
   scheduledConfirmationDestination: 'TELEGRAM_PRIVATE',
   publishedConfirmationDestination: 'TELEGRAM_PRIVATE',
+  publicationCheckDestination: 'TELEGRAM_GROUP',
 } as const;
 
 describe('publication notification settings', () => {
@@ -19,6 +20,7 @@ describe('publication notification settings', () => {
             destinations.autopilotErrorDestination,
           scheduledConfirmationDestination: destinations.scheduledConfirmationDestination,
           publishedConfirmationDestination: destinations.publishedConfirmationDestination,
+          publicationCheckDestination: destinations.publicationCheckDestination,
           timezone: 'Europe/Kyiv',
           publicationNotificationsEnabled: false,
           publicationNotificationExcludedChannelIds: [],
@@ -107,6 +109,46 @@ describe('publication notification settings', () => {
     expect(prisma.workspace.update.mock.calls[0][0].data).not.toHaveProperty(
       'publicationNotificationDueAt',
     );
+    // A concurrent save may have switched the daily check off since the read.
+    expect(prisma.workspace.update.mock.calls[0][0].data).not.toHaveProperty(
+      'publicationCheckDestination',
+    );
+  });
+
+  it('switches the daily publication check off and re-arms it on a new route', async () => {
+    const { service, prisma } = setup();
+    const update = prisma.workspace.update as jest.Mock<
+      unknown,
+      [{ data: Record<string, unknown> }]
+    >;
+    const save = (
+      publicationCheckDestination?: 'DISABLED' | 'TELEGRAM_PRIVATE',
+    ) =>
+      service.save('user', {
+        coverageDestination: destinations.coverageDestination,
+        autopilotDestination: destinations.autopilotDestination,
+        autopilotErrorDestination: destinations.autopilotErrorDestination,
+        publicationCheckDestination,
+        enabled: false,
+        excludedChannelIds: [],
+      });
+    expect((await save('DISABLED')).publicationCheckDestination).toBe(
+      'DISABLED',
+    );
+    await save('TELEGRAM_PRIVATE');
+    expect(
+      update.mock.calls.map(([{ data }]) => [
+        data.publicationCheckDestination,
+        data.publicationCheckDueAt,
+      ]),
+    ).toEqual([
+      ['DISABLED', null],
+      ['TELEGRAM_PRIVATE', expect.any(Date)],
+    ]);
+    // An older client that does not send the route keeps the stored one.
+    update.mockClear();
+    await save();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('rejects an exclusion or preview belonging to another workspace', async () => {
@@ -154,14 +196,22 @@ describe('publication notification settings', () => {
     ]);
     expect(preview.autopilotError.slice(-5).every(({ quote }) => quote)).toBe(true);
     expect(preview.coverage[1].text).toBe('One');
+    expect(preview.publicationCheck.map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^Сверка публикаций · \d{2}\.\d{2}\.\d{4}$/),
+      '',
+      'Вышло не всё · 1',
+      'One · вышло 3 из 5',
+      '',
+      'Всё вышло · 1 из 2 каналов',
+      'Второй канал · вышло 4 из 4',
+    ]);
     for (const confirmation of [preview.scheduledConfirmation, preview.publishedConfirmation]) {
+      expect(confirmation[0]).toEqual({ text: 'Пост «Зразок публікації»:', strong: true });
       expect(confirmation).toContainEqual(expect.objectContaining({
         icon: expect.objectContaining({ telegramCustomEmojiId: '42' }),
         parts: expect.arrayContaining([{ text: 'One', href: 'https://t.me/one', strong: true }]),
       }));
     }
-    expect(preview.scheduledConfirmation[0].parts?.[0].text).toBe('Пост заплановано');
-    expect(preview.publishedConfirmation[0].parts?.[0].text).toBe('Пости опубліковано');
     expect(prisma.workspace.update).not.toHaveBeenCalled();
   });
 });

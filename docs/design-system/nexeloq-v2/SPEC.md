@@ -19,7 +19,8 @@ into this public repository. This file is the spec; executors should not need th
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
 | Theme | `apps/web/src/app/(internal)/nexeloq-v2.css` |
 | Switch | Profile (`/account`) → "Appearance" |
-| One session | `/old/<page>` and `/new/<page>` open that page in the old or new design whatever is saved: session cookie `nexeloq-design-override`, set by a redirect (`lib/appearance-override.ts`). Closing the browser or app, or choosing a design in the profile, ends it. The v2 phone menu has "Open the old design" |
+| By address | `/new/<page>` is that page in the new design whatever is saved, and the prefix stays on every link. `proxy.ts` serves the same route behind it (`lib/new-design-url.ts`); use `Link` from `components/navigation/link`, `useAppPathname`, `redirectKeepingDesign` and, outside React, `keepDesign`. On `/new` only the theme is saved, plain addresses keep their design |
+| Way back | `/old/<page>` opens the old design until the browser closes, the profile picks a design or a `/new` address is opened: session cookie `nexeloq-design-override` (`lib/appearance-override.ts`). The v2 phone menu has "Open the old design" |
 | Bar colours | `lib/appearance-chrome.ts`: browser bar and Telegram header (Bot API 6.9+) follow the v2 theme |
 
 Rules for every redesign PR:
@@ -89,14 +90,23 @@ the same groups, items and addresses as the classic one; the prototype's split (
 Posts, Money as whole screens) is not used.
 
 **Phone:** header 62 px (menu, logo, calendar, search, notifications). The menu is a panel that
-slides in from the left; language, currency and refresh sit at its bottom.
+slides in from the left; the same currency, language and theme popover as on desktop, refresh and
+the signed-in account sit at its bottom. The account is also the last button of the bar.
 
 **Desktop (≥ 1024 px):** pale sidebar 246 px that collapses to a 68 px icon rail; hovering the
-rail slides the full menu out. The bar above the page has currency, refresh, calendar, search
-and notifications.
+rail slides the full menu out. The bar above the page has currency, language and theme (one popover,
+`LanguageSwitcher` with `ThemeChoice` inside), refresh, calendar, search, notifications and the
+account.
+
+**Order of the menu** (`sections-v2.ts`): Analytics is its own item right after Overview, and AI is a
+group (Spending, Limits, Agents, AI settings). The classic menu does not change. `/ai/limits` is a
+page only in v2; in classic it leads to `/ai/usage`, which shows the limit itself.
+
+**Notifications:** wide screens keep our side panel at the bell; phones open the big sheet
+(`notifications/v2/notification-sheet.tsx`). Both show the same `NotificationList`.
 
 **Sub-pages:** groups and sections fold; the open section shows its sub-pages in the menu
-(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
+(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM).
 What the user folded by hand is remembered on the device.
 
 **Section tabs** (`section-tabs.tsx`): the same sub-pages above the content as underlined text
@@ -108,8 +118,10 @@ the list and the bottom bar below it; an open chat hides both.
 A section the member may not open gives its place to the next allowed one. The bar is hidden
 while a chat is open.
 
-**＋** (bar on phones, "Add" button in the menu on desktop) lists sale, purchase, mutual promotion,
-post, expense, income and transfer. Each row links to the page that owns the window with
+**＋** (bar on phones, "Add" button in the menu on desktop) has exactly four rows
+(`createMenuFor`): sale, leads paid, mutual promotion and finance. Finance is one window with
+expense, income and transfer inside; what was typed stays on a switch. A free slot and the calendar
+have their own rows (`createActionsFor`). Each row links to the page that owns the window with
 `?create-new=<kind>`; `useCreateRequest` opens the window there and drops the parameter. Rows
 follow the same create permissions as the API; with none allowed the ＋ is not shown.
 
@@ -121,7 +133,7 @@ follow the same create permissions as the API; with none allowed the ＋ is not 
 deleted by removing `ClassicAppShell`, `app-navigation.tsx` and `app-pwa-navigation.tsx`; v2
 imports none of them.
 
-URLs do not change, so links from the bot, search and notifications keep working. Visibility
+Page addresses are the same in both designs (`/new` only goes in front), so links from the bot, search and notifications keep working. Visibility
 follows the same permissions (`canOpenNavigationPath`, feature and permission ids).
 
 **Logo:** `public/brand/v2/nexeloq-mark.svg`, original: an "N" whose right stem lifts into the
@@ -137,11 +149,12 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Status | `StatusPill` | tint + word; colour never speaks alone |
 | Tabs | `SegmentedControl`, tab heads | underline in ink, 44 px high |
 | Choice chips | selectors with few options | 44 px, mint when chosen; long lists keep `CustomSelect` |
-| Sheet | `Modal` | from the bottom on phones, centred on desktop; Cancel, title |
+| Sheet | `Modal` | from the bottom on phones with a handle, centred on desktop; close on the left, the title in the middle, the page behind is blurred |
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |
-| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP or post with channel and time filled in |
+| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP, promote own channels or post with channel and time filled in |
+| To do | `dashboard/v2/day-todos`, one `GET /dashboard/todos` read | unpaid sales, ads and VPs without a post, bot posts waiting for a channel; three rows, "Show all" opens the sheet; only what the member may see |
 
 Telegram previews keep Telegram's dark colours in both themes: they imitate the client.
 
@@ -158,7 +171,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 | Ads: Purchases | `growth/ad-campaigns` | rows with price per subscriber; table, hypotheses, promos under "⋯" |
 | Posts | `telegram/telegram/posts-workspace` | list, calendar, AI; editor with preview beside it on desktop |
 | AI Posting | `telegram/ai-posting` | groups of settings as rows; stays per channel |
-| Money | `finance/internal`, `finance/accounts` | total, accounts, operations; one "Record money" for income, expense, transfer |
+| Money | `finance/internal`, `finance/accounts` | tabs accounts (with the total), categories, operations; one "Record money" for income, expense, transfer |
 | Clients, inbox | `growth/ad-sales/crm`, `components/chat` | list or board; inbox filters under "⋯" |
 | Channels, networks | `telegram/telegram` | card: people, payback, prices, content until |
 | Channel analytics | `telegram/telegram/channel-analytics` | same data, new blocks |
@@ -176,7 +189,6 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 | "Will pay later" when creating a sale | the form has only paid or free, and free zeroes the price |
 | Warning that a post overlaps another ad's top, "move to HH:MM" | no check |
 | Ads per day and pause between ads | settings on the server, no screen |
-| "To do" (debts, ads without a post) as one list | no read model; needs one compact endpoint, not per-row requests |
 | Select cells in the calendar and delete posts, ads and VP together, with undo | separate actions, a native Telegram schedule is deleted at once |
 | Remove one channel from a running VP folder | only the whole folder can be cancelled |
 | "Suggest a rule change" / "Confirm and apply" in AI Posting | the design audit found no server route; check before drawing |

@@ -13,12 +13,17 @@ import {
   type PublicationNotificationPart,
   type PublicationNotificationSettings as Settings,
 } from "@telegram-system/shared";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { Select, Button as V2Button, Card as V2Card } from "@/components/ui/v2/primitives";
+import { useDeliveryCopy } from "./v2/delivery-copy";
+import { OptionIcon } from "@/components/ui/select-shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import {
   ErrorState,
-  Button,
+  Button as ClassicButton,
+  MultiSelect,
   CustomSelect,
-  Card,
+  Card as ClassicCard,
   LoadingState,
   Modal,
   ToggleRow,
@@ -55,17 +60,20 @@ function MessagePreview({
   lines: PublicationNotificationLine[];
   destination?: Destination;
 }) {
+  const copy = useDeliveryCopy();
+  const v2 = useIsV2();
+  const Icon = destination && destinationIcons[destination];
   return (
     <div>
       <h3 className="mb-2 text-sm font-medium text-neutral-300">{title}</h3>
       {destination && (
         <p className="mb-2 flex items-center gap-1.5 text-xs text-neutral-400">
-          {destinationOptions[destination].icon}
-          {destinationLabels[destination]}
+          {Icon && <Icon size={16} aria-hidden />}
+          {copy[destination]}
         </p>
       )}
       <div
-        className={`space-y-1 rounded-xl p-3 text-sm leading-6 text-white ${destination === "IN_APP" ? "border border-neutral-700 bg-neutral-900" : "bg-[#1e2c3b]"}`}
+        className={`space-y-1 rounded-xl p-3 text-sm leading-6 text-white ${destination === "IN_APP" || v2 ? "border border-neutral-700 bg-neutral-900" : "bg-[#1e2c3b]"}`}
       >
         {lines.map(({ icon, parts, indent, quote, ...part }, index) => (
           <div
@@ -85,108 +93,40 @@ function MessagePreview({
   );
 }
 
-const destinationLabels: Record<Destination, string> = {
-  IN_APP: "В приложении",
-  TELEGRAM_GROUP: "В Telegram-группу",
-  TELEGRAM_PRIVATE: "Лично через системного бота",
-  DISABLED: "Выключено",
-};
-
 const destinationIcons = {
   IN_APP: Bell,
   TELEGRAM_GROUP: UsersRound,
   TELEGRAM_PRIVATE: Bot,
   DISABLED: BellOff,
 };
-function destinationOption(value: Destination) {
-  const Icon = destinationIcons[value];
-  return {
-    value,
-    label: destinationLabels[value],
-    icon: <Icon size={16} aria-hidden />,
-  };
-}
-const reportOptions = publicationNotificationDestinations.map(destinationOption);
-const confirmationOptions = publicationConfirmationDestinations.map(destinationOption);
-const destinationOptions = {
-  IN_APP: destinationOption("IN_APP"),
-  TELEGRAM_GROUP: destinationOption("TELEGRAM_GROUP"),
-  TELEGRAM_PRIVATE: destinationOption("TELEGRAM_PRIVATE"),
-  DISABLED: destinationOption("DISABLED"),
-};
-
 const messageGroups = [
-  {
-    id: "confirmations",
-    title: "Подтверждения публикаций",
-    messages: [
-      {
-        field: "scheduledConfirmationDestination",
-        preview: "scheduledConfirmation",
-        title: "Публикация запланирована",
-        options: confirmationOptions,
-      },
-      {
-        field: "publishedConfirmationDestination",
-        preview: "publishedConfirmation",
-        title: "Публикация опубликована",
-        options: confirmationOptions,
-      },
-    ],
-  },
-  {
-    id: "autopilot",
-    title: "AI Posting",
-    messages: [
-      {
-        field: "autopilotDestination",
-        preview: "autopilot",
-        title: "Отчёт автопилота AI Posting",
-        options: reportOptions,
-      },
-      {
-        field: "autopilotErrorDestination",
-        preview: "autopilotError",
-        title: "Отчёт AI Posting с ошибками",
-        options: reportOptions,
-      },
-    ],
-  },
-  {
-    id: "coverage",
-    title: "Запас публикаций",
-    messages: [
-      {
-        field: "coverageDestination",
-        preview: "coverage",
-        title: "Запас публикаций",
-        options: reportOptions,
-      },
-    ],
-  },
+  { title: "confirmations", messages: ["scheduledConfirmation", "publishedConfirmation"], options: publicationConfirmationDestinations },
+  { title: "daily", messages: ["publicationCheck"], options: publicationConfirmationDestinations },
+  { title: "ai", messages: ["autopilot", "autopilotError"], options: publicationNotificationDestinations },
+  { title: "coverage", messages: ["coverage"], options: publicationNotificationDestinations },
 ] as const;
 
-type MessageType = (typeof messageGroups)[number]["messages"][number];
-const messageTypes = messageGroups.flatMap<MessageType>(({ messages }) => [...messages]);
+const messageTypes = messageGroups.flatMap(({ messages }) => [...messages]);
 
 export function PublicationNotificationSettings({
   workspaceId,
   botUsername,
   accountName,
-  draftState,
+  groupName,
 }: {
   workspaceId: string;
   botUsername?: string | null;
   accountName?: string | null;
-  /** Lets the caller keep unsaved changes while this form is unmounted. */
-  draftState?: [Settings | null, (draft: Settings | null) => void];
+  groupName?: string | null;
 }) {
   const client = useQueryClient();
-  const ownDraft = useState<Settings | null>(null);
-  const [draft, setDraft] = draftState ?? ownDraft;
-  const [previewOpen, setPreviewOpen] = useState<
-    false | "all" | keyof PublicationNotificationPreview
-  >(false);
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const v2 = useIsV2();
+  const copy = useDeliveryCopy();
+  const Card = v2 ? V2Card : ClassicCard;
+  const Button = v2 ? V2Button : ClassicButton;
+  const recipients = { TELEGRAM_PRIVATE: accountName, TELEGRAM_GROUP: groupName, IN_APP: null, DISABLED: null };
+  const [previewOpen, setPreviewOpen] = useState<false | "all" | keyof PublicationNotificationPreview>(false);
   const [channelId, setChannelId] = useState("");
   const queryKey = publicationNotificationKeys.settings(workspaceId);
   const settings = useQuery({
@@ -226,85 +166,99 @@ export function PublicationNotificationSettings({
       autopilotErrorDestination: persisted.autopilotErrorDestination,
       scheduledConfirmationDestination: persisted.scheduledConfirmationDestination ?? "TELEGRAM_PRIVATE",
       publishedConfirmationDestination: persisted.publishedConfirmationDestination ?? "TELEGRAM_PRIVATE",
+      publicationCheckDestination: persisted.publicationCheckDestination ?? "TELEGRAM_GROUP",
     });
 
   return (
     <Card className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        {!v2 && <div>
           <h2 className="text-lg font-semibold text-white">
             Уведомления о публикациях
           </h2>
-          <p className="mt-1 text-sm text-neutral-400">
-            Выберите, куда отправлять каждый тип сообщения.
-          </p>
-        </div>
+          <p className="mt-1 text-sm text-neutral-400">{copy.hint}</p>
+        </div>}
         <Button
           type="button"
-          variant="primary"
+          variant={v2 ? "secondary" : "primary"}
           onClick={() => setPreviewOpen("all")}
         >
-          <Eye size={16} aria-hidden /> Предпросмотр сообщений
+          <Eye size={16} aria-hidden /> {copy.previewAll}
         </Button>
       </header>
       {settings.isLoading && <LoadingState />}
       {settings.isError && (
-        <ErrorState text="Не удалось загрузить настройки." onRetry={() => void settings.refetch()} retryLabel="Повторить" />
+        <ErrorState text={copy.loadError} onRetry={() => void settings.refetch()} retryLabel={copy.retry} />
       )}
       {value && (
         <>
-          {messageGroups.map(({ id, title, messages }) => (
-            <section key={id} aria-label={title} className="space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-                {title}
-              </h3>
-              {messages.map(({ field, preview, title, options }) => (
-                <div
-                  key={field}
-                  className="flex flex-wrap items-end gap-2 rounded-lg border border-neutral-800 p-3"
-                >
-                  <div className="min-w-0 flex-1 text-sm font-medium text-neutral-200">
-                    {title}
-                    <CustomSelect
-                      ariaLabel={title}
-                      className="mt-1"
-                      value={value[field]}
-                      options={options.map((option) =>
-                        option.value === "TELEGRAM_PRIVATE" && accountName
-                          ? { ...option, label: `${option.label} · ${accountName}` }
-                          : option,
-                      )}
-                      searchable={false}
-                      disabled={save.isPending}
-                      onChange={(destination) =>
-                        setDraft({
-                          ...value,
-                          [field]:
-                            destination as Destination,
-                        })
-                      }
-                    />
+          {messageGroups.map(({ title, messages, options }) => (
+            <section key={title} aria-label={copy[title]} className="space-y-3">
+              {title !== "coverage" || !v2 ? (
+                <h3 className="text-sm font-semibold text-white">{copy[title]}</h3>
+              ) : null}
+              {messages.map((preview) => {
+                const field = `${preview}Destination` as const;
+                const change = (destination: string) => setDraft({ ...value, [field]: destination });
+                return (
+                  <div key={field} className={v2 ? "flex items-center gap-2" : "flex flex-wrap items-end gap-2 rounded-lg border border-neutral-800 p-3"}>
+                    {v2 ? (
+                      <div className="nx-box min-w-0 flex-1">
+                        <span>{copy[preview]}</span>
+                        <Select aria-label={copy[preview]} value={value[field]} disabled={save.isPending}
+                          onChange={(event) => change(event.target.value)}>
+                          {options.map((option) => (
+                            <option key={option} value={option}>
+                              {recipients[option] ? `${copy[option]} · ${recipients[option]}` : copy[option]}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="min-w-0 flex-1 text-sm font-medium text-neutral-200">
+                        {copy[preview]}
+                        <CustomSelect ariaLabel={copy[preview]} className="mt-1" value={value[field]}
+                          options={options.map((option) => {
+                            const Icon = destinationIcons[option];
+                            const label = option === "TELEGRAM_PRIVATE" && accountName
+                              ? `${copy[option]} · ${accountName}` : copy[option];
+                            return { value: option, label, icon: <Icon size={16} aria-hidden /> };
+                          })}
+                          searchable={false} disabled={save.isPending} onChange={change}
+                        />
+                      </div>
+                    )}
+                    <Button type="button" variant={v2 ? "secondary" : "primary"}
+                      onClick={() => setPreviewOpen(preview)} aria-label={`${copy.preview}: ${copy[preview]}`}>
+                      <Eye size={16} aria-hidden /> {!v2 && copy.preview}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => setPreviewOpen(preview)}
-                    aria-label={`Предпросмотр: ${title}`}
-                  >
-                    <Eye size={16} aria-hidden /> Предпросмотр
-                  </Button>
-                </div>
-              ))}
-              {id === "coverage" && (
+                );
+              })}
+              {title === "daily" && <p className="text-sm text-neutral-400">{copy.checkHint}</p>}
+              {title === "coverage" && (
                 <>
                   <ToggleRow
-                    label="Уведомлять о запасе публикаций"
-                    description="Когда осталось три дня или на сегодня ничего не запланировано."
+                    label={copy.enabled}
+                    description={copy.coverageHint}
                     checked={value.enabled}
                     disabled={save.isPending}
                     onChange={(enabled) => setDraft({ ...value, enabled })}
                   />
-                  {channels.length ? (
+                  {channels.length > 0 && v2 ? (
+                    <div className="space-y-1.5">
+                      <p className="text-sm font-medium">{copy.exclude} · {value.excludedChannelIds.length}</p>
+                      <MultiSelect ariaLabel={copy.exclude} placeholder={copy.all} searchPlaceholder={copy.search}
+                        className="[&>button]:min-h-11 [&>button]:rounded-xl"
+                        value={value.excludedChannelIds} disabled={save.isPending}
+                        options={channels.map(({ id, title, iconPresentation }) => ({
+                          value: id, label: title,
+                          icon: <span aria-hidden><OptionIcon iconPresentation={iconPresentation ?? undefined} fallback={title} /></span>,
+                        }))}
+                        onChange={(excludedChannelIds) => setDraft({ ...value, excludedChannelIds })}
+                      />
+                    </div>
+                  ) : channels.length ? (
                     <details className="rounded-lg border border-neutral-800 p-3">
                       <summary className="cursor-pointer text-sm font-medium text-neutral-200">
                         {value.excludedChannelIds.length
@@ -352,7 +306,7 @@ export function PublicationNotificationSettings({
                     </details>
                   ) : (
                     <p className="text-sm text-neutral-400">
-                      Активных каналов пока нет.
+                      {copy.empty}
                     </p>
                   )}
                 </>
@@ -360,16 +314,16 @@ export function PublicationNotificationSettings({
             </section>
           ))}
           {draft && (
-            <Button
+            <Button className={v2 ? "sticky bottom-4 w-full justify-center shadow-md" : undefined}
               disabled={save.isPending}
               onClick={() => save.mutate(draft)}
             >
-              {save.isPending ? "Сохраняем…" : "Сохранить"}
+              {save.isPending ? copy.saving : copy.save}
             </Button>
           )}
           {save.isError && (
             <p role="alert" className="text-sm text-rose-300">
-              Не удалось сохранить настройки. Попробуйте ещё раз.
+              {copy.saveError}
             </p>
           )}
         </>
@@ -377,15 +331,15 @@ export function PublicationNotificationSettings({
       <Modal
         open={Boolean(previewOpen)}
         onClose={() => setPreviewOpen(false)}
-        title="Как выглядят сообщения"
+        title={copy.example}
         size="xl"
       >
         <div className="space-y-4">
           {channels.length > 0 && (
             <div className="block text-sm font-medium text-neutral-300">
-              Канал для предпросмотра
+              {copy.channel}
               <CustomSelect
-                ariaLabel="Канал для предпросмотра"
+                ariaLabel={copy.channel}
                 className="mt-1"
                 value={selectedChannelId}
                 onChange={setChannelId}
@@ -398,7 +352,7 @@ export function PublicationNotificationSettings({
             </div>
           )}
           <p className="text-sm text-neutral-400">
-            Цифры в предпросмотре приведены для примера.
+            {copy.sample}
           </p>
           {botUsername && accountName && (
             previewOpen === "all" ||
@@ -412,7 +366,7 @@ export function PublicationNotificationSettings({
           )}
           {preview.isLoading && <LoadingState />}
           {preview.isError && (
-            <ErrorState text="Не удалось загрузить предпросмотр." onRetry={() => void preview.refetch()} retryLabel="Повторить" />
+            <ErrorState text={copy.previewError} onRetry={() => void preview.refetch()} retryLabel={copy.retry} />
           )}
           {preview.data && (
             <div
@@ -425,15 +379,15 @@ export function PublicationNotificationSettings({
               {messageTypes
                 .filter(
                   (type) =>
-                    (previewOpen === "all" || type.preview === previewOpen) &&
-                    Boolean(preview.data[type.preview]),
+                    (previewOpen === "all" || type === previewOpen) &&
+                    Boolean(preview.data[type]),
                 )
-                .map(({ title, preview: key, field }) => (
+                .map((key) => (
                   <MessagePreview
                     key={key}
-                    title={title}
+                    title={copy[key]}
                     lines={preview.data[key]}
-                    destination={value?.[field]}
+                    destination={value?.[`${key}Destination`]}
                   />
                 ))}
             </div>
