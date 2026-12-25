@@ -506,7 +506,10 @@ export class TelegramCrmMtprotoAdapter {
     credentials: TelegramCrmMtprotoCredentials,
     signal?: AbortSignal,
   ): Promise<TelegramCrmMtprotoHandle> {
-    const client = await createTelegramMtprotoSession(credentials, signal);
+    const client = await createTelegramMtprotoSession(
+      { ...credentials, localStandUse: 'crm-read' },
+      signal,
+    );
     return new GramJsTelegramCrmHandle(client, credentials.accountId);
   }
 }
