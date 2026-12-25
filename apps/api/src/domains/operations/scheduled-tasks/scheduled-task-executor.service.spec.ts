@@ -200,6 +200,34 @@ describe('scheduled task registry executors', () => {
     });
   });
 
+  it.each([
+    { successful: 0, channelsWithErrors: 9, fails: true },
+    { successful: 1, channelsWithErrors: 8, fails: false },
+    // Every channel shows only what its administrator may see.
+    { successful: 0, channelsWithErrors: 0, fails: false },
+  ])(
+    'fails the nightly sync only when no channel completed ($successful ok, $channelsWithErrors with errors)',
+    async ({ successful, channelsWithErrors, fails }) => {
+      const { executor, fullSync } = setup();
+      fullSync.syncWorkspace.mockResolvedValue({
+        summary: `Synced ${successful}/9 channels.`,
+        successful,
+        channelsWithErrors,
+        failures: [{ reason: 'invite_links: No connected Telegram account' }],
+      });
+      const run = executor.executors['telegram.channels.full_sync']({
+        taskKey: 'telegram.channels.full_sync',
+        workspaceId: 'workspace-1',
+        trigger: 'SCHEDULE',
+      });
+      if (fails)
+        await expect(run).rejects.toThrow(
+          'Synced 0/9 channels. invite_links: No connected Telegram account',
+        );
+      else await expect(run).resolves.toMatchObject({ summary: expect.any(String) as unknown });
+    },
+  );
+
   it('runs the invite-link-only sync for the scheduled workspace', async () => {
     const { executor, inviteLinks, fullSync } = setup();
     const result = await executor.executors['telegram.invite_links.sync']({

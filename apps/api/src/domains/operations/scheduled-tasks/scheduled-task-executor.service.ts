@@ -137,6 +137,11 @@ export class ScheduledTaskExecutorService {
         // The daily sync refreshes channel access; re-evaluate the tasks
         // armed by it (such as invite-link discovery) once a day.
         notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
+        // A night that completed no channel must not look successful.
+        if (!result.successful && result.channelsWithErrors)
+          throw new Error(
+            `${result.summary} ${result.failures[0]?.reason ?? ''}`.trim(),
+          );
         return { summary: result.summary, details: result };
       }),
     'telegram.invite_links.sync': (context: ScheduledTaskExecutionContext) =>

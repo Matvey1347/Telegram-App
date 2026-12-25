@@ -15,6 +15,7 @@ import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegr
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
+import type { PublishingInviteReaders } from './publishing-invite-readers';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
 import { TelegramInviteCampaignService } from './telegram-invite-campaign.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
@@ -155,6 +156,7 @@ export class TelegramInviteSyncService {
     account: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['account'];
     trackedLinksRefreshed?: boolean;
     trackedLinks?: Awaited<ReturnType<TelegramInviteSyncService['loadTrackedCampaignLinks']>>;
+    publishers?: PublishingInviteReaders;
     channelReference?: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['channelReference'];
     remote: TelegramInviteLinksResult;
     importedCount: number;
@@ -308,11 +310,18 @@ export class TelegramInviteSyncService {
     const loadAlternatives = () => this.prisma.telegramUserAccountIntegration.findMany({
       where: { workspaceId: params.workspaceId, isActive: true,
         status: TelegramUserAccountStatus.connected, sessionEncrypted: { not: null },
+        // The nightly sync never brings in another publishing account.
+        ...(params.publishers ? { mtprotoPublishingEnabled: false } : {}),
         id: { not: params.account.id } },
     });
     let incompleteCount = 0;
-    for (const stored of tracked) {
+    // Checked again before every link: publications go first, and a rate limit
+    // or timeout ends the account's link reads. Skipped links keep their data.
+    const paused = async () => params.account.mtprotoPublishingEnabled !== false &&
+      Boolean(await params.publishers?.blockedBy(params.account.id));
+    for (const [index, stored] of tracked.entries()) {
       const { url } = stored;
+      if (await paused()) { incompleteCount += tracked.length - index; break; }
       const knownInvite = stored.creatorTelegramUserId ? {
         url, title: stored.name, telegramCreatorUserId: stored.creatorTelegramUserId,
         creatorUsername: stored.creatorUsername, creatorFirstName: stored.creatorFirstName,
@@ -327,7 +336,7 @@ export class TelegramInviteSyncService {
           const result = await this.mtprotoClient.getChannelInviteLink({
             ...this.telegramChannelAccessService.accountCredentials(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
-            knownInvite,
+            knownInvite, onReadError: (error) => params.publishers?.observe(account.id, error),
           });
           detail = {
             ...result,
@@ -337,11 +346,13 @@ export class TelegramInviteSyncService {
               ? { requested: detail.requested, requestedObserved: true } : {}),
           };
           return detail.usageObserved !== false && detail.requestedObserved !== false;
-        } catch {
+        } catch (error) {
+          params.publishers?.observe(account.id, error);
           return false;
         }
       };
       if (!await read(params.account)) {
+        if (await paused()) { incompleteCount += tracked.length - index; break; }
         const accounts = await (alternatives ??= loadAlternatives());
         const ordered = [...accounts].sort((a, b) =>
           Number(b.telegramUserId === stored.creatorTelegramUserId) -
@@ -394,6 +405,7 @@ export class TelegramInviteSyncService {
       sessionEncrypted: string | null;
       sessionIv: string | null;
       sessionAuthTag: string | null;
+      mtprotoPublishingEnabled?: boolean;
     };
     channelReference: {
       username?: string | null;

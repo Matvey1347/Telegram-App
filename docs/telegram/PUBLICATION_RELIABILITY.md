@@ -48,6 +48,13 @@ remote operation was not identified. Restart restored service, not the defect.
   as the occurrence claim. Only the current attempt records the outcome, advances the schedule
   and notifies; a superseded executor writes nothing.
 
+- MTProto calls of one account share one physical transport, and a read past its
+  deadline closes it for every caller. The nightly full sync may read invite
+  links through a publishing account only when no other account can, and only
+  with no post due in its channels within two hours. This is checked before each
+  channel and each tracked link (`publishing-invite-readers.ts`). A rate limit or
+  timeout ends that account's link reads until the next night.
+
 ## Required regression gates
 
 Run the scheduler, due predicate, managed reconciliation, VP lifecycle,

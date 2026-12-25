@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import type {
@@ -16,6 +17,7 @@ import type {
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
+import { PublishingInviteReaders } from '../telegram-channels/publishing-invite-readers';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
@@ -26,6 +28,8 @@ export type TelegramWorkspaceFullSyncActor =
 
 @Injectable()
 export class TelegramWorkspaceFullSyncService {
+  private readonly logger = new Logger(TelegramWorkspaceFullSyncService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
@@ -152,6 +156,12 @@ export class TelegramWorkspaceFullSyncService {
     let successful = 0;
     let failed = 0;
     let skipped = 0;
+    let channelsWithErrors = 0;
+    // Only the nightly sync may read links through accounts that also publish.
+    const publishers =
+      input.actor.type === 'SCHEDULED_TASK'
+        ? new PublishingInviteReaders(this.prisma, input.workspaceId)
+        : undefined;
     const failures: TelegramWorkspaceFullSyncResult['failures'] = [];
 
     for (const [index, channel] of channels.entries()) {
@@ -235,14 +245,13 @@ export class TelegramWorkspaceFullSyncService {
                   stepTotal,
               })
           : undefined;
-        const outcome = channelProgress
-          ? await channelService.syncNow(
-              actorUserId,
-              channel.id,
-              payload,
-              channelProgress,
-            )
-          : await channelService.syncNow(actorUserId, channel.id, payload);
+        const outcome = await channelService.syncNow(
+          actorUserId,
+          channel.id,
+          payload,
+          channelProgress,
+          publishers,
+        );
         // An unrelated partial channel section must not block campaign metrics.
         const windows = dueWindows?.get(channel.id) ?? [];
         const byCampaign = new Map<string, string[]>();
@@ -269,14 +278,22 @@ export class TelegramWorkspaceFullSyncService {
         }
         if (outcome.status !== 'success') {
           failed += 1;
+          const reason = this.outcomeFailureReason(outcome);
+          // Limited visibility alone is a valid result, not an error.
+          if (
+            outcome.status === 'failed' ||
+            outcome.steps?.some((step) => step.status === 'failed')
+          )
+            channelsWithErrors += 1;
+          this.warnChannel(channel.id, reason);
           failures.push({
             channelId: channel.id,
             channelTitle: channel.title,
-            reason: this.outcomeFailureReason(outcome),
+            reason,
           });
           notify({
             phase: 'channel_failed',
-            message: this.outcomeFailureReason(outcome),
+            message: reason,
           });
         } else {
           successful += 1;
@@ -287,15 +304,15 @@ export class TelegramWorkspaceFullSyncService {
         }
       } catch (error) {
         failed += 1;
+        channelsWithErrors += 1;
+        const reason = sanitizeOperationalError(error, 'Channel sync failed');
+        this.warnChannel(channel.id, reason);
         failures.push({
           channelId: channel.id,
           channelTitle: channel.title,
-          reason: sanitizeOperationalError(error, 'Channel sync failed'),
+          reason,
         });
-        notify({
-          phase: 'channel_failed',
-          message: sanitizeOperationalError(error, 'Channel sync failed'),
-        });
+        notify({ phase: 'channel_failed', message: reason });
       }
     }
     return this.result(
@@ -305,7 +322,15 @@ export class TelegramWorkspaceFullSyncService {
       failed,
       skipped,
       failures,
+      channelsWithErrors,
       startedAt,
+    );
+  }
+
+  /** Production keeps warnings only; links never reach the log. */
+  private warnChannel(channelId: string, reason: string) {
+    this.logger.warn(
+      `Channel sync incomplete for channel=${channelId}: ${reason.replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]')}`,
     );
   }
 
@@ -361,6 +386,7 @@ export class TelegramWorkspaceFullSyncService {
     failed: number,
     skipped: number,
     failures: TelegramWorkspaceFullSyncResult['failures'],
+    channelsWithErrors: number,
     startedAt: number,
   ): TelegramWorkspaceFullSyncResult {
     const durationMs = Date.now() - startedAt;
@@ -373,6 +399,7 @@ export class TelegramWorkspaceFullSyncService {
       durationMs,
       summary: `Synced ${successful}/${total} channels${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}.`,
       failures,
+      channelsWithErrors,
     };
   }
 }

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest mocks intentionally use partial canonical sync results. */
+import { Logger } from '@nestjs/common';
 jest.mock('../../growth/ad-campaigns/ad-campaign-invite-window-sync', () => ({
   loadDueCampaignInviteWindows: jest.fn().mockResolvedValue(new Map()),
 }));
@@ -10,6 +11,7 @@ import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-
 import { loadDueCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
 import { AdCampaignInviteWindowsService } from '../../growth/ad-campaigns/ad-campaign-invite-windows.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { PublishingInviteReaders } from '../telegram-channels/publishing-invite-readers';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { InviteLinkDiscoveryBudget } from './invite-link-discovery-budget';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
@@ -78,10 +80,10 @@ describe('TelegramWorkspaceFullSyncService', () => {
 
     expect(canonicalSync).toHaveBeenNthCalledWith(1, 'actor-1', 'channel-1', {
       saveSelection: false,
-    });
+    }, undefined, expect.any(PublishingInviteReaders));
     expect(canonicalSync).toHaveBeenNthCalledWith(2, 'actor-1', 'channel-2', {
       saveSelection: false,
-    });
+    }, undefined, expect.any(PublishingInviteReaders));
     expect(result).toMatchObject({
       total: 3,
       successful: 1,
@@ -156,7 +158,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(canonicalSync).toHaveBeenCalledWith('actor', 'destination', {
       saveSelection: false,
       syncIncludeInviteLinks: true,
-    });
+    }, undefined, expect.any(PublishingInviteReaders));
   });
 
   it('enables invite reconciliation for a channel targeted by a completed VP', async () => {
@@ -191,7 +193,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(syncNow).toHaveBeenCalledWith('actor', 'destination', {
       saveSelection: false,
       syncIncludeInviteLinks: true,
-    });
+    }, undefined, expect.any(PublishingInviteReaders));
   });
 
   it('filters disabled automatic sync channels before canonical sync is invoked', async () => {
@@ -288,7 +290,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(syncNow).toHaveBeenCalledWith('user-1', 'channel-1', {
       ...selection,
       saveSelection: false,
-    });
+    }, undefined, undefined);
   });
 
   it('rejects a manual sync with an empty selection', async () => {
@@ -518,5 +520,31 @@ it('recovers a channel without any source before scheduled selection, without op
   expect(write).toHaveBeenCalledWith(expect.objectContaining({
     workspaceId: 'w', channelId: 'lost', sourceId: 'owner', role: 'OWNER',
   }), prisma, expect.any(Date));
-  expect(syncNow).toHaveBeenCalledWith('actor', 'lost', { saveSelection: false });
+  expect(syncNow).toHaveBeenCalledWith('actor', 'lost', { saveSelection: false }, undefined, expect.any(PublishingInviteReaders));
+});
+
+it('counts channels with a failed section and warns about each without its links', async () => {
+  const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  const failedStep = { step: 'invite_links', status: 'failed', message: 'No reader for https://t.me/+secret and t.me/joinchat/x' };
+  const partialStep = { step: 'invite_links', status: 'partial', message: 'Invite-link visibility is partial' };
+  const syncNow = jest.fn()
+    .mockResolvedValueOnce({ status: 'partial', steps: [{ step: 'posts', status: 'success' }, failedStep] })
+    .mockResolvedValueOnce({ status: 'partial', steps: [partialStep] });
+  const service = new TelegramWorkspaceFullSyncService(
+    {
+      workspace: { findUniqueOrThrow: async () => ({ name: 'W' }) },
+      workspaceMember: { findFirst: async () => ({ userId: 'actor' }) },
+      telegramChannel: { findMany: async () => [channel('c1', 'One'), channel('c2', 'Two')] },
+    } as never,
+    { registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }) } as never,
+    { recover: async () => undefined } as never,
+  );
+  const result = await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK' } });
+  expect(result).toMatchObject({ successful: 0, failed: 2, channelsWithErrors: 1 });
+  const lines = warn.mock.calls.map(([line]) => String(line));
+  expect(lines).toEqual([
+    'Channel sync incomplete for channel=c1: invite_links: No reader for [link] and [link]',
+    'Channel sync incomplete for channel=c2: invite_links: Invite-link visibility is partial',
+  ]);
+  warn.mockRestore();
 });

@@ -16,6 +16,7 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
+import type { PublishingInviteReaders } from './publishing-invite-readers';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
@@ -158,6 +159,7 @@ export class TelegramChannelHistoricalSyncService {
     dto: HistoricalSyncDto,
     onProgress?: BulkProgressCallback,
     progressStep = { current: 2, total: 8 },
+    publishers?: PublishingInviteReaders,
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -266,6 +268,7 @@ export class TelegramChannelHistoricalSyncService {
           }
         : undefined,
     });
+    publishers?.observe(account.id, ...(historical.inviteLinkWarnings ?? []));
     await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
       onProgress,
       progressStep.current,
@@ -361,6 +364,7 @@ export class TelegramChannelHistoricalSyncService {
             account,
             channelReference,
             trackedLinks,
+            publishers,
             remote,
             importedCount: liveInviteLinkSync.importedCount,
             updatedCount: liveInviteLinkSync.updatedCount,
