@@ -24,7 +24,7 @@ vi.mock("@/lib/api", async (original) => ({
 }));
 
 const show = () => render(<QueryClientProvider client={new QueryClient()}>
-  <I18nProvider initialLocale="ru" preloadedCatalogs={{ ru: { common: ruCommon } }}><PublicationSchedulesModal onClose={vi.fn()}/></I18nProvider></QueryClientProvider>);
+  <I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}><PublicationSchedulesModal onClose={vi.fn()}/></I18nProvider></QueryClientProvider>);
 const latin = (node: HTMLElement) => node.textContent!.replaceAll("Europe/Kyiv", "").match(/[A-Za-z]{2,}/g);
 
 beforeEach(() => localStorage.clear());
