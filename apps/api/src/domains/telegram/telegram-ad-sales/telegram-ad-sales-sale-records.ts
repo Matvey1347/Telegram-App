@@ -25,6 +25,12 @@ import {
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
+import {
+  holdPostForRemoval,
+  PostAlreadySoldException,
+  releaseHeldPosts,
+  type RemovalHold,
+} from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -338,41 +344,64 @@ export async function deleteSale(
       existing.placements.map((placement: { telegramChannelId: string }) => placement.telegramChannelId),
     ),
   ];
-  const publishedPlacements = existing.placements.filter(
-    (placement) =>
-      placement.publishedAt &&
-      !placement.deletedAt &&
-      (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId),
-  );
-  const cancellationClaims = await cancelAdSaleNativePosts(
-    workspaceId,
-    existing.placements,
-    operations.telegramManagedPostPublicationService,
-  );
-  for (const placement of publishedPlacements) {
-    await operations.deletePublishedPlacement(workspaceId, placement.id, {
-      notifyScheduler: false,
-    });
-  }
-
-  const managedPostIds = existing.placements.flatMap((placement) =>
-    placement.managedPost?.id ? [placement.managedPost.id] : [],
-  );
-  const telegramPostIds = existing.placements.flatMap((placement) =>
-    placement.telegramPost?.id ? [placement.telegramPost.id] : [],
-  );
-  await operations.prisma.$transaction(
-    async (tx) => {
-      await deleteAdSaleRecords(tx, {
-        workspaceId,
-        saleId: id,
-        managedPostIds,
-        telegramPostIds,
-        cancellationClaims,
+  // A post sold again after this deal was over stays with its new ad. The others
+  // cannot be sold until they are removed.
+  const placements: typeof existing.placements = [];
+  const holds = new Map<string, RemovalHold>();
+  const hold = async (placement: (typeof existing.placements)[number]) => {
+    try {
+      const mine = holds.get(placement.id);
+      const held = await holdPostForRemoval(operations.prisma, { workspaceId, saleId: id }, placement, mine);
+      holds.set(placement.id, mine ? { ...held, before: mine.before } : held);
+      return true;
+    } catch (error) {
+      if (error instanceof PostAlreadySoldException) return false;
+      throw error;
+    }
+  };
+  try {
+    for (const placement of existing.placements) {
+      if (await hold(placement)) placements.push(placement);
+    }
+    const cancellationClaims = await cancelAdSaleNativePosts(
+      workspaceId,
+      placements,
+      operations.telegramManagedPostPublicationService,
+    );
+    for (const placement of placements) {
+      const isInChannel =
+        placement.publishedAt &&
+        !placement.deletedAt &&
+        (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId);
+      // Held once more: the earlier removals may have taken longer than the hold.
+      if (!isInChannel || !(await hold(placement))) continue;
+      await operations.deletePublishedPlacement(workspaceId, placement.id, {
+        notifyScheduler: false,
       });
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+    }
+
+    const managedPostIds = placements.flatMap((placement) =>
+      placement.managedPost?.id ? [placement.managedPost.id] : [],
+    );
+    const telegramPostIds = placements.flatMap((placement) =>
+      placement.telegramPost?.id ? [placement.telegramPost.id] : [],
+    );
+    await operations.prisma.$transaction(
+      async (tx) => {
+        await deleteAdSaleRecords(tx, {
+          workspaceId,
+          saleId: id,
+          managedPostIds,
+          telegramPostIds,
+          cancellationClaims,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (error) {
+    await releaseHeldPosts(operations.prisma, [...holds.values()]);
+    throw error;
+  }
   operations.invalidateAvailabilityCache(workspaceId);
   operations.notifyAdDeletionDueWorkChanged();
   if (existing.advertiserId) await operations.recalculateAdvertiserStats(workspaceId, existing.advertiserId);

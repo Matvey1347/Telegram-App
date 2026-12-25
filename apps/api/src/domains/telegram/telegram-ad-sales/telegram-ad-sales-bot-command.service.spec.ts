@@ -322,6 +322,7 @@ describe('TelegramAdSalesBotCommandService', () => {
           }),
         ],
       }),
+      { managedPostId: undefined },
     );
   });
 

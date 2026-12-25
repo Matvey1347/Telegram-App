@@ -25,6 +25,10 @@ import { decimal, decimalOrNull } from './domain/decimal';
 import { utcDateKey, zonedDateTimeToUtc } from './domain/timezone';
 import { TelegramAdSalesBulkCreateDto } from './dto';
 import { telegramAdSalesAdvisoryLockKey } from './telegram-ad-sales-reservation';
+import {
+  claimPostsForAds,
+  serializableWithRetry,
+} from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { findCanonicalAdvertiser } from '../telegram-crm/telegram-advertiser-identity-resolver';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
@@ -106,7 +110,10 @@ export class TelegramAdSalesBulkService {
 
     const saleIds = new Set<string>();
     const rowResults = new Map<string, TelegramAdSalesBulkRowResult>();
-    await this.prisma.$transaction(async (tx) => {
+    await serializableWithRetry(this.prisma, async (tx) => {
+      saleIds.clear();
+      rowResults.clear();
+      await claimPostsForAds(tx, workspaceId, expanded);
       const advertiserIdsByKey = await this.resolveAdvertisers(
         tx,
         workspaceId,

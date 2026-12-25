@@ -42,6 +42,7 @@ import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import { claimPostsForAds, serializableWithRetry } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -72,6 +73,9 @@ export type TelegramAdSalesPaymentlessReservationInput = Omit<
   financeSkipped: true;
 };
 
+/** `managedPostId`: a post of the caller for the only placement of the deal. */
+type CheckoutOptions = { generatedPaymentTimestamp?: boolean; managedPostId?: string };
+
 type TelegramAdSalesReservationInput = Omit<
   CreateTelegramAdSaleCheckoutDto,
   'payment'
@@ -97,7 +101,7 @@ export class TelegramAdSalesCheckoutService {
   async create(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,
-    options: { generatedPaymentTimestamp?: boolean } = {},
+    options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
     if (dto.dealKind === 'LEADS') {
       dto = { ...dto, origin: undefined, financeSkipped: true };
@@ -118,7 +122,7 @@ export class TelegramAdSalesCheckoutService {
         ...dto,
         idempotencyKey,
         financeSkipped: true,
-      });
+      }, options);
     }
     if (!dto.payment) {
       throw new BadRequestException('Payment is required');
@@ -131,7 +135,7 @@ export class TelegramAdSalesCheckoutService {
         financeSkipped: false,
         payment: normalizeCheckoutPayment(dto),
       },
-      options.generatedPaymentTimestamp ?? false,
+      options,
     );
   }
 
@@ -294,14 +298,15 @@ export class TelegramAdSalesCheckoutService {
   async reserveWithoutPayment(
     userId: string,
     dto: TelegramAdSalesPaymentlessReservationInput,
+    options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
-    return this.createReservation(userId, dto);
+    return this.createReservation(userId, dto, options);
   }
 
   private async createReservation(
     userId: string,
     dto: TelegramAdSalesReservationInput,
-    generatedPaymentTimestamp = false,
+    { generatedPaymentTimestamp = false, managedPostId }: CheckoutOptions,
   ): Promise<TelegramAdSale> {
     const externalOwner = dto.externalChannelOwner?.trim();
     if (dto.externalChannelOwner !== undefined && !externalOwner)
@@ -522,8 +527,7 @@ export class TelegramAdSalesCheckoutService {
     );
     let advertiserId: string | null = null;
     let replayed = false;
-    const saleId = await this.prisma
-      .$transaction(
+    const saleId = await serializableWithRetry(this.prisma,
         async (tx) => {
           if (externalOwner && idempotencyKey) {
             await acquirePostgresTransactionLock(
@@ -615,6 +619,7 @@ export class TelegramAdSalesCheckoutService {
             });
           }
 
+          await claimPostsForAds(tx, workspaceId, managedPostId ? [{ managedPostId }] : dto.placements);
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
             const product = input.telegramAdProductId
@@ -666,6 +671,7 @@ export class TelegramAdSalesCheckoutService {
                 isPermanentSnapshot: product?.isPermanent ?? false,
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
+                ...(managedPostId ? { managedPostId } : {}),
                 publishedAt: linkedPublishedAt,
                 plannedDeleteAt,
               },
@@ -747,13 +753,9 @@ export class TelegramAdSalesCheckoutService {
           }
           return sale.id;
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       )
       .catch(async (error: unknown) => {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          ['P2002', 'P2034'].includes(error.code)
-        ) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
           const existingId = await findCheckoutReplayId(
             this.prisma,
             workspaceId,

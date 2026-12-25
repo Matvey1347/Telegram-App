@@ -84,8 +84,15 @@ export class TelegramAdPlacementLifecycleService {
               orderBy: { postDate: 'desc' },
               select: { id: true, postDate: true },
             }));
-      await this.prisma.telegramAdSalePlacement.update({
-        where: { id: placement.id },
+      // The post can be sold again after the read: then this ad is over, and a
+      // later pass looks at the links it has left.
+      const { count } = await this.prisma.telegramAdSalePlacement.updateMany({
+        where: {
+          id: placement.id,
+          status: placement.status,
+          managedPostId: placement.managedPostId,
+          telegramPostId: placement.telegramPostId,
+        },
         data: {
           status: TelegramAdPlacementStatus.PUBLISHED,
           publishedAt: telegramPost?.postDate ?? publishedAt,
@@ -98,7 +105,7 @@ export class TelegramAdPlacementLifecycleService {
           ...(telegramPost ? { telegramPostId: telegramPost.id } : {}),
         },
       });
-      reconciled += 1;
+      reconciled += count;
     }
     if (reconciled) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');

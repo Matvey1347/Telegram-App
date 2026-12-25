@@ -81,8 +81,11 @@ function pricingSourceRows(
   });
 }
 
+/** The rows a removal reads again before it holds the post of an ad. */
+const stored = new Map<string, unknown>();
+
 function makePlacement(overrides: Record<string, unknown> = {}) {
-  return {
+  const placement = {
     id: 'placement-1',
     workspaceId: 'ws-1',
     telegramAdSaleId: 'sale-1',
@@ -126,6 +129,8 @@ function makePlacement(overrides: Record<string, unknown> = {}) {
     telegramPost: null,
     ...overrides,
   };
+  stored.set(placement.id, placement);
+  return placement;
 }
 
 function makeSale(overrides: Record<string, unknown> = {}) {
@@ -308,10 +313,14 @@ function createService() {
       findMany: jest.fn().mockResolvedValue([]),
     },
     telegramAdSalePlacement: {
-      findFirst: jest.fn(),
+      findFirst: jest.fn((query?: any) =>
+        Promise.resolve(
+          query?.select?.lastDeletionAttemptAt ? stored.get(query.where.id) : undefined,
+        ),
+      ),
       create: jest.fn(),
       update: jest.fn(),
-      updateMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
       findUniqueOrThrow: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
@@ -403,7 +412,9 @@ function createService() {
       .mockResolvedValue({ id: 'advertise-group-1' }),
     addPostsToGroup: jest.fn(),
   };
-  const mtprotoClient: any = { deletePublishedMessages: jest.fn() };
+  const mtprotoClient: any = {
+    deletePublishedMessages: jest.fn(({ messageIds }) => Promise.resolve(messageIds)),
+  };
   const sourceAccessService: any = { sourcesForChannel: jest.fn() };
   const encryptionService: any = { decrypt: jest.fn() };
   const telegramChannelAccessService: any = {
@@ -953,10 +964,10 @@ describe('TelegramAdSalesService', () => {
       },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] }, adSalePlacements: { none: expect.anything() } },
     });
     expect(prisma.telegramPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['telegram-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['telegram-post-1'] }, adSalePlacements: { none: expect.anything() } },
     });
   });
 
@@ -982,7 +993,6 @@ describe('TelegramAdSalesService', () => {
       'Telegram deletion failed',
     );
 
-    expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
     expect(prisma.transaction.deleteMany).not.toHaveBeenCalled();
   });
@@ -1129,7 +1139,7 @@ describe('TelegramAdSalesService', () => {
       data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] }, adSalePlacements: { none: expect.anything() } },
     });
   });
 
@@ -1503,7 +1513,7 @@ describe('TelegramAdSalesService', () => {
     jest
       .spyOn(service as any, 'deletePublishedPlacement')
       .mockRejectedValue(new Error('Telegram unavailable'));
-    prisma.telegramAdSalePlacement.update.mockResolvedValue({});
+    prisma.telegramAdSalePlacement.updateMany.mockResolvedValue({ count: 1 });
     const wake = jest.fn();
     scheduledTaskWakeNotifier.on('changed', wake);
     try {
@@ -1515,8 +1525,11 @@ describe('TelegramAdSalesService', () => {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
 
-    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith({
-      where: { id: 'placement-1' },
+    expect(prisma.telegramAdSalePlacement.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'placement-1',
+        workspaceId: 'ws-1',
+      }),
       data: {
         lastDeletionAttemptAt: new Date('2026-08-19T10:00:00.000Z'),
         lastDeletionError: 'Telegram unavailable',
@@ -1551,6 +1564,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(remove).toHaveBeenCalledWith('ws-1', 'placement-1', {
       notifyScheduler: false,
+      dueAt: new Date('2026-08-28T08:31:00.000Z'),
     });
   });
 
@@ -1856,6 +1870,7 @@ describe('TelegramAdSalesService', () => {
     await (service as any).deletePublishedPlacement('ws-1', 'placement-1');
 
     expect(mtprotoClient.deletePublishedMessages).toHaveBeenCalledWith({
+      keep: expect.any(Function),
       apiId: 123,
       apiHash: 'decrypted-api-hash',
       session: 'decrypted-session',
@@ -1913,6 +1928,8 @@ describe('TelegramAdSalesService', () => {
           status: TelegramAdPlacementStatus.SCHEDULED,
           managedPostId: 'managed-post-1',
           managedPost: {
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             id: 'managed-post-1',
             status: TelegramManagedPostStatus.SCHEDULED,
           },
@@ -1927,6 +1944,8 @@ describe('TelegramAdSalesService', () => {
           status: TelegramAdPlacementStatus.CANCELLED,
           managedPostId: 'managed-post-legacy',
           managedPost: {
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             id: 'managed-post-legacy',
             status: TelegramManagedPostStatus.DRAFT,
           },

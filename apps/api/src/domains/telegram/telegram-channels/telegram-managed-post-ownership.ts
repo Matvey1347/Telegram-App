@@ -47,7 +47,8 @@ export function nonBatchPost(
   } as const;
 }
 
-const FINISHED_AD_PLACEMENT = {
+/** The ad is over: its post serves no sale any more. */
+export const FINISHED_AD_PLACEMENT = {
   OR: [
     {
       status: {
