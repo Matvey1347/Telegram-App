@@ -276,11 +276,6 @@ export async function updatePlacement(
       'Save placement price or currency separately before rescheduling a managed post',
     );
   }
-  const managedPostChanged =
-    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
-  const telegramPostChanged =
-    dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId;
-  const postLinkChanged = managedPostChanged || telegramPostChanged;
   // The same product can carry another removal time than the one that was sold.
   const removalChanged =
     formatChanged ||
