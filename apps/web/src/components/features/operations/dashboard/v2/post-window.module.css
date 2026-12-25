@@ -5,3 +5,8 @@
 .sure { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sure p { grid-column: 1 / -1; }
 .failure { color: var(--nx-danger, #fda4af); }
+.channel { display: grid; gap: 8px; }
+.channel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.channel header button { min-height: 44px; }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.more button { min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid rgb(127 127 127 / 35%); }

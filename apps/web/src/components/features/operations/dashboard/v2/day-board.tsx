@@ -7,12 +7,14 @@ import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
 import type { ExactSlot } from "@/hooks/use-create-request";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BoardEntry } from "./board-entry";
 import { PostWindow } from "./post-window";
+import { PlacePostWindow } from "./place-post-window";
 import { WeekSlots } from "./week-slots";
 import { buildBoard, type BoardMode } from "./day-board-model";
 import { dayLabel, type DayItem } from "./day-calendar-model";
@@ -37,6 +39,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const [placeOpen, setPlaceOpen] = useState(false);
   const [missed, setMissed] = useState<string | null>(null);
   const [openPost, setOpenPost] = useState<DayItem | null>(null);
+  const [placing, setPlacing] = useState<ExactSlot | null>(null);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
   const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
@@ -174,12 +177,20 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <PostWindow item={openPost} channel={channels.find(({ id }) => id === openPost.channelId)} timezone={timezone} now={now} ru={ru}
           close={() => setOpenPost(null)} />, document.body,
       )}
+      {placing && createPortal(
+        <PlacePostWindow slot={placing} channels={channels.filter(({ id }) => postableChannels.some((channel) => channel.id === id))}
+          items={items} days={days} timezone={timezone} ru={ru} close={() => setPlacing(null)} />, document.body,
+      )}
       {createPortal(
         <CreateSheet
           id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)}
           title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
-          actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}
+          actions={place ? actionsFor(place.channelId).map((action) => ({
+            ...action, href: createHrefForSlot(action, place),
+            onPick: action.kind === "post" && workspaceCan(workspace?.access, "posts.schedule")
+              ? () => { setPlaceOpen(false); setPlacing(place); } : undefined,
+          })) : []}
         />,
         document.body,
       )}

@@ -308,8 +308,9 @@ describe("day board", () => {
       expect.stringMatching(/^\/ad-sales\/sales\?create-new=sale&create-channel=city&create-at=2026-12-22T18%3A30/),
       expect.stringMatching(/create-new=mutual-promotion&create-channel=city/),
       expect.stringMatching(/create-new=own-channels&create-channel=city/),
-      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
     ]);
+    // A post is placed in a window over the board, so its row is not a link.
+    expect(within(sheet).getByRole("button", { name: "navigation.create.post" })).toBeInTheDocument();
   });
 
   it("warns about another ad's top and does not offer the place without the right to create", () => {
@@ -618,4 +619,13 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
   // The week stays open and says it itself; the choice of what to create does not open.
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(week.getByRole("alert")).toHaveTextContent("03:30 has already passed");
+});
+
+it("opens the post window of a free slot over the board instead of leaving the page", () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
+  expect(screen.getByText("Post: today, 12:00")).toBeInTheDocument();
 });
