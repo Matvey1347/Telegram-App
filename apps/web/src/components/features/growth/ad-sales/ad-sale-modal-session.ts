@@ -188,6 +188,9 @@ export function useAdSaleModalSession(
     workspaceTimezone,
   ]);
 
+  /** The key the sale goes out under. It is part of the draft, so every copy of the draft sends it under the same one. */
+  const [checkoutKey, setCheckoutKey] = useState<string>();
+
   const restoreDraft = useCallback(
     (
       draft: AdSaleModalDraft,
@@ -195,6 +198,7 @@ export function useAdSaleModalSession(
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
       defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
+      setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
       setExternalSale(draft.externalSale ?? false);
@@ -259,8 +263,10 @@ export function useAdSaleModalSession(
       networkPricingMode: networkPricing.mode,
       networkTotalPrice: networkPricing.totalPrice,
       priceTyped: networkPricing.typed,
+      ...(checkoutKey ? { checkoutKey } : {}),
     }),
     [
+      checkoutKey,
       leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
       advertiserContact,
@@ -378,6 +384,7 @@ export function useAdSaleModalSession(
     postsLoadingByPlacement,
     setPostsLoadingByPlacement,
     currentDraft,
+    setCheckoutKey,
     restoreDraft,
     clearCurrentDraft: drafts.clearCurrentDraft,
     continueDraft: drafts.continueDraft,

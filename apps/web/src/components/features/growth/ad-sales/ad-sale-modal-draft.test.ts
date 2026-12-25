@@ -83,7 +83,7 @@ describe("Ad Sale draft normalization", () => {
     ).toBe(true);
   });
 
-  it("does not take what the window counted by itself for an answer, and takes every answer (#9888)", () => {
+  it("does not take what the window counted by itself for an answer, and takes every answer (#9895)", () => {
     const place = {
       key: "placement:channel-1:2026-08-26", channelId: "channel-1", date: "2026-08-26", time: "12:00", timezone: "UTC", productId: "product-1",
       expectedViews: 1_000, targetCpm: "10", recommendedPrice: "10", minimumPrice: "10", agreedPrice: "10", pricingMode: "CPM" as const,

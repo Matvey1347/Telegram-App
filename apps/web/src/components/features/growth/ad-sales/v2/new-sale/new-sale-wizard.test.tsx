@@ -5,6 +5,7 @@ import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@te
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { saveAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
@@ -267,7 +268,9 @@ it("keeps the answers and the reason after a refused sale, and saves the draft o
   await user.click(button("Cancel"));
   await user.click(button("Save draft"));
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
-  expect(onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({ advertiserContact: "@newclient" }), undefined);
+  // The saved draft carries the key the sale went out under, so another device sends it under the same one.
+  const [{ key }] = JSON.parse(localStorage.getItem("telegram-ad-sale:sent-attempts:workspace-1")!);
+  expect(onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({ advertiserContact: "@newclient", checkoutKey: key }), undefined);
 });
 
 it("continues a saved draft from the first open question", async () => {
@@ -345,7 +348,7 @@ const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", cr
   advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
 const openSaved = async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Saved drafts/ }));
-  // One row: a window that nobody answered leaves no draft of its own next to the saved one (#9888).
+  // One row: a window that nobody answered leaves no draft of its own next to the saved one (#9895).
   fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");
 };
@@ -1000,6 +1003,76 @@ it.each([["the same answers", "100"], ["other answers", "150"]])("records one de
   if (sum === "100") await waitFor(() => expect(two.props.onClose).toHaveBeenCalled());
   else expect(await screen.findByRole("alert")).toHaveTextContent("already recorded with the earlier answers");
   expect(server.paid()).toEqual([100]);
+});
+
+it.each([["planned", true], ["not planned", false]])("finishes on another device a sale whose post is %s, without moving its suggested time or recording it again", async (_, postReady) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [{ ...ad("2026-06-16T14:00"), adSold: true }, ad("2026-06-16T18:10")] });
+  const server = saleServer(), sent = { paymentAmount: 100, placements: [{ channelId: "channel-1", scheduledAt: "2026-06-16T14:00:00.000Z" }] } as never;
+  server.deals.set("draft-device-1", { id: "sale-1", sent, postReady });
+  const { props } = renderSale({ onSubmit: server.onSubmit, savedDrafts: savedSale({ checkoutKey: "draft-device-1", selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [{ ...savedPlacement("channel-1", "a-24", "First ad"), autoTime: { time: "14:00", free: true } }] }) });
+  await openSaved(); await timesKnown();
+  await next();
+  await priced("100");
+  await next(); await next();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect([...server.deals]).toMatchObject([["draft-device-1", { postReady: true }]]);
+});
+
+it("sends a copy of a draft saved on another device under its key, also weeks later", async () => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-07-20T14:00")] });
+  const server = saleServer(), first = renderSale({ savedDrafts: savedSale({ checkoutKey: "draft-device-1", selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [{ ...savedPlacement("channel-1", "a-24"), date: "2026-07-20" }], placementDates: ["2026-07-20"], placementDateRange: { from: "2026-07-20", to: "2026-07-20" } }) });
+  await openSaved(); await timesKnown();
+  first.unmount();
+  vi.setSystemTime(new Date("2026-07-05T10:00:00.000Z"));
+  sessionStorage.clear();
+  renderSale({ onSubmit: server.onSubmit });
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await question("When and for how long?"); await timesKnown();
+  await next();
+  await priced("100");
+  await next(); await next();
+  await next("Record the sale");
+  await waitFor(() => expect([...server.deals.keys()]).toEqual(["draft-device-1"]));
+});
+
+it.each(["asked at once", "asked when the window opens again"])("does not take the earlier answers for the changed ones when the first request got through late, %s", async when => {
+  const server = saleServer(), first = await toRecord(server);
+  server.link = "late";
+  await next("Record the sale");
+  await screen.findByRole("alert");
+  await changeAmount("500");
+  server.onSubmit.mockImplementationOnce(async sent => {
+    const { key } = markAdSaleCheckoutUncertain();
+    server.link = "ok";
+    server.late!();
+    expect(() => server.record(key, sent)).toThrow("Key used");
+    if (when !== "asked at once") server.link = "silent";
+    throw new Error("Failed to fetch");
+  });
+  await next("Try again");
+  if (when !== "asked at once") {
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+    first.unmount();
+    server.link = "ok";
+    renderSale();
+    // The draft with the changed answers is still there.
+    fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+    expect(await screen.findByRole("status")).toHaveTextContent("already recorded with the earlier answers");
+  } else {
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("already recorded with the earlier answers"));
+    expect(first.props.onClose).not.toHaveBeenCalled();
+  }
+  expect(server.paid()).toEqual([400]);
+});
+
+it("shows every earlier deal that got through, not only the last one", async () => {
+  for (const id of ["one", "two"]) saveAdSaleAttempt({ key: `draft-${id}`, draftIds: [id], sent: "x", at: Date.now() }, "workspace-1");
+  api.findCheckoutAttempt.mockImplementation(async (key: string) => ({ recorded: true, saleId: key.slice(6), placements: [] }));
+  renderSale();
+  await waitFor(() => expect(screen.getAllByRole("link", { name: "Open the deal" })).toHaveLength(2));
 });
 
 it.each([["typed equal to the price list", "400", "400"], ["erased", "", ""], ["not typed", undefined, "600"]])("a total %s comes back from a draft as it was when the price list changes", async (_, typed, expected) => {

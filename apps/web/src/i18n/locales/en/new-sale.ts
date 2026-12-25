@@ -85,7 +85,7 @@ const newSale = {
   "newSale.noAnswer": "The server did not answer. Press again: the window checks whether the deal was recorded, so there will be no second one.",
   "newSale.notRecorded": "The connection broke and the server has no deal yet. Press again: there will be no second one.",
   "newSale.recordedBefore": "The deal is already recorded with the earlier answers. Open it and change it there. If this is another sale, record it as a new one.",
-  "newSale.postMissing": "The deal is recorded, but its post is not scheduled{reason}. Press again to schedule it, or open the deal.",
+  "newSale.recordedWithoutPost": "The deal is recorded, but its post is not scheduled{reason}. Press again to schedule it, or open the deal.",
   "newSale.recordedNoPost": "The previous deal is recorded, but its post is not scheduled. Open it and check.",
   "newSale.anotherSale": "Record as a new one",
   "newSale.account": "Account",

@@ -4,6 +4,8 @@ import { expandAdSaleDateRange } from "@/lib/features/growth/ad-sales-bulk-date-
 import { isTimeOpen } from "./ad-sale-placement-time";
 import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
+  /** The key the sale goes out under; a draft saved on the server carries it to other devices. */
+  checkoutKey?: string;
   leads?: boolean;
   leadPrice?: string;
   leadCount?: string;

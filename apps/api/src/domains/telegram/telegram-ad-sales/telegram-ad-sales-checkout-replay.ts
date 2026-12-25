@@ -178,6 +178,14 @@ export function assertCheckoutReplayMatches(
           new Date(dto.payment.paidAt).getTime()) &&
       existing.notes === (dto.payment.notes?.trim() || null)
     : sale.financeSkipped === true && !payments.length;
+  // The agreed leads and their price are not in the placements: a leads deal is priced only by them.
+  const leadsMatch =
+    dto.dealKind !== 'LEADS' ||
+    ((sale.leadCount ?? null) === (dto.leadCount ?? null) &&
+      (sale.leadUnitPrice == null
+        ? dto.leadUnitPrice === undefined
+        : dto.leadUnitPrice !== undefined &&
+          decimal(sale.leadUnitPrice).equals(dto.leadUnitPrice)));
   if (
     dto.rejectReplay ||
     (sale.dealKind ?? 'PLACEMENT') !== (dto.dealKind ?? 'PLACEMENT') ||
@@ -186,6 +194,7 @@ export function assertCheckoutReplayMatches(
       (dto.externalChannelOwner?.trim() || null) ||
     (dto.advertiserId && sale.advertiserId !== dto.advertiserId) ||
     sale.status === 'CANCELLED' ||
+    !leadsMatch ||
     !placementsMatch ||
     !paymentMatches
   ) {

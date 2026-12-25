@@ -122,7 +122,8 @@ export class TelegramAdSalesController {
     return {
       recorded: true,
       saleId: visible ? saleId : null,
-      ...(visible || createdByUserId === user.sub ? { placements } : {}),
+      // The browser finishes posts by these: only the author, while they may view the deal.
+      ...(visible && createdByUserId === user.sub ? { placements } : {}),
     };
   }
 

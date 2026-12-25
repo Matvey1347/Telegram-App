@@ -95,7 +95,7 @@ describe('checkout attempt lookup (#9854)', () => {
   it('finds the deal by its key and says which placements have a post that will go out', async () => {
     const { find, requireSale } = controller();
     const scheduledAt = at.toISOString();
-    await expect(find()).resolves.toEqual({
+    await expect(find('checkout-1', 'author')).resolves.toEqual({
       recorded: true,
       saleId: 'sale-1',
       placements: [
@@ -105,7 +105,14 @@ describe('checkout attempt lookup (#9854)', () => {
         { channelId: 'cancelled', scheduledAt, postReady: false },
       ],
     });
-    expect(requireSale).toHaveBeenCalledWith('user-1', 'sale-1', 'view');
+    expect(requireSale).toHaveBeenCalledWith('author', 'sale-1', 'view');
+  });
+
+  it('gives a member who may open somebody else’s deal the link, not the state of its posts', async () => {
+    await expect(controller().find('checkout-1', 'user-1')).resolves.toEqual({
+      recorded: true,
+      saleId: 'sale-1',
+    });
   });
 
   it('says that nothing was recorded for an unknown key or a key of a payment', async () => {
@@ -143,11 +150,10 @@ describe('checkout attempt lookup (#9854)', () => {
       const { find } = controller({ view: () => Promise.reject(refusal) });
       // Somebody else's deal: only that the key is used.
       await expect(find()).resolves.toEqual({ recorded: true, saleId: null });
-      // Their own one: also what became of the posts, but still no link.
-      await expect(find('checkout-1', 'author')).resolves.toMatchObject({
+      // Also for the member who made it: without the right to view there is nothing but the used key.
+      await expect(find('checkout-1', 'author')).resolves.toEqual({
         recorded: true,
         saleId: null,
-        placements: [{ postReady: true }, {}, {}, {}],
       });
     },
   );
