@@ -65,15 +65,13 @@ integration('campaign invite windows in PostgreSQL', () => {
     ).findAll('user', { displayCurrency: 'UAH' });
     return list.items.find((item) => item.id === id)!.analytics;
   };
-  /** What the campaign shows. The list, the campaign card and its per-link analytics must agree on it. */
-  const attributed = async (id: string) => {
+  /** What the campaign card shows, in total and per link. The list must show the same total. */
+  const shown = async (id: string) => {
     const { analytics } = await campaignDetailMetrics(prisma(), await db.adCampaign.findUniqueOrThrow({ where: { id } }));
     const { joinedCount, requestedCount, attributedCount } = analytics;
     expect(await listed(id)).toMatchObject({ joinedCount, requestedCount, attributedCount });
-    // `requests` of a link already includes the people who joined. A campaign whose link moved on has no rows.
-    if (analytics.linkFunnels.length)
-      expect(analytics.linkFunnels.reduce((sum, row) => sum + (row.requests ?? 0), 0)).toBe(attributedCount);
-    return attributedCount;
+    // `requests` of a link already includes the people who joined.
+    return { total: attributedCount, links: analytics.linkFunnels.map((row) => [row.inviteLinkId, row.requests]) };
   };
 
   it('counts everything the link brought when only one campaign ever had it', async () => {
@@ -82,7 +80,7 @@ integration('campaign invite windows in PostgreSQL', () => {
     const automatic = await window(only.id, own.id, 44);
 
     expect(await loadEffectiveWindowIds(prisma(), [only.id])).toEqual(new Set());
-    expect(await attributed(only.id)).toBe(1078);
+    expect(await shown(only.id)).toEqual({ total: 1078, links: [[own.id, 1078]] });
     // The daily sync neither creates nor refreshes a window for it.
     await db.adCampaignInviteLinkWindow.delete({ where: { id: automatic.id } });
     expect((await loadDueCampaignInviteWindows(prisma(), workspaceId, [channelId], new Date())).size).toBe(0);
@@ -103,8 +101,9 @@ integration('campaign invite windows in PostgreSQL', () => {
     await db.adCampaignInviteLinkWindow.updateMany({
       where: { adCampaignId: later.id }, data: { joinedCount: 0, pendingCount: 44, computedAt: new Date() },
     });
-    expect(await attributed(later.id)).toBe(44);
-    expect(await attributed(earlier.id)).toBe(500);
+    expect(await shown(later.id)).toEqual({ total: 44, links: [[shared.id, 44]] });
+    // Its link moved on, so only the stored total is left.
+    expect(await shown(earlier.id)).toEqual({ total: 500, links: [] });
   });
 
   it('keeps a window the user set, in the numbers and in the sort order', async () => {
@@ -115,7 +114,7 @@ integration('campaign invite windows in PostgreSQL', () => {
     const own = await window(narrowed.id, first.id, 3, 'set-by-user');
 
     expect(await loadEffectiveWindowIds(prisma(), [narrowed.id, plain.id])).toEqual(new Set([own.id]));
-    expect(await attributed(narrowed.id)).toBe(3);
+    expect(await shown(narrowed.id)).toEqual({ total: 3, links: [[first.id, 3]] });
     const sorted = () => db.$queryRaw<{ id: string }[]>(
       buildAdCampaignPageIdQuery(workspaceId, { sort: 'joined_desc' }, 0, 10),
     ).then((rows) => rows.map((row) => row.id));
@@ -123,5 +122,6 @@ integration('campaign invite windows in PostgreSQL', () => {
     // The same window left by the old automatic rule is ignored: the link's 900 counts.
     await db.adCampaignInviteLinkWindow.update({ where: { id: own.id }, data: { configurationToken: null } });
     expect(await sorted()).toEqual([narrowed.id, plain.id]);
+    expect(await shown(narrowed.id)).toEqual({ total: 900, links: [[first.id, 900]] });
   });
 });
