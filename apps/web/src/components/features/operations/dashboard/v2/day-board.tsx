@@ -12,6 +12,7 @@ import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BoardEntry } from "./board-entry";
+import { PostWindow } from "./post-window";
 import { WeekSlots } from "./week-slots";
 import { buildBoard, type BoardMode } from "./day-board-model";
 import { dayLabel, type DayItem } from "./day-calendar-model";
@@ -36,6 +37,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [missed, setMissed] = useState<string | null>(null);
+  const [openPost, setOpenPost] = useState<DayItem | null>(null);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
   const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
@@ -83,7 +85,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const entry = (row: DayItem[], covers?: boolean, column?: string) => (
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
       showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
-      onOpenSale={(saleId) => { setWeek(false); onOpenSale(saleId); }} />
+      onOpenSale={(saleId) => { setWeek(false); onOpenSale(saleId); }}
+      onOpenPost={(item) => { setWeek(false); setOpenPost(item); }} />
   );
 
   return (
@@ -168,6 +171,10 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       {week && channels.length > 0 && createPortal(
         <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
           entry={(item, covers) => entry([item], covers)} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+      )}
+      {openPost && createPortal(
+        <PostWindow item={openPost} channel={channels.find(({ id }) => id === openPost.channelId)} timezone={timezone} now={now} ru={ru}
+          close={() => setOpenPost(null)} />, document.body,
       )}
       {createPortal(
         <CreateSheet
