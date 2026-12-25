@@ -326,6 +326,43 @@ it("keeps the time and the per-channel times of a reopened draft", async () => {
   expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
 });
 
+it("previews for every channel exactly the post that is sent to it", async () => {
+  const user = userEvent.setup(), createdAt = new Date().toISOString(), date = localDay(Date.now() + 2 * 86_400_000);
+  const own = (id: string) => ({ id: `own-${id}`, url: `https://t.me/+own-${id}` });
+  localStorage.setItem(workspaceModalDraftStorageKey(promotionDraftNamespace("OWN_CHANNELS"), selectedWorkspaceDraftScope()), JSON.stringify({ version: 3, drafts: [{
+    id: "saved", createdAt, updatedAt: createdAt, schemaVersion: 1, form: {
+      iconId: null, title: "Saved one", publisherMode: "channels", publisherNetworkId: "", publisherIds: ["b", "c"], partnerIds: [],
+      targets: [{ telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a", publisherInviteLinks: { b: own("b"), c: own("c") } }],
+      post: emptyCrossPromotionPost(), additionalPublisherPosts: [], date, partnerDate: date, time: "12:00",
+      publisherSettings: { formatIds: {}, times: {} }, partnerSettings: { formatIds: {}, times: {} }, outboundMode: "PROMO", outboundPost: emptyCrossPromotionPost(), importedChannels: [],
+    },
+  }] }));
+  const { onSubmit } = open("OWN_CHANNELS");
+  await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  await next(user, "Next: 1 channel");
+  await next(user, "Next: 2 channels");
+  await next(user);
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Promo a" })).toBeChecked());
+  await next(user);
+  const seen: Record<string, string> = {};
+  for (const id of ["b", "c"]) {
+    await user.click(await screen.findByRole("button", { name: `Preview: Channel ${id}` }));
+    const shown = screen.getByRole("dialog", { name: "How it looks in Telegram" });
+    expect(within(shown).getByText(`Channel ${id}`)).toBeVisible();
+    seen[id] = shown.textContent ?? "";
+    await user.click(within(shown).getAllByRole("button", { name: "Back" })[0]);
+  }
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  const sent = onSubmit.mock.calls[0][0].publicationPost.publisherPublications!;
+  expect(sent.map(({ placements }) => placements[0].telegramChannelId)).toEqual(["b", "c"]);
+  for (const { post, placements: [{ telegramChannelId }] } of sent) {
+    expect(post.text).toContain(own(telegramChannelId).url);
+    expect(seen[telegramChannelId]).toContain(own(telegramChannelId).url);
+    expect(seen[telegramChannelId]).not.toContain("https://t.me/+a");
+  }
+});
+
 it("stops suggesting once one channel got a time of its own", async () => {
   const free = [adSlot(1, "12:01"), adSlot(1, "21:01"), adSlot(2, "18:01")];
   freeSlots({ b: free, c: free });
