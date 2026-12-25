@@ -19,7 +19,7 @@ describe("bulk chat actions", () => {
 
   it("offers only the statuses a person sets, with no status as a way to unsort", () => {
     expect(crmBulkStatuses.map(({ key, manualStatus }) => [key, manualStatus])).toEqual([
-      ["VIP", "VIP"], ["VP", "VP"], ["UNCLASSIFIED", null], ["INTERESTED", "INTERESTED"], ["CLOSED", "CLOSED"], ["HUMAN_REVIEW", "HUMAN_REVIEW"],
+      ["VIP", "VIP"], ["VP", "VP"], ["LEADS", "LEADS"], ["UNCLASSIFIED", null], ["INTERESTED", "INTERESTED"], ["CLOSED", "CLOSED"], ["HUMAN_REVIEW", "HUMAN_REVIEW"],
     ]);
   });
 

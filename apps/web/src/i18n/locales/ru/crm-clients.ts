@@ -94,6 +94,7 @@ const crmClients = {
   "crmClients.status.moveFailed": "Не удалось изменить статус клиента",
   "crmClients.status.VIP": "VIP",
   "crmClients.status.VP": "ВП",
+  "crmClients.status.LEADS": "Заливы",
   "crmClients.status.UNCLASSIFIED": "Без статуса",
   "crmClients.status.INTERESTED": "В работе",
   "crmClients.status.CLOSED": "Отказался покупать",
