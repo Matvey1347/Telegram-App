@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -31,7 +32,7 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TelegramAdSaleIdleGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesPlacementController {
   constructor(

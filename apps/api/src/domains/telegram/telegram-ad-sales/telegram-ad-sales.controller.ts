@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -24,6 +26,8 @@ import {
   TelegramAdSaleDisplayQueryDto,
 } from './dto';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
+import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
+import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -32,7 +36,7 @@ import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-not
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TelegramAdSaleIdleGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesController {
   constructor(
@@ -44,6 +48,7 @@ export class TelegramAdSalesController {
     private readonly streamResponse: StreamResponseService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
     private readonly campaignTracking: TelegramAdCampaignTrackingService,
+    private readonly checkoutAdmission: TelegramAdSalesCheckoutAdmissionService,
   ) {}
 
   @Get(':saleId/bot-notification-preview')
@@ -83,6 +88,21 @@ export class TelegramAdSalesController {
       !dto.financeSkipped && dto.dealKind !== 'LEADS',
     );
     return this.checkoutService.create(user.sub, dto);
+  }
+
+  /** Saves the deal and starts the job that creates and schedules its posts. */
+  @Post('checkout-jobs')
+  @HttpCode(202)
+  async admitCheckout(
+    @CurrentUser() user: JwtUser,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateTelegramAdSaleCheckoutDto,
+  ) {
+    await this.access.requireCreate(
+      user.sub,
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+    );
+    return this.checkoutAdmission.admit(user.sub, dto, key);
   }
 
   @Post('checkout-workflow')
