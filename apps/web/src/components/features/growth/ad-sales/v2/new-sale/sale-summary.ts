@@ -1,7 +1,8 @@
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
+import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
 import { payLeadsSummary } from "../../pay-leads-model";
@@ -18,14 +19,19 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   timezone: string; choice: PostChoice; member?: string; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
-  const money = (value: number) => formatCompactMoney(value, sale.paymentCurrency);
+  const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
   const client = [sale.selectedAdvertiser, initialAdvertiser].find(item => item && item.id === sale.selectedAdvertiserId);
   const type = sale.leads ? "adSale.leads" : sale.externalSale ? "newSale.externalChannels" : "newSale.ownChannels";
   const titles = channels.filter(channel => sale.effectiveChannelIds.includes(channel.id)).map(channel => channel.title);
-  const network = networks.find(item => item.channels.length === titles.length && item.channels.every(channel => sale.effectiveChannelIds.includes(channel.id)));
+  // The system "All" network is not a name the user gave, and one channel is always called by its own.
+  const network = networks.find(item => item.systemKey !== "ALL" && titles.length > 1 && item.channels.length === titles.length &&
+    item.channels.every(channel => sale.effectiveChannelIds.includes(channel.id)));
+  const where = titles.length > 3 && titles.length === channels.length ? t("newSale.allChannels", { count: titles.length })
+    : network ? `${network.name}: ${counted(i18n, "channels", titles.length)}`
+      : titles.length > 3 ? t("newSale.andMore", { names: titles.slice(0, 2).join(", "), count: titles.length - 2 }) : titles.join(", ");
   const outings = [...new Set(sale.placements.map(item => [
     `${dayLabel(i18n, item.date, today)} ${item.time}`,
-    sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name,
+    adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
   const account = accounts.find(item => item.id === sale.accountId);
@@ -40,8 +46,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
     lead: [[t("adSale.pricePerLead"), sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—"],
       [t("adSale.leadCount"), sale.leadPricing.count || "—"], ...(lead.invalid ? [] : [[t("newSale.total"), money(Number(lead.total))] as const])],
     owner: [[t("newSale.owner"), sale.externalChannelOwner]],
-    where: [[t("newSale.channelsLabel"), network ? `${network.name} (${titles.length})` : titles.length > 5
-      ? `${titles.slice(0, 4).join(", ")} +${titles.length - 4}` : titles.join(", ")]],
+    where: [[t("newSale.channelsLabel"), where]],
     when: [[t("newSale.outings"), outings.length > 4 ? counted(i18n, "placements", sale.placements.length) : outings.join(", ")]],
     price: sale.financeSkipped ? [[t("newSale.total"), t("newSale.free")]] : [[t("newSale.total"), money(sale.paymentAmount)],
       [t("newSale.account"), account ? accountDisplayName(account) : "—"], [t("newSale.paidAt"), `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`]],

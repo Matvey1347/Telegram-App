@@ -64,11 +64,22 @@ export class TelegramPublicationSchedulesController {
   ) {
     return this.service.calendar(user.sub, query);
   }
-  @Get('occurrences') occurrences(
+  @Get('occurrences') async occurrences(
     @CurrentUser() user: JwtUser,
     @Query() query: TelegramPublicationBatchOccurrenceQueryDto,
   ) {
-    return this.service.occurrencesByChannels(user.sub, query);
+    const context = await this.authorization.context(user.sub);
+    const access = dashboardReadAccess(
+      context.featureIds,
+      context.permissionKeys,
+      context.isOwner,
+    );
+    return this.service.occurrencesByChannels(
+      user.sub,
+      query,
+      true,
+      access.sales === true,
+    );
   }
   /** A read; the list of placements does not fit a query string. */
   @Post('posts-under-tops') postsUnderTops(

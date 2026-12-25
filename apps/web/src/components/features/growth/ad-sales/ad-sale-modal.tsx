@@ -462,14 +462,14 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                     }
                     onCommonTimeChange={(time) =>
                       setPlacements((current) =>
-                        current.map((placement) => ({ ...placement, time })),
+                        current.map((placement) => ({ ...placement, time, autoTime: null })),
                       )
                     }
                     onDateTimeChange={(date, time) =>
                       setPlacements((current) =>
                         current.map((placement) =>
                           placement.date === date
-                            ? { ...placement, time }
+                            ? { ...placement, time, autoTime: null }
                             : placement,
                         ),
                       )

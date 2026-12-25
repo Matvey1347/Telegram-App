@@ -75,6 +75,8 @@ export type TelegramPublicationSlotOccurrence = {
   state: "AVAILABLE" | "OCCUPIED" | "PAST";
   postId?: string | null;
   postTitle?: string | null;
+  /** An ad is sold for this time. `state` knows only about posts, and a sold ad may have none yet. */
+  adSold?: boolean;
 };
 
 export type TelegramPublicationSlotOccurrencesByChannel = Record<
