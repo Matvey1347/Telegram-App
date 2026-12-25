@@ -67,7 +67,7 @@ function LegacyAdSalesPage() {
   const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { t } = useDealText();
+  const { t: dealText } = useDealText();
   const { pushToast } = useAppToast();
   const saleAction = useModalAction();
   const tab = routeTabFromPathname(pathname);
@@ -428,7 +428,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           channelIds: result.channelIds,
         });
       },
-      { successMessage: t("dealCard.more.deleted"), rethrow: true },
+      { successMessage: dealText("dealCard.more.deleted"), rethrow: true },
     );
   }
 
