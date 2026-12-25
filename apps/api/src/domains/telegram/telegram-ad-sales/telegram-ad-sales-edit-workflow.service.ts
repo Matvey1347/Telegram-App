@@ -240,6 +240,7 @@ export class TelegramAdSalesEditWorkflowService {
           minimumPrice: item.minimumPrice ?? undefined,
           currency: item.currency,
           manualPriceReason: item.manualPriceReason,
+          postPlan: item.postPlan,
           telegramAdProductId: item.telegramAdProductId,
         },
       );

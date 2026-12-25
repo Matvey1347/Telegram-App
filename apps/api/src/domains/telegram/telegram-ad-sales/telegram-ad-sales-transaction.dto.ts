@@ -126,6 +126,7 @@ export class UpdateTelegramAdSaleDto {
 }
 
 export class CreateTelegramAdSalePlacementDto {
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() telegramChannelNetworkId?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
@@ -163,6 +164,7 @@ export class CreateTelegramAdSalePlacementDto {
 }
 
 export class UpdateTelegramAdSalePlacementDto {
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional()
   @IsIn([TelegramAdPlacementStatus.MISSED])
@@ -299,6 +301,7 @@ export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSa
 }
 
 export class TelegramAdSaleEditWorkflowPlacementDto {
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
   @IsDateString() scheduledAt!: string;

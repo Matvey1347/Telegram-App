@@ -666,6 +666,7 @@ export class TelegramAdSalesCheckoutService {
                 isPermanentSnapshot: product?.isPermanent ?? false,
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
+                postPlan: input.telegramPostId ? null : input.postPlan ?? null,
                 publishedAt: linkedPublishedAt,
                 plannedDeleteAt,
               },

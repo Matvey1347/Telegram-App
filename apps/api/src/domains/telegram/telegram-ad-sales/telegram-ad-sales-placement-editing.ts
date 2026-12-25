@@ -117,6 +117,7 @@ export async function addPlacement(
         deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
         isPermanentSnapshot: product?.isPermanent ?? false,
         manualPriceReason: dto.manualPriceReason?.trim() || null,
+        postPlan: dto.postPlan ?? null,
       },
     }));
   } catch (error) {
@@ -237,6 +238,11 @@ export async function updatePlacement(
       (dto.managedPostId || null) !== placement.managedPostId) ||
     (dto.telegramPostId !== undefined &&
       (dto.telegramPostId || null) !== placement.telegramPostId);
+  // A linked post is the answer: a plan is kept only while there is none.
+  const hasPost = Boolean(
+    (dto.managedPostId === undefined ? placement.managedPostId : dto.managedPostId) ||
+      (dto.telegramPostId === undefined ? placement.telegramPostId : dto.telegramPostId),
+  );
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
     ...(freshMissed ? { status: TelegramAdPlacementStatus.MISSED } : {}),
     ...(dto.scheduledAt === undefined
@@ -280,6 +286,11 @@ export async function updatePlacement(
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
     ...(postLinkChanged ? clearPlacementCreative : {}),
+    ...(hasPost && (postLinkChanged || dto.postPlan !== undefined)
+      ? { postPlan: null }
+      : dto.postPlan === undefined
+        ? {}
+        : { postPlan: dto.postPlan }),
     ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
@@ -422,7 +433,7 @@ export async function createManagedPostFromPlacement(
       onCreated: async (tx, postId) => {
         const linked = await tx.telegramAdSalePlacement.updateMany({
           where: { id: placementId, workspaceId, managedPostId: null },
-          data: { managedPostId: postId, ...creative },
+          data: { managedPostId: postId, postPlan: null, ...creative },
         });
         if (linked.count !== 1) throw alreadyLinked();
       },
@@ -500,6 +511,7 @@ export async function attachManagedPost(
       where: { id: placementId },
       data: {
         telegramPostId: telegramPost.id,
+        postPlan: null,
         ...snapshotPublishedPlacementCreative(telegramPost),
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: telegramPost.postDate,
@@ -552,6 +564,7 @@ export async function attachManagedPost(
     where: { id: placementId },
     data: {
       managedPostId: managedPost.id,
+      postPlan: null,
       ...snapshotManagedPlacementCreative(managedPost),
       ...(isPublishedManagedPost
         ? {

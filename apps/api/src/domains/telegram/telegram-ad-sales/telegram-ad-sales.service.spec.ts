@@ -2306,6 +2306,29 @@ describe('TelegramAdSalesService', () => {
       }),
       expect.objectContaining({ groupId: 'advertise-group-1' }),
     );
+    // The link and the end of "add later" are one write.
+    const { onCreated } = telegramChannelsService.createManagedPost.mock.calls[0][3];
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    await onCreated({ telegramAdSalePlacement: { updateMany } }, 'managed-post-1');
+    expect(updateMany.mock.calls[0][0].data).toMatchObject({
+      managedPostId: 'managed-post-1',
+      postPlan: null,
+    });
+  });
+
+  it.each([
+    ['keeps the choice made while there is no post', {}, { postPlan: 'NONE' }, 'NONE'],
+    ['takes the choice back', {}, { postPlan: null }, null],
+    ['leaves the choice alone when it is not sent', {}, { timezone: 'UTC' }, undefined],
+    ['does not plan a post that is already linked', { managedPostId: 'post-1' }, { postPlan: 'LATER' }, null],
+    ['ends "later" when a post is linked', {}, { managedPostId: 'post-1' }, null],
+    ['takes the choice sent together with removing the post', { managedPostId: 'post-1' }, { managedPostId: null, postPlan: 'LATER' }, 'LATER'],
+  ] as const)('%s', async (_name, placement, dto, saved) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement(placement));
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(makePlacement());
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', dto);
+    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data.postPlan).toBe(saved);
   });
 
   it('attaches a published managed post to a past placement and marks it published', async () => {
@@ -2357,6 +2380,7 @@ describe('TelegramAdSalesService', () => {
         where: { id: 'placement-1' },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
+          postPlan: null,
           creativeSnapshot: { preview: 'Offer', mediaKind: null },
           status: TelegramAdPlacementStatus.PUBLISHED,
           telegramPostId: 'post-1',
