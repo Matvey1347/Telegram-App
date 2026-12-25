@@ -224,9 +224,24 @@ export class CreateTelegramAdSalePaymentDto {
   allocations!: CreateTelegramAdSalePaymentAllocationDto[];
 }
 
-class LeadQuantityDto {
+class PayLeadsSaleDto {
   @IsString() saleId!: string;
-  @IsInt() @Min(1) @Max(2147483647) count!: number;
+  /** Not needed when the payment is one total amount. */
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) count?: number;
+  /** Price of this deal; without it the common `unitPrice` applies. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice?: number;
+  /** Received for the deal when the user saw it: if it has changed since, nothing is recorded. */
+  @IsOptional() @IsNumber() @Min(0) paidAmount?: number;
+  /** The part of `totalAmount` the user saw; the server counts its own and refuses a difference. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  amount?: number;
 }
 
 export class ConvertDealDto {
@@ -251,17 +266,27 @@ export class PayLeadsDto {
   @IsDateString() paidAt!: string;
   /** One key per submit attempt: a repeated request with the same key records nothing new. */
   @IsOptional() @IsString() @MaxLength(64) idempotencyKey?: string;
+  /** Every deal of the payment must belong to this client. */
+  @IsOptional() @IsString() advertiserId?: string;
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   @FitsMoneyColumn()
-  unitPrice!: number;
+  unitPrice?: number;
+  /** One amount for all the deals, instead of prices and counts;
+   * every deal then carries `amount` and `paidAmount`. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  totalAmount?: number;
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(100)
-  @ArrayUnique((item: LeadQuantityDto) => item?.saleId)
+  @ArrayUnique((item: PayLeadsSaleDto) => item?.saleId)
   @ValidateNested({ each: true })
-  @Type(() => LeadQuantityDto)
-  sales!: LeadQuantityDto[];
+  @Type(() => PayLeadsSaleDto)
+  sales!: PayLeadsSaleDto[];
 }
 
 export class DeleteTelegramAdSalePaymentQueryDto {
