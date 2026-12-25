@@ -14,7 +14,7 @@ import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-tem
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { systemBotConnectUrl } from "../../use-ad-sale-shared-post";
-import { CreativePost } from "./creative-post";
+import { CreativePost, type CreativeClient } from "./creative-post";
 import { PostLinkField } from "./post-link-field";
 
 type Flow = Pick<ReturnType<typeof useTelegramSystemBotPostFlow>, "importStatus" | "error" | "startImport" | "dropImport">;
@@ -53,14 +53,14 @@ function scrollStepTo(target: HTMLElement | null) {
 }
 
 /** One post: where it comes from, then only its preview; everything else is behind "Edit". */
-export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChannels, linkName, workspaceId, onChange, onCreative, onDetach }: {
+export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChannels, linkName, workspaceId, client, onChange, onCreative, onDetach }: {
   draft?: PlacementManagedPostDraft | null; flow: Flow; bot: SaleBot; channel?: TelegramChannel; attached?: boolean;
   /** Requests are sold: a saved creative is offered too, and the link they come through is asked. */
-  leads: boolean; linkChannels: TelegramChannel[]; linkName: string; workspaceId: string;
+  leads: boolean; linkChannels: TelegramChannel[]; linkName: string; workspaceId: string; client: CreativeClient;
   onChange: (draft: PlacementManagedPostDraft) => void; onCreative: () => void; onDetach?: () => void;
 }) {
   const { t } = useI18n();
-  const [editing, setEditing] = useState(false), [creative, setCreative] = useState(""), [way, setWay] = useState<"bot" | "creative">("bot");
+  const [editing, setEditing] = useState(false), [way, setWay] = useState<"bot" | "creative">(draft?.promoId ? "creative" : "bot");
   const top = useRef<HTMLDivElement>(null);
   // Both views start with the preview, so it is brought back to the top when they change.
   const edit = () => { setEditing(!editing); requestAnimationFrame(() => scrollStepTo(top.current)); };
@@ -78,13 +78,13 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
     {leads && <StepChoice label={t("newSale.postFrom")} value={way} onChange={setWay} options={[
       { value: "bot", title: t("newSale.postBot"), caption: t("newSale.postBotHint"), Icon: Send, tone: "sky" },
       { value: "creative", title: t("newSale.postCreative"), caption: t("newSale.postCreativeHint"), Icon: Sparkles, tone: "sky" }]} />}
-    {leads && way === "creative" && <CreativePost workspaceId={workspaceId} value={creative} onChoose={(id, next) => {
-      setCreative(id); onCreative(); changeByHand(next);
+    {leads && way === "creative" && <CreativePost workspaceId={workspaceId} client={client} draft={draft} onChoose={next => {
+      onCreative(); changeByHand(next);
     }} />}
     {way === "bot" && (!received || waiting || editing || leads || flow.error) && <BotPost flow={flow} bot={bot} received={received} />}
     {draft && (received || editing) && <div ref={top} className="pt-3">
       {received && <p role="status" className="mb-2 flex items-center gap-2 text-[15px] font-[600] text-blue-300"><Check size={18} aria-hidden />{t("newSale.postReady")}</p>}
-      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={changeByHand} />
+      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={next => changeByHand({ ...next, promoId: draft.promoId })} />
         : <TelegramPostPreview {...preview} text={draft.text} plainText={draft.plainText} formattedHtml={draft.formattedHtml} imageUrls={draft.imageUrls}
           mediaItems={draft.mediaItems} buttonRows={draft.buttonRows} captionLengthMax={4_096} messageLengthMax={4_096} />}
       <Button variant="secondary" className="mt-3 w-full" onClick={edit}>{t(editing ? "newSale.editDone" : "newSale.editPost")}</Button>

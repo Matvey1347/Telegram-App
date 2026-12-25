@@ -12,7 +12,9 @@ import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { saleImportOwner, type useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
+import { placementLinkId } from "../../ad-sale-client-link";
 import { PostPanel, type SaleBot } from "./bot-post";
+import type { CreativeClient } from "./creative-post";
 import { heldPost, restorePosts } from "./kept-posts";
 import { updatePlacement } from "./placement-settings";
 import { dayLabel, type NewSale } from "./shared";
@@ -33,6 +35,12 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
     `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) &&
     !attached && !placements.some(item => hasPlacementPostContent(item.managedPostDraft));
   const channelOf = (placement?: SalePlacementDraft) => channels.find(channel => channel.id === placement?.channelId);
+  // The client's link of these placements; a shared post can carry one only when they agree.
+  const clientOf = (items: SalePlacementDraft[]): CreativeClient => {
+    const ids = new Set(items.map(item => placementLinkId(sale.clientLink, sale.selectedAdvertiserId, item.key)));
+    const [linkId] = ids;
+    return { advertiserId: sale.selectedAdvertiserId ?? null, linkId: ids.size === 1 ? linkId : undefined, mixed: ids.size > 1 };
+  };
   const link = {
     workspaceId, onCreative, leads: sale.leads, linkName: [sale.advertiserContact.trim(), placements[0]?.date].filter(Boolean).join(" ") || t("newSale.leadLinkName"),
     linkChannels: channels.filter(channel => !sale.effectiveChannelIds.includes(channel.id)),
@@ -54,9 +62,9 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
     <StepSwitch label={t("newSale.noPost")} caption={t("newSale.noPostHint")} checked={none} onChange={skip} />
     {!none && past && <div className="pt-3"><StepHint>{t("newSale.postPast")}</StepHint></div>}
     {!none && !past && <>
-      {!separate && <PostPanel draft={post.draft} flow={post.botFlow} bot={bot} channel={channelOf(placements[0])} {...link}
+      {!separate && <PostPanel draft={post.draft} flow={post.botFlow} bot={bot} channel={channelOf(placements[0])} {...link} client={clientOf(placements)}
         onChange={draft => post.updateSharedDraft(draft, true)} />}
-      {separate && placements.length === 1 && <SeparatePost key={placements[0].key} sale={sale} placement={placements[0]} channel={channelOf(placements[0])} bot={bot} link={link} />}
+      {separate && placements.length === 1 && <SeparatePost key={placements[0].key} client={clientOf([placements[0]])} sale={sale} placement={placements[0]} channel={channelOf(placements[0])} bot={bot} link={link} />}
       {placements.length > 1 && !attached && <div className="pt-3"><StepSwitch label={t("newSale.separatePosts")} checked={separate} onChange={checked => {
         dropImports();
         setPostMode(checked ? "individual" : "shared");
@@ -71,7 +79,7 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
               caption={`${dayLabel(i18n, item.date, channelLocalDateKey(new Date(), item.timezone))}, ${item.time} · ${t(state)}`}
               aria-expanded={opened === item.key} onClick={() => setOpened(opened === item.key ? null : item.key)} />
             {opened === item.key && <div className="border-b border-neutral-800 pb-4">
-              <SeparatePost sale={sale} placement={item} channel={channel} bot={bot} link={link} /></div>}
+              <SeparatePost client={clientOf([item])} sale={sale} placement={item} channel={channel} bot={bot} link={link} /></div>}
           </div>;
         })}
       </StepGroup></div>}
@@ -79,7 +87,7 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
   </>;
 }
 
-function SeparatePost({ sale, placement, channel, bot, link }: { sale: NewSale; placement: SalePlacementDraft; channel?: TelegramChannel; bot: SaleBot;
+function SeparatePost({ sale, placement, channel, bot, link, client }: { client: CreativeClient; sale: NewSale; placement: SalePlacementDraft; channel?: TelegramChannel; bot: SaleBot;
   link: { workspaceId: string; onCreative: () => void; leads: boolean; linkName: string; linkChannels: TelegramChannel[] } }) {
   const draft = placement.managedPostDraft;
   const setDraft = (next: PlacementManagedPostDraft | null) => updatePlacement(sale, placement.key,
@@ -89,6 +97,6 @@ function SeparatePost({ sale, placement, channel, bot, link }: { sale: NewSale; 
     workspaceId: bot.workspaceId, botUsername: bot.username, onImported: next => setDraft(next),
     previewDraft: draft ? renderAdSaleBotPreview(draft, placement.inviteLinkUrl) : null,
   });
-  return <PostPanel draft={draft} flow={flow} bot={bot} channel={channel} attached={Boolean(placement.telegramPostId)} {...link}
+  return <PostPanel draft={draft} flow={flow} bot={bot} channel={channel} attached={Boolean(placement.telegramPostId)} {...link} client={client}
     onChange={setDraft} onDetach={() => setDraft(heldPost({ ...placement, telegramPostId: null }))} />;
 }

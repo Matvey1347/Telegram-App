@@ -22,12 +22,11 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspa
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
+  promosApi: { listPage: async () => ({ items: [{ id: "cr1", title: "Best one", text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] }] }) },
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
   workspacesApi: { list: async () => [{ id: "workspace-1", access: { isOwner: true, permissionKeys: [] } }] },
 }));
 
-vi.mock("@/hooks/use-workspace-creative-options", () => ({ useWorkspaceCreativeOptions: () => ({ loading: false, failed: false, items: [
-  { id: "cr1", title: "Best one", text: "", attachment: null, post: { text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] } }] }) }));
 
 type Props = ComponentProps<typeof AdSaleModal>;
 const buyer = (id: string, name: string, lastPurchaseAt: string | null) =>

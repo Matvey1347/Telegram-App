@@ -37,6 +37,11 @@ export type Promo = {
   status: "draft" | "active" | "archived";
   archivedAt?: string | null;
   isClient?: boolean;
+  /** The CRM client a promo is pinned to. */
+  advertiserId?: string | null;
+  /** A «Заливы» creative and the types of audience it is for. */
+  isLeads?: boolean;
+  leadTypes?: string[];
   telegramChannel?: TelegramChannel | null;
   createdByUser?: { id: string; name?: string | null } | null;
 };

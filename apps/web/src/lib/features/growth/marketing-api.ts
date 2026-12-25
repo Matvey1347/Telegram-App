@@ -73,6 +73,8 @@ export function createMarketingApi({
         search?: string;
         archived?: boolean;
         isClient?: boolean;
+        isLeads?: boolean;
+        forAdvertiserId?: string;
       },
     ) => getPaginated<Promo>("/promos", params),
     uploadImage: async (file: File) => {

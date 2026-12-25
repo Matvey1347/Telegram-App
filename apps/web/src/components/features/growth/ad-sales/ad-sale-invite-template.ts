@@ -8,7 +8,9 @@ export function renderAdSaleInviteLink(
   draft: PlacementManagedPostDraft,
   inviteLinkUrl: string,
 ): PlacementManagedPostDraft {
-  return { ...draft, ...renderPromoInviteLink(draft, inviteLinkUrl) };
+  const post = { ...draft, ...renderPromoInviteLink(draft, inviteLinkUrl) };
+  delete post.promoId;
+  return post;
 }
 
 /**

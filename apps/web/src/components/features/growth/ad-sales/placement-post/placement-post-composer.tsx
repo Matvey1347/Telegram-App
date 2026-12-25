@@ -18,6 +18,8 @@ export type PlacementManagedPostDraft = {
   imageUrls: string[];
   mediaItems?: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
+  /** The «Заливы» creative this post was copied from; never sent as part of the post. */
+  promoId?: string;
 };
 
 export function PlacementPostComposer({

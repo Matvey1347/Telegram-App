@@ -1,0 +1,81 @@
+import "@/components/ui/v2/dialog-test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { renderWithI18n } from "@/test/render-with-i18n";
+import { renderAdSaleInviteLink } from "../../ad-sale-invite-template";
+import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
+import { CreativePost } from "./creative-post";
+
+const api = vi.hoisted(() => ({ list: vi.fn(), links: vi.fn() }));
+vi.mock("@/lib/api", async original => {
+  const actual = await original<typeof import("@/lib/api")>();
+  return { ...actual, promosApi: { ...actual.promosApi, listPage: api.list },
+    telegramAdSalesApi: { ...actual.telegramAdSalesApi, listAdvertiserLinks: api.links } };
+});
+
+const promo = (id: string, title: string, text: string, more: object = {}) =>
+  ({ id, title, text, imageUrls: [], buttonRows: [], leadTypes: [], advertiserId: null, ...more });
+beforeEach(() => {
+  api.list.mockResolvedValue({ items: [
+    promo("food", "Food", "Join https://t.me/+old", { leadTypes: ["Кулинария"] }),
+    promo("sport", "Sport", "Run https://t.me/+one or https://t.me/two", { leadTypes: ["Спорт"] }),
+    promo("own", "Dima only", "Own https://t.me/+own", { advertiserId: "dima" }),
+  ] });
+  api.links.mockResolvedValue([{ id: "link-1", url: "t.me/+client", channelName: "Client" }]);
+});
+
+function Picker({ mixed = false }: { mixed?: boolean }) {
+  const [draft, setDraft] = useState<PlacementManagedPostDraft | null>(null);
+  return <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <output data-testid="post">{`${draft?.promoId ?? ""}|${draft?.text ?? ""}`}</output>
+    <CreativePost workspaceId="workspace-1" client={{ advertiserId: "dima", linkId: "link-1", mixed }} draft={draft} onChoose={setDraft} />
+  </QueryClientProvider>;
+}
+const post = () => screen.getByTestId("post").textContent;
+const open = async () => {
+  await waitFor(() => expect(screen.getByRole("button", { name: "Saved creative" })).toBeEnabled());
+  await waitFor(() => expect(api.links).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
+};
+const choose = async (name: string) => { await open(); fireEvent.click(await screen.findByRole("option", { name })); };
+const options = () => screen.getAllByRole("option").map(item => item.textContent).filter(Boolean);
+
+it("asks the server for this client's creatives, shows theirs first and filters the rest by type", async () => {
+  renderWithI18n(<Picker />);
+  await open();
+  expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ isLeads: true, forAdvertiserId: "dima", archived: false }));
+  expect(options().slice(-3)).toEqual(["Dima only", "Food", "Sport"]);
+  fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
+  fireEvent.click(screen.getByRole("button", { name: "Спорт" }));
+  await open();
+  expect(options().slice(-2)).toEqual(["Dima only", "Sport"]);
+  expect(options()).not.toContain("Food");
+});
+
+it("puts the client's link instead of the only link of the creative, and remembers the creative", async () => {
+  renderWithI18n(<Picker />);
+  await choose("Food");
+  await waitFor(() => expect(post()).toBe("food|Join https://t.me/+client"));
+});
+
+it("asks which link to replace when there are several, and changes nothing by itself", async () => {
+  renderWithI18n(<Picker />);
+  await choose("Sport");
+  expect(post()).toBe("sport|Run https://t.me/+one or https://t.me/two");
+  fireEvent.click(await screen.findByRole("button", { name: "https://t.me/two" }));
+  expect(post()).toBe("sport|Run https://t.me/+one or https://t.me/+client");
+});
+
+it("leaves the creative's link in a post shared by placements with different links", async () => {
+  renderWithI18n(<Picker mixed />);
+  await choose("Food");
+  expect(post()).toBe("food|Join https://t.me/+old");
+  expect(screen.getByText(/different links/)).toBeVisible();
+});
+
+it("never sends the creative's id as part of the post", () => {
+  const draft = { title: "t", text: "x", imageUrls: [], buttonRows: [], promoId: "food" };
+  expect(renderAdSaleInviteLink(draft, "")).not.toHaveProperty("promoId");
+});

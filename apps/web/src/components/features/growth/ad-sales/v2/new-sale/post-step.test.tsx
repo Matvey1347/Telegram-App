@@ -1,4 +1,5 @@
 import "@/components/ui/v2/dialog-test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -21,11 +22,11 @@ vi.mock("@/hooks/use-telegram-system-bot-post-flow", () => ({ useTelegramSystemB
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange }: { value: string; onChange: (text: string) => void }) =>
   <textarea aria-label="Text" value={value} onChange={event => onChange(event.target.value)} /> }));
-vi.mock("@/hooks/use-workspace-creative-options", () => ({ useWorkspaceCreativeOptions: (workspaceId?: string) => ({ loading: false, failed: false, items: workspaceId !== "workspace-1" ? [] : [
-  { id: "cr1", title: "Best one", text: "", attachment: null, post: { text: "Join t.me/+old now", imageUrls: [], buttonRows: [[{ text: "Go", url: "https://t.me/+old" }]] } },
-  { id: "cr2", title: "Second one", text: "", attachment: null, post: { text: "Second https://t.me/+second", imageUrls: [], buttonRows: [] } },
-  { id: "cr3", title: "Open place", text: "", attachment: null, post: { text: "Go {{invite_link}}", imageUrls: [], buttonRows: [] } }] }) }));
-vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramChannelsApi: { createInviteLink: flows.createInviteLink } }));
+vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramChannelsApi: { createInviteLink: flows.createInviteLink },
+  promosApi: { listPage: async () => ({ items: [
+    { id: "cr1", title: "Best one", text: "Join t.me/+old now", imageUrls: [], buttonRows: [[{ text: "Go", url: "https://t.me/+old" }]] },
+    { id: "cr2", title: "Second one", text: "Second https://t.me/+second", imageUrls: [], buttonRows: [] },
+    { id: "cr3", title: "Open place", text: "Go {{invite_link}}", imageUrls: [], buttonRows: [] }] }) } }));
 
 const written = (text: string) => ({ title: text, text, imageUrls: [], buttonRows: [] }) as PlacementManagedPostDraft;
 const placement = (channelId: string, post: string | null, more: Partial<SalePlacementDraft> = {}) => ({ key: channelId, channelId, date: "2099-06-15", time: "12:00", timezone: "UTC",
@@ -34,19 +35,22 @@ const channels = [{ id: "c1", title: "City" }, { id: "c2", title: "News" }, { id
 const problem = () => screen.getByTestId("problem").textContent;
 const state = () => screen.getByTestId("state").textContent;
 
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
 function Step({ items, mode = "shared", leads = false }: { items: SalePlacementDraft[]; mode?: NewSale["postMode"]; leads?: boolean }) {
   const [placements, setPlacements] = useState(items), [postMode, setPostMode] = useState(mode);
   const sale = { draftId: "draft-a", placements, setPlacements, postMode, setPostMode, leads, advertiserContact: "@client", effectiveChannelIds: items.map(item => item.channelId) } as unknown as NewSale;
   const post = useAdSaleSharedPost({ placements, setPlacements });
-  return <>
+  return <QueryClientProvider client={client}>
     <output data-testid="problem">{saleProblem(sale, "post")}</output>
     <output data-testid="state">{[postMode, ...placements.map(item => item.telegramPostId ?? item.managedPostDraft?.text ?? "none")].join()}</output>
     <output data-testid="buttons">{placements[0].managedPostDraft?.buttonRows.flat().map(item => item.url).join()}</output>
     <PostStep sale={sale} post={post} channels={channels} bot={{ connected: true, username: "bot", workspaceId: "bot-workspace" }} workspaceId="workspace-1" onCreative={() => undefined} />
-  </>;
+  </QueryClientProvider>;
 }
 const chooseCreative = async (name: string) => {
   fireEvent.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Saved creative" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
   fireEvent.click(await screen.findByRole("option", { name }));
 };
