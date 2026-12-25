@@ -1,0 +1,54 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import type { CrossPromotionPlanKind } from "@telegram-system/shared";
+import type { CreateSlot } from "@/hooks/use-create-request";
+import { BackgroundModalMount } from "@/providers/background-modal-provider";
+import type { PromotionKind } from "./cross-promotion-create-steps";
+import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { PromotionKindWindow, usePromotionPlanWindow } from "./use-promotion-plan-window";
+
+const FolderModals = dynamic(() =>
+  import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
+);
+
+type Step = { at: "kind" } | { at: "plan"; kind: CrossPromotionPlanKind; draftId: string | null } | { at: "folder"; draftId: string | null };
+
+/** «Взаимопиар» over any page: the type, then the promotion or the folder window of the promotions page, with its loaders and saving. */
+export function PromotionCreateWindow({ slot, onClose }: { slot: CreateSlot | null; onClose: () => void }) {
+  const [kind, setKind] = useState<PromotionKind>("DIRECT_MUTUAL");
+  const [step, setStep] = useState<Step>({ at: "kind" });
+  const planKind = step.at === "plan" ? step.kind : "DIRECT_MUTUAL";
+  const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
+    usePromotionPlanWindow({ open: step.at === "plan", modalKind: planKind, onSaved: onClose });
+  const toKind = () => setStep({ at: "kind" });
+  return (
+    <>
+      <PromotionKindWindow open={step.at === "kind"} kind={kind} onSelect={setKind} onClose={onClose}
+        onOpen={(draftId) => setStep(kind === "FOLDER" ? { at: "folder", draftId } : { at: "plan", kind, draftId })} />
+      {step.at === "folder" && <FolderModals flow={{ kind: "create", initialDraftId: step.draftId }} onClose={onClose} onBack={toKind} />}
+      <BackgroundModalMount
+        id={`vp:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${planKind}`}
+        open={step.at === "plan"} onClose={onClose}
+      >
+        <CrossPromotionPlanModal
+          open={step.at === "plan"}
+          kind={planKind}
+          onBack={toKind}
+          initial={null}
+          initialDraftId={step.at === "plan" ? step.draftId : null}
+          slot={slot}
+          mode="create"
+          channels={channelsQuery.data ?? []}
+          networks={networksQuery.data ?? []}
+          loading={channelsQuery.isLoading || networksQuery.isLoading}
+          saving={saveMutation.isPending}
+          onClose={onClose}
+          onSubmit={(payload, workspaceId) => runPlanAction(() => saveMutation.mutateAsync({ payload, workspaceId, plan: null }))}
+          onSaveDraft={(draft, id) => saveDraftMutation.mutateAsync({ draft, id })}
+        />
+      </BackgroundModalMount>
+    </>
+  );
+}

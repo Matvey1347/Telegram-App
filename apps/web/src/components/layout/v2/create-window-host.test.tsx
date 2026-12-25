@@ -41,10 +41,10 @@ const windows = () => screen.queryAllByRole("dialog", { name: /^window / });
 describe("create windows over the current page", () => {
   beforeEach(() => window.history.replaceState(null, "", "/telegram-channels?tab=all#stats"));
 
-  it("opens the sale and the leads payment where the person is, and leaves the address alone", async () => {
+  it("opens every window of the menu where the person is, and leaves the address alone", async () => {
     render(<Shell pathname="/telegram-channels" />);
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    for (const name of ["navigation.create.sale", "navigation.create.payLeads"]) {
+    for (const name of ["navigation.create.sale", "navigation.create.payLeads", "navigation.create.promotion", "navigation.create.finance"]) {
       expect(row(name).tagName).toBe("BUTTON");
       expect(row(name)).not.toHaveAttribute("href");
     }
@@ -56,9 +56,13 @@ describe("create windows over the current page", () => {
     expect(window.location.href).toMatch(/\/telegram-channels\?tab=all#stats$/);
     fireEvent.click(screen.getByRole("button", { name: "close window" }));
     expect(windows()).toHaveLength(0);
-    openRow("navigation.create.payLeads");
-    expect(await screen.findByRole("dialog", { name: "window pay-leads" })).toBeVisible();
-    expect(window.location.href).toMatch(/\/telegram-channels\?tab=all#stats$/);
+    for (const [name, kind] of [["navigation.create.payLeads", "pay-leads"], ["navigation.create.promotion", "mutual-promotion"], ["navigation.create.finance", "finance"]]) {
+      openRow(name);
+      expect(await screen.findByRole("dialog", { name: `window ${kind}` })).toBeVisible();
+      expect(window.location.href).toMatch(/\/telegram-channels\?tab=all#stats$/);
+      fireEvent.click(screen.getByRole("button", { name: "close window" }));
+    }
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 
   it("does not load the windows until a row is pressed", () => {
@@ -117,10 +121,10 @@ describe("create windows over the current page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.queryByText("navigation.create.sale")).toBeNull();
     expect(screen.queryByText("navigation.create.payLeads")).toBeNull();
-    expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual(["Add", "navigation.create.close"]);
+    expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual(["Add", "navigation.create.close", "navigation.create.finance"]);
   });
 
-  it("keeps the old link outside the new shell and for the rows whose window still lives on its page", () => {
+  it("keeps the old links outside the new shell", () => {
     render(<CreateSheet open actions={createMenuFor(owner)} onClose={() => undefined} />);
     expect(row("navigation.create.sale")).toHaveAttribute("href", "/ad-sales/sales?create-new=sale");
     expect(row("navigation.create.finance")).toHaveAttribute("href", "/finance?create-new=finance");

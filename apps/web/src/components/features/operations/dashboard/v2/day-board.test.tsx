@@ -86,9 +86,9 @@ describe("day board", () => {
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
     const sheet = screen.getByRole("dialog", { name: "Today, 18:30" });
     expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      expect.stringMatching(/create-new=mutual-promotion&create-channel=city/),
       expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
     ]);
+    expect(within(sheet).getByRole("button", { name: "navigation.create.mutual" })).toBeVisible();
     fireEvent.click(within(sheet).getByRole("button", { name: "navigation.create.sale" }));
     expect(await screen.findByRole("dialog", { name: "window sale" })).toHaveTextContent("city 2026-12-22T18:30:00.000Z");
     expect(window.location.pathname).toBe("/new");

@@ -1,5 +1,7 @@
 "use client";
 
+import { FinanceCreateWindow } from "@/components/features/finance/internal/finance-create-window";
+import { PromotionCreateWindow } from "@/components/features/growth/ad-campaigns/promotion-create-window";
 import { AdSaleCreateWindow } from "@/components/features/growth/ad-sales/ad-sale-create-window";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { useAdSalesChannels } from "@/components/features/growth/ad-sales/use-ad-sales-channels";
@@ -14,5 +16,7 @@ function PayLeadsCreateWindow({ onClose }: { onClose: () => void }) {
 export function CreateWindows({ kind, slot, onClose }: { kind: CreateKind; slot: CreateSlot | null; onClose: () => void }) {
   if (kind === "sale") return <AdSaleCreateWindow slot={slot} onClose={onClose} />;
   if (kind === "pay-leads") return <PayLeadsCreateWindow onClose={onClose} />;
+  if (kind === "mutual-promotion") return <PromotionCreateWindow slot={slot} onClose={onClose} />;
+  if (kind === "finance") return <FinanceCreateWindow onClose={onClose} />;
   return null;
 }
