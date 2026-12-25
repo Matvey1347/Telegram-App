@@ -2,6 +2,7 @@ import type { OperationsNotificationItem } from "@telegram-system/shared";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { NotificationRow } from "./notification-row";
+import { notificationCopy } from "./v2/notification-copy";
 
 export type NotificationPanelState = {
   items: OperationsNotificationItem[];
@@ -12,10 +13,10 @@ export type NotificationPanelState = {
   loadingMore: boolean;
 };
 
-function NotificationSkeletons() {
+function NotificationSkeletons({ label }: { label: string }) {
   return (
     <div
-      aria-label="Loading notifications"
+      aria-label={label}
       className="divide-y divide-neutral-800"
     >
       {[0, 1, 2, 3].map((item) => (
@@ -35,30 +36,33 @@ function NotificationSkeletons() {
 /** Rows of the bell window with loading, error, empty and paging states; the frame around it is the caller's. */
 export function NotificationList({
   state,
-  emptyText = "You’re all caught up. New workspace notifications will appear here.",
+  russian,
+  emptyText,
   onOpenNotification,
   onRetry,
   onLoadMore,
 }: {
   state: NotificationPanelState;
+  russian?: boolean;
   emptyText?: string;
   onOpenNotification: (notification: OperationsNotificationItem) => void;
   onRetry: () => void;
   onLoadMore: () => void;
 }) {
+  const copy = notificationCopy(russian);
   return (
     <>
-      {state.loading ? <NotificationSkeletons /> : null}
+      {state.loading ? <NotificationSkeletons label={copy.loading} /> : null}
       {state.error ? (
         <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
           <p className="text-sm font-medium text-white">
-            Notifications could not be loaded.
+            {copy.loadError}
           </p>
           <p className="mt-1 text-xs text-neutral-500">
-            Your unread badge is kept separate.
+            {copy.loadErrorHint}
           </p>
           <Button variant="secondary" className="mt-4" onClick={onRetry}>
-            Retry
+            {copy.retry}
           </Button>
         </div>
       ) : null}
@@ -70,7 +74,7 @@ export function NotificationList({
             aria-hidden="true"
           />
           <p className="text-sm text-neutral-300">
-            {emptyText}
+            {emptyText ?? copy.empty}
           </p>
         </div>
       ) : null}
@@ -79,6 +83,7 @@ export function NotificationList({
             <NotificationRow
               key={notification.id}
               notification={notification}
+              russian={russian}
               onOpen={onOpenNotification}
             />
           ))
@@ -88,10 +93,10 @@ export function NotificationList({
           {state.paginationError ? (
             <div>
               <p className="mb-2 text-xs text-rose-300">
-                More notifications could not be loaded.
+                {copy.moreError}
               </p>
               <Button variant="secondary" onClick={onLoadMore}>
-                Retry
+                {copy.retry}
               </Button>
             </div>
           ) : state.hasMore ? (
@@ -100,11 +105,11 @@ export function NotificationList({
               disabled={state.loadingMore}
               onClick={onLoadMore}
             >
-              {state.loadingMore ? "Loading…" : "Load more"}
+              {state.loadingMore ? copy.loadingMore : copy.loadMore}
             </Button>
           ) : (
             <p className="text-xs text-neutral-600">
-              End of recent activity
+              {copy.end}
             </p>
           )}
         </div>

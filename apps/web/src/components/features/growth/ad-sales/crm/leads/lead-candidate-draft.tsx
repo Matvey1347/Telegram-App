@@ -11,18 +11,20 @@ import { useQualificationText } from "./qualification-copy";
 export function LeadCandidateDraft({
   draft,
   pending,
+  copyBlocked,
   onPatch,
   onCopy,
 }: {
   draft: LeadCandidateDraftView;
   pending: boolean;
+  /** The last copy of this draft was refused or failed. */
+  copyBlocked: boolean;
   onPatch: (action: LeadCandidateDraftPatch["action"], text?: string) => void;
   onCopy: () => Promise<void>;
 }) {
   const t = useQualificationText();
   const [text, setText] = useState(draft.text);
   const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
   const changed = text !== draft.text;
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
@@ -103,10 +105,9 @@ export function LeadCandidateDraft({
           variant="secondary"
           disabled={pending || changed || !draft.canCopy}
           onClick={() => {
-            setCopyError(false);
             void onCopy()
               .then(() => setCopied(true))
-              .catch(() => setCopyError(true));
+              .catch(() => undefined);
           }}
         >
           {t("Copy approved message")}
@@ -133,7 +134,7 @@ export function LeadCandidateDraft({
           )}
         </p>
       ) : null}
-      {copyError ? (
+      {copyBlocked ? (
         <p role="alert" className="text-xs text-amber-200">
           {t(
             "Copy blocked. Reload current source, contact and approval state.",
