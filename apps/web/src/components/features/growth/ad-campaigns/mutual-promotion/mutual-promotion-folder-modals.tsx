@@ -21,6 +21,9 @@ import {
 } from "@/lib/query-keys";
 import { Button, ErrorState, FormError, FormField, Input, Modal } from "@/components/ui/primitives";
 import { MutualPromotionFolderFormModal } from "./mutual-promotion-folder-form-modal";
+import { FolderWizard } from "./v2/folder-wizard";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import type { PromotionKind } from "../cross-promotion-create-steps";
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
 import { useAppToast } from "@/providers/toast-provider";
@@ -47,13 +50,16 @@ export type PromotionFolderFlow =
 export function MutualPromotionFolderModals({
   flow,
   onBack,
+  onKind,
   onClose,
 }: {
   flow: PromotionFolderFlow;
   onBack?: () => void;
+  onKind?: (kind: PromotionKind) => void;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const v2 = useIsV2();
   const { setProgress } = useAppToast();
   const displayCurrency = useFinanceValuationCurrency();
   const [formOpen, setFormOpen] = useState(flow.kind === "create");
@@ -282,7 +288,23 @@ export function MutualPromotionFolderModals({
       : null;
   return (
     <>
-      {formOpen ? (
+      {formOpen && v2 && !editingFolder ? (
+        <FolderWizard
+          key={workspaceTimezone}
+          initialDraftId={flow.kind === "create" ? flow.initialDraftId : undefined}
+          timezone={workspaceTimezone}
+          channels={channelsQuery.data ?? []}
+          accounts={accountsQuery.data ?? []}
+          resourcesLoading={meQuery.isLoading || channelsQuery.isLoading || accountsQuery.isLoading}
+          resourcesError={meQuery.isError || channelsQuery.isError || accountsQuery.isError}
+          onKind={onKind}
+          onClose={() => {
+            setFormOpen(false);
+            onClose();
+          }}
+          onSubmit={(payload) => saveMutation.mutateAsync(payload).then(() => undefined)}
+        />
+      ) : formOpen ? (
         <MutualPromotionFolderFormModal
           key={`${editingFolder?.id ?? "new"}:${workspaceTimezone}`}
           open

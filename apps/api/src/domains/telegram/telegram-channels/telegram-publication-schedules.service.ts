@@ -29,6 +29,7 @@ import {
 } from './telegram-publication-schedule-times';
 
 import { readTelegramPublicationCalendar } from './telegram-publication-calendar-read';
+import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from '../telegram-ad-sales/telegram-ad-sales-reservation';
 
 const scheduleInclude = {
   icon: true,
@@ -37,6 +38,7 @@ const scheduleInclude = {
   channelAssignments: { select: { channelId: true } },
   _count: { select: { channelAssignments: true } },
 };
+
 @Injectable()
 export class TelegramPublicationSchedulesService {
   constructor(
@@ -423,15 +425,19 @@ export class TelegramPublicationSchedulesService {
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     includeReservations = true,
+    /** Marks the slots sold without a post yet; only for those who may see the sales. */
+    includeSales = false,
   ) {
     const mode = includeReservations ? 'reservations' : 'slots';
-    return (await this.readOccurrences(userId, query, mode)).result;
+    return (await this.readOccurrences(userId, query, mode, includeSales))
+      .result;
   }
 
   private async readOccurrences(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     mode: 'reservations' | 'slots' | 'dashboard',
+    includeSales = false,
   ) {
     const adsOnly = mode === 'dashboard';
     const channelIds = [
@@ -560,26 +566,24 @@ export class TelegramPublicationSchedulesService {
     const hasAdSlots = [...slotsByChannel.values()].some((slots) =>
       slots.some((slot) => slot.kind === 'AD'),
     );
-    const sold = new Set<string>(
-      mode === 'reservations' && hasAdSlots
-        ? (
-            await this.prisma.telegramAdSalePlacement.findMany({
-              where: {
-                workspaceId,
-                telegramChannelId: { in: channelIds },
-                status: {
-                  in: ['RESERVED', 'SCHEDULED', 'PUBLISHED', 'COMPLETED'],
-                },
-                deletedAt: null,
-                scheduledAt: { gte: from, lt: to },
-              },
-              select: { telegramChannelId: true, scheduledAt: true },
-            })
-          ).map(
-            (placement) =>
-              `${placement.telegramChannelId}:${placement.scheduledAt.toISOString()}`,
-          )
-        : [],
+    const placements =
+      (mode === 'reservations' && hasAdSlots) ||
+      (includeSales && slotIds.length)
+        ? await this.prisma.telegramAdSalePlacement.findMany({
+            where: {
+              workspaceId,
+              telegramChannelId: { in: channelIds },
+              status: { in: ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES },
+              deletedAt: null,
+              scheduledAt: { gte: from, lt: to },
+            },
+            select: { telegramChannelId: true, scheduledAt: true },
+          })
+        : [];
+    const sold = new Set(
+      placements.map(
+        (item) => `${item.telegramChannelId}:${item.scheduledAt.toISOString()}`,
+      ),
     );
     const result: TelegramPublicationSlotOccurrencesByChannel = {};
     const now = Date.now();
@@ -628,13 +632,15 @@ export class TelegramPublicationSchedulesService {
             time: publicationScheduleTimeForDisplay(slot.time),
             timezone,
             state:
-              reservation || (slot.kind === 'AD' && sold.has(place))
+              reservation ||
+              (mode === 'reservations' && slot.kind === 'AD' && sold.has(place))
                 ? 'OCCUPIED'
                 : Date.parse(scheduledAt) <= now
                   ? 'PAST'
                   : 'AVAILABLE',
             postId: reservation?.id ?? null,
             postTitle: reservation?.title ?? null,
+            ...(includeSales && sold.has(place) ? { adSold: true } : {}),
           });
         }
       }

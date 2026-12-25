@@ -6,7 +6,7 @@ import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -19,6 +19,7 @@ import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 import { useWakeAt } from "./use-wake-at";
+import { channelName } from "@/lib/channel-name";
 
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
@@ -32,7 +33,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
   const [week, setWeek] = useState(false);
-  const [place, setPlace] = useState<CreateSlot | null>(null);
+  const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [missed, setMissed] = useState<string | null>(null);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
@@ -55,7 +56,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
   const actionsFor = (id: string) => postableChannels.some((channel) => channel.id === id)
     ? actions : actions.filter(({ kind }) => PROMOTION_KINDS.includes(kind));
-  const titleOf = (id: string) => channels.find((channel) => channel.id === id)?.title ?? "";
+  const titleOf = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title);
   const dateText = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
   const dayName = (key: string) => key === days[0]
@@ -66,7 +67,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
   const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
 
-  const create = (slot: CreateSlot) => {
+  const create = (slot: ExactSlot) => {
     setWeek(false);
     // The screen can be older than the slot, so every press checks the clock.
     const late = new Date(slot.at) <= new Date();
@@ -107,11 +108,12 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
           {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined} style={{ gridColumn: across(index, { lane: 0, span: board.lanes[index] }) }}>{board.labels[index]}</span>)}
           {board.rows.map(({ channelId, cells }, row) => {
             const channel = channels.find(({ id }) => id === channelId)!;
+            const name = channelName(channel.title);
             return [
               <span key={channelId} className={styles.who} style={{ gridRow: row + 2 }}>
-                <Tooltip content={channel.title}>
-                  <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={channel.title}>
-                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} />
+                <Tooltip content={name}>
+                  <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={name}>
+                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
                   </Link>
                 </Tooltip>
               </span>,
@@ -130,8 +132,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                       const time = channelLocalTime(at, timezone);
                       const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
                       return (
-                        <Tooltip key={at} className={styles.tipHost} content={`${channel.title}, ${time}: ${state}`}>
-                          <button type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={`${channel.title}, ${time}: ${state}`}
+                        <Tooltip key={at} className={styles.tipHost} content={`${name}, ${time}: ${state}`}>
+                          <button type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={`${name}, ${time}: ${state}`}
                             disabled={!actionsFor(channelId).length} onClick={() => create({ channelId, at })}>
                             {mode === "all" && <small>{time}</small>}
                             {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
@@ -141,7 +143,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                     })}
                     {cell.past.map((at) => {
                       const time = channelLocalTime(at, timezone);
-                      const text = `${channel.title}, ${time}: ${ru ? "время прошло" : "the time has passed"}`;
+                      const text = `${name}, ${time}: ${ru ? "время прошло" : "the time has passed"}`;
                       return (
                         <Tooltip key={at} className={styles.tipHost} content={text}>
                           <span role="img" className={styles.entry} data-tone="past" aria-label={text}>{mode === "all" && <small>{time}</small>}</span>
@@ -169,7 +171,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       )}
       {createPortal(
         <CreateSheet
-          id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)}
+          id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)} slot={place}
           title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
           actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}

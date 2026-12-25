@@ -53,7 +53,6 @@ export function channelFigures(channel: TelegramChannel) {
   const schedule = preview?.bookingSchedule;
   const owned = Boolean(channel.adminLinks?.length);
   const connection = preview?.systemBotConnection;
-  const stats = channel.sourceHealth?.syncIncludeChannelStats;
   return {
     owned,
     currency,
@@ -61,6 +60,9 @@ export function channelFigures(channel: TelegramChannel) {
     subscribers: preview?.audience?.subscribersCount ?? channel.currentSubscribersCount ?? null,
     month: preview?.audienceTrend?.metrics.subscribers ?? null,
     payback: paybackOf(economics),
+    // The two parts of `payback.spent`, each counted the way `channelSpend` counts it.
+    purchase: channelSpend(economics?.purchasePrice, 0),
+    adSpend: channelSpend(0, economics?.adSpend),
     conversionUnavailable: Boolean(economics?.conversionUnavailable),
     rateMissing: Boolean(economics?.rateNote || pricing?.rateNote),
     priceCurrency: pricing?.currency || currency,
@@ -72,22 +74,29 @@ export function channelFigures(channel: TelegramChannel) {
     pending: schedule?.pendingJoinRequests ?? null,
     viewRate: preview?.audience?.viewRate ?? null,
     reactionRate: preview?.audience?.reactionRate ?? null,
-    stale: Boolean(stats?.isStale && stats.autoSyncEnabled),
   };
 }
 
 export type ChannelFigures = ReturnType<typeof channelFigures>;
 export type ChannelSort = "subscribers" | "payback" | "decline" | "content";
 
-export function sortChannels(channels: readonly TelegramChannel[], sort: ChannelSort) {
-  const rank = ({ subscribers, payback, month, contentUntil }: ChannelFigures) => ({
-    subscribers: subscribers == null ? 1 : -subscribers,
-    payback: payback.state === "percent" ? -payback.percent : 1,
-    decline: month?.percentChange ?? Number.MAX_SAFE_INTEGER,
+export type SortDirection = "asc" | "desc";
+/** The order a field opens with: the biggest audience, payback and decline first, the shortest stock of posts first. */
+export const DEFAULT_DIRECTION: Record<ChannelSort, SortDirection> = { subscribers: "desc", payback: "desc", decline: "desc", content: "asc" };
+
+/** A channel whose figure is unknown stays at the end in both directions. */
+export function sortChannels(channels: readonly TelegramChannel[], sort: ChannelSort, direction = DEFAULT_DIRECTION[sort]) {
+  const value = ({ subscribers, payback, month, contentUntil }: ChannelFigures) => ({
+    subscribers,
+    payback: payback.state === "percent" ? payback.percent : null,
+    decline: month?.percentChange == null ? null : -month.percentChange,
     content: contentUntil ? Date.parse(contentUntil) : 0,
   })[sort];
+  const sign = direction === "asc" ? 1 : -1;
   return channels
-    .map((channel) => ({ channel, rank: rank(channelFigures(channel)) }))
-    .sort((a, b) => a.rank - b.rank || a.channel.title.localeCompare(b.channel.title))
+    .map((channel) => ({ channel, value: value(channelFigures(channel)) }))
+    .sort((a, b) => (a.value == null || b.value == null
+      ? Number(a.value == null) - Number(b.value == null)
+      : sign * (a.value - b.value)) || a.channel.title.localeCompare(b.channel.title))
     .map(({ channel }) => channel);
 }

@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { Plus, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import type {
   SupportBotView,
   SupportProduct,
@@ -12,14 +12,14 @@ import type {
 import { CardMenuLink } from "@/components/ui/card-actions-menu";
 import { ErrorState } from "@/components/ui/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
-import { Button, PageHeader, Row, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
+import { AddButton, Button, PageHeader, Row, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
 import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
 import { SystemBotProfile } from "../system-bot-profile";
-import { TelegramSupportInbox } from "../telegram-support-inbox";
 import { useSystemBot } from "../use-system-bot";
 import { ManagedBotCard, SystemBotCardV2 } from "./bot-card-v2";
+import { SupportInboxV2 } from "./support-inbox-v2";
 import { botAvatarUrl, botName, botPurpose, botStatus, userName } from "./bot-presentation";
 
 export type BotsV2Props = {
@@ -79,6 +79,7 @@ export function BotsV2(props: BotsV2Props) {
     <div className="space-y-4">
       <PageHeader
         title={ru ? "Боты" : "Telegram Bots"}
+        action={tab === "bots" ? <AddButton label={ru ? "Подключить бота" : "Connect bot"} onClick={onConnect} /> : undefined}
         menu={{
           label: ru ? "Ещё" : "More",
           children: (
@@ -104,13 +105,9 @@ export function BotsV2(props: BotsV2Props) {
         ]}
       />
       {tab === "support" ? (
-        <TelegramSupportInbox product={product} onProduct={onProduct} />
+        <SupportInboxV2 product={product} onProduct={onProduct} />
       ) : (
         <>
-          <Button className="w-full" onClick={onConnect}>
-            <Plus size={18} aria-hidden />
-            {ru ? "Подключить бота" : "Connect bot"}
-          </Button>
           <div>
             {systemRuntime ? (
               <BotRow
@@ -129,7 +126,12 @@ export function BotsV2(props: BotsV2Props) {
             ) : system.overview.isError ? (
               <ErrorState text="Could not load system bot analytics." onRetry={() => void system.overview.refetch()} />
             ) : null}
-            <QueryContentState
+            {!bots.length && !botsQuery.isLoading && !botsQuery.isError ? (
+              // Nothing to list: one line, and only once it is known there is no system bot either.
+              !systemRuntime && system.overview.isSuccess ? (
+                <p className="text-sm text-neutral-400">{ru ? "Подключённых ботов пока нет." : "No connected bots yet."}</p>
+              ) : null
+            ) : <QueryContentState
               isLoading={botsQuery.isLoading}
               isError={botsQuery.isError}
               isEmpty={!bots.length}
@@ -158,7 +160,7 @@ export function BotsV2(props: BotsV2Props) {
                   />
                 );
               })}
-            </QueryContentState>
+            </QueryContentState>}
           </div>
         </>
       )}

@@ -3,10 +3,16 @@ import type { DashboardAdPlacement, DashboardPublication, TelegramPublicationSlo
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CreateWindowHost } from "@/components/layout/v2/create-window-host";
 import { DayBoard } from "./day-board";
+import { buildBoard } from "./day-board-model";
 import { calendarItems, shortFormat } from "./day-calendar-model";
 import type { DayCalendar } from "./use-day-calendar";
 
+vi.mock("@/components/layout/v2/create-windows", () => ({
+  CreateWindows: ({ kind, slot }: { kind: string; slot: { channelId: string; at: string } | null }) =>
+    <div role="dialog" aria-label={`window ${kind}`}>{slot?.channelId} {slot?.at}</div>,
+}));
 const access = vi.hoisted(() => ({ isOwner: true, permissionKeys: [] as string[] }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws", access } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => null, useI18n: () => ({ t: (key: string) => key }) }));
@@ -22,7 +28,7 @@ const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => (
 const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT"): DashboardPublication =>
   ({ id, channelId: "city", title: id, kind, status: "SCHEDULED", at: at(time), managedPostId: id });
 
-function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")]) {
+function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], shell = false) {
   const onOpenSale = vi.fn();
   const now = over.now ?? new Date(at("11:20"));
   vi.setSystemTime(now);
@@ -31,7 +37,7 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
-  } as unknown as DayCalendar} /></QueryClientProvider>);
+  } as unknown as DayCalendar} /></QueryClientProvider>, shell ? { wrapper: ({ children }) => <CreateWindowHost pathname="/">{children}</CreateWindowHost> } : undefined);
   return onOpenSale;
 }
 const columns = () => screen.queryAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
@@ -301,6 +307,20 @@ describe("day board", () => {
     ]);
   });
 
+  it("opens the sale of a free slot over the main page, with its channel and time, and keeps the post a page", async () => {
+    window.history.replaceState(null, "", "/new");
+    show({}, undefined, undefined, true);
+    fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
+    const sheet = screen.getByRole("dialog", { name: "today, 18:30" });
+    expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
+    ]);
+    expect(within(sheet).getByRole("button", { name: "navigation.create.mutual" })).toBeVisible();
+    fireEvent.click(within(sheet).getByRole("button", { name: "navigation.create.sale" }));
+    expect(await screen.findByRole("dialog", { name: "window sale" })).toHaveTextContent("city 2026-12-22T18:30:00.000Z");
+    expect(window.location.pathname).toBe("/new");
+  });
+
   it("warns about another ad's top and does not offer the place without the right to create", () => {
     access.isOwner = false;
     show({}, [ad({ topMinutes: 180, publishedAt: null })]);
@@ -544,6 +564,75 @@ it("shows a VP that came out late in the week at its planned time, like the day 
   expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["10:10"]);
 });
 
+it.each([
+  ["came out late, in the minute of another ad slot", { at: at("10:12"), scheduledAt: at("10:10") }, ["10:10", "10:12"], "10:10"],
+  ["has no known plan and a slot of another minute", { at: at("10:12") }, ["10:10"], "10:12"],
+] as const)("puts a VP that %s in the same column of the day and row of the week", async (_, times, marked, expected) => {
+  // The server marks every slot the post took: the planned one and the one it came out in.
+  const slots = { city: marked.map((time) => ({ ...slot(time, "OCCUPIED"), postId: "swap" })) };
+  const swap: DashboardPublication = { ...post("swap", "10:12", "VP"), status: "PUBLISHED", ...times };
+  reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [swap], adSlotsByChannel: slots });
+  reads.occurrences.mockResolvedValue([]);
+  show({ slots }, [], [swap]);
+  const board = buildBoard({ mode: "ads", day: "2026-12-22", timezone: "UTC", now: new Date(at("11:20")), channelIds: ["city"], items: [swap], slots });
+  expect(board.labels.filter((_label, index) => board.rows[0].cells[index].items.length)).toEqual([expected]);
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  await week.findByLabelText(/10:12, VP swap/);
+  const rows = week.getAllByRole("row").filter((row) => within(row).queryByLabelText(/10:12, VP swap/));
+  expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([expected]);
+});
+
+it("shows a channel without a photo by one initial, like the rest of the board", () => {
+  show({ channels: [{ id: "city", title: "Big City" }] } as unknown as Partial<DayCalendar>, [], []);
+  expect(screen.getByRole("link", { name: "Big City" })).toHaveTextContent(/^B$/);
+});
+
+it("checks the clock when a slot or a custom time is pressed, not when the week was opened", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [], adSlotsByChannel: { city: [slot("12:00"), slot("18:30")] } });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  const noon = await week.findByRole("button", { name: /12:00.*free/ });
+  fireEvent.click(week.getByRole("button", { name: /Custom time/ }));
+  fireEvent.change(week.getByLabelText("Time"), { target: { value: "12:15" } });
+  vi.setSystemTime(new Date(at("12:01")));
+  fireEvent.click(noon);
+  expect(screen.queryByRole("dialog", { name: "today, 12:00" })).toBeNull();
+  expect(week.getByRole("alert")).toHaveTextContent("12:00 has already passed");
+  expect(week.queryByRole("button", { name: /12:00.*free/ })).toBeNull();
+  vi.setSystemTime(new Date(at("12:16")));
+  fireEvent.click(week.getByRole("button", { name: "Continue" }));
+  expect(screen.queryByRole("dialog", { name: "today, 12:15" })).toBeNull();
+  expect(week.getByRole("button", { name: "Continue" })).toBeDisabled();
+  fireEvent.click(week.getByRole("button", { name: /18:30.*free/ }));
+  expect(screen.getByRole("dialog", { name: "today, 18:30" })).toBeVisible();
+});
+
+it("warns that a custom time is taken by a slot or a publication and still lets the owner continue", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [], publications: [post("evening", "20:00")], adSlotsByChannel: { city: [slot("12:00", "OCCUPIED"), slot("18:30")] },
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  await week.findByText("20:00");
+  fireEvent.click(week.getByRole("button", { name: /Custom time/ }));
+  const pick = (value: string) => fireEvent.change(week.getByLabelText("Time"), { target: { value } });
+  for (const free of ["18:30", "19:00"]) {
+    pick(free);
+    expect(week.queryByRole("status")).toBeNull();
+  }
+  for (const taken of ["20:00", "12:00"]) {
+    pick(taken);
+    expect(week.getByRole("status")).toHaveTextContent("already taken");
+  }
+  fireEvent.click(week.getByRole("button", { name: "Continue" }));
+  expect(screen.getByRole("dialog", { name: "today, 12:00" })).toBeVisible();
+});
+
 it("checks the clock when a slot of the week is pressed and keeps both 03:30 of an autumn night", async () => {
   const night = (time: string) => `2026-10-25T${time}:00.000Z`;
   const slots = ["00:30", "01:30"].map((time) => ({ ...slot(time), slotId: "night", scheduledAt: night(time) }));
@@ -559,6 +648,7 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
   expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["03:30"]);
   vi.setSystemTime(new Date(night("01:31")));
   fireEvent.click(free);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("alert")).toHaveTextContent("03:30 has already passed");
+  // The week stays open and says it itself; the choice of what to create does not open.
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(week.getByRole("alert")).toHaveTextContent("03:30 has already passed");
 });

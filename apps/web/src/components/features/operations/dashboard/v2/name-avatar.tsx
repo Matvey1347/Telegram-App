@@ -11,7 +11,7 @@ export function initials(name: string) {
 /** The colour that always belongs to the same name. */
 export const nameHue = (name: string) => Array.from(name).reduce((sum, char) => (sum * 31 + char.codePointAt(0)!) % 360, 7);
 
-/** A photo, or initials on a colour that always belongs to the same name. Channels are square, people round. */
+/** A photo, or initials on a colour that always belongs to the same name. Always a circle; a channel differs by its darker placeholder. */
 export function NameAvatar({ name, photoUrl, channel = false }: { name: string; photoUrl?: string | null; channel?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
@@ -19,7 +19,7 @@ export function NameAvatar({ name, photoUrl, channel = false }: { name: string; 
       {photoUrl && photoUrl !== failedUrl
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={photoUrl} alt="" loading="lazy" onError={() => setFailedUrl(photoUrl)} />
-        : initials(name).slice(0, 1)}
+        : channel ? initials(name).slice(0, 1) : initials(name)}
     </span>
   );
 }

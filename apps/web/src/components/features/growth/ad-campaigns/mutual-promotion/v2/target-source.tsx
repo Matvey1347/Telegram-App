@@ -1,0 +1,54 @@
+"use client";
+
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { CrossPromotionTargetInput } from "@telegram-system/shared";
+import { promosApi, type Promo, type TelegramInviteLinkOption } from "@/lib/api";
+import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
+import { usePromoChoices } from "../../promo-picker";
+
+export type TargetSource = {
+  promos: Promo[] | undefined;
+  /** The chosen promo with its whole text, never the short list item. */
+  promo?: Promo;
+  link?: TelegramInviteLinkOption;
+  loading: boolean;
+  failed: boolean;
+};
+
+const isUsable = (promo: Promo) => !promo.isClient && !promo.archivedAt && promo.status !== "archived";
+
+/** Mounted for the whole life of the window: the post and link must be ready even when their step was never opened. */
+export function TargetSourceLoader({ target, onDefault, onSource }: {
+  target: CrossPromotionTargetInput;
+  onDefault: (channelId: string, patch: Partial<CrossPromotionTargetInput>) => void;
+  onSource: (channelId: string, source: TargetSource) => void;
+}) {
+  const { telegramChannelId: channelId, promoId, inviteLinkId } = target;
+  const choices = usePromoChoices(channelId, true);
+  const detail = useQuery({
+    queryKey: ["cross-promotion", "promo-detail", promoId],
+    queryFn: () => promosApi.get(promoId as string),
+    enabled: Boolean(promoId),
+    staleTime: 30_000,
+  });
+  const options = useTelegramInviteLinkOptions({ channelId, selectedId: inviteLinkId });
+  const link = options.links.find((item) => item.id === inviteLinkId);
+  const promo = promoId ? detail.data : undefined;
+  const firstPromoId = choices.data?.find(isUsable)?.id;
+  useEffect(() => {
+    // "" means not chosen yet, null means "decide later".
+    if (promoId === "" && firstPromoId) onDefault(channelId, { promoId: firstPromoId });
+  }, [channelId, firstPromoId, onDefault, promoId]);
+  const defaultLinkId = options.initialLink?.id;
+  useEffect(() => {
+    if (!inviteLinkId && defaultLinkId) onDefault(channelId, { inviteLinkId: defaultLinkId });
+  }, [channelId, defaultLinkId, inviteLinkId, onDefault]);
+  const loading = choices.isLoading || options.initialLoading || Boolean(promoId && detail.isLoading);
+  const failed = choices.isError || detail.isError || Boolean(options.error);
+  const promos = choices.data;
+  useEffect(() => {
+    onSource(channelId, { promos: promos?.filter((item) => isUsable(item) || item.id === promoId), promo, link, loading, failed });
+  }, [channelId, failed, link, loading, onSource, promo, promoId, promos]);
+  return null;
+}

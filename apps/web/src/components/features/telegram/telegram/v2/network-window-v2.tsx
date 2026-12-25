@@ -13,6 +13,7 @@ import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { networkName } from "./network-name";
 import { NetworkFiguresV2 } from "./network-figures-v2";
 import { type ChannelText, useChannelText } from "./use-channel-text";
+import { channelName } from "@/lib/channel-name";
 
 export type NetworkCandidate = { id: string; title: string };
 
@@ -76,7 +77,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
           const count = member.currentSubscribersCount ?? member.subscribersCount;
           return full
             ? <ChannelRowV2 key={member.id} channel={full} onOpen={({ id }) => setChannelId(id)} />
-            : <ActionRow key={member.id} title={member.title} caption={count == null ? undefined : `${num(count)} ${subscribers(count)}`} href={`/telegram/channels/${member.id}`} />;
+            : <ActionRow key={member.id} title={channelName(member.title)} caption={count == null ? undefined : `${num(count)} ${subscribers(count)}`} href={`/telegram/channels/${member.id}`} />;
         })}
         {network.canEdit && candidates ? (
           <MembersEditor key={`${members}/${network.excludedTelegramChannelIds?.join()}`} network={network} candidates={candidates} text={text} onSave={onSave} saving={saving} />

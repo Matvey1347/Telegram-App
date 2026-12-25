@@ -1,4 +1,6 @@
 import "@/components/ui/v2/dialog-test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +11,7 @@ import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
 import { paybackOf, sortChannels } from "./channel-figures";
 import { testChannel } from "./channel-fixture";
 import { ChannelListV2 } from "./channel-list-v2";
+import { ChannelAvatarV2 } from "./channel-parts";
 import { ChannelsHeadV2 } from "./channels-head-v2";
 
 vi.mock("./channel-windows-v2", () => ({
@@ -25,17 +28,16 @@ const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Actio
 const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
 
 describe("ChannelCardV2", () => {
   it("shows people, requests, reactions, payback, three prices, content and autopilot", () => {
     const shown = text(card());
     expect(shown).toContain("1,200");
-    expect(shown).toContain("Waiting to join: 7");
+    expect(shown).toContain("7 requests");
     expect(shown).toContain("−50 in 30 days");
     expect(shown).toContain("Views: 12.5%Reactions: 1.4%");
-    expect(shown).toContain("Payback50%");
-    expect(shown).toContain("earned 500 ₴ of 1,000 ₴. To break even: 4 ads");
+    expect(shown).toContain("Spent1,000 ₴Payback50%Earned500 ₴To break even4 ads");
     expect(shown).toContain("24 hours120 ₴600 views48 hours150.5 ₴750 viewsNo deletionno price1 of 3 posts");
     expect(shown).not.toMatch(/72|Forever|1\/24|2\/48/);
     expect(shown).toMatch(/content until Jan 10/);
@@ -46,7 +48,7 @@ describe("ChannelCardV2", () => {
   it("speaks Russian with the right plural", () => {
     render(<I18nProvider initialLocale="ru"><ChannelCardV2 channel={testChannel("1", {}, {}, { estimatedAdsRemaining: 22 })} onOpen={vi.fn()} {...actions} /></I18nProvider>);
     const shown = text(screen.getByRole("article"));
-    expect(shown).toContain("До окупаемости ещё 22 рекламы");
+    expect(shown).toContain("До окупаемости22 рекламы");
     expect(shown).toMatch(/24 часа.*48 часов.*Без удаления/);
   });
 
@@ -65,11 +67,38 @@ describe("ChannelCardV2", () => {
     expect(shown).not.toMatch(/Waiting|Views|Reactions|hours/);
   });
 
-  it("says why the money may be incomplete and that the statistics are old", () => {
+  it("says in one short phrase that nothing was invested, so the tile does not cut it", () => {
+    render(<I18nProvider initialLocale="ru"><ChannelCardV2 channel={testChannel("1", {}, {}, { paybackPercent: null, adSpend: 0 })} onOpen={vi.fn()} {...actions} /></I18nProvider>);
+    expect(text(screen.getByRole("article"))).toContain("Окупаемостьне былоЗаработано");
+  });
+
+  it("says on hover, tap and Enter what the money was spent on", async () => {
+    card(testChannel("1", {}, {}, { adSpend: 1000, purchasePrice: 2400 }));
+    const spent = screen.getByRole("button", { name: /^Spent/ });
+    expect(spent).toHaveTextContent("3,400 ₴");
+    expect(document.body).not.toHaveTextContent("Buying the channel");
+    await userEvent.hover(spent);
+    expect(text(document.body)).toContain("Advertising1,000 ₴Buying the channel2,400 ₴");
+    await userEvent.unhover(spent);
+    expect(spent).toHaveAttribute("aria-expanded", "false");
+    await userEvent.pointer({ keys: "[TouchA]", target: spent });
+    expect(spent).toHaveAttribute("aria-expanded", "true");
+    await userEvent.pointer({ keys: "[TouchA]", target: spent });
+    expect(spent).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(spent);
+    expect(spent).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(spent).toHaveAttribute("aria-expanded", "false");
+    spent.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(spent).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("says why the money may be incomplete and nothing about old statistics", () => {
     const sourceHealth = { syncIncludeChannelStats: { isStale: true, autoSyncEnabled: true } };
     const shown = text(card(testChannel("1", { sourceHealth }, {}, { conversionUnavailable: true })));
     expect(shown).toContain("Some revenue cannot be converted to UAH: the exchange rate is missing.");
-    expect(shown).toContain("data is out of date");
+    expect(shown).not.toContain("out of date");
   });
 
   it("opens the statistics from the card and the settings from the setup progress", async () => {
@@ -83,23 +112,19 @@ describe("ChannelCardV2", () => {
     expect(onOpen).toHaveBeenLastCalledWith(channel, "settings");
   });
 
-  it("offers three windows and, under a line, the rare actions", async () => {
+  it("offers three windows and, under a line, deleting only", async () => {
     const onOpen = vi.fn();
     const channel = testChannel("1", { username: "@example" });
     card(channel, onOpen);
     await openMenu();
-    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel settings", "Channel page", "Channel posts", "Sync", "Open in Telegram", "Delete channel"]);
+    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel settings", "Delete channel"]);
     expect(screen.getByRole("separator").previousElementSibling).toHaveTextContent("Channel settings");
-    expect(screen.getByRole("menuitem", { name: "Channel page" })).toHaveAttribute("href", "/telegram/channels/1");
-    expect(screen.getByRole("menuitem", { name: "Open in Telegram" })).toHaveAttribute("href", "https://t.me/example");
     for (const [name, view] of [["Statistics", "stats"], ["Traffic sources", "sources"], ["Channel settings", "settings"]]) {
       await userEvent.click(screen.getByRole("menuitem", { name }));
       expect(onOpen).toHaveBeenLastCalledWith(channel, view);
       expect(screen.queryByRole("menu")).toBeNull();
       await openMenu();
     }
-    await userEvent.click(screen.getByRole("menuitem", { name: "Sync" }));
-    expect(actions.onSync).toHaveBeenCalledWith(channel);
   });
 
   it("walks the menu by the keyboard and gives the focus back to its button", async () => {
@@ -132,7 +157,8 @@ describe("ChannelCardV2", () => {
     cleanup();
     card(testChannel("1", {}, { canPostMessages: false }), vi.fn(), { onDelete: undefined });
     await openMenu();
-    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel page", "Sync"]);
+    expect(items()).toEqual(["Statistics", "Traffic sources"]);
+    expect(screen.queryByRole("separator")).toBeNull();
   });
 
   it("only shows the setup progress to a member who may not edit channels", () => {
@@ -141,15 +167,6 @@ describe("ChannelCardV2", () => {
     const { percent } = getOverallChannelSettingsCompletion(channel);
     expect(screen.getByRole("img", { name: `Channel setup ${percent}%` })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Channel setup/ })).toBeNull();
-  });
-
-  it("refreshes the public data of an external channel instead of a sync", async () => {
-    card(testChannel("1", { adminLinks: [], username: "@example" }));
-    await openMenu();
-    expect(screen.queryByRole("menuitem", { name: "Sync" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Channel page" })).toBeNull();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Refresh public data" }));
-    expect(actions.onRefreshPublicData).toHaveBeenCalledWith("example");
   });
 
   it("does not call missing or mixed-currency money a payback", () => {
@@ -183,6 +200,15 @@ describe("ChannelListV2", () => {
     expect(screen.getByText("stats of Channel 42")).toBeInTheDocument();
   });
 
+  it("remembers the brief list", async () => {
+    const first = render(<ChannelListV2 channels={[testChannel("1")]} {...list} />);
+    await userEvent.click(screen.getByRole("button", { name: "Brief" }));
+    first.unmount();
+    render(<ChannelListV2 channels={[testChannel("1")]} {...list} />);
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByRole("button", { name: "Detailed" })).toBeInTheDocument();
+  });
+
   it("keeps the menu of a channel in the brief list", async () => {
     render(<ChannelListV2 channels={[testChannel("1")]} {...list} />);
     await userEvent.click(screen.getByRole("button", { name: "Brief" }));
@@ -200,6 +226,37 @@ describe("ChannelListV2", () => {
     expect(sortChannels(channels, "payback").map((c) => c.id)).toEqual(["high", "low", "none"]);
     expect(sortChannels(channels, "content")[0].id).toBe("low");
   });
+});
+
+it("sorts every field both ways and keeps unknown figures at the end", () => {
+  const channels = [
+    testChannel("none", { currentSubscribersCount: null }, { audience: null, audienceTrend: null }, { paybackPercent: null, adSpend: 0 }),
+    testChannel("low", { currentSubscribersCount: 10 }, { audience: null, bookingSchedule: { lastScheduledAt: "2026-01-02T00:00:00.000Z" } }, { paybackPercent: 5 }),
+    testChannel("high", { currentSubscribersCount: 90 }, { audience: null, bookingSchedule: { lastScheduledAt: "2026-03-02T00:00:00.000Z" } }, { paybackPercent: 90 }),
+  ];
+  const ids = (...order: Parameters<typeof sortChannels> extends [unknown, ...infer Rest] ? Rest : never) => sortChannels(channels, ...order).map((c) => c.id);
+  expect(ids("subscribers")).toEqual(["high", "low", "none"]);
+  expect(ids("subscribers", "asc")).toEqual(["low", "high", "none"]);
+  expect(ids("payback", "desc")).toEqual(["high", "low", "none"]);
+  expect(ids("payback", "asc")).toEqual(["low", "high", "none"]);
+  expect(ids("content").indexOf("low")).toBeLessThan(ids("content").indexOf("high"));
+  expect(ids("content", "desc").indexOf("high")).toBeLessThan(ids("content", "desc").indexOf("low"));
+  render(<ChannelListV2 {...list} channels={channels} direction="asc" />);
+  expect(screen.getAllByRole("article").map((item) => within(item).getAllByRole("button")[0].textContent)).toEqual(["Channel low", "Channel high", "Channel none"]);
+});
+
+it("shows a channel as a circle: its photo alone, letters only while there is none", () => {
+  const { container, rerender } = render(<ChannelAvatarV2 channel={{ title: "Good News", photoUrl: "https://cdn.test/a.jpg" }} />);
+  expect(container.querySelector("[data-entity-avatar]")).toHaveAttribute("data-entity-avatar", "photo");
+  rerender(<ChannelAvatarV2 channel={{ title: "Good News", photoUrl: null }} />);
+  expect(container.querySelector("[data-entity-avatar]")).toHaveAttribute("data-entity-avatar", "fallback");
+  expect(container).toHaveTextContent("GN");
+  const css = readFileSync(resolve(__dirname, "channels-v2.module.css"), "utf8");
+  expect(css).toMatch(/\.avatar > div \{[^}]*border-radius: 50%;/);
+  // In every v2 avatar the placeholder goes away under a photo.
+  const shared = readFileSync(resolve(__dirname, "../../../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] \{ border: 0; background: none; \}/);
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] > div \{ display: none; \}/);
 });
 
 it("ranks payback by its exact value and rounds it only on the screen", () => {
@@ -229,8 +286,35 @@ describe("ChannelsHeadV2", () => {
     await open();
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Payback");
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "first: payback" }));
-    expect(head.onSort).toHaveBeenLastCalledWith("subscribers");
+    await userEvent.click(screen.getByRole("button", { name: "payback: descending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "desc");
+  });
+
+  it("turns the order of the chosen field around and says which one it is", async () => {
+    const view = render(<ChannelsHeadV2 {...head} />);
+    expect(screen.queryByRole("button", { name: /^subscribers:/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Order: descending. Change to: ascending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "asc");
+    view.rerender(<ChannelsHeadV2 {...head} direction="asc" />);
+    await userEvent.click(screen.getByRole("button", { name: "Order: ascending. Change to: descending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "desc");
+    // Not the usual order, so the page says it and offers the way back.
+    await userEvent.click(screen.getByRole("button", { name: "subscribers: ascending" }));
+    expect(head.onSort).toHaveBeenLastCalledWith("subscribers", "desc");
+    // "Few posts" opens with the shortest stock first.
+    view.rerender(<ChannelsHeadV2 {...head} sort="content" />);
+    expect(screen.getByRole("button", { name: "Order: ascending. Change to: descending" })).toBeInTheDocument();
+  });
+
+  it("puts the one add button into the tabs row, small, for each tab", () => {
+    const onAdd = vi.fn();
+    const view = render(<ChannelsHeadV2 {...head} onAdd={onAdd} />);
+    for (const [tab, name] of [["channels", "Add channel"], ["networks", "Create network"], ["accounts", "Connect account"]] as const) {
+      view.rerender(<ChannelsHeadV2 {...head} tab={tab} onAdd={onAdd} />);
+      const add = screen.getByRole("button", { name });
+      expect(add).toHaveClass("nx-add");
+      expect(add.closest("[data-v2-section-tabs]")).not.toBeNull();
+    }
   });
 
   it("sorts only the list of channels", () => {

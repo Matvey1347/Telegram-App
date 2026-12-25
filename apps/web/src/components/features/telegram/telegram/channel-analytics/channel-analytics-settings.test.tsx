@@ -59,11 +59,11 @@ async function findSettings(design: "v2" | "classic") {
   return screen.queryByRole("menuitem", { name: "Settings" });
 }
 
-it("has no settings behind «Channel page» of the menu for a member who may not edit channels", async () => {
+it("has no settings in the card menu or on the channel page for a member who may not edit channels", async () => {
   const { unmount } = show("v2", ["channels.view"], <ChannelMenuV2 channel={channel} onOpen={vi.fn()} onSync={vi.fn()} onEditAnalysis={vi.fn()} onDeleteAnalysis={vi.fn()} />);
   await userEvent.click(screen.getByRole("button", { name: /Channel 7/ }));
   expect(screen.queryByRole("menuitem", { name: "Channel settings" })).toBeNull();
-  expect(screen.getByRole("menuitem", { name: "Channel page" })).toHaveAttribute("href", "/telegram/channels/7");
+  expect(screen.getByRole("menuitem", { name: "Statistics" })).toBeInTheDocument();
   unmount();
   await openPage("v2", ["channels.view"]);
   expect(await findSettings("v2")).toBeNull();

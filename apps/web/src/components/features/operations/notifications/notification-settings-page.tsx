@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { PublicationNotificationSettings as PublicationSettingsDraft } from "@telegram-system/shared";
+import { useDeliveryCopy } from "./v2/delivery-copy";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,8 +36,7 @@ type LinkCode = {
 export function NotificationSettingsPage() {
   const queryClient = useQueryClient();
   const isV2 = useIsV2();
-  const publicationDraft = useState<PublicationSettingsDraft | null>(null);
-  const [, setPublicationDraft] = publicationDraft;
+  const copy = useDeliveryCopy();
   const [groupLink, setGroupLink] = useState<LinkCode | null>(null);
   const [accountLink, setAccountLink] = useState<LinkCode | null>(null);
   const t = useOptionalI18n()?.t;
@@ -47,9 +46,9 @@ export function NotificationSettingsPage() {
   const linkWorkspace = useRef(workspaceId);
   useEffect(() => {
     if (!workspaceId) return;
-    if (linkWorkspace.current && workspaceId !== linkWorkspace.current) { setGroupLink(null); setAccountLink(null); setPublicationDraft(null); }
+    if (linkWorkspace.current && workspaceId !== linkWorkspace.current) { setGroupLink(null); setAccountLink(null); }
     linkWorkspace.current = workspaceId;
-  }, [workspaceId, setPublicationDraft]);
+  }, [workspaceId]);
   useNotificationLinkWatch(workspaceId, "group", groupLink);
   useNotificationLinkWatch(workspaceId, "account", accountLink);
   const canManage =
@@ -103,7 +102,7 @@ export function NotificationSettingsPage() {
       <PublicationNotificationSettings
         key={workspaceId}
         workspaceId={workspaceId}
-      draftState={publicationDraft}
+        groupName={group.data?.connected ? group.data.chatTitle : undefined}
         botUsername={group.data?.botUsername}
         accountName={account.data?.connected
           ? account.data.displayName || account.data.telegramUsername?.replace(/^@?/, "@")
@@ -338,8 +337,8 @@ export function NotificationSettingsPage() {
     <AppShell>
       <div className="min-w-0 space-y-5">
         <PageHeader
-          title="Notifications"
-          subtitle="Настройте доставку уведомлений и подключите получателей в Telegram."
+          title={isV2 ? copy.title : "Notifications"}
+          subtitle={isV2 ? copy.hint : "Настройте доставку уведомлений и подключите получателей в Telegram."}
         />
         {me.isLoading ? (
           <LoadingState />
@@ -352,14 +351,13 @@ export function NotificationSettingsPage() {
           </p>
         ) : (
           isV2 ? (
-            <SettingRows
-              rows={[
-                { id: "publications", title: "Уведомления о публикациях", content: publications },
-                { id: "account", title: "Личные уведомления", caption: account.data?.connected ? account.data.displayName || account.data.telegramUsername : "Аккаунт не подключён", content: accountCard },
-                { id: "group", title: "Групповые уведомления", caption: group.data?.connected ? group.data.chatTitle : "Группа не подключена", content: groupCard },
-                { id: "bot", title: "Системный бот Nexeloq", caption: group.data?.botUsername ? `@${group.data.botUsername}` : undefined, content: botCard },
-              ]}
-            />
+            <div className="max-w-3xl space-y-4">
+              {publications}
+              <SettingRows rows={[{
+                id: "telegram", title: copy.connections,
+                content: <div className="space-y-4">{accountCard}{groupCard}{botCard}</div>,
+              }]} />
+            </div>
           ) : (
           <div className="space-y-4">
             {publications}

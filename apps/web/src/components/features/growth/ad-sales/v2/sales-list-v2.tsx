@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ComponentProps } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
-import { Bot, Plus, Trash2 } from "lucide-react";
+import { Bot, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
@@ -16,9 +16,11 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useSendPublicationConfirmation } from "../../use-send-publication-confirmation";
 import { nativeAdSalePayment } from "../ad-sale-native-payment";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
-import { adSaleClientLabel, advertiserAvatarUrl, paymentLabel, type SalesTab } from "../ad-sales-sales-tab";
+import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sales-sales-tab";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
+import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
+import { channelName } from "@/lib/channel-name";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
@@ -26,26 +28,6 @@ function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
   const agreed = sale.displayAgreedByCurrency ?? (sale.displayAgreedAmount ? [sale.displayAgreedAmount] : null);
   if (agreed) return agreed.map((money) => <span key={money.currency} className="block"><DisplayMoneyAmount money={money} /></span>);
   return <NativeMoney amount={sale.totalAgreedAmount ?? "0"} currency={sale.settlementCurrency} displayMode="code" />;
-}
-
-const PAYMENT_RU: Record<string, string> = {
-  Free: "бесплатно", "Not paid": "не оплачено", "Partially received": "получено частично", "Money received": "получено",
-};
-
-function PaymentStatus({ sale, ru }: { sale: TelegramAdSaleListItem; ru: boolean }) {
-  if (sale.status === "CANCELLED") return <StatusPill value={ru ? "отменена" : "Cancelled"} />;
-  if (isUnpaidLeadsDeal(sale)) {
-    return <>
-      <StatusPill tone="waiting" value={ru ? "заявки не оплачены" : "Not paid"} />
-      {Number(sale.totalPaidAmount || 0) > 0 && <span data-testid="leads-outstanding" className="block text-[13px]">
-        <NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
-      </span>}
-    </>;
-  }
-  if (sale.financeSkipped && sale.dealKind === "LEADS") return <StatusPill value="—" />;
-  const label = paymentLabel(sale);
-  const shown = label === "Money received" ? "Received" : label;
-  return <StatusPill tone={label === "Money received" || label === "Free" ? "paid" : "waiting"} value={ru ? PAYMENT_RU[label] : shown} />;
 }
 
 /** The prototype's one line: when, what is missing, where, how many runs, the single run's state. */
@@ -86,14 +68,11 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
     return () => window.clearInterval(timer);
   }, [props.sales]);
   const ru = i18n?.locale === "ru";
-  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channel.title]));
+  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channelName(channel.title)]));
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };
   return (
     <div className="space-y-4">
-      {props.onCreateSale && <Button className="w-full" onClick={props.onCreateSale}>
-        <Plus size={20} aria-hidden="true" />{ru ? "Продал рекламу" : "Sold an ad"}
-      </Button>}
-      {!props.embedded && <div className="flex flex-wrap items-center gap-2">
+      {!props.embedded && <div className="flex flex-wrap items-center justify-end gap-2">
         <Input value={props.search} onChange={(event) => props.onSearchChange(event.target.value)}
           placeholder="Search client" aria-label="Search deals" className="min-w-0 flex-1" />
         {props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? "Leads paid"}</Button>}
