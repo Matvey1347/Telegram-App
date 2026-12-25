@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { Eye, Smile, UserPlus } from "lucide-react";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
+import { EmptyState, ErrorState, LoadingState, MasonryGrid } from "@/components/ui/primitives";
 import { channelSpend } from "../channel-economics-summary";
 import { sortNetworksBySize } from "../telegram-overview-cards";
 import { paybackOf, pricesOf } from "./channel-figures";
@@ -141,11 +141,9 @@ export function NetworkListV2({ networks, loading, failed, openId, onOpen, chann
         <h2>{num(networks.length)} <small>{say(plural(networks.length, ["channelsV2.networkOne", "channelsV2.networkFew", "channelsV2.networkMany"], ["channelsV2.networkOne", "channelsV2.networkMany"]) as "channelsV2.networkOne")}</small></h2>
         <button type="button" className={styles.link} onClick={toggleBrief}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
       </div>
-      <div className={brief ? undefined : styles.cards}>
-        {sorted.map((network) => brief
-          ? <NetworkRowV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />
-          : <NetworkCardV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />)}
-      </div>
+      {brief
+        ? <div>{sorted.map((network) => <NetworkRowV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />)}</div>
+        : <div className={styles.columns}><MasonryGrid className={styles.cards}>{sorted.map((network) => <NetworkCardV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />)}</MasonryGrid></div>}
       {open ? <NetworkWindowV2 key={open.id} network={open} channels={channels} candidates={candidates} channelActions={channelActions} {...actions} onClose={() => onOpen(undefined)} /> : null}
     </>
   );

@@ -10,8 +10,10 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
-import { hasLinkedPlacementPost, placementProductLabel } from "../ad-placement-lifecycle";
+import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { PostMetrics } from "../ad-sale-post-metrics";
+import { AD_DEFAULT_TOP_MINUTES } from "@telegram-system/shared";
+import { chosenFormatId, formatLabel } from "../ad-format-choice";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
 import { PlacementPostComposer } from "../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../placement-post/placement-post-content";
@@ -24,6 +26,7 @@ import { withDraftTime } from "./placement-draft";
 import { placementDateText, useMinuteClock } from "./placement-rows";
 import { canCancelPlacement, placementStage, stageTone } from "./placement-stage";
 import { placementStateText } from "./sales-list-model";
+import { TopChoice } from "./top-choice";
 import { useDealMoney } from "./use-deal-money";
 import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
@@ -63,6 +66,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
   // The server leaves the post of a cancelled placement in Telegram's queue, so it has to be deleted first (9862).
   const hasPost = hasLinkedPlacementPost(placement);
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
+  const chosen = chosenFormatId(draft.telegramAdProductId, props.products);
 
   const choose = (next: Source) => {
     setSource(next);
@@ -123,10 +127,14 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
       <TimeInput aria-label={t("dealCard.placement.time")} placeholder={t("dealCard.placement.timePlaceholder")} value={draft.time}
         onChange={(event) => props.onChange({ time: event.target.value })} />
     </StepField>
-    <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips mb-2.5">
-      {formats.map((product) => <Chip key={product.id} on={product.id === draft.telegramAdProductId}
-        onClick={() => props.onChange({ telegramAdProductId: product.id })}>{adProductLabel(placementProductLabel(placement, product), locale === "ru")}</Chip>)}
-    </div>
+    {canCancelPlacement(placement) ? <div className="mb-2.5">
+      <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips">
+        {formats.map((product) => <Chip key={product.id} on={product.id === chosen} onClick={() => props.onChange({ telegramAdProductId: product.id })}>
+          {adProductLabel(product.id && product.id === chosen ? formatLabel(product.name, draft.topDurationMinutes) : product.name, locale === "ru")}</Chip>)}
+      </div>
+      {chosen && <TopChoice minutes={draft.topDurationMinutes ?? props.products.find((product) => product.id === chosen)?.topDurationMinutes ?? AD_DEFAULT_TOP_MINUTES}
+        onChange={(topDurationMinutes) => props.onChange({ topDurationMinutes })} />}
+    </div> : <StepHint>{t("dealCard.placement.formatFixed")}</StepHint>}
     </>}
     {part === "price" && <>
     <StepField label={t("dealCard.placement.price", { currency })}

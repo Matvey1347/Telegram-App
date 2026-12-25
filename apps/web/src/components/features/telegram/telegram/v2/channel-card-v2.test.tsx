@@ -37,7 +37,7 @@ describe("ChannelCardV2", () => {
     expect(shown).toContain("7 requests");
     expect(shown).toContain("−50 in 30 days");
     expect(shown).toContain("Views: 12.5%Reactions: 1.4%");
-    expect(shown).toContain("Spent1,000 ₴Payback50%Earned500 ₴To break even4 ads");
+    expect(shown).toContain("Spent 1,000 ₴Earned 500 ₴Payback50%To break even4 ads");
     expect(shown).toContain("24 hours120 ₴600 views48 hours150.5 ₴750 viewsNo deletionno price1 of 3 posts");
     expect(shown).not.toMatch(/72|Forever|1\/24|2\/48/);
     expect(shown).toMatch(/content until Jan 10/);
@@ -67,9 +67,40 @@ describe("ChannelCardV2", () => {
     expect(shown).not.toMatch(/Waiting|Views|Reactions|hours/);
   });
 
-  it("says in one short phrase that nothing was invested, so the tile does not cut it", () => {
+  it("says spent and earned by colour, with the words for a hover and a screen reader", () => {
+    card();
+    expect(screen.getByText("1,000 ₴")).toHaveAttribute("data-tone", "bad");
+    expect(screen.getByText("500 ₴")).toHaveAttribute("data-tone", "good");
+    expect(screen.getByText("Spent")).toHaveClass("sr-only");
+    expect(screen.getByText("Earned")).toHaveClass("sr-only");
+    expect(screen.getByTitle("Earned")).toHaveTextContent("500 ₴");
+  });
+
+  it("keeps no empty line for sums that are not known", () => {
+    const shown = text(card(testChannel("1", {}, {}, { conversionUnavailable: true })));
+    expect(shown).toContain("Paybackno data");
+    expect(shown).not.toMatch(/Spent|Earned/);
+    expect(screen.getByText("Payback").parentElement?.previousElementSibling).toBeNull();
+  });
+
+  it("leaves out the ads left once the channel has paid back", () => {
+    const shown = text(card(testChannel("1", {}, {}, { paybackPercent: 120, estimatedAdsRemaining: 0 })));
+    expect(shown).toContain("Payback120%");
+    expect(shown).not.toContain("To break even");
+  });
+
+  it("names the channel without its emoji on the card and in the brief row", () => {
+    const channel = testChannel("1", { title: "💝 Листівки" });
+    card(channel);
+    expect(screen.getByRole("button", { name: "Листівки" })).toHaveAttribute("title", "Листівки");
+    cleanup();
+    render(<ChannelRowV2 channel={channel} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Листівки" })).toBeInTheDocument();
+  });
+
+  it("says that nothing was invested, without a bar or ads left", () => {
     render(<I18nProvider initialLocale="ru"><ChannelCardV2 channel={testChannel("1", {}, {}, { paybackPercent: null, adSpend: 0 })} onOpen={vi.fn()} {...actions} /></I18nProvider>);
-    expect(text(screen.getByRole("article"))).toContain("Окупаемостьне былоЗаработано");
+    expect(text(screen.getByRole("article"))).toContain("Окупаемостьвложений не было");
   });
 
   it("says on hover, tap and Enter what the money was spent on", async () => {
@@ -78,7 +109,7 @@ describe("ChannelCardV2", () => {
     expect(spent).toHaveTextContent("3,400 ₴");
     expect(document.body).not.toHaveTextContent("Buying the channel");
     await userEvent.hover(spent);
-    expect(text(document.body)).toContain("Advertising1,000 ₴Buying the channel2,400 ₴");
+    expect(text(document.body)).toContain("Spent3,400 ₴Advertising1,000 ₴Buying the channel2,400 ₴");
     await userEvent.unhover(spent);
     expect(spent).toHaveAttribute("aria-expanded", "false");
     await userEvent.pointer({ keys: "[TouchA]", target: spent });
@@ -191,6 +222,13 @@ it("says that the planned content has already run out", () => {
 });
 
 describe("ChannelListV2", () => {
+  it("packs the cards by height and keeps the sorted order for the Tab key", () => {
+    render(<ChannelListV2 channels={["1", "2", "3", "4"].map((id) => testChannel(id))} {...list} />);
+    const cards = screen.getAllByRole("article");
+    expect(cards.map((item) => within(item).getByRole("button", { name: /^Channel \d$/ }).textContent)).toEqual(["Channel 1", "Channel 2", "Channel 3", "Channel 4"]);
+    for (const item of cards) expect(item.parentElement).toHaveAttribute("data-masonry-content");
+  });
+
   it("renders 100 channels without a query per card and opens one", async () => {
     // No QueryClientProvider: a card that mounted a query would throw.
     const channels = Array.from({ length: 100 }, (_, index) => testChannel(String(index)));

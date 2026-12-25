@@ -6,11 +6,11 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { claudeSessions, classifyCwd, codexSessions, DELEGATED_PROMPT } from "./usage-collect.mjs";
 
-// Tokens a coordinator may add to its first request. A new thread already starts
-// at about 52k and is past 80k once it has read the handoff, so a limit on the
-// whole prompt made every successor hand off in its first turn (#9874).
+// Tokens a coordinator may add to its start (`start` in usage-collect.mjs: about
+// 85k once the tool list has arrived). A limit on the whole prompt, or one counted
+// from before the tool list, made successors hand off within minutes (#9874, #10000).
 export const COORDINATOR_CONTEXT_LIMIT = 100_000;
-export const COORDINATOR_CONTEXT_CEILING = 180_000; // whatever the start was
+export const COORDINATOR_CONTEXT_CEILING = 200_000; // whatever the start was
 const DAY_MS = 24 * 3600 * 1000;
 // Tiers that start new executor work. Reviews, quick searches and critical
 // (publication, money) launches are never held.

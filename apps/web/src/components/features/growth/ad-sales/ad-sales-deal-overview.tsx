@@ -99,8 +99,6 @@ export type DealOverviewProps = {
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
   selectedAdvertiserId: string | null;
-  /** The advertiser chosen in this draft, kept by the modal so it outlives the card. */
-  pickedAdvertiser?: import("@telegram-system/shared").TelegramAdvertiser | null;
   /** The client was chosen, typed or cleared here and waits for «Save». */
   clientChanged?: boolean;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;

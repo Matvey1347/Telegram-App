@@ -6,12 +6,15 @@ import { Pencil } from "lucide-react";
 import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/primitives";
 import { publicWebEnvironment } from "@/config/public-env";
 import { placementProductLabel } from "./ad-placement-lifecycle";
+import { chosenFormatId } from "./ad-format-choice";
 import { commonAdSaleFormats } from "./ad-sale-placement-draft";
 import { useDealText } from "../use-deal-text";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export type AdSaleApplyAllChanges = {
   formatName?: string;
+  /** Minutes on top for every placement still ahead. */
+  topMinutes?: number;
   date?: string;
   time?: string;
   /** Only these placements; every placement without it. */
@@ -60,10 +63,9 @@ export function AdSaleDealPlacementActions({
   );
   const commonSelectedFormat = useMemo(() => {
     const names = sale.placements.map((placement) => {
-      const productId = drafts.find((draft) => draft.id === placement.id)?.telegramAdProductId;
-      const product = productsByChannelId[placement.telegramChannelId]?.find(
-        (item) => item.id === productId,
-      );
+      const products = productsByChannelId[placement.telegramChannelId] ?? [];
+      const chosen = chosenFormatId(drafts.find((draft) => draft.id === placement.id)?.telegramAdProductId ?? "", products);
+      const product = products.find((item) => item.id === chosen);
       return product ? placementProductLabel(placement, product) : "";
     });
     return formats.some((format) => format.name === names[0]) && names.every((name) => name === names[0])
