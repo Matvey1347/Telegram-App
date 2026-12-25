@@ -42,12 +42,15 @@ type Tab = (typeof TABS)[number];
 /** Channel analytics in the v2 design: the classic blocks, one tab at a time. */
 export function ChannelAnalyticsV2({
   id,
+  settingsAllowed,
   queries,
   report,
   syncMutation,
   manualMetricsMutation,
 }: {
   id: string;
+  /** Without the right to edit the channel there are no settings. */
+  settingsAllowed: boolean;
   queries: ReturnType<typeof useChannelAnalyticsQueries>;
   report: ReturnType<typeof useChannelAnalyticsReport>;
 } & ReturnType<typeof useChannelAnalyticsMutations>) {
@@ -86,11 +89,13 @@ export function ChannelAnalyticsV2({
           label: "Channel actions",
           children: (
             <>
-              <CardMenuAction
-                label="Settings"
-                icon={<Settings size={17} />}
-                onClick={() => queries.setChannelSettingsOpen(true)}
-              />
+              {settingsAllowed ? (
+                <CardMenuAction
+                  label="Settings"
+                  icon={<Settings size={17} />}
+                  onClick={() => queries.setChannelSettingsOpen(true)}
+                />
+              ) : null}
               <CardMenuAction
                 label={
                   latestSnapshot
