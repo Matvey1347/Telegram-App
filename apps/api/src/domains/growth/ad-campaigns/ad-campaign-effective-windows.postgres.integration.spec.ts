@@ -6,6 +6,7 @@ import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
 import { buildAdCampaignPageIdQuery } from './ad-campaign-list-query';
+import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 
 const connectionString = process.env.INVITE_LINKS_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -51,8 +52,29 @@ integration('campaign invite windows in PostgreSQL', () => {
         joinedCount: 0, pendingCount, configurationToken,
       },
     });
-  const attributed = async (id: string) =>
-    (await campaignDetailMetrics(prisma(), await db.adCampaign.findUniqueOrThrow({ where: { id } }))).analytics.attributedCount;
+  const rates = { convertCurrency: (amount: number) => Promise.resolve(amount), getRate: () => 1 };
+  const listed = async (id: string) => {
+    const list = await new AdCampaignListReadService(
+      prisma(),
+      { resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId) } as never,
+      {
+        prepareRateSource: () => Promise.resolve(rates),
+        prepareHistoricalRateSources: (_: string, dates: Date[]) =>
+          Promise.resolve(new Map(dates.map((date) => [date.toISOString(), rates]))),
+      } as never,
+    ).findAll('user', { displayCurrency: 'UAH' });
+    return list.items.find((item) => item.id === id)!.analytics;
+  };
+  /** What the campaign shows. The list, the campaign card and its per-link analytics must agree on it. */
+  const attributed = async (id: string) => {
+    const { analytics } = await campaignDetailMetrics(prisma(), await db.adCampaign.findUniqueOrThrow({ where: { id } }));
+    const { joinedCount, requestedCount, attributedCount } = analytics;
+    expect(await listed(id)).toMatchObject({ joinedCount, requestedCount, attributedCount });
+    // `requests` of a link already includes the people who joined. A campaign whose link moved on has no rows.
+    if (analytics.linkFunnels.length)
+      expect(analytics.linkFunnels.reduce((sum, row) => sum + (row.requests ?? 0), 0)).toBe(attributedCount);
+    return attributedCount;
+  };
 
   it('counts everything the link brought when only one campaign ever had it', async () => {
     const only = await campaign('single', '2026-12-07');
