@@ -4,6 +4,8 @@ import { join } from 'node:path';
 const root = join(__dirname, '../../prisma/migrations');
 // Prisma runs one migration file as one transaction.
 const since = '20261224';
+// Written to all the time, so a scan under an exclusive lock is felt.
+const busy = 'TelegramAdSalePlacement';
 
 describe('staged constraints', () => {
   it('validates a NOT VALID constraint in a later migration, not in the same transaction', () => {
@@ -14,7 +16,10 @@ describe('staged constraints', () => {
           .split('\n')
           .filter((line) => !line.startsWith('--'))
           .join('\n');
-        return /NOT VALID/.test(sql) && /VALIDATE CONSTRAINT/.test(sql);
+        return (
+          new RegExp(`"${busy}"[^;]*NOT VALID`).test(sql) &&
+          new RegExp(`"${busy}" VALIDATE CONSTRAINT`).test(sql)
+        );
       });
     expect(together).toEqual([]);
   });
