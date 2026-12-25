@@ -3,7 +3,6 @@
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
 .head h2 { margin: 8px auto 8px 0; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
 .link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-blue-300); font-size: 15px; font-weight: 550; cursor: pointer; }
-.more { display: flex; margin-inline: auto; }
 .days { display: flex; gap: 6px; margin-bottom: 10px; }
 .days button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: pointer; }
 .days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }
@@ -12,7 +11,6 @@
 .grid { position: relative; display: grid; grid-template-columns: 40px repeat(var(--n), minmax(44px, 1fr)); gap: 4px; margin: 0 -2px; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; }
 .grid[data-mode="all"] { grid-template-columns: 40px repeat(var(--n), minmax(52px, 1fr)); }
 .time { color: var(--color-neutral-500); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
-.time[data-current] { color: var(--nx-ink); font-weight: 640; }
 .corner, .who { position: sticky; left: -2px; z-index: 1; background: var(--nx-paper); }
 .corner, .who { box-shadow: -2px 0 0 var(--nx-paper), 4px 0 0 var(--nx-paper); }
 .who { display: block; width: 40px; padding: 5px 2px; }
