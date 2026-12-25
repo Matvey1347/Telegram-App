@@ -50,6 +50,7 @@ export function AdSalesCheckoutDialogs({
   submitAdSale,
   submitting = false,
   initialAdvertiser,
+  modalScope,
 }: {
   adSaleModalOpen: boolean;
   setAdSaleModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -69,6 +70,8 @@ export function AdSalesCheckoutDialogs({
   /** True while the sale is being created: shows the modal loader. */
   submitting?: boolean;
   initialAdvertiser?: ComponentProps<typeof AdSaleModal>["initialAdvertiser"];
+  /** Keeps this window apart from another one mounted for the same client. */
+  modalScope?: string;
 }) {
   const workspaceId = typeof window === "undefined" ? undefined : localStorage.getItem("selected-workspace-id") ?? undefined;
   const draftsQuery = useQuery({
@@ -80,7 +83,7 @@ export function AdSalesCheckoutDialogs({
   return (
     <>
       <BackgroundModalMount
-        id={`ad-sale:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${initialAdvertiser?.id ?? "new"}`}
+        id={`ad-sale:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${initialAdvertiser?.id ?? "new"}${modalScope ? `:${modalScope}` : ""}`}
         open={adSaleModalOpen}
         onClose={() => setAdSaleModalOpen(false)}
       >
