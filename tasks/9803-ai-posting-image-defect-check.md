@@ -56,3 +56,15 @@ estimate: 2
   `cmy20i1bb000y0cpm41z3wot0`, `cmy20imxq00170cpm0lzhqci0`,
   `cmy20ktns002a0cpmukqn4v32`, `cmy20mc7o002z0cpmbm8utm61`. Посты в канал не
   создавались и не публиковались.
+
+## Почему задача запускалась повторно (2026-12-25)
+
+Код в main, пункты 1–3 приёмки пройдены. Открытый черновик PR #2101 (другая
+задача, issue #2096) живёт в ветке `r9803-ai-posting-bot-preview`, поэтому
+диспетчер считал его работой по 9803 и слал `finish` вместо проверяющего. Теперь
+черновик не держит задачу в `accepting`. Регрессия: `dispatch.test.mjs`,
+«a draft PR with the number of an accepting task».
+
+- Повторно прошёл `telegram-ai-posting-image.service.spec.ts` (65 тестов).
+- Прод 2026-12-25: `/api/health` отдаёт версию `3f25cc2c7`, в ней есть PR #2089.
+- Проверяющему осталось сверить записи выше и поставить `done`.

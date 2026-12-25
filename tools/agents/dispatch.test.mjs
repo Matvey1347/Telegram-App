@@ -203,6 +203,17 @@ test("stage 2 builds use free slots when few stage 1 builds are ready, and wait 
   assert.ok(!ids.includes(2), "stage 2 waits while a stage 1 backlog fills the slots");
 });
 
+test("a draft PR with the number of an accepting task does not hold its verification", () => {
+  for (const [id, pr] of [[7, { head: "r7-other-work" }], [12, { head: "t3/other-work", title: "R12 · Other work" }]]) {
+    const lanes = (status, draft) => plan({ tasks: [t(id, status)], threads: [], prs: [{ ...pr, draft }], load: 1 }).launch.map((l) => l.lane);
+    assert.deepEqual(lanes("accepting", true), ["verify"]);
+    // A ready PR is unmerged work of the task, and a draft still belongs to unfinished work.
+    assert.deepEqual(lanes("accepting", false), ["finish"]);
+    assert.deepEqual(lanes("queued", true), ["finish"]);
+    assert.deepEqual(lanes("in_progress", true), ["finish"]);
+  }
+});
+
 test("build and finish attempts do not park a task that reached accepting", () => {
   const now = Date.parse("2026-12-22T07:00:00Z");
   const tasks = [{ id: 1, status: "accepting", title: "t" }];
