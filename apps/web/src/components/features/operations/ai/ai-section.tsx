@@ -61,7 +61,7 @@ export function AiSection({
             {v2 ? (
               <SectionTabs
                 label={t("AI sections")}
-                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: tab.href, active: tab.id === active }))}
+                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: `/ai?tab=${tab.id}`, active: tab.id === active }))}
                 trailing={trailing?.(context)}
               />
             ) : <div className="flex flex-wrap items-center justify-between gap-2">
