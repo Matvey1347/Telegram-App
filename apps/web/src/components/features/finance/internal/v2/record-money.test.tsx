@@ -90,6 +90,30 @@ it("keeps a received amount the member typed, but not one the form filled in", (
   expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(9);
 });
 
+it.each([
+  ["Expense", "Income", "From account", "Record expense", "expense"],
+  ["Income", "Expense", "To account", "Record income", "income"],
+])("keeps the selected account after %s → %s → Transfer and back", async (first, other, accountGroup, action, kind) => {
+  if (first === "Income") tab(first);
+  type("Amount", "12.5");
+  fireEvent.click(screen.getByRole("button", { name: /Wallet/ }));
+  const day = new Date().getDate() === 15 ? "16" : "15";
+  fireEvent.click(screen.getByText(/^\d\d\.\d\d\.\d{4}$/));
+  fireEvent.click(screen.getByRole("button", { name: day }));
+  fireEvent.change(screen.getByPlaceholderText("Description"), { target: { value: "Test note" } });
+
+  tab(other);
+  tab("Transfer");
+  tab(first);
+  expect(pressed(accountGroup)).toContain("Wallet");
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(12.5);
+  expect(screen.getByPlaceholderText("Description")).toHaveValue("Test note");
+  fireEvent.click(screen.getByRole("button", { name: action }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({
+    type: kind, accountId: "Wallet", amount: 12.5, description: "Test note", date: expect.stringMatching(new RegExp(`-${day}$`)),
+  })));
+});
+
 describe("a transfer between currencies", () => {
   const amount = (name: string) => screen.getByRole("spinbutton", { name });
   const save = () => fireEvent.click(screen.getAllByRole("button", { name: "Transfer" }).at(-1)!);

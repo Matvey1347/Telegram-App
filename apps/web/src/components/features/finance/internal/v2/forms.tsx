@@ -215,6 +215,8 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   const firstTo = initial || to ? undefined : start.find(a => a.id !== (from || start[0]?.id))?.id;
   useEffect(() => { if (firstFrom) setValue("fromAccountId", firstFrom); }, [firstFrom, setValue]);
   useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
+  // Defaults are useful within the transfer, but must not overwrite an account carried from another tab.
+  const [chosen, setChosen] = useState({ from: Boolean(tab?.values.transfer?.fromAccountId), to: Boolean(tab?.values.transfer?.toAccountId) });
   const different = fromCurrency !== toCurrency;
   // A saved fee or FX conversion is already an explicit receipt.
   const [manualReceipt, setManualReceipt] = useState(Boolean(tab?.values.transfer?.toAmount || initial && (initial.fromCurrency !== initial.toCurrency ||
@@ -226,7 +228,8 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
     tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
-      transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
+      transfer: { ...getValues(), fromAccountId: chosen.from ? getValues("fromAccountId") : "",
+        toAccountId: chosen.to ? getValues("toAccountId") : "", toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
     action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
       <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
@@ -234,10 +237,10 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
       {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
       <input type="hidden" {...register("fromAccountId", { required: true })} />
       <Accounts label={t("moneyForm.fromAccount")} accounts={choices} value={from}
-        choose={key => setValue("fromAccountId", key, { shouldValidate: true })} />
+        choose={key => { setChosen(current => ({ ...current, from: true })); setValue("fromAccountId", key, { shouldValidate: true }); }} />
       <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
       <Accounts label={t("moneyForm.toAccount")} accounts={choices} value={to}
-        choose={key => setValue("toAccountId", key, { shouldValidate: true })} />
+        choose={key => { setChosen(current => ({ ...current, to: true })); setValue("toAccountId", key, { shouldValidate: true }); }} />
       <fieldset><legend>{t("moneyForm.received")}</legend>
         <MoneyInput hidden big={false} label={t("moneyForm.received")} currency={toCurrency}
           placeholder={different ? undefined : t("moneyForm.sameAmount")}
