@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
@@ -37,6 +38,12 @@ export function AiSection({
 }) {
   const t = useAiText();
   const v2 = useIsV2();
+  const search = useSearchParams();
+  const tabHref = (tab: AiSectionTab) => {
+    const params = new URLSearchParams(search.toString());
+    params.set("tab", tab);
+    return `/ai?${params}`;
+  };
   const me = useQuery({
     queryKey: authKeys.me(),
     queryFn: authApi.me,
@@ -61,7 +68,7 @@ export function AiSection({
             {v2 ? (
               <SectionTabs
                 label={t("AI sections")}
-                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: tab.href, active: tab.id === active }))}
+                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: tabHref(tab.id), active: tab.id === active }))}
                 trailing={trailing?.(context)}
               />
             ) : <div className="flex flex-wrap items-center justify-between gap-2">

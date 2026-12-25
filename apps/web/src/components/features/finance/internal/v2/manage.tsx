@@ -1,25 +1,21 @@
 import { useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Landmark, Plus } from "lucide-react";
-import { IconAvatar } from "@/components/icons/icon-avatar";
+import { Plus } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
-import { accountsApi, type Account, type TransactionCategory, type Transfer } from "@/lib/api";
+import type { Account, TransactionCategory, Transfer } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { accountKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
-import type { AccountScope } from "../account-groups";
-import { useAccountTotal } from "../finance-account-total";
 import type { FinanceOverview } from "../internal-finance-overview";
 import { FinancePagination } from "../finance-pagination";
-import { Amount, nativeBalance } from "./accounts";
+import { AccountList, Amount, nativeBalance } from "./accounts";
 import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
 import { FilterChips } from "./filters";
-import { Detail, Figures, Heading, Window, WindowRow } from "./window";
+import { categoryName } from "./names";
+import { Detail, EntityIcon, Figures, Heading, Window, WindowRow } from "./window";
 import styles from "./money.module.css";
 
 type Props = { model: FinanceOverview; onClose: () => void };
-const plus = <span className={styles.icon}><Plus size={20} /></span>;
+const plus = <span className={styles.icon}><Plus /></span>;
 
 function State({ query, empty }: { query: { error: unknown; isLoading: boolean }; empty: boolean }) {
   const { t } = useI18n();
@@ -28,50 +24,32 @@ function State({ query, empty }: { query: { error: unknown; isLoading: boolean }
   return empty ? <p className="py-3 text-[13px] text-neutral-500">{t("money.empty")}</p> : null;
 }
 
-/** Totals and the list of accounts by owner, archive included. */
-export function AccountsWindow({ model: m, onClose, onOperations }: Props & { onOperations: (account: Account) => void }) {
+/** The accounts of the chosen owner or the archive; the balance above follows the same choice. */
+export function Accounts({ model: m, onOperations }: { model: FinanceOverview; onOperations: (account: Account) => void }) {
   const { t } = useI18n();
-  const [scope, setScope] = useState<AccountScope>("all");
-  const [page, setPage] = useState({ page: 1, pageSize: 100 });
   const [chosen, choose] = useState<Account>();
-  const { amounts, total, unavailable } = useAccountTotal(scope);
-  const query = { ...page, scope };
-  const accounts = useQuery({
-    queryKey: accountKeys.accountPage(query, m.displayCurrency),
-    queryFn: () => accountsApi.listPage({ ...query, displayCurrency: m.displayCurrency }),
-    enabled: Boolean(m.displayCurrency),
-    placeholderData: keepPreviousData,
-  });
-  const archived = scope === "archived";
+  const { accounts, accountScope: scope } = m;
+  // The accounts of the previous choice never stand under the name and the total of the next one.
+  const loading = accounts.isLoading || accounts.isPlaceholderData;
+  const items = loading ? [] : accounts.data?.items ?? [];
   const names = [t("money.scopeAll"), t("money.scopeMine"), t("money.scopeSystem"), t("money.scopeArchived")];
-  const title = t("money.totals");
-  const balance = (item: Account) => item.displayBalance ?? nativeBalance(item);
-  const value = (item: Account) => {
-    const money = balance(item);
-    return money ? <span className={"shrink-0 whitespace-nowrap" + (Number(money.amount) < 0 ? " text-rose-300" : "")}><Amount money={money} /></span> : undefined;
-  };
-  const rows = [...accounts.data?.items ?? []].sort((a, b) => Number(balance(b)?.amount ?? 0) - Number(balance(a)?.amount ?? 0));
-  return <Window title={title} onClose={onClose}>
-    <SegmentedControl ariaLabel={title} value={scope} onChange={next => { setScope(next); setPage({ ...page, page: 1 }); }}
-      options={(["all", "mine", "system", "archived"] as const).map((id, i) => ({ value: id, label: names[i] }))} />
-    <div className="h-2" />
-    <Figures rows={[[t("money.total"), total.data ? amounts.map(money => <span className="block" key={money.currency}><Amount money={money} /></span>)
-      : total.isError ? unavailable : "—"]]} />
-    <State query={accounts} empty={!rows.length} />
-    {rows.map(item => <WindowRow key={item.id} title={accountDisplayName(item)} value={value(item)} onClick={() => choose(item)}
-      icon={item.iconPresentation ? <IconAvatar className="!size-10 !rounded-full" bordered={false} icon={item.iconPresentation} label={item.name} />
-        : <span className={styles.icon}><Landmark size={19} strokeWidth={1.6} /></span>} />)}
-    {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching} state={page} setState={setPage} />}
-    {!archived && <div className="mt-3"><WindowRow icon={plus} title={t("money.createAccount")} onClick={() => m.setEditor({ kind: "account" })} /></div>}
+  const balance = chosen && (chosen.displayBalance ?? nativeBalance(chosen));
+  return <>
+    <div className="mt-4 mb-1"><SegmentedControl ariaLabel={t("money.accounts")} value={scope}
+      onChange={next => { m.setAccountScope(next); m.setAccountPage(page => ({ ...page, page: 1 })); }}
+      options={(["all", "mine", "system", "archived"] as const).map((id, i) => ({ value: id, label: names[i] }))} /></div>
+    <State query={{ error: accounts.error, isLoading: loading }} empty={!items.length} />
+    <AccountList key={scope} items={items} complete={(accounts.data?.pagination.totalPages ?? 1) <= 1} onOpen={choose} />
+    {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching} state={m.accountPage} setState={m.setAccountPage} />}
+    {scope !== "archived" && <div className="mt-3"><WindowRow icon={plus} title={t("money.createAccount")} onClick={() => m.setEditor({ kind: "account" })} /></div>}
     {chosen && <Detail title={accountDisplayName(chosen)} onClose={() => choose(undefined)}
-      // The previous list stays on the screen while another one loads, so the account itself says where it is.
       remove={!chosen.isActive ? { label: t("money.restore"), onClick: () => m.restoreAccount.mutate(chosen.id) }
         : { label: t("money.archive"), onClick: () => m.archiveAccount.mutate(chosen.id) }}
       edit={{ caption: t("money.accountParts"), onClick: () => m.setEditor({ kind: "account", item: chosen }) }}>
-      <Figures rows={[[t("money.balance"), value(chosen) ?? "—"]]} />
+      <Figures rows={[[t("money.balance"), balance ? <span className={Number(balance.amount) < 0 ? "text-rose-300" : ""}><Amount money={balance} /></span> : "—"]]} />
       <WindowRow title={t("money.accountOperations")} value={chosen.transactionStats?.count} onClick={() => onOperations(chosen)} />
     </Detail>}
-  </Window>;
+  </>;
 }
 
 export function TransfersWindow({ model: m, onClose }: Props) {
@@ -103,20 +81,20 @@ export function TransfersWindow({ model: m, onClose }: Props) {
   </Window>;
 }
 
-export function CategoriesWindow({ model: m, onClose }: Props) {
+export function Categories({ model: m }: { model: FinanceOverview }) {
   const { t } = useI18n();
   const [chosen, choose] = useState<TransactionCategory>();
   const groups = [["expense", t("money.expenses"), t("money.addExpenseCategory")], ["income", t("money.incomes"), t("money.addIncomeCategory")]] as const;
   const edit = (item: TransactionCategory) => m.setEditor({ kind: "category", item });
-  return <Window title={t("money.categories")} onClose={onClose}>
+  return <>
     {(m.currentCategories.error || m.currentCategories.isLoading) && <State query={m.currentCategories} empty={false} />}
     {groups.map(([type, title, add]) => {
       const items = (m.categories ?? []).filter(item => item.type === type);
       return <section key={type} aria-label={title}>
         <Heading>{title}</Heading>
         {!m.currentCategories.error && !m.currentCategories.isLoading && <State query={m.currentCategories} empty={!items.length} />}
-        {items.map(item => <WindowRow key={item.id} title={item.name} onClick={() => item.isSystem ? edit(item) : choose(item)}
-          icon={<IconAvatar className="!size-10 !rounded-full" bordered={false} label={item.name} icon={item.iconPresentation} />}
+        {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={() => item.isSystem ? edit(item) : choose(item)}
+          icon={<EntityIcon label={categoryName(item, t)} icon={item.iconPresentation} />}
           value={item.isSystem ? <span className="text-[13px] font-medium">{t("money.system")}</span> : undefined} />)}
         <button type="button" className={styles.add} onClick={() => { m.setCategoryType(type); m.setEditor({ kind: "category" }); }}>{add}</button>
       </section>;
@@ -124,5 +102,5 @@ export function CategoriesWindow({ model: m, onClose }: Props) {
     {chosen && <Detail title={chosen.name} onClose={() => choose(undefined)}
       remove={{ label: t("money.deleteCategory"), onClick: () => m.setDeleting({ kind: "category", item: chosen }) }}
       edit={{ caption: t("money.categoryParts"), onClick: () => edit(chosen) }} />}
-  </Window>;
+  </>;
 }

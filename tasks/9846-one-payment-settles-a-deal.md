@@ -3,7 +3,7 @@ id: 9846
 title: "Записанная оплата закрывает сделку, без доплаты за разницу"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 5
 depends: []
 links:
