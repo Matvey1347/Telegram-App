@@ -20,7 +20,7 @@ import { WorkspaceMembersSection } from "@/components/features/workspace/workspa
 import { WorkspaceSelectorSettings } from "@/components/features/workspace/workspace-selector-settings";
 import { useI18n } from "@/providers/i18n-provider";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { SettingRows, type SettingRow } from "@/components/ui/v2/setting-rows";
+import { useWorkspaceText } from "./use-workspace-text";
 
 import { OperationLinks } from "./operation-links";
 
@@ -35,6 +35,7 @@ export function WorkspaceSettingsPage() {
 function WorkspaceSettings() {
   const { t } = useI18n();
   const isV2 = useIsV2();
+  const { text } = useWorkspaceText();
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const workspaceAccess = me.data?.workspace.access;
@@ -122,7 +123,7 @@ function WorkspaceSettings() {
           </div>
           <div className="min-w-0 flex-1">
             <label className="mb-1 block text-sm text-neutral-300">
-              Workspace name
+              {text("common.workspace.name")}
             </label>
             <Input
               value={workspaceName}
@@ -132,7 +133,7 @@ function WorkspaceSettings() {
         </div>
         <div>
           <label className="mb-1 block text-sm text-neutral-300">
-            Workspace timezone
+            {text("common.workspace.timezone")}
           </label>
           <TimezoneSelect
             value={workspaceTimezone}
@@ -146,7 +147,7 @@ function WorkspaceSettings() {
               onClick={() => setWorkspaceDeleteOpen(true)}
               disabled={deleteWorkspaceMutation.isPending}
             >
-              Delete
+              {text("common.workspace.delete")}
             </Button>
             <Button
               onClick={() =>
@@ -162,26 +163,18 @@ function WorkspaceSettings() {
                 workspaceMutation.isPending
               }
             >
-              Save
+              {text("common.workspace.save")}
             </Button>
           </div>
         </div>
       </div> : null}
     </>
   );
-  const members = <WorkspaceMembersSection embedded />;
-  const rows: SettingRow[] = [
-    { id: "workspace", title: "Workspace", caption: me.data?.workspace.name, content: <div className="space-y-4">{workspaceFields}</div> },
-    ...(canViewMembers ? [{ id: "members", title: "Team and roles", caption: "Members, roles and access", content: members }] : []),
-    { id: "notifications", title: "Notifications", caption: "Telegram delivery and recipients", href: "/settings/notifications" },
-    { id: "profile", title: "Profile", caption: "Name, password and appearance", href: "/account" },
-  ];
-
   return (
     <>
       <PageHeader
-        title="Settings"
-        subtitle="People, access, automation and workspace settings in one place."
+        title={text("common.workspace.title")}
+        subtitle={text("common.workspace.subtitle")}
       />
       {me.isLoading ? <LoadingState /> : null}
       {isV2 && me.data ? (
@@ -191,7 +184,7 @@ function WorkspaceSettings() {
           effectivePermissionKeys: workspaceAccess?.permissionKeys,
         }} />
       ) : null}
-      {isV2 ? <SettingRows rows={rows} /> : <div className="space-y-4">
+      <div className="space-y-4">
         <Card>
           <div className="space-y-4">
             {workspaceFields}
@@ -199,10 +192,10 @@ function WorkspaceSettings() {
         </Card>
         {canViewMembers ? (
           <section>
-            {members}
+            <WorkspaceMembersSection embedded />
           </section>
         ) : null}
-      </div>}
+      </div>
       <ConfirmDeleteModal
         open={workspaceDeleteOpen}
         onClose={() => setWorkspaceDeleteOpen(false)}
