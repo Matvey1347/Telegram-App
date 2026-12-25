@@ -918,3 +918,28 @@ it("does not send a creative's post after the client was changed", async () => {
   await question("Where is the post?");
   expect(props.onSubmit).not.toHaveBeenCalled();
 });
+
+it("does not leave the post step with a creative that needs a link and has none", async () => {
+  const user = userEvent.setup();
+  vi.spyOn((await import("@/lib/api")).promosApi, "listPage").mockResolvedValue({ items: [
+    { id: "cr2", title: "Template", text: "Join {{invite_link}}", imageUrls: [], buttonRows: [] }] } as never);
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await user.click(button("Leads"));
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  await next();
+  await question("How much per lead?");
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
+  await next();
+  await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  await waitFor(() => expect(button("Saved creative")).toBeEnabled());
+  await user.click(button("Saved creative"));
+  await user.click(await screen.findByRole("option", { name: "Template" }));
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("still has a place for the link");
+  await question("Where is the post?");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});

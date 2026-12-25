@@ -1,3 +1,6 @@
+import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
+import { postLinks, sameLink } from "./v2/new-sale/post-link";
+
 /** The client's link a leads deal advertises, chosen for one client. */
 export type AdSaleClientLink = {
   advertiserId: string;
@@ -28,7 +31,7 @@ export function ownLinkCount(choice: AdSaleClientLink, placementKeys: string[]) 
   return placementKeys.filter((key) => ownLink(choice, key, placementKeys.length) !== undefined).length;
 }
 
-/** Who buys, and the link they gave: `mixed` is a shared post for publications with different links. */
+/** Who buys, and the link they gave. `mixed`: the publications that share the post have different links. */
 export type CreativeClient = { advertiserId: string | null; linkId?: string; mixed?: boolean };
 
 /** The client of the publications that share one post. */
@@ -43,22 +46,26 @@ export function creativeClient(
   return { advertiserId, linkId: ids.size === 1 ? linkId : undefined, mixed: ids.size > 1 };
 }
 
-export const creativeKey = (client: CreativeClient) =>
-  `${client.advertiserId ?? ""}|${client.mixed ? "mixed" : (client.linkId ?? "")}`;
+/** What a creative is copied for. There is none for `mixed`: one post cannot carry different links. */
+export const creativeKey = (client: CreativeClient) => `${client.advertiserId ?? ""}|${client.linkId ?? ""}`;
 
-/** A post copied from a creative for another buyer or link would advertise the wrong one. */
-export function hasStaleCreative(sale: {
+/** Why a post copied from a creative would advertise something other than the link the deal is paid for. */
+export function creativeProblem(sale: {
   leads: boolean;
   postMode: "shared" | "individual" | "none";
   clientLink: AdSaleClientLink | null | undefined;
   selectedAdvertiserId: string | null;
-  placements: Array<{ key: string; managedPostDraft?: { promoId?: string; creativeFor?: string } | null }>;
+  placements: Array<{ key: string; managedPostDraft?: PlacementManagedPostDraft | null }>;
 }) {
-  if (!sale.leads || sale.postMode === "none") return false;
+  if (!sale.leads || sale.postMode === "none") return null;
   const keys = sale.placements.map((placement) => placement.key);
-  return sale.placements.some(({ key, managedPostDraft: post }) => {
-    if (!post?.promoId) return false;
+  for (const { key, managedPostDraft: post } of sale.placements) {
+    if (!post?.promoId) continue;
     const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId, sale.postMode === "individual" ? [key] : keys, keys.length);
-    return post.creativeFor !== creativeKey(client);
-  });
+    if (client.mixed) return "newSale.creativeMixedLinks" as const;
+    if (post.creativeFor !== creativeKey(client) || (client.linkId && !post.creativeLink)) return "newSale.creativeStale" as const;
+    const links = post.creativeLink ? postLinks(post) : [];
+    if (links.length && !links.some((link) => sameLink(link, post.creativeLink!))) return "newSale.creativeLinkOpen" as const;
+  }
+  return null;
 }

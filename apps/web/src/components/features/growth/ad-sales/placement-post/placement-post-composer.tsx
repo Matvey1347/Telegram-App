@@ -22,6 +22,8 @@ export type PlacementManagedPostDraft = {
   promoId?: string;
   /** The buyer and link the creative was copied for; never sent. */
   creativeFor?: string;
+  /** The address of that link: the post must lead there. Never sent. */
+  creativeLink?: string;
 };
 
 export function PlacementPostComposer({

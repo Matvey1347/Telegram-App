@@ -24,7 +24,6 @@ import { hasPlacementPostContent } from "../../placement-post/placement-post-con
 import { saleImportOwner, useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { ClientLinkChoice } from "./client-link-choice";
 import { restorePosts } from "./kept-posts";
-import { hasStaleCreative } from "../../ad-sale-client-link";
 import { PostStep, type PostChoice } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem, type SaleStepId } from "./sale-problems";
@@ -198,8 +197,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       channels={channels} timezone={timezone} onAccount={chooseAccount} onEdit={onEdit} />,
       sale.externalSale ? { question: t("newSale.question.received") } : undefined)]),
     ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} onCreative={() => setChoice("ready")} workspaceId={background?.workspaceId || selectedWorkspace()}
-      bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }} />,
-      { validate: () => hasStaleCreative(sale) ? t("newSale.creativeStale") : undefined })]),
+      bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }} />)]),
   ];
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}

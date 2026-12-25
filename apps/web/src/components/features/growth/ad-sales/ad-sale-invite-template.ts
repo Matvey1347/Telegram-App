@@ -11,6 +11,7 @@ export function renderAdSaleInviteLink(
   const post = { ...draft, ...renderPromoInviteLink(draft, inviteLinkUrl) };
   delete post.promoId;
   delete post.creativeFor;
+  delete post.creativeLink;
   return post;
 }
 

@@ -2,6 +2,7 @@ import { isExternalAdSaleClientContact } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { isValidZonedDateTimeInput } from "@/lib/features/growth/telegram-ad-sales";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
+import { creativeProblem } from "../../ad-sale-client-link";
 import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
 import type { NewSale } from "./shared";
@@ -41,7 +42,7 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
       if (!sale.accountId) return "newSale.problem.account";
       return isValidZonedDateTimeInput(sale.paymentDate, sale.paymentTime) ? null : "newSale.problem.paidAt";
     case "post":
-      return sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft &&
-        promoContainsInviteToken(item.managedPostDraft) && !item.inviteLinkUrl?.trim()) ? "newSale.problem.link" : null;
+      return creativeProblem(sale) ?? (sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft &&
+        promoContainsInviteToken(item.managedPostDraft) && !item.inviteLinkUrl?.trim()) ? "newSale.problem.link" : null);
   }
 }

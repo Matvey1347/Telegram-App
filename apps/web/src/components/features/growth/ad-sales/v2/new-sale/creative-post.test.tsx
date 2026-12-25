@@ -72,16 +72,15 @@ it("asks which link to replace when there are several, and changes nothing by it
   expect(post()).toBe("sport|Run https://t.me/+one or https://t.me/+client");
 });
 
-it("leaves the creative's link in a post shared by placements with different links", async () => {
+it("copies no creative into a post shared by placements with different links", async () => {
   renderWithI18n(<Picker mixed />);
-  await choose("Food");
-  expect(post()).toBe("food|Join https://t.me/+old");
-  expect(screen.getByText(/different links/)).toBeVisible();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Turn on separate posts");
+  expect(screen.getByRole("button", { name: "Saved creative" })).toBeDisabled();
 });
 
 it("never sends the creative's id as part of the post", () => {
-  const draft = { title: "t", text: "x", imageUrls: [], buttonRows: [], promoId: "food" };
-  expect(renderAdSaleInviteLink(draft, "")).not.toHaveProperty("promoId");
+  const draft = { title: "t", text: "x", imageUrls: [], buttonRows: [], promoId: "food", creativeFor: "dima|a", creativeLink: "https://t.me/+a" };
+  for (const own of ["promoId", "creativeFor", "creativeLink"]) expect(renderAdSaleInviteLink(draft, "")).not.toHaveProperty(own);
 });
 
 it("asks for the creative again after the client's link changes, and then puts the new one", async () => {

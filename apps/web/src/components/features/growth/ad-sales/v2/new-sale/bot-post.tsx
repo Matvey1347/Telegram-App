@@ -85,7 +85,7 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
     {way === "bot" && (!received || waiting || editing || leads || flow.error) && <BotPost flow={flow} bot={bot} received={received} />}
     {draft && (received || editing) && <div ref={top} className="pt-3">
       {received && <p role="status" className="mb-2 flex items-center gap-2 text-[15px] font-[600] text-blue-300"><Check size={18} aria-hidden />{t("newSale.postReady")}</p>}
-      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={next => changeByHand({ ...next, promoId: draft.promoId, creativeFor: draft.creativeFor })} />
+      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={next => changeByHand({ ...next, promoId: draft.promoId, creativeFor: draft.creativeFor, creativeLink: draft.creativeLink })} />
         : <TelegramPostPreview {...preview} text={draft.text} plainText={draft.plainText} formattedHtml={draft.formattedHtml} imageUrls={draft.imageUrls}
           mediaItems={draft.mediaItems} buttonRows={draft.buttonRows} captionLengthMax={4_096} messageLengthMax={4_096} />}
       <Button variant="secondary" className="mt-3 w-full" onClick={edit}>{t(editing ? "newSale.editDone" : "newSale.editPost")}</Button>
