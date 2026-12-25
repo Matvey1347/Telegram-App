@@ -27,6 +27,7 @@ const channelsV2 = {
   "channelsV2.spent": "Spent",
   "channelsV2.spentAds": "Advertising",
   "channelsV2.spentPurchase": "Buying the channel",
+  "channelsV2.tileNone": "none",
   "channelsV2.earned": "Earned",
   "channelsV2.toBreakEven": "To break even",
   "channelsV2.paidBackAlready": "paid back",

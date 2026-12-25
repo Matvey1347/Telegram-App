@@ -61,7 +61,7 @@ export function ChannelMoneyV2({ figures, text }: { figures: ChannelFigures; tex
       <span className={styles.tiles}>
         <span>
           <small>{say("channelsV2.payback")}</small>
-          <b>{known ? `${num(payback.percent)}%` : say(payback.state === "none" ? "channelsV2.nothingInvested" : "channelsV2.noData")}</b>
+          <b>{known ? `${num(payback.percent)}%` : say(payback.state === "none" ? "channelsV2.tileNone" : "channelsV2.noData")}</b>
           <Meter payback={payback} label={say("channelsV2.payback")} />
         </span>
         <span>

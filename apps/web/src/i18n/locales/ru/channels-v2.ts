@@ -29,6 +29,7 @@ const channelsV2 = {
   "channelsV2.spent": "Потрачено",
   "channelsV2.spentAds": "Реклама",
   "channelsV2.spentPurchase": "Покупка канала",
+  "channelsV2.tileNone": "не было",
   "channelsV2.earned": "Заработано",
   "channelsV2.toBreakEven": "До окупаемости",
   "channelsV2.paidBackAlready": "окупился",

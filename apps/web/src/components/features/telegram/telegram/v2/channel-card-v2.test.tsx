@@ -64,6 +64,11 @@ describe("ChannelCardV2", () => {
     expect(shown).not.toMatch(/Waiting|Views|Reactions|hours/);
   });
 
+  it("says in one short phrase that nothing was invested, so the tile does not cut it", () => {
+    render(<I18nProvider initialLocale="ru"><ChannelCardV2 channel={testChannel("1", {}, {}, { paybackPercent: null, adSpend: 0 })} onOpen={vi.fn()} {...actions} /></I18nProvider>);
+    expect(text(screen.getByRole("article"))).toContain("Окупаемостьне былоЗаработано");
+  });
+
   it("says on hover, tap and Enter what the money was spent on", async () => {
     card(testChannel("1", {}, {}, { adSpend: 1000, purchasePrice: 2400 }));
     const spent = screen.getByRole("button", { name: /^Spent/ });
