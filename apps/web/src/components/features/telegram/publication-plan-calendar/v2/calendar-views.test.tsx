@@ -97,6 +97,7 @@ it.each(["week","threeWeeks","month"] as const)("shows slot availability and a c
   expect(showDay).toHaveBeenCalledWith(day);
   expect(screen.getAllByText("Shop")).toHaveLength(1);
   fireEvent.click(screen.getByText("Partner"));
+  expect(screen.getByRole("button",{name:"Close"})).toBeVisible();
   fireEvent.click(screen.getByRole("button",{name:/3 January.*10:00/}));
   expect(open).toHaveBeenCalledWith([vp2]);
 });
