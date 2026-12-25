@@ -1,3 +1,6 @@
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 -- Links a client gave us to advertise, and which one each placement used.
 CREATE TABLE "TelegramAdvertiserLink" (
     "id" TEXT NOT NULL,
@@ -23,3 +26,5 @@ ALTER TABLE "TelegramAdvertiserLink" ADD CONSTRAINT "TelegramAdvertiserLink_adve
 ALTER TABLE "TelegramAdSalePlacement" ADD COLUMN "advertiserLinkId" TEXT;
 -- Placements are in use: add the key NOT VALID here; the next migration validates it.
 ALTER TABLE "TelegramAdSalePlacement" ADD CONSTRAINT "TelegramAdSalePlacement_advertiserLinkId_fkey" FOREIGN KEY ("advertiserLinkId") REFERENCES "TelegramAdvertiserLink"("id") ON DELETE SET NULL ON UPDATE CASCADE NOT VALID;
+
+COMMIT;
