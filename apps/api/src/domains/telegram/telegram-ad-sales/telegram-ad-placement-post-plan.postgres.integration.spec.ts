@@ -92,6 +92,16 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
     }
   });
 
+  it('clears "no post" when the edit sends the post that another request has removed meanwhile', async () => {
+    const { id } = await placement();
+    await attach(id);
+    await updatePlacement(
+      operations(() => updatePlacement(operations(), 'user', saleId, id, { telegramPostId: null, postPlan: 'NONE' })),
+      'user', saleId, id, { telegramPostId: postId },
+    );
+    expect(await state(id)).toMatchObject({ telegramPostId: postId, postPlan: null });
+  });
+
   it('saves the choice of a placement that has no post, also while its post is being removed', async () => {
     const { id } = await placement();
     expect(await updatePlacement(operations(), 'user', saleId, id, { postPlan: 'LATER' })).toMatchObject({ postPlan: 'LATER' });

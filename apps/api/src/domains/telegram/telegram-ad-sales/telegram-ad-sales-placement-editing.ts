@@ -238,7 +238,8 @@ export async function updatePlacement(
       (dto.managedPostId || null) !== placement.managedPostId) ||
     (dto.telegramPostId !== undefined &&
       (dto.telegramPostId || null) !== placement.telegramPostId);
-  const linksPost = postLinkChanged && Boolean(dto.managedPostId || dto.telegramPostId);
+  // Also when the post is the one that was read: another request may have removed it since.
+  const linksPost = Boolean(dto.managedPostId || dto.telegramPostId);
   /** A plan is kept only while there is no post. Another request may have linked one after this
    * placement was read, so the row itself decides; a post linked later clears the plan. */
   const writePostPlan = async <T>(tx: Prisma.TransactionClient, row: T) => {
