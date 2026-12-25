@@ -21,14 +21,15 @@ import styles from "./promotion-wizard.module.css";
 export type ModeOf = (publication: Pick<Publication, "id" | "post">) => PostMode;
 export const publicationName = ({ say }: Pick<Copy, "say">, index: number) => `${say("Публикация", "Publication")} ${index + 1}`;
 
-/** "Вс 27 дек. 14:10 · 1/72", or that the channels differ. */
-export function publicationWhen({ say, locale }: Pick<Copy, "say" | "locale">, publication: Publication, channelIds: readonly string[], products: Products) {
-  const { settings, date, time } = publication;
-  const lines = new Set((channelIds.length ? channelIds : [""]).map((id) => {
+/** When a publication goes out, "Вс 27 дек. 14:10 · 1/72", with the channels it is true for: one line while they agree. */
+export function publicationLines({ locale }: Pick<Copy, "locale">, { settings, date, time }: Publication, channelIds: readonly string[], products: Products) {
+  const lines = new Map<string, string[]>();
+  for (const id of channelIds.length ? channelIds : [""]) {
     const format = products[id]?.find((product) => product.id === settings.formatIds[id])?.name;
-    return `${dayLabel(settings.dates?.[id] || date, locale)} ${settings.times[id] || time}${format ? ` · ${adProductLabel(format, locale === "ru")}` : ""}`;
-  }));
-  return lines.size === 1 ? [...lines][0] : say("по каналам по-разному", "differs per channel");
+    const line = `${dayLabel(settings.dates?.[id] || date, locale)} ${settings.times[id] || time}${format ? ` · ${adProductLabel(format, locale === "ru")}` : ""}`;
+    lines.set(line, [...lines.get(line) ?? [], id]);
+  }
+  return [...lines];
 }
 
 /** What the post of a publication is, in a few words. */
@@ -57,6 +58,10 @@ export function PublicationRows({ exits, modeOf, channels, products, bot, timezo
   const rows = orderedPublications(exits).filter(({ date }, _, all) => date || all.length > 1);
   const channel = channels.find(({ id }) => id === exits.publisherIds[0]);
   const chevron = (shown: boolean) => <ChevronDown size={18} aria-hidden className={shown ? "rotate-180" : undefined} />;
+  const whenOf = (item: Publication) => {
+    const lines = publicationLines(copy, item, exits.publisherIds, products);
+    return lines.length === 1 ? lines[0][0] : say("по каналам по-разному", "differs per channel");
+  };
   return <>
     <h4 className={styles.title}>{say("Публикации", "Publications")}</h4>
     {!rows.length && <p className={styles.hint}>{say("Выбери день, и здесь появится публикация.", "Choose a day and its publication appears here.")}</p>}
@@ -65,7 +70,7 @@ export function PublicationRows({ exits, modeOf, channels, products, bot, timezo
       const when = open?.id === item.id && open.part === "when", post = open?.id === item.id && open.part === "post";
       const from = rows.findIndex((other) => other.id !== item.id && hasCrossPromotionPostContent(other.post));
       return <section key={item.id} aria-label={name} className={styles.publication}>
-        <PickRow aria-expanded={when} title={name} caption={publicationWhen(copy, item, exits.publisherIds, products)} right={chevron(when)} onClick={() => toggle(item.id, "when")} />
+        <PickRow aria-expanded={when} title={name} caption={whenOf(item)} right={chevron(when)} onClick={() => toggle(item.id, "when")} />
         {when && <PublicationWhen name={name} item={item} exits={exits} channels={channels} products={products} timezone={timezone} onExits={onExits}
           onRemove={() => { setOpen(undefined); onExits((current) => removePublication(current, item.id)); }} />}
         <PickRow aria-expanded={post} onClick={() => toggle(item.id, "post")} right={chevron(post)}

@@ -73,7 +73,12 @@ module.exports = {
 
     await tap(button('Next'));
     await page.getByRole('heading', { name: 'Review' }).waitFor();
+    await page.getByRole('region', { name: 'Views forecast' }).getByText('no data yet').first().waitFor();
     await shot('review');
+    await tap(button('Preview: Publication 2'));
+    await page.getByRole('dialog').last().getByText('Partner text 2').first().waitFor();
+    await shot('preview');
+    await tap(button('Back', page.getByRole('dialog').last()));
     const request = page.waitForRequest((item) => item.method() === 'POST' && /cross-promotion-plans/.test(item.url()));
     await tap(button('Schedule'));
     const [first, second] = (await request).postDataJSON().publicationPost.publisherPublications;
