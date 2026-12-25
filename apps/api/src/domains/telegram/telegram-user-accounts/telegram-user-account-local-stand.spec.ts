@@ -1,3 +1,4 @@
+import { TelegramUserAccountsService } from './telegram-user-accounts.service';
 import { TelegramUserAccountQrLoginService } from './telegram-user-account-qr-login.service';
 import { safeTelegramUserAccount } from './telegram-user-account-login-state';
 import {
@@ -39,10 +40,12 @@ function environment(values: Record<string, string | undefined>) {
 }
 
 function dependencies(decrypt: () => string) {
-  const update = jest.fn().mockResolvedValue(account);
+  const update = jest.fn().mockResolvedValue({ count: 1 });
   return {
     update,
-    prisma: { telegramUserAccountIntegration: { update } } as never,
+    prisma: {
+      telegramUserAccountIntegration: { updateMany: update },
+    } as never,
     encryptionService: {
       decrypt: jest.fn(decrypt),
       encrypt: jest.fn((value: string) => ({
@@ -99,7 +102,7 @@ describe('signing a Telegram account in on a local stand', () => {
       'stand-hash',
     );
     expect(test.update).toHaveBeenCalledWith({
-      where: { id: 'account-1' },
+      where: { id: 'account-1', updatedAt: account.updatedAt },
       data: {
         apiHashEncrypted: 'encrypted:stand-hash',
         apiHashIv: 'iv',
@@ -193,5 +196,48 @@ describe('signing a Telegram account in on a local stand', () => {
     expect(safeTelegramUserAccount({ ...account })).not.toHaveProperty(
       'codeLoginUnavailable',
     );
+  });
+
+  it('does not overwrite an account edited while its hash was restored', async () => {
+    const test = dependencies(broken);
+    test.update.mockResolvedValue({ count: 0 });
+    await expect(telegramLoginApiHash(test, account, stand)).rejects.toThrow(
+      'changed while signing in',
+    );
+  });
+
+  it('refuses a code login on a stand, even with a phone sent by hand', async () => {
+    environment(stand);
+    const startLogin = jest.fn();
+    const decrypt = jest.fn();
+    const service = Object.assign(
+      Object.create(TelegramUserAccountsService.prototype) as object,
+      {
+        getWorkspaceId: () => Promise.resolve('workspace-1'),
+        prisma: {
+          telegramUserAccountIntegration: {
+            findFirst: jest.fn().mockResolvedValue(account),
+          },
+        },
+        encryptionService: { decrypt },
+        mtprotoClient: { startLogin },
+      },
+    ) as unknown as TelegramUserAccountsService;
+    await expect(
+      service.startLogin('user', 'account-1', { phone: '+48000000000' }),
+    ).rejects.toThrow('sign in by QR');
+    expect(decrypt).not.toHaveBeenCalled();
+    expect(startLogin).not.toHaveBeenCalled();
+  });
+
+  it('lets a switched-off account of the stand sign in, and marks nothing on a server', () => {
+    environment(stand);
+    expect(
+      safeTelegramUserAccount({ ...account, status: 'disabled' }),
+    ).toHaveProperty('localStandLogin', true);
+    environment(server);
+    expect(
+      safeTelegramUserAccount({ ...account, status: 'disabled' }),
+    ).not.toHaveProperty('localStandLogin');
   });
 });

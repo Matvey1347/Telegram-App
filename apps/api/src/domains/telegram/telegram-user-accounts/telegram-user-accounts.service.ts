@@ -50,6 +50,7 @@ import {
   updateTelegramLoginStateIfCurrent,
 } from './telegram-user-account-login-state';
 import {
+  assertTelegramCodeLoginOpen,
   assertTelegramLoginOpen,
   telegramLoginApiHash,
 } from './telegram-user-account-local-stand';
@@ -348,6 +349,7 @@ export class TelegramUserAccountsService {
       throw new NotFoundException('Telegram user account not found');
 
     assertTelegramLoginOpen(account);
+    assertTelegramCodeLoginOpen(account);
     const apiHash = await telegramLoginApiHash(
       { prisma: this.prisma, encryptionService: this.encryptionService },
       account,

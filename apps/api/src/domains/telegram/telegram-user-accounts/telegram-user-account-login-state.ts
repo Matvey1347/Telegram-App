@@ -5,6 +5,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   telegramCodeLoginUnavailable,
   telegramLoginClosedReason,
+  telegramLocalStandLogin,
 } from './telegram-user-account-local-stand';
 
 export async function updateTelegramLoginStateIfCurrent(
@@ -60,6 +61,7 @@ export function safeTelegramUserAccount<T extends Record<string, unknown>>(
       loginClosedReason: telegramLoginClosedReason(row),
     }),
     ...(telegramCodeLoginUnavailable(row) && { codeLoginUnavailable: true }),
+    ...(telegramLocalStandLogin(row) && { localStandLogin: true }),
   };
 }
 

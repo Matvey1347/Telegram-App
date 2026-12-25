@@ -1,4 +1,8 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import {
   telegramTransportDisabled,
@@ -76,16 +80,22 @@ export async function telegramLoginApiHash(
     )
       throw error;
     const encrypted = dependencies.encryptionService.encrypt(apiHash);
-    await dependencies.prisma.telegramUserAccountIntegration.update({
-      where: { id: account.id },
-      data: {
-        apiHashEncrypted: encrypted.encrypted,
-        apiHashIv: encrypted.iv,
-        apiHashAuthTag: encrypted.authTag,
-        // The login that follows still owns this row: its version must not move.
-        updatedAt: account.updatedAt,
-      },
-    });
+    // Only the version that was read: an edit made meanwhile must not be overwritten.
+    const changed =
+      await dependencies.prisma.telegramUserAccountIntegration.updateMany({
+        where: { id: account.id, updatedAt: account.updatedAt },
+        data: {
+          apiHashEncrypted: encrypted.encrypted,
+          apiHashIv: encrypted.iv,
+          apiHashAuthTag: encrypted.authTag,
+          // The login that follows still owns this row: its version must not move.
+          updatedAt: account.updatedAt,
+        },
+      });
+    if (changed.count !== 1)
+      throw new ConflictException(
+        'The Telegram account changed while signing in. Try again.',
+      );
     return apiHash;
   }
 }
@@ -113,5 +123,29 @@ export function telegramCodeLoginUnavailable(
     telegramTransportDisabled(environment) &&
     readsOnStand(account, environment) &&
     !account.phoneEncrypted
+  );
+}
+
+/** The window hides code login there; the server refuses it too, a phone sent by hand included. */
+export function assertTelegramCodeLoginOpen(
+  account: { telegramUserId?: unknown; phoneEncrypted?: unknown },
+  environment?: DeploymentEnvironment,
+) {
+  if (telegramCodeLoginUnavailable(account, environment))
+    throw new BadRequestException(
+      'This local copy keeps no phone number: sign in by QR.',
+    );
+}
+
+/**
+ * A stand's listed account, which may sign in from any state: the copy switches every account off.
+ * Elsewhere always false.
+ */
+export function telegramLocalStandLogin(
+  account: { telegramUserId?: unknown },
+  environment?: DeploymentEnvironment,
+) {
+  return (
+    telegramTransportDisabled(environment) && readsOnStand(account, environment)
   );
 }
