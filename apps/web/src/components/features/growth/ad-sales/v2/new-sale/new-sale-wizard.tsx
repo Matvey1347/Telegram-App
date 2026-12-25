@@ -23,7 +23,7 @@ import { PostStep, postChoiceOf, type PostChoice } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
-import { counted } from "./shared";
+import { counted, quoteProblem } from "./shared";
 import { useClientSearch } from "./use-client-search";
 import { DAYS_AHEAD, saleDays, useFreeTimes, useSuggestedTime } from "./use-free-times";
 import { WhenStep } from "./when-step";
@@ -113,7 +113,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   const problem = (id: SaleStepId) => {
     const key = saleProblem(sale, id);
-    if (key === "newSale.problem.quote") return sale.quotePreview.errors[0];
+    if (key === "newSale.problem.quote") return quoteProblem(i18n, sale);
     if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: currencyLabel(sale.leadPricing.currency, i18n.locale), to: currencyLabel(sale.paymentCurrency, i18n.locale) });
     return key && t(key);
   };
