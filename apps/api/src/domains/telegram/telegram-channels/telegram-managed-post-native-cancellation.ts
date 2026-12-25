@@ -186,7 +186,10 @@ export async function cancelNativeManagedPost(
         deliveryClaimExpiresAt: new Date('9999-12-31T00:00:00Z'),
         ...(conversion &&
           !recovering && { botApiConversionIntent: conversion.target }),
-        ...(replacement && replacementIntentData(replacement)),
+        // An intent left by older code must not make this claim a replacement.
+        ...(replacement
+          ? replacementIntentData(replacement)
+          : !conversion && noReplacementIntent),
       },
     });
   if (!recovering && (await acquireClaim()).count !== 1) {
