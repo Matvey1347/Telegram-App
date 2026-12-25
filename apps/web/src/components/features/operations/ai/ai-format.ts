@@ -24,8 +24,9 @@ export function aiCost(
     AiUsageTotals,
     "knownCost" | "unpricedRequests" | "unknownUsageRequests"
   >,
+  unknownLabel = "unknown",
 ) {
-  return `${aiDisplayMoney(totals.knownCost)}${totals.unpricedRequests || totals.unknownUsageRequests ? " + unknown" : ""}`;
+  return `${aiDisplayMoney(totals.knownCost)}${totals.unpricedRequests || totals.unknownUsageRequests ? ` + ${unknownLabel}` : ""}`;
 }
 export function aiNumber(value: string | number) {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");

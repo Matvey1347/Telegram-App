@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/primitives";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
+import { useDealText } from "../use-deal-text";
 import { renderAdSaleBotPreview } from "./ad-sale-invite-template";
 
 export function AdSalePlacementBotActions({
@@ -26,6 +27,7 @@ export function AdSalePlacementBotActions({
   inviteLinkUrl?: string;
   onImported: (draft: PlacementManagedPostDraft) => void;
 }) {
+  const { t } = useDealText();
   const flow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: `ad-sale-placement:${placementKey}`,
@@ -36,9 +38,9 @@ export function AdSalePlacementBotActions({
     previewDraft: draft ? renderAdSaleBotPreview(draft, inviteLinkUrl) : null,
     onImported,
     errorCopy: {
-      read: "Could not load the post from Telegram. Try again.",
-      start: "Could not prepare the bot workspace. Try again.",
-      preview: "Could not send the post to the bot. Try again.",
+      read: t("dealCard.bot.readError"),
+      start: t("dealCard.bot.startError"),
+      preview: t("dealCard.bot.previewError"),
     },
   });
 
@@ -51,7 +53,7 @@ export function AdSalePlacementBotActions({
         rel="noreferrer"
         className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
       >
-        Connect bot
+        {t("dealCard.bot.connect")}
       </a>
     ) : null;
   }
@@ -69,10 +71,10 @@ export function AdSalePlacementBotActions({
       >
         <Bot size={14} />
         {flow.sendStatus === "working"
-          ? "Sending…"
+          ? t("dealCard.bot.sending")
           : flow.sendStatus === "done"
-            ? "✅ Sent to bot"
-            : "Send current post to bot"}
+            ? t("dealCard.bot.sent")
+            : t("dealCard.bot.sendCurrent")}
       </Button>
       <Button
         type="button"
@@ -84,12 +86,12 @@ export function AdSalePlacementBotActions({
         onClick={() => void flow.startImport()}
       >
         {flow.importStatus === "working"
-          ? "Sending…"
+          ? t("dealCard.bot.sending")
           : flow.importStatus === "waiting"
-            ? "Waiting for bot…"
+            ? t("dealCard.bot.waiting")
             : flow.importStatus === "done"
-              ? "✅ Added from bot"
-              : "Send from bot"}
+              ? t("dealCard.bot.added")
+              : t("dealCard.bot.import")}
       </Button>
       {flow.error ? (
         <p className="basis-full text-xs text-rose-300" role="alert">

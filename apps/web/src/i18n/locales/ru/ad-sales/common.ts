@@ -30,6 +30,8 @@ const messages = {
   "ads.peak": "Пик",
   "ads.exchangeRateUnavailable": "Курс недоступен",
   "ads.drop_from_peak": "Снижение от пика",
+  "ads.counted_since": "Считаем с",
+  "ads.total_on_links": "всего по ссылкам",
   "ads.kpi_hit": "KPI достигнут",
   "ads.kpi_ok": "KPI допустимый",
   "ads.kpi_missed": "KPI не достигнут",

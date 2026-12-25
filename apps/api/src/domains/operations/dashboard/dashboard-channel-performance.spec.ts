@@ -13,6 +13,7 @@ it('reports channels that earn recognized ad revenue even when they did not buy 
         telegramChannel: channels[1],
         priceInPrimaryCurrency: 25,
         joinedCount: 5,
+        attributedCount: 10,
       },
     ],
     revenueByChannel: new Map([
@@ -27,14 +28,15 @@ it('reports channels that earn recognized ad revenue even when they did not buy 
     periodDays: 30,
   });
   expect(
-    rows.map(({ id, revenue, net, campaigns }) => ({
+    rows.map(({ id, revenue, net, campaigns, cpa }) => ({
       id,
       revenue,
       net,
       campaigns,
+      cpa,
     })),
   ).toEqual([
-    { id: 'one', revenue: 150, net: 150, campaigns: 0 },
-    { id: 'two', revenue: 50, net: 25, campaigns: 1 },
+    { id: 'one', revenue: 150, net: 150, campaigns: 0, cpa: null },
+    { id: 'two', revenue: 50, net: 25, campaigns: 1, cpa: 2.5 },
   ]);
 });
