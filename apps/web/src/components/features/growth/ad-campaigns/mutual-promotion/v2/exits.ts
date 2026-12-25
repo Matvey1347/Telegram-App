@@ -52,6 +52,13 @@ export function withDay(exits: Exits, date: string): Exits {
   return { ...exits, date, publisherSettings: { ...exits.publisherSettings, dates: fill(exits.publisherIds, () => date) } };
 }
 
+const follows = (item: AdditionalCrossPromotionPublisherPost, time: string) =>
+  !item.timeChosen && Object.values(item.settings.times).every((value) => value === time);
+
+/** The days the main time is asked for: a repeat with its own time takes no part. */
+export const followingDays = (exits: Exits) =>
+  [exits.date, ...exits.additionalPublisherPosts.filter((item) => follows(item, exits.time)).map(exitDate)].filter(Boolean);
+
 /** Repeats follow the main time until a person sets their own, even if it is the same hour. */
 export function withTime(exits: Exits, time: string): Exits {
   const all = (ids: readonly string[]) => fill(ids, () => time);
@@ -60,7 +67,7 @@ export function withTime(exits: Exits, time: string): Exits {
     time,
     publisherSettings: { ...exits.publisherSettings, times: all(exits.publisherIds) },
     additionalPublisherPosts: exits.additionalPublisherPosts.map((item) =>
-      !item.timeChosen && Object.values(item.settings.times).every((value) => value === exits.time) ? { ...item, settings: { ...item.settings, times: all(keysOf(exits.publisherIds)) } } : item),
+      follows(item, exits.time) ? { ...item, settings: { ...item.settings, times: all(keysOf(exits.publisherIds)) } } : item),
   };
 }
 

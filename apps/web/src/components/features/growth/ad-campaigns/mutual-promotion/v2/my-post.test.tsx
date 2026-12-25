@@ -26,14 +26,14 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 function show(mode: PostMode, text = "") {
-  const spies = { onMode: vi.fn(), onPost: vi.fn(), onExits: vi.fn() };
+  const spies = { onMode: vi.fn(), onExits: vi.fn() };
   const post = { ...emptyCrossPromotionPost(), text };
   const exits: Exits = { publisherIds: ["a"], date: "2030-01-11", time: "10:00", post, publisherSettings: settings("2030-01-11"),
     additionalPublisherPosts: [{ id: "second", post, settings: settings("2030-01-13") }] };
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <PostStep exits={exits} mode={mode} channel={channel} bot={bot} timezone="UTC" {...spies} />
   </QueryClientProvider>);
-  return spies;
+  return { ...spies, exits, applied: () => spies.onExits.mock.lastCall![0](exits) as Exits };
 }
 
 it("shows the saved slots of the day under the time of one more publication: a free one is chosen, a taken one is not", async () => {
@@ -46,7 +46,7 @@ it("shows the saved slots of the day under the time of one more publication: a f
   await user.click(taken);
   expect(spies.onExits).not.toHaveBeenCalled();
   await user.click(free);
-  expect(spies.onExits.mock.lastCall![0].additionalPublisherPosts[0]).toMatchObject({ timeChosen: true, settings: { times: { a: "20:00" } } });
+  expect(spies.applied().additionalPublisherPosts[0]).toMatchObject({ timeChosen: true, settings: { times: { a: "20:00" } } });
 });
 
 it("asks for no post title, names the post by its first line and keeps the bot button right under the preview", () => {
@@ -55,5 +55,5 @@ it("asks for no post title, names the post by its first line and keeps the bot b
   const send = screen.getByRole("button", { name: "Send to me in the bot" }), text = screen.getByText("Post text");
   expect(send.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(screen.getByPlaceholderText("Write or edit the Telegram post…"), { target: { value: "\nFirst line\nSecond line" } });
-  expect(spies.onPost.mock.lastCall![0]).toMatchObject({ title: "First line", text: "\nFirst line\nSecond line" });
+  expect(spies.applied().post).toMatchObject({ title: "First line", text: "\nFirst line\nSecond line" });
 });

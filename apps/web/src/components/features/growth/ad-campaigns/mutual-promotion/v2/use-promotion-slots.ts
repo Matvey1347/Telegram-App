@@ -36,9 +36,9 @@ export function usePromotionSlots(channelIds: readonly string[], dates: readonly
     loading: query.isFetching && !query.data,
     failed: query.isError,
     retry: () => void query.refetch(),
-    /** Times still ahead and free in every chosen channel on every chosen day. */
-    free: commonAdSlotOptionsForDates(ids, days, local).map(({ time }) => time)
-      .filter((time) => days.every((date) => !isPastSlot({ date, time }, timezone))),
+    /** Times still ahead and free in every chosen channel on each of these days, all of them within `dates`. */
+    freeOn: (asked: readonly string[]) => commonAdSlotOptionsForDates(ids, [...asked], local).map(({ time }) => time)
+      .filter((time) => asked.every((date) => !isPastSlot({ date, time }, timezone))),
     /** Every saved slot of these days that is still ahead: free in all channels on all of them, or taken by a post. */
     options: (dates: readonly string[]) => {
       const perDay = dates.map((date) => ({ date, slots: commonAdSlotOptions(ids, date, local) }));

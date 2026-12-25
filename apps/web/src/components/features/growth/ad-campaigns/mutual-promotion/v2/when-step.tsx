@@ -10,7 +10,7 @@ import { Button, Select } from "@/components/ui/v2/primitives";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
-import { chosenFormat, commonFormats, exitDate, exitSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
+import { chosenFormat, commonFormats, exitDate, exitSlots, followingDays, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
 import { Avatar, Fold, SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -50,13 +50,13 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const slots = usePromotionSlots(exits.publisherIds, dates, timezone);
   const planned = exitSlots(exits), taken = slots.takenAt(planned);
   const past = planned.some((slot) => isPastSlot(slot, timezone));
-  const options = slots.options(dates);
+  const following = followingDays(exits), options = slots.options(following), free = slots.freeOn(following);
   const custom = !options.some(({ time }) => time === exits.time), single = dates.length === 1;
-  const later = single ? slots.free.find((time) => time > exits.time) : undefined;
+  const later = single ? free.find((time) => time > exits.time) : undefined;
   const formats = commonFormats(exits.publisherIds, products), format = chosenFormat(exits.publisherIds, exits.publisherSettings, products);
   const product = Object.values(products).flat().find(({ name }) => name === format);
   const kept = product?.deleteAfterHours ?? product?.feedDurationHours;
-  const suggested = suggestTime ? slots.free.at(-1) : undefined;
+  const suggested = suggestTime ? free.at(-1) : undefined;
   useEffect(() => { if (suggested && suggested !== exits.time) onSuggest(withTime(exits, suggested)); });
   const chooseTime = (time: string) => { onTimeChosen(); onChange(withTime(exits, time)); };
   const pick = (date: string) => {
@@ -95,7 +95,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
     {slots.failed
       ? <Warning title={say("Не удалось загрузить слоты", "Could not load slots")} action={say("Повторить", "Retry")} onAction={slots.retry} />
       : <p className={styles.hint} role="status">{slots.loading ? say("Загружаю слоты…", "Loading slots…")
-        : slots.free.length ? exits.publisherIds.length > 1
+        : free.length ? exits.publisherIds.length > 1
           ? say("Слоты из расписания. Свободен тот, что свободен во всех выбранных каналах; занятый выбрать нельзя.", "Slots from the schedule. A free one is free in every chosen channel; a taken one cannot be chosen.")
           : say("Слоты из расписания канала. Занятый выбрать нельзя.", "Slots from the channel schedule. A taken one cannot be chosen.")
           : say("Свободных слотов нет. Поставь своё время или выбери другой день.", "No free slots. Set your own time or pick another day.")}</p>}
