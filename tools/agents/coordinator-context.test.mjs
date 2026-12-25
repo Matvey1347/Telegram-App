@@ -128,6 +128,37 @@ test("the start is the first request of the session, also after a day, a model s
   assert.deepEqual(codexOver(141_000).map((o) => o.limit), [140_000]);
 });
 
+test("a first request of unknown size is not replaced by a later one: the plain limit stays", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "context-unknown-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [claude, codex, none] = ["claude", "codex", "none"].map((name) => join(dir, name));
+  for (const d of [claude, codex]) mkdirSync(d);
+  const limits = (over) => over.map((o) => [o.context, o.limit]);
+
+  const message = (id, usage, timestamp, model = "claude-opus-4-6") => JSON.stringify({ type: "assistant", cwd: coord, timestamp, message: { id, model, usage } });
+  const claudeOver = (...first) => {
+    writeFileSync(join(claude, "s.jsonl"), [...first, message("2", { input_tokens: 120_000, output_tokens: 1 }, "2026-12-14T10:00:00Z"),
+      message("3", { input_tokens: 150_000, output_tokens: 1 }, "2026-12-14T11:00:00Z")].join("\n"));
+    return limits(coordinatorContext({ projectsDir: claude, sessionsDir: none, now }).over);
+  };
+  for (const usage of [undefined, { input_tokens: 0, output_tokens: 1 }])
+    assert.deepEqual(claudeOver(message("1", usage, "2026-12-14T09:00:00Z")), [[150_000, 100_000]], JSON.stringify(usage));
+  // An API error is written as a synthetic message: it is not a request.
+  assert.deepEqual(claudeOver(message("1", { input_tokens: 0, output_tokens: 0 }, "2026-12-14T09:00:00Z", "<synthetic>")), []);
+
+  const event = (last, total, timestamp) => JSON.stringify({ type: "event_msg", timestamp, payload: { info: {
+    total_token_usage: { input_tokens: total, output_tokens: 1, total_tokens: total + 1 },
+    ...(last === undefined ? {} : { last_token_usage: { input_tokens: last, output_tokens: 1 } }) } } });
+  const codexOver = (...events) => {
+    writeFileSync(join(codex, "s.jsonl"), [JSON.stringify({ type: "session_meta", timestamp: "2026-12-14T09:00:00Z", payload: { cwd: coord } }),
+      ...events, event(150_000, 400_000, "2026-12-14T11:00:00Z")].join("\n"));
+    return limits(coordinatorContext({ projectsDir: none, sessionsDir: codex, now }).over);
+  };
+  const second = event(120_000, 250_000, "2026-12-14T10:00:00Z");
+  for (const last of [undefined, 0]) assert.deepEqual(codexOver(event(last, 50_000, "2026-12-14T09:30:00Z"), second), [[150_000, 100_000]], String(last));
+  assert.deepEqual(codexOver(second), [[150_000, 100_000]], "the running total shows that earlier requests are missing");
+});
+
 // A home directory with one Claude and one Codex session: the first request, then the latest.
 function fakeHome(t, { context, start = 1, cwd = coord, prompt = "" }) {
   const home = mkdtempSync(join(tmpdir(), "handoff-"));
