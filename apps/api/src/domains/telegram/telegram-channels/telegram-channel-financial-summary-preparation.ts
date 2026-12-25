@@ -34,7 +34,7 @@ type Campaign = {
   activeSubscribersFromAd: number | null;
   activeRate: unknown;
   retention7d: unknown;
-  /** Counters after the campaign's effective windows (narrowCampaignLinks). */
+  /** Counters as the campaign list shows them (countCampaignLinks). */
   inviteLinks?: Array<{ joinedCount: number; requestedCount: number }>;
   requestedCount?: number;
   countsUnavailable?: boolean;

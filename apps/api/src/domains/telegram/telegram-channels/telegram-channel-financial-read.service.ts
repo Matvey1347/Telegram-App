@@ -10,7 +10,7 @@ import {
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueCurrentMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { valueChannelSummarySnapshots } from './telegram-channel-financial-summary-display';
-import { narrowCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
+import { COUNTED_LINK_SELECT, countCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
 import type { TelegramChannelFinancialPreviewInput } from './telegram-channel-financial-read.types';
@@ -145,11 +145,9 @@ export class TelegramChannelFinancialReadService {
           adCampaignId: { not: null },
         },
         select: {
-          id: true,
+          ...COUNTED_LINK_SELECT,
           telegramChannelId: true,
           adCampaignId: true,
-          joinedCount: true,
-          requestedCount: true,
         },
       }),
       this.prisma.transaction.findMany({
@@ -195,7 +193,7 @@ export class TelegramChannelFinancialReadService {
       if (links) links.push(link);
       else linksByCampaign.set(link.adCampaignId, [link]);
     }
-    const countedCampaigns = await narrowCampaignLinks(
+    const countedCampaigns = await countCampaignLinks(
       this.prisma,
       campaigns.map((campaign) => ({ ...campaign, inviteLinks: linksByCampaign.get(campaign.id) ?? [] })),
     );

@@ -41,65 +41,63 @@ export async function loadEffectiveWindowIds(prisma: PrismaService, campaignIds:
   return new Set(rows.map((row) => row.id));
 }
 
-type CountedLink = { id: string; joinedCount: number; requestedCount: number };
+/** What a link must be read with to be counted: its counters, and whether Telegram ever reported them. */
+export const COUNTED_LINK_SELECT = {
+  id: true, joinedCount: true, requestedCount: true, memberLimit: true, lastSyncedAt: true,
+  joinedObserved: true, requestedObserved: true, joinedObservedAt: true, requestedObservedAt: true,
+} as const satisfies Prisma.TelegramInviteLinkSelect;
+type CountedLink = Prisma.TelegramInviteLinkGetPayload<{ select: typeof COUNTED_LINK_SELECT }>;
 type CampaignWithLinks = {
   id: string;
-  startedAt?: Date | null;
-  placementDate?: Date | null;
-  inviteLinks?: CountedLink[] | null;
+  startedAt: Date | null;
+  placementDate: Date | null;
+  inviteLinks: CountedLink[];
 };
-export type NarrowedCampaign = {
+export type CountedCampaign = {
   joinedCount?: number;
   requestedCount?: number;
-  /** An effective window cuts the numbers, so link history and stored totals do not describe them. */
+  /** An effective window cuts the numbers, so link history does not describe them. */
   linksNarrowed?: boolean;
-  /** A window that cuts the numbers is not counted yet: no cost per subscriber can be shown. */
+  /** Some counter is not known yet: no cost per subscriber can be shown. */
   countsUnavailable?: boolean;
 };
 
 /**
- * Campaigns whose link counters are what the campaign list shows: an effective
- * window replaces the link's own counters, and the stored campaign totals go
- * with it. Summaries that add up link counters pass their campaigns through here.
+ * Campaigns whose link counters are what the campaign list shows: windows,
+ * member limits and unknown counters applied, and the stored campaign totals
+ * replaced with their sum. Summaries that add up link counters pass their
+ * campaigns through here. A campaign without links keeps its stored totals.
  */
-export async function narrowCampaignLinks<C extends CampaignWithLinks>(
+export async function countCampaignLinks<C extends CampaignWithLinks>(
   prisma: PrismaService,
   campaigns: C[],
-): Promise<Array<C & NarrowedCampaign>> {
+): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
   const effective = await loadEffectiveWindowIds(prisma, [...new Set(linked.map(({ id }) => id))]);
-  if (!effective.size) return campaigns;
-  const windows = await prisma.adCampaignInviteLinkWindow.findMany({
+  const windows = effective.size ? await prisma.adCampaignInviteLinkWindow.findMany({
     where: { id: { in: [...effective] } },
     select: {
       adCampaignId: true, inviteLinkId: true, fromDate: true, currentRequests: true, timezone: true,
-      joinedCount: true, pendingCount: true, inviteLink: { select: { memberLimit: true } },
+      joinedCount: true, pendingCount: true,
     },
-  });
+  }) : [];
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
   return campaigns.map((campaign) => {
-    let narrowed = false;
-    let unavailable = false;
-    const inviteLinks = (campaign.inviteLinks ?? []).map((link) => {
+    if (!campaign.inviteLinks?.length) return campaign;
+    const counted = campaign.inviteLinks.map((link) => {
       const window = byLink.get(`${campaign.id}:${link.id}`);
-      if (!window) return link;
-      narrowed = true;
-      const counts = campaignInviteWindowMetrics(
-        [{ ...link, memberLimit: window.inviteLink.memberLimit }],
-        [window],
-        campaign.startedAt ?? campaign.placementDate,
+      const { joined, pending } = campaignInviteWindowMetrics(
+        [link], window ? [window] : [], campaign.startedAt ?? campaign.placementDate,
       );
-      if (counts.joined == null || counts.pending == null) unavailable = true;
-      return { ...link, joinedCount: counts.joined ?? 0, requestedCount: counts.pending ?? 0 };
+      return { link: { ...link, joinedCount: joined ?? 0, requestedCount: pending ?? 0 }, window, known: joined != null && pending != null };
     });
-    if (!narrowed) return campaign;
     return {
       ...campaign,
-      inviteLinks,
-      joinedCount: inviteLinks.reduce((sum, link) => sum + link.joinedCount, 0),
-      requestedCount: inviteLinks.reduce((sum, link) => sum + link.requestedCount, 0),
-      linksNarrowed: true,
-      countsUnavailable: unavailable,
+      inviteLinks: counted.map(({ link }) => link),
+      joinedCount: counted.reduce((sum, { link }) => sum + link.joinedCount, 0),
+      requestedCount: counted.reduce((sum, { link }) => sum + link.requestedCount, 0),
+      linksNarrowed: counted.some(({ window }) => window),
+      countsUnavailable: counted.some(({ known }) => !known),
     };
   });
 }

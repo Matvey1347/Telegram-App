@@ -11,7 +11,7 @@ import {
 } from '../../../common/pagination/pagination.utils';
 import { parseAdsChannelIds } from '../ads-channel-scope';
 import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-list-history-summary';
-import { narrowCampaignLinks, type NarrowedCampaign } from '../ad-campaigns/ad-campaign-effective-windows';
+import { countCampaignLinks, type CountedCampaign } from '../ad-campaigns/ad-campaign-effective-windows';
 import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
 import { campaignAttributed, type HypothesisValuation } from './ad-hypothesis-summary';
 import { AD_HYPOTHESIS_LIST_SELECT } from './ad-hypothesis-read-selects';
@@ -28,7 +28,7 @@ export type SystemHypothesisInputs = {
   campaigns: any[];
 };
 
-type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & NarrowedCampaign & {
+type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & CountedCampaign & {
   id: string;
   price: { toString(): string };
   inviteLinks: Parameters<typeof loadCampaignListHistorySummaries>[2][number]['inviteLinks'];
@@ -208,7 +208,7 @@ export class AdSystemHypothesesService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
-    return { requestedChannelIds, channels, networks, campaigns: await narrowCampaignLinks(this.prisma, campaigns) };
+    return { requestedChannelIds, channels, networks, campaigns: await countCampaignLinks(this.prisma, campaigns) };
   }
 
   async listPage(
@@ -247,7 +247,7 @@ export class AdSystemHypothesesService {
       }),
       this.prisma.adHypothesis.count({ where }),
     ]);
-    const manualRows = await narrowHypothesisCampaigns(this.prisma, storedRows);
+    const manualRows = await countHypothesisCampaigns(this.prisma, storedRows);
     const manualValuation = await this.valueCampaigns(
       workspaceId,
       query.displayCurrency,
@@ -265,12 +265,12 @@ export class AdSystemHypothesesService {
 }
 
 /** The campaigns of these hypotheses, counted the way the campaign list counts them. */
-export async function narrowHypothesisCampaigns<H extends { campaigns?: Array<{ adCampaign: any }> }>(
+export async function countHypothesisCampaigns<H extends { campaigns?: Array<{ adCampaign: any }> }>(
   prisma: PrismaService,
   hypotheses: H[],
 ): Promise<H[]> {
   const stored: any[] = hypotheses.flatMap((row) => (row.campaigns ?? []).map(({ adCampaign }) => adCampaign));
-  const counted = new Map((await narrowCampaignLinks(prisma, stored)).map((row) => [row.id, row]));
+  const counted = new Map((await countCampaignLinks(prisma, stored)).map((row) => [row.id, row]));
   return hypotheses.map((row) => ({
     ...row,
     campaigns: (row.campaigns ?? []).map((link) => ({ ...link, adCampaign: counted.get(link.adCampaign.id) })),

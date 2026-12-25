@@ -13,7 +13,7 @@ import {
 } from './dto/update-ad-hypothesis.dto';
 import { AD_HYPOTHESIS_DETAIL_INCLUDE } from './ad-hypothesis-read-selects';
 import { AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
-import { AdSystemHypothesesService, narrowHypothesisCampaigns } from './ad-system-hypotheses.service';
+import { AdSystemHypothesesService, countHypothesisCampaigns } from './ad-system-hypotheses.service';
 import { buildHypothesisInviteLinkHistoryPayload } from './ad-hypothesis-invite-link-history';
 import {
   campaignSummary,
@@ -125,7 +125,7 @@ export class AdHypothesesService {
 
   async getById(userId: string, hypothesisId: string, displayCurrency?: string) {
     const workspaceId = await this.workspace(userId);
-    const [hypothesis] = await narrowHypothesisCampaigns(this.prisma, [
+    const [hypothesis] = await countHypothesisCampaigns(this.prisma, [
       await this.findHypothesis(workspaceId, hypothesisId),
     ]);
     const valuation = await this.systemHypothesesService.valueCampaigns(

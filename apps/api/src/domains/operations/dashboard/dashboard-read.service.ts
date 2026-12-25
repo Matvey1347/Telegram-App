@@ -3,7 +3,7 @@ import type { DashboardRequestPrice } from '@telegram-system/shared';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { narrowCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
+import { COUNTED_LINK_SELECT, countCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import {
@@ -233,7 +233,7 @@ export class DashboardReadService {
             where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
             include: {
               inviteLinks: {
-                select: { id: true, joinedCount: true, requestedCount: true },
+                select: COUNTED_LINK_SELECT,
               },
               telegramChannel: {
                 select: {
@@ -252,7 +252,7 @@ export class DashboardReadService {
               },
               promo: { select: { title: true } },
             },
-          }).then((rows) => narrowCampaignLinks(this.prisma, rows))
+          }).then((rows) => countCampaignLinks(this.prisma, rows))
         : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({

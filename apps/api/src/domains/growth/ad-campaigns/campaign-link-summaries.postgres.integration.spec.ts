@@ -37,11 +37,11 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
         placementDate: new Date(`${date}T00:00:00Z`),
       },
     });
-  const link = (adCampaignId: string, name: string, joinedCount: number, requestedCount: number) =>
+  const link = (adCampaignId: string, name: string, joinedCount: number, requestedCount: number, extra: { memberLimit?: number; requestedObserved?: boolean } = {}) =>
     db.telegramInviteLink.create({
       data: {
         workspaceId, telegramChannelId: channelId, adCampaignId, name, joinedCount, requestedCount,
-        url: `https://t.me/+${adCampaignId}${name}`, lastSyncedAt: new Date(),
+        url: `https://t.me/+${adCampaignId}${name}`, lastSyncedAt: new Date(), ...extra,
       },
     });
   const window = (adCampaignId: string, inviteLinkId: string, data: {
@@ -149,6 +149,31 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
     const waiting = await campaign('2026-11-12', 900);
     const own = await link(waiting.id, 'own', 900, 0);
     await window(waiting.id, own.id, { joinedCount: null, pendingCount: null, configurationToken: 'by-hand' });
+
+    const result = await shown();
+    expect(result.campaigns).toBeNull();
+    expect(new Set(result.cpas)).toEqual(new Set([null]));
+    expect(result.dashboard.averageCPA).toBeNull();
+  });
+
+  it('caps a link at its member limit, and never revives a stored total next to links', async () => {
+    const capped = await campaign('2026-11-12');
+    const limited = await link(capped.id, 'limited', 627, 0, { memberLimit: 500 });
+    await window(capped.id, limited.id, { joinedCount: 0, pendingCount: 0 });
+    const waiting = await campaign('2026-11-13', 900);
+    await link(waiting.id, 'waiting', 0, 100);
+
+    const result = await shown();
+    expect(result.campaigns).toBe(600);
+    expect(new Set(result.totals)).toEqual(new Set([600]));
+    expect(result.cpas[0]).toBeCloseTo(18_000 / 600, 6);
+    expect(result.dashboard.totalJoinedFromAds).toBe(500);
+  });
+
+  it('shows no cost while Telegram never reported the requests of a link', async () => {
+    const unread = await campaign('2026-11-12');
+    const own = await link(unread.id, 'own', 10, 20, { requestedObserved: false });
+    await window(unread.id, own.id, { joinedCount: 10, pendingCount: 20, currentRequests: true, configurationToken: 'by-hand' });
 
     const result = await shown();
     expect(result.campaigns).toBeNull();
