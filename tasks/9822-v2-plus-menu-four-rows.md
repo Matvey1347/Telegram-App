@@ -3,7 +3,7 @@ id: 9822
 title: "Меню «Добавить»: четыре строки и одно окно «Финансы»"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9811]
 links:
