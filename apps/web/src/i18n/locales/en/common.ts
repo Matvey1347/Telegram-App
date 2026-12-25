@@ -248,6 +248,8 @@ const common = {
   "crmInbox.filter.unread": "Unread",
   "crmInbox.filter.tag": "Tag",
   "crmInbox.search": "Search",
+  "crmInbox.empty.title": "Your conversations, in one place",
+  "crmInbox.empty.hint": "Choose a conversation to read or reply.",
   "crmInbox.archive.open": "Archived chats",
   "crmInbox.archive.back": "Back to chats",
   "crmInbox.select.count": "Selected: {count}",

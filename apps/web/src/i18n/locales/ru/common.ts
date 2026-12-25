@@ -239,6 +239,8 @@ const common = {
   "crmInbox.filter.unread": "Непрочитанные",
   "crmInbox.filter.tag": "Тег",
   "crmInbox.search": "Поиск",
+  "crmInbox.empty.title": "Все переписки в одном месте",
+  "crmInbox.empty.hint": "Выберите чат, чтобы прочитать или ответить.",
   "crmInbox.archive.open": "Архив чатов",
   "crmInbox.archive.back": "Вернуться к чатам",
   "crmInbox.select.count": "Выбрано: {count}",

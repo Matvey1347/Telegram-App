@@ -65,6 +65,12 @@ describe("CrmInbox in the v2 design", () => {
     expect(listCrmInboxConversations).toHaveBeenCalledTimes(1);
   });
 
+  it("speaks the chosen language on the empty right side", () => {
+    mount();
+    expect(screen.getByRole("heading", { name: "Все переписки в одном месте" })).toBeInTheDocument();
+    expect(screen.getByText("Выберите чат, чтобы прочитать или ответить.")).toBeInTheDocument();
+  });
+
   it("has no ⋯ filters window and no big Edit button", async () => {
     mount();
     await screen.findByRole("option", { name: /Anna/ });
