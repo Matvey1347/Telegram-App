@@ -11,7 +11,11 @@ import { selectTelegramDeletionSource } from '@api/telegram/shared/core/telegram
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
-import { ManagedPostRemovalDeadline } from './telegram-managed-post-removal-deadline';
+import {
+  dueByOwnTerm,
+  ManagedPostRemovalDeadline,
+  type RemovalDueReader,
+} from './telegram-managed-post-removal-deadline';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import {
   ManagedPostDeletionSource,
@@ -80,6 +84,8 @@ export class TelegramManagedPostRemoteDeletionService {
      * right before every Telegram request. A post that was moved is only skipped.
      */
     dueAt?: Date;
+    /** The same for posts whose removal time is kept outside the post. */
+    stillDue?: RemovalDueReader;
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
     const version = input.expectedVersion;
@@ -125,9 +131,8 @@ export class TelegramManagedPostRemoteDeletionService {
     const found = new Map(posts.map((post) => [post.id, post]));
     const missing = ids.filter((id) => !found.has(id));
     const deadline = new ManagedPostRemovalDeadline(
-      this.prisma,
-      input.workspaceId,
-      dueAt,
+      input.stillDue ??
+        (dueAt && dueByOwnTerm(this.prisma, input.workspaceId, dueAt)),
     );
     const { moved } = deadline;
     if (dueAt) missing.forEach((id) => moved.add(id));
