@@ -304,7 +304,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
         if (start === null) [start, firstId] = [size, request];
         else if (request !== firstId) {
           started = true;
-          if (toolsArrived && start > 0) start = size;
+          if (toolsArrived) start = size;
         }
       }
       if (j.type !== "assistant" || !u) continue;
