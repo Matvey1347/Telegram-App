@@ -34,6 +34,7 @@ import {
 import {
   assertOwnPosts,
   chosenPlacementFormat,
+  isUnpublishedPlacement,
   managedPostDeleteAfterHours,
   moveManagedPostToFormat,
   savedTimeKept,
@@ -230,7 +231,13 @@ export async function updatePlacement(
     ...(dto.managedPostId === undefined ? {} : { managedPostId }),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
-  const checksPosts = Boolean(format) ||
+  // A post that is not out yet takes the sold removal time, also when only the link changes.
+  const linksUnpublishedPost =
+    managedPostReplaced &&
+    Boolean(replacement) &&
+    replacement?.status !== TelegramManagedPostStatus.PUBLISHED &&
+    isUnpublishedPlacement(placement);
+  const checksPosts = Boolean(format) || linksUnpublishedPost ||
     (managedPostReplaced && !placement.publishedAt && (scheduleChanged || reschedulesManagedPost));
   // Telegram cannot be rolled back, so the format and the link are saved first: an ad that is already
   // being published refuses the edit here, before any post moves.

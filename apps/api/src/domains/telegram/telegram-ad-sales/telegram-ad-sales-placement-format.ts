@@ -25,6 +25,18 @@ const UNPUBLISHED_STATUSES: TelegramAdPlacementStatus[] = [
   TelegramAdPlacementStatus.MISSED,
 ];
 
+/** Nothing of the ad is out yet, so its terms and its post can still change. */
+export const isUnpublishedPlacement = (
+  placement: Pick<
+    TelegramAdSalePlacement,
+    'status' | 'publishedAt' | 'telegramPostId' | 'deletedAt'
+  >,
+) =>
+  !placement.publishedAt &&
+  !placement.telegramPostId &&
+  !placement.deletedAt &&
+  UNPUBLISHED_STATUSES.includes(placement.status);
+
 const published = () =>
   new ConflictException(
     'This can only be changed before the ad is published. Reload the deal.',
@@ -135,14 +147,7 @@ export async function chosenPlacementFormat(
   dto: { telegramAdProductId?: string | null } & AdFormatChoice,
 ) {
   const format = await requestedFormat(prisma, placement, dto);
-  if (
-    format &&
-    (placement.publishedAt ||
-      placement.telegramPostId ||
-      placement.deletedAt ||
-      !UNPUBLISHED_STATUSES.includes(placement.status))
-  )
-    throw published();
+  if (format && !isUnpublishedPlacement(placement)) throw published();
   return format;
 }
 
@@ -195,7 +200,8 @@ const SOLD_TERMS = [
  * Call inside the transaction that saves the new terms or another post: what
  * the edit was worked out from is checked under the same locks it is saved
  * under. The managed post has its own removal time, so it changes together with
- * the deal; a post that is replaced only has to be free. Nothing here
+ * the deal, and a post that replaces another takes the sold one; the post it
+ * replaces only has to be free. Nothing here
  * waits for a publication or holds it: a row that is being written, or a post
  * that is being sent, refuses the edit instead. "updatedAt" of the post stays,
  * because schedules and sends use it to detect that the post itself changed.
@@ -241,10 +247,17 @@ export async function moveManagedPostToFormat(
   );
   if (!postIds.length) return;
   // A change of the top alone keeps the removal time, but is refused all the same once the post is on its way.
-  const movesRemoval = 'deleteAfterHoursSnapshot' in format;
+  const changesRemoval = 'deleteAfterHoursSnapshot' in format;
+  const sold = changesRemoval ? format : placement;
+  // Without a sold removal time there is nothing to give to another post.
+  const movesRemoval =
+    changesRemoval ||
+    (managedPostId !== placement.managedPostId &&
+      (placement.isPermanentSnapshot ||
+        placement.deleteAfterHoursSnapshot !== null));
   const hours = managedPostDeleteAfterHours({
-    deleteAfterHours: format.deleteAfterHoursSnapshot ?? null,
-    isPermanent: format.isPermanentSnapshot === true,
+    deleteAfterHours: sold.deleteAfterHoursSnapshot ?? null,
+    isPermanent: sold.isPermanentSnapshot === true,
   });
   const free = await tx.$executeRaw`
     WITH free AS (

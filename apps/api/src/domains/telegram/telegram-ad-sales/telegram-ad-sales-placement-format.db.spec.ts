@@ -360,6 +360,81 @@ run('format of an unpublished placement (real Postgres)', () => {
     },
   );
 
+  const sold24 = {
+    feedDurationHoursSnapshot: 24,
+    deleteAfterHoursSnapshot: 24,
+  };
+  const permanent = { isPermanentSnapshot: true };
+  it.each<
+    [
+      string,
+      Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput>,
+      Parameters<typeof updatePlacement>[4],
+      number | null,
+    ]
+  >([
+    ['24 hours, with a new time', sold24, nextTime, 24],
+    ['24 hours, the link alone', sold24, {}, 24],
+    ['24 hours, with a new price', sold24, { agreedPrice: 150 }, 24],
+    [
+      '24 hours, with other hours on top',
+      { ...sold24, topDurationMinutesSnapshot: 120 },
+      { topDurationMinutes: 60 },
+      24,
+    ],
+    ['no auto-delete, with a new time', permanent, nextTime, null],
+    ['no auto-delete, the link alone', permanent, {}, null],
+    [
+      'the format of the same edit',
+      sold24,
+      { telegramAdProductId: null, feedDurationHours: 72, ...nextTime },
+      72,
+    ],
+    ['its own hours when none were sold', {}, {}, 48],
+  ])(
+    'removes the post that replaces the old one after %s',
+    async (_case, terms, dto, hours) => {
+      const { post: old, placement } = await scheduled({}, terms);
+      const { post } = await scheduled({ deleteAfterHours: 48 });
+      await edit(placement.id, { managedPostId: post.id, ...dto });
+      await expect(stored(post.id)).resolves.toEqual({
+        ...post,
+        deleteAfterHours: hours,
+      });
+      await expect(stored(old.id)).resolves.toEqual(old);
+      await expect(linked(placement.id)).resolves.toMatchObject({
+        managedPostId: post.id,
+      });
+    },
+  );
+
+  it('keeps the removal time of posts that are already out when a link changes', async () => {
+    const out = {
+      status: 'PUBLISHED' as const,
+      publishedAt: new Date(),
+      deleteAfterHours: 48,
+      deleteAt: later,
+    };
+    // A published post is linked to an ad that is not marked as published yet.
+    const { placement } = await scheduled({}, sold24);
+    const { post } = await scheduled(out);
+    await edit(placement.id, { managedPostId: post.id });
+    await expect(stored(post.id)).resolves.toEqual(post);
+    // The ad is out, and its link is corrected.
+    const { post: old, placement: publishedPlacement } = await scheduled(out, {
+      ...sold24,
+      status: 'PUBLISHED',
+      publishedAt: new Date(),
+    });
+    const { post: other } = await scheduled({ deleteAfterHours: 48 });
+    await edit(publishedPlacement.id, { managedPostId: other.id });
+    await expect(stored(old.id)).resolves.toEqual(old);
+    await expect(stored(other.id)).resolves.toEqual(other);
+    await expect(linked(publishedPlacement.id)).resolves.toMatchObject({
+      managedPostId: other.id,
+    });
+  });
+
   it.each([
     ['the old post', 'old'],
     ['the new post', 'new'],
@@ -375,7 +450,12 @@ run('format of an unpublished placement (real Postgres)', () => {
       );
       const { post } = await scheduled(busy === 'new' ? claim : {});
       const schedule = jest.fn();
-      for (const dto of [nextTime, nextFormat, { ...nextFormat, ...nextTime }])
+      for (const dto of [
+        {},
+        nextTime,
+        nextFormat,
+        { ...nextFormat, ...nextTime },
+      ])
         await expect(
           edit(
             placement.id,
