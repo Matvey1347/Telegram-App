@@ -10,6 +10,7 @@ import {
   apiBuildStatusFile,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
+  localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
   localTestBucketEnvironment,
   persistedLocalSecrets,
@@ -109,6 +110,7 @@ async function main() {
     envFileContents: { ...allEnvFileContents(envFile) },
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
     systemBot: localSystemBotEnvironment(envFileContents),
+    mtproto: localReadonlyMtprotoEnvironment(envFileContents),
     secrets: persistedLocalSecrets(),
   });
 

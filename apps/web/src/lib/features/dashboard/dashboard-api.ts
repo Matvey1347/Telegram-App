@@ -6,7 +6,6 @@ import type {
   DashboardTheoryOutcome,
   DashboardTheoryTest,
   DashboardTheoryTests,
-  DashboardTodos,
 } from "@telegram-system/shared";
 import type { AxiosInstance } from "axios";
 import type { DashboardSummary } from "../../api-types";
@@ -25,7 +24,6 @@ export function createDashboardApi(api: AxiosInstance) {
           params,
         })
       ).data,
-    getTodos: async () => (await api.get<DashboardTodos>("/dashboard/todos")).data,
     getIntakeTest: async () =>
       (await api.get<DashboardIntakeTest>("/dashboard/theories/intake-test"))
         .data,

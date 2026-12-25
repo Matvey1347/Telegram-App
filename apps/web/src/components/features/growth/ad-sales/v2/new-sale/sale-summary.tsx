@@ -7,13 +7,13 @@ import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
-import { channelName } from "@/lib/channel-name";
 import { adSaleOriginOptions } from "../../ad-sale-origin";
 import { payLeadsSummary } from "../../pay-leads-model";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import type { PostChoice } from "./post-step";
 import type { SaleStepId } from "./sale-problems";
 import { counted, dayLabel, type NewSale } from "./shared";
+import { channelName } from "@/lib/channel-name";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./summary-value";
 
 type Rows = readonly (readonly [label: string, value: ReactNode])[];

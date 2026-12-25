@@ -3,7 +3,6 @@ import type { LucideIcon } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import type { ResolvedEmoji } from "@/lib/api";
-import { channelName } from "@/lib/channel-name";
 
 /** One value of a review card with its picture. Blocks, not spans: the card styles its spans as caption and value. */
 export function SummaryValue({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
@@ -31,6 +30,6 @@ const SHOWN = 3;
 /** The chosen channels, laid over one another. */
 export function SummaryChannels({ channels }: { channels: { id: string; title: string; photoUrl?: string | null }[] }) {
   return <div className="flex shrink-0 -space-x-2">
-    {channels.slice(0, SHOWN).map(channel => <SummaryAvatar key={channel.id} channel name={channelName(channel.title)} url={channel.photoUrl} />)}
+    {channels.slice(0, SHOWN).map(channel => <SummaryAvatar key={channel.id} channel name={channel.title} url={channel.photoUrl} />)}
   </div>;
 }

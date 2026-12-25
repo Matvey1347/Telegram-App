@@ -56,6 +56,8 @@ export function AdSalesPage() {
   return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
+const SUBTITLE = "See every available and booked advertising slot across your Telegram channels.";
+
 function LegacyAdSalesPage() {
   const v2 = useIsV2();
   const SalesView = v2 ? SalesListV2 : SalesTab;
@@ -419,7 +421,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       ) : (
         <PageHeader
           title="Selling"
-          subtitle="See every available and booked advertising slot across your Telegram channels."
+          subtitle={SUBTITLE}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>

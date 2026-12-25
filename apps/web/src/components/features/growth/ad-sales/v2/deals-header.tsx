@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { SellAction } from "./sell-action";
 
-/** The v2 title row holds the page's one main button on every tab and at every width; the list under it has none. */
+/** The title row holds the one main button of the page, on every tab and at every width; the lists have none. */
 export function DealsHeader({ onCreate }: { onCreate: () => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   return <div className="mb-4">
