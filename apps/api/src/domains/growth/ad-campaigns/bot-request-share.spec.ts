@@ -344,7 +344,7 @@ describe('bot requests from an ad created through the app to its card', () => {
       { recalculateCampaignAnalytics: jest.fn() } as never,
     );
     jest.spyOn(service, 'findOne').mockResolvedValue({ id });
-    await service.create('user', { telegramChannelId: 'ch', placementDate } as never);
+    await service.create('user', { telegramChannelId: 'ch', date: placementDate } as never);
     return create.mock.calls[0][0].data as { startedAt?: Date; placementDate: Date; endedAt: Date | null };
   }
 
