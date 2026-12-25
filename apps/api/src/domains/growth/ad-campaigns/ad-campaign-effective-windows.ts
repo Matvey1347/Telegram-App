@@ -98,7 +98,6 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   workspaceId: string,
   campaigns: C[],
   preloadedWindows?: EffectiveWindow[],
-  preloadedBotLinks?: { inviteLinkId: string }[],
 ): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
   const ids = [...new Set(linked.map(({ id }) => id))];
@@ -106,7 +105,7 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
     preloadedWindows ? Promise.resolve(preloadedWindows) : ids.length
       ? loadEffectiveWindows(prisma, Prisma.sql`c.id IN (${Prisma.join(ids)})`)
       : Promise.resolve([]),
-    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))], { ownLinks: preloadedBotLinks }),
+    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
   ]);
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
   const dateKeys = new Map<string, string>();

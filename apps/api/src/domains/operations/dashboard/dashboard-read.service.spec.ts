@@ -60,7 +60,6 @@ function prismaFixture(accountCount: number) {
       findMany: jest.fn().mockResolvedValue([]),
       groupBy: jest.fn().mockResolvedValue([]),
     },
-    adCampaignBotInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
     telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     adHypothesis: { groupBy: jest.fn().mockResolvedValue([]) },
     workspaceMember: { count: jest.fn().mockResolvedValue(0) },
