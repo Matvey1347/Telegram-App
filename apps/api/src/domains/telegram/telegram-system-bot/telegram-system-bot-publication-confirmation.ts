@@ -52,16 +52,8 @@ export function publicationConfirmationLines(input: PublicationConfirmation): Pu
   const channels = new Map(
     input.channels.map((channel) => [channel.id, channel]),
   );
-  const visibleGroups = input.groups
-    .map((group) => ({
-      ...group,
-      placements: group.placements.filter((placement) =>
-        input.state === 'published'
-          ? placement.telegramMessageUrls?.length
-          : true,
-      ),
-    }))
-    .filter((group) => group.placements.length);
+  // Publication is confirmed by the caller. A Telegram permalink is optional.
+  const visibleGroups = input.groups.filter((group) => group.placements.length);
   return visibleGroups.flatMap((group, index) => [
     ...(index ? [{ text: '' }] : []),
     ...renderGroup(group.title, group.placements, channels, input.state, input.timezone),

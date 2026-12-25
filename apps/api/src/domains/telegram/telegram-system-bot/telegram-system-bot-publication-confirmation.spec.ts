@@ -41,6 +41,23 @@ describe('renderPublicationConfirmation', () => {
     },
   );
 
+  it('retains the confirmed time and channel when Telegram returned no post links', () => {
+    const text = renderPublicationConfirmation({
+      state: 'published',
+      channels: [channel],
+      timezone: 'Europe/Kyiv',
+      groups: [{
+        title: 'Новини',
+        placements: [{ telegramChannelId: channel.id, publishedAt: '2026-01-15T08:00:00Z', telegramMessageUrls: [] }],
+      }],
+    });
+    expect(text).toContain('Пост «Новини»:');
+    expect(text).toContain('Час — <b>10:00</b>');
+    expect(text).toContain('Опубліковано в каналах:');
+    expect(text).toContain('https://t.me/public');
+    expect(text).not.toContain('>Пост</a>');
+  });
+
   it('uses the confirmed publication time and compact shared delivery details', () => {
     const text = renderPublicationConfirmation({
       state: 'published',
