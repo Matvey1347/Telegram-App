@@ -1,3 +1,4 @@
+import { publishingDb } from './__fixtures__/publishing-invite-readers.fixture';
 import { PublishingInviteReaders } from './publishing-invite-readers';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 
@@ -55,10 +56,7 @@ function nightly(
       channelReference: {},
       remote,
       affectedCampaignIds: new Set(),
-      publishers: new PublishingInviteReaders(
-        { telegramManagedPost: { findFirst: upcoming } } as never,
-        'w',
-      ),
+      publishers: new PublishingInviteReaders(publishingDb(upcoming) as never),
     });
   return { accounts, links, remote, run };
 }

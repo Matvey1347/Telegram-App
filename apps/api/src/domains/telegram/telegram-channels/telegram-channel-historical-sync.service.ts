@@ -206,6 +206,7 @@ export class TelegramChannelHistoricalSyncService {
       : null;
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
+      ...(dto.syncInviteLinks && publishers?.readOptions(account)),
       channel: channelReference,
       syncPosts: dto.syncPosts === true,
       syncInviteLinks: dto.syncInviteLinks === true,

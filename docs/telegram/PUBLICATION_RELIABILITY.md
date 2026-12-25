@@ -49,11 +49,19 @@ remote operation was not identified. Restart restored service, not the defect.
   and notifies; a superseded executor writes nothing.
 
 - MTProto calls of one account share one physical transport, and a read past its
-  deadline closes it for every caller. The nightly full sync may read invite
-  links through a publishing account only when no other account can, and only
-  with no post due in its channels within two hours. This is checked before each
-  channel and each tracked link (`publishing-invite-readers.ts`). A rate limit or
-  timeout ends that account's link reads until the next night.
+  deadline closes it for every caller. Invite-link reads through a publishing
+  account are the exception (`telegram-careful-reader.ts`): their deadline leaves
+  the transport open, requests go one at a time, and nothing is sent after a rate
+  limit or timeout.
+- Only the nightly full sync started by its schedule may read links that way, and
+  only when no other account can. A read waits while the Telegram account has a
+  send, retry, move or removal within two hours in any workspace
+  (`account-publication-work.ts`; add new publication deadlines there). A rate
+  limit or timeout is stored and ends its link reads until the next night.
+- One retry is narrower: a post whose internal link target is not published fails
+  before the first Telegram request, so it closes link reads only from three
+  minutes before its next attempt until that attempt ends. Keep link resolution
+  ahead of every account request in the publisher, or remove this exception.
 
 ## Required regression gates
 

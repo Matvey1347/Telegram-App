@@ -179,7 +179,10 @@ describe('scheduled task registry executors', () => {
     expect(coverage.processDueActions).toHaveBeenCalledTimes(3);
   });
 
-  it('runs canonical workspace full sync with a scheduled actor', async () => {
+  it.each([
+    ['SCHEDULE', true],
+    ['MANUAL', false],
+  ] as const)('runs canonical workspace full sync with a scheduled actor (%s)', async (trigger, nightly) => {
     const { executor, fullSync } = setup();
     const wakeKeys: string[] = [];
     const onWake = (key: string) => wakeKeys.push(key);
@@ -187,13 +190,13 @@ describe('scheduled task registry executors', () => {
     const result = await executor.executors['telegram.channels.full_sync']({
       taskKey: 'telegram.channels.full_sync',
       workspaceId: 'workspace-1',
-      trigger: 'SCHEDULE',
+      trigger,
     }).finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
     // Refreshed channel access re-evaluates tasks armed by it once a day.
     expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly },
     });
     expect(result).toMatchObject({
       summary: expect.stringContaining('2 successful') as unknown,

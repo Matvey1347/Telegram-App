@@ -75,7 +75,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
 
     const result = await service.syncWorkspace({
       workspaceId: 'workspace-1',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly: true },
     });
 
     expect(canonicalSync).toHaveBeenNthCalledWith(1, 'actor-1', 'channel-1', {
@@ -143,7 +143,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     );
     await service.syncWorkspace({
       workspaceId: 'workspace',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly: true },
     });
     expect(refresh).toHaveBeenCalledWith('actor', 'campaign', [
       'tracking-link',
@@ -188,7 +188,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     );
     await service.syncWorkspace({
       workspaceId: 'workspace',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly: true },
     });
     expect(syncNow).toHaveBeenCalledWith('actor', 'destination', {
       saveSelection: false,
@@ -217,7 +217,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     );
     await service.syncWorkspace({
       workspaceId: 'workspace-1',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly: true },
     });
 
     expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
@@ -379,7 +379,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
 
     const result = await service.syncWorkspace({
       workspaceId: 'workspace-1',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly: true },
     });
 
     expect(result).toMatchObject({ successful: 0, failed: 1, skipped: 0 });
@@ -511,7 +511,7 @@ it('recovers a channel without any source before scheduled selection, without op
   const service = new TelegramWorkspaceFullSyncService(prisma as never, {
     registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }),
   } as never, recovery);
-  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK' } });
+  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK', nightly: true } });
   await recovery.recover('w');
   expect(scan).toHaveBeenCalledTimes(1);
   expect(prisma.telegramUserAccountIntegration.findFirst).toHaveBeenCalledWith({
@@ -539,7 +539,7 @@ it('counts channels with a failed section and warns about each without its links
     { registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }) } as never,
     { recover: async () => undefined } as never,
   );
-  const result = await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK' } });
+  const result = await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK', nightly: true } });
   expect(result).toMatchObject({ successful: 0, failed: 2, channelsWithErrors: 1 });
   const lines = warn.mock.calls.map(([line]) => String(line));
   expect(lines).toEqual([
@@ -547,4 +547,19 @@ it('counts channels with a failed section and warns about each without its links
     'Channel sync incomplete for channel=c2: invite_links: Invite-link visibility is partial',
   ]);
   warn.mockRestore();
+});
+
+it('gives no publishing account to a full sync a person started from the task list', async () => {
+  const syncNow = jest.fn().mockResolvedValue({ status: 'success', steps: [] });
+  const service = new TelegramWorkspaceFullSyncService(
+    {
+      workspace: { findUniqueOrThrow: async () => ({ name: 'W' }) },
+      workspaceMember: { findFirst: async () => ({ userId: 'actor' }) },
+      telegramChannel: { findMany: async () => [channel('c', 'One')] },
+    } as never,
+    { registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }) } as never,
+    { recover: jest.fn() } as never,
+  );
+  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK', nightly: false } });
+  expect(syncNow).toHaveBeenCalledWith('actor', 'c', { saveSelection: false }, undefined, undefined);
 });

@@ -335,6 +335,7 @@ export class TelegramInviteSyncService {
         try {
           const result = await this.mtprotoClient.getChannelInviteLink({
             ...this.telegramChannelAccessService.accountCredentials(account),
+            ...params.publishers?.readOptions(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
             knownInvite, onReadError: (error) => params.publishers?.observe(account.id, error),
           });

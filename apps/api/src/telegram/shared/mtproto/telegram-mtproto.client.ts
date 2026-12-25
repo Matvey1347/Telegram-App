@@ -1,4 +1,8 @@
 import {
+  carefulTelegramReader,
+  releaseCarefulReader,
+} from './telegram-careful-reader';
+import {
   readTelegramPostComments,
   type TelegramPostCommentsRequest,
 } from './telegram-mtproto-post-comments';
@@ -130,7 +134,7 @@ export class TelegramMtprotoClient {
   }
 
   public async createClient(
-    { apiId, apiHash, session, localStandUse }: SessionParams,
+    { apiId, apiHash, session, localStandUse, carefulRead }: SessionParams,
     signal?: AbortSignal,
     singleRequestAttempt = false,
     handoff?: 'operator-withdrawal',
@@ -141,18 +145,19 @@ export class TelegramMtprotoClient {
     );
     const client = await createTelegramMtprotoSession(
       { apiId, apiHash, session, localStandUse },
-      signal,
+      // An aborted signal closes the connection for publishing too.
+      carefulRead ? undefined : signal,
       singleRequestAttempt,
       handoff,
     );
     this.logger.log(
       `MTProto client connected in ${this.elapsed(startedAt)}: apiId=${apiId}`,
     );
-    return client;
+    return carefulRead ? carefulTelegramReader(client, carefulRead) : client;
   }
 
   public async closeClient(client: TelegramClient) {
-    await closeTelegramMtprotoSession(client);
+    await closeTelegramMtprotoSession(releaseCarefulReader(client));
   }
 
   public readonly withTimeout = waitTelegramOperationWithTimeout;

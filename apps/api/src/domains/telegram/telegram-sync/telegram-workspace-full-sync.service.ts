@@ -24,7 +24,8 @@ import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-c
 export type TelegramWorkspaceFullSyncActor =
   | { type: 'SYSTEM_BOT'; userId: string }
   | { type: 'MANUAL'; userId: string }
-  | { type: 'SCHEDULED_TASK' };
+  /** `nightly`: started by the schedule itself, not by a person. */
+  | { type: 'SCHEDULED_TASK'; nightly?: boolean };
 
 @Injectable()
 export class TelegramWorkspaceFullSyncService {
@@ -159,8 +160,8 @@ export class TelegramWorkspaceFullSyncService {
     let channelsWithErrors = 0;
     // Only the nightly sync may read links through accounts that also publish.
     const publishers =
-      input.actor.type === 'SCHEDULED_TASK'
-        ? new PublishingInviteReaders(this.prisma, input.workspaceId)
+      input.actor.type === 'SCHEDULED_TASK' && input.actor.nightly
+        ? new PublishingInviteReaders(this.prisma)
         : undefined;
     const failures: TelegramWorkspaceFullSyncResult['failures'] = [];
 

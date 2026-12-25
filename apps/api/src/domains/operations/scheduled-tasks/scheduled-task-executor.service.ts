@@ -132,7 +132,10 @@ export class ScheduledTaskExecutorService {
         const workspaceId = this.requireWorkspace(context);
         const result = await service.syncWorkspace({
           workspaceId,
-          actor: { type: 'SCHEDULED_TASK' },
+          actor: {
+            type: 'SCHEDULED_TASK',
+            nightly: context.trigger === 'SCHEDULE',
+          },
         });
         // The daily sync refreshes channel access; re-evaluate the tasks
         // armed by it (such as invite-link discovery) once a day.

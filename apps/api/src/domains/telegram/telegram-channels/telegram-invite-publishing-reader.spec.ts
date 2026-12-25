@@ -1,9 +1,7 @@
 import { TelegramChannelDataType } from '@prisma/client';
 import { TelegramSourceAccessService } from '../../../telegram/shared/imports/telegram-source-access.service';
-import {
-  PUBLICATION_CLEARANCE_MS,
-  PublishingInviteReaders,
-} from './publishing-invite-readers';
+import { publishingDb } from './__fixtures__/publishing-invite-readers.fixture';
+import { PublishingInviteReaders, STOP_MS } from './publishing-invite-readers';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 
 type Actor = {
@@ -22,11 +20,10 @@ function fixture(
   discoverable: Actor[] = [],
   upcoming = jest.fn().mockResolvedValue(null),
 ) {
-  const publishers = new PublishingInviteReaders(
-    { telegramManagedPost: { findFirst: upcoming } } as never,
-    'w',
-    () => NOW,
-  );
+  const db = publishingDb(upcoming);
+  const nightly = (now = NOW) =>
+    new PublishingInviteReaders(db as never, () => now);
+  const publishers = nightly();
   const actors = new Map(
     [...recorded, ...discoverable].map((actor) => [actor.id, actor]),
   );
@@ -84,16 +81,19 @@ function fixture(
       session: sessionEncrypted!,
     }));
   return {
+    db,
+    nightly,
+    options: () => probe.mock.calls.map(([input]) => input),
     probed: () => probe.mock.calls.map(([{ session }]) => session),
     publishers,
-    select: (nightly = true) =>
+    select: (readers: PublishingInviteReaders | null = publishers) =>
       access.verifiedSyncAccount(
         'w',
         { id: 'c', username: null, telegramChatId: '423' },
         TelegramChannelDataType.INVITE_LINKS,
         undefined,
         undefined,
-        nightly ? publishers : undefined,
+        readers ?? undefined,
       ),
   };
 }
@@ -150,7 +150,7 @@ describe('invite-link reader when accounts also publish', () => {
     const { select, probed } = fixture([
       { id: 'publisher', publishing: true, owner: true },
     ]);
-    await expect(select(false)).rejects.toThrow(
+    await expect(select(null)).rejects.toThrow(
       'No connected Telegram account verified for INVITE_LINKS',
     );
     expect(probed()).toEqual([]);
@@ -182,22 +182,63 @@ describe('invite-link reader when accounts also publish', () => {
       'publishing account skipped: a publication is due soon',
     );
     expect(probed()).toEqual([]);
-    expect(upcoming).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'w',
-          scheduledAt: {
-            gte: new Date(NOW - 30 * 60_000),
-            lte: new Date(NOW + PUBLICATION_CLEARANCE_MS),
-          },
-          telegramChannel: {
-            sourceAccesses: {
-              some: { sourceType: 'MTPROTO', sourceId: 'publisher' },
-            },
-          },
-        }),
-      }),
+  });
+
+  it('opens a careful connection for a publishing account only', async () => {
+    const publishing = fixture([{ id: 'publisher', publishing: true }]);
+    await publishing.select();
+    expect(publishing.options()).toEqual([
+      expect.objectContaining({ carefulRead: expect.any(Object) }),
+    ]);
+    const reading = fixture([{ id: 'reader', publishing: false }]);
+    await reading.select();
+    expect(reading.options()[0]).not.toHaveProperty('carefulRead');
+  });
+
+  it('keeps the stop after a restart and lifts it before the next night', async () => {
+    const { select, publishers, nightly } = fixture([
+      { id: 'publisher', publishing: true },
+    ]);
+    publishers.observe('publisher', new Error('A wait of 45 seconds is required'));
+    await publishers.blockedBy('publisher');
+    await expect(select(nightly())).rejects.toThrow(
+      'until the next nightly sync',
     );
+    await expect(select(nightly(NOW + STOP_MS))).resolves.toMatchObject({
+      id: 'publisher',
+    });
+  });
+
+  it('stays stopped for as long as Telegram asked', async () => {
+    const { select, publishers, nightly } = fixture([
+      { id: 'publisher', publishing: true },
+    ]);
+    publishers.observe('publisher', 'FLOOD_WAIT_172800: refused');
+    await publishers.blockedBy('publisher');
+    await expect(select(nightly(NOW + STOP_MS))).rejects.toThrow(
+      'until the next nightly sync',
+    );
+  });
+
+  it('stops the same Telegram account in every workspace', async () => {
+    const { publishers, nightly } = fixture([
+      { id: 'publisher', publishing: true },
+    ]);
+    publishers.observe('publisher', 'FLOOD_WAIT_45: refused');
+    await publishers.blockedBy('publisher');
+    await expect(nightly().blockedBy('same-elsewhere')).resolves.toContain(
+      'until the next nightly sync',
+    );
+    await expect(nightly().blockedBy('other')).resolves.toBeNull();
+  });
+
+  it('still stops this run when the stop cannot be stored', async () => {
+    const { select, publishers, db } = fixture([
+      { id: 'publisher', publishing: true },
+    ]);
+    db.scheduledTaskLease.upsert.mockRejectedValue(new Error('no database'));
+    publishers.observe('publisher', 'FLOOD_WAIT_45: refused');
+    await expect(select()).rejects.toThrow('until the next nightly sync');
   });
 
   it('does not probe the account on the next channel after a rate-limited access check', async () => {
