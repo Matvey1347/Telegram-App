@@ -56,6 +56,31 @@ function inWorkspace<T extends { workspaceId: string }>(
   return relationWorkspaceId === workspaceId ? data : null;
 }
 
+/** Posts of another place are left out with their ids; the scope is not exported. */
+function exportedPlacement<
+  Post extends { workspaceId: string; telegramChannelId: string },
+  Message extends { workspaceId: string; telegramChannelId: string },
+  T extends {
+    telegramChannel: { id: string };
+    managedPost: Post | null;
+    telegramPost: Message | null;
+  },
+>(placement: T, workspaceId: string) {
+  const telegramChannelId = placement.telegramChannel.id;
+  const own = withOwnPosts({ ...placement, workspaceId, telegramChannelId });
+  const withoutScope = <P extends Post | Message>(post: P | null) => {
+    if (!post) return null;
+    const { workspaceId: _workspace, telegramChannelId: _channel, ...data } = post;
+    return data;
+  };
+  const { workspaceId: _workspace, telegramChannelId: _channel, ...data } = own;
+  return {
+    ...data,
+    managedPost: withoutScope(own.managedPost),
+    telegramPost: withoutScope(own.telegramPost),
+  };
+}
+
 @Injectable()
 export class TelegramCrmWorkspaceExportService {
   constructor(
@@ -198,7 +223,7 @@ export class TelegramCrmWorkspaceExportService {
         yield line('deal', {
           ...deal,
           placements: deal.placements.map((placement) => ({
-            ...withOwnPosts({ ...placement, workspaceId }),
+            ...exportedPlacement(placement, workspaceId),
             network: inWorkspace(placement.network, workspaceId),
             product: inWorkspace(placement.product, workspaceId),
             advertiserResult: inWorkspace(

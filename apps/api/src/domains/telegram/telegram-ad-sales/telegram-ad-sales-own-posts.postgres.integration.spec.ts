@@ -40,8 +40,8 @@ const integration = connectionString ? describe : describe.skip;
 const FOREIGN_VIEWS = 987654;
 const foreignPublishedAt = new Date('2026-03-01T09:41:07.000Z');
 
-/** A sale must neither link nor show, count or change a post of another workspace. */
-integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
+/** A sale must neither link nor show, count or change a post of another place. */
+integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (PostgreSQL)', (another) => {
   let db: PrismaClient;
   let prisma: PrismaService;
   const workspaceIds: string[] = [];
@@ -76,13 +76,23 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
     await db?.$disconnect();
   });
 
-  async function tenant(label: string, viewsCount: number) {
-    const { id: workspaceId } = await db.workspace.create({
-      data: { name: `${label} workspace`, primaryCurrency: 'UAH' },
-    });
-    workspaceIds.push(workspaceId);
-    const member = await db.workspaceMember.create({
-      data: { workspaceId, userId },
+  async function tenant(
+    label: string,
+    viewsCount: number,
+    sameWorkspaceId?: string,
+  ) {
+    const workspaceId =
+      sameWorkspaceId ??
+      (
+        await db.workspace.create({
+          data: { name: `${label} workspace`, primaryCurrency: 'UAH' },
+        })
+      ).id;
+    if (!sameWorkspaceId) workspaceIds.push(workspaceId);
+    const member = await db.workspaceMember.upsert({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      create: { workspaceId, userId },
+      update: {},
     });
     const channel = await db.telegramChannel.create({
       data: { workspaceId, title: `${label} channel` },
@@ -118,7 +128,11 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
 
   async function world(link: 'none' | 'foreign' = 'none') {
     const own = await tenant('OWN', 5);
-    const foreign = await tenant('FOREIGN', FOREIGN_VIEWS);
+    const foreign = await tenant(
+      'FOREIGN',
+      FOREIGN_VIEWS,
+      another === 'channel' ? own.workspaceId : undefined,
+    );
     const { workspaceId, telegramChannelId } = own;
     const sale = await db.telegramAdSale.create({
       data: {
@@ -517,6 +531,53 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
       status: 'SCHEDULED',
       publishedAt: null,
     });
+  });
+
+  it('deletes its own message and never the numbers of a foreign post', async () => {
+    const { own, foreign, placement, base } = await world('foreign');
+    await db.telegramManagedPost.update({
+      where: { id: foreign.managedPost.id },
+      data: { telegramMessageIds: ['888002'] },
+    });
+    await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: { status: 'PUBLISHED', telegramPostId: own.telegramPost.id },
+    });
+    const deleteMessages = jest.fn();
+    await deletePublishedPlacement(
+      {
+        ...base,
+        deletePlacementMessagesWithMtproto: deleteMessages,
+        reconcilePlacementMetrics: () => Promise.resolve({}) as never,
+        sourceAccessService: {
+          sourcesForChannel: () =>
+            Promise.resolve([
+              {
+                sourceType: 'MTPROTO',
+                sourceId: 'source',
+                permissions: { canDeleteMessages: true },
+              },
+            ]),
+        } as never,
+        telegramBotApiClient: {} as never,
+        telegramChannelAccessService: {} as never,
+      },
+      own.workspaceId,
+      placement.id,
+    );
+    expect(deleteMessages).toHaveBeenCalledWith(
+      own.workspaceId,
+      expect.objectContaining({ id: own.telegramChannelId }),
+      'source',
+      ['777001'],
+    );
+    expect(
+      (
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: foreign.managedPost.id },
+        })
+      ).telegramRemoteStatus,
+    ).toBe('PUBLISHED');
   });
 
   it('does not take the time on top from a foreign post', async () => {

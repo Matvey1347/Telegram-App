@@ -110,12 +110,13 @@ export class TelegramAdSalesAvailabilityReader {
         },
         include: {
           managedPost: {
-            select: { workspaceId: true, telegramMessageIds: true },
+            select: { workspaceId: true, telegramChannelId: true, telegramMessageIds: true },
           },
           telegramPost: {
             select: {
               id: true,
               workspaceId: true,
+              telegramChannelId: true,
               telegramMessageId: true,
               viewsCount: true,
               forwardsCount: true,

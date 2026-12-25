@@ -76,6 +76,7 @@ export class TelegramManagedPostRemoteLoaderService {
         adSalePlacements: {
           where: {
             workspaceId,
+            telegramChannelId: channelId,
             status: TelegramAdPlacementStatus.COMPLETED,
             publishedAt: { not: null },
             deletedAt: { not: null },

@@ -110,6 +110,7 @@ describe('TelegramAdSalesSaleReadService', () => {
           telegramChannel: { telegramChatId: '-100123' },
           managedPost: {
             workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             status: 'FAILED',
             publishedAt: new Date('2026-08-10T10:05:00.000Z'),
             lastError: 'Production bot cannot post',

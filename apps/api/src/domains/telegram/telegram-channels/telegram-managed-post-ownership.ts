@@ -1,4 +1,6 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { ConflictException } from '@nestjs/common';
+import { TelegramAdPlacementStatus } from '@prisma/client';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export async function requireNonBatchManagedPosts(
@@ -43,6 +45,64 @@ export function nonBatchPost(
     ...(channelId ? { telegramChannelId: channelId } : {}),
     postBatchDelivery: { is: null },
   } as const;
+}
+
+const FINISHED_AD_PLACEMENT = {
+  OR: [
+    {
+      status: {
+        in: [
+          TelegramAdPlacementStatus.COMPLETED,
+          TelegramAdPlacementStatus.CANCELLED,
+          TelegramAdPlacementStatus.MISSED,
+        ],
+      },
+    },
+    { deletedAt: { not: null } },
+  ],
+};
+
+/**
+ * A sold ad stays in the channel it was sold for: without its post the sale
+ * could neither publish nor remove the ad there.
+ */
+export async function assertNoActiveAdSale(
+  prisma: PrismaService,
+  workspaceId: string,
+  telegramChannelId: string,
+  managedPostIds: string[],
+) {
+  const sold = await prisma.telegramAdSalePlacement.findFirst({
+    where: {
+      workspaceId,
+      telegramChannelId,
+      managedPostId: { in: managedPostIds },
+      NOT: FINISHED_AD_PLACEMENT,
+    },
+    select: { managedPost: { select: { title: true } } },
+  });
+  if (sold)
+    throw new ConflictException(
+      `The post «${sold.managedPost?.title ?? ''}» belongs to an ad sale in this channel. Detach it from the sale, or wait until the ad is removed, and then move it.`,
+    );
+}
+
+/** A finished ad keeps its own message and results, not a post that leaves. */
+export async function detachFinishedAdSales(
+  tx: Pick<PrismaService, 'telegramAdSalePlacement'>,
+  workspaceId: string,
+  managedPostId: string,
+  targetTelegramChannelId: string,
+) {
+  await tx.telegramAdSalePlacement.updateMany({
+    where: {
+      workspaceId,
+      managedPostId,
+      telegramChannelId: { not: targetTelegramChannelId },
+      ...FINISHED_AD_PLACEMENT,
+    },
+    data: { managedPostId: null },
+  });
 }
 
 type PlacementPost = {

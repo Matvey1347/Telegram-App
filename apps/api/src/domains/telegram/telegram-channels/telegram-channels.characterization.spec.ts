@@ -554,6 +554,7 @@ describe('TelegramChannelsService characterization seams', () => {
 
   it('rolls back posts already moved when a later group move fails', async () => {
     const service = makeService({
+      telegramAdSalePlacement: { findFirst: jest.fn().mockResolvedValue(null) },
       postGroup: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'group',

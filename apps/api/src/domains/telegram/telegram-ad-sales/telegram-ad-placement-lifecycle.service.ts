@@ -32,12 +32,13 @@ export class TelegramAdPlacementLifecycleService {
         managedPost: {
           select: {
             workspaceId: true,
+            telegramChannelId: true,
             publishedAt: true,
             telegramMessageIds: true,
           },
         },
         telegramPost: {
-          select: { id: true, workspaceId: true, postDate: true },
+          select: { id: true, workspaceId: true, telegramChannelId: true, postDate: true },
         },
       },
       take: Math.max(1, Math.min(500, limit)),

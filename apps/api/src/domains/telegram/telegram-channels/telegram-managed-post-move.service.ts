@@ -24,6 +24,8 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
 import {
+  assertNoActiveAdSale,
+  detachFinishedAdSales,
   nonBatchPost,
   liveVpPlacementGuard,
 } from './telegram-managed-post-ownership';
@@ -94,6 +96,13 @@ export class TelegramManagedPostMoveService {
       include: { telegramChannel: true },
     });
     if (!post) throw managedPostNotFound();
+    // Before the schedule is cancelled in Telegram: a refusal changes nothing.
+    await assertNoActiveAdSale(
+      this.prisma,
+      workspaceId,
+      post.telegramChannelId,
+      [post.id],
+    );
     const previousStatus = post.status;
     const transition = movedPostState(previousStatus);
     const cancellation =
@@ -110,6 +119,12 @@ export class TelegramManagedPostMoveService {
         post,
         'before_move',
         actorUserId,
+      );
+      await detachFinishedAdSales(
+        tx,
+        workspaceId,
+        post.id,
+        targetTelegramChannelId,
       );
       await tx.telegramManagedPost.update({
         where: {
@@ -340,6 +355,13 @@ export class TelegramManagedPostMoveService {
       );
     }
     const originalChannelId = group.telegramChannelId;
+    // Ask for all posts first: a refusal in the middle would move some back.
+    await assertNoActiveAdSale(
+      this.prisma,
+      workspaceId,
+      originalChannelId,
+      group.posts.map((post) => post.id),
+    );
 
     const rawResults: Array<{
       postId: string;

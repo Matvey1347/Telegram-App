@@ -426,7 +426,11 @@ export async function createManagedPostFromPlacement(
           where: {
             id: placementId,
             workspaceId,
-            OR: [{ managedPostId: null }, { managedPost: { workspaceId: { not: workspaceId } } }],
+            OR: [
+              { managedPostId: null },
+              { managedPost: { workspaceId: { not: workspaceId } } },
+              { managedPost: { telegramChannelId: { not: placement.telegramChannelId } } },
+            ],
           },
           data: { managedPostId: postId, ...creative },
         });

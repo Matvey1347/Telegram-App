@@ -558,7 +558,7 @@ describe('TelegramAdSalesService', () => {
       assignedMember: null,
       placements: [
         makePlacement({
-          managedPost: { workspaceId: 'ws-1', telegramMessageIds: ['42'] },
+          managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'] },
           telegramPost: null,
         }),
       ],
@@ -690,7 +690,7 @@ describe('TelegramAdSalesService', () => {
         assignedMember: null,
         placements: [
           makePlacement({
-            managedPost: { workspaceId: 'ws-1', telegramMessageIds: ['42'] },
+            managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'] },
             telegramPost: null,
           }),
         ],
@@ -909,8 +909,8 @@ describe('TelegramAdSalesService', () => {
         placements: [
           makePlacement({
             publishedAt: null,
-            managedPost: { workspaceId: 'ws-1', id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
-            telegramPost: { workspaceId: 'ws-1', id: 'telegram-post-1', telegramMessageId: '42' },
+            managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
+            telegramPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', id: 'telegram-post-1', telegramMessageId: '42' },
           }),
         ],
       }),
@@ -959,7 +959,7 @@ describe('TelegramAdSalesService', () => {
           makePlacement({
             publishedAt: new Date('2026-08-22T09:00:00.000Z'),
             deletedAt: null,
-            managedPost: { workspaceId: 'ws-1', id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
+            managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
           }),
         ],
       }),
@@ -983,6 +983,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: null,
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['81'],
@@ -1013,6 +1014,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: null,
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-2',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['82'],
@@ -1034,6 +1036,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: null,
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-2',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['82'],
@@ -1092,6 +1095,7 @@ describe('TelegramAdSalesService', () => {
             publishedAt: null,
             managedPost: {
               workspaceId: 'ws-1',
+              telegramChannelId: 'channel-1',
               id: 'managed-post-1',
               telegramMessageIds: [],
               telegramScheduledMessageIds: ['81'],
@@ -1552,6 +1556,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: new Date(),
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: ['42'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1613,6 +1618,7 @@ describe('TelegramAdSalesService', () => {
         plannedDeleteAt: new Date('2026-08-27T18:00:00.000Z'),
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: ['42'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1702,6 +1708,7 @@ describe('TelegramAdSalesService', () => {
         plannedDeleteAt: new Date('2026-08-27T18:00:00.000Z'),
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'legacy-managed-shell',
           telegramMessageIds: [],
           telegramIdVerificationStatus: 'UNVERIFIED',
@@ -1711,6 +1718,7 @@ describe('TelegramAdSalesService', () => {
         },
         telegramPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'telegram-post-8411',
           telegramMessageId: '8411',
         },
@@ -1782,6 +1790,7 @@ describe('TelegramAdSalesService', () => {
         publishedAt: new Date(),
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: ['86'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -2152,6 +2161,7 @@ describe('TelegramAdSalesService', () => {
         managedPostId: 'managed-post-1',
         managedPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           status: TelegramManagedPostStatus.SCHEDULED,
           scheduledAt,
         },
@@ -2178,6 +2188,7 @@ describe('TelegramAdSalesService', () => {
       managedPostId: 'managed-post-1',
       managedPost: {
         workspaceId: 'ws-1',
+        telegramChannelId: 'channel-1',
         status: TelegramManagedPostStatus.SCHEDULED,
         scheduledAt: new Date('2099-08-25T10:00:00.000Z'),
       },
@@ -2218,7 +2229,7 @@ describe('TelegramAdSalesService', () => {
     const current = makePlacement({
       status: TelegramAdPlacementStatus.SCHEDULED,
       managedPostId: 'managed-post-1',
-      managedPost: { workspaceId: 'ws-1', status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
+      managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
       scheduledAt,
       telegramAdProductId: 'old-format',
     });
@@ -3297,6 +3308,7 @@ describe('TelegramAdSalesService', () => {
         telegramPostId: 'post-1',
         telegramPost: {
           workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'post-1',
           postDate: new Date('2026-08-01T09:00:00.000Z'),
           viewsCount: 500,
@@ -4506,6 +4518,7 @@ describe('TelegramAdSalesService', () => {
       ...makePlacement({ status: TelegramAdPlacementStatus.SCHEDULED }),
       managedPost: {
         workspaceId: 'ws-1',
+        telegramChannelId: 'channel-1',
         status: TelegramManagedPostStatus.PUBLISHED,
         telegramIdVerificationStatus: 'VERIFIED',
         publishedAt,

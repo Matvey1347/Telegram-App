@@ -142,6 +142,7 @@ describe('TelegramCrmWorkspaceExportService', () => {
         placements: [
           {
             id: 'ad-placement',
+            telegramChannel: { id: 'channel-a' },
             network: {
               workspaceId: 'other-workspace',
               name: 'Restricted data',
