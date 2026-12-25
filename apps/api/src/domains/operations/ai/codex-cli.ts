@@ -40,6 +40,8 @@ export type CodexRequest = {
   /** Text answer in this shape; without it the run draws a picture. */
   jsonSchema?: unknown;
   image?: Buffer;
+  /** The model may search the web; it still gets no other tool. */
+  webSearch?: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
 };
@@ -183,7 +185,7 @@ export async function runCodex(
       '--sandbox', 'read-only',
       ...disabled.flatMap((feature) => ['--disable', feature]),
       ...CODEX_LOGIN_STORE,
-      '-c', 'web_search="disabled"',
+      '-c', `web_search="${request.webSearch ? 'live' : 'disabled'}"`,
       '-c', 'approval_policy="never"',
       '-c', 'model_reasoning_effort="low"',
       '-c', 'project_doc_max_bytes=0',
