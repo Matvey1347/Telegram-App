@@ -40,7 +40,7 @@ function nightly(
     .mockResolvedValue({ upserted: {} } as never);
   jest
     .spyOn(service, 'recordSingleInviteObservation')
-    .mockResolvedValue(undefined);
+    .mockResolvedValue(undefined as never);
   const remote = { scope: 'ALL_ADMINS', warnings: [] as string[] };
   const run = () =>
     (
