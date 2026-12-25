@@ -87,6 +87,11 @@ describe("«Взаимопиар» over any page", () => {
     expect(await screen.findByRole("dialog", { name: "folder create undefined" })).toBeVisible();
   });
 
+  it("starts «Свои каналы» on its own type", () => {
+    render(<QueryClientProvider client={client()}><PromotionCreateWindow first="OWN_CHANNELS" slot={null} onClose={vi.fn()} /></QueryClientProvider>);
+    expect(screen.getByRole("dialog", { name: "plan OWN_CHANNELS" })).toBeVisible();
+  });
+
   it("schedules the promotion, refreshes the promotions and the calendar under the window and closes", async () => {
     const queryClient = client();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");

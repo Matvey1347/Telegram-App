@@ -16,12 +16,12 @@ const FolderModals = dynamic(() =>
 // An undefined draft lets the window offer its unfinished drafts itself.
 type Step = { at: "kind" } | { at: "plan"; kind: CrossPromotionPlanKind; draftId?: string | null } | { at: "folder"; draftId?: string | null };
 
-/** «Взаимопиар» over any page: the window of the promotions page, with its loaders and saving; the type is its tab. */
-export function PromotionCreateWindow({ slot, onClose }: { slot: CreateSlot | null; onClose: () => void }) {
-  const [kind, setKind] = useState<PromotionKind>("DIRECT_MUTUAL");
-  const [step, setStep] = useState<Step>({ at: "plan", kind: "DIRECT_MUTUAL" });
+/** «Взаимопиар» and «Свои каналы» over any page: the window of the promotions page, with its loaders and saving; the type is its tab. */
+export function PromotionCreateWindow({ slot, onClose, first = "DIRECT_MUTUAL" }: { slot: CreateSlot | null; onClose: () => void; first?: CrossPromotionPlanKind }) {
+  const [kind, setKind] = useState<PromotionKind>(first);
+  const [step, setStep] = useState<Step>({ at: "plan", kind: first });
   const openKind = (next: PromotionKind) => setStep(next === "FOLDER" ? { at: "folder" } : { at: "plan", kind: next });
-  const planKind = step.at === "plan" ? step.kind : "DIRECT_MUTUAL";
+  const planKind = step.at === "plan" ? step.kind : first;
   const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
     usePromotionPlanWindow({ open: step.at === "plan", modalKind: planKind, onSaved: onClose });
   const toKind = () => setStep({ at: "kind" });

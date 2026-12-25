@@ -13,7 +13,7 @@ module.exports = {
     const setup = card.getByRole('button', { name: /^Channel setup \d+%/ });
     const dots = card.getByRole('button', { name: `Actions for ${channel.title}` });
     const settingsRow = page.getByRole('menuitem', { name: 'Channel settings' });
-    const pageRow = page.getByRole('menuitem', { name: 'Channel page' });
+    const statsRow = page.getByRole('menuitem', { name: 'Statistics' });
     const title = page.getByRole('heading', { name: channel.title });
     // On the page of the channel the settings are a row of the menu in its head.
     const actions = page.getByRole('button', { name: 'Channel actions' });
@@ -46,15 +46,14 @@ module.exports = {
     await page.route(API + '/**', (route) => route.fallback({ headers: { ...route.request().headers(), 'x-bypass-response-cache': '1' } }));
     await page.addInitScript((id) => { localStorage.clear(); localStorage.setItem('selected-workspace-id', id); }, workspaceId);
 
-    // From the menu of the card, and then by the address of the page.
+    // First the menu of the card, then the page of the channel by its address.
     await page.goto(ORIGIN + '/telegram-channels?tab=channels');
     await card.getByRole('img', { name: /\d+%/ }).waitFor({ timeout: 30000 });
     assert.equal(await setup.count(), 0, 'the setup progress of a viewer is a button');
     await dots.click();
-    await pageRow.waitFor();
+    await statsRow.waitFor();
     assert.equal(await settingsRow.count(), 0, 'a viewer sees "Channel settings" in the menu');
-    await pageRow.click();
-    await page.waitForURL('**/telegram/channels/' + channel.id);
+    await page.goto(ORIGIN + '/telegram/channels/' + channel.id);
     for (const reload of [false, true]) {
       if (reload) await page.reload();
       await title.waitFor({ timeout: 60000 });

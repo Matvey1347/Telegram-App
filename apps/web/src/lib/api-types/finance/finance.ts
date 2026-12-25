@@ -58,6 +58,8 @@ export type Transaction = EntityAssignment & {
   categoryId?: string | null;
   memberId?: string | null;
   description?: string;
+  /** The server wrote the description, not a member. Only lists tell it. */
+  systemDescription?: boolean;
   date: string;
   iconId?: string | null;
   icon?: Icon | null;

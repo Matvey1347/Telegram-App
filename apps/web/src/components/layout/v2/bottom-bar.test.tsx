@@ -59,6 +59,7 @@ describe("＋ actions", () => {
     const query = "create-channel=city&create-at=2026-12-22T10%3A00%3A00.000Z";
     expect(href("sale")).toBe(`/ad-sales/sales?create-new=sale&${query}`);
     expect(href("mutual-promotion")).toBe(`/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion&${query}`);
+    expect(href("own-channels")).toBe(`/ad-campaigns?section=mutual-promotion&create-new=own-channels&${query}`);
     expect(href("post")).toBe(`/telegram-posts/city/editor?${query}&create-new=post`);
   });
 

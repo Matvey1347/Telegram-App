@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import type { CreateKind, CreateSlot } from "@/hooks/use-create-request";
 
 /** Windows the "＋" menu opens over the page the person is on. A post is not one: its editor is a page. */
-export const IN_PLACE_KINDS: readonly CreateKind[] = ["sale", "pay-leads", "mutual-promotion", "finance"];
+export const IN_PLACE_KINDS: readonly CreateKind[] = ["sale", "pay-leads", "mutual-promotion", "own-channels", "finance"];
 
 /** `opener` is the control the menu was opened from; focus goes back to it when the window closes. */
 type OpenCreateWindow = (kind: CreateKind, slot?: CreateSlot | null, opener?: HTMLElement | null) => void;

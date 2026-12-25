@@ -29,6 +29,7 @@ export function CreateWindows({ kind, slot, onClose }: { kind: CreateKind; slot:
   if (kind === "sale") return <AdSaleCreateWindow slot={slot} onClose={onClose} />;
   if (kind === "pay-leads") return <PayLeadsCreateWindow onClose={onClose} />;
   if (kind === "mutual-promotion") return <PromotionCreateWindow slot={slot} onClose={onClose} />;
+  if (kind === "own-channels") return <PromotionCreateWindow first="OWN_CHANNELS" slot={slot} onClose={onClose} />;
   if (kind === "finance") return <FinanceCreateWindow onClose={onClose} />;
   return null;
 }
