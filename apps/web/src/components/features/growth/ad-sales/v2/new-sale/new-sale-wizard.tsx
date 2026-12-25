@@ -119,10 +119,10 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
 
   // The seller's id goes out with the sale: without a name in the list the reason is said, never left out.
-  const seller = members.data?.find(item => item.id === assignedMemberId)?.user.name;
+  const seller = members.data?.find(item => item.id === assignedMemberId);
   const sellerState = !assignedMemberId || seller ? null : members.isPending || members.isFetching ? "loading" : members.data ? "gone" : "unknown";
   // Left alone and not filled in yet, the seller is the current user: the server puts them there.
-  const sellerName = seller ?? (!assignedMemberId && !sellerChosen ? t("newSale.sellerYou") : sellerState && t(sellerState === "loading" ? "common.loading" : sellerState === "gone" ? "newSale.sellerGone" : "newSale.sellerUnknown"));
+  const sellerNote = !assignedMemberId && !sellerChosen ? t("newSale.sellerYou") : sellerState && t(sellerState === "loading" ? "common.loading" : sellerState === "gone" ? "newSale.sellerGone" : "newSale.sellerUnknown");
 
   const problem = (id: SaleStepId) => {
     if (id === "who" && sellerState === "gone") return t("newSale.problem.seller");
@@ -165,7 +165,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const uncertain = isAdSaleCheckoutUncertain();
   const postChoice = choice ?? postChoiceOf(sale);
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
-    initialAdvertiser: props.initialAdvertiser, member: sellerName });
+    initialAdvertiser: props.initialAdvertiser, member: seller, sellerNote });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });

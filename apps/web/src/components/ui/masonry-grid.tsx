@@ -12,7 +12,13 @@ export function MasonryGrid({
   children,
   className = "",
   itemClassName = "",
-}: PropsWithChildren<{ className?: string; itemClassName?: string }>) {
+  columnsClassName = "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
+}: PropsWithChildren<{
+  className?: string;
+  itemClassName?: string;
+  /** Column rules; pass container-query classes to follow the content width. */
+  columnsClassName?: string;
+}>) {
   const gridRef = useRef<HTMLDivElement>(null);
   const itemCount = Children.count(children);
 
@@ -47,7 +53,7 @@ export function MasonryGrid({
   return (
     <div
       ref={gridRef}
-      className={`grid grid-flow-row-dense grid-cols-1 gap-x-4 [grid-auto-rows:1px] md:grid-cols-2 xl:grid-cols-3 ${className}`}
+      className={`grid grid-flow-row-dense gap-x-4 [grid-auto-rows:1px] ${columnsClassName} ${className}`}
     >
       {Children.map(children, (child, index) => (
         <MasonryGridItem

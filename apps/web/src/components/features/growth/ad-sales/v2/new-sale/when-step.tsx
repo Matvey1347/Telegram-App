@@ -8,6 +8,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { zoneLabel } from "@/lib/zone-label";
+import { PostsUnderTopsNotice } from "../../../../telegram/telegram/posts-under-tops-notice";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
 import { isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
@@ -129,6 +130,7 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
       <StepSwitch label={t("newSale.formatByDay")} checked={formatsByDay} onChange={setFormatsByDay} />
     </StepFold>}
     {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} onEdit={onEdit} />}
+    <PostsUnderTopsNotice placements={placements} productsByChannelId={productsByChannelId} channels={channels} />
     {placements.filter(item => item.conflict).map(item => <StepHint key={item.key}>
       <span role="alert" className="text-rose-300">{channels.find(channel => channel.id === item.channelId)?.title}: {item.conflict}</span></StepHint>)}
   </>;

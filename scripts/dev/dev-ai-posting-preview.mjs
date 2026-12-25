@@ -9,6 +9,7 @@ import {
   ensureClean,
   fetchTarget,
   git,
+  heldLines,
   markConflict,
   mergeRef,
   parseTarget,
@@ -154,7 +155,7 @@ const settle = (state, files) =>
   });
 
 const printConflicts = (state) => {
-  for (const line of conflictLines(state)) console.log(`[preview] ${line}`);
+  for (const line of [...heldLines(state), ...conflictLines(state)]) console.log(`[preview] ${line}`);
 };
 
 async function report(label, files, state) {
@@ -178,19 +179,21 @@ async function main() {
       const merged = state.refs.filter((target) => !target.conflict);
       console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${merged.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
       printConflicts(state);
-      if (merged.length < state.refs.length) process.exitCode = 2;
+      if (state.held || merged.length < state.refs.length) process.exitCode = 2;
       await settle(state, []);
     } else if (flag("--reset")) {
       git(WORKTREE, ["fetch", "origin", "main"]);
       git(WORKTREE, ["reset", "--hard", "refs/remotes/origin/main"]);
       state.refs = [];
+      delete state.held;
       writeState(STATE_FILE, state);
       await report("сброс к origin/main", git(WORKTREE, ["diff", "--name-only", "ORIG_HEAD", "HEAD"], { allowFail: true }).out.split("\n").filter(Boolean), state);
     } else if (flag("--refresh")) {
       const { state: next, files, notes } = refreshPreview(WORKTREE, state);
       writeState(STATE_FILE, next);
       for (const note of notes) console.log(`[preview] ! ${note}`);
-      printConflicts(next);
+      // The launcher repeats this every few minutes: a kept preview is reported once, by the notes above.
+      printConflicts({ ...next, held: undefined });
       if (files.length) await report("обновление с origin/main", files, next);
       else {
         await settle(next, []);
