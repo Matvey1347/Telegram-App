@@ -33,6 +33,13 @@ describe("cancelling one placement", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("does not cancel a placement the fresh deal no longer has", async () => {
+    vi.mocked(telegramAdSalesApi.getSale).mockResolvedValueOnce({ ...sale, placements: [] });
+    await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow(/updated|changed|reload/i);
+    expect(telegramAdSalesApi.cancelPlacement).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("cancels a placement without a post and touches no post", async () => {
     await act(sale, "cancel", sale.placements[0]);
     expect(telegramAdSalesApi.cancelPlacement).toHaveBeenCalledExactlyOnceWith("sale", "p", {}, true);

@@ -3,7 +3,7 @@ id: 9770
 title: "Превью постов как в Telegram на телефоне"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9770
 depends: []
 links: "issue #2082"

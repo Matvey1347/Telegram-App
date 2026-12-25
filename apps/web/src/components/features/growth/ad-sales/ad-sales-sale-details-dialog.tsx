@@ -309,18 +309,19 @@ export function AdSalesSaleDetailsDialog({
         } else if (action === "cancel") {
           if (placementId) {
             const channelIds = sale.placements.map((item) => item.telegramChannelId);
-            let gotPost = false;
+            let refused = "";
             try {
               // The server cancels the placement and leaves its post in Telegram's queue, so one that got a post
               // while the deal was open is not cancelled. The moment between the two requests is closed by 9862.
               const fresh = (await telegramAdSalesApi.getSale(sale.id)).placements.find((item) => item.id === placementId);
-              gotPost = Boolean(fresh && hasLinkedPlacementPost(fresh));
-              if (gotPost) throw new Error("The placement has a post");
+              if (!fresh) refused = t("dealCard.error.stalePublications");
+              else if (hasLinkedPlacementPost(fresh)) refused = t("dealCard.placement.cancelPosted");
+              if (refused) throw new Error(refused);
               await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {}, true);
               pushToast(t("dealCard.placement.cancelled"), "success");
             } catch (error) {
               await refreshSaleAfterMutation(sale.id, channelIds).catch(() => undefined);
-              throw new Error(gotPost ? t("dealCard.placement.cancelPosted") : apiErrorMessage(error));
+              throw new Error(refused || apiErrorMessage(error));
             } finally {
               void queryClient.invalidateQueries({ queryKey: telegramPostKeys.managedLists(placement.telegramChannelId) });
             }

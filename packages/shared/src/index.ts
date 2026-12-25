@@ -103,6 +103,7 @@ export type {
   PublicationNotificationSettingsView,
 } from './types/publication-notifications';
 
+export type * from "./types/publication-summary";
 export type * from "./types/dashboard-theory";
 export type * from "./types/dashboard-intake-test";
 

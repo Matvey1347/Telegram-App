@@ -17,7 +17,7 @@ const moneyWindow = async (page) => {
 const ACTIONS = [
   ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/],
   ['Leads paid', /Leads paid/],
-  ['Mutual promotion', /^Promotion type\n/],
+  ['Mutual promotion', /^Cancel\nMutual promotion\n/],
   ['Finance', moneyWindow],
 ];
 

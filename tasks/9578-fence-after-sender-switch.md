@@ -3,7 +3,7 @@ id: 9578
 title: Пост не застревает, если claim истёк сразу после смены отправителя
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1
 depends: []
 links: аудит публикации 24.12.2026; docs/telegram/PUBLICATION_RELIABILITY.md

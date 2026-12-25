@@ -9,12 +9,15 @@ import {
   type ImportedTelegramSource,
   type TelegramChannel,
   type TelegramChannelAdAnalysisPayload,
+  type TelegramChannelNetwork,
   type TelegramChannelSyncNowPayload,
+  type UpdateTelegramChannelNetworkPayload,
 } from "@/lib/api";
 import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
 import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import {
+  invalidateTelegramNetworkReads,
   prependTelegramChannelToCaches,
   removeTelegramChannelFromCaches,
 } from "@/lib/features/telegram/telegram-channel-cache";
@@ -22,6 +25,7 @@ import { invalidateTelegramChannelQueries } from "@/lib/features/telegram/telegr
 import {
   type TelegramChannelsTab as TelegramTab,
 } from "@/components/features/telegram/telegram/telegram-channels-route-state";
+import { reconcileNetworkUpdate } from "./network-membership";
 import {
   requestErrorMessage,
   isPersonSource,
@@ -189,6 +193,7 @@ export function useTelegramChannelsWorkspaceMutations({
       ),
   });
   const deleteMutation = useMutation({
+    mutationKey: telegramChannelKeys.deletion(),
     mutationFn: (id: string) => telegramChannelsApi.remove(id),
     onSuccess: (_result, channelId) => {
       removeTelegramChannelFromCaches(queryClient, channelId);
@@ -201,6 +206,12 @@ export function useTelegramChannelsWorkspaceMutations({
         "error",
       ),
   });
+  /** Asks about every running deletion: the mutation itself remembers only the last one. */
+  const isDeleting = (channelId: string) =>
+    queryClient.isMutating({
+      mutationKey: telegramChannelKeys.deletion(),
+      predicate: (mutation) => mutation.state.variables === channelId,
+    }) > 0;
   const {
     archiveMutation,
     restoreMutation,
@@ -221,23 +232,20 @@ export function useTelegramChannelsWorkspaceMutations({
       ),
   });
   const updateNetworkMutation = useMutation({
-    mutationFn: ({
-      id,
+    mutationFn: async ({
+      network,
       payload,
     }: {
-      id: string;
-      payload: {
-        name?: string;
-        description?: string | null;
-        iconId?: string | null;
-        telegramChannelIds?: string[];
-        excludedTelegramChannelIds?: string[];
-      };
-    }) => telegramChannelNetworksApi.update(id, payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: networkKeys.list(),
-      });
+      /** The network as it was shown to the person who edited it. */
+      network: TelegramChannelNetwork;
+      payload: UpdateTelegramChannelNetworkPayload;
+    }) =>
+      telegramChannelNetworksApi.update(
+        network.id,
+        await reconcileNetworkUpdate(network, payload),
+      ),
+    onSuccess: (_, { network }) => {
+      invalidateTelegramNetworkReads(queryClient, network.id);
       setEditingNetwork(null);
       setNetworkFormOpen(false);
       pushToast("Network updated.", "success");
@@ -343,6 +351,7 @@ export function useTelegramChannelsWorkspaceMutations({
     saveAnalysisMutation,
     deleteAnalysisMutation,
     deleteMutation,
+    isDeleting,
     archiveMutation,
     restoreMutation,
     createNetworkMutation,

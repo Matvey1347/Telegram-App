@@ -103,6 +103,14 @@ The same read serves page entry, return to the tab and the refresh action.
 The journal reuses stored run and stage records. Opening it for one channel
 does the same amount of work whether the workspace has two channels or 100.
 
+### Publications summary
+
+`GET /publication-summary` runs when the page is opened: the channel list, one
+aggregate over managed posts and one over AI Posting generations (the last only
+with the right to see AI costs). The number of reads does not grow with channels;
+both aggregates use the existing workspace and channel indexes. No timer, polling
+or write.
+
 ### Workspace agents
 
 `agents.run_due` wakes only at the earliest `AgentState.nextRunAt`: a subject
