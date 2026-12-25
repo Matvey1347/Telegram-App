@@ -16,8 +16,9 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useSendPublicationConfirmation } from "../../use-send-publication-confirmation";
 import { nativeAdSalePayment } from "../ad-sale-native-payment";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
-import { adSaleClientLabel, advertiserAvatarUrl, paymentLabel, type SalesTab } from "../ad-sales-sales-tab";
+import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sales-sales-tab";
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
+import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
@@ -26,26 +27,6 @@ function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
   const agreed = sale.displayAgreedByCurrency ?? (sale.displayAgreedAmount ? [sale.displayAgreedAmount] : null);
   if (agreed) return agreed.map((money) => <span key={money.currency} className="block"><DisplayMoneyAmount money={money} /></span>);
   return <NativeMoney amount={sale.totalAgreedAmount ?? "0"} currency={sale.settlementCurrency} displayMode="code" />;
-}
-
-const PAYMENT_RU: Record<string, string> = {
-  Free: "бесплатно", "Not paid": "не оплачено", "Partially received": "получено частично", "Money received": "получено",
-};
-
-function PaymentStatus({ sale, ru }: { sale: TelegramAdSaleListItem; ru: boolean }) {
-  if (sale.status === "CANCELLED") return <StatusPill value={ru ? "отменена" : "Cancelled"} />;
-  if (isUnpaidLeadsDeal(sale)) {
-    return <>
-      <StatusPill tone="waiting" value={ru ? "заявки не оплачены" : "Not paid"} />
-      {Number(sale.totalPaidAmount || 0) > 0 && <span data-testid="leads-outstanding" className="block text-[13px]">
-        <NativeMoney amount={sale.outstandingAmount} currency={sale.settlementCurrency} displayMode="code" />
-      </span>}
-    </>;
-  }
-  if (sale.financeSkipped && sale.dealKind === "LEADS") return <StatusPill value="—" />;
-  const label = paymentLabel(sale);
-  const shown = label === "Money received" ? "Received" : label;
-  return <StatusPill tone={label === "Money received" || label === "Free" ? "paid" : "waiting"} value={ru ? PAYMENT_RU[label] : shown} />;
 }
 
 /** The prototype's one line: when, what is missing, where, how many runs, the single run's state. */

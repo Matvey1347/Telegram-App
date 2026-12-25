@@ -19,6 +19,8 @@ import styles from "./today-v2.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
 const FIRST_TODOS = 3;
+/** The API lists at most this many of one kind. */
+const KIND_LIMIT = 100;
 const ADS_PAGE = "/ad-campaigns?section=mutual-promotion";
 
 /** "To do": debts, VPs without a post, bot posts without a channel. One read; a row opens the thing itself. */
@@ -70,6 +72,8 @@ export function DayTodos({ calendar: { days, timezone }, onOpenSale }: { calenda
   };
 
   const items = data?.items ?? [];
+  const rest = (data?.total ?? 0) - items.length;
+  const promotionsCut = items.filter(({ kind }) => kind === "VP_WITHOUT_POST").length >= KIND_LIMIT;
   return (
     <section aria-label={title} className={styles.todos}>
       <h2 className={styles.blockTitle}>{title}</h2>
@@ -84,9 +88,9 @@ export function DayTodos({ calendar: { days, timezone }, onOpenSale }: { calenda
         <SlideSheet id="v2-todos" open={listOpen} onClose={() => setListOpen(false)} heading={title}>
           {listOpen && <>
             {items.map(row)}
-            {data && data.total > items.length && (
-              <Link href="/ad-sales/sales" prefetch={false} className={styles.all}>{ru ? "Остальное в продажах" : "The rest is in Sales"}: {data.total - items.length}</Link>
-            )}
+            {rest > 0 && (promotionsCut
+              ? <p className={styles.empty}>{ru ? "Ещё не показано" : "Not shown"}: {rest}</p>
+              : <Link href="/ad-sales/sales" prefetch={false} className={styles.all}>{ru ? "Остальное в продажах" : "The rest is in Sales"}: {rest}</Link>)}
             <Link href="/settings/notifications" prefetch={false} className={styles.row} onClick={() => setListOpen(false)}>
               <b className={`${styles.grow} ${styles.rowTitle}`}>{ru ? "Настройки уведомлений" : "Notification settings"}</b>
               <ChevronRight size={16} aria-hidden className={styles.chevron} />

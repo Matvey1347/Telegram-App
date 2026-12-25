@@ -6,7 +6,7 @@ import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -18,6 +18,7 @@ import { dayLabel, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
+import { useFutureSlot } from "./use-future-slot";
 
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
@@ -26,14 +27,20 @@ const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
-  const { days, timezone, now, channels, postableChannels, items, slots, carriedTops } = calendar;
+  const { days, timezone, channels, postableChannels, items, slots, carriedTops } = calendar;
   const [picked, setPicked] = useState(days[0]);
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
   const [week, setWeek] = useState(false);
-  const [place, setPlace] = useState<CreateSlot | null>(null);
+  const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
+  const openPlace = (slot: ExactSlot) => {
+    setWeek(false);
+    setPlace(slot);
+    setPlaceOpen(true);
+  };
+  const { now, create, warning } = useFutureSlot({ calendarNow: calendar.now, timezone, ru, onCreate: openPlace });
   const board = useMemo(
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
     [mode, day, timezone, now, channels, items, slots, carriedTops],
@@ -64,11 +71,6 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const hasOff = board.rows.some(({ cells }) => cells.some((cell) => cell.off.length > 0));
   const offText = ru ? "вне расписания" : "outside the schedule";
 
-  const create = (slot: CreateSlot) => {
-    setWeek(false);
-    setPlace(slot);
-    setPlaceOpen(true);
-  };
   // Ordered by time: the first publication after the ad, while the ad should still be on top.
   const nextOf = ({ id, channelId, at, ad }: DayItem) => {
     const until = Date.parse(at) + (ad?.topMinutes ?? 0) * 60_000;
@@ -92,6 +94,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
       </div>
+      {warning && <p role="alert" className={styles.warning}>{warning}</p>}
       {!board.columns.length && <p className={styles.empty}>{ru ? "На этот день нет слотов и публикаций." : "No slots or publications on this day."}</p>}
       {board.columns.length > 0 && (
         <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
@@ -103,7 +106,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
               <span key={channelId} className={styles.who} style={{ gridRow: row + 2 }}>
                 <Tooltip content={channel.title}>
                   <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={channel.title}>
-                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} />
+                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
                   </Link>
                 </Tooltip>
               </span>,
@@ -145,7 +148,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
       </p>
       {week && channels.length > 0 && createPortal(
         <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
-          entry={(item, covers) => entry([item], { covers })} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+          entry={(item, covers) => entry([item], { covers })} onCreate={openPlace} onClose={() => setWeek(false)} />, document.body,
       )}
       {createPortal(
         <CreateSheet
