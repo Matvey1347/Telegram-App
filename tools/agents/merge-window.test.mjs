@@ -79,6 +79,22 @@ test("exit codes and both time zones", async () => {
   assert.match(no.text, /^нельзя до 12:30 UTC \(14:30 Киев\).*ВП/);
 });
 
+test("a read that crosses into the window is not an allowed answer", async () => {
+  const ticks = [0, 3_000];
+  const lines = [];
+  const read = () => ({ now: new Date("2026-01-10T11:14:59.000Z"), rows: [ad("12:00")] });
+  assert.equal(await main({ log: (line) => lines.push(line), read, timer: () => ticks.shift() }), 1);
+});
+
+test("the query covers every place a time is kept, in the public schema only", () => {
+  for (const part of ["$.publisherPublications[*].placements[*].scheduledAt", "$.publisherPlacements[*].scheduledAt", '"scheduleTargetAt"', "$[*].managedPostId"]) {
+    assert.ok(SQL.includes(part), part); // a plan's own scheduledAt is only its earliest channel
+  }
+  for (const table of ["TelegramAdSalePlacement", "CrossPromotionPlan", "TelegramManagedPost"]) {
+    assert.equal(SQL.split(`"${table}"`).length, SQL.split(`public."${table}"`).length, table);
+  }
+});
+
 test("an unavailable source is never an allowed answer and leaks nothing", async () => {
   const failures = [
     () => ({ status: 2, stdout: "", stderr: `connection to someone:${SECRET}@db.example.invalid failed` }),

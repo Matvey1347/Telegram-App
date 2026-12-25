@@ -19,16 +19,30 @@ export const DEPLOY_MARGIN_MINUTES = 15;
 const NOT_BLOCKING = new Set(["DRAFT", "CANCELLED"]);
 const KIND = { ad: "реклама", vp: "ВП" };
 
-const publications = (kind, table) => `
-  SELECT '${kind}' AS kind, status::text AS status, to_char("scheduledAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "scheduledAt"
-  FROM "${table}"
-  WHERE "scheduledAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '1 hour' AND (now() AT TIME ZONE 'UTC') + interval '1 day'`;
+// A VP plan stores only its earliest time; later channels keep theirs in publicationPost. A linked post
+// can also be moved on its own, so its time counts too. Schema-qualified: search_path must not matter.
+const POST_TIMES = `unnest(ARRAY[m."scheduledAt", m."scheduleTargetAt"])`;
+const TIMES = `
+  SELECT 'ad' AS kind, status::text AS status, "scheduledAt" AS at FROM public."TelegramAdSalePlacement"
+  UNION ALL
+  SELECT 'ad', p.status::text, ${POST_TIMES} FROM public."TelegramAdSalePlacement" p JOIN public."TelegramManagedPost" m ON m.id = p."managedPostId"
+  UNION ALL
+  SELECT 'vp', status::text, "scheduledAt" FROM public."CrossPromotionPlan"
+  UNION ALL
+  SELECT 'vp', status::text, CASE WHEN slot #>> '{}' ~ '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d' THEN (slot #>> '{}')::timestamptz AT TIME ZONE 'UTC' END
+  FROM public."CrossPromotionPlan", LATERAL (
+    SELECT jsonb_path_query("publicationPost", 'lax $.publisherPublications[*].placements[*].scheduledAt') AS slot
+    UNION ALL SELECT jsonb_path_query("publicationPost", 'lax $.publisherPlacements[*].scheduledAt')) slots
+  UNION ALL
+  SELECT 'vp', p.status::text, ${POST_TIMES} FROM public."CrossPromotionPlan" p,
+    LATERAL jsonb_path_query(p."placementPostIds", 'lax $[*].managedPostId') link JOIN public."TelegramManagedPost" m ON m.id = link #>> '{}'`;
 // The database clock decides, not the Mac's.
 export const SQL = `BEGIN READ ONLY;
 SELECT json_build_object(
   'now', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  'rows', (SELECT coalesce(json_agg(p), '[]'::json) FROM (${publications("ad", "TelegramAdSalePlacement")}
-  UNION ALL ${publications("vp", "CrossPromotionPlan")}) p));
+  'rows', (SELECT coalesce(json_agg(json_build_object('kind', kind, 'status', status, 'scheduledAt', to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))), '[]'::json)
+    FROM (SELECT DISTINCT kind, status, at FROM (${TIMES}) every_time
+      WHERE at BETWEEN (now() AT TIME ZONE 'UTC') - interval '1 hour' AND (now() AT TIME ZONE 'UTC') + interval '1 day') near));
 COMMIT;
 `;
 
@@ -98,10 +112,14 @@ export function readSchedule({ envFile, spawn = spawnSync } = {}) {
 const clock = (date, timeZone) => new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
 const both = (date) => `${clock(date, "UTC")} UTC (${clock(date, "Europe/Kyiv")} Киев)`;
 
-export async function main({ log = console.log, read = readSchedule } = {}) {
+export async function main({ log = console.log, read = readSchedule, timer = () => performance.now() } = {}) {
   try {
+    const started = timer();
     const schedule = await read();
-    const verdict = decide(schedule);
+    // The database time is as old as the read: both its ends must be outside a window.
+    const ends = [schedule.now, new Date(schedule.now.getTime() + timer() - started)];
+    const [atStart, atEnd] = ends.map((now) => decide({ now, rows: schedule.rows }));
+    const verdict = atStart.allowed ? atEnd : atStart;
     if (!verdict.allowed) {
       log(`нельзя до ${both(verdict.until)}, причина: ${KIND[verdict.kind] ?? "публикация"} (±${WINDOW_MINUTES} минут и ${DEPLOY_MARGIN_MINUTES} минут на деплой). Сейчас ${both(schedule.now)}`);
       return 1;
