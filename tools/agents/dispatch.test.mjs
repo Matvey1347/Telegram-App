@@ -7,6 +7,15 @@ import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, la
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
+test("dispatcher prefers Claude below pace, keeps the normal cadence near it", () => {
+  const pace = { allowedPct: 60, slackPct: 3, targetPct: 87, usedPct: 55 };
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  assert.deepEqual(preferFor(1, false, 0, now, pace), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, true, 0, now, pace), []);
+  assert.deepEqual(preferFor(1, false, 0, now, { ...pace, usedPct: 60 }), []);
+  assert.deepEqual(preferFor(1, false, 0, now, { ...pace, usedPct: 65 }), []);
+});
+
 test("fills verify, finish, build and Groshly lanes without exceeding the total", () => {
   const tasks = [t(1, "accepting"), t(2, "accepting"), t(3, "accepting"), t(4, "accepting"), t(5, "in_progress"), t(6, "in_progress"), t(7, "in_progress"),
     t(8, "queued"), t(9, "queued", { depends: [99] }), t(10, "queued", { project: "groshly" }), t(11, "queued", { project: "groshly" }), t(12, "queued", { project: "groshly" })];

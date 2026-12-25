@@ -15,7 +15,8 @@ import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
 import { coordinatorContext, withoutCaller } from "./coordinator-context.mjs";
 import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { collect } from "./usage-collect.mjs";
+import { collect, readConfig } from "./usage-collect.mjs";
+import { weeklyPace } from "./limits-policy.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
@@ -47,7 +48,8 @@ export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =
 // Codex (stronger tier, see tierFor), the second retry goes to Claude.
 // Owner 2026-12-22: the Claude weekly limit is doubled and resets by 25.12, so use it up first.
 export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
-export const preferFor = (index, critical, attempts = 0, now = Date.now()) => (now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
+export const preferFor = (index, critical, attempts = 0, now = Date.now(), pace = null) =>
+  ((!critical && pace && pace.usedPct < pace.allowedPct - pace.slackPct) || now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
@@ -219,10 +221,10 @@ function passUsage(tasks) {
     const file = join(STATE_DIR, "dispatch-usage.json");
     writeFileSync(file, JSON.stringify(usage), { mode: 0o600 });
     for (const flag of overBudget(tasks, usage.perTask)) console.error(`over budget #${flag.id} ${flag.title}: ${flag.reason}`);
-    return ["--usage-base", file];
+    return { args: ["--usage-base", file], usage };
   } catch (e) {
     console.error(`usage not read for the pass: ${oneLine(e.message)}`);
-    return [];
+    return { args: [], usage: null };
   }
 }
 
@@ -324,7 +326,8 @@ async function tickUnlocked({ dryRun = false } = {}) {
   }
   const verdict = plan({ tasks, threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
-  const usageArgs = !dryRun && verdict.launch.length ? passUsage(tasks) : [];
+  const pass = !dryRun && verdict.launch.length ? passUsage(tasks) : { args: [], usage: null };
+  const pace = weeklyPace(readConfig().accounts?.claude?.pace, pass.usage?.accounts?.find(a => a.id === "claude"));
   const briefs = join(STATE_DIR, "briefs");
   const start = ({ lane, task, index, attempts }) => {
     mkdirSync(briefs, { recursive: true });
@@ -332,16 +335,16 @@ async function tickUnlocked({ dryRun = false } = {}) {
     writeFileSync(file, brief(lane, task, sha, attempts));
     const critical = isCritical(task);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
-      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, attempts),
+      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, attempts, Date.now(), pace),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
-      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...usageArgs];
+      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...pass.args];
     return launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
   };
   const all = verdict.launch.map(({ lane, task }) => `${lane}:${task.id}`);
-  const pass = dryRun ? { planned: all, started: all, reason: verdict.reason }
+  const outcome = dryRun ? { planned: all, started: all, reason: verdict.reason }
     : launchAll({ launch: verdict.launch, state, start, save: (s) => saveState(STATE, s) });
-  const reason = verdict.launch.length ? pass.reason : verdict.reason;
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: pass.planned, launched: pass.started }));
+  const reason = verdict.launch.length ? outcome.reason : verdict.reason;
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: outcome.planned, launched: outcome.started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
