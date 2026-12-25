@@ -92,7 +92,15 @@ export async function loadUnmovedPlannerPosts(
       id: true,
       scheduledAt: true,
       plannerPlannedAt: true,
-      plannerSlot: { select: { time: true, timezone: true } },
+      plannerSlot: {
+        select: {
+          id: true,
+          formatId: true,
+          postGroupIds: true,
+          time: true,
+          timezone: true,
+        },
+      },
       revisions: {
         where: { ...scope, status: 'SCHEDULED', reason: 'before_schedule' },
         orderBy: { createdAt: 'desc' },
