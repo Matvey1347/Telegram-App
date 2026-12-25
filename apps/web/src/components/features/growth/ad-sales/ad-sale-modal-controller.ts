@@ -24,6 +24,7 @@ import {
 } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
+import { placementLinkId } from "./ad-sale-client-link";
 import {
   defaultAdSaleAccountId,
   useAdSaleModalSession,
@@ -71,7 +72,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   });
   // prettier-ignore
   const {
-    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
@@ -393,6 +394,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           expectedViews: placement.expectedViews ?? 0,
           pricingMode: placement.pricingMode,
           manualPriceReason: placement.manualPriceReason.trim() || undefined,
+          advertiserLinkId: leads ? placementLinkId(clientLink, selectedAdvertiserId, placement.key) : undefined,
           telegramPostId:
             postMode === "none" ? null : (placement.telegramPostId ?? null),
           managedPostDraft:
@@ -457,7 +459,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     );
   // prettier-ignore
   return {
-    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,

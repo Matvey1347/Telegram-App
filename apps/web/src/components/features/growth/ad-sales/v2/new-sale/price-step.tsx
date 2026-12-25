@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Gift } from "lucide-react";
+import type { ReactNode } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Button, Select } from "@/components/ui/v2/primitives";
@@ -80,11 +81,12 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   </>;
 }
 
-export function LeadStep({ sale, load }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }> }) {
+export function LeadStep({ sale, load, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; children?: ReactNode }) {
   const { t } = useI18n();
   return <>
     <AdSaleLeadFields leads pricing={sale.leadPricing} setPricing={sale.setLeadPricing} advertiserId={sale.selectedAdvertiserId}
       currency={sale.paymentCurrency} load={load} disabled={false} />
     <StepHint>{t("newSale.leadHint")}</StepHint>
+    {children}
   </>;
 }

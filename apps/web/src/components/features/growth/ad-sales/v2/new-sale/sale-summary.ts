@@ -34,6 +34,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
     adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
+  const link = sale.clientLink?.advertiserId === sale.selectedAdvertiserId && (sale.clientLink.linkId || Object.keys(sale.clientLink.own).length) ? sale.clientLink : null;
   const account = accounts.find(item => item.id === sale.accountId);
   const ready = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft)).length;
   const posts = choice === "later" || !ready ? t("newSale.postLater")
@@ -44,7 +45,8 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
       ...(sale.leads ? [] : [[t("newSale.originLabel"), t(`newSale.origin.${sale.saleOrigin}`)] as const]),
       ...(member ? [[t("newSale.seller"), member] as const] : [])],
     lead: [[t("adSale.pricePerLead"), sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—"],
-      [t("adSale.leadCount"), sale.leadPricing.count || "—"], ...(lead.invalid ? [] : [[t("newSale.total"), money(Number(lead.total))] as const])],
+      [t("adSale.leadCount"), sale.leadPricing.count || "—"], ...(lead.invalid ? [] : [[t("newSale.total"), money(Number(lead.total))] as const]),
+      ...(link ? [[t("newSale.link.title"), [link.label || t("newSale.link.none"), Object.keys(link.own).length ? t("newSale.link.ownCount", { count: Object.keys(link.own).length }) : ""].filter(Boolean).join(" · ")] as const] : [])],
     owner: [[t("newSale.owner"), sale.externalChannelOwner]],
     where: [[t("newSale.channelsLabel"), where]],
     when: [[t("newSale.outings"), outings.length > 4 ? counted(i18n, "placements", sale.placements.length) : outings.join(", ")]],

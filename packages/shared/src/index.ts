@@ -67,6 +67,7 @@ export * from "./i18n/locales";
 export * from "./i18n/contracts";
 
 export * from "./types/telegram-crm-sales-workflow";
+export * from "./types/telegram-advertiser-links";
 
 export * from "./types/ai-configuration";
 export * from "./types/ad-funnel";
