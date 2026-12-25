@@ -69,15 +69,15 @@ export function KpiTooltip({
         <span className="text-white">KPI ({currencyLabel(currency)}):</span>
         <KpiRangeChip
           tone="target"
-          label={`target ${goodTo == null ? "-" : `to ${moneyLabel(goodTo, currency)}`}`}
+          label={`target ${goodTo == null ? "-" : `to ${moneyLabel(Number(goodTo), currency)}`}`}
         />
         <KpiRangeChip
           tone="ok"
-          label={`ok ${goodTo != null && stopFrom != null ? `${moneyNumber(goodTo)}-${moneyLabel(stopFrom, currency)}` : "-"}`}
+          label={`ok ${goodTo != null && stopFrom != null ? `${moneyNumber(Number(goodTo))}-${moneyLabel(Number(stopFrom), currency)}` : "-"}`}
         />
         <KpiRangeChip
           tone="stop"
-          label={`stop ${stopFrom == null ? "-" : `from ${moneyLabel(stopFrom, currency)}`}`}
+          label={`stop ${stopFrom == null ? "-" : `from ${moneyLabel(Number(stopFrom), currency)}`}`}
         />
       </div>
     </div>

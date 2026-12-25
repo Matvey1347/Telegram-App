@@ -54,10 +54,10 @@ export function ExternalChannelAdAnalysis({
       {hasPrice ? (
         <>
           <span className={chip}>
-            {moneyLabel(latest.price, latest.currency, locale)}
+            {moneyLabel(Number(latest.price), latest.currency, locale)}
           </span>
           <span className={chip}>
-            CPM {latest.cpm == null ? "-" : moneyLabel(latest.cpm, latest.currency, locale)}
+            CPM {latest.cpm == null ? "-" : moneyLabel(Number(latest.cpm), latest.currency, locale)}
           </span>
         </>
       ) : null}

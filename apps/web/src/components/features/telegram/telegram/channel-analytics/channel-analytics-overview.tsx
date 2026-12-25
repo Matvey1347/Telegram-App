@@ -315,7 +315,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         tone="good"
         label="Target CPA"
         display={
-          goodTo ? `to ${moneyLabel(goodTo, settings.kpiCurrency)}` : "-"
+          goodTo ? `to ${moneyLabel(Number(goodTo), settings.kpiCurrency)}` : "-"
         }
         compact
       />
@@ -324,7 +324,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         label="Acceptable CPA"
         display={
           goodTo && stopFrom
-            ? `${moneyNumber(goodTo)}–${moneyLabel(stopFrom, settings.kpiCurrency)}`
+            ? `${moneyNumber(Number(goodTo))}–${moneyLabel(Number(stopFrom), settings.kpiCurrency)}`
             : "-"
         }
         compact
@@ -334,7 +334,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         label="Stop CPA"
         display={
           stopFrom
-            ? `from ${moneyLabel(stopFrom, settings.kpiCurrency)}`
+            ? `from ${moneyLabel(Number(stopFrom), settings.kpiCurrency)}`
             : "-"
         }
         compact

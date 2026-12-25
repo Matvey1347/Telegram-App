@@ -134,7 +134,7 @@ export function AdSalePlacementCard({
             </p>
             <p className="truncate text-xs text-neutral-400">
               {placement.date} · {placement.time} · {product?.name ?? "Default"}
-              {showPricing ? ` · ${moneyLabel(placement.agreedPrice, currency)}` : ""}
+              {showPricing && placement.agreedPrice.trim() ? ` · ${moneyLabel(placement.agreedPrice, currency)}` : ""}
             </p>
           </div>
         </div>

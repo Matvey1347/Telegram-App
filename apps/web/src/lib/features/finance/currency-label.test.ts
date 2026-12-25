@@ -38,6 +38,22 @@ describe("hryvnia wording (owner, 24.12.2026)", () => {
   });
 });
 
+describe("a stored or typed amount given as a string", () => {
+  it("keeps its own decimals instead of rounding to cents", () => {
+    expect(moneyLabel("0.001", "BTC", "en")).toBe("0.001 BTC");
+    expect(moneyLabel("0.00000000649", "UAH", "en")).toBe("0.00000000649грн");
+    expect(moneyLabel("354.60000000", "UAH", "en")).toBe("354.60грн");
+    expect(moneyLabel("200.000", "USD", "en")).toBe("200 USD");
+  });
+
+  it("reads a typed comma and never turns an empty or unfinished value into NaN or zero", () => {
+    expect(moneyLabel("12,50", "UAH", "en")).toBe("12.50грн");
+    expect(moneyLabel("", "UAH")).toBe("—");
+    expect(moneyLabel("  ", "USD")).toBe("—");
+    expect(moneyLabel("-", "UAH")).toBe("-грн");
+  });
+});
+
 /**
  * Nexeloq screens must not glue a currency code to a number or a caption by
  * hand: `${price} ${currency}`, `{price} {currency}`, `Price (${currency})`.

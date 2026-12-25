@@ -28,7 +28,7 @@ export function formatMoney(
   locale?: string,
 ) {
   const code = (currencyCode || "").toUpperCase();
-  const formatted = moneyNumber(amount, locale);
+  const formatted = moneyNumber(Number(amount ?? 0), locale);
   return currencyDisplayMode === "symbol"
     ? `${SYMBOLS[code] ?? code} ${formatted}`.trim()
     : withCurrency(formatted, code);
