@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import "@/components/ui/v2/dialog-test";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
 import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel } from "@/lib/api";
@@ -46,13 +47,16 @@ beforeEach(() => {
 let clock = 0;
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null) {
+function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null, hosted = false) {
   const spies = {
     onSubmit: vi.fn<(payload: CreateCrossPromotionPlanPayload) => Promise<unknown>>().mockResolvedValue({}),
     onSaveDraft: vi.fn().mockResolvedValue({}), onClose: vi.fn(), onKind: vi.fn(),
   };
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false} {...spies} />
+    {hosted ? <BackgroundModalProvider><BackgroundModalMount id="workspace-a:vp" open onClose={spies.onClose}>
+      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false} {...spies} />
+    </BackgroundModalMount></BackgroundModalProvider> :
+      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false} {...spies} />}
   </QueryClientProvider>);
   return spies;
 }
@@ -116,6 +120,39 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(placement).toMatchObject({ telegramChannelId: "a", telegramAdProductId: "a-124" });
   expect(localDay(placement.scheduledAt)).toBe(localDay(Date.now() + 86_400_000));
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
+});
+
+it("keeps a hosted V2 promotion open after partial save and retries the same entered data", async () => {
+  const user = userEvent.setup();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  const { onSubmit } = open("DIRECT_MUTUAL", null, true);
+  onSubmit.mockResolvedValueOnce({ saveReport: { failed: [{}], edited: [{}] } }).mockResolvedValue(undefined);
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
+  await next(user, "Next: 1 channel");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /The same channels as on my side: 1/ }));
+  await next(user, "Next: 1 channel");
+  await screen.findByRole("radio", { name: "Promo a" });
+  await next(user);
+  await user.click(screen.getByRole("button", { name: "Add The partner post on my side" }));
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await next(user, "Done");
+  await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
+  await next(user, "Done");
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.getByText("@new_partner")).toBeVisible();
+  expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
+  const firstPayload = onSubmit.mock.calls[0][0];
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+  expect(onSubmit.mock.calls[1][0]).toEqual(firstPayload);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(localStorage.getItem(workspaceModalDraftStorageKey(promotionDraftNamespace("DIRECT_MUTUAL"), "workspace-a"))).toBeNull();
 });
 
 it("advertises own channels: what first, never the same channel on both sides, one post with every link", async () => {

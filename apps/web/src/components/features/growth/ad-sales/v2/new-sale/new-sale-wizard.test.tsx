@@ -479,6 +479,17 @@ const toPost = async () => {
   await question("Where is the post?");
 };
 
+it("names a draft kept in the workspace by its client and channels, without the English title of the classic window", async () => {
+  const [empty] = savedSale({ advertiserContact: "", placements: [] }) as object[], [full] = savedSale({ advertiserContact: "@anna", selectedChannelIds: ["channel-1", "channel-2"], placements: [] }) as object[];
+  renderSale({ savedDrafts: [{ ...empty, title: "Unfinished ad sale" }, { ...full, id: "draft-2", title: "@anna" }] as never });
+  fireEvent.click(await screen.findByRole("button", { name: /Saved drafts: 2/ }));
+  expect(await screen.findByText("No client yet")).toBeVisible();
+  expect(screen.queryByText(/Unfinished ad sale/i)).toBeNull();
+  expect(screen.queryByText("0 channels")).toBeNull();
+  expect(screen.getByText("@anna")).toBeVisible();
+  expect(screen.getByText("2 channels")).toBeVisible();
+});
+
 it("records both written posts after the sale was left on an unpicked published post and reopened", async () => {
   const first = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
     placements: [savedPlacement("channel-1", "a-24", "First ad"), savedPlacement("channel-2", "b-24", "Second ad")] }) });
@@ -563,6 +574,32 @@ it("records a new client typed by name alone, and says what a single Latin word 
   expect(sent).toMatchObject({ createAdvertiser: true, advertiserName: "Иван Петров 2" });
   expect(sent.advertiserContact).toBeUndefined();
   expect(sent.advertiserTelegram).toBeUndefined();
+});
+
+it("shows loading while searching buyers and hides results for an earlier search", async () => {
+  const search = vi.fn((query: string) => query === "alice"
+    ? Promise.resolve([buyer("alice-other", "Alice Other", null)])
+    : new Promise<never>(() => {}));
+  renderSale({ onSearchAdvertisers: search as never });
+  await screen.findByRole("region", { name: "Recent buyers" });
+  const field = screen.getByRole("textbox", { name: /Client/ });
+  fireEvent.change(field, { target: { value: "alice" } });
+  expect(screen.getByText("Loading…")).toBeVisible();
+  expect(await screen.findByText("Alice Other")).toBeVisible();
+  expect(screen.queryByText("Loading…")).toBeNull();
+  fireEvent.change(field, { target: { value: "bob" } });
+  expect(screen.queryByText("Alice Other")).toBeNull();
+  expect(screen.getByText("Loading…")).toBeVisible();
+  await waitFor(() => expect(search).toHaveBeenCalledWith("bob"));
+});
+
+it("stops showing buyer search loading when the search fails", async () => {
+  renderSale({ onSearchAdvertisers: vi.fn().mockRejectedValue(new Error("offline")) });
+  await screen.findByRole("region", { name: "Recent buyers" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "alice" } });
+  expect(screen.getByText("Loading…")).toBeVisible();
+  expect(await screen.findByText(/Could not search clients/)).toBeVisible();
+  expect(screen.queryByText("Loading…")).toBeNull();
 });
 
 it("counts the origin again for another client, but never over a choice made for this one", async () => {

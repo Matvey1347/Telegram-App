@@ -10,6 +10,9 @@ const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json",
 export const previewHome = (environment = process.env) =>
   environment.NEXELOQ_LOCAL_PREVIEW_HOME || join(homedir(), ".config", "nexeloq-agents", "local-preview");
 
+/** What the preview's API supervisor reports about its latest build (task 9978). */
+export const apiBuildStatusFile = (environment = process.env) => join(previewHome(environment), "api-build.json");
+
 /**
  * Sync state and requests live next to the preview when the repository root is
  * the preview worktree (so a manual `pnpm dev:ai-posting:sync` there talks to

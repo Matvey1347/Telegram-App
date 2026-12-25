@@ -18,10 +18,10 @@ import {
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useDealText } from "../use-deal-text";
-import { DealChannelAvatar } from "./deal-placements";
 import { chosenFormatId } from "./ad-format-choice";
-import { canCancelPlacement } from "./v2/placement-stage";
 import { placementProductLabel } from "./ad-placement-lifecycle";
+import { DealChannelAvatar } from "./deal-placements";
+import { canCancelPlacement } from "./v2/placement-stage";
 import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { PlacementCountdown } from "./placement-countdown";

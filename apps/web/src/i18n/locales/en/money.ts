@@ -38,6 +38,8 @@ const money = {
   "money.expenseCategory": "{name}, expense",
   "money.period": "Period",
   "money.from": "From",
+  "money.anyDate": "Any date",
+  "money.saved": "Saved",
   "money.to": "To",
   "money.incomeOnly": "income only",
   "money.expensesOnly": "expenses only",
