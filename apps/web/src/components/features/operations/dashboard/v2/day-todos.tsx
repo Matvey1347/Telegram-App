@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import type { DashboardTodo } from "@telegram-system/shared";
 import { ChevronRight, CircleDollarSign, FileText, Send, type LucideIcon } from "lucide-react";
