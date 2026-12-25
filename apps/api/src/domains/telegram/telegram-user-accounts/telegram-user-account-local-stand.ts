@@ -114,26 +114,24 @@ export function localStandCrmReading(
     : {};
 }
 
-/** The copy keeps no phone numbers, so a stand's account can only sign in by QR. Elsewhere always false. */
+/** A stand's account signs in by QR only, a stored phone or not. Elsewhere always false. */
 export function telegramCodeLoginUnavailable(
-  account: { telegramUserId?: unknown; phoneEncrypted?: unknown },
+  account: { telegramUserId?: unknown },
   environment?: DeploymentEnvironment,
 ) {
   return (
-    telegramTransportDisabled(environment) &&
-    readsOnStand(account, environment) &&
-    !account.phoneEncrypted
+    telegramTransportDisabled(environment) && readsOnStand(account, environment)
   );
 }
 
 /** The window hides code login there; the server refuses it too, a phone sent by hand included. */
 export function assertTelegramCodeLoginOpen(
-  account: { telegramUserId?: unknown; phoneEncrypted?: unknown },
+  account: { telegramUserId?: unknown },
   environment?: DeploymentEnvironment,
 ) {
   if (telegramCodeLoginUnavailable(account, environment))
     throw new BadRequestException(
-      'This local copy keeps no phone number: sign in by QR.',
+      'On a local stand an account signs in by QR only.',
     );
 }
 

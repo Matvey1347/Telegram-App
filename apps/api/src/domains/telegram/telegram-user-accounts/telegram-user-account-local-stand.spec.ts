@@ -183,7 +183,7 @@ describe('signing a Telegram account in on a local stand', () => {
     expect(localStandCrmReading(OWNER, {})).toEqual({});
   });
 
-  it('offers only QR where the stand has no phone, and changes nothing on a server', () => {
+  it('offers only QR on a stand, and changes nothing on a server', () => {
     environment(stand);
     expect(safeTelegramUserAccount({ ...account })).toHaveProperty(
       'codeLoginUnavailable',
@@ -191,7 +191,7 @@ describe('signing a Telegram account in on a local stand', () => {
     );
     expect(
       safeTelegramUserAccount({ ...account, phoneEncrypted: 'stored' }),
-    ).not.toHaveProperty('codeLoginUnavailable');
+    ).toHaveProperty('codeLoginUnavailable', true);
     environment(server);
     expect(safeTelegramUserAccount({ ...account })).not.toHaveProperty(
       'codeLoginUnavailable',
@@ -206,29 +206,38 @@ describe('signing a Telegram account in on a local stand', () => {
     );
   });
 
-  it('refuses a code login on a stand, even with a phone sent by hand', async () => {
-    environment(stand);
-    const startLogin = jest.fn();
-    const decrypt = jest.fn();
-    const service = Object.assign(
-      Object.create(TelegramUserAccountsService.prototype) as object,
-      {
-        getWorkspaceId: () => Promise.resolve('workspace-1'),
-        prisma: {
-          telegramUserAccountIntegration: {
-            findFirst: jest.fn().mockResolvedValue(account),
+  it.each([
+    ['no stored phone', {}],
+    [
+      'a stored phone',
+      { phoneEncrypted: 'e', phoneIv: 'i', phoneAuthTag: 't' },
+    ],
+  ])(
+    'refuses a code login on a stand with %s, a phone sent by hand included',
+    async (_name, stored) => {
+      environment(stand);
+      const startLogin = jest.fn();
+      const decrypt = jest.fn();
+      const service = Object.assign(
+        Object.create(TelegramUserAccountsService.prototype) as object,
+        {
+          getWorkspaceId: () => Promise.resolve('workspace-1'),
+          prisma: {
+            telegramUserAccountIntegration: {
+              findFirst: jest.fn().mockResolvedValue({ ...account, ...stored }),
+            },
           },
+          encryptionService: { decrypt },
+          mtprotoClient: { startLogin },
         },
-        encryptionService: { decrypt },
-        mtprotoClient: { startLogin },
-      },
-    ) as unknown as TelegramUserAccountsService;
-    await expect(
-      service.startLogin('user', 'account-1', { phone: '+48000000000' }),
-    ).rejects.toThrow('sign in by QR');
-    expect(decrypt).not.toHaveBeenCalled();
-    expect(startLogin).not.toHaveBeenCalled();
-  });
+      ) as unknown as TelegramUserAccountsService;
+      await expect(
+        service.startLogin('user', 'account-1', { phone: '+48000000000' }),
+      ).rejects.toThrow('signs in by QR only');
+      expect(decrypt).not.toHaveBeenCalled();
+      expect(startLogin).not.toHaveBeenCalled();
+    },
+  );
 
   it('lets a switched-off account of the stand sign in, and marks nothing on a server', () => {
     environment(stand);
