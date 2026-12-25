@@ -1,7 +1,8 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpLeft } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight } from "lucide-react";
 import styles from "./money.module.css";
 
-export function Direction({ kind }: { kind: "income" | "expense" | "transfer" }) {
-  const Icon = { income: ArrowDownLeft, expense: ArrowUpLeft, transfer: ArrowLeftRight }[kind];
-  return <span className={styles.icon} data-kind={kind}><Icon size={20} /></span>;
+/** Income goes up to the right, an expense down to the left, a transfer both ways. `label` says it in words where the text around does not. */
+export function Direction({ kind, label }: { kind: "income" | "expense" | "transfer"; label?: string }) {
+  const Icon = { income: ArrowUpRight, expense: ArrowDownLeft, transfer: ArrowLeftRight }[kind];
+  return <span className={styles.icon} data-kind={kind} {...(label && { role: "img", "aria-label": label })}><Icon aria-hidden /></span>;
 }

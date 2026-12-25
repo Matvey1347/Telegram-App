@@ -98,7 +98,14 @@ export function Modal({
         dialog
       )?.focus();
     });
+    // Every open window listens to the document, so only the last one, shown above the rest, answers.
+    const isTop = () => {
+      const windows = document.querySelectorAll('[data-app-modal="true"], dialog[open]');
+      return windows.item(windows.length - 1) === dialog;
+    };
     const onKeyDown = (event: KeyboardEvent) => {
+      // A window above may already be gone by now, but it has marked the key as used.
+      if (event.defaultPrevented || !isTop()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();

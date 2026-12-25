@@ -1,6 +1,9 @@
+import workspaceSettings from "./workspace-settings";
+import workspaceRoles from "./workspace-roles";
 import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
 import actions from "./common-actions";
 import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
@@ -13,6 +16,8 @@ import newSale from "./new-sale";
 const common = {
   ...agents,
   ...newSale,
+  ...workspaceSettings,
+  ...workspaceRoles,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
@@ -200,6 +205,7 @@ const common = {
   "aiSection.agents": "Agents",
   ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
@@ -241,6 +247,17 @@ const common = {
   "crmInbox.swipe.delete": "Delete",
   "crmInbox.select.edit": "Edit",
   "crmInbox.select.done": "Done",
+  "crmInbox.select.editShort": "Edit",
+  "crmInbox.folders.label": "Chat statuses",
+  "crmInbox.folders.all": "All",
+  "crmInbox.filter": "Filter",
+  "crmInbox.filter.unread": "Unread",
+  "crmInbox.filter.tag": "Tag",
+  "crmInbox.search": "Search",
+  "crmInbox.empty.title": "Your conversations, in one place",
+  "crmInbox.empty.hint": "Choose a conversation to read or reply.",
+  "crmInbox.archive.open": "Archived chats",
+  "crmInbox.archive.back": "Back to chats",
   "crmInbox.select.count": "Selected: {count}",
   "crmInbox.bulk.deleteTitle": "Delete {count} chats",
   "crmInbox.bulk.close": "Close",
