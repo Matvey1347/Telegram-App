@@ -68,6 +68,13 @@ describe("v2 to-do block", () => {
     expect(telegramSystemBotApi.connection).not.toHaveBeenCalled();
   });
 
+  it("does not send the owner to Sales for promotions that did not fit", async () => {
+    show(Array.from({ length: 100 }, (_, id) => ({ kind: "VP_WITHOUT_POST", id: `p${id}`, folder: false, title: "Own", at: null })), 101);
+    fireEvent.click(await screen.findByRole("button", { name: "Show all: 101" }));
+    expect(screen.getByText("Not shown: 1")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Sales/ })).toBeNull();
+  });
+
   it("promises no debts only to the owner, who sees them all", async () => {
     show([]);
     expect(await screen.findByText("All done: no debts.")).toBeInTheDocument();

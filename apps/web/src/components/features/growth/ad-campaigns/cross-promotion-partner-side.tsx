@@ -74,8 +74,8 @@ export function CrossPromotionPartnerSide({
   onPartnerAdvertiserChange: (advertiser: TelegramAdvertiser | null) => void;
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
   targets: CrossPromotionTargetInput[];
-  onTargetsChange: (targets: CrossPromotionTargetInput[]) => void;
-  onAddTarget?: () => void;
+  onTargetsChange: (targets: CrossPromotionTargetInput[], automatic?: boolean) => void;
+  onAddTarget?: (automatic?: boolean) => void;
   onResolved: (
     channelId: string,
     value: { promo?: Promo; inviteLink?: TelegramInviteLinkOption },
@@ -115,7 +115,7 @@ export function CrossPromotionPartnerSide({
     }
     if (!ownChannels.length || autoAddedTarget.current) return;
     autoAddedTarget.current = true;
-    onAddTarget?.();
+    onAddTarget?.(true);
   }, [expanded, onAddTarget, ownChannels.length, targets.length]);
 
   return (
@@ -247,11 +247,12 @@ export function CrossPromotionPartnerSide({
                                 : "Send to bot"}
                           </Button>
                         }
-                        onChange={(next) =>
+                        onChange={(next, automatic) =>
                           onTargetsChange(
                             targets.map((item, itemIndex) =>
                               itemIndex === index ? next : item,
                             ),
+                            automatic,
                           )
                         }
                         onResolved={(value) =>
@@ -314,7 +315,7 @@ export function CrossPromotionPartnerSide({
             <Button
               type="button"
               disabled={!ownChannels.length}
-              onClick={onAddTarget}
+              onClick={() => onAddTarget?.()}
             >
               <Plus size={15} /> Add promo placement
             </Button>

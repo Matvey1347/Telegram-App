@@ -75,7 +75,7 @@ function entries(p: ViewProps, d: string) {
 /** Regular posts come by the dozen every day, so they only fill cells and counters under the "Posts" filter. */
 const planned = (p: ViewProps, d: string) => entries(p,d).groups.filter(([e]) => p.kind || e.kind !== "CONTENT");
 
-export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
+export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWindow?: boolean }) {
   const [more,setMore] = useState(false);
   const { ru, channels } = p;
   const { groups, slots } = entries(p,d);
@@ -99,7 +99,7 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
       </div>;
     })}
     {channels.length > 12 && <button className={s.more} onClick={() => setMore(!more)}>{more ? (ru?"Свернуть":"Less") : (ru?"Показать все":"Show all")}</button>}
-    {d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
+    {!inWindow && d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
   </>;
 }
 
@@ -133,6 +133,7 @@ export function CalendarViews(p: ViewProps) {
       const movable = !regular && (group.length === 1 || kind === "VP") && group.every(p.canMove);
       const title = regular ? (ru ? "Обычные посты: " : "Regular posts: ") + group.length : first.title;
       const past = group.every(e => Date.parse(e.scheduledAt) <= p.now);
+      const formats = [...new Set(group.map(formatAd).filter(Boolean))].join(", ");
       const alert = group.some(e=>e.conflict) ? (ru?"топ пересекается":"overlap") :
         group.some(e=>e.placement?.violation) ? (ru?"формат нарушен":"format broken") : "";
       return <button key={first.id} className={s.event} data-kind={tone(first)} data-regular={regular}
@@ -145,7 +146,7 @@ export function CalendarViews(p: ViewProps) {
           {alert && <><strong>{alert}</strong> · </>}
           {!p.partial && regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
           {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
-          {formatAd(first) && " · " + formatAd(first)}
+          {formats && " · " + formats}
         </small></span>
         {!regular && <EventPill event={first} ru={ru}/>}
       </button>;
