@@ -11,6 +11,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import { useI18n } from "@/providers/i18n-provider";
 import { productPrice } from "../../ad-sale-placement-draft";
 import { counted, subscribers, type NewSale } from "./shared";
+import { channelName } from "@/lib/channel-name";
 
 const SEARCH_FROM = 12;
 
@@ -39,7 +40,9 @@ export function WhereStep({ sale, channels, networks }: { sale: NewSale; channel
   const groups = networks.filter(network => network.systemKey !== "ALL")
     .map(network => ({ id: network.id, name: network.name, icon: network.iconPresentation, ids: network.channels.map(channel => channel.id).filter(id => all.includes(id)) }))
     .filter(group => group.ids.length > 0);
-  const visible = channels.filter(channel => channel.title.toLowerCase().includes(search.trim().toLowerCase()));
+  // Found by the full stored title and by the name as it is shown.
+  const query = search.trim().toLowerCase();
+  const visible = channels.filter(channel => [channel.title, channelName(channel.title)].some(name => name.toLowerCase().includes(query)));
   const chosen = channels.filter(channel => selected.has(channel.id));
   return <>
     <div role="group" aria-label={t("newSale.networks")} className="nx-chips mb-2">
@@ -56,7 +59,7 @@ export function WhereStep({ sale, channels, networks }: { sale: NewSale; channel
       <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></StepField>}
     {visible.map(channel => {
       const product = (sale.productsByChannelId[channel.id] ?? products.data?.[channel.id])?.[0];
-      return <StepRow key={channel.id} mark="checkbox" checked={selected.has(channel.id)} title={channel.title}
+      return <StepRow key={channel.id} mark="checkbox" checked={selected.has(channel.id)} title={channelName(channel.title)}
         avatar={<StepAvatar name={channel.title} url={channel.photoUrl} channel />} onClick={() => toggle([channel.id])}
         caption={[channel.currentSubscribersCount != null && people(channel.currentSubscribersCount),
           product && `${adProductLabel(product.name, locale === "ru")} ${Number(productPrice(product)) > 0 ? moneyLabel(productPrice(product), product.currency, locale) : t("newSale.noPrice")}`].filter(Boolean).join(" · ")} />;

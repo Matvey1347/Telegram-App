@@ -21,6 +21,7 @@ describe('TelegramChannelCatalogListService.selectOptions', () => {
             },
             currentSubscribersCount: 100,
             isActive: true,
+            isTest: true,
             adminLinks: [
               {
                 id: 'admin-1',
@@ -60,6 +61,7 @@ describe('TelegramChannelCatalogListService.selectOptions', () => {
         }),
         select: expect.objectContaining({
           currentSubscribersCount: true,
+          isTest: true,
           presentationIcon: true,
           adminLinks: {
             select: { id: true, telegramUserAccountIntegrationId: true },
@@ -69,6 +71,7 @@ describe('TelegramChannelCatalogListService.selectOptions', () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
+      isTest: true,
       presentationIconPresentation: { type: 'unicode', value: '🗞️' },
       avatarPresentation: {
         type: 'image',
@@ -80,7 +83,7 @@ describe('TelegramChannelCatalogListService.selectOptions', () => {
     expect(result[0]).not.toHaveProperty('presentationIcon');
   });
 
-  it('never filters on the retired test flag, even for a stale includeTest request', async () => {
+  it('returns test channels too, even for a stale includeTest request', async () => {
     const prisma = {
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     };
