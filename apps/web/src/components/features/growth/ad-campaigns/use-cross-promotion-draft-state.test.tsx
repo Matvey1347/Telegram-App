@@ -2,7 +2,7 @@ import type { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CrossPromotionPlanKind } from "@telegram-system/shared";
+import type { CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
 import {
   emptyCrossPromotionPost,
   type CrossPromotionModalDraft,
@@ -21,6 +21,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   };
 });
+
+const savedPlan = { get publicationPost() { return { formDraft: storedDraft("DIRECT_MUTUAL") }; } } as unknown as CrossPromotionPlan;
 
 function storedDraft(kind: CrossPromotionPlanKind): CrossPromotionModalDraft {
   return {
@@ -141,7 +143,20 @@ describe("useCrossPromotionDraftState", () => {
       { wrapper },
     );
     await waitFor(() => expect(result.current.publisherIds).toEqual(["city"]));
-    expect(result.current).toMatchObject({ date: "2026-12-22", time: "18:30" });
+    expect(result.current).toMatchObject({ date: "2026-12-22", time: "18:30", timeOpen: false });
+  });
+
+  it("leaves the time open only in a form started from nothing", async () => {
+    const start = (initial: CrossPromotionPlan | null) => renderHook(
+      () => useCrossPromotionDraftState({ open: true, initial, kind: "DIRECT_MUTUAL", initialDraftId: initial ? undefined : null }), { wrapper }).result;
+    const fresh = start(null);
+    await waitFor(() => expect(fresh.current.timeOpen).toBe(true));
+    act(() => fresh.current.closeTime());
+    expect(fresh.current.timeOpen).toBe(false);
+    // A plan saved from the browser form restores that form, and its time was saved with it.
+    const saved = start(savedPlan);
+    await waitFor(() => expect(saved.current.title).toBe("DIRECT_MUTUAL restored"));
+    expect(saved.current.timeOpen).toBe(false);
   });
 
   it("starts a new promotion on the chosen day with the channel still to choose", async () => {
