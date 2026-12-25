@@ -353,8 +353,10 @@ export function formatFinanceAmount(
   value: number,
   currency: string,
   signDisplay?: Intl.NumberFormatOptions["signDisplay"],
+  trimZeroCents = false,
 ) {
-  const number = new Intl.NumberFormat(undefined, { style: "currency", currency, signDisplay })
+  const wholeOnly = trimZeroCents && Math.round(Math.abs(value) * 100) % 100 === 0;
+  const number = new Intl.NumberFormat(undefined, { style: "currency", currency, signDisplay, ...(wholeOnly && { minimumFractionDigits: 0, maximumFractionDigits: 0 }) })
     .formatToParts(value)
     .filter((part) => part.type !== "currency" && part.type !== "literal")
     .map((part) => part.value)
