@@ -322,12 +322,14 @@ export class TelegramManagedPostPublicationService {
     channelId: string,
     postId: string,
     onlyIfMissing = false,
+    expectedScheduledAt?: Date,
   ) {
     return this.cancellation.returnManagedPostToDraft(
       userId,
       channelId,
       postId,
       onlyIfMissing,
+      expectedScheduledAt,
     );
   }
 }
