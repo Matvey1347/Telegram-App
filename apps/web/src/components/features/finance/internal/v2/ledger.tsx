@@ -11,6 +11,7 @@ import { FilterChips } from "./filters";
 import { operationCategory, operationTitle } from "./names";
 import { Detail } from "./window";
 import styles from "./money.module.css";
+import { channelName } from "@/lib/channel-name";
 
 const shown = (t: Transaction) => t.displayAmount ?? { amount: String(t.amount), currency: t.currency };
 
@@ -42,7 +43,7 @@ function Operation({ item, model: m, onClose }: { item: Transaction; model: Fina
         <span>{item.type === "income" ? "+" : "−"}<Amount money={shown(item)} /></span></strong>
       <b className="mt-2 block text-[15px] font-[640] wrap-anywhere">{title || category}</b>
       <p className="mt-1 text-[13px] text-neutral-500">{[dayLabel(item.date, i18n, m.timezone), item.account?.name,
-        title && category, item.member?.user.name, item.telegramChannel?.title].filter(Boolean).join(", ")}</p>
+        title && category, item.member?.user.name, channelName(item.telegramChannel?.title)].filter(Boolean).join(", ")}</p>
     </div>
   </Detail>;
 }

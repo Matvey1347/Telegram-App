@@ -7,6 +7,7 @@ import { workspaceMembersApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { DealOverviewV2 } from "./deal-overview-v2";
 import { SalesListV2 } from "./sales-list-v2";
+import { SellAction } from "./sell-action";
 
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ onChange }: { onChange: (id: string) => void }) =>
   <button type="button" onClick={() => onChange("m2")}>Seller field</button> }));
@@ -41,8 +42,7 @@ describe("SalesListV2", () => {
 
   it("groups deals into today, upcoming and past, with payment status and row actions", () => {
     const onOpenSale = vi.fn();
-    const onCreateSale = vi.fn();
-    wrap(<SalesListV2 {...listProps} onOpenSale={onOpenSale} onCreateSale={onCreateSale} sales={[
+    wrap(<SalesListV2 {...listProps} onOpenSale={onOpenSale} onCreateSale={vi.fn()} sales={[
       sale("a", "Ann", "2026-03-01", "10", "0"), sale("b", "Bob", "2026-03-02", "0", "10"),
       { ...sale("c", "Cat", "2026-03-05", "4", "6"), dealKind: "PLACEMENT" }, sale("d", "Dan", "2026-02-20", "0", "10"),
     ]} />);
@@ -52,8 +52,8 @@ describe("SalesListV2", () => {
     expect(screen.getAllByText("Received")).toHaveLength(2);
     expect(screen.queryByText("Partially received")).toBeNull();
     expect(screen.getAllByText("Not paid")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Sold an ad" }));
-    expect(onCreateSale).toHaveBeenCalled();
+    // The page's main button lives in the title row, never in the list beside the search.
+    expect(screen.queryByRole("button", { name: "Sold an ad" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open deal Bob" }));
     expect(onOpenSale).toHaveBeenCalledWith("b");
     fireEvent.click(screen.getByRole("button", { name: "Actions for Bob" }));
@@ -183,5 +183,17 @@ describe("DealOverviewV2", () => {
     expect(onSave).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Back to the deal" }));
     expect(screen.getByText("Payments block")).toBeInTheDocument();
+  });
+});
+
+describe("SellAction", () => {
+  it("is the small add button of the page's title row", () => {
+    const onClick = vi.fn();
+    render(<SellAction onClick={onClick} />);
+    const button = screen.getByRole("button", { name: "Sold an ad" });
+    expect(button).toHaveClass("nx-add");
+    expect(button).not.toHaveClass("w-full");
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalled();
   });
 });

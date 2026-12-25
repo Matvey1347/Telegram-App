@@ -48,6 +48,7 @@ describe('TelegramChannelsController channel and post write authorization', () =
     await denied(controller.createManagedPost(user, 'c1', d));
     await denied(controller.updateManagedPost(user, 'c1', 'p1', d));
     await denied(controller.deleteManagedPost(user, 'c1', 'p1'));
+    await denied(controller.deleteUnpublishedManagedPost(user, 'c1', 'p1'));
     await denied(controller.importManagedPosts(user, 'c1', d));
     await denied(controller.restoreManagedPostHistory(user, 'c1', 'p1', 'r1'));
     await denied(controller.reorderManagedPostSidebar(user, 'c1', d));
