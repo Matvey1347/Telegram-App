@@ -35,10 +35,11 @@ type Props = {
   onSave: (input: WorkspaceRoleInput) => void;
 };
 
-const PRESET_KEYS = {
-  investor: "common.roles.preset.investor",
-  seller: "common.roles.preset.seller",
-  contentManager: "common.roles.preset.contentManager",
+/** Stored as written here; the screen shows the translation. */
+const PRESET_NAMES = {
+  investor: "Investor",
+  seller: "Seller",
+  contentManager: "Content manager",
 } as const;
 
 const LEVELS = [
@@ -89,10 +90,12 @@ export function RoleEditor({
   onSave,
 }: Props) {
   const formId = useId();
-  const { text, roleName } = useWorkspaceText();
+  const { text, roleName, roleAbout } = useWorkspaceText();
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
+  // Until typed into, a field shows the translation of the stored value and saves the stored one.
+  const [typed, setTyped] = useState({ name: false, description: false });
   const [mode, setMode] = useState<WorkspaceRoleMode>("ALLOWLIST");
   const [keys, setKeys] = useState<Set<string>>(new Set());
   const [advanced, setAdvanced] = useState<string | null>(null);
@@ -106,6 +109,7 @@ export function RoleEditor({
     setDescription(role?.description ?? "");
     setMode(role?.mode ?? "ALLOWLIST");
     setKeys(new Set(role?.permissionKeys ?? []));
+    setTyped({ name: false, description: false });
     setAdvanced(null);
   }, [open, role]);
 
@@ -148,10 +152,11 @@ export function RoleEditor({
     setKeys(inverted);
     setMode(nextMode);
   };
-  const applyPreset = (id: keyof typeof PRESET_KEYS) => {
+  const applyPreset = (id: keyof typeof PRESET_NAMES) => {
     const preset = WORKSPACE_ROLE_PRESETS.find((item) => item.id === id);
     if (!preset) return;
-    setName(text(PRESET_KEYS[id]));
+    setName(PRESET_NAMES[id]);
+    setTyped((current) => ({ ...current, name: false }));
     setMode(preset.mode);
     setKeys(new Set(preset.permissionKeys));
   };
@@ -201,10 +206,10 @@ export function RoleEditor({
                 key={preset.id}
                 type="button"
                 variant="secondary"
-                aria-label={text("common.roles.presetLabel", { name: text(PRESET_KEYS[preset.id]) })}
+                aria-label={text("common.roles.presetLabel", { name: roleName(PRESET_NAMES[preset.id]) })}
                 onClick={() => applyPreset(preset.id)}
               >
-                {text(PRESET_KEYS[preset.id])}
+                {roleName(PRESET_NAMES[preset.id])}
               </Button>
             ))}
           </div>
@@ -223,18 +228,24 @@ export function RoleEditor({
           </FormField>
           <FormField label={text("common.roles.name")} required>
             <Input
-              value={name}
+              value={typed.name ? name : roleName(name)}
               maxLength={80}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                setTyped((current) => ({ ...current, name: true }));
+              }}
             />
           </FormField>
         </div>
         <FormField label={text("common.roles.purpose")}>
           <Textarea
-            value={description}
+            value={typed.description ? description : roleAbout(role?.name ?? "", description)}
             maxLength={300}
             rows={2}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setTyped((current) => ({ ...current, description: true }));
+            }}
           />
         </FormField>
 

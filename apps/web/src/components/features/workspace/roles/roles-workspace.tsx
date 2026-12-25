@@ -107,6 +107,18 @@ function RoleCapabilityBadges({
   );
 }
 
+/** The number stays highlighted wherever the language puts it. */
+function Counted({ template, count }: { template: string; count: number }) {
+  const [before, after] = template.split("{n}");
+  return (
+    <span>
+      {before}
+      <strong className="text-neutral-200">{count}</strong>
+      {after}
+    </span>
+  );
+}
+
 export function RolesWorkspace() {
   const qc = useQueryClient();
   const { text, roleName, roleAbout } = useWorkspaceText();
@@ -284,11 +296,11 @@ export function RolesWorkspace() {
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-800 pt-3 text-xs">
                 <span className="flex items-center gap-1.5 text-neutral-400">
                   <Users size={13} />
-                  {text("common.roles.membersCount", { count: role.membersCount })}
+                  <Counted template={text("common.roles.membersCount", { count: "{n}" })} count={role.membersCount} />
                 </span>
                 <span className="flex items-center gap-1.5 text-neutral-400">
                   <ShieldCheck size={13} />
-                  {text("common.roles.featuresCount", { count: role.systemKey === "OWNER" ? featureCount : visible.length })}
+                  <Counted template={text("common.roles.featuresCount", { count: "{n}" })} count={role.systemKey === "OWNER" ? featureCount : visible.length} />
                 </span>
               </div>
               <RoleCapabilityBadges

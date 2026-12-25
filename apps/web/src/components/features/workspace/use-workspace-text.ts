@@ -10,23 +10,31 @@ export type WorkspaceText = (key: WorkspaceTextKey, values?: TranslationValues) 
 
 export const englishWorkspaceText: WorkspaceText = (key, values) => interpolateTranslation(en[key], values);
 
-/** The roles every workspace starts with; the server writes them in English. */
-const DEFAULT_ROLES: Record<string, readonly [WorkspaceTextKey, WorkspaceTextKey]> = {
+/** Names stored in English by the server (every workspace's first roles) and by the presets. */
+const DEFAULT_ROLES: Record<string, readonly [WorkspaceTextKey, WorkspaceTextKey?]> = {
   Owner: ["common.role.owner", "common.roles.about.owner"],
   Admin: ["common.role.admin", "common.roles.about.admin"],
   "Media buyer": ["common.role.mediaBuyer", "common.roles.about.mediaBuyer"],
   Member: ["common.role.member", "common.roles.about.member"],
+  Investor: ["common.roles.preset.investor"],
+  Seller: ["common.roles.preset.seller"],
+  "Content manager": ["common.roles.preset.contentManager"],
 };
+/** A role may be called "constructor": only the listed names count. */
+const known = (name: string) => (Object.hasOwn(DEFAULT_ROLES, name) ? DEFAULT_ROLES[name] : undefined);
 
 /** Texts of the workspace settings screens; English when rendered without a provider. */
 export function useWorkspaceText() {
   const i18n = useOptionalI18n();
   const text: WorkspaceText = i18n ? i18n.t : englishWorkspaceText;
   /** A default role keeps its translated name and description until someone rewrites them. */
-  const roleName = (name: string) => (DEFAULT_ROLES[name] ? text(DEFAULT_ROLES[name][0]) : name);
+  const roleName = (name: string) => {
+    const role = known(name);
+    return role ? text(role[0]) : name;
+  };
   const roleAbout = (name: string, description: string) => {
-    const known = DEFAULT_ROLES[name];
-    return known && englishWorkspaceText(known[1]) === description ? text(known[1]) : description;
+    const about = known(name)?.[1];
+    return about && englishWorkspaceText(about) === description ? text(about) : description;
   };
   return { text, roleName, roleAbout };
 }
