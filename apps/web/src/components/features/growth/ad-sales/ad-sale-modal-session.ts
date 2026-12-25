@@ -13,7 +13,7 @@ import type {
 } from "@telegram-system/shared";
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
-import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { channelLocalDateKey, channelLocalTime, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
@@ -226,8 +226,11 @@ export function useAdSaleModalSession(
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
+      // A total nobody typed is not restored: it follows the list prices again.
+      const listTotal = draft.placements.reduce((sum, item) => sum + toNumber(item.recommendedPrice), 0);
+      if (Math.round(toNumber(draft.networkTotalPrice) * 100) !== Math.round(listTotal * 100))
+        networkPricing.setTotalPrice(draft.networkTotalPrice);
       networkPricing.setMode(draft.networkPricingMode);
-      networkPricing.setTotalPrice(draft.networkTotalPrice);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
