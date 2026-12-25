@@ -55,7 +55,6 @@ function setup(overrides?: { account?: unknown }) {
         .mockResolvedValue({ id: 'sale-1', advertiserName: 'Advertiser' }),
     },
     telegramAdSalePlacement: {
-      findFirst: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({
         id: 'placement-1',
