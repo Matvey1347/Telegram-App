@@ -13,7 +13,7 @@ vi.mock("@/lib/features/workspace/workspace-can", () => ({ workspaceCan: () => t
 const placement = (id: string, scheduledAt: string, extra = {}) => ({ id, telegramChannelId: "c", scheduledAt, timezone: "UTC", status: "RESERVED",
   telegramAdProductId: "day", topDurationMinutesSnapshot: 60, ...extra });
 const draftOf = (item: ReturnType<typeof placement>, extra = {}) => ({ id: item.id, date: item.scheduledAt.slice(0, 10), time: item.scheduledAt.slice(11, 16),
-  timezone: "UTC", telegramAdProductId: "day", ...extra }) as PlacementDraft;
+  timezone: "UTC", telegramAdProductId: "day", topDurationMinutes: item.topDurationMinutesSnapshot, ...extra }) as PlacementDraft;
 const overlaps = (placements: ReturnType<typeof placement>[], drafts = placements.map((item) => draftOf(item))) => {
   const sale = { id: "sale", placements } as unknown as TelegramAdSale, client = new QueryClient();
   return renderHook(() => useDealOverlaps(sale, drafts, {}), { wrapper: ({ children }: { children: ReactNode }) =>
@@ -35,6 +35,13 @@ describe("overlaps of a deal's placements", () => {
     expect(overlaps(pair, [draftOf(pair[0]), draftOf(pair[1], { time: "11:00" })]).current.size).toBe(0);
     // Without a format nothing stays on top after the publication.
     expect(overlaps(pair, [draftOf(pair[0], { telegramAdProductId: "" }), draftOf(pair[1])]).current.size).toBe(0);
+  });
+
+  it("follows the time on top typed for the deal: a post 1 h 10 min after an ad sold for one hour is no overlap", () => {
+    const pair = [placement("a", "2030-03-01T10:00:00.000Z", { topDurationMinutesSnapshot: 120 }), placement("b", "2030-03-01T11:10:00.000Z")];
+    expect(overlaps(pair).current.get("b")).toMatchObject({ own: true });
+    expect(overlaps(pair, [draftOf(pair[0], { topDurationMinutes: 60 }), draftOf(pair[1])]).current.size).toBe(0);
+    expect(overlaps(pair, [draftOf(pair[0], { topDurationMinutes: 180 }), draftOf(pair[1])]).current.has("b")).toBe(true);
   });
 
   it("checks dates further apart than one calendar read", async () => {

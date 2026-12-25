@@ -1,4 +1,4 @@
-import { AD_DEFAULT_TOP_MINUTES, AD_FEED_HOURS, PERMANENT_AD_FORMAT_NAME, type AdFormatChoice, type TelegramAdProduct, type TelegramAdSalePlacement } from "@telegram-system/shared";
+import { AD_DEFAULT_TOP_MINUTES, AD_FEED_HOURS, PERMANENT_AD_FORMAT_NAME, type TelegramAdProduct, type TelegramAdSalePlacement } from "@telegram-system/shared";
 
 /**
  * A sale chooses the feed (24, 48, 72 hours or no auto-delete) in any channel and, apart from it, the time on top.
@@ -47,7 +47,8 @@ export function formatLabel(name: string, topMinutes?: number | null) {
 }
 
 /** The fields the server reads. Without `topMinutes` the format keeps its own time on top. */
-export function adFormatRequest(id: string | null | undefined, topMinutes?: number | null): { telegramAdProductId: string | null } & AdFormatChoice {
+export function adFormatRequest(id: string | null | undefined, topMinutes?: number | null):
+  { telegramAdProductId: string | null; topDurationMinutes?: number; feedDurationHours?: number; isPermanent?: boolean } {
   const top = topMinutes ? { topDurationMinutes: topMinutes } : {};
   if (!id?.startsWith(FEED)) return { telegramAdProductId: id || null, ...top };
   const feed = id.slice(FEED.length);
