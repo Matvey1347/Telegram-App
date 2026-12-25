@@ -88,7 +88,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
       <p className={styles.hint}>{postChannel.title}</p>
       <PickRow left={<RowIcon tone="bg-sky-950 text-sky-300"><Pencil size={20} /></RowIcon>} title={say("Создать пост", "Create a post")}
         caption={say("написать здесь или переслать боту", "write it here or forward it to the bot")}
-        onClick={() => { onOwn(); setPosting(""); setWriting(true); }} />
+        onClick={() => { setPosting(""); setWriting(true); }} />
       <h4 className={styles.title}>{say("Из промо", "From a promo")}</h4>
       <div role="radiogroup" aria-label={say("Из промо", "From a promo")}>
         {sources[posting]?.promos?.map((promo) => <PickRow key={promo.id} role="radio" aria-label={promo.title}
@@ -102,7 +102,9 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
         caption={say("сохраним черновиком", "saved as a draft")} onClick={() => { onLater(posting); setPosting(""); }} />
     </Modal>}
     {writing && <PostEditorDialog title={say("Свой пост", "Own post")} post={own.post} channel={channelOf(targets[0]?.telegramChannelId ?? "")}
-      bot={bot} target={own.botTarget} onChange={onOwnPost} onClose={() => setWriting(false)} />}
+      bot={bot} target={own.botTarget} onChange={onOwnPost} onClose={() => setWriting(false)}
+      // Only a written post replaces the chosen promos: opening the editor and going back changes nothing.
+      onDone={() => { if (hasCrossPromotionPostContent(own.post)) onOwn(); setWriting(false); }} />}
     {preview && <PostPreviewDialog {...preview} bot={bot} onClose={() => setPreview(null)} />}
     {linkChannel && !creating.length && <LinkPickerDialog channel={linkChannel} value={targets.find((target) => target.telegramChannelId === picking)?.inviteLinkId ?? ""}
       onPick={(chosen) => { onTarget(picking, { inviteLinkId: chosen.id }); setPicking(""); }}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CrossPromotionPlan, TelegramAdProduct, TelegramChannelNetworkOption } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
@@ -16,7 +16,7 @@ import { placementLinkName } from "../../placement-link-name";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
 import { ChannelPicker } from "./channel-picker";
 import { CreativeStep } from "./creative-step";
-import { exitSlots, withMissingFormats, withPost, withPublishers } from "./exits";
+import { exitSlots, withMissingFormats, withPublishers, type Exits } from "./exits";
 import { PartnerPromosStep } from "./partner-promos-step";
 import { findSamePromotion } from "./partners";
 import type { WizardBot } from "./post-dialogs";
@@ -84,6 +84,9 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   /** Everything the user answers goes through here: only then closing asks about the draft. */
   const act = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => { setTouched(true); change(...args); };
   const change = act(setExits);
+  const latest = useRef(exits);
+  useLayoutEffect(() => { latest.current = exits; });
+  const editExits = (update: (current: Exits) => Exits) => { setTouched(true); latest.current = update(latest.current); setExits(latest.current); };
   const wizardBot = { ...bot, take: act(bot.take) };
   const missing = missingParts({ copy, form, postMode, channels, sources });
   const review = promotionReview({ copy, form, postMode, channels, networks, products, sources });
@@ -153,7 +156,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
       {whenStep}
       <h4 className={styles.title}>{say("Пост партнёра", "The partner post")}</h4>
       <PostStep exits={exits} mode={postMode} channel={channels.find(({ id }) => id === exits.publisherIds[0])} bot={wizardBot} timezone={timezone}
-        onMode={act(setMode)} onPost={act((post) => setExits(withPost(exits, post)))} onExits={change} />
+        onMode={act(setMode)} onExits={editExits} />
     </>,
     validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? (hasPost || postMode === "later" ? null : postMode === "bot"
       ? say("Пост из бота ещё не пришёл. Дождись или выбери «Добавить позже».", "The bot has not received the post yet. Wait or choose “Add later”.")

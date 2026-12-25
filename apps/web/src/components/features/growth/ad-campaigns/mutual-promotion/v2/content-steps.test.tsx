@@ -107,12 +107,12 @@ it("adds and removes one more publication on the next day", async () => {
   const settings = { formatIds: {}, times: { a: "10:00" }, dates: { a: "2026-12-22" } };
   const exits: Exits = { publisherIds: ["a"], date: "2026-12-22", time: "10:00", post: emptyCrossPromotionPost(), publisherSettings: settings,
     additionalPublisherPosts: [{ id: "second", post: emptyCrossPromotionPost(), settings: { ...settings, dates: { a: "2026-12-24" } } }] };
-  show(<PostStep exits={exits} mode="later" channel={channels[0]} bot={bot} timezone="UTC" onMode={onMode} onPost={vi.fn()} onExits={onExits} />);
+  show(<PostStep exits={exits} mode="later" channel={channels[0]} bot={bot} timezone="UTC" onMode={onMode} onExits={onExits} />);
   expect(screen.getByRole("radio", { name: /Add later/ })).toBeChecked();
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
   expect(onMode).toHaveBeenCalledWith("write");
   await user.click(screen.getByRole("button", { name: /Add one more post/ }));
-  expect(onExits.mock.calls[0][0].additionalPublisherPosts[1].settings.dates).toEqual({ a: "2026-12-25" });
+  expect(onExits.mock.calls[0][0](exits).additionalPublisherPosts[1].settings.dates).toEqual({ a: "2026-12-25" });
   await user.click(screen.getByRole("button", { name: "Remove: One more post 1" }));
-  expect(onExits.mock.calls[1][0].additionalPublisherPosts).toEqual([]);
+  expect(onExits.mock.calls[1][0](exits).additionalPublisherPosts).toEqual([]);
 });

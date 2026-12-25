@@ -53,8 +53,19 @@ it("writes an own post instead of a promo", async () => {
   const user = userEvent.setup(), spies = show(["a"]);
   await user.click(screen.getByRole("button", { name: /Promo a.*Change/ }));
   await user.click(screen.getByRole("button", { name: /Create a post/ }));
-  expect(spies.onOwn).toHaveBeenCalledOnce();
   expect(screen.getByRole("dialog", { name: "Own post" })).toBeVisible();
+  // Nothing written yet: going back keeps the promos already chosen.
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(spies.onOwn).not.toHaveBeenCalled();
+});
+
+it("takes the own post once it is written and confirmed", async () => {
+  const user = userEvent.setup(), written = { ...emptyCrossPromotionPost(), text: "Mine" };
+  const spies = show(["a"], { own: { on: false, post: written, botTarget: "outbound" } });
+  await user.click(screen.getByRole("button", { name: /Promo a.*Change/ }));
+  await user.click(screen.getByRole("button", { name: /Create a post/ }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(spies.onOwn).toHaveBeenCalledOnce();
 });
 
 it("lists the added promos with their links and never offers a channel twice", async () => {

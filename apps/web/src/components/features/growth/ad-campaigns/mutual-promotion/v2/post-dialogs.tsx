@@ -51,13 +51,15 @@ export function WizardPostComposer({ post, channel, underPreview, onChange }: {
     onChange={(next) => onChange({ ...next, title: telegramPreviewPlainText(next.text).trim().split("\n").find(Boolean)?.slice(0, 90) ?? "" })} />;
 }
 
-export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose }: {
+export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose, onDone = onClose }: {
   title: string; post: TelegramSystemBotPostDraft; channel?: TelegramChannel; bot: WizardBot; target: string;
   onChange: (post: TelegramSystemBotPostDraft) => void; onClose: () => void;
+  /** "Done", when it means more than going back. */
+  onDone?: () => void;
 }) {
   const { say } = useCopy();
   return <Modal open stableHeight title={title} onClose={onClose} closeLabel={say("Назад", "Back")}
-    footer={<Button className="w-full" onClick={onClose}>{say("Готово", "Done")}</Button>}>
+    footer={<Button className="w-full" onClick={onDone}>{say("Готово", "Done")}</Button>}>
     <div data-nx-wide className="space-y-3 pt-2">
       <BotButton bot={bot} target={target} className="w-full" />
       <WizardPostComposer post={post} channel={channel} onChange={onChange} />
