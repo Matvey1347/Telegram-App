@@ -567,7 +567,7 @@ export function TelegramChannelMessageTemplateEditor({
           />
           {activeSection === "prices" ? (
             <div className="grid gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3 sm:grid-cols-2">
-              <FormField label="Display currency">
+              <FormField label={say("messageTemplates.prices.currency")}>
                 <Input
                   value={priceCurrency}
                   maxLength={8}
@@ -577,7 +577,7 @@ export function TelegramChannelMessageTemplateEditor({
                   placeholder="грн"
                 />
               </FormField>
-              <FormField label="Target total (optional)">
+              <FormField label={say("messageTemplates.prices.target")}>
                 <CurrencyAmountInput
                   currency={priceCurrency || "UAH"}
                   inputMode="decimal"
@@ -591,11 +591,13 @@ export function TelegramChannelMessageTemplateEditor({
                   }
                   placeholder="1150"
                 />
-                <p className="mt-1 text-xs text-neutral-400">
-                  Prices are proportionally adjusted in the preview; actual
-                  total: {targetTotal || "channel prices"}{" "}
-                  {priceCurrency || "UAH"}.
-                </p>
+                {v2 ? null : (
+                  <p className="mt-1 text-xs text-neutral-400">
+                    Prices are proportionally adjusted in the preview; actual
+                    total: {targetTotal || "channel prices"}{" "}
+                    {priceCurrency || "UAH"}.
+                  </p>
+                )}
               </FormField>
             </div>
           ) : null}
