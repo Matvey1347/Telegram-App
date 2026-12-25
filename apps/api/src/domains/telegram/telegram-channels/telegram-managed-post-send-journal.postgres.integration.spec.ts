@@ -2306,6 +2306,8 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         inviteLinkId: link.id,
         fromDate: '2025-05-09',
         timezone: 'UTC',
+        // A rule the user saved: an automatic window on a link with one campaign is ignored.
+        configurationToken: randomUUID(),
       },
     });
     const workspaces = { resolveWorkspaceIdForUser: async () => workspaceId };

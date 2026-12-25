@@ -16,6 +16,7 @@ import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
+import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import {
   hasMeaningfulAdSaleDraft,
   normalizeAdSaleModalDraft,
@@ -46,6 +47,7 @@ export function defaultAdSaleAccountId(
 }
 
 type AdSalePlacementSession = {
+  trackSellerChoice: boolean;
   postMode: "shared" | "individual" | "none";
   setPostMode: Dispatch<SetStateAction<"shared" | "individual" | "none">>;
   placements: SalePlacementDraft[];
@@ -62,7 +64,7 @@ export function useAdSaleModalSession(
     workspaceTimezone,
     initialChannelId,
     initialScheduledAt,
-    initialTime = "12:00",
+    initialTime,
     initialInventoryOpportunityKey,
     initialAdvertiser,
     sessionOpen,
@@ -73,6 +75,7 @@ export function useAdSaleModalSession(
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice,
   }: AdSalePlacementSession,
 ) {
   const [leads, setLeads] = useState(false);
@@ -91,6 +94,7 @@ export function useAdSaleModalSession(
     TelegramAdvertiser[]
   >([]);
   const [assignedMemberId, setAssignedMemberId] = useState("");
+  const [sellerChosen, setSellerChosen] = useState(false);
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
   const [accountId, setAccountId] = useState("");
@@ -109,6 +113,7 @@ export function useAdSaleModalSession(
   const [placementDates, setPlacementDates] = useState<string[]>(() => [
     initialScheduledAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
   ]);
+  const [dayChosen, setDayChosen] = useState(Boolean(initialScheduledAt));
   const [submissionError, setSubmissionError] = useState("");
   const [publishedPostsByPlacement, setPublishedPostsByPlacement] = useState<
     Record<string, PublishedPostOption[]>
@@ -127,7 +132,8 @@ export function useAdSaleModalSession(
             channelId: initialChannelId,
             product: productsByChannelId[initialChannelId]?.[0],
             date: initialDate,
-            time: initialTime,
+            ...inheritedPlacementTime({ current: [], channelId: initialChannelId, date: initialDate, byDay: false,
+              slot: { channelId: initialChannelId, date: initialDate, time: initialTime } }),
             timezone: workspaceTimezone,
             inventoryOpportunityKey: initialInventoryOpportunityKey ?? null,
           }),
@@ -143,6 +149,7 @@ export function useAdSaleModalSession(
         "",
       selectedAdvertiserId: initialAdvertiser?.id ?? null,
       assignedMemberId: "",
+      ...(trackSellerChoice ? { sellerChosen: false } : {}),
       saleOrigin: "DIRECT",
       financeSkipped: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
@@ -153,6 +160,7 @@ export function useAdSaleModalSession(
       selectedChannelIds: initialChannelId ? [initialChannelId] : [],
       placementDateRange: { from: initialDate, to: initialDate },
       placementDates: [initialDate],
+      dayChosen: Boolean(initialScheduledAt),
       postMode: "shared",
       placements: initialPlacements,
       networkPricingMode: "total",
@@ -175,6 +183,7 @@ export function useAdSaleModalSession(
     initialTime,
     productsByChannelId,
     workspaceTimezone,
+    trackSellerChoice,
   ]);
 
   const restoreDraft = useCallback(
@@ -198,6 +207,7 @@ export function useAdSaleModalSession(
       setSelectedAdvertiserId(draft.selectedAdvertiserId);
       setAdvertiserMatches([]);
       setAssignedMemberId(draft.assignedMemberId);
+      setSellerChosen(draft.sellerChosen ?? true);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
       accountManuallySelectedRef.current = Boolean(draft.accountId);
@@ -213,6 +223,7 @@ export function useAdSaleModalSession(
           ? draft.placementDates
           : [draft.placementDateRange.from].filter(Boolean),
       );
+      setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
       networkPricing.setMode(draft.networkPricingMode);
@@ -231,6 +242,7 @@ export function useAdSaleModalSession(
       advertiserContact,
       selectedAdvertiserId,
       assignedMemberId,
+      ...(trackSellerChoice ? { sellerChosen } : {}),
       saleOrigin,
       financeSkipped,
       accountId, paymentDate, paymentTime,
@@ -239,6 +251,7 @@ export function useAdSaleModalSession(
       selectedChannelIds,
       placementDateRange,
       placementDates,
+      dayChosen,
       postMode,
       placements,
       networkPricingMode: networkPricing.mode,
@@ -250,11 +263,14 @@ export function useAdSaleModalSession(
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
+      sellerChosen,
+      trackSellerChoice,
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
       placementDateRange,
       placementDates,
+      dayChosen,
       placements,
       postMode,
       saleOrigin,
@@ -321,6 +337,8 @@ export function useAdSaleModalSession(
     setAdvertiserMatches,
     assignedMemberId,
     setAssignedMemberId,
+    sellerChosen,
+    setSellerChosen,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
@@ -339,6 +357,8 @@ export function useAdSaleModalSession(
     setPlacementDateRange,
     placementDates,
     setPlacementDates,
+    dayChosen,
+    setDayChosen,
     submissionError,
     setSubmissionError,
     pendingDrafts: drafts.pendingDrafts,

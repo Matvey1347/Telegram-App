@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, type ComponentProps, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Select } from '@/components/ui/primitives';
 import { workspaceMembersApi } from '@/lib/api';
 import { memberKeys } from '@/lib/query-keys';
 import { useAuth } from '@/hooks/use-auth';
+
+/** The current user as the server fills them in, while their own row of the list is not known. */
+export const SELF_MEMBER = 'self';
 
 export function MemberSelect({
   value,
@@ -15,6 +18,9 @@ export function MemberSelect({
   allowAssignOthers,
   disabled,
   unassignedLabel = "Unassigned",
+  selfLabel,
+  control: Control = Select,
+  ...labels
 }: {
   value?: string | null;
   onChange: (value: string) => void;
@@ -23,6 +29,11 @@ export function MemberSelect({
   allowAssignOthers?: boolean;
   disabled?: boolean;
   unassignedLabel?: string;
+  /** Offers `SELF_MEMBER` under this name until the list tells who the current user is. */
+  selfLabel?: string;
+  /** The select of the surrounding design. */
+  control?: ComponentType<Omit<ComponentProps<typeof Select>, 'ref'>>;
+  'aria-label'?: string;
 }) {
   const { workspace } = useAuth();
   const members = useQuery({
@@ -38,12 +49,14 @@ export function MemberSelect({
   }, [current?.id, defaultToCurrent, onChange, value]);
 
   return (
-    <Select
+    <Control
+      {...labels}
       value={value ?? ''}
       onChange={(event) => onChange(event.target.value)}
       disabled={disabled || members.isLoading || !canAssignOthers}
     >
       {includeAll && <option value="">All</option>}
+      {selfLabel && !current && <option value={SELF_MEMBER}>{selfLabel}</option>}
       {!includeAll && canAssignOthers && <option value="">{unassignedLabel}</option>}
       {members.data?.map((member) => (
         <option
@@ -56,6 +69,6 @@ export function MemberSelect({
           {member.user.name}
         </option>
       ))}
-    </Select>
+    </Control>
   );
 }

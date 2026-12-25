@@ -8,6 +8,7 @@ import {
 } from "@telegram-system/shared";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { Input, Select, Tooltip } from "@/components/ui/primitives";
+import { useDealText, type DealText } from "../../use-deal-text";
 import type { PublishedPostOption } from "../ad-sale-types";
 
 export type PlacementManagedPostDraft = {
@@ -19,6 +20,23 @@ export type PlacementManagedPostDraft = {
   mediaItems?: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
 };
+
+const postEditorCopy = (t: DealText) => ({
+  title: t("dealCard.post.titleField"),
+  text: t("dealCard.post.textField"),
+  media: {
+    label: t("dealCard.post.media"),
+    dropAreaLabel: t("dealCard.post.mediaArea"),
+    dropPrompt: t("dealCard.post.mediaDrop"),
+    browseLabel: t("dealCard.post.mediaBrowse"),
+    sizeHint: t("dealCard.post.mediaSize"),
+    removeLabel: t("dealCard.post.mediaRemove"),
+    uploadingLabel: t("dealCard.post.mediaUploading"),
+    urlPlaceholder: t("dealCard.post.mediaUrl"),
+    addLabel: t("dealCard.post.mediaAdd"),
+    limitHint: (count: number) => t("dealCard.post.mediaLimit", { count }),
+  },
+});
 
 export function PlacementPostComposer({
   channelTitle,
@@ -55,6 +73,7 @@ export function PlacementPostComposer({
     publishedAt?: string;
   }) => void;
 }) {
+  const { t } = useDealText();
   const autoCreatedForFutureRef = useRef(false);
   const [existingInputMode, setExistingInputMode] = useState<"select" | "link">(
     "select",
@@ -116,7 +135,7 @@ export function PlacementPostComposer({
   return (
     <div className="space-y-3 rounded-none border-0 bg-transparent p-0 sm:rounded-lg sm:border sm:border-neutral-800 sm:bg-neutral-950/40 sm:p-3">
       <div className="flex items-center gap-2">
-        <p className="text-sm font-medium text-white">Advertising post</p>
+        <p className="text-sm font-medium text-white">{t("dealCard.post.title")}</p>
         {!lockToDraft && canCreate ? (
           <Tooltip
             side="top"
@@ -158,7 +177,8 @@ export function PlacementPostComposer({
           draft={draft}
           channelTitle={channelTitle}
           channelPhotoUrl={channelPhotoUrl}
-          textPlaceholder="Write your Telegram post…"
+          textPlaceholder={t("dealCard.post.textPlaceholder")}
+          copy={postEditorCopy(t)}
           buttonEditing={allowInlineButtonEditing ? "enabled" : "disabled"}
           mediaFooter={mediaFooter}
           onChange={(nextDraft) =>

@@ -37,6 +37,8 @@ describe('AdCampaignRetentionService', () => {
     const prisma: any = {
       adCampaign: { findFirst: jest.fn().mockResolvedValue(campaign) },
       telegramInviteLinkMember: { findMany: jest.fn().mockResolvedValue(members) },
+      // Both stored windows of the reused-link case count.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'w1' }, { id: 'w2' }]),
     };
     return {
       prisma,
@@ -60,6 +62,14 @@ describe('AdCampaignRetentionService', () => {
     expect(result.retention[2]).toMatchObject({ days: 30, retained: 1 });
   });
 
+  it('counts joins before the campaign date for a link that has no window', async () => {
+    const { service } = make(
+      { id: 'c', startedAt: at(10), inviteLinks: [{ id: 'l1' }], inviteLinkWindows: [] },
+      [{ inviteLinkId: 'l1', joinedAt: at(40), leftAt: null }],
+    );
+    expect((await service.get('u', 'c', now)).joined).toBe(1);
+  });
+
   it('ignores joins before the campaign start, before the link window and after the end', async () => {
     const campaign = {
       id: 'c',
@@ -67,7 +77,10 @@ describe('AdCampaignRetentionService', () => {
       placementDate: null,
       endedAt: at(20),
       inviteLinks: [{ id: 'l1' }, { id: 'l2' }],
-      inviteLinkWindows: [{ inviteLinkId: 'l2', fromDate: '2026-12-01', timezone: 'UTC' }],
+      inviteLinkWindows: [
+        { id: 'w1', inviteLinkId: 'l1', fromDate: null, timezone: 'UTC' },
+        { id: 'w2', inviteLinkId: 'l2', fromDate: '2026-12-01', timezone: 'UTC' },
+      ],
     };
     const member = (inviteLinkId: string, joinedAt: Date) => ({ inviteLinkId, joinedAt, leftAt: null });
     const { service } = make(campaign, [
