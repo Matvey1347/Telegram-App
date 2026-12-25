@@ -244,7 +244,7 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     await add(dima, 'By hand', 't.me/+Expired');
     expect(lookup.find).toHaveBeenLastCalledWith(
       workspaceId,
-      't.me/+Expired',
+      ['t.me/+Expired'],
       false,
     );
   });
@@ -276,25 +276,25 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       channelId: channel.id,
       url: 't.me/+Check2',
     });
-    lookup.find
-      .mockReset()
-      .mockResolvedValueOnce({ problem: 'EXPIRED' })
-      .mockResolvedValue({
-        title: 'Telegram name',
-        telegramChatId: '503',
-        access: 'ADMIN',
-      });
+    lookup.find.mockReset().mockResolvedValue({
+      title: 'Telegram name',
+      telegramChatId: '503',
+      access: 'ADMIN',
+    });
     const at = new Date('2026-12-25T12:00:00Z');
     const again = await channels.check('user', dima, channel.id, at);
     expect(again).toMatchObject({
       problem: null,
       channel: { title: 'My name', access: 'ADMIN' },
     });
-    expect(lookup.find).toHaveBeenCalledTimes(2);
+    expect(lookup.find).toHaveBeenCalledTimes(1);
+    // Any link of the channel may answer for it.
+    const [[, urls]] = lookup.find.mock.calls as [[string, string[]]];
+    expect([...urls].sort()).toEqual(['t.me/+Check', 't.me/+Check2']);
     await channels.check('user', dima, channel.id, new Date(+at + 30_000));
-    expect(lookup.find).toHaveBeenCalledTimes(2);
+    expect(lookup.find).toHaveBeenCalledTimes(1);
     await channels.check('user', dima, channel.id, new Date(+at + 61_000));
-    expect(lookup.find).toHaveBeenCalledTimes(3);
+    expect(lookup.find).toHaveBeenCalledTimes(2);
     await expect(
       channels.check('user', await client(), channel.id),
     ).rejects.toThrow('Channel not found');

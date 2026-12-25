@@ -116,17 +116,20 @@ describe('channel preview by a link', () => {
   });
 
   it.each([
-    [{ errorMessage: 'INVITE_HASH_EXPIRED' }, 'EXPIRED'],
-    [{ errorMessage: 'INVITE_HASH_INVALID' }, 'NOT_FOUND'],
-    [{ errorMessage: 'FLOOD', seconds: 30 }, 'LIMITED'],
-    [new Error(`socket closed for ${secret}`), 'UNAVAILABLE'],
+    [{ errorMessage: 'INVITE_HASH_EXPIRED' }, { problem: 'EXPIRED' }],
+    [{ errorMessage: 'INVITE_HASH_INVALID' }, { problem: 'NOT_FOUND' }],
+    [
+      { errorMessage: 'FLOOD', seconds: 30 },
+      { problem: 'LIMITED', waitSeconds: 30 },
+    ],
+    [new Error(`socket closed for ${secret}`), { problem: 'UNAVAILABLE' }],
   ])('names the problem without the invite: %#', async (error, problem) => {
     const { service } = setup(() => {
       throw error as Error;
     });
     await expect(
       service.read(credentials, { inviteHash: secret }),
-    ).resolves.toEqual({ problem });
+    ).resolves.toEqual(problem);
   });
 
   it('does not take a person or a bot for a channel', async () => {

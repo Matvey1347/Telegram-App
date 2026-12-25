@@ -37,6 +37,7 @@ export type TelegramAdvertiserChannel = {
   telegramChannelId: string | null;
   /** Whether an account of the workspace can make links there; null while unknown. */
   access: "ADMIN" | "NONE" | null;
+  /** When `access` was last established; a check that failed leaves both as they were. */
   accessCheckedAt: string | null;
   archivedAt: string | null;
   /** Over all of its links, archived ones too. */
@@ -52,6 +53,8 @@ export type TelegramAdvertiserChannelProblem =
   | "LIMITED"
   | "UNAVAILABLE"
   | "NO_ACCOUNT"
+  /** Every connected account publishes, and those are never used to look around. */
+  | "ACCOUNTS_PUBLISH"
   | "NOT_TELEGRAM";
 
 /** Sent as `code` of the 422 answer: the person has to name the channel. */
