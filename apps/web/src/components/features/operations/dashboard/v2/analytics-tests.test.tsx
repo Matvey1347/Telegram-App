@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DashboardIntakeTest, DashboardPostcardEvidence, DashboardTheoryTest } from "@telegram-system/shared";
-import { completeDashboardTheory, getDashboardIntakeTest, getDashboardTheories, getDashboardTheoryEvidence } from "@/lib/api";
+import { completeDashboardTheory, getDashboardIntakeTest, getDashboardTheories, getDashboardTheoryEvidence, reopenDashboardTheory } from "@/lib/api";
 import { AnalyticsTests } from "./analytics-tests";
 
 vi.mock("@/providers/finance-display-provider", () => ({ useFinanceDisplay: () => ({}) }));
@@ -12,6 +12,7 @@ vi.mock("@/lib/api", () => ({
   getDashboardIntakeTest: vi.fn(),
   getDashboardTheories: vi.fn(),
   getDashboardTheoryEvidence: vi.fn(),
+  reopenDashboardTheory: vi.fn(),
   setDashboardTheoryStart: vi.fn(),
 }));
 
@@ -65,7 +66,8 @@ it("asks before a verdict: cancel saves nothing, finish saves it and shows how t
   expect(completeDashboardTheory).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Unsuccessful" }));
   fireEvent.click(screen.getByRole("button", { name: "Finish" }));
-  expect(await screen.findByText("Dec 12 – Dec 20, unsuccessful")).toBeVisible();
+  expect(await screen.findByText("Dec 12 – Dec 20")).toBeVisible();
+  expect(screen.getByText("unsuccessful")).toBeVisible();
   expect(completeDashboardTheory).toHaveBeenCalledWith("vp", expect.objectContaining({ outcome: "FAILURE" }));
   expect(screen.queryByRole("button", { name: "Successful" })).toBeNull();
 });
@@ -98,6 +100,62 @@ it("ends the test on the day of the confirmation when the page stayed open over 
   fireEvent.click(await screen.findByRole("button", { name: "Successful" }));
   vi.setSystemTime(new Date("2026-12-25T00:00:30Z"));
   fireEvent.click(screen.getByRole("button", { name: "Finish" }));
-  await screen.findByText("Dec 12 – Dec 25, successful");
+  await screen.findByText("Dec 12 – Dec 25");
   expect(completeDashboardTheory).toHaveBeenCalledWith("vp", { endedOn: "2026-12-25", outcome: "SUCCESS" });
+});
+
+const finished: DashboardTheoryTest[] = [
+  { id: "old", title: "Old", startedOn: "2026-10-01", endedOn: "2026-10-20", outcome: "SUCCESS" },
+  { ...vp, endedOn: "2026-12-20", outcome: "FAILURE" },
+];
+
+it("keeps the last verdict on the card and opens that test again", async () => {
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "vp", tests: finished });
+  vi.mocked(reopenDashboardTheory).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(vp);
+  show();
+  expect(await screen.findByText("Dec 12 – Dec 20")).toBeVisible();
+  expect(screen.getByText("unsuccessful")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open again" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the experiment.");
+  fireEvent.click(screen.getByRole("button", { name: "Open again" }));
+  expect(await screen.findByText("Dec 12 – today, running")).toBeVisible();
+  expect(reopenDashboardTheory).toHaveBeenLastCalledWith("vp");
+  expect(screen.getByRole("button", { name: "Successful" })).toBeEnabled();
+  expect(screen.queryByText("unsuccessful")).toBeNull();
+});
+
+it("shows the verdict but no way back to a member without the right", async () => {
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: false, vpTestId: "vp", tests: finished });
+  show();
+  expect(await screen.findByText("unsuccessful")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open again" })).toBeNull();
+});
+
+it("keeps a reopened test that is not about cross-promotion on the page as running, also after a reload", async () => {
+  const other: DashboardTheoryTest = { id: "other", title: "Other", startedOn: "2026-12-01", endedOn: null, outcome: null };
+  const vpEnded: DashboardTheoryTest = { ...vp, endedOn: "2026-12-10", outcome: "SUCCESS" };
+  const otherEnded: DashboardTheoryTest = { ...other, endedOn: "2026-12-20", outcome: "FAILURE" };
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "vp", tests: [vpEnded, other] });
+  vi.mocked(completeDashboardTheory).mockResolvedValue(otherEnded);
+  vi.mocked(reopenDashboardTheory).mockResolvedValue(other);
+  const first = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Unsuccessful" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  expect(await screen.findByText("Dec 1 – Dec 20")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open again" }));
+  expect(await screen.findByText("Dec 1 – today, running")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Other" })).toBeVisible();
+  expect(completeDashboardTheory).toHaveBeenCalledWith("other", expect.objectContaining({ outcome: "FAILURE" }));
+  expect(reopenDashboardTheory).toHaveBeenCalledWith("other");
+  first.unmount();
+  show();
+  expect(await screen.findByText("Dec 1 – today, running")).toBeVisible();
+});
+
+it("shows the running cross-promotion test first when another test runs too", async () => {
+  vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "vp", tests: [
+    { ...vp, id: "other", title: "Other", startedOn: "2026-12-15" }, vp,
+  ] });
+  show();
+  expect(await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeVisible();
 });

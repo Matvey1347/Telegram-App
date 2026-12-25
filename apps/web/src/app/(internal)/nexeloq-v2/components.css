@@ -124,6 +124,8 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
   html[data-design="v2"] .nx-sheet { max-width: 560px; max-height: 88%; border-radius: 22px; padding: 16px 24px 24px; }
   html[data-design="v2"] .nx-sheet[data-tall="true"] { max-width: 600px; height: min(760px, 90%); max-height: none; padding: 8px 26px 16px; }
   html[data-design="v2"] .nx-sheet[data-tall="true"] :is(.nx-body, .nx-footer) { margin-inline: -26px; padding-inline: 26px; }
+  /* A step with the post editor and its preview side by side. */
+  html[data-design="v2"] .nx-sheet:has([data-nx-wide]) { max-width: 980px; }
   html[data-design="v2"] .nx-layer[data-menu]::backdrop { background: transparent; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-head { display: none; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-sheet { padding: 8px; border-radius: 16px; border: 1px solid var(--nx-line); max-width: none; }
