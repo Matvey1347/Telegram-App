@@ -69,7 +69,9 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   if (freeMemPct < limits.minFreeMemPct) return { launch: [], reason: "memory" };
   const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
   const liveIds = new Set(live.map((t) => TITLE_ID.exec(t.title)?.[1]).filter(Boolean).map(Number));
-  const prIds = new Set(prs.map(prTaskId).filter(Boolean));
+  // A draft never holds an accepting task: its code is merged, so the draft is other work under its number.
+  const accepting = new Set(tasks.filter((t) => t.status === "accepting").map((t) => t.id));
+  const prIds = new Set(prs.filter((pr) => !(pr.draft && accepting.has(prTaskId(pr)))).map(prTaskId).filter(Boolean));
   const last = (id) => Math.max(...["build", "finish", "verify"].map((l) => state[`${l}:${id}`] ?? 0));
   const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
   // A task out of attempts rests for exhaustedRetryMs and then gets a fresh try, so one bad
@@ -159,7 +161,7 @@ async function openPullRequests(get) {
   const all = [];
   for (let page = 1; page <= 5; page++) {
     const body = await get(`/pulls?state=open&per_page=100&page=${page}`);
-    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title })));
+    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title, draft: p.draft })));
     if (body.length < 100) break;
   }
   return all;
