@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramManagedPostReconciliationService } from '../telegram-channels/telegram-managed-post-reconciliation.service';
+import { TelegramManagedPostRemoteDeleteExecutor } from '../telegram-channels/telegram-managed-post-remote-delete-executor.service';
 import { TelegramManagedPostRemoteDeletionService } from '../telegram-channels/telegram-managed-post-remote-deletion.service';
 import {
   deletePublishedPlacement,
@@ -59,7 +60,11 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       data: { workspaceId, userId },
     });
     const channel = await db.telegramChannel.create({
-      data: { workspaceId, title: 'Synthetic channel' },
+      data: {
+        workspaceId,
+        title: 'Synthetic channel',
+        telegramChatId: `-100${randomUUID()}`,
+      },
     });
     return {
       workspaceId,
@@ -68,18 +73,19 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
     };
   }
 
-  const sources = [
-    {
-      sourceType: 'MTPROTO' as const,
-      sourceId: 'source',
-      permissions: { canDeleteMessages: true },
-    },
-  ];
+  const source = (sourceType: 'BOT' | 'MTPROTO') => ({
+    sourceType,
+    sourceId: 'source',
+    permissions: { canDeleteMessages: true },
+  });
+  const nothing = () => Promise.resolve();
 
   describe('managed posts', () => {
     async function posts(
       count: number,
-      data: Partial<Prisma.TelegramManagedPostUncheckedCreateInput> = {},
+      data: (
+        index: number,
+      ) => Partial<Prisma.TelegramManagedPostUncheckedCreateInput> = () => ({}),
     ) {
       const { scope, memberId } = await world();
       const rows: Array<{ id: string }> = [];
@@ -94,132 +100,229 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
               status: 'PUBLISHED',
               publishedAt: ago(25),
               deleteAfterHours: 24,
-              deleteAt: ago(1),
+              deleteAt: new Date(ago(1).getTime() + index),
               telegramMessageIds: [`77700${index}`],
               telegramRemoteStatus: 'PUBLISHED',
-              ...data,
+              ...data(index),
             },
           }),
         );
       return rows.map((row) => row.id);
     }
 
-    /** `meanwhile` runs after the post was selected, before Telegram is asked. */
-    function pass(meanwhile: () => Promise<unknown>) {
-      const deleteMessages = jest.fn((_input: { rawMessageIds: string[] }) =>
-        Promise.resolve(new Map<number, string>()),
-      );
-      const deleteScheduledPost = jest.fn();
+    const extended = { deleteAfterHours: 48, deleteAt: ago(-23) };
+    const extend = (id: string) =>
+      db.telegramManagedPost.update({ where: { id }, data: extended });
+    const isGone = async (id: string) =>
+      (await db.telegramManagedPost.findUniqueOrThrow({ where: { id } }))
+        .telegramRemoteStatus === 'AUTO_DELETED';
+    const album = (from: number, size: number) =>
+      Array.from({ length: size }, (_, index) => String(from + index));
+
+    /**
+     * `lookup` runs after the posts were selected. `telegram` answers every
+     * deletion request and can move a term while the request is on its way.
+     */
+    function pass(options: {
+      lookup?: () => Promise<unknown>;
+      telegram?: (ids: string[], request: number) => Promise<unknown>;
+      sources?: Array<ReturnType<typeof source>>;
+    }) {
+      const requests: string[][] = [];
+      const request = async (ids: Array<string | number>) => {
+        requests.push(ids.map(String));
+        await options.telegram?.(ids.map(String), requests.length);
+      };
+      const access = {
+        connectedAccount: () => Promise.resolve({}),
+        accountCredentials: () => ({}),
+        mtprotoChannelReference: () => ({}),
+        botTokenForSource: () => Promise.resolve('synthetic'),
+        botChatId: () => '-1001',
+      } as never;
+      const mtproto = {
+        getManagedPostMessages: (input: { scheduledMessageIds: string[] }) =>
+          Promise.resolve({
+            scheduled: input.scheduledMessageIds.map((id) => ({ id })),
+            published: [],
+            recentPublished: [],
+          }),
+        deleteScheduledPost: (input: { messageIds: string[] }) =>
+          request(input.messageIds),
+        deletePublishedMessages: (input: { messageIds: string[] }) =>
+          request(input.messageIds),
+      } as never;
+      const bot = {
+        call: (
+          _token: string,
+          _method: string,
+          body: { message_ids: number[] },
+        ) => request(body.message_ids),
+        deleteMessage: (_token: string, body: { message_id: number }) =>
+          request([body.message_id]),
+      } as never;
       const deletion = new TelegramManagedPostRemoteDeletionService(
         db as PrismaService,
         {
           sourcesForChannel: async () => {
-            await meanwhile();
-            return sources;
+            await options.lookup?.();
+            return options.sources ?? [source('MTPROTO')];
           },
         } as never,
-        {
-          connectedAccount: () => Promise.resolve({}),
-          accountCredentials: () => ({}),
-          mtprotoChannelReference: () => ({}),
-        } as never,
-        {
-          getManagedPostMessages: ({
-            scheduledMessageIds,
-          }: {
-            scheduledMessageIds: string[];
-          }) =>
-            Promise.resolve({
-              scheduled: scheduledMessageIds.map((id) => ({ id })),
-              published: [],
-              recentPublished: [],
-            }),
-          deleteScheduledPost,
-        } as never,
+        access,
+        mtproto,
         {} as never,
-        { deleteMessages } as never,
+        new TelegramManagedPostRemoteDeleteExecutor(access, bot, mtproto),
       );
+      const rest = Array.from({ length: 7 }, () => ({})) as [
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+      ];
       const service = new TelegramManagedPostReconciliationService(
         db as PrismaService,
-        ...(Array.from({ length: 7 }, () => ({})) as [
-          never,
-          never,
-          never,
-          never,
-          never,
-          never,
-          never,
-        ]),
+        ...rest,
         deletion,
-      );
-      return {
-        deleteScheduledPost,
-        asked: () =>
-          deleteMessages.mock.calls.flatMap(([input]) => input.rawMessageIds),
-        run: () =>
-          (
-            service as unknown as {
-              deleteDueManagedPosts: () => Promise<{
-                deleted: number;
-                failed: number;
-              }>;
-            }
-          ).deleteDueManagedPosts(),
-      };
+      ) as unknown as { deleteDueManagedPosts: () => Promise<unknown> };
+      return { requests, run: () => service.deleteDueManagedPosts() };
     }
 
     it.each([
-      ['extended', { deleteAfterHours: 48, deleteAt: ago(-23) }],
+      ['extended', extended],
       ['made permanent', { deleteAfterHours: null, deleteAt: null }],
     ])('keeps a post %s after it was selected', async (_name, data) => {
       const [moved, due] = await posts(2);
-      const { asked, run } = pass(() =>
-        db.telegramManagedPost.update({ where: { id: moved }, data }),
-      );
+      const { requests, run } = pass({
+        lookup: () =>
+          db.telegramManagedPost.update({ where: { id: moved }, data }),
+      });
       expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
-      expect(asked()).toEqual(['777001']);
-      const row = (id: string) =>
-        db.telegramManagedPost.findUniqueOrThrow({ where: { id } });
-      expect(await row(moved)).toMatchObject({
+      expect(requests).toEqual([['777001']]);
+      expect(
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: moved },
+        }),
+      ).toMatchObject({
         ...data,
         telegramRemoteStatus: 'PUBLISHED',
         lastError: null,
       });
-      expect((await row(due)).telegramRemoteStatus).toBe('AUTO_DELETED');
+      expect(await isGone(due)).toBe(true);
     });
 
-    it('asks Telegram for nothing when the only due post was extended', async () => {
-      const [moved] = await posts(1);
-      const { asked, run } = pass(() =>
-        db.telegramManagedPost.update({
-          where: { id: moved },
-          data: { deleteAfterHours: 48, deleteAt: ago(-23) },
-        }),
-      );
-      expect(await run()).toMatchObject({ deleted: 0, failed: 0 });
-      expect(asked()).toEqual([]);
-    });
-
-    it('keeps an extended post known only by its native schedule', async () => {
-      const [moved] = await posts(1, {
-        scheduleMode: 'TELEGRAM_NATIVE',
-        telegramMessageIds: [],
-        telegramScheduledMessageIds: ['301'],
+    it('keeps a post extended while an earlier request of its channel runs', async () => {
+      const [first, moved] = await posts(2, (index) => ({
+        telegramMessageIds: album(1000 + index * 100, 100),
+      }));
+      const { requests, run } = pass({
+        sources: [source('BOT')],
+        telegram: () => extend(moved),
       });
-      const { deleteScheduledPost, run } = pass(() =>
-        db.telegramManagedPost.update({
-          where: { id: moved },
-          data: { deleteAfterHours: 48, deleteAt: ago(-23) },
-        }),
-      );
-      expect(await run()).toMatchObject({ deleted: 0, failed: 0 });
-      expect(deleteScheduledPost).not.toHaveBeenCalled();
+      expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
+      expect(requests).toEqual([album(1000, 100)]);
+      expect([await isGone(first), await isGone(moved)]).toEqual([true, false]);
+    });
+
+    it('finishes a post that already lost a part of its messages', async () => {
+      const [, cut] = await posts(2, (index) => ({
+        telegramMessageIds: album(1000 + index * 60, 60),
+      }));
+      const { requests, run } = pass({
+        sources: [source('BOT')],
+        telegram: () => extend(cut),
+      });
+      expect(await run()).toMatchObject({ deleted: 2, failed: 0 });
+      expect(requests.flat()).toEqual(album(1000, 120));
+    });
+
+    it.each(['BOT', 'MTPROTO'] as const)(
+      'keeps a post extended while %s falls back to single messages',
+      async (type) => {
+        const [first, moved] = await posts(2);
+        const { requests, run } = pass({
+          sources: [source(type)],
+          telegram: async (_ids, request) => {
+            if (request > 1) return;
+            await extend(moved);
+            throw new Error('MESSAGE_ID_INVALID');
+          },
+        });
+        expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
+        expect(requests).toEqual([['777000', '777001'], ['777000']]);
+        expect([await isGone(first), await isGone(moved)]).toEqual([
+          true,
+          false,
+        ]);
+      },
+    );
+
+    it('reports a refused request only for the posts it was about', async () => {
+      const [gone, refused, moved] = await posts(3, (index) => ({
+        telegramMessageIds: album(1000 + index * 100, 100),
+      }));
+      const { run } = pass({
+        sources: [source('BOT')],
+        telegram: async (_ids, request) => {
+          if (request === 1) return;
+          await extend(moved);
+          throw new Error('Too Many Requests');
+        },
+      });
+      expect(await run()).toMatchObject({ deleted: 1, failed: 1 });
+      expect(await Promise.all([gone, refused, moved].map(isGone))).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    it('does not report an extended post when no source can delete it', async () => {
+      const [moved] = await posts(2);
+      const { requests, run } = pass({
+        sources: [],
+        lookup: () => extend(moved),
+      });
+      expect(await run()).toMatchObject({ deleted: 0, failed: 1 });
+      expect(requests).toEqual([]);
+    });
+
+    describe('known only by their native schedule', () => {
+      const native = (count: number) =>
+        posts(count, (index) => ({
+          scheduleMode: 'TELEGRAM_NATIVE',
+          telegramMessageIds: [],
+          telegramScheduledMessageIds: [`30${index}`],
+        }));
+
+      it('keeps a post extended while an earlier one is cancelled', async () => {
+        const [, moved] = await native(2);
+        const { requests, run } = pass({ telegram: () => extend(moved) });
+        expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
+        expect(requests).toEqual([['300']]);
+      });
+
+      it('counts each post once when Telegram refuses one of them', async () => {
+        const [gone, , moved] = await native(3);
+        const { run } = pass({
+          telegram: async (_ids, request) => {
+            if (request === 1) return;
+            await extend(moved);
+            throw new Error('Telegram unavailable');
+          },
+        });
+        expect(await run()).toMatchObject({ deleted: 1, failed: 1 });
+        expect(await isGone(gone)).toBe(true);
+      });
     });
   });
 
   describe('ad placements', () => {
-    async function sold(count: number) {
-      const { scope, workspaceId } = await world();
+    async function sold(count: number, byBot = false) {
+      const { scope, workspaceId, memberId } = await world();
       const sale = await db.telegramAdSale.create({
         data: {
           workspaceId,
@@ -237,11 +340,27 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
             postDate: ago(26),
           },
         });
+        const managed =
+          byBot &&
+          (await db.telegramManagedPost.create({
+            data: {
+              ...scope,
+              title: 'Sold post',
+              assignedMemberId: memberId,
+              status: 'PUBLISHED',
+              publishedAt: ago(26),
+              sourceType: 'BOT',
+              sourceId: 'source',
+              telegramMessageIds: [`88800${index}`],
+              telegramIdVerificationStatus: 'VERIFIED',
+            },
+          }));
         const placement = await db.telegramAdSalePlacement.create({
           data: {
             ...scope,
             telegramAdSaleId: sale.id,
             telegramPostId: post.id,
+            managedPostId: managed ? managed.id : null,
             status: 'PUBLISHED',
             scheduledAt: ago(26),
             publishedAt: ago(26),
@@ -261,7 +380,12 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       return { workspaceId, saleId: sale.id, placements };
     }
 
-    function lane(meanwhile: () => Promise<unknown>) {
+    /** `lookup` runs after the ad was read, `bot` answers a bot request. */
+    function lane(
+      lookup: () => Promise<unknown>,
+      sources = [source('MTPROTO')],
+      bot: () => Promise<unknown> = nothing,
+    ) {
       const deleteMessages = jest.fn(
         (
           _workspace: string,
@@ -289,12 +413,14 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
             reconcilePlacementMetrics: () => Promise.resolve({}) as never,
             sourceAccessService: {
               sourcesForChannel: async () => {
-                await meanwhile();
+                await lookup();
                 return sources;
               },
             } as never,
-            telegramBotApiClient: {} as never,
-            telegramChannelAccessService: {} as never,
+            telegramBotApiClient: { deleteMessage: bot } as never,
+            telegramChannelAccessService: {
+              botTokenForSource: () => Promise.resolve('synthetic'),
+            } as never,
           },
           workspaceId,
           placementId,
@@ -344,13 +470,47 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       },
     );
 
+    it.each([
+      ['no source can delete it', [], nothing],
+      [
+        'the bot refuses and an account could take over',
+        [source('BOT'), source('MTPROTO')],
+        () => Promise.reject(new Error('Forbidden')),
+      ],
+    ])('records no failure for an extended ad when %s', async (...row) => {
+      const [, sources, refuse] = row;
+      const { placements } = await sold(1, sources.length > 0);
+      const [moved] = placements;
+      const extend = () =>
+        db.telegramAdSalePlacement.update({
+          where: { id: moved },
+          data: { deleteAfterHoursSnapshot: 72, plannedDeleteAt: ago(-47) },
+        });
+      const { asked, run } = lane(
+        sources.length ? nothing : extend,
+        sources,
+        () => extend().then(refuse),
+      );
+      expect(await run()).toEqual({ processed: 0, failed: 0 });
+      expect(asked()).toEqual([]);
+      expect(
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: moved },
+        }),
+      ).toMatchObject({
+        deletedAt: null,
+        lastDeletionAttemptAt: null,
+        lastDeletionError: null,
+      });
+    });
+
     it('still deletes at once when a person asks', async () => {
       const { placements, saleId, workspaceId } = await sold(1);
       await db.telegramAdSalePlacement.update({
         where: { id: placements[0] },
         data: { plannedDeleteAt: ago(-1) },
       });
-      const { asked, base, remove } = lane(() => Promise.resolve());
+      const { asked, base, remove } = lane(nothing);
       await retryDeletion(
         {
           ...base,
