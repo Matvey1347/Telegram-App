@@ -789,6 +789,10 @@ describe('TelegramAdSalesCheckoutService', () => {
         minimumPrice: new Prisma.Decimal(100),
       },
     ]);
+    tx.telegramAdSalePlacement.create.mockImplementation(
+      ({ data }: { data: object }) =>
+        Promise.resolve({ id: 'placement-1', deletedAt: null, ...data }),
+    );
     const dto = checkoutDto();
 
     await service.create('user-1', {
@@ -818,6 +822,10 @@ describe('TelegramAdSalesCheckoutService', () => {
         data: { status: 'PUBLISHED' },
       }),
     );
+    // The managed post of this publication takes the sold removal time.
+    const [sql, ...values] = tx.$executeRaw.mock.calls.at(-1)!;
+    expect(sql.join('?')).toContain('UPDATE "TelegramManagedPost"');
+    expect(values).toContain(24);
   });
 
   it('splits one total price by channel audience with an exact payment balance', async () => {
