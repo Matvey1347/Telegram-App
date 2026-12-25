@@ -341,6 +341,48 @@ describe("useTelegramSystemBotPostFlow", () => {
       expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
     });
 
+    it("hands a start answered after its window was closed to the window opened again, where an edit gives it up", async () => {
+      let started!: (value: unknown) => void;
+      mocks.startPostImport.mockReturnValueOnce(
+        new Promise((resolve) => (started = resolve)),
+      );
+      const closed = own("sale-a");
+      await settle();
+      act(() => void closed.result.current.startImport());
+      closed.unmount();
+      const reopened = own("sale-a");
+      await settle();
+      await act(async () => started({ workflowId: "import-a" }));
+      await settle();
+      expect(reopened.result.current).toMatchObject({
+        workflowId: "import-a",
+        importStatus: "waiting",
+      });
+
+      act(() => reopened.result.current.dropImport());
+      expect(window.localStorage).toHaveLength(0);
+      expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
+      reopened.unmount();
+      const again = own("sale-a");
+      await settle();
+      expect(again.result.current).toMatchObject({
+        workflowId: "",
+        importStatus: "idle",
+      });
+    });
+
+    it("gives up, on an edit, an import of the same owner that this window has not taken yet", async () => {
+      const flow = own("sale-a");
+      await settle();
+      // Stored by another tab, or by a closed window, after this one was opened.
+      window.localStorage.setItem(`${base}:sale-a`, "import-a");
+      window.localStorage.setItem(`${base}:sale-a:owner`, "sale-a");
+      window.localStorage.setItem(`${base}:sale-b`, "import-b");
+      act(() => flow.result.current.dropImport());
+      expect(Object.keys(window.localStorage)).toEqual([`${base}:sale-b`]);
+      expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
+    });
+
     it("never takes a recent post of another owner instead of a missing one", async () => {
       window.localStorage.setItem(`${base}:sale-a`, "gone");
       window.localStorage.setItem(`${base}:sale-a:owner`, "sale-a");

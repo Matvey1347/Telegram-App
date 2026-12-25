@@ -525,6 +525,17 @@ describe("dashboard", () => {
     fireEvent.click(screen.getByRole("option", { name: /ВП только в Листівках/ }));
     expect(await screen.findByRole("region", { name: "Cross-promotion results" })).toBeInTheDocument();
   });
+  it("offers every running theory under its own name, the VP one first", async () => {
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "v", tests: [
+      { ...vp, id: "other", title: "Reopened experiment", startedOn: "2026-11-20" }, vp,
+    ] });
+    page();
+    expect(await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /ВП только в Листівках ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Reopened experiment/ }));
+    expect(await screen.findByRole("heading", { name: "Reopened experiment" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeNull();
+  });
   it("loads VP totals for the experiment period independently of the dashboard range", async () => {
     vi.mocked(getDashboardTheoryEvidence).mockResolvedValue({
       ...comparison.postcardTheory.selected,

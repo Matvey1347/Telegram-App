@@ -3,21 +3,22 @@
 import type { TelegramChannel, TelegramChannelAdAnalysis, TelegramChannelAdAnalysisStatus } from "@/lib/api";
 import { MemberBadge } from "@/components/features/workspace/member-badge";
 import { Button, IconButton } from "@/components/ui/primitives";
+import { useWindowText } from "./use-window-text";
 
-const statusLabels: Record<TelegramChannelAdAnalysisStatus, string> = {
-  NEW: "New", APPROVED: "Approved", REJECTED: "Rejected",
-  WATCH_LATER: "Watch later", BLACKLIST: "Blacklist", TESTED: "Tested",
-};
-function formatNumber(value: unknown, decimals = 0) {
+const statusLabels = {
+  NEW: "channelWindows.statusNew", APPROVED: "channelWindows.statusApproved", REJECTED: "channelWindows.statusRejected",
+  WATCH_LATER: "channelWindows.statusWatch", BLACKLIST: "channelWindows.statusBlacklist", TESTED: "channelWindows.statusTested",
+} as const satisfies Record<TelegramChannelAdAnalysisStatus, string>;
+function formatNumber(value: unknown, decimals: number, locale?: string) {
   const number = Number(value);
-  return Number.isFinite(number) ? number.toLocaleString(undefined, {
+  return Number.isFinite(number) ? number.toLocaleString(locale, {
     maximumFractionDigits: decimals,
   }) : "-";
 }
-function formatLocalDate(value?: string | Date | null) {
+function formatLocalDate(value: string | Date | null | undefined, locale?: string) {
   if (!value) return "-";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString(locale);
 }
 
 export function ExternalChannelAdAnalysis({
@@ -29,14 +30,15 @@ export function ExternalChannelAdAnalysis({
   onEdit: (analysis?: TelegramChannelAdAnalysis) => void;
   onDelete: (analysis: TelegramChannelAdAnalysis) => void;
 }) {
+  const { say, locale } = useWindowText();
   const summary = channel.preview?.adAnalysis;
   const latest = summary?.latest;
   if (!latest) {
     return (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2">
-        <span className="text-xs text-slate-400">No ad analysis yet</span>
+        <span className="text-xs text-slate-400">{say("channelWindows.noAnalysis")}</span>
         <Button type="button" variant="secondary" onClick={() => onEdit()}>
-          Analyze
+          {say("channelWindows.analyze")}
         </Button>
       </div>
     );
@@ -57,11 +59,11 @@ export function ExternalChannelAdAnalysis({
       {hasPrice ? (
         <>
           <span className={chip}>
-            {latest.currency} {formatNumber(latest.price, 2)}
+            {latest.currency} {formatNumber(latest.price, 2, locale)}
           </span>
           <span className={chip}>
             CPM {latest.currency}{" "}
-            {latest.cpm == null ? "-" : formatNumber(latest.cpm, 2)}
+            {latest.cpm == null ? "-" : formatNumber(latest.cpm, 2, locale)}
           </span>
         </>
       ) : null}
@@ -74,33 +76,33 @@ export function ExternalChannelAdAnalysis({
               : ""
         }`}
       >
-        {statusLabels[latest.status]}
+        {say(statusLabels[latest.status])}
       </span>
       {latest.notes ? (
         <span className={`${chip} max-w-full truncate`}>{latest.notes}</span>
       ) : null}
       <span className="text-xs text-slate-500">
-        {formatLocalDate(latest.analyzedAt)}
+        {formatLocalDate(latest.analyzedAt, locale)}
       </span>
       <MemberBadge member={latest.assignedMember} />
       <div className="ml-auto flex items-center gap-2">
         <IconButton
           type="button"
-          aria-label="Edit analysis"
-          title="Edit analysis"
+          aria-label={say("channelWindows.editAnalysis")}
+          title={say("channelWindows.editAnalysis")}
           onClick={() => onEdit(latest)}
         />
         <IconButton
           type="button"
           kind="delete"
-          aria-label="Delete analysis"
-          title="Delete analysis"
+          aria-label={say("channelWindows.deleteAnalysis")}
+          title={say("channelWindows.deleteAnalysis")}
           onClick={() => onDelete(latest)}
         />
       </div>
       {(summary?.historyCount ?? 0) > 1 ? (
         <span className="text-xs text-slate-500">
-          {summary?.historyCount} analyses
+          {say("channelWindows.analyses", { count: summary?.historyCount })}
         </span>
       ) : null}
     </div>

@@ -28,7 +28,9 @@ import {
 } from "@/lib/features/operations/operations-notifications-query";
 import { operationsNotificationKeys } from "@/lib/query-keys";
 import { useAppearance } from "@/providers/appearance-provider";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useNotificationRealtime } from "./use-notification-realtime";
+import { notificationCopy } from "./v2/notification-copy";
 
 const PAGE_SIZE = 25;
 const NotificationPanel = dynamic(
@@ -53,6 +55,9 @@ export function NotificationCenter({
 }) {
   const queryClient = useQueryClient();
   const { appearance } = useAppearance();
+  const locale = useOptionalI18n()?.locale;
+  const russian = appearance.design === "v2" && locale === "ru";
+  const copy = notificationCopy(russian);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties>();
@@ -174,7 +179,7 @@ export function NotificationCenter({
           setOpen((current) => !current);
         }}
         className={`relative flex items-center justify-center rounded-lg border border-neutral-800 text-neutral-300 transition hover:bg-neutral-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${compact ? "h-8 w-8" : "h-10 w-10"}`}
-        aria-label={`Notifications, ${unread} unread`}
+        aria-label={copy.bell(unread)}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
@@ -190,6 +195,7 @@ export function NotificationCenter({
       </button>
       {open ? (
         <Panel
+          russian={russian}
           open={open}
           onClose={close}
           unread={unread}
@@ -230,7 +236,7 @@ export function NotificationCenter({
           anchorStyle={anchorStyle}
           actionError={
             mutationError
-              ? "Notification read status could not be saved."
+              ? copy.readError
               : null
           }
         />

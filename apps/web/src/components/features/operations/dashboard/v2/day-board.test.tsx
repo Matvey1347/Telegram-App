@@ -67,10 +67,11 @@ describe("day board", () => {
   it("offers a sale, a promotion or a post for a free slot, with the channel and time filled in", () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
-    const sheet = screen.getByRole("dialog", { name: "Today, 18:30" });
+    const sheet = screen.getByRole("dialog", { name: "today, 18:30" });
     expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       expect.stringMatching(/^\/ad-sales\/sales\?create-new=sale&create-channel=city&create-at=2026-12-22T18%3A30/),
       expect.stringMatching(/create-new=mutual-promotion&create-channel=city/),
+      expect.stringMatching(/create-new=own-channels&create-channel=city/),
       expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
     ]);
   });
@@ -85,8 +86,8 @@ describe("day board", () => {
   it("offers only what the channel itself allows", () => {
     show({ postableChannels: [] });
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
-    const links = within(screen.getByRole("dialog", { name: "Today, 18:30" })).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([expect.stringContaining("create-new=mutual-promotion")]);
+    const links = within(screen.getByRole("dialog", { name: "today, 18:30" })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([expect.stringContaining("create-new=mutual-promotion"), expect.stringContaining("create-new=own-channels")]);
   });
 
   it("does not offer a place in a channel where nothing can be created", () => {
@@ -113,12 +114,17 @@ describe("day board", () => {
     expect(screen.getByRole("heading", { name: "No free slots" })).toBeInTheDocument();
   });
 
-  it("shows five channels first, then all, and changes the day", () => {
-    const channels = Array.from({ length: 7 }, (_, index) => ({ id: index ? `c${index}` : "city", title: `Channel ${index}` }));
-    show({ channels: channels as never });
-    expect(screen.getAllByRole("link", { name: /^Channel \d$/ })).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", { name: "Show all channels: 7" }));
-    expect(screen.getAllByRole("link", { name: /^Channel \d$/ })).toHaveLength(7);
+  it("shows every channel at once, folds only a very long list, and changes the day", () => {
+    const many = (length: number) => ({ channels: Array.from({ length }, (_, index) => ({ id: index ? `c${index}` : "city", title: `Channel ${index}` })) as never });
+    const shown = () => screen.getAllByRole("link", { name: /^Channel \d+$/ }).length;
+    show(many(20));
+    expect(shown()).toBe(20);
+    expect(screen.queryByRole("button", { name: /Show all channels/ })).toBeNull();
+    cleanup();
+    show(many(21));
+    expect(shown()).toBe(20);
+    fireEvent.click(screen.getByRole("button", { name: "Show all channels: 21" }));
+    expect(shown()).toBe(21);
     fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
     expect(columns()).toEqual(["09:00"]);
   });

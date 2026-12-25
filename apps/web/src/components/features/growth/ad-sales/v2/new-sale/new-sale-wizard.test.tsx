@@ -510,7 +510,7 @@ it.each([["after", true], ["before", false]])("does not record a day without fre
   await atPrice();
   await next(); await next();
   await question("Review");
-  fireEvent.click(button("Edit When and for how long?"));
+  fireEvent.click(button("Edit When"));
   await question("When and for how long?");
   // Tomorrow has no places at all.
   fireEvent.click(button(/16/));
@@ -569,7 +569,7 @@ it("checks the suggested time again for a channel added from the review", async 
   await next(); await next();
   await question("Review");
   expect(screen.getByText(/Today 18:00/)).toBeVisible();
-  fireEvent.click(button("Edit In which channels?"));
+  fireEvent.click(button("Edit Where"));
   await question("In which channels?");
   await user.click(await screen.findByRole("checkbox", { name: /News/ }));
   await next("Done");
@@ -875,6 +875,44 @@ it.each([["link", "Join https://t.me/+mine"], ["text", "My words https://t.me/+o
   expect(storedImports()).toEqual([]);
 });
 
+it("keeps an edit made after the window was opened again, when the bot was asked before it was closed", async () => {
+  const open = () => renderSale({ initialChannelId: "channel-1", ...withBot });
+  const toOwnPost = async () => { await continueDraft("@first"); await timesKnown(); await toPost("100"); };
+  const first = open();
+  await (await toWaiting("@first"))();
+  expect(screen.getAllByText("Late post")[0]).toBeVisible();
+  let started!: (value: unknown) => void;
+  bot.startPostImport.mockReturnValue(new Promise(resolve => { started = resolve; }));
+  bot.readPostImport.mockReturnValue(new Promise(() => undefined));
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("Get another post"));
+  first.unmount();
+
+  const second = open();
+  await toOwnPost();
+  expect(screen.getAllByText("Late post")[0]).toBeVisible();
+  await act(async () => started({ workflowId: "import-late" }));
+  // The open window takes the import over, so the user sees that a post is waited for.
+  expect(await screen.findByText(/Waiting for the post/)).toBeVisible();
+  fireEvent.click(button("Edit"));
+  fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "My words" } });
+  expect(screen.queryByText(/Waiting for the post/)).toBeNull();
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-late");
+  expect(storedImports()).toEqual([]);
+  await next("Back"); await question("How much is it?");
+  second.unmount();
+
+  const third = open();
+  bot.readPostImport.mockReset();
+  bot.readPostImport.mockResolvedValue({ status: "COMPLETED", ready: true, drafts: [{ title: "Other", text: "Other post", imageUrls: [], buttonRows: [] }] });
+  await toOwnPost();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(bot.readPostImport).not.toHaveBeenCalled();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(third.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(third.props).map(item => item.managedPostDraft?.text)).toEqual(["My words"]);
+});
+
 it("says in the review where the post came from: the last one chosen", async () => {
   const user = userEvent.setup();
   renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
@@ -885,7 +923,7 @@ it("says in the review where the post came from: the last one chosen", async () 
   await (await askBot())();
   await next(); await question("Review");
   expect(screen.getByText("From the bot")).toBeVisible();
-  fireEvent.click(button("Edit Where is the post?"));
+  fireEvent.click(button("Edit Post"));
   await question("Where is the post?");
   await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
   await user.click(button("Saved creative"));

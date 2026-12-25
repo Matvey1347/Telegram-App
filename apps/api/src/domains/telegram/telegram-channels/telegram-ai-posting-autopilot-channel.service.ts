@@ -14,6 +14,8 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { takeDraftForSlot, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { automaticContentSlots } from './telegram-automatic-content-slots';
+import { slotsOutsideAdTops } from './telegram-ad-tops';
 import { draftLengthId } from './telegram-ai-posting-slot-lengths';
 import { readWantedSlotLengths } from './telegram-ai-posting-slot-length-plan';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
@@ -182,14 +184,24 @@ export class TelegramAiPostingAutopilotChannelService {
       from: now.toISOString(),
       to: new Date(through).toISOString(),
     });
-    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
+    const planned = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
       .filter(({ scheduledAt }) => !postcardAutopilot || postcardSlotDaypart(scheduledAt));
+    // Exclude intentional gaps before calculating coverage and the next refill.
+    const planTimes = planned.map(({ scheduledAt }) => new Date(scheduledAt));
+    const allowed = async (slots: typeof planned) => {
+      const outsideAds = await slotsOutsideAdTops(this.prisma, scope, slots);
+      return automaticContentSlots(
+        this.prisma, scope, planned[0]?.timezone, outsideAds, planTimes, cadence,
+      );
+    };
+    const available = await allowed(planned.filter((slot) => slot.state === 'AVAILABLE'));
+    const open = new Set(available);
+    const content = planned.filter((slot) => slot.state === 'OCCUPIED' || open.has(slot));
     const occupied = new Set(
       content
         .filter((slot) => slot.state === 'OCCUPIED')
         .map((slot) => slot.scheduledAt),
     );
-    const available = content.filter((slot) => slot.state === 'AVAILABLE');
     summary.timezone = content[0]?.timezone ?? summary.timezone;
     const holes = available.some(
       (slot) => Date.parse(slot.scheduledAt) < threshold,
@@ -242,7 +254,9 @@ export class TelegramAiPostingAutopilotChannelService {
         if (post.scheduledAt && draftIsEmojiVote(post.aiPostingGeneration?.modelUsage))
           voteDays.add(localDay(post.scheduledAt.toISOString(), channelTimezone));
     }
-    const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
+    const fill = async (requestedSlots: typeof slots, freshIds: string[] = []) => {
+      // An ad may have been sold or a post moved during generation.
+      const availableSlots = await allowed(requestedSlots);
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });

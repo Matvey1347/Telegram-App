@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { ownAdSalesOnly } from './own-ad-sales-only';
 
 /** HTTP authorization boundary: service callers in the bot/publication lanes
  * have their own authorization and must not depend on request-scoped state. */
@@ -39,10 +40,7 @@ export class TelegramAdSalesHttpAuthorizationService {
     );
     let ownership = {};
     if (action === 'view') {
-      if (
-        (await this.authorization.can(userId, 'adSales.sales.editOwn')) &&
-        !(await this.authorization.can(userId, 'adSales.sales.editAny'))
-      ) {
+      if (await ownAdSalesOnly(this.authorization, userId)) {
         ownership = { assignedMemberId: access.memberId };
       }
     } else {

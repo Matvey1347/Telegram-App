@@ -1,65 +1,95 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { Eye, type LucideIcon, Smile, UserPlus } from "lucide-react";
+import type { ReactNode } from "react";
 import type { TelegramChannel } from "@/lib/api";
+import { getOverallChannelSettingsCompletion } from "../channel-settings-completion";
+import { ChannelSetupButton } from "../channel-setup-button";
 import { channelFigures } from "./channel-figures";
-import { autopilotSay, ChannelAvatarV2, contentSay, Meter, MonthChange, PaybackBar, PriceGrid } from "./channel-parts";
+import { type ChannelActions, ChannelMenuV2, type OpenChannel } from "./channel-menu-v2";
+import { autopilotSay, ChannelAvatarV2, contentSay, Meter, MonthChange, paidBackSay, PriceGrid } from "./channel-parts";
+import { ChannelMoneyV2 } from "./channel-money-v2";
 import styles from "./channels-v2.module.css";
 import { useChannelText } from "./use-channel-text";
 
-type Props = { channel: TelegramChannel; onOpen: (channel: TelegramChannel) => void };
+/** A figure said by an icon; its name is read aloud. */
+function IconFigure({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
+  return <span className={styles.figure}><Icon size={13} aria-hidden /><span className="sr-only">{label}: </span>{children}</span>;
+}
 
-/** People, payback, a price per format, content horizon and autopilot. Everything else is in the channel window. */
-export function ChannelCardV2({ channel, onOpen }: Props) {
+/** The card itself opens the statistics; its corner has the setup progress and the menu. */
+export function ChannelCardV2({ channel, onOpen, ...actions }: { channel: TelegramChannel; onOpen: OpenChannel } & ChannelActions) {
   const text = useChannelText();
+  const { say, num, plural } = text;
   const figures = channelFigures(channel);
+  const { percent } = getOverallChannelSettingsCompletion(channel, { includeBot: figures.owned });
+  const note = figures.conversionUnavailable ? say("channelsV2.noConversion", { currency: figures.currency }) : figures.rateMissing ? say("channelsV2.noRate") : "";
   return (
-    <button type="button" className={styles.card} onClick={() => onOpen(channel)}>
-      <span className={styles.top}>
+    <article className={styles.card}>
+      <div className={styles.top}>
         <ChannelAvatarV2 channel={channel} />
-        <span className={styles.grow}>
-          <b className={styles.name}>{channel.title}</b>
-          <small>{text.count(figures.subscribers)}{figures.month ? <>, <MonthChange month={figures.month} text={text} /></> : null}</small>
-        </span>
-        <ChevronRight size={18} aria-hidden />
-      </span>
-      <PaybackBar payback={figures.payback} currency={figures.currency} text={text} />
-      <PriceGrid figures={figures} text={text} />
+        <div className={styles.grow}>
+          <button type="button" title={channel.title} className={`${styles.name} ${styles.open}`} onClick={() => onOpen(channel, "stats")}>{channel.title}</button>
+          <small className={styles.figures}>
+            <span>{text.count(figures.subscribers)}</span>
+            {figures.pending == null ? null : (
+              <span className={styles.requests}>
+                <UserPlus size={13} aria-hidden />
+                {num(figures.pending)} {say(plural(figures.pending, ["channelsV2.requestOne", "channelsV2.requestFew", "channelsV2.requestMany"], ["channelsV2.requestOne", "channelsV2.requestMany"]) as "channelsV2.requestOne")}
+              </span>
+            )}
+          </small>
+        </div>
+        <div className={styles.corner}>
+          <ChannelSetupButton className={styles.setup} percent={percent} label={say(actions.canEdit ? "channelsV2.setup" : "channelsV2.setupOnly", { percent })}
+            onClick={actions.canEdit ? () => onOpen(channel, "settings") : undefined} />
+          <ChannelMenuV2 channel={channel} onOpen={onOpen} {...actions} />
+        </div>
+      </div>
+      <small className={`${styles.figures} ${styles.activity}`}>
+        <MonthChange month={figures.month} text={text} />
+        {figures.viewRate == null ? null : <IconFigure icon={Eye} label={say("channelsV2.viewRate")}>{num(figures.viewRate, 1)}%</IconFigure>}
+        {figures.reactionRate == null ? null : <IconFigure icon={Smile} label={say("channelsV2.reactionRate")}>{num(figures.reactionRate, 1)}%</IconFigure>}
+      </small>
+      <ChannelMoneyV2 figures={figures} text={text} />
+      {note ? <small className={styles.warning} data-tone="low">{note}</small> : null}
+      <PriceGrid figures={figures} text={text} format={text.price} />
       <small className={styles.foot}>
         <span data-tone={figures.contentLow ? "low" : undefined}>{contentSay(figures, text)}</span>
         <span>{autopilotSay(figures, text)}</span>
       </small>
-    </button>
+    </article>
   );
 }
 
 /** The same channel as one line: the brief view, and the channels of a network. */
-export function ChannelRowV2({ channel, onOpen }: Props) {
+export function ChannelRowV2({ channel, onOpen, menu }: { channel: TelegramChannel; onOpen: OpenChannel; menu?: ReactNode }) {
   const text = useChannelText();
-  const { t, num, count, money } = text;
+  const { say, count, price } = text;
   const figures = channelFigures(channel);
   const { payback } = figures;
   const day = figures.prices.find((price) => price.key === "h24");
   const content = <span key="content" data-tone={figures.contentLow ? "low" : undefined}>{contentSay(figures, text)}</span>;
   return (
-    <button type="button" className={styles.row} onClick={() => onOpen(channel)}>
+    <div className={styles.row}>
       <ChannelAvatarV2 channel={channel} />
-      <span className={styles.grow}>
-        <span className={styles.line}><span className={styles.name}>{channel.title}</span><b>{count(figures.subscribers)}</b></span>
+      <div className={styles.grow}>
+        <span className={styles.line}>
+          <button type="button" title={channel.title} className={`${styles.name} ${styles.open}`} onClick={() => onOpen(channel, "stats")}>{channel.title}</button>
+          <b>{count(figures.subscribers)}</b>
+        </span>
         <span className={styles.facts}>
           <MonthChange month={figures.month} text={text} />
           {figures.contentLow ? content : null}
-          {day?.price ? <span>1/24: {money(day.price, figures.priceCurrency)}</span> : null}
+          {day?.price ? <span>{say("channelsV2.dayPrice", { price: price(day.price, figures.priceCurrency) })}</span> : null}
           {figures.contentLow ? null : content}
         </span>
         <span className={styles.line}>
-          <Meter payback={payback} label={t("Окупаемость", "Payback")} />
-          <small>
-            {payback.state === "percent" ? t(`окупилось ${num(payback.percent)}%`, `${num(payback.percent)}% paid back`)
-              : payback.state === "none" ? t("вложений не было", "nothing invested") : t("нет данных", "no data")}
-          </small>
+          <Meter payback={payback} label={say("channelsV2.payback")} />
+          <small>{paidBackSay(payback, text, true)}</small>
         </span>
-      </span>
-    </button>
+      </div>
+      {menu ? <div className={styles.corner}>{menu}</div> : null}
+    </div>
   );
 }

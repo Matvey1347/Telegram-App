@@ -224,11 +224,11 @@ it("keeps an optional step out of the way until it is added on the review", asyn
   expect(screen.getByText("2 of 3")).toBeVisible();
   await advance(user, "Next: 2 channels");
   expect(screen.getByText("18:00")).toBeVisible();
-  await user.click(button("Add Post?"));
+  await user.click(button("Add Partner post"));
   expect(screen.getByText("Composer")).toBeVisible();
   expect(screen.getByText("3 of 4")).toBeVisible();
   await advance(user, "Done");
-  expect(button("Edit Post?")).toBeVisible();
+  expect(button("Edit Partner post")).toBeVisible();
   await user.click(button("Step 1"));
   expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
 });
