@@ -26,7 +26,6 @@ import {
   type ScheduledPost,
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
-import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import {
@@ -172,24 +171,17 @@ export class CrossPromotionPendingPlacementsService {
         pendingId,
       });
     } catch (error) {
-      // The plan may have been written before the failure (a lost answer, a
-      // failed read after it), or another request took over a slow one: then
-      // the posts are not ours to take back. When this cannot be read either,
-      // the remembered posts wait for the next attempt.
-      const held = await this.prisma.crossPromotionPlan
-        .count({ where: { id: planId, claimToken: claim.token } })
-        .catch(() => 0);
-      if (held) {
-        await this.takeBack(
-          userId,
-          pendingId,
-          created.filter((post) => !kept.includes(post)),
-          kept,
-        );
-        await this.plans
-          .releaseAddition(userId, planId, claim)
-          .catch(() => undefined);
-      }
+      await this.takeBack(
+        userId,
+        planId,
+        pendingId,
+        claim.token,
+        created,
+        kept,
+      );
+      await this.plans
+        .releaseAddition(userId, planId, claim)
+        .catch(() => undefined);
       throw publicScheduleFailure(error);
     }
   }
@@ -234,23 +226,56 @@ export class CrossPromotionPendingPlacementsService {
     return this.plan(workspaceId, planId);
   }
 
+  /**
+   * Removes the posts of a failed addition while the plan is still ours. It is
+   * not when the plan was written before the failure (a lost answer), or when
+   * another request took over a slow one: then the posts are not ours either.
+   * One removal fits into a renewed claim (RESCHEDULING_TIMEOUT_MS) many times
+   * over; a post that is out has no such bound and is left. Whatever is left
+   * stays remembered, and the next attempt adopts or replaces it.
+   */
   private async takeBack(
     userId: string,
+    planId: string,
     id: string,
-    posts: ScheduledPost[],
+    claimToken: string,
+    created: ScheduledPost[],
     kept: ScheduledPost[],
   ) {
-    if (!posts.length) return;
-    const retained = await rollbackPlacements(
-      this.telegramChannels,
-      userId,
-      posts,
+    const removed = new Set<ScheduledPost>();
+    const own = created.filter((post) => !kept.includes(post)).reverse();
+    for (const post of own) {
+      const { count } = await this.prisma.crossPromotionPlan
+        .updateMany({
+          where: {
+            id: planId,
+            status: 'RESCHEDULING',
+            claimType: 'ADDITION',
+            claimToken,
+          },
+          data: { updatedAt: new Date() },
+        })
+        .catch(() => ({ count: 0 }));
+      if (!count) return;
+      try {
+        await this.telegramChannels.deleteManagedPost(
+          userId,
+          post.telegramChannelId,
+          post.managedPostId,
+          { rollback: true, onlyUnpublished: true },
+        );
+        removed.add(post);
+      } catch {
+        this.logger.error(
+          `Post ${post.managedPostId} of an unrecorded pending publication could not be removed`,
+        );
+      }
+    }
+    if (!removed.size) return;
+    const left = created.filter((post) => !removed.has(post));
+    await this.remember(id, left, this.prisma, created, claimToken).catch(
+      () => undefined,
     );
-    await this.remember(id, [...kept, ...retained]).catch(() => undefined);
-    if (retained.length)
-      this.logger.error(
-        `Posts of an unrecorded pending publication could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
-      );
   }
 
   private async find(workspaceId: string, planId: string, id: string) {
@@ -279,12 +304,14 @@ export class CrossPromotionPendingPlacementsService {
     posts: ScheduledPost[],
     tx: Prisma.TransactionClient = this.prisma,
     before?: ScheduledPost[],
+    claimToken?: string,
   ) {
     const { count } = await tx.crossPromotionPendingPlacement.updateMany({
       where: {
         id,
         ...OPEN_PENDING,
         ...(before && { placementPostIds: { equals: before } }),
+        ...(claimToken && { plan: { is: { claimToken } } }),
       },
       data: { placementPostIds: posts },
     });

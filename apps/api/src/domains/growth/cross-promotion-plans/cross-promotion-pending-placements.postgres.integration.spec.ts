@@ -108,7 +108,11 @@ integration('publications whose post is added later, on PostgreSQL', () => {
         (
           _user: string,
           telegramChannelId: string,
-          payload: { title: string; text: string },
+          payload: {
+            title: string;
+            text: string;
+            deleteAfterHours?: number | null;
+          },
           options: {
             onCreated: (
               tx: Prisma.TransactionClient,
@@ -124,6 +128,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
                 assignedMemberId,
                 title: payload.title,
                 text: payload.text,
+                deleteAfterHours: payload.deleteAfterHours,
                 status: 'DRAFT',
               },
             });
@@ -672,6 +677,128 @@ integration('publications whose post is added later, on PostgreSQL', () => {
         'Third',
         'Third',
       ]);
+    });
+  });
+
+  describe('while a refused addition takes its posts back', () => {
+    /** Two channels: the second one is refused, both posts are to be removed. */
+    const refused = async () => {
+      const parts = setup();
+      const ids = await seed();
+      const body = added();
+      const add = () =>
+        parts.service.addPublication(
+          'user',
+          ids.planId,
+          ids.pendingId,
+          body,
+          allowed,
+        );
+      const schedule = parts.telegram.scheduleManagedPost;
+      const refuseSecond = (before: (first: string) => Promise<unknown>) => {
+        const real = schedule.getMockImplementation()!;
+        schedule
+          .mockImplementationOnce(real)
+          .mockImplementationOnce(async () => {
+            const [first] = await db.telegramManagedPost.findMany({
+              where: { workspaceId, telegramChannelId: channels[0] },
+            });
+            await before(first.id);
+            throw new Error('refused');
+          });
+      };
+      const old = (data: { claimToken?: string } = {}) =>
+        db.crossPromotionPlan.update({
+          where: { id: ids.planId },
+          data: { ...data, updatedAt: new Date(Date.now() - 6 * 60_000) },
+        });
+      const remove = parts.telegram.deleteManagedPost.getMockImplementation()!;
+      return { ...parts, ...ids, add, refuseSecond, old, remove };
+    };
+
+    it('lets nobody take the plan over between two removals', async () => {
+      const h = await refused();
+      // Its five minutes have run out when the removals begin.
+      h.refuseSecond(() => h.old());
+      const others: unknown[] = [];
+      h.telegram.deleteManagedPost.mockImplementation(async (...args) => {
+        others.push(await h.add().catch((error: unknown) => error));
+        await h.remove(...args);
+        await h.old();
+      });
+      await expect(h.add()).rejects.toThrow('refused');
+      expect(others).toHaveLength(2);
+      for (const other of others) expect(other).toMatchObject({ status: 409 });
+      expect(await posts()).toHaveLength(0);
+      expect(await plan(h.planId)).toMatchObject({
+        status: 'SCHEDULED',
+        claimToken: null,
+        pendingPlacements: [{ resolvedAt: null, placementPostIds: [] }],
+      });
+    });
+
+    it('removes nothing more once the plan is taken over, and the next one adopts what is left', async () => {
+      const h = await refused();
+      h.refuseSecond(() => Promise.resolve());
+      h.telegram.deleteManagedPost.mockImplementationOnce(async (...args) => {
+        await h.remove(...args);
+        await h.old({ claimToken: 'another' });
+      });
+      await expect(h.add()).rejects.toThrow('refused');
+      expect(h.telegram.deleteManagedPost).toHaveBeenCalledTimes(1);
+      const [left, ...rest] = await posts();
+      expect(rest).toHaveLength(0);
+      expect(left.telegramChannelId).toBe(channels[0]);
+      const held = await plan(h.planId);
+      expect(held.claimToken).toBe('another');
+      expect(held.pendingPlacements[0].placementPostIds).toContainEqual(
+        expect.objectContaining({ managedPostId: left.id }),
+      );
+
+      h.telegram.createManagedPost.mockClear();
+      await h.add();
+      expect(
+        h.telegram.createManagedPost.mock.calls.map(([, channel]) => channel),
+      ).toEqual([channels[1]]);
+      const all = await posts();
+      expect(all).toHaveLength(2);
+      expect(all.map(({ id }) => id)).toContain(left.id);
+      expect((await plan(h.planId)).placementPostIds).toContainEqual(
+        expect.objectContaining({ managedPostId: left.id }),
+      );
+    });
+
+    it('does not write over the list of the one that took over', async () => {
+      const h = await refused();
+      h.refuseSecond(() => Promise.resolve());
+      let removals = 0;
+      h.telegram.deleteManagedPost.mockImplementation(async (...args) => {
+        await h.remove(...args);
+        if (++removals === 2) await h.old({ claimToken: 'another' });
+      });
+      await expect(h.add()).rejects.toThrow('refused');
+      expect(
+        (await plan(h.planId)).pendingPlacements[0].placementPostIds,
+      ).toHaveLength(2);
+    });
+
+    it('leaves a post that went out meanwhile for the next attempt', async () => {
+      const h = await refused();
+      h.refuseSecond((id) =>
+        db.telegramManagedPost.update({
+          where: { id },
+          data: { status: 'PUBLISHED', publishedAt: new Date() },
+        }),
+      );
+      await expect(h.add()).rejects.toThrow('refused');
+      const [left, ...rest] = await posts();
+      expect(rest).toHaveLength(0);
+      expect((await plan(h.planId)).pendingPlacements[0]).toMatchObject({
+        resolvedAt: null,
+        placementPostIds: [{ managedPostId: left.id }],
+      });
+      await h.add();
+      expect(await posts()).toHaveLength(2);
     });
   });
 
