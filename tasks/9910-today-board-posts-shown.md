@@ -3,7 +3,7 @@ id: 9910
 title: "«Сегодня»: посты на доске дня видны сразу, только реклама по кнопке"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 5
 depends: [9876]
 ---
