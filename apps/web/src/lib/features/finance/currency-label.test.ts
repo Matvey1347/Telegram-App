@@ -50,7 +50,7 @@ describe("no hand-written currency code in Nexeloq components", () => {
     "features/telegram/telegram/telegram-channel-message-template-format.ts",
     "features/telegram/telegram/telegram-channel-message-template-price-options.tsx",
   ]);
-  const bare = /(?<![=\w])\$?\{[\w.?!]*[cC]urrency(Code)?\}/;
+  const bare = /(?<![=\w])\$?\{[\w.?!]*[cC]urrency(Code)?( \?\? "")?\}/;
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory()
