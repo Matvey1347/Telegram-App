@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Copy,
+  Ellipsis,
   EllipsisVertical,
   MessagesSquare,
   Pencil,
@@ -41,6 +42,8 @@ import {
   type TelegramChannelMessageTemplateDraftForm,
 } from "./telegram-channel-message-template-draft";
 import { TelegramChannelMessageTemplateEditor } from "./telegram-channel-message-template-editor";
+import { TelegramChannelAvatarList } from "./telegram-channel-avatar-list";
+import { MessageTemplateListV2 } from "./v2/message-template-list-v2";
 import {
   useMessageTemplateText,
   type MessageTemplateText,
@@ -83,7 +86,7 @@ export function TelegramChannelMessageTemplatesModal({
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const text = useMessageTemplateText();
-  const { say } = text;
+  const { say, v2 } = text;
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [localDraft, setLocalDraft] =
     useState<TelegramChannelMessageTemplateDraftForm>(() => ({
@@ -97,8 +100,8 @@ export function TelegramChannelMessageTemplatesModal({
   const [openTemplateActionsId, setOpenTemplateActionsId] = useState<
     string | null
   >(null);
-  // The editor's buttons live in the window footer, so they stay at the bottom
-  // edge on every tab and width instead of floating over the preview.
+  // v2: the editor's buttons live in the window footer, so they stay at the
+  // bottom edge on every tab and width instead of floating over the preview.
   const [editorFooter, setEditorFooter] = useState<HTMLElement | null>(null);
   const editingSavedTemplate = Boolean(
     editor?.initial &&
@@ -224,6 +227,27 @@ export function TelegramChannelMessageTemplatesModal({
     modalDrafts.createNewDraft();
     setEditor({});
   };
+  const templateActions = (
+    template: TelegramChannelMessageTemplate,
+    name: string,
+  ) => (
+    <TemplateActions
+      template={template}
+      text={text}
+      open={openTemplateActionsId === template.id}
+      onOpenChange={(open) =>
+        setOpenTemplateActionsId(open ? template.id : null)
+      }
+      sending={sendSaved.isPending}
+      deleting={removeSaved.isPending}
+      onSend={() => sendSaved.mutate(template)}
+      onEdit={() => setEditor({ initial: template })}
+      onDuplicate={() => duplicateTemplate(template)}
+      onDelete={() =>
+        setDeleteTarget({ kind: "saved", id: template.id, name })
+      }
+    />
+  );
   return (
     <>
       <Modal
@@ -235,10 +259,9 @@ export function TelegramChannelMessageTemplatesModal({
         titleIcon={<MessagesSquare size={19} aria-hidden="true" />}
         size="xl"
         footer={
-          editor ? (
+          v2 && editor ? (
             <div
               ref={setEditorFooter}
-              data-template-editor-footer
               className="flex flex-wrap justify-end gap-2"
             />
           ) : undefined
@@ -263,7 +286,7 @@ export function TelegramChannelMessageTemplatesModal({
             onClearDraft={modalDrafts.clearCurrentDraft}
             onSaved={() => setEditor(null)}
           />
-        ) : (
+        ) : v2 ? (
           <div className="space-y-4">
             <ModalDraftPicker
               drafts={modalDrafts.pendingDrafts}
@@ -271,79 +294,94 @@ export function TelegramChannelMessageTemplatesModal({
               onDelete={modalDrafts.deleteDraft}
               onCreateNew={startNewTemplate}
             />
+            <MessageTemplateListV2
+              templates={templates.data}
+              loading={templates.isLoading}
+              failed={templates.isError}
+              channels={channels}
+              networks={networks}
+              onCreate={startNewTemplate}
+              onOpen={(template) => setEditor({ initial: template })}
+              renderActions={templateActions}
+            />
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <p className="max-w-2xl text-sm leading-5 text-neutral-400">
+                Create reusable Telegram channel lists from live links, TgStat
+                settings and product prices. Saved templates are shared in this
+                workspace; unfinished drafts stay on this device.
+              </p>
+              <Button
+                type="button"
+                onClick={() => {
+                  modalDrafts.createNewDraft();
+                  setEditor({});
+                }}
+              >
+                <Plus size={16} /> New template
+              </Button>
+            </div>
+            <ModalDraftPicker
+              drafts={modalDrafts.pendingDrafts}
+              onContinue={modalDrafts.continueDraft}
+              onDelete={modalDrafts.deleteDraft}
+              onCreateNew={() => {
+                modalDrafts.createNewDraft();
+                setEditor({});
+              }}
+            />
             <section>
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-neutral-200">
-                  {say("messageTemplates.saved")}
-                </h3>
-                <Button type="button" onClick={startNewTemplate}>
-                  <Plus size={16} /> {say("messageTemplates.new")}
-                </Button>
-              </div>
+              <h3 className="mb-2 text-sm font-semibold text-neutral-200">
+                Saved templates
+              </h3>
               {templates.isLoading ? <LoadingState /> : null}
               {templates.isError ? (
-                <ErrorState text={say("messageTemplates.loadFailed")} />
+                <ErrorState text="Could not load message templates." />
               ) : null}
               {!templates.isLoading && !templates.data?.length ? (
                 <Card className="text-sm text-neutral-400">
-                  {say("messageTemplates.empty")}
+                  No saved templates yet. Create one or continue a local draft.
                 </Card>
               ) : null}
-              <div className="grid gap-1.5 md:grid-cols-2">
-                {templates.data?.map((template) => {
-                  const name =
-                    template.title || say("messageTemplates.untitled");
-                  return (
-                    <div
-                      key={template.id}
-                      data-template-row
-                      className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900 py-1 pl-3 pr-1"
-                    >
+              <div className="grid gap-2 md:grid-cols-2">
+                {templates.data?.map((template) => (
+                  <Card
+                    key={template.id}
+                    className="flex items-center gap-3 p-3"
+                  >
+                    <IconAvatar
+                      icon={
+                        template.iconPresentation ||
+                        DEFAULT_TELEGRAM_MESSAGE_TEMPLATE_ICON
+                      }
+                      label={template.title || "Untitled template"}
+                      size="sm"
+                      decorative
+                    />
+                    <div className="min-w-0 flex-1">
                       <button
                         type="button"
-                        className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+                        className="block max-w-full text-left"
                         onClick={() => setEditor({ initial: template })}
                       >
-                        <IconAvatar
-                          icon={
-                            template.iconPresentation ||
-                            DEFAULT_TELEGRAM_MESSAGE_TEMPLATE_ICON
-                          }
-                          label={name}
-                          size="xs"
-                          decorative
-                          plain
-                        />
-                        <span className="min-w-0 truncate font-medium text-white">
-                          {name}
-                        </span>
-                        <span className="shrink-0 truncate text-xs text-neutral-400">
-                          {scopeSummary(template, channels, networks, text)}
+                        <span className="block truncate font-medium text-white">
+                          {template.title || "Untitled template"}
                         </span>
                       </button>
-                      <TemplateActions
-                        name={name}
-                        text={text}
-                        open={openTemplateActionsId === template.id}
-                        onOpenChange={(open) =>
-                          setOpenTemplateActionsId(open ? template.id : null)
-                        }
-                        sending={sendSaved.isPending}
-                        deleting={removeSaved.isPending}
-                        onSend={() => sendSaved.mutate(template)}
-                        onEdit={() => setEditor({ initial: template })}
-                        onDuplicate={() => duplicateTemplate(template)}
-                        onDelete={() =>
-                          setDeleteTarget({
-                            kind: "saved",
-                            id: template.id,
-                            name,
-                          })
-                        }
+                      <TemplateScopeSummary
+                        scope={template}
+                        channels={channels}
+                        networks={networks}
                       />
                     </div>
-                  );
-                })}
+                    {templateActions(
+                      template,
+                      template.title || "Untitled template",
+                    )}
+                  </Card>
+                ))}
               </div>
             </section>
           </div>
@@ -353,7 +391,7 @@ export function TelegramChannelMessageTemplatesModal({
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         entityName={deleteTarget?.name ?? ""}
-        description={say("messageTemplates.deleteDescription")}
+        description="The template will be permanently removed from this workspace."
         onConfirm={() => {
           if (!deleteTarget) return;
           return removeSaved.mutateAsync(deleteTarget.id);
@@ -364,8 +402,8 @@ export function TelegramChannelMessageTemplatesModal({
 }
 
 function TemplateActions({
-  name,
-  text: { say },
+  template,
+  text: { say, v2 },
   open,
   onOpenChange,
   sending,
@@ -375,7 +413,7 @@ function TemplateActions({
   onDuplicate,
   onDelete,
 }: {
-  name: string;
+  template: TelegramChannelMessageTemplate;
   text: MessageTemplateText;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -386,6 +424,7 @@ function TemplateActions({
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
+  const name = template.title || say("messageTemplates.untitled");
   const [position, setPosition] = useState({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -423,12 +462,22 @@ function TemplateActions({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={say("messageTemplates.actions.menu", { name })}
+        aria-label={say("messageTemplates.actions.menu", {
+          name: v2 ? name : template.title || "template",
+        })}
         aria-expanded={open}
         onClick={toggle}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-800"
+        className={
+          v2
+            ? "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-800"
+            : "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-700 text-neutral-200 hover:bg-neutral-800"
+        }
       >
-        <EllipsisVertical size={18} aria-hidden="true" />
+        {v2 ? (
+          <EllipsisVertical size={18} aria-hidden="true" />
+        ) : (
+          <Ellipsis size={18} />
+        )}
       </button>
       {open &&
         createPortal(
@@ -441,7 +490,9 @@ function TemplateActions({
             <button
               type="button"
               role="menuitem"
-              aria-label={say("messageTemplates.actions.send", { name })}
+              aria-label={say("messageTemplates.actions.send", {
+                name: v2 ? name : template.title || "template",
+              })}
               className="flex w-full items-center gap-2 rounded px-2 py-2 text-sm hover:bg-neutral-800"
               disabled={sending}
               onClick={() => {
@@ -454,7 +505,9 @@ function TemplateActions({
             <button
               type="button"
               role="menuitem"
-              aria-label={say("messageTemplates.actions.edit", { name })}
+              aria-label={say("messageTemplates.actions.edit", {
+                name: v2 ? name : template.title || "template",
+              })}
               className="flex w-full items-center gap-2 rounded px-2 py-2 text-sm hover:bg-neutral-800"
               onClick={() => {
                 onOpenChange(false);
@@ -466,7 +519,9 @@ function TemplateActions({
             <button
               type="button"
               role="menuitem"
-              aria-label={say("messageTemplates.actions.duplicate", { name })}
+              aria-label={say("messageTemplates.actions.duplicate", {
+                name: v2 ? name : template.title || "template",
+              })}
               className="flex w-full items-center gap-2 rounded px-2 py-2 text-sm hover:bg-neutral-800"
               onClick={() => {
                 onOpenChange(false);
@@ -478,7 +533,9 @@ function TemplateActions({
             <button
               type="button"
               role="menuitem"
-              aria-label={say("messageTemplates.actions.delete", { name })}
+              aria-label={say("messageTemplates.actions.delete", {
+                name: v2 ? name : template.title || "template",
+              })}
               className="flex w-full items-center gap-2 rounded px-2 py-2 text-sm text-rose-300 hover:bg-rose-950"
               disabled={deleting}
               onClick={() => {
@@ -495,23 +552,46 @@ function TemplateActions({
   );
 }
 
-/** Where the template goes: its network, or how many channels it lists. */
-function scopeSummary(
-  scope: TemplateScope,
-  channels: TelegramChannel[],
-  networks: TelegramChannelNetwork[],
-  text: MessageTemplateText,
-) {
+function TemplateScopeSummary({
+  scope,
+  channels,
+  networks,
+}: {
+  scope: TemplateScope;
+  channels: TelegramChannel[];
+  networks: TelegramChannelNetwork[];
+}) {
   const network =
     scope.scopeMode === "NETWORK"
       ? scope.networkId
         ? networks.find((item) => item.id === scope.networkId)
         : networks.find((item) => item.isSystem)
       : null;
-  if (network)
-    return text.say("messageTemplates.scope.network", { name: network.name });
-  const known = new Set(channels.map((channel) => channel.id));
-  return text.channelCount(
-    scope.channelIds.filter((id) => known.has(id)).length,
+  const scopedChannels = network
+    ? network.channels
+    : scope.channelIds.flatMap((id) => {
+        const channel = channels.find((item) => item.id === id);
+        return channel ? [channel] : [];
+      });
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {network ? (
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-neutral-400">
+          <IconAvatar
+            icon={network.iconPresentation ?? null}
+            label={network.name}
+            size="xs"
+            decorative
+          />
+          <span className="max-w-36 truncate">{network.name} network</span>
+        </span>
+      ) : null}
+      {network ? null : (
+        <TelegramChannelAvatarList
+          channels={scopedChannels}
+          ariaLabel={`Show ${scopedChannels.length} template channels`}
+        />
+      )}
+    </div>
   );
 }

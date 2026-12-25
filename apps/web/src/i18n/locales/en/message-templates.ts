@@ -35,6 +35,7 @@ const messageTemplates = {
   "messageTemplates.footer.save": "Save template",
   "messageTemplates.footer.saving": "Saving…",
   "messageTemplates.savedToast": "Message template saved",
+  "messageTemplates.scope.show": "Show template channels: {count}",
 } as const satisfies TranslationCatalog;
 
 export default messageTemplates;

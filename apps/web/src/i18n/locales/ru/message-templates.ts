@@ -34,6 +34,7 @@ const messageTemplates = {
   "messageTemplates.footer.save": "Сохранить шаблон",
   "messageTemplates.footer.saving": "Сохраняем…",
   "messageTemplates.savedToast": "Шаблон сохранён",
+  "messageTemplates.scope.show": "Показать каналы шаблона: {count}",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default messageTemplates;

@@ -195,7 +195,7 @@ export function TelegramChannelMessageTemplateEditor({
   const [sendError, setSendError] = useState("");
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
-  const { say } = useMessageTemplateText();
+  const { say, v2 } = useMessageTemplateText();
   const selectedNetwork = networks.find((network) => network.id === networkId);
   const resolvedChannelIds = useMemo(() => {
     const valid = new Set(channels.map((channel) => channel.id));
@@ -634,9 +634,14 @@ export function TelegramChannelMessageTemplateEditor({
               Select channels or a network to build the Telegram preview.
             </Card>
           )}
+          {v2 ? null : (
+            <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-neutral-800 bg-neutral-900/95 py-3 backdrop-blur-sm">
+              {actions}
+            </div>
+          )}
         </div>
       </div>
-      {footerHost ? createPortal(actions, footerHost) : null}
+      {v2 && footerHost ? createPortal(actions, footerHost) : null}
     </div>
   );
 }

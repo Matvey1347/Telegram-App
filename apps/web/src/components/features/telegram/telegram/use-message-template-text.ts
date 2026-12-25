@@ -3,15 +3,20 @@
 import { useMemo } from "react";
 import messageTemplates from "@/i18n/locales/en/message-templates";
 import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export type MessageTemplateTextKey = keyof typeof messageTemplates;
 
-/** Texts of the saved-message windows in the interface language. */
+/**
+ * Texts of the saved-message windows, which both designs share. The classic
+ * design keeps its English texts; the new design speaks the interface language.
+ */
 export function useMessageTemplateText() {
+  const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const t = i18n?.t;
-  const locale = i18n?.locale === "ru" ? "ru-RU" : "en-US";
+  const t = v2 ? i18n?.t : undefined;
+  const locale = v2 && i18n?.locale === "ru" ? "ru-RU" : "en-US";
   return useMemo(() => {
     const say = (key: MessageTemplateTextKey, values?: TranslationValues) =>
       t ? t(key, values) : interpolateTranslation(messageTemplates[key], values);
@@ -21,8 +26,8 @@ export function useMessageTemplateText() {
       const form = rule === "one" ? "one" : rule === "few" ? "few" : "many";
       return say(`messageTemplates.scope.channels.${form}`, { count });
     };
-    return { say, channelCount };
-  }, [t, locale]);
+    return { v2, say, channelCount };
+  }, [v2, t, locale]);
 }
 
 export type MessageTemplateText = ReturnType<typeof useMessageTemplateText>;
