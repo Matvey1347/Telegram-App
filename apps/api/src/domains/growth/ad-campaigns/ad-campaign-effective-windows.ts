@@ -66,6 +66,26 @@ export type CountedCampaign = {
   countsUnavailable?: boolean;
 };
 
+type EffectiveWindow = {
+  adCampaignId: string; inviteLinkId: string; fromDate: string | null; currentRequests: boolean;
+  timezone: string; joinedCount: number | null; pendingCount: number | null;
+};
+
+async function loadEffectiveWindows(prisma: PrismaService, filter: Prisma.Sql): Promise<EffectiveWindow[]> {
+  return prisma.$queryRaw<EffectiveWindow[]>`
+    SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
+      w."joinedCount", w."pendingCount"
+    FROM "AdCampaignInviteLinkWindow" w JOIN "AdCampaign" c ON c.id = w."adCampaignId"
+    WHERE ${filter} AND ${effectiveWindowSql}
+  `;
+}
+
+/** Use the same placement/start/creation precedence as the dashboard's campaign period. */
+export function loadEffectiveWindowsForPeriod(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
+  return loadEffectiveWindows(prisma, Prisma.sql`c."workspaceId" = ${workspaceId}
+    AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`);
+}
+
 /**
  * Campaigns whose link counters are what the campaign list shows: windows,
  * member limits and unknown counters applied, and the stored campaign totals
@@ -77,19 +97,14 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   prisma: PrismaService,
   workspaceId: string,
   campaigns: C[],
+  preloadedWindows?: EffectiveWindow[],
 ): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
   const ids = [...new Set(linked.map(({ id }) => id))];
   const [windows, botShares] = await Promise.all([
-    ids.length ? prisma.$queryRaw<Array<{
-      adCampaignId: string; inviteLinkId: string; fromDate: string | null; currentRequests: boolean;
-      timezone: string; joinedCount: number | null; pendingCount: number | null;
-    }>>`
-      SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
-        w."joinedCount", w."pendingCount"
-      FROM "AdCampaignInviteLinkWindow" w JOIN "AdCampaign" c ON c.id = w."adCampaignId"
-      WHERE c.id IN (${Prisma.join(ids)}) AND ${effectiveWindowSql}
-    ` : Promise.resolve([]),
+    preloadedWindows ? Promise.resolve(preloadedWindows) : ids.length
+      ? loadEffectiveWindows(prisma, Prisma.sql`c.id IN (${Prisma.join(ids)})`)
+      : Promise.resolve([]),
     campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
   ]);
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));

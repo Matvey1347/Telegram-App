@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
-import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
+import { loadEffectiveWindowIds, loadEffectiveWindowsForPeriod } from './ad-campaign-effective-windows';
 import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
 import { buildAdCampaignPageIdQuery } from './ad-campaign-list-query';
@@ -107,6 +107,20 @@ integration('campaign invite windows in PostgreSQL', () => {
     const expected = await Promise.all([primary, snapshot, held, notEarlier].map((item) => window(current.id, item.id, 1)));
 
     expect(await loadEffectiveWindowIds(prisma(), [current.id])).toEqual(new Set(expected.slice(0, 3).map(({ id }) => id)));
+  });
+
+  it('preloads windows using placement date before start date for the selected period', async () => {
+    const included = await campaign('included', '2026-12-07');
+    const outside = await campaign('outside', '2026-11-07');
+    await db.adCampaign.update({ where: { id: outside.id }, data: { startedAt: new Date('2026-12-07T00:00:00Z') } });
+    const first = await link(included.id, 1);
+    const second = await link(outside.id, 1);
+    await window(included.id, first.id, 1, 'manual');
+    await window(outside.id, second.id, 1, 'manual');
+
+    const rows = await loadEffectiveWindowsForPeriod(prisma(), workspaceId,
+      new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'));
+    expect(rows.map(({ adCampaignId }) => adCampaignId)).toEqual([included.id]);
   });
 
   it('does not count an earlier campaign twice when its link moves on before any sync', async () => {
