@@ -38,6 +38,8 @@ export type AdSaleModalProps = {
   /** Last price per lead the client paid; prefills the leads price. */
   onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
   onSubmit: (payload: {
+    /** This request was not sent before: a sale already recorded under its key has other answers. */
+    rejectReplay?: boolean;
     externalChannelOwner?: string;
     advertiserId?: string | null;
     createAdvertiser?: boolean;
@@ -51,6 +53,8 @@ export type AdSaleModalProps = {
     origin?: TelegramAdSaleOrigin;
     assignedMemberId?: string | null;
     financeSkipped: boolean;
+    /** The price stays and waits for its payment; `accountId` is then where the money is expected, if chosen. */
+    paymentLater?: boolean;
     accountId?: string;
     paymentAmount?: number;
     paymentPaidAt?: string;

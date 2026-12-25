@@ -2821,6 +2821,9 @@ model TelegramAdSale {
   reservedUntil              DateTime?
   idempotencyKey             String?
   financeSkipped             Boolean                @default(false)
+  /// «Оплата будет позже»: the account the money is expected on. A hint for the payment form, not a relation:
+  /// an archived or deleted account is simply not offered.
+  expectedAccountId          String?
   sourceTaskId               String?
   sourceAdvertiserActivityId String?
   createdByUserId            String?

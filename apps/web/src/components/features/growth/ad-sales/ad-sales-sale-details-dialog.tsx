@@ -138,6 +138,7 @@ export function AdSalesSaleDetailsDialog({
         const saleChanges = {
           // Free deal also zeroes the external agreed amount, which feeds the deal total.
           ...(draft.freeDeal ? { externalAgreedAmount: 0 } : {}),
+          ...(draft.expectedAccountId === undefined || draft.expectedAccountId === (sale.expectedAccountId ?? null) ? {} : { expectedAccountId: draft.expectedAccountId }),
           ...(draft.returnType === (sale.returnType ?? "UNSPECIFIED") ? {} : { returnType: draft.returnType }),
           ...(draft.returnComment === (sale.returnComment ?? null) ? {} : { returnComment: draft.returnComment }),
           ...(draft.origin !== sale.origin

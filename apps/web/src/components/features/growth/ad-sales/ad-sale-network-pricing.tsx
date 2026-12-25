@@ -23,7 +23,10 @@ export function useAdSaleNetworkPricing({
   open,
   placements,
   setPlacements,
+  ownTotal = false,
 }: {
+  /** The window fills in the total itself; every placement, a single one too, takes its share of it. */
+  ownTotal?: boolean;
   open: boolean;
   placements: SalePlacementDraft[];
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
@@ -31,6 +34,8 @@ export function useAdSaleNetworkPricing({
   const [mode, setMode] = useState<"total" | "per-placement">("total");
   const [totalPrice, setTotalPrice] = useState("");
   const [totalEdited, setTotalEdited] = useState(false);
+  /** The total was typed by hand; unlike `totalEdited`, a restored draft and a window's own total do not set it. */
+  const [typed, setTyped] = useState(false);
   const recommendedTotal = useMemo(
     () =>
       placements.reduce(
@@ -47,10 +52,12 @@ export function useAdSaleNetworkPricing({
     setMode("total");
     setTotalPrice("");
     setTotalEdited(false);
+    setTyped(false);
   }, [open]);
 
   useEffect(() => {
     if (
+      ownTotal ||
       mode !== "total" ||
       recommendedTotal <= 0 ||
       (totalEdited && placements.length > 1)
@@ -59,13 +66,14 @@ export function useAdSaleNetworkPricing({
     // Keep the untouched total synchronized with asynchronously loaded quotes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTotalPrice(String(Number(recommendedTotal.toFixed(2))));
-  }, [mode, placements.length, recommendedTotal, totalEdited]);
+  }, [mode, ownTotal, placements.length, recommendedTotal, totalEdited]);
 
   useEffect(() => {
     // A previous multi-placement allocation marks its shares as manually
     // edited. Once the user returns to one placement, that old share must not
     // survive a fresh catalog quote and be shown as the current channel price.
     if (
+      ownTotal ||
       mode !== "total" ||
       totalEdited ||
       placements.length !== 1 ||
@@ -86,14 +94,14 @@ export function useAdSaleNetworkPricing({
         },
       ];
     });
-  }, [mode, placements.length, recommendedTotal, setPlacements, totalEdited]);
+  }, [mode, ownTotal, placements.length, recommendedTotal, setPlacements, totalEdited]);
 
   useEffect(() => {
     const total = toNumber(totalPrice);
     // A single placement has no allocation to calculate. Updating it here
     // would mark the seed price as manually edited and prevent the async,
     // currency-converted quote from replacing it.
-    if (mode !== "total" || total <= 0 || placements.length < 2) return;
+    if (mode !== "total" || total <= 0 || placements.length < (ownTotal ? 1 : 2)) return;
     try {
       const shares = new Map(
         allocateTelegramAdSalesTotalPrice(
@@ -125,7 +133,7 @@ export function useAdSaleNetworkPricing({
     } catch {
       // Validation is shown below and the server remains authoritative.
     }
-  }, [mode, placements, setPlacements, totalPrice]);
+  }, [mode, ownTotal, placements, setPlacements, totalPrice]);
 
   const allocatedTotal = placements.reduce(
     (sum, placement) => sum + toNumber(placement.agreedPrice),
@@ -137,33 +145,42 @@ export function useAdSaleNetworkPricing({
       ? ({ mode: "PROPORTIONAL_BY_AUDIENCE", totalAmount: total } as const)
       : undefined;
 
+  const writeTotal = (value: string) => {
+    setTotalEdited(true);
+    setMode("total");
+    setTotalPrice(value);
+    // For one channel, the total is the placement price. Previously this
+    // field changed only the allocation target, leaving the actual placement
+    // at its old quote; the mismatch correctly disabled Create sale but gave
+    // the user no useful way to resolve it.
+    if (placements.length !== 1) return;
+    setPlacements((current) => {
+      const placement = current[0];
+      if (!placement || placement.agreedPrice === value) return current;
+      return [
+        {
+          ...placement,
+          agreedPrice: value,
+          agreedPriceManuallyEdited: true,
+        },
+      ];
+    });
+  };
+
   return {
     mode,
+    typed,
+    setTyped,
     totalPrice,
     recommendedTotal,
     allocatedTotal,
     allocation,
     setTotalPrice: (value: string) => {
-      setTotalEdited(true);
-      setMode("total");
-      setTotalPrice(value);
-      // For one channel, the total is the placement price. Previously this
-      // field changed only the allocation target, leaving the actual placement
-      // at its old quote; the mismatch correctly disabled Create sale but gave
-      // the user no useful way to resolve it.
-      if (placements.length !== 1) return;
-      setPlacements((current) => {
-        const placement = current[0];
-        if (!placement || placement.agreedPrice === value) return current;
-        return [
-          {
-            ...placement,
-            agreedPrice: value,
-            agreedPriceManuallyEdited: true,
-          },
-        ];
-      });
+      setTyped(true);
+      writeTotal(value);
     },
+    /** The window's own total, not a typed one. */
+    suggestTotal: writeTotal,
     setMode,
   };
 }

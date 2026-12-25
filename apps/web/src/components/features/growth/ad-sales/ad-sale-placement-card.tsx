@@ -228,7 +228,7 @@ export function AdSalePlacementCard({
             <TimeInput
               value={placement.time}
               onChange={(event) =>
-                update((item) => ({ ...item, time: event.target.value }))
+                update((item) => ({ ...item, time: event.target.value, autoTime: null }))
               }
             />
           </FormField>

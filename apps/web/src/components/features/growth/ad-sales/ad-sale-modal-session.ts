@@ -16,6 +16,7 @@ import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
+import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import {
   hasMeaningfulAdSaleDraft,
   normalizeAdSaleModalDraft,
@@ -62,7 +63,7 @@ export function useAdSaleModalSession(
     workspaceTimezone,
     initialChannelId,
     initialScheduledAt,
-    initialTime = "12:00",
+    initialTime,
     initialInventoryOpportunityKey,
     initialAdvertiser,
     sessionOpen,
@@ -93,6 +94,7 @@ export function useAdSaleModalSession(
   const [assignedMemberId, setAssignedMemberId] = useState("");
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
+  const [paymentLater, setPaymentLater] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(() => channelLocalDateKey(new Date(), workspaceTimezone));
   const [paymentTime, setPaymentTime] = useState(() => channelLocalTime(new Date(), workspaceTimezone));
@@ -109,6 +111,7 @@ export function useAdSaleModalSession(
   const [placementDates, setPlacementDates] = useState<string[]>(() => [
     initialScheduledAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
   ]);
+  const [dayChosen, setDayChosen] = useState(Boolean(initialScheduledAt));
   const [submissionError, setSubmissionError] = useState("");
   const [publishedPostsByPlacement, setPublishedPostsByPlacement] = useState<
     Record<string, PublishedPostOption[]>
@@ -118,6 +121,13 @@ export function useAdSaleModalSession(
   >({});
   const accountManuallySelectedRef = useRef(false);
   const initialDraftRef = useRef<AdSaleModalDraft | null>(null);
+  /** The first seller of the form is the current member, put there by the window; null when the form came with one. */
+  const defaultSellerRef = useRef<string | null>(undefined);
+  /** The window's own choice of the current member. A choice by hand goes to the state directly. */
+  const fillSeller = useCallback((id: string) => {
+    defaultSellerRef.current ??= id || null;
+    setAssignedMemberId(id);
+  }, []);
   const createInitialDraft = useCallback((): AdSaleModalDraft => {
     const initialDate =
       initialScheduledAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
@@ -127,7 +137,8 @@ export function useAdSaleModalSession(
             channelId: initialChannelId,
             product: productsByChannelId[initialChannelId]?.[0],
             date: initialDate,
-            time: initialTime,
+            ...inheritedPlacementTime({ current: [], channelId: initialChannelId, date: initialDate, byDay: false,
+              slot: { channelId: initialChannelId, date: initialDate, time: initialTime } }),
             timezone: workspaceTimezone,
             inventoryOpportunityKey: initialInventoryOpportunityKey ?? null,
           }),
@@ -145,6 +156,7 @@ export function useAdSaleModalSession(
       assignedMemberId: "",
       saleOrigin: "DIRECT",
       financeSkipped: false,
+      paymentLater: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
       paymentDate: channelLocalDateKey(new Date(), workspaceTimezone),
       paymentTime: channelLocalTime(new Date(), workspaceTimezone),
@@ -153,6 +165,7 @@ export function useAdSaleModalSession(
       selectedChannelIds: initialChannelId ? [initialChannelId] : [],
       placementDateRange: { from: initialDate, to: initialDate },
       placementDates: [initialDate],
+      dayChosen: Boolean(initialScheduledAt),
       postMode: "shared",
       placements: initialPlacements,
       networkPricingMode: "total",
@@ -165,6 +178,7 @@ export function useAdSaleModalSession(
             ),
           )
         : "",
+      priceTyped: false,
     };
   }, [
     accounts,
@@ -177,12 +191,24 @@ export function useAdSaleModalSession(
     workspaceTimezone,
   ]);
 
+  /** The key the sale goes out under. It is part of the draft, so every copy of the draft sends it under the same one. */
+  const [checkoutKey, setCheckoutKey] = useState<string>();
+
+  const [savedDraftId, setSavedDraftId] = useState<string>();
+
   const restoreDraft = useCallback(
     (
       draft: AdSaleModalDraft,
       storedDraft?: WorkspaceFormDraft<AdSaleModalDraft>,
     ) => {
-      initialDraftRef.current = storedDraft ? null : draft;
+      // An older draft has no payment day; the window puts today there, once: a later change of it is an answer.
+      const now = new Date();
+      const paymentDay = draft.paymentDate ?? channelLocalDateKey(now, workspaceTimezone);
+      const paymentHour = draft.paymentTime ?? channelLocalTime(now, workspaceTimezone);
+      initialDraftRef.current = storedDraft ? null : { ...draft, paymentDate: paymentDay, paymentTime: paymentHour };
+      setSavedDraftId(draft.savedDraftId);
+      defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
+      setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
       setExternalSale(draft.externalSale ?? false);
@@ -200,10 +226,12 @@ export function useAdSaleModalSession(
       setAssignedMemberId(draft.assignedMemberId);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
-      accountManuallySelectedRef.current = Boolean(draft.accountId);
+      setPaymentLater(draft.paymentLater ?? false);
+      // A sale paid later may have no account on purpose.
+      accountManuallySelectedRef.current = Boolean(draft.accountId) || draft.paymentLater === true;
       setAccountId(draft.accountId);
-      setPaymentDate(draft.paymentDate ?? channelLocalDateKey(new Date(), workspaceTimezone));
-      setPaymentTime(draft.paymentTime ?? channelLocalTime(new Date(), workspaceTimezone));
+      setPaymentDate(paymentDay);
+      setPaymentTime(paymentHour);
       setChannelSelectionMode(draft.channelSelectionMode);
       setSelectedNetworkId(draft.selectedNetworkId);
       setSelectedChannelIds(draft.selectedChannelIds);
@@ -213,10 +241,12 @@ export function useAdSaleModalSession(
           ? draft.placementDates
           : [draft.placementDateRange.from].filter(Boolean),
       );
+      setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
       networkPricing.setMode(draft.networkPricingMode);
       networkPricing.setTotalPrice(draft.networkTotalPrice);
+      networkPricing.setTyped(draft.priceTyped ?? true);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
@@ -233,18 +263,25 @@ export function useAdSaleModalSession(
       assignedMemberId,
       saleOrigin,
       financeSkipped,
+      paymentLater,
       accountId, paymentDate, paymentTime,
       channelSelectionMode,
       selectedNetworkId,
       selectedChannelIds,
       placementDateRange,
       placementDates,
+      dayChosen,
       postMode,
       placements,
       networkPricingMode: networkPricing.mode,
       networkTotalPrice: networkPricing.totalPrice,
+      priceTyped: networkPricing.typed,
+      ...(checkoutKey ? { checkoutKey } : {}),
+      ...(savedDraftId ? { savedDraftId } : {}),
     }),
     [
+      savedDraftId,
+      checkoutKey,
       leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
       advertiserContact,
@@ -253,12 +290,15 @@ export function useAdSaleModalSession(
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
+      networkPricing.typed,
       placementDateRange,
       placementDates,
+      dayChosen,
       placements,
       postMode,
       saleOrigin,
       financeSkipped,
+      paymentLater,
       selectedAdvertiserId,
       selectedChannelIds,
       selectedNetworkId,
@@ -277,8 +317,15 @@ export function useAdSaleModalSession(
     createInitialValue: createInitialDraft,
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
-    isMeaningful: (draft) =>
-      hasMeaningfulAdSaleDraft(draft, initialDraftRef.current),
+    isMeaningful: (draft) => {
+      const opened = initialDraftRef.current;
+      // The seller and the account that the window filled in are not answers, so they alone make no draft.
+      return hasMeaningfulAdSaleDraft(draft, opened && {
+        ...opened,
+        assignedMemberId: opened.assignedMemberId || defaultSellerRef.current || "",
+        accountId: accountManuallySelectedRef.current ? opened.accountId : draft.accountId,
+      });
+    },
     previewFor: (draft) => ({
       title: draft.advertiserContact || "Unfinished Ad Sale draft",
       subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
@@ -321,10 +368,13 @@ export function useAdSaleModalSession(
     setAdvertiserMatches,
     assignedMemberId,
     setAssignedMemberId,
+    fillSeller,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
     setFinanceSkipped,
+    paymentLater,
+    setPaymentLater,
     accountId,
     setAccountId,
     accountManuallySelectedRef,
@@ -339,17 +389,37 @@ export function useAdSaleModalSession(
     setPlacementDateRange,
     placementDates,
     setPlacementDates,
+    dayChosen,
+    setDayChosen,
     submissionError,
     setSubmissionError,
     pendingDrafts: drafts.pendingDrafts,
+    currentDraftId: drafts.currentDraft?.id,
     publishedPostsByPlacement,
     setPublishedPostsByPlacement,
     postsLoadingByPlacement,
     setPostsLoadingByPlacement,
     currentDraft,
+    setCheckoutKey,
     restoreDraft,
     clearCurrentDraft: drafts.clearCurrentDraft,
     continueDraft: drafts.continueDraft,
+    /** A draft kept on the server goes on under its own id, so its copy in this browser is the same draft, and it is no copy until an answer changes. */
+    continueSavedDraft: (saved: WorkspaceFormDraft<AdSaleModalDraft>) => {
+      const form = { ...saved.form, savedDraftId: saved.id };
+      drafts.continueDraft({ ...saved, form });
+      restoreDraft(form);
+    },
+    /** `from` was saved on the server as `to`. By then another draft may be on the screen, which stays as it is. */
+    keepDraftAs: (from: string, to: string) => {
+      const onScreen = drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to }), form => ({ ...form, savedDraftId: undefined }));
+      if (onScreen === "renamed") setSavedDraftId(to);
+      if (onScreen === "unlinked") {
+        // What is on the screen is no longer on the server: it is a draft of its own, kept here whatever it holds.
+        initialDraftRef.current = null;
+        setSavedDraftId(undefined);
+      }
+    },
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,
     showDraftPicker: drafts.showDraftPicker,

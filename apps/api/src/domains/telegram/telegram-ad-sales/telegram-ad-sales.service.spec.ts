@@ -2845,6 +2845,7 @@ describe('TelegramAdSalesService', () => {
           findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }),
         },
         telegramAdSale: {
+          count: jest.fn().mockResolvedValue(0),
           findFirst: jest.fn().mockResolvedValue({
             status: TelegramAdSaleStatus.CONFIRMED,
             financeSkipped: false,

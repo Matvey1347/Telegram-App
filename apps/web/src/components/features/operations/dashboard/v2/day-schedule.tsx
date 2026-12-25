@@ -10,6 +10,7 @@ import { chosenFormat, formatCheck, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
 import styles from "./today-v2.module.css";
 import type { DayCalendar } from "./use-day-calendar";
+import { channelName } from "@/lib/channel-name";
 
 export const postHref = ({ channelId, managedPostId }: DayItem) =>
   managedPostId ? buildTelegramPostsUrl({ channelId, postId: managedPostId, postView: "editor" }) : null;
@@ -46,7 +47,7 @@ export function DaySchedule({ calendar, onOpenSale }: { calendar: DayCalendar; o
           <span className={styles.grow}>
             <b className={styles.rowTitle}>{title}</b>
             <span className={styles.caption}>
-              {[channel?.title, ad && chosenFormat(ad, ru)].filter(Boolean).join(" · ")}
+              {[channel && channelName(channel.title), ad && chosenFormat(ad, ru)].filter(Boolean).join(" · ")}
               {check && <> · <span data-check={check.state}>{check.text}</span></>}
               {ad?.hasPost === false && <> · <span>{ru ? "поста ещё нет" : "no post yet"}</span></>}
             </span>

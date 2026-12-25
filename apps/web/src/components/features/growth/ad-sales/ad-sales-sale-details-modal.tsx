@@ -59,6 +59,8 @@ type SaveDraft = {
   returnType: NonNullable<TelegramAdSale["returnType"]>;
   returnComment: string | null;
   freeDeal?: boolean;
+  /** Where the money of an unpaid deal is expected. */
+  expectedAccountId?: string | null;
   advertiserId: string | null;
 };
 
@@ -149,6 +151,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [priceDraft, setPriceDraft] = useState(() => pricingDraft(sourceSale));
   const pricing = useDealPricing(sourceSale, priceDraft);
   const [freeDeal, setFreeDeal] = useState(false);
+  const [expectedAccountId, setExpectedAccountId] = useState<string | null>(null);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
   const [pickedAdvertiser, setPickedAdvertiser] = useState<TelegramAdvertiser | null>(null);
@@ -190,6 +193,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setReturnComment(sourceSale.returnComment ?? "");
     setPriceDraft(pricingDraft(sourceSale));
     setFreeDeal(false);
+    setExpectedAccountId(sourceSale.expectedAccountId ?? null);
     setSelectedId(null);
     setSharedPostOpen(false);
     setPaymentOpen(false);
@@ -392,6 +396,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         returnComment: returnComment.trim() || null,
         ...(pricing.pricing ? { pricing: pricing.pricing } : {}),
         ...(freeDeal ? { freeDeal: true } : {}),
+        expectedAccountId,
         advertiserId: selectedAdvertiserId,
         placements: placementsToSave.map((p) => {
           const original = sale.placements.find((item) => item.id === p.id);
@@ -530,6 +535,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           freeDeal={freeDeal}
           refundsPaidDeal={refundsPaidDeal}
           onFreeDeal={pricing.leads ? undefined : setFreeDeal}
+          expectedAccount={pricing.leads || sale.externalChannelOwner || sale.financeSkipped ? undefined : { value: expectedAccountId, onChange: setExpectedAccountId }}
           kindSwitch={<DealKindSwitch draft={priceDraft} disabled={freeDeal || saving} onChange={changePricing} />}
           leadFields={pricing.leads ? (
             <DealLeadFields draft={priceDraft} onChange={changePricing} disabled={freeDeal || saving}

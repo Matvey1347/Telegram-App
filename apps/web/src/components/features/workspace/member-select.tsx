@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, type ComponentProps, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Select } from '@/components/ui/primitives';
 import { workspaceMembersApi } from '@/lib/api';
@@ -10,19 +10,27 @@ import { useAuth } from '@/hooks/use-auth';
 export function MemberSelect({
   value,
   onChange,
+  onDefault,
   includeAll = false,
   defaultToCurrent = false,
   allowAssignOthers,
   disabled,
   unassignedLabel = "Unassigned",
+  control: Control = Select,
+  ...labels
 }: {
   value?: string | null;
   onChange: (value: string) => void;
+  /** Takes the current member chosen by `defaultToCurrent`, for a form that must tell it from a choice by hand. */
+  onDefault?: (value: string) => void;
   includeAll?: boolean;
   defaultToCurrent?: boolean;
   allowAssignOthers?: boolean;
   disabled?: boolean;
   unassignedLabel?: string;
+  /** The select of the surrounding design. */
+  control?: ComponentType<Omit<ComponentProps<typeof Select>, 'ref'>>;
+  'aria-label'?: string;
 }) {
   const { workspace } = useAuth();
   const members = useQuery({
@@ -34,11 +42,12 @@ export function MemberSelect({
     (workspace?.role === 'owner' || workspace?.role === 'admin');
 
   useEffect(() => {
-    if (defaultToCurrent && !value && current?.id) onChange(current.id);
-  }, [current?.id, defaultToCurrent, onChange, value]);
+    if (defaultToCurrent && !value && current?.id) (onDefault ?? onChange)(current.id);
+  }, [current?.id, defaultToCurrent, onChange, onDefault, value]);
 
   return (
-    <Select
+    <Control
+      {...labels}
       value={value ?? ''}
       onChange={(event) => onChange(event.target.value)}
       disabled={disabled || members.isLoading || !canAssignOthers}
@@ -56,6 +65,6 @@ export function MemberSelect({
           {member.user.name}
         </option>
       ))}
-    </Select>
+    </Control>
   );
 }

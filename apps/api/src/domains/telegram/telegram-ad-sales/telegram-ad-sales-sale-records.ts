@@ -23,6 +23,7 @@ import {
   isDedicatedSaleCancellation,
 } from './telegram-ad-sales-lifecycle-records';
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
+import { expectedPaymentAccount } from './telegram-ad-sales-pay-later';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
@@ -217,6 +218,16 @@ export async function updateSale(
       ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
       ...(dto.externalAgreedAmount === 0 && existing.externalAgreedAmount != null ? { externalAgreedAmount: 0 } : {}),
       ...(dto.origin === undefined ? {} : { origin: dto.origin }),
+      ...(dto.expectedAccountId === undefined
+        ? {}
+        : {
+            expectedAccountId: await expectedPaymentAccount(
+              operations.prisma,
+              workspaceId,
+              dto.expectedAccountId,
+              dto.settlementCurrency ?? existing.settlementCurrency,
+            ),
+          }),
       ...(dto.settlementCurrency === undefined ? {} : { settlementCurrency: dto.settlementCurrency }),
       ...(dto.reservedUntil === undefined
         ? {}
