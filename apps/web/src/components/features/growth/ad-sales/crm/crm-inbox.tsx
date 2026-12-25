@@ -291,7 +291,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       </ChatDetailsPanel> : undefined} />
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}
       onDelete={canEditMenu && canSendManual ? () => setDeleteTarget({ id: menu.id, title: crmConversationTitle(menuItem) }) : undefined}
-      onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
+      onPreview={v2 ? undefined : () => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
     {bulkChats && <CrmBulkDeleteDialog chats={bulkChats}
       onClose={() => setBulkChats(null)} onFinished={(confirmed) => {
         if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", keepDesign("/ad-sales/inbox")); }
