@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { sumInviteLinkJoinedSubscribers } from '../../../common/analytics/invite-link-metrics';
+import { ensureDefaultCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AttachCampaignDto } from './dto';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -51,6 +52,7 @@ export class TelegramInviteCampaignService {
           data: { adCampaignId: campaign.id },
         },
       );
+    await ensureDefaultCampaignInviteWindows(this.prisma, workspaceId, [link.telegramChannelId]);
     await this.recalculateCampaignMetricsById(campaign.id, workspaceId);
     return updated;
   }
