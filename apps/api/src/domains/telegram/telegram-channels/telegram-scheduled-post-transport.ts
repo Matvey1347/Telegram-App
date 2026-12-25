@@ -19,6 +19,6 @@ export function scheduledPostTransport(post: ScheduledPost) {
 /** `scheduledPostTransport(p) === 'BOT'` for the database; the integration test holds the two together. */
 export const scheduledByBotSql = Prisma.sql`(
   p."scheduleMode" IS DISTINCT FROM 'TELEGRAM_NATIVE'
-  AND cardinality(p."telegramScheduledMessageIds") = 0
+  AND COALESCE(cardinality(p."telegramScheduledMessageIds"), 0) = 0
   AND ((p."scheduleMode" = 'LOCAL' AND p."botOnlySchedule") OR p."sourceType" = 'BOT')
 )`;
