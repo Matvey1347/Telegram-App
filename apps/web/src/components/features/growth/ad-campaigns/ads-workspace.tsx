@@ -26,7 +26,7 @@ import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
-import { PromoLibraryTabs, PROMO_LIBRARY_TABS, type PromoLibraryTab } from "./promo-library-tabs";
+import { PromoLibraryTabs, usePromoLibraryTab } from "./promo-library-tabs";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { Pagination, THREE_COLUMN_GRID_PAGE_SIZES } from "@/components/ui/pagination";
@@ -76,12 +76,7 @@ export function AdCampaignsPage({
   const [deleting, setDeleting] = useState<any | null>(null);
   const [channelScopeFilter, setChannelScopeFilter] = useState("");
   const channelScopeState = useAdsChannelScopeState();
-  const [promoTab, setPromoTab] = useRememberedTab({
-    scope: "ads-promo-library",
-    workspaceId: authWorkspace?.id,
-    allowedValues: PROMO_LIBRARY_TABS,
-    defaultValue: "active",
-  });
+  const [promoTab, setPromoTab] = usePromoLibraryTab(authWorkspace?.id);
   const viewMode: AdCampaignsViewMode =
     topSection === "promo"
       ? "promos"

@@ -1,6 +1,7 @@
 "use client";
 
 import { Archive, BriefcaseBusiness, CheckCircle2, UserPlus } from "lucide-react";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
@@ -13,6 +14,17 @@ const tabs = [
 
 export type PromoLibraryTab = (typeof tabs)[number]["id"];
 export const PROMO_LIBRARY_TABS: readonly PromoLibraryTab[] = tabs.map((tab) => tab.id);
+
+/** The remembered tab, never one the classic design does not show. */
+export function usePromoLibraryTab(workspaceId: string | null | undefined) {
+  const v2 = useAppearance().appearance.design === "v2";
+  return useRememberedTab({
+    scope: "ads-promo-library",
+    workspaceId,
+    allowedValues: v2 ? PROMO_LIBRARY_TABS : PROMO_LIBRARY_TABS.filter((tab) => tab !== "leads"),
+    defaultValue: "active",
+  });
+}
 
 /** The filter is part of the paginated server read, not a client-side slice. */
 export function promoLibraryFilter(tab: PromoLibraryTab) {
