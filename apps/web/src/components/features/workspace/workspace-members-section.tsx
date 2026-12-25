@@ -121,9 +121,7 @@ export function WorkspaceMembersSection({
   const [error, setError] = useState("");
   const t = useOptionalI18n()?.t;
   const [memberToRemove, setMemberToRemove] = useState<WorkspaceMember | null>(null);
-  const [memberTab, setMemberTab] = useState<"investors" | "others">(
-    "investors",
-  );
+  const [pickedTab, setMemberTab] = useState<"investors" | "others">();
   const {
     data,
     isLoading,
@@ -169,6 +167,9 @@ export function WorkspaceMembersSection({
       ),
     [data, financeByMember],
   );
+  // Until a tab is picked, the page never opens on an empty one.
+  const memberTab =
+    pickedTab ?? (memberFinance.isLoading || investorMembers.length ? "investors" : "others");
   const visibleMembers =
     memberTab === "investors" ? investorMembers : otherMembers;
   const totalVisibleInvested = useMemo(
