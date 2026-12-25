@@ -46,6 +46,8 @@ type SaveDraft = {
     manualPriceReason: string | null;
     telegramAdProductId?: string | null;
     topDurationMinutes?: number;
+    feedDurationHours?: number;
+    isPermanent?: boolean;
     managedPostDraft?: PlacementManagedPostDraft;
     postAttachment?: { telegramPostUrl?: string; telegramPostId?: string };
   }>;
