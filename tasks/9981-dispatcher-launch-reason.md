@@ -3,10 +3,10 @@ id: 9981
 title: Диспетчер запускает мелкие задачи и пишет настоящую причину срыва
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: coordinator
-links: issue #2346; tools/agents/dispatch.mjs; tools/agents/delegate.mjs; docs/agents/MULTI_AGENT.md
+links: issue #2346, PR #2348; tools/agents/dispatch.mjs; tools/agents/delegate.mjs; docs/agents/MULTI_AGENT.md
 estimate: 1
 ---
 
@@ -25,3 +25,6 @@ estimate: 1
 Приёмка: `node --test tools/agents/dispatch.test.mjs tools/agents/delegate-launch.test.mjs
 tools/agents/usage.test.mjs`. После мержа и перезапуска LaunchAgent в `dispatch.log` у задач с оценкой 1 нет
 «not advertised», а строки «not started» называют причину.
+
+Проверено 25.12.2026: тесты прошли, после перезапуска «not advertised» в логе нет. Срывов запуска с тех пор не было,
+поэтому строка «not started» с настоящей причиной вживую ещё не видна.
