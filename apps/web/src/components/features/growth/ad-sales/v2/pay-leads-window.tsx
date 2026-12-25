@@ -1,7 +1,7 @@
 "use client";
 
 import { Users } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";

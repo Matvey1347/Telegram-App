@@ -1,5 +1,5 @@
 .page { max-width: 1020px; margin-inline: auto; }
-.page :global(.nx-more) { background: var(--color-neutral-950); color: var(--nx-ink); }
+.page :global(.nx-more) { background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); color: var(--nx-ink); }
 .page [data-v2-section-tabs] { margin: 10px 0 16px; }
 .page [data-v2-section-tabs] nav { gap: 4px; }
 .page [data-v2-section-tabs] nav > * { padding-inline: 12px; }
@@ -14,18 +14,33 @@
 @media (min-width: 1024px) { .hero { padding: 30px; } }
 .row {
   display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0;
-  font-size: 15px; font-weight: 600; line-height: 1.4; text-align: left; overflow-wrap: anywhere;
+  font-size: 15px; font-weight: 640; line-height: 1.45; text-align: left; overflow-wrap: anywhere;
 }
 .row + .row { border-top: 1px solid var(--nx-line); }
 .row:hover { background: var(--color-neutral-950); }
+.row:disabled { opacity: .55; }
 .caption { display: flex; align-items: center; gap: 12px; color: var(--text-muted); margin-top: 4px; font-size: 13px; font-weight: 400; }
-.icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-neutral-300); background: var(--color-neutral-950); }
+.icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-neutral-300); background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); }
 .icon[data-kind="income"] { background: var(--color-emerald-950); color: var(--color-emerald-300); }
 .icon[data-kind="expense"] { background: var(--color-rose-950); color: var(--color-rose-300); }
 
 .page [data-v2-section-tabs] nav > * { font-weight: 500; font-size: 14px; }
 .page [data-v2-section-tabs] nav > [aria-current] { font-weight: 600; }
 @media (max-width: 1023px) { .page { margin-top: -3px; } }
-:global(.nx-layer):has(.cash)::backdrop { backdrop-filter: blur(4px); }
-:global(.nx-head):has(.cash) { padding-block: 12px; }
-:global(.nx-head):has(.cash) h2 { flex: 1; text-align: center; padding-right: 72px; }
+.window { padding: 4px 2px 10px; }
+.window > .row { min-height: 64px; }
+.window :global(.nx-chips) button { font-size: 14px; padding: 6px 15px; }
+.window :global(.nx-chips) [aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); }
+.heading { margin: 22px 0 6px; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
+/* The calendar button fills the control: its name lies over it and lets the press through. */
+.date { position: relative; margin-bottom: 10px; }
+.date > span { position: absolute; z-index: 1; left: 14px; top: 9px; pointer-events: none; color: var(--text-muted); font-size: 12.5px; line-height: 1.3; }
+.date .dateButton { min-height: 64px; padding: 26px 13px 8px; border-radius: 12px; font-size: 16px; }
+.chosen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chosen button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 560; background: var(--color-blue-950); color: var(--color-blue-300); overflow-wrap: anywhere; }
+.remove { width: 100%; min-height: 44px; margin-bottom: 18px; font-size: 15px; font-weight: 640; text-align: left; color: var(--color-rose-300); }
+.figures { margin: 4px 0 8px; padding: 14px 16px; border: 1px solid var(--nx-line); border-radius: 16px; font-size: 14px; }
+.figures > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 4px 0; }
+.figures dt { color: var(--color-neutral-300); }
+.figures dd { font-weight: 620; text-align: right; }
+.add { width: 100%; min-height: 50px; margin-top: 12px; border-radius: 12px; font-size: 15px; font-weight: 580; background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); }

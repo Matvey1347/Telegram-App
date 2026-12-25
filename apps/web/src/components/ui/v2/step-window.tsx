@@ -49,7 +49,9 @@ type Props<T> = {
   onClose: () => void;
   submitLabel: string;
   /** Shown above the review: what will not work and where to fix it. */
-  reviewNote?: ReactNode;
+  reviewNote?: WindowStep["content"];
+  /** Shown below the review, for example a preview of the post. */
+  reviewEnd?: ReactNode;
   submitDisabled?: boolean;
   /** Resolve with no value only on success: the window clears the session and closes.
    *  `false` means the feature already showed the outcome, so the window changes nothing. */
@@ -78,7 +80,7 @@ export function StepWindow<T>(props: Props<T>) {
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
     </div>
   </Modal>;
-  if (!props.steps.length) return <Modal open={!props.hidden} loading allowCloseWhileLoading title={title} onClose={onClose} />;
+  if (!props.steps.length) return <Modal open={!props.hidden} stableHeight loading allowCloseWhileLoading title={title} onClose={onClose} />;
   return <Session {...props} />;
 }
 
@@ -86,7 +88,7 @@ function StepContent({ content, navigation }: { content: WindowStep["content"]; 
   return typeof content === "function" ? content(navigation) : content;
 }
 
-function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabled, reviewNote, drafts, onSubmit, onSaveDraft, dirty,
+function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabled, reviewNote, reviewEnd, drafts, onSubmit, onSaveDraft, dirty,
   startAt, notice, loading, allowCloseWhileLoading, readOnlyReason, hidden }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [opened, setOpened] = useState<readonly string[]>([]);
@@ -219,23 +221,24 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
       }}><StepContent content={step.content} navigation={navigation} /></div> : <>
-        {reviewNote}
+        <StepContent content={reviewNote} navigation={{ ...navigation, goTo: stepId => go(allSteps.find(item => item.id === stepId), true) }} />
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;
-          const button = <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
-            aria-label={`${action} ${item.question}`} onClick={() => go(item, true)}>{action}</button>;
+          const button = (subject: string) => <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
+            aria-label={`${action} ${subject}`} onClick={() => go(item, true)}>{action}</button>;
           if (item.review) return item.review.map((block, i) => <section key={item.id + i} className="nx-review">
-            <header><b>{block.title}</b>{i === 0 && button}</header>
-            {block.rows.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
+            <header><b>{block.title}</b>{button(block.title)}</header>
+            {block.rows.map(([caption, value], row) => <div key={row}><span>{caption}</span><span>{value}</span></div>)}
           </section>);
           return <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">
             <div className="min-w-0 wrap-anywhere">
               <div className="text-[13px] text-neutral-500">{item.question}</div>
               <div className="text-[15px] font-[640]">{item.summary}</div>
             </div>
-            {button}
+            {button(item.question)}
           </div>;
         })}
+        {reviewEnd}
       </>}
     </Modal>
     <ExitDialog open={exiting && !hidden} drafts={!!drafts} loading={storing} error={draftError} onSave={() => void saveDraft()}

@@ -292,7 +292,7 @@ export function UnifiedImportCalendarPreview({
                     />
                   </div>
                   {expanded ? (
-                    <div className="mx-auto max-w-xl overflow-hidden rounded-lg border border-blue-900/60 bg-[#0e1b26]">
+                    <div className="mx-auto max-w-xl">
                       <TelegramPostPreview
                         channelTitle={channelTitle}
                         channelPhotoUrl={channelPhotoUrl}

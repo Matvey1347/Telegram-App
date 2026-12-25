@@ -2,6 +2,7 @@ import { CRM_AUDIENCE_TAG_NAMES, type CrmTagSummary } from "@telegram-system/sha
 import type { CSSProperties } from "react";
 import { Send, Tag } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
 const normalizeEmoji = (value: string) => value.replace(/\uFE0F/g, "");
 
@@ -51,6 +52,7 @@ export function CrmTagIcon({ tag }: { tag?: Pick<CrmTagSummary, "name" | "color"
 }
 
 export function CrmTelegramFolderBadge({ tag }: { tag: CrmTagSummary }) {
+  const t = useCrmSalesCopy();
   if (!tag.systemKey?.startsWith("TELEGRAM_FOLDER:")) return null;
-  return <Send aria-label="Synced Telegram folder" size={11} className="shrink-0 text-sky-400" />;
+  return <Send aria-label={t("crmClients.card.folder")} size={11} className="shrink-0 text-sky-400" />;
 }

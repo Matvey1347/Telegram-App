@@ -123,11 +123,11 @@ describe("CrmStatusBoard", () => {
       </QueryClientProvider>,
     );
 
-    const noReply = within(screen.getByRole("region", { name: "Не ответил" }));
+    const noReply = within(screen.getByRole("region", { name: "No reply" }));
     expect(noReply.getByText(waiting.displayName)).toBeVisible();
     expect(noReply.getByRole("button", { name: "Переместить клиента" })).toBeVisible();
-    expect(within(screen.getByRole("region", { name: "Запланированные" })).getByText(scheduled.displayName)).toBeVisible();
-    expect(within(screen.getByRole("region", { name: "Отказался покупать" })).getByText(rejected.displayName)).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Scheduled" })).getByText(scheduled.displayName)).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Declined to buy" })).getByText(rejected.displayName)).toBeVisible();
     expect(screen.getAllByText(rejected.displayName)).toHaveLength(1);
   });
 });
@@ -352,12 +352,12 @@ describe("CrmContactCard", () => {
     const onMoveStatus = vi.fn();
     render(<CrmContactCard contact={contact} canViewSales onMoveStatus={onMoveStatus} onAction={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Actions for Ada Client" }));
-    expect(screen.getByRole("menuitem", { name: "Теги" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Tags" })).toBeVisible();
     for (const name of ["Conversations", "Deals", "Reminder"]) {
       expect(screen.queryByRole("menuitem", { name })).not.toBeInTheDocument();
     }
-    fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Переместить в статус" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Отказался покупать" }));
+    fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Move to status" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Declined to buy" }));
     expect(onMoveStatus).toHaveBeenCalledWith("CLOSED");
   });
 

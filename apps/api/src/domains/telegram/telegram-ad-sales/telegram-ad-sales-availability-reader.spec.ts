@@ -179,7 +179,7 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
     expect(result.slots[0].existingPlacement).toEqual(
       expect.objectContaining({
         saleStatus: TelegramAdSaleStatus.CONFIRMED,
-        paymentStatus: 'PARTIALLY_PAID',
+        paymentStatus: 'PAID',
         saleAgreedAmount: '100',
         saleReceivedAmount: '40',
         advertiserPhotoUrl: 'https://cdn.example/buyer-peer.jpg',

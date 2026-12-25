@@ -58,10 +58,21 @@ const menuCommands: Array<[FinanceChatCommand, Parameters<typeof t>[1]]> = [
   ['help', 'menuHelp'],
 ];
 
+/** Reply-keyboard labels shipped before the Groshly AI rename; chats keep them until Telegram refreshes the keyboard. */
+const LEGACY_MENU_TEXT: Array<[string, FinanceChatCommand | 'open']> = [
+  ['🤖 Jarvis', 'assistant'],
+  ['🤖 Джаврис', 'assistant'],
+  ['📱 Open Finance', 'open'],
+  ['📱 Відкрити Finance', 'open'],
+  ['📱 Открыть Finance', 'open'],
+];
+
 /** Accepts a persisted reply-keyboard button from any supported language. */
 export function parseFinanceMenuText(
   input: string,
 ): FinanceChatCommand | 'open' | null {
+  const legacy = LEGACY_MENU_TEXT.find(([text]) => text === input);
+  if (legacy) return legacy[1];
   for (const locale of FINANCE_CHAT_LOCALES) {
     if (input === t(locale, 'menuOpen')) return 'open';
     const command = menuCommands.find(([, key]) => input === t(locale, key));

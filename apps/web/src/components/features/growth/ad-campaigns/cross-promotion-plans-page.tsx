@@ -15,6 +15,7 @@ import type {
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
 import { useCreateRequest, type CreateSlot } from "@/hooks/use-create-request";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
@@ -44,6 +45,7 @@ import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
 import {
   useCrossPromotionRescheduleJob,
   useCrossPromotionPublishNowJob,
+  useCrossPromotionUpdatePublicationsJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -102,6 +104,7 @@ function CrossPromotionPlansContent({
   const resumeJob = useCrossPromotionResumeJob();
   const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
+  const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -111,18 +114,29 @@ function CrossPromotionPlansContent({
   });
   const [choosingKind, setChoosingKind] = useState(false);
   const [selectedCreationKind, setSelectedCreationKind] = useState<PromotionKind>("DIRECT_MUTUAL");
-  const [initialDraftId, setInitialDraftId] = useState<string | null>(null);
+  // Undefined lets the window offer its unfinished drafts itself.
+  const [initialDraftId, setInitialDraftId] = useState<string | null | undefined>(null);
+  const v2 = useIsV2();
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
   const [slot, setSlot] = useState<CreateSlot | null>(null);
-  const startCreation = (from: CreateSlot | null = null) => {
+  /** v2: the type is a tab of the window, not a question before it. */
+  const openKind = (next: PromotionKind) => {
+    setInitialDraftId(undefined);
+    setOpen(next !== "FOLDER");
+    setFolderFlow(next === "FOLDER" ? { kind: "create" } : null);
+    if (next !== "FOLDER") setModalKind(next);
+  };
+  const startCreation = (next: PromotionKind = "DIRECT_MUTUAL", from: CreateSlot | null = null) => {
     setSlot(from);
     setEditingPlan(null);
-    setSelectedCreationKind("DIRECT_MUTUAL");
+    if (v2) return openKind(next);
+    setSelectedCreationKind(next);
     setChoosingKind(true);
   };
-  useCreateRequest(["mutual-promotion"], (_, from) => startCreation(from));
+  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) =>
+    startCreation(requested === "own-channels" ? "OWN_CHANNELS" : "DIRECT_MUTUAL", from));
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -303,22 +317,14 @@ function CrossPromotionPlansContent({
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      return crossPromotionPlansApi.updatePublicationInTelegram(
-        editingPlan.id,
-        publicationId,
-        payload,
-        () => undefined,
-      );
+      return updatePublicationsJob(editingPlan.id, [publicationId], payload);
     },
-    onSuccess: async (plan) => {
-      // Keep the open editor aligned with the authoritative content returned
-      // by the all-channel update. Otherwise the same local diff remains
-      // visible and invites a duplicate update click.
-      setEditingPlan(plan);
+    onSuccess: async () => {
+      // The job holds the new content now: a second press would start over.
+      setOpen(false);
+      setEditingPlan(null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
         refreshCalendar(),
       ]);
     },
@@ -553,6 +559,7 @@ function CrossPromotionPlansContent({
           flow={folderFlow}
           onClose={() => setFolderFlow(null)}
           onBack={folderFlow.kind === "create" ? returnToKindChoice : undefined}
+          onKind={folderFlow.kind === "create" ? openKind : undefined}
         />
       ) : null}
       <BackgroundModalMount
@@ -564,6 +571,7 @@ function CrossPromotionPlansContent({
         open={open && !folderFlow}
         kind={modalKind}
         onBack={!editingPlan ? returnToKindChoice : undefined}
+        onKind={openKind}
         initial={editingPlan}
         initialDraftId={editingPlan ? undefined : initialDraftId}
         slot={slot}
@@ -610,10 +618,9 @@ function CrossPromotionPlansContent({
         onApplyPublicationEdits={async (ids, payload) => {
           if (!editingPlan) throw new Error("Promotion is not available");
           try {
-            for (const publicationId of ids) {
-              await crossPromotionPlansApi.updatePublicationInTelegram(editingPlan.id, publicationId, payload, () => undefined);
-            }
-            await updateDetailsMutation.mutateAsync({
+            // Saved first: the plan refuses other changes while the job runs.
+            // Called directly, so a refused job leaves the form open.
+            await crossPromotionPlansApi.updateDetails(editingPlan.id, {
               title: payload.title,
               ...(payload.publicationPost.iconId !== editingPlan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
               advertiserId: payload.advertiserId,
@@ -621,6 +628,9 @@ function CrossPromotionPlansContent({
               ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(editingPlan.targets) !== JSON.stringify(payload.targets)
                 ? { targets: payload.targets } : {}),
             });
+            if (ids.length) await updatePublicationsJob(editingPlan.id, ids, payload);
+            setOpen(false);
+            setEditingPlan(null);
           } finally {
             await Promise.all([qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }), refreshCalendar()]);
           }

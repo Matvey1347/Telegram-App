@@ -394,3 +394,24 @@ describe("AdCampaignsTable row editing", () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "campaign-edit" }));
   });
 });
+
+describe("AdCampaignsTable keyboard access", () => {
+  it("opens the editor from a focusable campaign title", async () => {
+    const onEdit = vi.fn();
+    renderWithProviders(
+      <AdCampaignsTable
+        campaigns={[campaign({ title: "Spring push" })]}
+        moneySettings={{ currencyDisplayMode: "code" }}
+        rates={[]}
+        showActions
+        showHypotheses={false}
+        onEdit={onEdit}
+      />,
+    );
+
+    screen.getByRole("button", { name: /^Spring push/ }).focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+});

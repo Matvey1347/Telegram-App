@@ -3,6 +3,7 @@ import type { CreativeSection } from "@telegram-system/shared";
 export const workspaceKeys = {
   workspaces: () => ["workspaces"] as const,
   members: () => ["workspace-members"] as const,
+  investors: () => ["workspace-members", "investors"] as const,
   membersSelect: () => ["workspace-members", "select"] as const,
   roles: () => ["workspace-roles"] as const,
   role: (roleId: string) => ["workspace-roles", roleId] as const,
