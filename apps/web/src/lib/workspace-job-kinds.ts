@@ -38,4 +38,5 @@ export const workspaceJobKinds: Partial<
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,
+  "cross_promotion.update_publication": crossPromotionPosts,
 };

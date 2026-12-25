@@ -303,9 +303,6 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   private includeSaleRelations() {
     return saleProjections.includeSaleRelations(this.operations);
   }
-  private paymentStatusFromTotals(totalPaid: Prisma.Decimal, totalAgreed: Prisma.Decimal) {
-    return saleProjections.paymentStatusFromTotals(this.operations, totalPaid, totalAgreed);
-  }
   private advertiserInclude() {
     return advertiserIdentity.advertiserInclude(this.operations);
   }
@@ -636,7 +633,6 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       normalizeWebsite: (...args: Parameters<TelegramAdSalesService['normalizeWebsite']>) => service.normalizeWebsite(...args),
       get notificationProjector() { return service.notificationProjector; },
       notifyAdDeletionDueWorkChanged: (...args: Parameters<TelegramAdSalesService['notifyAdDeletionDueWorkChanged']>) => service.notifyAdDeletionDueWorkChanged(...args),
-      paymentStatusFromTotals: (...args: Parameters<TelegramAdSalesService['paymentStatusFromTotals']>) => service.paymentStatusFromTotals(...args),
       policyDefaults: (...args: Parameters<TelegramAdSalesService['policyDefaults']>) => service.policyDefaults(...args),
       get pricingReader() { return service.pricingReader; },
       get prisma() { return service.prisma; },

@@ -27,7 +27,9 @@ function setup(pages: Record<string, unknown[][]>) {
     withTimeout: jest.fn((promise: Promise<unknown>) => promise),
     resolveStoredChannel: jest.fn(
       (_client: unknown, ref: { username: string }) =>
-        Promise.resolve({ entity: { key: ref.username, id: 42 } }),
+        Promise.resolve({
+          entity: { key: ref.username, id: 42, title: 'News', username: 'news' },
+        }),
     ),
   };
   const read = (usernames: string[]) =>
@@ -83,7 +85,12 @@ describe('readTelegramPlacementPosts', () => {
       ],
     });
     const [result] = await read(['partner']);
-    expect(result).toMatchObject({ status: 'CHECKED', channelTgId: '-10042' });
+    expect(result).toMatchObject({
+      status: 'CHECKED',
+      channelTgId: '-10042',
+      channelTitle: 'News',
+      channelUsername: 'news',
+    });
     expect(result.matches.map((match) => match.messageId)).toEqual([5, 4, 3]);
     expect(result.matches[0].messageDate).toEqual(
       new Date('2026-12-10T12:00:00.000Z'),

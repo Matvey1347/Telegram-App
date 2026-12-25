@@ -29,6 +29,22 @@ function setup(campaign: Record<string, unknown> | null = {}) {
     },
     telegramInviteLink: {
       findFirst: jest.fn().mockResolvedValue({ url: 't.me/joinchat/AbC' }),
+      findMany: jest.fn().mockResolvedValue([{ url: 'https://t.me/+Plan' }]),
+    },
+    crossPromotionPlan: {
+      findFirst: jest.fn().mockResolvedValue({
+        scheduledAt: new Date('2026-12-08T10:00:00.000Z'),
+        createdAt: new Date('2026-12-09T00:00:00.000Z'),
+        targets: [{ inviteLinkId: 'l1' }, { inviteLinkId: 'l1' }],
+        partnerTelegramUsername: '@Partner',
+        advertiser: { telegramUsername: 'their_boss' },
+        partnerChannelIds: ['old'],
+      }),
+    },
+    telegramChannel: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ username: null, telegramChatId: '555' }]),
     },
     telegramUserAccountIntegration: {
       findFirst: jest.fn().mockResolvedValue({ id: 'account' }),
@@ -48,7 +64,7 @@ function setup(campaign: Record<string, unknown> | null = {}) {
   const access = {
     accountCredentials: jest.fn(() => ({ apiId: '1' })),
   };
-  const observations = { record: jest.fn() };
+  const observations = { record: jest.fn(), refreshChannel: jest.fn() };
   const service = new AdPlacementCollectionService(
     prisma as never,
     mtproto as never,
@@ -75,8 +91,16 @@ describe('AdPlacementCollectionService', () => {
       adCampaignId: 'c',
       source: 'SEARCH',
       observedChannelTgId: '-10042',
+      observedChannelTitle: null,
+      observedChannelUsername: null,
       observedMessageId: 5,
       messageDate,
+    });
+    // Also for posts that were not read again: a dropped username must not
+    // keep pointing at whoever takes it next.
+    expect(observations.refreshChannel).toHaveBeenCalledWith('w', '-10042', {
+      observedChannelTitle: null,
+      observedChannelUsername: null,
     });
     expect(prisma.telegramInviteLink.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'link', workspaceId: 'w' } }),
@@ -155,5 +179,89 @@ describe('AdPlacementCollectionService', () => {
       NotFoundException,
     );
     expect(mtproto.findPlacementPosts).not.toHaveBeenCalled();
+  });
+
+  it('looks for the exchange links in the partner channels of a plan', async () => {
+    const { service, prisma, mtproto, observations } = setup();
+    await expect(service.checkPlan('w', 'p')).resolves.toMatchObject({
+      channels: [
+        { channel: 'Partner', status: 'CHECKED', found: 1 },
+        { channel: 'their_boss' },
+        { channel: '-100555' },
+      ],
+    });
+    expect(prisma.crossPromotionPlan.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'p', workspaceId: 'w', kind: 'DIRECT_MUTUAL' },
+      }),
+    );
+    expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workspaceId: 'w', id: { in: ['l1', 'l1'] } },
+      }),
+    );
+    expect(mtproto.findPlacementPosts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        linkKeys: ['invite:Plan'],
+        since: new Date('2026-12-07T10:00:00.000Z'),
+      }),
+    );
+    expect(observations.record).toHaveBeenCalledWith(
+      'w',
+      expect.objectContaining({ crossPromotionPlanId: 'p', source: 'SEARCH' }),
+    );
+  });
+
+  it('finds and saves posts in the partner channels of both placement formats', async () => {
+    const { service, prisma, observations, mtproto } = setup();
+    const workspaceChannels = [
+      { id: 'side-a', username: 'side_alpha', telegramChatId: null },
+      { id: 'side-b', username: null, telegramChatId: '777' },
+    ];
+    prisma.telegramChannel.findMany.mockImplementation(
+      ({ where }: { where: { id: { in: string[] } } }) =>
+        Promise.resolve(
+          workspaceChannels.filter((row) => where.id.in.includes(row.id)),
+        ),
+    );
+    prisma.crossPromotionPlan.findFirst.mockResolvedValue({
+      scheduledAt: new Date('2026-12-08T10:00:00.000Z'),
+      createdAt: new Date('2026-12-09T00:00:00.000Z'),
+      targets: [{ inviteLinkId: 'l1' }],
+      partnerTelegramUsername: null,
+      advertiser: null,
+      partnerChannelIds: [],
+      publicationPost: {
+        partnerPlacements: [{ telegramChannelId: 'side-a' }],
+        partnerPublications: [
+          { placements: [{ telegramChannelId: 'side-b' }] },
+        ],
+      },
+    });
+    mtproto.findPlacementPosts.mockImplementation(({ channels }) =>
+      Promise.resolve(
+        channels.map((_, index) => ({
+          status: 'CHECKED',
+          channelTgId: `-100${index + 1}`,
+          matches: [{ messageId: index + 10, messageDate }],
+        })),
+      ),
+    );
+    await expect(service.checkPlan('w', 'p')).resolves.toMatchObject({
+      channels: [
+        { channel: 'side_alpha', status: 'CHECKED', found: 1 },
+        { channel: '-100777', status: 'CHECKED', found: 1 },
+      ],
+    });
+    expect(
+      observations.record.mock.calls.map(([, row]) => [
+        row.crossPromotionPlanId,
+        row.observedChannelTgId,
+        row.observedMessageId,
+      ]),
+    ).toEqual([
+      ['p', '-1001', 10],
+      ['p', '-1002', 11],
+    ]);
   });
 });

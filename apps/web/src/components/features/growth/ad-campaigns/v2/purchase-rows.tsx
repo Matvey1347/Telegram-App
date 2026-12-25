@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState, type ComponentProps } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Row, StatusPill } from "@/components/ui/v2/primitives";

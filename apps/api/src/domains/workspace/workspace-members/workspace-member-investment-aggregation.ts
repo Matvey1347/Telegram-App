@@ -51,3 +51,46 @@ export function visibleInvestmentTotal(
   }
   return sum;
 }
+
+/** The member's largest currency by its value in the primary one. */
+export function investmentCurrencyDisplay(totals?: MemberInvestmentTotals) {
+  if (!totals) return null;
+  return (
+    [...totals.byCurrency.entries()]
+      .sort(
+        ([leftCurrency, left], [rightCurrency, right]) =>
+          Math.abs(right.primary) - Math.abs(left.primary) ||
+          leftCurrency.localeCompare(rightCurrency),
+      )
+      .map(([currency, value]) => ({ currency, amount: value.amount }))[0] ??
+    null
+  );
+}
+
+/** Investment part of a member row; a hidden member never shows amounts. */
+export function buildInvestmentSummary(
+  memberId: string,
+  isHidden: boolean,
+  byMember: ReadonlyMap<string, MemberInvestmentTotals>,
+  workspaceTotal: number,
+) {
+  if (isHidden) {
+    return {
+      isInvestor: false,
+      totalInvestedPrimary: 0,
+      investmentSharePercent: 0,
+      investmentsCount: 0,
+    };
+  }
+  const totals = byMember.get(memberId);
+  const display = investmentCurrencyDisplay(totals);
+  return {
+    isInvestor: (totals?.total ?? 0) > 0,
+    totalInvestedPrimary: totals?.total ?? 0,
+    displayCurrency: display?.currency ?? null,
+    totalInvestedDisplay: display?.amount ?? null,
+    investmentSharePercent:
+      workspaceTotal > 0 ? ((totals?.total ?? 0) / workspaceTotal) * 100 : 0,
+    investmentsCount: totals?.count ?? 0,
+  };
+}

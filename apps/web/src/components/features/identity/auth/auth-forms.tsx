@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useRouter } from "next/navigation";
 import { useForm, type FieldError } from "react-hook-form";
 import { authApi } from "@/lib/api";

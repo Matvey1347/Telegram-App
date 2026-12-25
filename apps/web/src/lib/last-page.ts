@@ -85,10 +85,10 @@ export function resolveLaunchRedirect(input: {
 
 /**
  * Inline <head> script: hides the page (no default-dashboard frame) only when a
- * plain launch of "/" has a remembered page for the stored workspace. The hook
+ * plain launch of "/" or "/new" has a remembered page for the stored workspace. The hook
  * reveals it right after redirect/decision; a timer reveals it regardless.
  */
 export const LAUNCH_PENDING_ATTRIBUTE = "data-nexeloq-launch-pending";
 export function launchGuardScript(maxWaitMs = 2500) {
-  return `try{var l=location;if(l.pathname==="/"&&!/[?&](?!source=|app=)[^=&]+/.test(l.search.replace(/^\\?/,"&"))&&!/tgWebApp|startapp/i.test(l.hash)){var w=localStorage.getItem("selected-workspace-id");if(w){var n="rtab_${LAST_PAGE_SCOPE}_"+encodeURIComponent(w)+"=",c=document.cookie.split("; ").find(function(x){return x.indexOf(n)===0});if(c&&decodeURIComponent(c.slice(n.length))!=="/"){var d=document.documentElement;d.setAttribute("${LAUNCH_PENDING_ATTRIBUTE}","");setTimeout(function(){d.removeAttribute("${LAUNCH_PENDING_ATTRIBUTE}")},${maxWaitMs})}}}}catch(e){}`;
+  return `try{var l=location;if((l.pathname==="/"||l.pathname==="/new")&&!/[?&](?!source=|app=)[^=&]+/.test(l.search.replace(/^\\?/,"&"))&&!/tgWebApp|startapp/i.test(l.hash)){var w=localStorage.getItem("selected-workspace-id");if(w){var n="rtab_${LAST_PAGE_SCOPE}_"+encodeURIComponent(w)+"=",c=document.cookie.split("; ").find(function(x){return x.indexOf(n)===0});if(c&&decodeURIComponent(c.slice(n.length))!=="/"){var d=document.documentElement;d.setAttribute("${LAUNCH_PENDING_ATTRIBUTE}","");setTimeout(function(){d.removeAttribute("${LAUNCH_PENDING_ATTRIBUTE}")},${maxWaitMs})}}}}catch(e){}`;
 }
