@@ -22,6 +22,9 @@ export async function publishAdPlacement(
   publish: () => Promise<{ publishedAt: Date | null }>,
 ) {
   if (!placement.managedPostId) throw new BadRequestException('Managed post is required');
+  if (placement.status === TelegramAdPlacementStatus.CANCELLED) {
+    throw new BadRequestException('Cancelled placement cannot be published');
+  }
   const publication = await publish();
   const publishedAt = publication.publishedAt ?? new Date();
   return prisma.telegramAdSalePlacement.update({
