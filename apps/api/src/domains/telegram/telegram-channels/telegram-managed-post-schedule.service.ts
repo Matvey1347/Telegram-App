@@ -111,7 +111,9 @@ export class ManagedPostScheduleService {
       {
         publicationSlotId: dto.publicationSlotId ?? null,
         slotKind,
-        ...(expectedUpdatedAt && { reviewedUpdatedAt: expectedUpdatedAt }),
+        ...(dto.reviewedDraftUpdatedAt && {
+          reviewedUpdatedAt: new Date(dto.reviewedDraftUpdatedAt),
+        }),
       },
     );
   }
