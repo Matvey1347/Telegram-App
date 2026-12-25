@@ -67,6 +67,13 @@ async function chooseMine(user: UserEvent, id: string) {
   await user.click(screen.getByRole("checkbox", { name: new RegExp(`Channel ${id}`) }));
   await user.click(screen.getByRole("button", { name: "Done" }));
 }
+/** One promo the partner publishes: my channel, then its ready promo; the default link arrives by itself. */
+async function addPromo(user: UserEvent, id: string) {
+  await user.click(screen.getByRole("button", { name: /Add a promo/ }));
+  await user.click(screen.getByRole("button", { name: `Channel ${id}` }));
+  await user.click(await screen.findByRole("radio", { name: `Promo ${id}` }));
+  expect(await screen.findByText(`https://t.me/+${id}`)).toBeVisible();
+}
 const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Warsaw" });
 
 it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
@@ -98,11 +105,12 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   await user.type(screen.getByLabelText("Partner"), "@new_partner");
   await next(user);
   // Nothing asks where or when the partner publishes: the next question is what he advertises.
-  expect(screen.getByRole("heading", { name: "Which of my channels does the partner advertise?" })).toBeVisible();
-  expect(screen.getByText("2 of 5")).toBeVisible();
-  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
-  await next(user, "Next: 1 channel");
-  expect(await screen.findByRole("radio", { name: "Promo a" })).toBeChecked();
+  expect(screen.getByRole("heading", { name: "What does the partner advertise?" })).toBeVisible();
+  expect(screen.getByText("2 of 4")).toBeVisible();
+  // No channel is advertised until its promo is added by hand.
+  await next(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Add at least one promo.");
+  await addPromo(user, "a");
   await next(user);
   await next(user);
   expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel.");
@@ -134,9 +142,7 @@ it("keeps a hosted V2 promotion open after partial save and retries the same ent
   onSubmit.mockResolvedValueOnce({ saveReport: { failed: [{}], edited: [{}] } }).mockResolvedValue(undefined);
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
-  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
-  await next(user, "Next: 1 channel");
-  await screen.findByRole("radio", { name: "Promo a" });
+  await addPromo(user, "a");
   await next(user);
   await chooseMine(user, "a");
   await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
@@ -297,9 +303,7 @@ async function withRepeatByHand(user: UserEvent) {
   open("DIRECT_MUTUAL");
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
-  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
-  await next(user, "Next: 1 channel");
-  await screen.findByRole("radio", { name: "Promo a" });
+  await addPromo(user, "a");
   await next(user);
   await chooseMine(user, "c");
   await suggests("21:01");

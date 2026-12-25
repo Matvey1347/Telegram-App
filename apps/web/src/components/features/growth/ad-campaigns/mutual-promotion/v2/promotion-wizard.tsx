@@ -17,6 +17,7 @@ import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draf
 import { ChannelPicker } from "./channel-picker";
 import { CreativeStep } from "./creative-step";
 import { exitSlots, withMissingFormats, withPublishers, type Exits } from "./exits";
+import { PartnerPromosStep } from "./partner-promos-step";
 import { findSamePromotion } from "./partners";
 import type { WizardBot } from "./post-dialogs";
 import { PostStep, type PostMode } from "./post-step";
@@ -126,19 +127,26 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
     suggestTime={form.timeOpen} onSuggest={setExits} onTimeChosen={form.closeTime} />;
   const when: WindowStep = { id: "when", question: say("Когда выйдет?", "When does it go out?"), review: review.when, validate: checkWhen, content: whenStep };
   const their: WindowStep = {
-    id: "their", question: direct ? say("Какие мои каналы рекламирует партнёр?", "Which of my channels does the partner advertise?") : say("Что продвигаем?", "What do we advertise?"),
-    review: direct ? [] : review.kind, nextLabel: next(targets.length), validate: () => needChannel(targets.length),
-    content: <>{!direct && tabs}<ChannelPicker channels={channels} networks={networks} value={targetIds} same={direct ? exits.publisherIds : []}
-      exclude={direct ? [] : exits.publisherIds} onChange={act(form.setTargetIds)} /></>,
+    id: "their", question: say("Что продвигаем?", "What do we advertise?"),
+    review: review.kind, nextLabel: next(targets.length), validate: () => needChannel(targets.length),
+    content: <>{tabs}<ChannelPicker channels={channels} networks={networks} value={targetIds} exclude={exits.publisherIds} onChange={act(form.setTargetIds)} /></>,
   };
   const creative: WindowStep = {
     id: "creative", question: say("Какой пост и ссылка?", "Which post and link?"), review: review.creative,
-    content: <CreativeStep targets={targets} channels={channels} publishers={direct ? [] : channels.filter(({ id }) => exits.publisherIds.includes(id))}
-      sources={sources} own={{ on: form.usesOwnPost, post: form.ownPost, botTarget: form.ownBotTarget }} bot={wizardBot} onePost={!direct}
-      linkTitle={(id) => placementLinkName({ date: exits.date, partner: direct ? form.username || form.contact
-        : channels.find((channel) => channel.id === (id ?? exits.publisherIds[0]))?.title ?? "" })}
+    content: <CreativeStep targets={targets} channels={channels} publishers={channels.filter(({ id }) => exits.publisherIds.includes(id))}
+      sources={sources} own={{ on: form.usesOwnPost, post: form.ownPost, botTarget: form.ownBotTarget }} bot={wizardBot} onePost
+      linkTitle={(id) => placementLinkName({ date: exits.date, partner: channels.find((channel) => channel.id === (id ?? exits.publisherIds[0]))?.title ?? "" })}
       onTarget={act(onDefault)} onPromo={act(form.choosePromo)} onLater={act((id) => form.choosePromo(id, null))}
       onOwn={act(form.chooseOwnPost)} onOwnPost={act(form.setOwnPost)} />,
+  };
+  const promos: WindowStep = {
+    id: "creative", question: say("Что рекламирует партнёр?", "What does the partner advertise?"), review: review.creative,
+    validate: () => targets.length ? null : say("Добавь хотя бы одно промо.", "Add at least one promo."),
+    content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={wizardBot}
+      own={{ on: form.usesOwnPost, post: form.ownPost, botTarget: form.ownBotTarget }}
+      linkTitle={() => placementLinkName({ date: exits.date, partner: form.username || form.contact })}
+      onAdd={act(form.addTarget)} onRemove={act(form.removeTarget)} onTarget={act(onDefault)} onPromo={act(form.choosePromo)}
+      onLater={act((id) => form.choosePromo(id, null))} onOwn={act(form.chooseOwnPost)} onOwnPost={act(form.setOwnPost)} />,
   };
   /** The partner post on my side in one place: my channels, the day and time, then the post itself. */
   const mine: WindowStep = {
@@ -155,7 +163,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
       : say("Добавь текст или хотя бы одну картинку.", "Add a text or at least one picture.")),
   };
   // Own channels start from what is advertised, a mutual promotion from the partner and ends with what goes out on my side.
-  const ordered = direct ? [who, their, creative, mine] : [their, where, when, creative];
+  const ordered = direct ? [who, promos, mine] : [their, where, when, creative];
 
   async function save() {
     if (missing.length) return onSaveDraft();

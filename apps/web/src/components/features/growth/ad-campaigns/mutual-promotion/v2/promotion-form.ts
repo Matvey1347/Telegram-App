@@ -67,6 +67,10 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     setTargetIds: (ids: readonly string[]) => state.setTargets((current) => ids.map((telegramChannelId) =>
       current.find((target) => target.telegramChannelId === telegramChannelId)
         ?? { telegramChannelId, promoId: state.outboundMode === "CUSTOM" ? null : "", inviteLinkId: "" })),
+    /** One more promo the partner publishes. Its post stays open until the person picks one: nothing is chosen for them. */
+    addTarget: (telegramChannelId: string) => state.setTargets((current) => current.some((target) => target.telegramChannelId === telegramChannelId)
+      ? current : [...current, { telegramChannelId, promoId: null, inviteLinkId: "" }]),
+    removeTarget: (telegramChannelId: string) => state.setTargets((current) => current.filter((target) => target.telegramChannelId !== telegramChannelId)),
     /** Leaving the own post gives the other channels their default promo back ("" means not chosen yet). */
     choosePromo: (channelId: string, promoId: string | null) => {
       const wasOwn = state.outboundMode === "CUSTOM";
