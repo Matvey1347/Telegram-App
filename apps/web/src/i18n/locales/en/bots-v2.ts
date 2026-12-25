@@ -44,6 +44,11 @@ const botsV2 = {
   "botsV2.editBot": "Edit bot",
   "botsV2.changeApp": "Change app",
   "botsV2.deleteBot": "Delete bot",
+  "botsV2.hadError": "had an error",
+  "botsV2.lastError": "Last error: {error}",
+  "botsV2.activeBoth": "Active in 30 days, both versions",
+  "botsV2.figuresFailed": "Could not load billing figures.",
+  "botsV2.retry": "Retry",
 };
 
 export default botsV2;

@@ -45,6 +45,11 @@ const botsV2 = {
   "botsV2.editBot": "Имя и описание",
   "botsV2.changeApp": "Сменить назначение",
   "botsV2.deleteBot": "Удалить бота",
+  "botsV2.hadError": "была ошибка",
+  "botsV2.lastError": "Последняя ошибка: {error}",
+  "botsV2.activeBoth": "Активны за 30 дней, обе версии",
+  "botsV2.figuresFailed": "Не удалось загрузить оплаты.",
+  "botsV2.retry": "Повторить",
 } satisfies Record<keyof typeof en, string>;
 
 export default botsV2;

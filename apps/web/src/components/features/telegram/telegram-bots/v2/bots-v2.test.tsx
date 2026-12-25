@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -181,6 +181,17 @@ describe("Telegram bots in v2", () => {
     expect(shown.getByRole("button", { name: "Поддержка · 3" })).toBeInTheDocument();
   });
 
+  it.each(["ACTIVE", "DISABLED"] as const)("keeps showing a saved error of a bot of another process: %s", async (runtimeStatus) => {
+    const groshly = bot("fin", "FINANCE", "Groshly");
+    Object.assign(groshly.runtimes[0]!, { isProcessOwner: false, runtimeStatus, lastErrorMessage: "webhook timeout" });
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([groshly]);
+    renderPage(true);
+    const shown = within(await card("Groshly"));
+    expect(shown.getByText("Последняя ошибка: webhook timeout")).toBeInTheDocument();
+    expect(shown.getByText("была ошибка")).toBeInTheDocument();
+    expect(shown.queryByText(/на сервере/)).toBeNull();
+  });
+
   it("explains a missing version of an access bot in Russian", async () => {
     vi.spyOn(telegramBotsApi, "list").mockResolvedValue([bot("access", "NONE", "Access bot")]);
     renderPage(true);
@@ -220,6 +231,42 @@ describe("Telegram bots in v2", () => {
     renderPage();
     await screen.findByText("25.0%");
     expect(within(await card("Groshly")).getByLabelText("Bot metrics").textContent).toBe("Registered40Active in 30 days12Paid10Conversion25.0%");
+  });
+
+  it("says that billing did not load and never passes numbers of both versions for one", async () => {
+    const groshly = bot("fin", "FINANCE", "Groshly");
+    groshly.runtimes.push({ ...groshly.runtimes[0]!, id: "fin-local", environment: "LOCAL" });
+    const both = { registeredUsers: 39, activeUsers: 12, paidUsers: 3, activeSubscriptions: 0, failedPayments: 0 };
+    groshly.applicationSummary = { applicationType: "FINANCE", finance: { PRODUCTION: both, LOCAL: both } };
+    vi.spyOn(telegramBotsApi, "list").mockResolvedValue([groshly]);
+    const read = vi.mocked(botBillingApi.overview);
+    const loaded = await read("fin", "PRODUCTION");
+    read.mockReset().mockRejectedValueOnce(new Error("boom")).mockResolvedValue(loaded);
+    renderPage();
+    const shown = within(await card("Groshly"));
+    expect(await shown.findByRole("alert")).toHaveTextContent("Could not load billing figures.");
+    expect(shown.getByLabelText("Bot metrics").textContent).toBe("Registered—Active in 30 days, both versions12Paid—Conversion—");
+    await userEvent.click(shown.getByRole("button", { name: "Retry" }));
+    expect(await shown.findByText("25.0%")).toBeInTheDocument();
+    expect(shown.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads billing only when the card comes into view", async () => {
+    let show: (entries: Array<{ isIntersecting: boolean }>) => void = () => undefined;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: typeof show) { show = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      renderPage();
+      const shown = within(await card("Groshly"));
+      expect(botBillingApi.overview).not.toHaveBeenCalled();
+      act(() => show([{ isIntersecting: true }]));
+      expect(await shown.findByText("25.0%")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reports a failed system bot load and retries", async () => {

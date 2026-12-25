@@ -13,7 +13,7 @@ import type { useSystemBot } from "../use-system-bot";
 import { BotCardFrame, BotStatusLine, BotSupportView, type BotView } from "./bot-card-frame";
 import { AccessFigures, AudienceFigures, FinanceFigures } from "./bot-figures";
 import { botAvatarUrl, botName, nexeloqMark, userName } from "./bot-presentation";
-import { botStatus } from "./bot-status";
+import { botStatus, savedError } from "./bot-status";
 import type { BotsV2Props } from "./bots-v2";
 import { useBotText } from "./use-bot-text";
 
@@ -26,17 +26,22 @@ const caption = (...parts: Array<string | null>) => parts.filter(Boolean).join("
 
 /** A bot this API runs shows its live details; any other one only what is known about it here. */
 function RuntimeState({ bot, runtime, ru }: { bot: TelegramBot; runtime: TelegramBotRuntimeSummary; ru: boolean }) {
+  const say = useBotText();
   if (runtime.isProcessOwner)
     return (
       <div className="relative z-10 *:mt-0!">
         <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} ru={ru} />
       </div>
     );
-  const error = runtime.runtimeStatus === "ERROR" ? runtime.lastRuntimeError || runtime.lastErrorMessage : null;
+  const error = savedError(runtime);
   return (
     <>
       <BotStatusLine status={botStatus(runtime)} />
-      {error ? <p className="text-[13px] text-rose-300 wrap-anywhere">{error}</p> : null}
+      {error ? (
+        <p className={`text-[13px] wrap-anywhere ${runtime.runtimeStatus === "ERROR" ? "text-rose-300" : "text-neutral-500"}`}>
+          {say("botsV2.lastError", { error })}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -109,7 +114,7 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
             </div>
           )}
           {!runtime ? null : finance ? (
-            <FinanceFigures botId={bot.id} environment={environment} metrics={bot.applicationSummary?.finance?.[environment]} />
+            <FinanceFigures botId={bot.id} environment={environment} metrics={bot.applicationSummary?.finance?.[environment]} shared={bot.runtimes.length > 1} />
           ) : (
             <AccessFigures summary={bot.channelAccessSummary} />
           )}
