@@ -35,7 +35,8 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
   if (!archived && !links.data && (loading || failureOf(links.error)?.status === 404)) return null;
 
   const cards = new Set(channels.data?.map((channel) => channel.id));
-  const loose = links.data?.filter((link) => !link.channelId || (!loading && !cards.has(link.channelId))) ?? [];
+  // A channel's card has only its live links: one archived on its own is listed here, whatever became of its channel.
+  const loose = links.data?.filter((link) => !link.channelId || link.archivedAt || (!loading && !cards.has(link.channelId))) ?? [];
   const texts = plain
     ? { title: "crmClients.links.title", hint: "crmClients.links.hint", empty: "crmClients.links.empty", back: "crmClients.links.hideArchive" } as const
     : { title: "crmClients.channels.title", hint: "crmClients.channels.hint", empty: "crmClients.channels.empty", back: "crmClients.channels.hideArchive" } as const;
