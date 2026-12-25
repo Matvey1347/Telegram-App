@@ -86,13 +86,14 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
       onChange={(event) => chooseTime(event.target.value)} />}
     {slots.failed
       ? <Warning title={say("Не удалось загрузить слоты", "Could not load slots")} action={say("Повторить", "Retry")} onAction={slots.retry} />
-      : <p className={styles.hint} role="status">{slots.loading ? say("Загружаю слоты…", "Loading slots…")
+      : <p className={styles.hint} role="status">{!exits.publisherIds.length ? say("Сначала выбери каналы: здесь появятся их слоты и форматы.", "Choose the channels first: their slots and formats appear here.")
+        : slots.loading ? say("Загружаю слоты…", "Loading slots…")
         : free.length ? exits.publisherIds.length > 1
           ? say("Слоты из расписания. Свободен тот, что свободен во всех выбранных каналах; занятый выбрать нельзя.", "Slots from the schedule. A free one is free in every chosen channel; a taken one cannot be chosen.")
           : say("Слоты из расписания канала. Занятый выбрать нельзя.", "Slots from the channel schedule. A taken one cannot be chosen.")
           : say("Свободных слотов нет. Поставь своё время или выбери другой день.", "No free slots. Set your own time or pick another day.")}</p>}
 
-    {repeatable && <>
+    {repeatable && exits.publisherIds.length > 0 && <>
       <h4 className={styles.title}>{say("Формат", "Format")}</h4>
       <div className={styles.chips}>
         {formats.map((name) => <button key={name} type="button" aria-pressed={name === format}

@@ -173,3 +173,13 @@ it("asks each channel about its own day", async () => {
   expect(await screen.findByRole("button", { name: /^10:00/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: /^12:00/ })).toBeEnabled();
 });
+
+it("asks for the channels first instead of saying that they have no slots and no common format", () => {
+  const exits: Exits = { publisherIds: [], date: "2030-01-14", time: "18:00", post: emptyCrossPromotionPost(), additionalPublisherPosts: [], publisherSettings: { formatIds: {}, times: {} } };
+  render(<I18nProvider initialLocale="en" preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}>
+    <WhenStep exits={exits} onChange={() => {}} channels={channels} products={products} timezone="UTC" repeatable suggestTime={false} onSuggest={() => {}} onTimeChosen={() => {}} />
+  </QueryClientProvider></I18nProvider>);
+  expect(screen.getByRole("status")).toHaveTextContent("Choose the channels first");
+  expect(screen.queryByText(/No free slots|share no format/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Format" })).toBeNull();
+});
