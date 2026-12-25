@@ -209,7 +209,9 @@ integration('Scheduler startup with real PostgreSQL', () => {
       automaticEligibility: { recover: () => Promise<void> };
     };
     const eligibility = internals.automaticEligibility;
-    const recover = eligibility.recover.bind(eligibility);
+    const recover = eligibility.recover.bind(
+      eligibility,
+    ) as () => Promise<void>;
     jest.spyOn(eligibility, 'recover').mockImplementation(() => {
       const running = recover();
       recoveries.push(running);
