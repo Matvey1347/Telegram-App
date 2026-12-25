@@ -10,13 +10,24 @@ import { Button, Card, IconButton } from "./primitives";
 
 const MAX_AVATARS = 3;
 
-function DraftAvatars({ avatars }: { avatars?: WorkspaceDraftAvatar[] }) {
+const EN = {
+  channels: (count: number) => `${count} channels selected`,
+  title: "Saved drafts", hint: "Continue, delete, or start with a clean form.", untitled: "Untitled draft",
+  saved: "Saved", remove: "Delete draft", resume: "Continue draft", create: "Create new",
+};
+const RU: typeof EN = {
+  channels: (count) => `Каналов выбрано: ${count}`,
+  title: "Сохранённые черновики", hint: "Продолжи черновик, удали его или начни заново.", untitled: "Черновик без названия",
+  saved: "Сохранён", remove: "Удалить черновик", resume: "Продолжить черновик", create: "Начать заново",
+};
+
+function DraftAvatars({ avatars, text }: { avatars?: WorkspaceDraftAvatar[]; text: typeof EN }) {
   if (!avatars?.length) return null;
   const visible = avatars.slice(0, MAX_AVATARS);
   return (
     <div
       className="flex shrink-0 -space-x-1"
-      aria-label={`${avatars.length} channels selected`}
+      aria-label={text.channels(avatars.length)}
     >
       {visible.map((avatar, index) => (
         <IconAvatar
@@ -54,6 +65,7 @@ export function ModalDraftPicker<T>({
   onDelete,
   onCreateNew,
   createDisabled = false,
+  ru = false,
 }: {
   drafts: WorkspaceFormDraft<T>[];
   titleFor?: (form: T) => string;
@@ -61,20 +73,23 @@ export function ModalDraftPicker<T>({
   onDelete: (draft: WorkspaceFormDraft<T>) => void;
   onCreateNew: () => void;
   createDisabled?: boolean;
+  /** Windows of the new design pass their language; the classic ones stay English. */
+  ru?: boolean;
 }) {
+  const text = ru ? RU : EN;
   if (!drafts.length) return null;
   return (
     <Card className="space-y-3 border-blue-900/60 bg-blue-950/10">
       <div>
-        <p className="font-medium text-white">Saved drafts</p>
+        <p className="font-medium text-white">{text.title}</p>
         <p className="text-xs text-slate-400">
-          Continue, delete, or start with a clean form.
+          {text.hint}
         </p>
       </div>
       <div className="space-y-2">
         {drafts.map((draft) => {
           const title =
-            draft.preview?.title ?? titleFor?.(draft.form) ?? "Untitled draft";
+            draft.preview?.title ?? titleFor?.(draft.form) ?? text.untitled;
           return (
             <div
               key={draft.id}
@@ -96,7 +111,7 @@ export function ModalDraftPicker<T>({
                     decorative
                   />
                 ) : null}
-                <DraftAvatars avatars={draft.preview?.avatars} />
+                <DraftAvatars avatars={draft.preview?.avatars} text={text} />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-slate-100">
                     {title}
@@ -114,7 +129,7 @@ export function ModalDraftPicker<T>({
                     </p>
                   ) : null}
                   <p className="text-xs text-slate-500">
-                    Saved {new Date(draft.updatedAt).toLocaleString()}
+                    {text.saved} {new Date(draft.updatedAt).toLocaleString(ru ? "ru-RU" : undefined)}
                   </p>
                 </div>
               </div>
@@ -122,14 +137,14 @@ export function ModalDraftPicker<T>({
                 <IconButton
                   type="button"
                   kind="delete"
-                  aria-label={`Delete draft ${title}`}
-                  title="Delete draft"
+                  aria-label={`${text.remove} ${title}`}
+                  title={text.remove}
                   onClick={() => onDelete(draft)}
                 />
                 <IconButton
                   type="button"
-                  aria-label={`Continue draft ${title}`}
-                  title="Continue draft"
+                  aria-label={`${text.resume} ${title}`}
+                  title={text.resume}
                   onClick={() => onContinue(draft)}
                 />
               </div>
@@ -138,7 +153,7 @@ export function ModalDraftPicker<T>({
         })}
       </div>
       <Button type="button" disabled={createDisabled} onClick={onCreateNew}>
-        <Plus size={15} /> Create new
+        <Plus size={15} /> {text.create}
       </Button>
     </Card>
   );

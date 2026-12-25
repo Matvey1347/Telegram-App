@@ -1,4 +1,5 @@
 import type { useAdSaleModalController } from "../../ad-sale-modal-controller";
+import { isValidZonedDateTimeInput } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
 
 /** The same form state as the classic window: the steps only draw it. */
@@ -9,6 +10,8 @@ export function counted({ t, locale }: I18n, noun: "channels" | "placements" | "
   const form = new Intl.PluralRules(locale).select(count);
   return t(`newSale.${noun}.${form === "one" || form === "few" || form === "many" ? form : "other"}`, { count });
 }
+
+export const isDate = (date: string) => isValidZonedDateTimeInput(date, "12:00");
 
 /** "Fri 25" for a chip or a summary; the date key is already workspace-local. */
 export function dayLabel({ t, locale }: I18n, date: string, today: string) {
