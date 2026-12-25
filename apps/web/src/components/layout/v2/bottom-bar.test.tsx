@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { Landmark, Wallet } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { BottomBar, bottomBarItems } from "./bottom-bar";
 import { createActionsFor, createHrefForSlot, createMenuFor } from "./create-actions";
@@ -59,6 +60,12 @@ describe("＋ actions", () => {
     expect(href("sale")).toBe(`/ad-sales/sales?create-new=sale&${query}`);
     expect(href("mutual-promotion")).toBe(`/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion&${query}`);
     expect(href("post")).toBe(`/telegram-posts/city/editor?${query}&create-new=post`);
+  });
+
+  it("draws a wallet for the sale and the bank of the side menu for finance", () => {
+    const icon = (kind: string) => createMenuFor({ isOwner: true, permissionKeys: [] }).find((action) => action.kind === kind)?.Icon;
+    expect(icon("sale")).toBe(Wallet);
+    expect(icon("finance")).toBe(Landmark);
   });
 
   it("keeps the rows of a free slot", () => {
