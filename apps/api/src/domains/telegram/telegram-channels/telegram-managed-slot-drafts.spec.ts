@@ -97,7 +97,11 @@ describe('findSlotDrafts', () => {
       ],
       'old',
     );
-    expect((await result).drafts.map(({ id }) => id)).toEqual(['words']);
+    await expect(result).resolves.toMatchObject({
+      drafts: [{ id: 'words' }],
+      sameTypeSkipped: 0,
+      withButtonsSkipped: 1,
+    });
     expect(
       (findMany.mock.calls as { where: unknown }[][])[0][0].where,
     ).toMatchObject({

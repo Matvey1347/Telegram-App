@@ -145,6 +145,7 @@ export async function findSlotDrafts(
     Number(neighbours.some((post) => media(post) === media(draft)));
   return {
     sameTypeSkipped: ready.length - fresh.length,
+    withButtonsSkipped: found.length - ready.length,
     drafts: fresh
       .sort((a, b) => likeNeighbour(a) - likeNeighbour(b))
       .slice(0, 10)

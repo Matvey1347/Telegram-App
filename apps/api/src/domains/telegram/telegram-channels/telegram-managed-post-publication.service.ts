@@ -28,6 +28,7 @@ import type { TelegramManagedPost } from '@prisma/client';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
+import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
 import { replaceScheduledPost } from './telegram-managed-post-replacement';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
@@ -310,12 +311,14 @@ export class TelegramManagedPostPublicationService {
     post: NativeCancellationPost,
     eligibility?: Prisma.TelegramManagedPostWhereInput,
     conversion?: NativeCancellationBotConversion,
+    replacement?: NativeCancellationReplacement,
   ) {
     return this.cancellation.cancelScheduledManagedPost(
       workspaceId,
       post,
       eligibility,
       conversion,
+      replacement,
     );
   }
 
@@ -348,8 +351,14 @@ export class TelegramManagedPostPublicationService {
         revisions: this.telegramManagedPostRevisionStore,
         groups: this.telegramPostGroupsService,
         publisher: this.telegramManagedPostPublisherService,
-        cancelScheduled: (workspaceId, post) =>
-          this.cancelScheduledManagedPost(workspaceId, post),
+        cancelScheduled: (workspaceId, post, replacement) =>
+          this.cancelScheduledManagedPost(
+            workspaceId,
+            post,
+            undefined,
+            undefined,
+            replacement,
+          ),
       },
       userId,
       channelId,
