@@ -646,3 +646,53 @@ describe('PromosService.uploadPromoImage content validation', () => {
     },
   );
 });
+
+describe('PromosService.update', () => {
+  it('writes the leads fields only when the edit carries them', async () => {
+    const stored = {
+      id: 'promo-1',
+      workspaceId: 'workspace-1',
+      title: 'Old',
+      isLeads: true,
+      isClient: false,
+      advertiserId: null,
+      leadTypes: ['крипта'],
+      buttonRows: null,
+      mediaItems: [],
+      imageUrls: [],
+    };
+    const update = jest.fn(
+      (args: { data: Record<string, unknown> }) =>
+        Promise.resolve({ ...stored, ...args.data }),
+    );
+    const service = new PromosService(
+      {
+        promo: {
+          findFirst: jest.fn().mockResolvedValue(stored),
+          findMany: jest.fn().mockResolvedValue([]),
+          update,
+        },
+      } as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      {} as never,
+    );
+    const written = async (dto: object) => {
+      await service.update('user-1', 'promo-1', dto);
+      return update.mock.calls.at(-1)![0].data;
+    };
+
+    const rename = await written({ title: 'New' });
+    // Prisma leaves an `undefined` field as it is.
+    expect(rename.isLeads).toBeUndefined();
+    expect(rename.leadTypes).toBeUndefined();
+    expect(await written({ leadTypes: ['игры'] })).toMatchObject({
+      leadTypes: ['игры'],
+    });
+    expect(await written({ isLeads: false })).toMatchObject({
+      isLeads: false,
+      leadTypes: [],
+    });
+  });
+});

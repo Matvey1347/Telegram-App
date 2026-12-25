@@ -413,7 +413,12 @@ export class PromosService {
       where: { id },
       data: {
         ...dto,
-        ...leads,
+        // Only what the edit carries: a rename must not undo someone's types.
+        isLeads: dto.isLeads === undefined ? undefined : leads.isLeads,
+        leadTypes:
+          dto.leadTypes === undefined && dto.isLeads !== false
+            ? undefined
+            : leads.leadTypes,
         mediaItems: dto.mediaItems,
         buttonRows: dto.buttonRows,
         imageData:
