@@ -73,10 +73,22 @@ export function CrmClientField(props: {
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
   resolveExistingOnNewContact?: boolean;
   allowOtherContactMethods?: boolean;
+  /**
+   * Only pick one of the saved clients, and the choice may stay empty: no
+   * "new client" input and no own caption. `label` is the name of the empty
+   * option, the other texts replace the English defaults.
+   */
+  existingOnly?: {
+    emptyLabel: string;
+    searchPlaceholder?: string;
+    hint?: string;
+    searchingLabel?: string;
+  };
 }) {
   const { t } = useDealText();
+  const existingOnly = props.existingOnly;
   const [mode, setMode] = useState<"new" | "existing">(
-    props.selectedAdvertiserId ? "existing" : "new",
+    props.selectedAdvertiserId || existingOnly ? "existing" : "new",
   );
   const [previousSelectedId, setPreviousSelectedId] = useState(
     props.selectedAdvertiserId,
@@ -87,7 +99,7 @@ export function CrmClientField(props: {
 
   if (props.selectedAdvertiserId !== previousSelectedId) {
     setPreviousSelectedId(props.selectedAdvertiserId);
-    setMode(props.selectedAdvertiserId ? "existing" : "new");
+    setMode(props.selectedAdvertiserId || existingOnly ? "existing" : "new");
   }
 
   const {
@@ -197,12 +209,15 @@ export function CrmClientField(props: {
       ? props.selectedClient
       : null;
   const clientOptions = [
+    ...(existingOnly ? [{ value: "", label: existingOnly.emptyLabel }] : []),
     ...(selectedClient
       ? [
           {
             value: selectedClient.id,
             label: selectedClient.displayName,
-            meta: selectedClient.telegramUsername ?? t("dealCard.client.existing"),
+            meta:
+              selectedClient.telegramUsername ??
+              (existingOnly ? undefined : t("dealCard.client.existing")),
             icon: (
               <ClientAvatar name={selectedClient.displayName} url={selectedClient.photoUrl} />
             ),
@@ -226,7 +241,9 @@ export function CrmClientField(props: {
 
   return (
     <div className="min-w-0 space-y-1 text-sm">
-      <div className="flex h-7 items-center gap-2">
+      <div
+        className={existingOnly ? "hidden" : "flex h-7 items-center gap-2"}
+      >
         <span className="text-sm text-neutral-300">{t("dealCard.client.title")}</span>
         <SegmentedControl
           value={mode}
@@ -261,18 +278,26 @@ export function CrmClientField(props: {
           <CustomSelect
             value={props.selectedAdvertiserId ?? ""}
             placeholder={
-              isSearchingClients
-                ? t("dealCard.client.loading")
-                : search.trim().length < 2
-                  ? t("dealCard.client.typeMore")
-                  : t("dealCard.client.select")
+              existingOnly
+                ? existingOnly.emptyLabel
+                : isSearchingClients
+                  ? t("dealCard.client.loading")
+                  : search.trim().length < 2
+                    ? t("dealCard.client.typeMore")
+                    : t("dealCard.client.select")
             }
             options={clientOptions}
             loading={isSearchingClients}
-            loadingLabel={t("dealCard.client.searching")}
+            loadingLabel={existingOnly?.searchingLabel ?? t("dealCard.client.searching")}
             onSearchChange={setSearch}
-            searchPlaceholder={t("dealCard.client.search")}
+            searchPlaceholder={
+              existingOnly?.searchPlaceholder ?? t("dealCard.client.search")
+            }
             onChange={(id) => {
+              if (!id) {
+                props.onSelect(null);
+                return;
+              }
               if (id === selectedClient?.id) {
                 props.onSelect({
                   id: selectedClient.id,
@@ -293,6 +318,9 @@ export function CrmClientField(props: {
           />
         )}
       </div>
+      {existingOnly?.hint ? (
+        <p className="text-xs text-neutral-500">{existingOnly.hint}</p>
+      ) : null}
       {invalidUsername ? (
         <p className="text-xs text-red-400">
           {t("dealCard.client.invalid")}
