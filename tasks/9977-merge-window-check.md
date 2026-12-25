@@ -3,10 +3,10 @@ id: 9977
 title: Одна команда проверяет окно публикаций перед мержем в main
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 10
 origin: coordinator
-links: issue #2336; tools/agents/merge-window.mjs; docs/agents/ENGINEERING_RULES.md#development-workflow
+links: issue #2336, PR #2337; tools/agents/merge-window.mjs; docs/agents/ENGINEERING_RULES.md#development-workflow
 estimate: 1
 ---
 
@@ -19,3 +19,5 @@ estimate: 1
 
 Приёмка: `node --test tools/agents/merge-window.test.mjs`; на Mac агентов команда отвечает и ничего секретного
 не печатает.
+
+Проверено 25.12.2026: тесты прошли, команда на Mac агентов ответила «можно» с кодом 0, секретов в выводе нет.
