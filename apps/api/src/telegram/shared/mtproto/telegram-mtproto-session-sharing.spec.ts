@@ -1,4 +1,5 @@
 import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
+import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { Api, TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
@@ -55,6 +56,56 @@ const config = (session: string) => ({
 });
 
 describe('MTProto factory shared physical connection', () => {
+  it('times out a stalled read without interrupting a publication on the same session', async () => {
+    jest.useFakeTimers();
+    const physical = fakeClient();
+    const stalled = deferred<unknown>();
+    physical.getMessages.mockReturnValueOnce(stalled.promise as never);
+    jest.mocked(TelegramClient).mockImplementation(() => physical as never);
+    const credentials = config('safe-invite-read');
+    const publication = await createTelegramMtprotoSession(credentials);
+    const read = withSharedTelegramReadDeadline({
+      key: credentials.session, timeoutMs: 100, label: 'invite read',
+      create: () => createTelegramMtprotoSession(credentials),
+      close: closeTelegramMtprotoSession,
+      run: (client) => client.getMessages('channel', { limit: 1 }),
+    });
+    const result = expect(read).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(100);
+    await result;
+    expect(physical.destroy).not.toHaveBeenCalled();
+    await expect(publication.getMessages('channel', { limit: 1 })).resolves.toEqual([{ id: 1 }]);
+    stalled.resolve([]);
+    await jest.runAllTimersAsync();
+    await closeTelegramMtprotoSession(publication);
+    jest.useRealTimers();
+  });
+
+  it('refuses another read and stops late work after the deadline', async () => {
+    jest.useFakeTimers();
+    const physical = fakeClient();
+    const stalled = deferred<unknown>();
+    physical.getMessages.mockReturnValueOnce(stalled.promise as never);
+    jest.mocked(TelegramClient).mockImplementation(() => physical as never);
+    const credentials = config('safe-invite-late');
+    const input = {
+      key: credentials.session, timeoutMs: 100, label: 'invite read',
+      create: () => createTelegramMtprotoSession(credentials), close: closeTelegramMtprotoSession,
+      run: async (client: TelegramClient) => {
+        await client.getMessages('channel', { limit: 1 });
+        return client.getMessages('channel', { limit: 1 });
+      },
+    };
+    const read = withSharedTelegramReadDeadline(input);
+    const result = expect(read).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(100);
+    await result;
+    await expect(withSharedTelegramReadDeadline(input)).rejects.toThrow('already in progress');
+    stalled.resolve([]);
+    await jest.runAllTimersAsync();
+    expect(physical.getMessages).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
   it('serves a short queue read through the CRM connection without disconnecting its update handler', async () => {
     const physical = fakeClient();
     jest.mocked(TelegramClient).mockImplementation(() => physical as never);

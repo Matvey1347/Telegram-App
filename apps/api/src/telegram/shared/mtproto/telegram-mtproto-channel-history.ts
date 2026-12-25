@@ -5,6 +5,7 @@ import {
   type TelegramHistoryCutoff,
 } from './telegram-history-cutoff';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
+import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { BadRequestException } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import { HTMLParser } from 'telegram/extensions/html';
@@ -51,12 +52,13 @@ export class TelegramMtprotoChannelHistory {
     onInviteLinksProgress?: InviteLinksProgressCallback;
     onInviteLinkLoaded?: InviteLinkLoadedCallback;
   }) {
-    return withTelegramReadDeadline({
+    const read = {
+      key: params.session,
       timeoutMs: 60_000,
       label: 'Telegram channel history sync',
-      create: (signal) => this.context.createClient(params, signal),
-      close: (client) => this.context.closeClient(client),
-      run: async (client) => {
+      create: (signal?: AbortSignal) => this.context.createClient(params, params.syncInviteLinks ? undefined : signal),
+      close: (client: TelegramClient) => this.context.closeClient(client),
+      run: async (client: TelegramClient) => {
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
@@ -170,7 +172,8 @@ export class TelegramMtprotoChannelHistory {
           ),
         };
       },
-    });
+    };
+    return params.syncInviteLinks ? withSharedTelegramReadDeadline(read) : withTelegramReadDeadline(read);
   }
 
   async getChannelPostsMetrics(params: {

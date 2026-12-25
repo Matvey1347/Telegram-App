@@ -595,7 +595,7 @@ export class TelegramChannelAccessService {
         if (!observed) {
           observed = this.mtprotoClient.getPublicChannelInfo({
             ...this.accountCredentials(account), channel: this.mtprotoChannelReference(channel),
-            accessOnly: true,
+            accessOnly: true, sharedInviteRead: dataType === TelegramChannelDataType.INVITE_LINKS,
           });
           accessReads.set(id, observed);
         }

@@ -427,6 +427,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    sharedInviteRead?: boolean;
   }) {
     return this.channelResolution.getPublicChannelInfo(params);
   }
