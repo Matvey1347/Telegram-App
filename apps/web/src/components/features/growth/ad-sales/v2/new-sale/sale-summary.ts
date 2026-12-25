@@ -16,7 +16,7 @@ type Rows = readonly (readonly [label: string, value: string])[];
 /** What the review shows for each question: exactly the values that will be sent. */
 export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice, member, initialAdvertiser }: {
   sale: NewSale; i18n: ReturnType<typeof useI18n>; accounts: Account[]; channels: TelegramChannel[]; networks: TelegramChannelNetwork[];
-  timezone: string; choice: PostChoice; member?: string; initialAdvertiser?: TelegramAdvertiser | null;
+  timezone: string; choice: PostChoice; member?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
   const money = (value: number) => formatCompactMoney(value, sale.paymentCurrency);

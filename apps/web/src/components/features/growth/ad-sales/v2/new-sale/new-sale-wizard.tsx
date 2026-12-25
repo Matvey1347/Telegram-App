@@ -69,12 +69,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   }, [open, props.initialScheduledAt, props.initialTime]);
 
   const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser, frozen: sending });
-  // The seller is the current user until another one, or nobody, is chosen by hand.
+  // The seller is the current user until another one, or nobody, is chosen by hand. While a draft is being picked
+  // nothing is filled in: the late default would replace the seller of the draft that is restored in the same moment.
+  const pickingDraft = sale.pendingDrafts.length > 0;
   const { assignedMemberId, setAssignedMemberId, sellerChosen } = sale;
   const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
   useEffect(() => {
-    if (open && currentMemberId && !assignedMemberId && !sellerChosen) setAssignedMemberId(currentMemberId);
-  }, [open, currentMemberId, assignedMemberId, sellerChosen, setAssignedMemberId]);
+    if (open && !pickingDraft && currentMemberId && !assignedMemberId && !sellerChosen) setAssignedMemberId(currentMemberId);
+  }, [open, pickingDraft, currentMemberId, assignedMemberId, sellerChosen, setAssignedMemberId]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -113,7 +115,13 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     deleteDraft: draft => stored.some(item => item.id === draft.id) ? void props.onDeleteSavedDraft?.(draft.id) : sale.deleteDraft(draft),
   };
 
+  // The seller's id goes out with the sale: without a name in the list the reason is said, never left out.
+  const seller = members.data?.find(item => item.id === assignedMemberId)?.user.name;
+  const sellerState = !assignedMemberId || seller ? null : members.isPending || members.isFetching ? "loading" : members.data ? "gone" : "unknown";
+  const sellerName = seller ?? (sellerState && t(sellerState === "loading" ? "common.loading" : sellerState === "gone" ? "newSale.sellerGone" : "newSale.sellerUnknown"));
+
   const problem = (id: SaleStepId) => {
+    if (id === "who" && sellerState === "gone") return t("newSale.problem.seller");
     const key = saleProblem(sale, id);
     if (key === "newSale.problem.quote") return sale.quotePreview.errors[0];
     if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: sale.leadPricing.currency ?? "", to: sale.paymentCurrency });
@@ -141,9 +149,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const busy = background ? background.pending : props.busy;
   const uncertain = isAdSaleCheckoutUncertain();
   const postChoice = choice ?? postChoiceOf(sale);
-  const member = members.data?.find(item => item.id === sale.assignedMemberId)?.user.name;
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
-    initialAdvertiser: props.initialAdvertiser, member });
+    initialAdvertiser: props.initialAdvertiser, member: sellerName });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });
@@ -176,7 +183,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}
     dirty={dirty} onClose={close} startAt={startAt} onSubmit={submit} submitLabel={t(sale.submissionError && !uncertain ? "newSale.retry" : "newSale.submit")}
-    submitDisabled={uncertain || !sale.financeSkipped && !sale.externalSale && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
+    submitDisabled={uncertain || sellerState === "loading" || !sale.financeSkipped && !sale.externalSale && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
     loading={busy} allowCloseWhileLoading={Boolean(background?.pending)}
     readOnlyReason={background?.workspaceId && selectedWorkspace() !== background.workspaceId ? t("newSale.otherWorkspace") : undefined}
     onSaveDraft={props.onSaveDraft && (async () => { await props.onSaveDraft?.(sale.currentDraft, savedDraftId); })}
