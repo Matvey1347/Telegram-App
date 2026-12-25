@@ -16,7 +16,7 @@ import { networkKeys } from "@/lib/query-keys";
 import { PublicationSchedulesModal } from "../../telegram/publication-schedules-modal";
 import { PublicationCalendarEventEditor } from "../publication-calendar-event-editor";
 import { calendarDateKey } from "../publication-calendar-index";
-import { calendarDays, shift, type Event, type Period, type Slot } from "./calendar-data";
+import { calendarDays, isOpenSlot, shift, type Event, type Period, type Slot } from "./calendar-data";
 import { Avatar, CalendarViews, ChannelDay, dateLabel, heading, type ViewProps } from "./calendar-views";
 import { calendarCopy } from "./calendar-copy";
 import { useCalendar } from "./use-calendar";
@@ -134,7 +134,7 @@ export function CalendarScreen() {
     {typeof panel==="object" && ("day" in panel ?
       <Modal open onClose={close} closeLabel={ru?"Закрыть":"Close"} title={heading(panel.day,today,ru)}
         footer={panel.day>=today && <Button className="w-full" onClick={()=>setPanel({add:panel.day})}>{ru?"Добавить на ":"Add on "}{dateLabel(panel.day,ru)}</Button>}>
-        {panel.day>=today && kind!=="CONTENT" && <p className="mb-2 text-sm text-neutral-500">{ru?"Серое время свободно. Нажми, чтобы занять.":"Grey time is free. Press it to fill it."}</p>}
+        {!partial && kind!=="CONTENT" && data.get(panel.day)?.slots.some(slot=>isOpenSlot(slot,now)) && <p className="mb-2 text-sm text-neutral-500">{ru?"Серое время свободно. Нажми, чтобы занять.":"Grey time is free. Press it to fill it."}</p>}
         <ChannelDay d={panel.day} p={p} inWindow/></Modal> :
       "add" in panel ? <AddWindow day={panel.add} slot={panel.slot} channel={channels.find(c=>c.id===panel.slot?.channelId)}
         today={today} ru={ru} access={workspace?.access} close={close}/> :
