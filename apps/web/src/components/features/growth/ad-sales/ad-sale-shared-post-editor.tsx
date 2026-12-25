@@ -44,7 +44,7 @@ export function AdSaleSharedPostEditor({
   const botFlow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: `ad-sale-shared-post-${sale.id}`,
-    importContext: tx("Shared ad sale post"),
+    importContext: "Shared ad sale post",
     previewDraft: draft,
     errorCopy: {
       preview: tx("Could not send the shared post to the System Bot."),

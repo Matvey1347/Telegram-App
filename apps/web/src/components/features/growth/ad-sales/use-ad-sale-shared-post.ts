@@ -56,7 +56,7 @@ export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, sy
   const botFlow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: "ad-sale",
-    importContext: tx("Ad sale"),
+    importContext: "Ad sale",
     workspaceId,
     botUsername: systemBotUsername,
     enabled,

@@ -290,7 +290,7 @@ export function AdSalePlacementCard({
       {postEnabled && showPostComposer ? (
         <div className="mt-3 border-t border-neutral-800 pt-3">
           <PlacementPostComposer
-            channelTitle={channel?.title ?? "Channel"}
+            channelTitle={channel?.title ?? tx("Channel")}
             channelPhotoUrl={channel?.photoUrl}
             draft={placementPostPreview}
             existingPostId={placement.telegramPostId}

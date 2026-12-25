@@ -153,7 +153,7 @@ export function AdSaleSharedPost({
       {mode === "shared" && expanded ? (
         <div className="mt-3">
           <PlacementPostComposer
-            channelTitle={channel?.title ?? "Network"}
+            channelTitle={channel?.title ?? tx("Network")}
             channelPhotoUrl={channel?.photoUrl}
             draft={draft}
             existingPostId={null}

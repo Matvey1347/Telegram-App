@@ -86,7 +86,7 @@ function ChannelPreview({
   return (
     <TelegramChannelAvatarList
       channels={channels}
-      ariaLabel={`Show ${channels.length} placement channels`}
+      ariaLabel={tx("Show {count} placement channels", { count: channels.length })}
     />
   );
 }

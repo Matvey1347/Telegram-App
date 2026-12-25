@@ -123,7 +123,7 @@ export function PlacementPostComposer({
           <Tooltip
             side="top"
             align="left"
-            content="Turn on to create a post from scratch. Turn off to select an existing published post."
+            content={tx("Turn on to create a post from scratch. Turn off to select an existing published post.")}
           >
             <button
               type="button"
@@ -160,7 +160,7 @@ export function PlacementPostComposer({
           draft={draft}
           channelTitle={channelTitle}
           channelPhotoUrl={channelPhotoUrl}
-          textPlaceholder="Write your Telegram post…"
+          textPlaceholder={tx("Write your Telegram post…")}
           buttonEditing={allowInlineButtonEditing ? "enabled" : "disabled"}
           mediaFooter={mediaFooter}
           onChange={(nextDraft) =>

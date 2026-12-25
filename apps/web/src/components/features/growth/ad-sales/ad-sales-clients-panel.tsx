@@ -187,7 +187,7 @@ export function AdSalesClientsPanel() {
             field={sortBy}
             options={clientSortOptions}
             direction={sortDirection}
-            fieldLabel="Sort clients by"
+            fieldLabel={tx("Sort clients by")}
             onFieldChange={(value) => {
               setPage(1);
               setSortBy(value);

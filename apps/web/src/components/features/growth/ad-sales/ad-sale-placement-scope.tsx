@@ -22,11 +22,12 @@ export function AdSaleScopeModeToggle({
   mode: AdSaleScopeMode;
   onChange: (mode: AdSaleScopeMode) => void;
 }) {
+  const tx = useUiText();
   return (
     <TelegramChannelScopeModeToggle
       mode={mode}
       onChange={onChange}
-      ariaLabel="Placement source"
+      ariaLabel={tx("Placement source")}
     />
   );
 }

@@ -20,7 +20,7 @@ export function useUiText(): UiText {
   );
 }
 
-/** Locale for dates, times and numbers: Russian is 24-hour, English keeps the browser's own. */
-export function useUiLocale(): string | undefined {
-  return useOptionalI18n()?.locale === "ru" ? "ru-RU" : undefined;
+/** Locale for dates, times and numbers, always named: the browser's own may differ from the interface. */
+export function useUiLocale(): string {
+  return useOptionalI18n()?.locale === "ru" ? "ru-RU" : "en-US";
 }

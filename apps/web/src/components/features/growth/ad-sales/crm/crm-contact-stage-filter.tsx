@@ -32,7 +32,7 @@ export function CrmContactStageFilters({
       <CustomSelect
         value={value}
         onChange={(next) => onChange(next as CrmContactStage | "ALL")}
-        ariaLabel="Filter contacts by status"
+        ariaLabel={tx("Filter contacts by status")}
         searchable={false}
         options={options.map((option) => {
           const presentation =

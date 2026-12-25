@@ -148,7 +148,7 @@ export function CrmContactTasks({
           <div className="flex items-center gap-2">
             <IconPicker
               compact
-              ariaLabel="Reminder emoji"
+              ariaLabel={tx("Reminder emoji")}
               icon={{ type: "unicode", value: emoji }}
               onChange={() => undefined}
               onEmojiChange={(value) => setEmoji(value ?? "⏰")}

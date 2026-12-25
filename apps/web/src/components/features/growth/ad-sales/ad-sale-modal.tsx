@@ -566,7 +566,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 {!leads && <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                     <SectionHeading number="3" title={tx("Payment and financial tracking")} />
-                    {!externalSale && <InlineSwitch label={tx("Payment")} ariaLabel="Financial transaction" checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
+                    {!externalSale && <InlineSwitch label={tx("Payment")} ariaLabel={tx("Financial transaction")} checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
                   </div>
                   <div className="mt-4 space-y-3">
                     {!financeSkipped ? (
@@ -624,11 +624,11 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                   <div className="flex flex-col gap-2 min-[520px]:flex-row min-[520px]:items-start min-[520px]:justify-between">
                   <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title={tx("Advertising post")} /></div>
                     <div className="flex min-w-0 flex-wrap items-center justify-start gap-x-4 gap-y-2 min-[520px]:justify-end">
-                      <InlineSwitch label={tx("Separate posts")} ariaLabel="Separate post per placement" checked={postMode === "individual"} onChange={(checked) => {
+                      <InlineSwitch label={tx("Separate posts")} ariaLabel={tx("Separate post per placement")} checked={postMode === "individual"} onChange={(checked) => {
                         setPostMode(checked ? "individual" : "shared");
                         if (checked) setExpandPlacementSettings(true);
                       }} />
-                      <InlineSwitch label={tx("Post")} ariaLabel="Advertising post" checked onChange={(checked) => {
+                      <InlineSwitch label={tx("Post")} ariaLabel={tx("Advertising post")} checked onChange={(checked) => {
                         if (!checked) {
                           previousPostModeRef.current = postMode === "individual" ? "individual" : "shared";
                           setPostMode("none");
@@ -651,7 +651,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                   <section className="order-5 min-w-0 rounded-none border-0 bg-transparent p-0 sm:rounded-xl sm:border sm:border-neutral-800 sm:bg-neutral-900/50 sm:p-4">
                     <div className="flex items-center justify-between gap-3">
                       <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title={tx("Advertising post")} /></div>
-                      <InlineSwitch label={tx("Post")} ariaLabel="Advertising post" checked={false} onChange={() => setPostMode(previousPostModeRef.current)} />
+                      <InlineSwitch label={tx("Post")} ariaLabel={tx("Advertising post")} checked={false} onChange={() => setPostMode(previousPostModeRef.current)} />
                     </div>
                   </section>
                 )}

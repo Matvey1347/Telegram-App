@@ -355,13 +355,13 @@ export function AdSalesAnalyticsPanel({
                   <th className="px-3 py-2">
                     <TableHeaderWithTooltip
                       label={tx("Fill rate")}
-                      tip="Sold eligible slots divided by total eligible slots in the selected period."
+                      tip={tx("Sold eligible slots divided by total eligible slots in the selected period.")}
                     />
                   </th>
                   <th className="px-3 py-2">
                     <TableHeaderWithTooltip
                       label={tx("Plan / sold")}
-                      tip="Plan uses minimum price only for elapsed placements in the selected period. Sold is the agreed revenue for those same elapsed placements."
+                      tip={tx("Plan uses minimum price only for elapsed placements in the selected period. Sold is the agreed revenue for those same elapsed placements.")}
                     />
                   </th>
                 </tr>

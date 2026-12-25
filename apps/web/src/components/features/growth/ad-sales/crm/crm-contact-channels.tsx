@@ -207,7 +207,7 @@ export function CrmContactChannels({
           <CustomSelect
             value={selected.label}
             onChange={setChannelLabel}
-            ariaLabel="Contact channel"
+            ariaLabel={tx("Contact channel")}
             searchable={false}
             options={availableChannels.map((item) => ({
               value: item.label,

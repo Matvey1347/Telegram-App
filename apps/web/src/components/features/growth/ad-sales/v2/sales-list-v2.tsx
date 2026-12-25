@@ -107,7 +107,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
                     />
                   </div>
                   {!props.embedded && <CardActionsMenu label={tx("Actions for {name}", { name })} onEdit={() => props.onOpenSale(sale.id)}
-                    editLabel="Edit deal">
+                    editLabel={tx("Edit deal")}>
                     <CardMenuAction label={tx("Send confirmation to bot")} icon={<Bot size={16} />}
                       disabled={botConfirmation.isPending} onClick={() => botConfirmation.mutate(sale.id)} />
                     <CardMenuAction label={tx("Delete deal")} icon={<Trash2 size={16} />} danger onClick={() => setDeleteSale(sale)} />

@@ -101,7 +101,7 @@ export function CrmForwardRecipients(props: RecipientProps) {
           className="w-full !pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
       </label>
       <CustomSelect value={status ?? ""} onChange={(value) => setStatus((value || undefined) as CrmBoardStatus | undefined)}
-        ariaLabel="Filter by status" searchable={false} fitMenuContent options={[
+        ariaLabel={tx("Filter by status")} searchable={false} fitMenuContent options={[
           { value: "", label: tx("All statuses"), icon: <Inbox size={15} className="text-blue-300" aria-hidden /> },
           ...crmStatusColumns.map(({ key, label, Icon, iconClass }) => ({ value: key, label: tx(label), icon: <Icon size={15} className={iconClass} aria-hidden /> })),
         ]} />

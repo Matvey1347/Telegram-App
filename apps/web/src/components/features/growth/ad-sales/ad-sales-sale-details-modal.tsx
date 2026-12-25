@@ -480,7 +480,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       {sharedPostOpen ? (
         <AdSaleSharedPostEditor
           sale={sale}
-          channelTitle="Advertising post"
+          channelTitle={tx("Advertising post")}
           onSave={async (nextDraft) => {
             const update = props.onUpdateSharedPost;
             if (!update) throw new Error(tx("Shared post editing is unavailable."));

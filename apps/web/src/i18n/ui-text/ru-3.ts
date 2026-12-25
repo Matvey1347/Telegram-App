@@ -64,6 +64,20 @@ const ru: Record<string, string> = {
   "No data": "Нет данных",
   "Partially received": "Получено частично",
   "Money received": "Деньги получены",
+  "Financial transaction": "Финансовая операция",
+  "Separate post per placement": "Отдельный пост для каждого размещения",
+  "Show {count} placement channels": "Показать каналы размещения: {count}",
+  "Network": "Сеть",
+  "Sold eligible slots divided by total eligible slots in the selected period.": "Проданные доступные слоты, делённые на все доступные слоты за выбранный период.",
+  "Plan uses minimum price only for elapsed placements in the selected period. Sold is the agreed revenue for those same elapsed placements.": "План считается по минимальной цене только для прошедших размещений за выбранный период. «Продано» — согласованная выручка по этим же прошедшим размещениям.",
+  "Sort clients by": "Сортировать клиентов по",
+  "All channels": "Все каналы",
+  "Contact channel": "Канал связи",
+  "Filter contacts by status": "Фильтр контактов по статусу",
+  "Reminder emoji": "Эмодзи напоминания",
+  "Filter by status": "Фильтр по статусу",
+  "Turn on to create a post from scratch. Turn off to select an existing published post.": "Включите, чтобы создать пост с нуля. Выключите, чтобы выбрать уже опубликованный пост.",
+  "Write your Telegram post…": "Напишите пост для Telegram…",
 };
 
 export default ru;

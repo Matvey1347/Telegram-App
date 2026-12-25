@@ -127,7 +127,7 @@ export function AdSalesInventoryModal({
                     onChannelsChange(channelIds);
                   }}
                   placeholder={tx("Choose channels")}
-                  allSelectedLabel="All channels"
+                  allSelectedLabel={tx("All channels")}
                   className="z-[60]"
                   options={channels.map((channel) => ({
                     value: channel.id,

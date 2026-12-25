@@ -83,7 +83,7 @@ export function AdSaleModalSummary({
             </dl>
           </div>
         )) : (
-          <SummaryRow icon={CalendarDays} label={tx("Date")} value="Not selected" />
+          <SummaryRow icon={CalendarDays} label={tx("Date")} value={tx("Not selected")} />
         )}
       </div>
       )}

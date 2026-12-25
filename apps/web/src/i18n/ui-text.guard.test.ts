@@ -7,7 +7,7 @@ import ru from "./ui-text/ru";
 
 /** Owner: «в CRM есть моменты без переводов». Every CRM and chat text goes through a dictionary. */
 const roots = ["components/features/growth/ad-sales", "components/chat"].map((dir) => path.join(__dirname, "..", dir));
-const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|actionLabel|buttonLabel|heading)$/;
+const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
 const labelProperty = /^(label|compactLabel|title|description|detail|text|message|emptyText)$/;
 const english = /[A-Za-z]{2,}/;
 const cyrillic = /[А-Яа-яЁёІіЇїЄє]{2,}/;
@@ -52,11 +52,16 @@ function rendered(node: ts.Node) {
 function scan() {
   const bare: string[] = [];
   const untranslated: string[] = [];
+  const translatedIds: string[] = [];
   for (const file of roots.flatMap(sources)) {
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const at = (node: ts.Node, text: string) =>
       `${path.basename(file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${text.trim().slice(0, 80)}`;
     const visit = (node: ts.Node) => {
+      // The API stores and compares these exactly: a switched language must not lose a draft.
+      if (ts.isPropertyAssignment(node) && node.name.getText() === "importContext" && /\btx\(/.test(node.initializer.getText())) {
+        translatedIds.push(at(node, node.getText()));
+      }
       if (ts.isJsxText(node) && !languageNames.has(node.text.trim()) && (english.test(node.text) || cyrillic.test(node.text))) bare.push(at(node, node.text));
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
         const text = node.text;
@@ -79,11 +84,12 @@ function scan() {
     };
     visit(source);
   }
-  return { bare, untranslated };
+  return { bare, untranslated, translatedIds };
 }
 
 describe("CRM and chat texts", () => {
   const found = scan();
   it("has no bare English or Russian string in the markup", () => expect(found.bare).toEqual([]));
   it("has a Russian entry for every translated sentence and label", () => expect(found.untranslated).toEqual([]));
+  it("never translates an identifier the API matches", () => expect(found.translatedIds).toEqual([]));
 });
