@@ -60,3 +60,16 @@ it("closes an ordinary deal with its one recorded payment and keeps parts only f
   expect(paymentOf(deal)).toBe("PAID");
   expect(paymentOf({...deal,dealKind:"LEADS"})).toBe("PARTIALLY_PAID");
 });
+
+it("retains passed and anonymous occupied slots, and keeps a delayed ad on its planned minute",()=>{
+  const at="2030-01-02T10:00:00.000Z";
+  const slot={slotId:"s",title:"",kind:"AD" as const,scheduledAt:at,time:"10:00",timezone:"UTC",state:"AVAILABLE" as const};
+  const ad={id:"sale",channelId:"a",title:"Example",adSaleId:"s",scheduledAt:at,publishedAt:"2030-01-02T10:04:00.000Z",
+    paid:false,hasPost:true,topMinutes:60,feedHours:24,permanent:false,plannedDeleteAt:null,deletedAt:null,
+    actualTopMinutes:null,projectedTopMinutes:null,violation:null,reason:null};
+  const result=combineCalendar([], [{placements:[ad],publications:[],carriedTops:[],adSlotsByChannel:{
+    a:[slot],b:[{...slot,state:"PAST"}],c:[{...slot,state:"OCCUPIED"}],
+  }}],"UTC",undefined,"overview").get("2030-01-02")!;
+  expect(result.events.map(e=>e.time)).toEqual(["10:00"]);
+  expect(result.slots.map(s=>[s.channelId,s.state])).toEqual([["b","PAST"],["c","OCCUPIED"]]);
+});
