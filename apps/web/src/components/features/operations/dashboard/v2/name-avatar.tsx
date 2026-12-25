@@ -19,7 +19,7 @@ export function NameAvatar({ name, photoUrl, channel = false }: { name: string; 
       {photoUrl && photoUrl !== failedUrl
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={photoUrl} alt="" loading="lazy" onError={() => setFailedUrl(photoUrl)} />
-        : initials(name).slice(0, 1)}
+        : channel ? initials(name).slice(0, 1) : initials(name)}
     </span>
   );
 }

@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { canonicalizeTimeInputValue, TimeInput } from "@/components/ui/time-input";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useAuth } from "@/hooks/use-auth";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
@@ -17,6 +17,7 @@ import { buildBoard, channelTops } from "./day-board-model";
 import { boardRange, calendarItems, type DayItem } from "./day-calendar-model";
 import { initials } from "./name-avatar";
 import type { DayCalendar } from "./use-day-calendar";
+import { useFutureSlot } from "./use-future-slot";
 import styles from "./day-board.module.css";
 
 function weekDays(day: string, offset: number) {
@@ -28,11 +29,12 @@ function weekDays(day: string, offset: number) {
 export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }: {
   calendar: DayCalendar; day: string;
   entry: (item: DayItem, covers: boolean) => ReactNode;
-  canCreate: (id: string) => boolean; onCreate: (slot: CreateSlot) => void; onClose: () => void;
+  canCreate: (id: string) => boolean; onCreate: (slot: ExactSlot) => void; onClose: () => void;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
-  const { channels, timezone, now } = calendar;
+  const { channels, timezone } = calendar;
+  const { now, create, warning: missed } = useFutureSlot({ calendarNow: calendar.now, timezone, ru, onCreate });
   const [selected, setSelected] = useState(channels[0].id);
   const { id, title } = channels.find((channel) => channel.id === selected) ?? channels[0];
   const [offset, setOffset] = useState(0);
@@ -68,6 +70,10 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   const short = { month: "short", day: "numeric" } as const;
   const failed = dashboard.isError || schedule.isError;
   const enabled = canCreate(id);
+  const busy = (key: string, time: string) => {
+    const cell = grid?.columns[days.indexOf(key)]?.get(time);
+    return Boolean(cell && (cell.items.length || cell.taken));
+  };
 
   return <SlideSheet id="v2-week" open heading={ru ? "Календарь слотов" : "Slot calendar"} onClose={onClose}>
     <div className={styles.board}>
@@ -108,7 +114,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
                 const label = `${title}, ${date(days[i], short)}, ${time}: ${status}${warning}`;
                 return <button key={`${slotId} ${at}`} type="button" className={styles.entry} disabled={!enabled}
                   data-tone={underTop ? "top" : regular ? "plain" : "free"}
-                  aria-label={label} title={label} onClick={() => onCreate({ channelId: id, at })}>
+                  aria-label={label} title={label} onClick={() => create({ channelId: id, at })}>
                   {regular ? (ru ? "пост" : "post") : <Plus size={15} />}
                   {underTop && <small>{ru ? "топ" : "top"}</small>}
                 </button>;
@@ -128,20 +134,23 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
         <span><i data-bad="true" />{ru ? "Нарушение формата или перекрытие топа" : "Broken format or ad covered"}</span>
       </p>
       {enabled && days[6] >= calendar.days[0] && <CustomTime key={days[0]} days={days} initial={days.includes(day) ? day : days[0]}
-        timezone={timezone} now={now} ru={ru} onPick={(at) => onCreate({ channelId: id, at })} />}
+        timezone={timezone} now={now} ru={ru} ready={Boolean(grid) || failed} busy={busy} onPick={(at) => create({ channelId: id, at })} />}
+      {missed && <p role="alert" className={styles.warning}>{missed}</p>}
     </div>
   </SlideSheet>;
 }
 
-function CustomTime({ days, initial, timezone, now, ru, onPick }: {
-  days: string[]; initial: string; timezone: string; now: Date; ru: boolean; onPick: (at: string) => void;
+function CustomTime({ days, initial, timezone, now, ru, ready, busy, onPick }: {
+  days: string[]; initial: string; timezone: string; now: Date; ru: boolean;
+  /** The week is read, so `busy` knows what stands at a time. */
+  ready: boolean; busy: (day: string, time: string) => boolean; onPick: (at: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(initial);
   const [input, setInput] = useState("");
   const time = canonicalizeTimeInputValue(input);
   const at = time && zonedDateTimeToUtc(date, time, timezone);
-  const valid = at && at > now && channelLocalTime(at, timezone) === time && channelLocalDateKey(at, timezone) === date;
+  const valid = ready && at && at > now && channelLocalTime(at, timezone) === time && channelLocalDateKey(at, timezone) === date;
   return <>
     <button type="button" className={styles.link} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Plus size={16} />{ru ? "Своё время (вне слота)" : "Custom time (outside a slot)"}
@@ -155,5 +164,8 @@ function CustomTime({ days, initial, timezone, now, ru, onPick }: {
         {ru ? "Далее" : "Continue"}
       </button>
     </div>}
+    {open && valid && busy(date, time) && <p role="status" className={styles.warning}>
+      {ru ? "Это время уже занято в канале." : "This time is already taken in the channel."}
+    </p>}
   </>;
 }

@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { slotsOutsideAdTops } from './telegram-ad-tops';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -162,6 +163,30 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         [future]: at(3).toISOString(),
       });
       expect(rows).toHaveLength(4);
+
+      // The automatic choice of a slot reads the same tops, per channel.
+      const free = async (
+        telegramChannelId: string,
+        hours: number[],
+        ws = workspaceId,
+      ) =>
+        (
+          await slotsOutsideAdTops(
+            db as unknown as PrismaService,
+            { workspaceId: ws, telegramChannelId },
+            hours.map((hour) => ({ hour, scheduledAt: at(hour) })),
+          )
+        ).map(({ hour }) => hour);
+      // Recorded on the linked post at -0.25 for an hour; the end is exclusive.
+      expect(await free(managed, [-0.5, -0.25, 0.5, 0.75])).toEqual([
+        -0.5, 0.75,
+      ]);
+      // Another channel's ad and another workspace do not count.
+      expect(await free(native, [0.5, 1.5])).toEqual([0.5, 1.5]);
+      expect(await free(managed, [0.5], 'other')).toEqual([0.5]);
+      // The cancelled ad promised 99999 minutes, the deleted one ended at -1.
+      expect(await free(long, [67, 68])).toEqual([68]);
+      expect(await free(ended, [-1.5, -1, 0.9, 1, 10.9, 11])).toEqual([11]);
     } finally {
       await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });

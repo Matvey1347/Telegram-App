@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, refreshCheckout, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
@@ -247,6 +247,20 @@ export function readPublishedSnapshot(publication, snapDir = SNAP_DIR) {
   try { return JSON.parse(readFileSync(join(snapDir, snapshotFile(publication.publishedAt)), "utf8")); } catch { return null; }
 }
 
+// Last checkout update of the watcher, read by the owner; a stale checkout is never silent.
+function recordCheckout(dir, result) {
+  const state = { ...result, at: new Date().toISOString() };
+  writeFileSync(join(dir, "checkout-status.json"), JSON.stringify(state), { mode: 0o600 });
+}
+
+// The last failed checkout update, if any, for the owner's digest (null when it is current).
+function readCheckoutError(dir) {
+  try {
+    const state = JSON.parse(readFileSync(join(dir, "checkout-status.json"), "utf8"));
+    return state.ok === false ? state : null;
+  } catch { return null; }
+}
+
 function recordPublication(dir, state) {
   const file = join(dir, "site-publication.json");
   const temp = `${file}.${process.pid}.tmp`;
@@ -432,7 +446,7 @@ async function main([cmd, ...rest]) {
     if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
     // Counts and spend come from the snapshot the site shows, also after a failed or capped
     // publication; without any publication the local data is used and labelled as such.
-    const publication = readPublication(dir);
+    const publication = { ...readPublication(dir), checkoutError: readCheckoutError(dir) };
     const published = readPublishedSnapshot(publication);
     const accounts = published?.accounts?.map((row) => ({
       ...row,
@@ -485,6 +499,15 @@ async function main([cmd, ...rest]) {
     const tick = () => {
       try {
         if (!deploy) { console.error(`site: ${publishNow({ deploy })}`); return; }
+        // The watcher's own checkout must follow origin/main, or it keeps publishing old code.
+        // A failed update is recorded (stderr goes to /dev/null under launchd), not dropped.
+        // The launchd wrapper already updated the checkout; NEXELOQ_SKIP_CHECKOUT_REFRESH=1 is for fixtures.
+        const checkout = process.env.NEXELOQ_SKIP_CHECKOUT_REFRESH === "1" ? { ok: true, moved: false } : refreshCheckout(ROOT);
+        if (process.env.NEXELOQ_SKIP_CHECKOUT_REFRESH !== "1") recordCheckout(dir, checkout);
+        // A failed update is not published with old code under a new SHA: the reason is recorded
+        // and shown in the digest, and the next tick retries. A moved checkout publishes on the next run.
+        if (!checkout.ok) { console.error(`checkout: ${checkout.reason}`); return; }
+        if (checkout.moved) { console.error("site: checkout updated, publishes on the next run"); return; }
         const sha = mainSha();
         const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
         console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ sha }) })}`);

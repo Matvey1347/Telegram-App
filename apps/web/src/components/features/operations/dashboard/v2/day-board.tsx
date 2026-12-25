@@ -6,7 +6,7 @@ import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
-import type { CreateSlot } from "@/hooks/use-create-request";
+import type { ExactSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -32,7 +32,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
-  const [place, setPlace] = useState<CreateSlot | null>(null);
+  const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [missed, setMissed] = useState<string | null>(null);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
@@ -66,7 +66,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
   const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
 
-  const create = (slot: CreateSlot) => {
+  const create = (slot: ExactSlot) => {
     setWeek(false);
     // The screen can be older than the slot, so every press checks the clock.
     const late = new Date(slot.at) <= new Date();

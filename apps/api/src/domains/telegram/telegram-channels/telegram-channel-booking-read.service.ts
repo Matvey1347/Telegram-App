@@ -10,6 +10,7 @@ import {
   type TelegramChannelAiPostingSummary,
   type TelegramPendingJoinRequestsCount,
 } from '@telegram-system/shared';
+import { scheduledPostTransport } from './telegram-scheduled-post-transport';
 
 export type TelegramChannelBookingSummary = {
   futureScheduledTotal: number;
@@ -300,13 +301,7 @@ export class TelegramChannelBookingReadService {
               : 'OFF';
           const scheduledTransports = { BOT: 0, MTPROTO: 0, UNKNOWN: 0 };
           for (const post of futurePosts) {
-            if (post.scheduleMode === 'TELEGRAM_NATIVE' || post.telegramScheduledMessageIds?.length) {
-              scheduledTransports.MTPROTO++;
-            } else if (post.scheduleMode === 'LOCAL' && post.botOnlySchedule) {
-              scheduledTransports.BOT++;
-            } else {
-              scheduledTransports[post.sourceType ?? 'UNKNOWN']++;
-            }
+            scheduledTransports[scheduledPostTransport(post)]++;
           }
           aiPosting = {
             autopilot,

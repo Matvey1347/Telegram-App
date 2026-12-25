@@ -7,8 +7,10 @@ import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/primitives";
 import { NotificationList, type NotificationPanelState } from "./notification-list";
+import { notificationCopy } from "./v2/notification-copy";
 
 export type NotificationPanelProps = {
+  russian?: boolean;
   open: boolean;
   onClose: () => void;
   unread: number;
@@ -24,6 +26,7 @@ export type NotificationPanelProps = {
 };
 
 export function NotificationPanel({
+  russian,
   open,
   onClose,
   unread,
@@ -39,6 +42,7 @@ export function NotificationPanel({
 }: NotificationPanelProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const copy = notificationCopy(russian);
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +88,7 @@ export function NotificationPanel({
         type="button"
         className="fixed inset-0 z-40 cursor-default bg-black/60 lg:bg-black/30"
         onClick={onClose}
-        aria-label="Close notifications"
+        aria-label={copy.close}
       />
       <section
         ref={dialogRef}
@@ -102,9 +106,9 @@ export function NotificationPanel({
               id={titleId}
               className="min-w-0 flex-1 text-base font-semibold text-white"
             >
-              Notifications
+              {copy.title}
             </h2>
-            <span className="text-xs text-neutral-400">{unread} unread</span>
+            <span className="text-xs text-neutral-400">{copy.unreadCount(unread)}</span>
             <Link href="/settings/notifications" onClick={onClose} aria-label="Настройки уведомлений" title="Настройки уведомлений"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-800 hover:text-white">
               <Settings size={16} aria-hidden />
@@ -113,7 +117,7 @@ export function NotificationPanel({
               type="button"
               onClick={onClose}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-800 hover:text-white"
-              aria-label="Close notifications"
+              aria-label={copy.close}
             >
               <X size={17} />
             </button>
@@ -125,7 +129,7 @@ export function NotificationPanel({
               disabled={busy || unread === 0}
               onClick={onMarkAll}
             >
-              Mark all read
+              {copy.readAll}
             </Button>
             <button
               type="button"
@@ -133,7 +137,7 @@ export function NotificationPanel({
               onClick={onMarkVisible}
               className="ml-auto text-xs text-neutral-400 hover:text-white disabled:opacity-40"
             >
-              Mark visible read
+              {copy.readVisible}
             </button>
           </div>
           {actionError ? (
@@ -144,6 +148,7 @@ export function NotificationPanel({
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <NotificationList
+            russian={russian}
             state={state}
             onOpenNotification={onOpenNotification}
             onRetry={onRetry}
