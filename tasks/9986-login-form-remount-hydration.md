@@ -3,10 +3,10 @@ id: 9986
 title: "Форма входа изредка пересоздаётся сразу после загрузки, введённое теряется"
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 9986
 depends: []
-links: "найдено при проверке 9982"
+links: "https://github.com/Matvey1347/Telegram-App/issues/2406; найдено при проверке 9982"
 origin: agent
 estimate: 1
 ---
