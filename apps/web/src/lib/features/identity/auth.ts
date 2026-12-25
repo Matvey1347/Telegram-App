@@ -45,13 +45,7 @@ let leavingForLogin = false;
 /** The login page is already loading in full: a router redirect now would show the form and then reload it. */
 export const isLeavingForLogin = () => leavingForLogin;
 
-/** How long the router waits for that load before it opens the login page itself. */
-export const LOGIN_LOAD_TIMEOUT_MS = 5000;
-
-/** The load never came (the member pressed Stop, or came back to this page): later redirects work again. */
-export function giveUpLoginLoad(): void {
-  leavingForLogin = false;
-}
+export const LOGIN_LOAD_RETRY_MS = 5000;
 
 /** Ends the local session and opens `loginPath` with a full load, once however many requests answered 401. */
 export function leaveForLogin(loginPath: string): void {
@@ -59,7 +53,10 @@ export function leaveForLogin(loginPath: string): void {
   leavingForLogin = true; // before markSession: its listeners redirect too
   markSession('signed-out');
   if (!first) return;
-  window.location.href = loginPath;
+  const load = () => { window.location.href = loginPath; };
+  load();
+  // Still here: the member pressed Stop or came back to this page. A new full load replaces one that is only slow.
+  window.setTimeout(load, LOGIN_LOAD_RETRY_MS);
 }
 
 export function getAuthRedirectPath(path?: string): string {

@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProtectedRoute } from "@/components/features/identity/auth/protected-route";
-import { isLeavingForLogin, leaveForLogin, LOGIN_LOAD_TIMEOUT_MS } from "@/lib/features/identity/auth";
+import { leaveForLogin } from "@/lib/features/identity/auth";
 import { renderWithProviders } from "@/test/render-with-providers";
 import { createNavigationMocks } from "@/test/router-mocks";
 
@@ -271,9 +271,8 @@ describe("ProtectedRoute", () => {
   });
 
 
-  it("waits for the full load of the login page and opens it itself when that load is cancelled", () => {
-    vi.useFakeTimers();
-    onTestFinished(() => { vi.useRealTimers(); });
+  // Last in the file: the page stays "leaving" until it is loaded again.
+  it("adds no router redirect while the login page is loading in full", () => {
     vi.mocked(usePathname).mockReturnValue("/settings");
     window.history.replaceState({}, "", "/settings");
     useAuthMock.mockReturnValue({ isTokenReady: true, isAuthResolved: true, isLoading: false, isAuthenticated: false, error: null });
@@ -282,10 +281,6 @@ describe("ProtectedRoute", () => {
     renderWithProviders(<ProtectedRoute><div>Settings page</div></ProtectedRoute>);
 
     expect(screen.getByRole("status")).toBeInTheDocument();
-    vi.advanceTimersByTime(LOGIN_LOAD_TIMEOUT_MS - 1);
     expect(navigationMocks.replace).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(navigationMocks.replace).toHaveBeenCalledExactlyOnceWith("/login?redirect=%2Fsettings%23login");
-    expect(isLeavingForLogin()).toBe(false);
   });
 });

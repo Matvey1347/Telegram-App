@@ -10,9 +10,7 @@ import {
   getAuthRedirectParam,
   getAuthRedirectPath,
   isAuthPath,
-  giveUpLoginLoad,
   isLeavingForLogin,
-  LOGIN_LOAD_TIMEOUT_MS,
   rememberAuthReturnTo,
 } from "@/lib/features/identity/auth";
 import { useAppToast } from "@/providers/toast-provider";
@@ -90,19 +88,10 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     }
 
     if (!isLoading && !isAuthenticated) {
-      const openLogin = () => {
-        rememberAuthReturnTo();
-        router.replace(getAuthRedirectPath());
-      };
-      if (!isLeavingForLogin()) {
-        openLogin();
-        return;
-      }
-      const timer = window.setTimeout(() => {
-        giveUpLoginLoad();
-        openLogin();
-      }, LOGIN_LOAD_TIMEOUT_MS);
-      return () => window.clearTimeout(timer);
+      if (isLeavingForLogin()) return;
+      rememberAuthReturnTo();
+      router.replace(getAuthRedirectPath());
+      return;
     }
 
     if (!isLoading && isAuthenticated && !hasWorkspaceRouteAccess) {

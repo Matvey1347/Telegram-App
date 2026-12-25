@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { InternalAxiosRequestConfig } from "axios";
 
 beforeEach(() => {
@@ -14,6 +14,16 @@ it("opens the login page once, however many requests answered 401", async () => 
   leaveForLogin("/settings#second");
   expect(window.location.hash).toBe("#first");
   expect(sessionHint()).toBe("signed-out");
+});
+
+it("loads the login page once more when the first load was cancelled", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  const { leaveForLogin, LOGIN_LOAD_RETRY_MS } = await import("./auth");
+  leaveForLogin("/settings#login");
+  window.history.replaceState(null, "", "/settings");
+  vi.advanceTimersByTime(LOGIN_LOAD_RETRY_MS);
+  expect(window.location.hash).toBe("#login");
 });
 
 it("tells the listeners of a 401 that the page is already leaving", async () => {
