@@ -189,7 +189,7 @@ export class CrossPromotionPlanLifecycleService {
           const config = placementSlot(configured, placement, stored);
           if (!config) return false;
           // A post without auto-delete is still awaited until it is out.
-          const isDue = isRemovalDue(config, now);
+          const isDue = isRemovalDue(config, placement, now);
           if (config.deleteAt && !isDue) return false;
           const managedPost = managedPosts.find(
             (item) => item.id === placement.managedPostId,

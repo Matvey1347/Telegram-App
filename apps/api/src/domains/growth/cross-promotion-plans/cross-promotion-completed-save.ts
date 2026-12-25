@@ -10,7 +10,10 @@ import {
   nextPublisherDeletionAt,
   validatePlanInput,
 } from './cross-promotion-plan-input';
-import { overduePostIds } from './cross-promotion-removal-term';
+import {
+  linksAfterHistorySave,
+  overduePostIds,
+} from './cross-promotion-removal-term';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import {
   checkHistoricalSave,
@@ -63,6 +66,7 @@ export async function saveCompletedPlan(
       publicationPost: true,
       publisherChannelIds: true,
       revision: true,
+      nextDueAt: true,
       claimType: true,
       claimToken: true,
     },
@@ -126,18 +130,19 @@ export async function saveCompletedPlan(
     (post) => post.telegramRemoteStatus !== 'AUTO_DELETED',
   );
   const hasLiveManagedPost = livePosts.length > 0;
-  // A removal that was due before this save and still is must not be lost: the
-  // lifecycle leaves a plan alone while it is held, or waits to try again. A
-  // past time that is only written into history now removes nothing.
+  const livePostIds = new Set(livePosts.map((post) => post.id));
   const now = new Date();
-  const wasDue = overduePostIds(existing, now);
-  const isDue = overduePostIds(
-    { ...dto, placementPostIds: recordedLinks(dto) },
+  const links = linksAfterHistorySave(
+    existing,
+    dto.publicationPost,
+    recordedLinks(dto) ?? [],
+    livePostIds,
     now,
   );
-  const removalPending =
-    existing.status !== 'COMPLETED' &&
-    livePosts.some((post) => wasDue.has(post.id) && isDue.has(post.id));
+  // The lifecycle leaves a plan alone while it is held, or waits to try again:
+  // a removal that is due already must not be lost here.
+  const overdue = overduePostIds({ ...dto, placementPostIds: links }, now);
+  const removalPending = livePosts.some((post) => overdue.has(post.id));
   const remainsActive = Boolean(nextDeletionAt || hasLiveManagedPost);
   const previousBaselines = new Map(
     json<CounterBaseline[]>(existing.baselineTargetCounters, []).map(
@@ -186,7 +191,7 @@ export async function saveCompletedPlan(
       publisherChannelIds: normalized.publisherChannelIds,
       targets: dto.targets as unknown as Prisma.InputJsonValue,
       publicationPost: dto.publicationPost,
-      placementPostIds: recordedLinks(dto),
+      placementPostIds: links,
       baselineTargetCounters,
       trackingEndsAt: dto.trackingEndsAt ? new Date(dto.trackingEndsAt) : null,
       status: remainsActive ? 'ACTIVE' : 'COMPLETED',
@@ -200,7 +205,8 @@ export async function saveCompletedPlan(
     },
   });
   const updated = await write.catch(rethrowStaleWrite);
-  if (addition.links.length || removalPending)
+  // The wake was dropped if a pass came while the plan was held.
+  if (addition.links.length || updated.nextDueAt)
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
   return readService.shape(workspaceId, updated);
 }

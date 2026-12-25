@@ -387,4 +387,43 @@ integration('Mutual promotion moved while its posts are removed', () => {
     expect(outcome).toMatchObject({ retried: 0 });
     expect((await stored()).lastError).toBeNull();
   });
+
+  it.each([
+    ['the only change, saved twice', null],
+    ['saved while another post waits for its removal', iso(-1)],
+  ])('keeps a live post whose past term is %s', async (_, other) => {
+    const { posts, change, terms, save, run, stored, removed } = await world();
+    await change({
+      publicationPost: terms(null, other),
+      ...(other ? {} : { status: 'COMPLETED', nextDueAt: null }),
+    });
+    const past = iso(-2);
+    await save(terms(past, other));
+    await save(terms(past, other));
+    await run(() => Promise.resolve());
+    expect(await removed()).toEqual(other ? ['777002'] : []);
+
+    // A new term is a real one again.
+    if (!other) {
+      await save(terms(iso(1), null));
+      expect((await stored()).placementPostIds).toEqual(
+        posts.map((post) => ({
+          telegramChannelId: post.telegramChannelId,
+          managedPostId: post.id,
+          publicationId: 'p1',
+        })),
+      );
+    }
+  });
+
+  it('asks for a pass at the future term an edit has set', async () => {
+    const { terms, claim, save, run } = await world();
+    let held: Awaited<ReturnType<typeof claim>> | undefined;
+    await run(async () => (held = await claim()));
+    const woken = jest.fn();
+    scheduledTaskWakeNotifier.on('changed', woken);
+    await save(terms(iso(24), iso(24)), held);
+    scheduledTaskWakeNotifier.off('changed', woken);
+    expect(woken).toHaveBeenCalledWith('mutual_promotion.lifecycle');
+  });
 });
