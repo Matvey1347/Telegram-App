@@ -172,6 +172,7 @@ describe("TelegramChannelMessageTemplateOrder", () => {
   it("keeps picture icons of channels and networks square", () => {
     const picture = {
       type: "image" as const,
+      id: "icon",
       url: "https://example.test/icon.png",
       name: "icon",
     };
@@ -182,7 +183,7 @@ describe("TelegramChannelMessageTemplateOrder", () => {
             ...channel("first", "First"),
             iconPresentation: picture,
             networkGroups: [
-              { id: "n", name: "Business", emojiSource: "💼", iconPresentation: picture },
+              { name: "Business", emojiSource: "💼", iconPresentation: picture },
             ],
           },
         ]}
