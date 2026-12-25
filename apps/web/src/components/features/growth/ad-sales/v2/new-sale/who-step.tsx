@@ -84,7 +84,7 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
       </StepField>}
       <div className={leads ? "col-span-2" : "col-span-2 sm:col-span-1"}>{seller}</div>
     </div>
-    {!search.searching && recent.isPending && <StepHint>{t("common.loading")}</StepHint>}
+    {(search.loading || (!search.searching && recent.isPending)) && <StepHint>{t("common.loading")}</StepHint>}
     {clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}
         mark="radio" checked={client.id === selectedAdvertiserId}
