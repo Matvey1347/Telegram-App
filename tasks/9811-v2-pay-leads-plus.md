@@ -3,7 +3,7 @@ id: 9811
 title: «Оплатили заявки» в меню «+» нового дизайна
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9712]
 links: "PR #2045"

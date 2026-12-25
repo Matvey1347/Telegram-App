@@ -1,4 +1,4 @@
-import { FileText, Handshake, Landmark, ListChecks, Wallet, type LucideIcon } from "lucide-react";
+import { FileText, Handshake, Landmark, ListChecks, Network, Wallet, type LucideIcon } from "lucide-react";
 import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { CREATE_PARAM, createSlotParams, type CreateKind, type CreateSlot } from "@/hooks/use-create-request";
 import type { TranslationKey } from "@/i18n/catalog";
@@ -20,6 +20,7 @@ const RULES: readonly CreateRule[] = [
   { kind: "sale", label: "navigation.create.sale", Icon: Wallet, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.create" },
   { kind: "pay-leads", label: "navigation.create.payLeads", Icon: ListChecks, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.registerPayment" },
   { kind: "mutual-promotion", label: "navigation.create.mutual", Icon: Handshake, tone: "vp", page: "/ad-campaigns?section=mutual-promotion", permissionId: "advertising.create" },
+  { kind: "own-channels", label: "navigation.create.ownChannels", Icon: Network, tone: "vp", page: "/ad-campaigns?section=mutual-promotion", permissionId: "advertising.create" },
   { kind: "post", label: "navigation.create.post", Icon: FileText, tone: "post", page: "/telegram-posts?postView=editor", permissionId: "posts.create" },
   { kind: "finance", label: "navigation.create.finance", Icon: Landmark, tone: "plain", page: "/finance", permissionId: "finance.create" },
 ];

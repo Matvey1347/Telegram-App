@@ -135,8 +135,16 @@ function CrossPromotionPlansContent({
     setSelectedCreationKind(next);
     setChoosingKind(true);
   };
-  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) =>
-    startCreation(requested === "own-channels" ? "OWN_CHANNELS" : "DIRECT_MUTUAL", from));
+  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) => {
+    const own = requested === "own-channels";
+    startCreation(own ? "OWN_CHANNELS" : "DIRECT_MUTUAL", from);
+    if (v2 || !own) return;
+    // The kind is already chosen; "Back" still leads to the choice and its drafts.
+    setChoosingKind(false);
+    setInitialDraftId(null);
+    setModalKind("OWN_CHANNELS");
+    setOpen(true);
+  });
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -435,7 +443,7 @@ function CrossPromotionPlansContent({
     mutationFn: (id: string) => mutualPromotionFoldersApi.refreshInviteLinkData(id),
     onSuccess: (folder) => reconcileMutualPromotionFolder(qc, folder),
   });
-  const header = adsSectionHeader("mutual-promotion");
+  const header = adsSectionHeader("mutual-promotion", v2 && i18n?.locale === "ru");
   // A promotion is its own scheduling and tracking record. Do not collapse
   // records that happen to share an advertiser or partner channels: doing so
   // hides real placements behind an "Integrations" list.
