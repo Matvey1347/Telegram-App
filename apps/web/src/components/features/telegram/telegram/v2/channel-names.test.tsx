@@ -14,7 +14,7 @@ it("names a channel without its emoji and keeps the stored title", () => {
   expect(channel.title).toBe("💝 Листівки  щодня 💝");
 });
 
-it("orders equal figures by the name that is shown, not by the emoji in front of it", () => {
+it("keeps the order of equal figures by the stored title, emoji included", () => {
   const channels = [testChannel("b", { title: "🔥 Яблуко" }), testChannel("a", { title: "Абрикос" })];
-  expect(sortChannels(channels, "subscribers").map((channel) => channel.id)).toEqual(["a", "b"]);
+  expect(sortChannels(channels, "subscribers").map((channel) => channel.id)).toEqual(["b", "a"]);
 });

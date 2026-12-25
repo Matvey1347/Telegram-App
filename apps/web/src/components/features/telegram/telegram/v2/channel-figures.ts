@@ -1,7 +1,6 @@
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { getChannelContentHorizonIndicator } from "../channel-booking-indicator";
 import { channelSpend } from "../channel-economics-summary";
-import { channelName } from "@/lib/channel-name";
 
 type Economics = Pick<
   NonNullable<TelegramChannelNetwork["summary"]["assetEconomics"]>,
@@ -97,6 +96,6 @@ export function sortChannels(channels: readonly TelegramChannel[], sort: Channel
     .map((channel) => ({ channel, value: value(channelFigures(channel)) }))
     .sort((a, b) => (a.value == null || b.value == null
       ? Number(a.value == null) - Number(b.value == null)
-      : sign * (a.value - b.value)) || channelName(a.channel.title).localeCompare(channelName(b.channel.title)))
+      : sign * (a.value - b.value)) || a.channel.title.localeCompare(b.channel.title))
     .map(({ channel }) => channel);
 }

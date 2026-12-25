@@ -15,6 +15,8 @@ import { useI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
 import { transactionCategoryPurpose, useTransactionForm, type InternalTransactionValues, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
+import { Direction } from "./direction";
+import { categoryNames } from "./names";
 import styles from "./forms.module.css";
 import { channelName } from "@/lib/channel-name";
 
@@ -31,8 +33,8 @@ function MoneyTabs({ kind, choose }: { kind: MoneyKind; choose: (kind: MoneyKind
   ]} /></div>;
 }
 
-function Sheet({ title, question, form, action, saving, onClose, tabs, children }: {
-  title: string; question: string; form: string; action: string; tabs?: ReactNode;
+function Sheet({ kind, title, question, form, action, saving, onClose, tabs, children }: {
+  kind: MoneyKind; title: string; question: string; form: string; action: string; tabs?: ReactNode;
   saving?: boolean; onClose: () => void; children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -42,7 +44,7 @@ function Sheet({ title, question, form, action, saving, onClose, tabs, children 
     footer={<Button type="submit" form={form} loading={saving} className="w-full">{action}</Button>}>
     <div className={styles.sheet}>
       {tabs}
-      <h2 className="mb-3 text-2xl font-semibold tracking-tight">{question}</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-2xl font-semibold tracking-tight"><Direction kind={kind} />{question}</h2>
       {children}
     </div>
   </Modal>;
@@ -124,6 +126,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
   const f = useTransactionForm({ ...props, draft: tab?.values.transaction });
   const { register, watch, setValue, type, formId, errors } = f;
+  const nameOf = categoryNames(f.availableCategories, t);
   const income = type === "income";
   const title = income ? t("moneyForm.income") : t("moneyForm.expense");
   const question = income ? t("moneyForm.howMuchIn") : t("moneyForm.howMuchOut");
@@ -148,7 +151,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const brought = Boolean(tab?.values.transaction?.amount);
   const resetBy = tab ? undefined : categories;
   useEffect(() => { if (open && !initial && !brought) setValue("amount", Number.NaN); }, [open, initial, brought, initialType, resetBy, setValue]);
-  return <Sheet title={title} question={question} onClose={onClose} saving={saving} form={formId}
+  return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
     tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
       ? tab.leave(kind, { ...tab.values, transaction: f.getValues() }) : setValue("type", kind)} />}
@@ -163,7 +166,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
       <fieldset><legend>{income ? t("moneyForm.forWhat") : t("moneyForm.spentOn")}</legend>
         <input type="hidden" {...register("categoryId", { required: true })} />
         <SegmentedControl value={f.categoryId} onChange={id => change("categoryId", id)}
-          options={f.availableCategories.map(c => ({ value: c.id, label: c.name }))} />
+          options={f.availableCategories.map(c => ({ value: c.id, label: nameOf(c) }))} />
       </fieldset>
       {f.requiresMember && <fieldset><legend>{f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")}</legend>
         <input type="hidden" {...register("memberId", { required: true })} />
@@ -221,7 +224,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
     if (manualReceipt || !fromCurrency || !toCurrency) return;
     setValue("toAmount", different ? Number.NaN : amount);
   }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
-  return <Sheet title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
+  return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
     tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
       transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}

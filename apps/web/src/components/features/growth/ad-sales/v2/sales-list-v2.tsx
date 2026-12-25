@@ -10,7 +10,7 @@ import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmDeleteModal, EmptyState, ErrorState, TableLoadingState } from "@/components/ui/primitives";
-import { AddButton, Button, Card, Input, Row, StatusPill } from "@/components/ui/v2/primitives";
+import { Button, Card, Input, Row, StatusPill } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useSendPublicationConfirmation } from "../../use-send-publication-confirmation";
@@ -72,11 +72,10 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };
   return (
     <div className="space-y-4">
-      {(!props.embedded || props.onCreateSale) && <div className="flex flex-wrap items-center justify-end gap-2">
-        {!props.embedded && <Input value={props.search} onChange={(event) => props.onSearchChange(event.target.value)}
-          placeholder="Search client" aria-label="Search deals" className="min-w-0 flex-1" />}
-        {!props.embedded && props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? "Leads paid"}</Button>}
-        {props.onCreateSale && <AddButton label={ru ? "Продал рекламу" : "Sold an ad"} onClick={props.onCreateSale} />}
+      {!props.embedded && <div className="flex flex-wrap items-center justify-end gap-2">
+        <Input value={props.search} onChange={(event) => props.onSearchChange(event.target.value)}
+          placeholder="Search client" aria-label="Search deals" className="min-w-0 flex-1" />
+        {props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? "Leads paid"}</Button>}
       </div>}
       {props.loading && <TableLoadingState columns={3} rows={props.sales.length || props.pageSize} />}
       {props.error ? <ErrorState text="Could not load ad sales." /> : null}
