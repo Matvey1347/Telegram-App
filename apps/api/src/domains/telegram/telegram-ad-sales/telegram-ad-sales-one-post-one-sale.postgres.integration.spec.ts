@@ -3,7 +3,9 @@ import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramAdPlacementLifecycleService } from './telegram-ad-placement-lifecycle.service';
 import { TelegramAdSalesBotCommandExecutorService } from './telegram-ad-sales-bot-command-executor.service';
+import { TelegramAdSalesBotReservationService } from './telegram-ad-sales-bot-reservation.service';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { retryDeletion } from './telegram-ad-sales-placement-deletion';
@@ -26,7 +28,8 @@ const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
 const postDate = new Date('2026-12-01T09:00:00.000Z');
-type PlacementData = Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput>;
+type PlacementData =
+  Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput>;
 type SaleData = Partial<Prisma.TelegramAdSaleUncheckedCreateInput>;
 
 /** Two running ads with one post: the shorter one would remove it for both. */
@@ -179,10 +182,12 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     const patch = (
       { telegramAdSaleId, id }: Placement,
       dto: Parameters<typeof updatePlacement>[4],
+      client = prisma,
     ) =>
       updatePlacement(
         {
           ...base,
+          prisma: client,
           assertPlacementTransition: () => undefined,
           notificationProjector: undefined,
           telegramManagedPostPublicationService: {} as never,
@@ -202,19 +207,24 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     } as never;
     const silent = { info: () => undefined, clearByPrefix: () => undefined };
     const sales = {
-      getSale: (_: string, id: string) => Promise.resolve({ id }),
+      getSale: (_: string, id: string) =>
+        db.telegramAdSale.findUniqueOrThrow({
+          where: { id },
+          include: { placements: true, payments: true },
+        }),
       recalculateAdvertiserStats: () => Promise.resolve(undefined),
     } as never;
+    const checkouts = new TelegramAdSalesCheckoutService(
+      prisma,
+      members,
+      { getRate: () => Promise.resolve(1) } as never,
+      { ensureSystemCategories: () => Promise.resolve(undefined) } as never,
+      silent as never,
+      silent as never,
+      sales,
+    );
     const checkout = (posts: string[]) =>
-      new TelegramAdSalesCheckoutService(
-        prisma,
-        members,
-        { getRate: () => Promise.resolve(1) } as never,
-        { ensureSystemCategories: () => Promise.resolve(undefined) } as never,
-        silent as never,
-        silent as never,
-        sales,
-      ).create(userId, {
+      checkouts.create(userId, {
         advertiserName: 'Synthetic advertiser',
         origin: 'DIRECT',
         settlementCurrency: 'UAH',
@@ -270,11 +280,36 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       attach,
       addPostsToGroup,
       patch,
+      checkouts,
       checkout,
       bulk,
       placements,
       stored,
     };
+  }
+  /** A client before whose first write of a placement something else happens. */
+  function interrupted(meanwhile: () => Promise<unknown>) {
+    let ran: Promise<unknown> | undefined;
+    const after =
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+      async (...args: A) => {
+        await (ran ??= meanwhile());
+        return call(...args);
+      };
+    const { telegramAdSalePlacement: rows } = db;
+    const replaced: Record<string, unknown> = {
+      $transaction: after(db.$transaction.bind(db) as never),
+      telegramAdSalePlacement: new Proxy(rows, {
+        get: (target, key) =>
+          key === 'update'
+            ? after(rows.update.bind(rows) as never)
+            : (Reflect.get(target, key) as unknown),
+      }),
+    };
+    return new Proxy(db, {
+      get: (target, key) =>
+        replaced[String(key)] ?? (Reflect.get(target, key) as unknown),
+    }) as PrismaService;
   }
   type World = Awaited<ReturnType<typeof world>>;
   type Published = Awaited<ReturnType<World['published']>>;
@@ -325,7 +360,10 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         async (_, placement, deal) => {
           const w = await world();
           const item = await w.published();
-          const old = await w.sold({ ...placement, ...one(item) }, deal);
+          const old = await w.sold(
+            { publishedAt: postDate, ...placement, ...one(item) },
+            deal,
+          );
           await w.attach(await w.sold(), two(item));
           await w.patch(old, { manualPriceReason: 'Still editable' });
 
@@ -355,11 +393,49 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     const item = await w.published();
     const first = await w.sold({ managedPostId: item.post.id });
     const second = await db.telegramAdSalePlacement.create({
-      data: { ...first, id: undefined, managedPostId: null, creativeSnapshot: undefined },
+      data: {
+        ...first,
+        id: undefined,
+        managedPostId: null,
+        creativeSnapshot: undefined,
+      },
     });
     await expect(
       w.attach(second, { managedPostId: item.post.id }),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('knows an album by any of its messages', async () => {
+    const w = await world();
+    const album = async () => {
+      const [first, second] = [await w.published(), await w.published()];
+      await db.telegramManagedPost.delete({ where: { id: second.post.id } });
+      await db.telegramManagedPost.update({
+        where: { id: first.post.id },
+        data: {
+          telegramMessageIds: [first, second].map(
+            ({ message }) => message.telegramMessageId,
+          ),
+        },
+      });
+      return [first.message.id, second.message.id] as const;
+    };
+    const [first, second] = await album();
+    await w.sold({ status: 'PUBLISHED', telegramPostId: first });
+    const next = await w.sold();
+    const free = await album();
+
+    const refusals = [
+      () => w.attach(next, { telegramPostId: second }),
+      () => w.patch(next, { telegramPostId: second }),
+      () => w.checkout([second]),
+      () => w.bulk([second]),
+      () => w.checkout([...free]),
+      () => w.bulk([...free]),
+    ];
+    for (const refused of refusals)
+      await expect(refused()).rejects.toThrow(ConflictException);
+    expect(await w.placements()).toBe(2);
   });
 
   it('keeps its own post through a repeated attach and an edit', async () => {
@@ -436,8 +512,10 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         outcome.status === 'rejected' ? [outcome.reason as unknown] : [],
       );
       expect(refused).toHaveLength(5);
-      for (const reason of refused)
+      for (const reason of refused) {
         expect(reason).toBeInstanceOf(ConflictException);
+        expect((reason as Error).message).toContain('already sold');
+      }
       expect(
         await w.placements({
           OR: [
@@ -447,6 +525,125 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         }),
       ).toBe(1);
     }
+  });
+
+  it('sells posts of old deals in any order at the same moment', async () => {
+    const w = await world();
+    for (let round = 0; round < 5; round += 1) {
+      const ids: string[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        const { post, message } = await w.published();
+        await w.sold({ status: 'COMPLETED', managedPostId: post.id });
+        ids.push(message.id);
+      }
+      const outcomes = await Promise.allSettled([
+        w.checkout(ids),
+        w.checkout([...ids].reverse()),
+        w.bulk(ids),
+        w.bulk([...ids].reverse()),
+      ]);
+      const refused = outcomes.flatMap((outcome) =>
+        outcome.status === 'rejected' ? [outcome.reason as unknown] : [],
+      );
+      expect(refused).toHaveLength(3);
+      for (const reason of refused)
+        expect(reason).toBeInstanceOf(ConflictException);
+    }
+  });
+
+  it('repeats a transaction that was stopped by a deadlock', async () => {
+    const w = await world();
+    const rows = [await w.sold(), await w.sold()];
+    let waiting = 2;
+    let bothLocked!: () => void;
+    const locked = new Promise<void>((resolve) => (bothLocked = resolve));
+    const take = (order: typeof rows) => {
+      let attempt = 0;
+      return serializableWithRetry(prisma, async (tx) => {
+        attempt += 1;
+        for (const [index, { id }] of order.entries()) {
+          await tx.telegramAdSalePlacement.update({
+            where: { id },
+            data: { expectedViews: { increment: 1 } },
+          });
+          if (index || attempt > 1) continue;
+          if (!(waiting -= 1)) bothLocked();
+          await locked;
+        }
+      });
+    };
+    await Promise.all([take(rows), take([...rows].reverse())]);
+    for (const row of rows)
+      expect((await w.stored(row)).expectedViews).toBe(102);
+  });
+
+  it('does not bring back a link that was taken off meanwhile', async () => {
+    const w = await world();
+    const { post } = await w.published();
+    const first = await w.sold({ managedPostId: post.id });
+    const next = await w.sold();
+    const meanwhile = async () => {
+      await db.telegramAdSalePlacement.update({
+        where: { id: first.id },
+        data: { managedPostId: null },
+      });
+      await w.attach(next, { managedPostId: post.id });
+    };
+    await w.patch(
+      first,
+      { managedPostId: post.id, expectedViews: 5 },
+      interrupted(meanwhile),
+    );
+    expect(await w.stored(first)).toMatchObject({
+      managedPostId: null,
+      expectedViews: 5,
+    });
+    expect(await w.placements({ managedPostId: post.id })).toBe(1);
+  });
+
+  describe('an ad marked as missed with a message', () => {
+    async function missed() {
+      const w = await world();
+      const item = await w.published();
+      const old = await w.sold();
+      await w.patch(old, {
+        status: 'MISSED',
+        telegramPostId: item.message.id,
+      });
+      const next = await w.sold();
+      const reconcile = (client = prisma) =>
+        new TelegramAdPlacementLifecycleService(
+          client,
+        ).reconcilePublishedPlacements();
+      return { w, item, old, next, reconcile };
+    }
+
+    it('stays missed after its post is sold again', async () => {
+      const { w, item, old, next, reconcile } = await missed();
+      await w.attach(next, { managedPostId: item.post.id });
+      await reconcile();
+      expect(await w.stored(old)).toMatchObject({
+        status: 'MISSED',
+        plannedDeleteAt: null,
+      });
+    });
+
+    it('stays missed when the post is sold during the pass', async () => {
+      const { w, item, old, next, reconcile } = await missed();
+      const rows = db.telegramAdSalePlacement;
+      const find = rows.findMany.bind(rows);
+      const spy = jest.spyOn(rows, 'findMany').mockImplementationOnce(((
+        args: never,
+      ) =>
+        (async () => {
+          const found = await find(args);
+          await w.attach(next, { managedPostId: item.post.id });
+          return found;
+        })()) as never);
+      await reconcile();
+      spy.mockRestore();
+      expect((await w.stored(old)).status).toBe('MISSED');
+    });
   });
 
   it('attaches different posts at the same moment', async () => {
@@ -480,6 +677,18 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     expect(attempts).toBe(2);
     expect((await w.stored({ id })).expectedViews).toBe(201);
   });
+
+  const timedProduct = (w: World) =>
+    db.telegramAdProduct.create({
+      data: {
+        workspaceId: w.workspaceId,
+        telegramChannelId: w.channel.id,
+        name: '1/24',
+        currency: 'UAH',
+        defaultPricingMode: 'MANUAL',
+        deleteAfterHours: 24,
+      },
+    });
 
   describe('an old deal whose post was sold again', () => {
     async function resold() {
@@ -538,15 +747,19 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         },
       });
       const next = await w.sold();
+      const refused = jest.fn();
       const remove = jest.fn(async () => {
         if (remove.mock.calls.length === 1)
-          await w.attach(next, { managedPostId: second.post.id });
+          await w
+            .attach(next, { managedPostId: second.post.id })
+            .catch(refused);
       });
-      return { w, old, next, second, remove };
+      return { w, old, next, remove, refused };
     }
 
-    it('is deleted without a post sold while it is being deleted', async () => {
-      const { w, old, next, second, remove } = await soldMeanwhile('COMPLETED');
+    it('keeps all its posts from being sold while it is being deleted', async () => {
+      const { w, old, next, remove, refused } =
+        await soldMeanwhile('COMPLETED');
       await deleteSale(
         {
           ...w.base,
@@ -557,10 +770,9 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         userId,
         old.telegramAdSaleId,
       );
-      expect(remove).toHaveBeenCalledTimes(1);
-      expect(await w.stored(next)).toMatchObject({
-        managedPostId: second.post.id,
-      });
+      expect(refused).toHaveBeenCalledWith(expect.any(ConflictException));
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect((await w.stored(next)).managedPostId).toBeNull();
     });
 
     it('does not cancel a publication sold while the others are cancelled', async () => {
@@ -578,22 +790,116 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       expect([deleted, failed]).toEqual([1, 1]);
     });
 
+    it('cancels a publication that nobody can sell meanwhile', async () => {
+      const w = await world();
+      const { post } = await w.published();
+      const old = await w.sold({ status: 'CANCELLED', managedPostId: post.id });
+      const next = await w.sold();
+      const refused = jest.fn();
+      const deleteManagedPost = () =>
+        w.attach(next, { managedPostId: post.id }).catch(refused);
+      const { deleted } = await cancelSalePublications(
+        {
+          ...w.base,
+          getSale: () => Promise.resolve({}),
+          telegramManagedPostMoveService: { deleteManagedPost },
+        } as never,
+        userId,
+        old.telegramAdSaleId,
+      );
+      expect(refused).toHaveBeenCalledWith(expect.any(ConflictException));
+      expect(deleted).toBe(1);
+      expect((await w.stored(old)).lastDeletionAttemptAt).toBeNull();
+    });
+
     it('cannot get a removal time by an edit', async () => {
       const { w, old } = await resold();
-      const timed = await db.telegramAdProduct.create({
-        data: {
-          workspaceId: w.workspaceId,
-          telegramChannelId: w.channel.id,
-          name: '1/24',
-          currency: 'UAH',
-          defaultPricingMode: 'MANUAL',
-          deleteAfterHours: 24,
-        },
-      });
+      const timed = await timedProduct(w);
       await expect(
         w.patch(old, { telegramAdProductId: timed.id }),
       ).rejects.toThrow(ConflictException);
       expect((await w.stored(old)).plannedDeleteAt).toBeNull();
+    });
+
+    it('cannot get a removal time while the post is sold', async () => {
+      const w = await world();
+      const item = await w.published();
+      const old = await w.sold(
+        {
+          status: 'PUBLISHED',
+          isPermanentSnapshot: true,
+          deleteAfterHoursSnapshot: null,
+          publishedAt: postDate,
+          telegramPostId: item.message.id,
+        },
+        { status: 'COMPLETED' },
+      );
+      const next = await w.sold();
+      const timed = await timedProduct(w);
+      await expect(
+        w.patch(
+          old,
+          { telegramAdProductId: timed.id },
+          interrupted(() => w.attach(next, { managedPostId: item.post.id })),
+        ),
+      ).rejects.toThrow('already sold');
+      expect(await w.stored(old)).toMatchObject({
+        isPermanentSnapshot: true,
+        plannedDeleteAt: null,
+      });
+    });
+
+    describe('while its message is being removed', () => {
+      async function removing(outcome: () => Promise<unknown>) {
+        const w = await world();
+        const item = await w.published();
+        const old = await w.sold({
+          status: 'COMPLETED',
+          publishedAt: postDate,
+          telegramPostId: item.message.id,
+        });
+        const next = await w.sold();
+        const sell = () => w.attach(next, { managedPostId: item.post.id });
+        const refused = jest.fn();
+        const operations = {
+          ...w.base,
+          getSale: () => Promise.resolve({}),
+          deletePublishedPlacement: async () => {
+            await sell().catch(refused);
+            return outcome();
+          },
+          recalculateAdvertiserStats: () => Promise.resolve(undefined),
+          telegramManagedPostPublicationService: {} as never,
+        } as never;
+        const ways = {
+          'deleting the deal': () =>
+            deleteSale(operations, userId, old.telegramAdSaleId),
+          'repeating the deletion': () =>
+            retryDeletion(operations, userId, old.telegramAdSaleId, old.id, {}),
+        };
+        return { sell, refused, ways };
+      }
+
+      it.each(['deleting the deal', 'repeating the deletion'] as const)(
+        'by %s, the post is not sold',
+        async (way) => {
+          const { refused, ways } = await removing(() => Promise.resolve({}));
+          await ways[way]();
+          expect(refused).toHaveBeenCalledWith(expect.any(ConflictException));
+        },
+      );
+
+      it.each(['deleting the deal', 'repeating the deletion'] as const)(
+        'by %s, the post is free again if that fails',
+        async (way) => {
+          const { sell, refused, ways } = await removing(() =>
+            Promise.reject(new Error('Telegram is unavailable')),
+          );
+          await expect(ways[way]()).rejects.toThrow('unavailable');
+          expect(refused).toHaveBeenCalled();
+          await sell();
+        },
+      );
     });
 
     it('cannot remove the message by a repeated deletion', async () => {
@@ -634,11 +940,38 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       const item = await w.published();
       const reserve = jest.fn().mockRejectedValue(new Error('reserved'));
       const claim = jest.fn().mockRejectedValue(new Error('claimed'));
-      const commit = (extra: object) =>
+      const assertAvailable = jest.fn().mockResolvedValue(undefined);
+      const getSale = (_: string, id: string) =>
+        db.telegramAdSale.findUniqueOrThrow({
+          where: { id },
+          include: { placements: true, payments: true },
+        });
+      const setStatus = (status: 'CONFIRMED' | 'RESERVED') =>
+        jest.fn(async (_: string, id: string) => {
+          await db.telegramAdSale.update({ where: { id }, data: { status } });
+          return getSale(_, id);
+        });
+      const sales = {
+        getSale,
+        confirmSale: setStatus('CONFIRMED'),
+        reserveSale: setStatus('RESERVED'),
+        attachManagedPost: (
+          _: string,
+          telegramAdSaleId: string,
+          id: string,
+          dto: Parameters<typeof attachManagedPost>[4],
+        ) => w.attach({ telegramAdSaleId, id } as never, dto),
+      };
+      const reservations = new TelegramAdSalesBotReservationService(
+        prisma,
+        w.checkouts,
+        sales as never,
+      );
+      const commit = (extra: object, real = false) =>
         new TelegramAdSalesBotCommandExecutorService(
           prisma,
           w.members,
-          {} as never,
+          sales as never,
           {
             resolve: () =>
               Promise.resolve({
@@ -654,17 +987,20 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
               }),
           } as never,
           { claim } as never,
-          { assertAvailable: () => Promise.resolve(undefined) } as never,
-          { reserve } as never,
+          { assertAvailable } as never,
+          (real ? reservations : { reserve }) as never,
         ).commit(userId, {
           commandId: 'command-1',
           deliveryAction: 'SAVE_DRAFT',
           existingManagedPostId: item.post.id,
           ...extra,
         } as never);
-      return { w, item, reserve, claim, commit };
+      return { w, item, reserve, claim, commit, assertAvailable, sales };
     }
-    const newDeal = (w: World) => ({ channelId: w.channel.id, formatName: '1/24' });
+    const newDeal = (w: World) => ({
+      channelId: w.channel.id,
+      formatName: '1/24',
+    });
 
     it('refuses a sold post before it creates or takes a deal', async () => {
       const { w, item, reserve, claim, commit } = await bot();
@@ -688,6 +1024,57 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       await expect(commit({ existingPlacementId: own.id })).rejects.toThrow(
         'claimed',
       );
+    });
+
+    it('makes no deal for a post sold while the command is checked', async () => {
+      const { w, item, commit, assertAvailable } = await bot();
+      const next = await w.sold();
+      assertAvailable.mockImplementationOnce(() =>
+        w.attach(next, { managedPostId: item.post.id }),
+      );
+      await expect(commit(newDeal(w), true)).rejects.toThrow('already sold');
+      const deals = await db.telegramAdSale.count({
+        where: { workspaceId: w.workspaceId },
+      });
+      expect(deals).toBe(1);
+    });
+
+    it('confirms no deal for a post sold while the command is checked', async () => {
+      const { w, item, claim, commit, assertAvailable, sales } = await bot();
+      const [next, free] = [await w.sold(), await w.sold()];
+      claim.mockResolvedValue({
+        placementId: free.id,
+        saleId: free.telegramAdSaleId,
+        saleStatus: 'DRAFT',
+        channelId: w.channel.id,
+        scheduledAt: '2099-01-01T00:00:00.000Z',
+        managedPostId: null,
+      });
+      assertAvailable.mockImplementationOnce(() =>
+        w.attach(next, { managedPostId: item.post.id }),
+      );
+      await expect(
+        commit(
+          { existingPlacementId: free.id, deliveryAction: 'PUBLISH_NOW' },
+          true,
+        ),
+      ).rejects.toThrow('already sold');
+      expect(sales.reserveSale).not.toHaveBeenCalled();
+      expect(sales.confirmSale).not.toHaveBeenCalled();
+    });
+
+    it('makes a deal with the post and repeats it without a second one', async () => {
+      const { w, item, commit } = await bot();
+      const command = { ...newDeal(w), scheduledAt: postDate.toISOString() };
+      const first = await commit(command, true);
+      const again = await commit(command, true);
+      expect(again.saleId).toBe(first.saleId);
+      expect(await w.stored({ id: first.placementId })).toMatchObject({
+        managedPostId: item.post.id,
+        telegramPostId: item.message.id,
+        status: 'PUBLISHED',
+      });
+      expect(w.addPostsToGroup).toHaveBeenCalled();
     });
   });
 });

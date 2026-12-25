@@ -41,6 +41,7 @@ function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
 
 function setup(overrides?: { account?: unknown }) {
   const tx = {
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
     telegramPost: {
       findFirst: jest.fn().mockResolvedValue({
         telegramChannelId: 'channel-1',

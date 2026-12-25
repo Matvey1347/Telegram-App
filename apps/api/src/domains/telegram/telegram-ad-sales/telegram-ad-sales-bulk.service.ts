@@ -26,7 +26,7 @@ import { utcDateKey, zonedDateTimeToUtc } from './domain/timezone';
 import { TelegramAdSalesBulkCreateDto } from './dto';
 import { telegramAdSalesAdvisoryLockKey } from './telegram-ad-sales-reservation';
 import {
-  claimPostForAd,
+  claimPostsForAds,
   serializableWithRetry,
 } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -113,6 +113,7 @@ export class TelegramAdSalesBulkService {
     await serializableWithRetry(this.prisma, async (tx) => {
       saleIds.clear();
       rowResults.clear();
+      await claimPostsForAds(tx, workspaceId, expanded);
       const advertiserIdsByKey = await this.resolveAdvertisers(
         tx,
         workspaceId,
@@ -161,7 +162,6 @@ export class TelegramAdSalesBulkService {
         }
 
         for (const placement of placements) {
-          await claimPostForAd(tx, { workspaceId }, placement);
           const created = await tx.telegramAdSalePlacement.create({
             data: {
               workspaceId,

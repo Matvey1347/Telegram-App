@@ -112,14 +112,22 @@ export function nextPaymentVersion(payment: PaymentVersion): Date {
   return new Date(Math.max(Date.now(), payment.updatedAt.getTime() + 1));
 }
 
-/** A Serializable transaction lost to a concurrent one, in a query or at commit. */
+/** PostgreSQL stops one of the transactions that wait for each other. */
+const DEADLOCK = '40P01';
+
+/** A transaction lost to a concurrent one, in a query or at commit. */
 export function isWriteConflict(error: unknown) {
   const known = error instanceof Prisma.PrismaClientKnownRequestError;
   if (known && error.code === 'P2034') return true;
   // A raw query wraps the driver's error, and a commit leaves it as it is.
   const failure = known ? error.meta?.driverAdapterError : error;
-  const { cause } = (failure ?? {}) as { cause?: { kind?: string } };
-  return cause?.kind === 'TransactionWriteConflict';
+  const { cause } = (failure ?? {}) as {
+    cause?: { kind?: string; originalCode?: string };
+  };
+  return (
+    cause?.kind === 'TransactionWriteConflict' ||
+    cause?.originalCode === DEADLOCK
+  );
 }
 
 export function rethrowPaymentWriteConflict(error: unknown): never {
