@@ -15,8 +15,8 @@ const moneyWindow = async (page) => {
 
 /** Menu label of every "＋" row, in the menu's order, how to identify its window, and whether it opens over the current page. */
 const ACTIONS = [
-  ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/],
-  ['Leads paid', /Leads paid/],
+  ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/, true],
+  ['Leads paid', /Leads paid/, true],
   ['Mutual promotion', /^Cancel\nMutual promotion\n/, true],
   ['Finance', moneyWindow, true],
 ];
