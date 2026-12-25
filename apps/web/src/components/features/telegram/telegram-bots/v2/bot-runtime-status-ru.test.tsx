@@ -36,4 +36,37 @@ describe("bot runtime status block", () => {
     expect(screen.getByText(/NOT RUNNING/)).toBeInTheDocument();
     expect(screen.getByText(/Finance App/)).toBeInTheDocument();
   });
+
+  it("translates the warning states in Russian v2", () => {
+    const notOwner = { ...runtime, isProcessOwner: false } as TelegramBotRuntimeSummary;
+    const { unmount } = render(<RuntimeDetails runtime={notOwner} appType="NONE" botId="b" hideEnvironmentLabel ru />);
+    expect(screen.getByText(/не запущена в этом процессе API/)).toBeInTheDocument();
+    expect(screen.queryByText(/not running in this API process/)).not.toBeInTheDocument();
+    unmount();
+
+    const inactiveProd = { ...runtime, runtimeStatus: "PENDING" } as unknown as TelegramBotRuntimeSummary;
+    const prod = render(<RuntimeDetails runtime={inactiveProd} appType="NONE" botId="b" hideEnvironmentLabel ru />);
+    expect(screen.getByText(/Токен сохранён. Разверните рабочий API/)).toBeInTheDocument();
+    expect(screen.queryByText(/is saved/)).not.toBeInTheDocument();
+    prod.unmount();
+
+    const inactiveLocal = { ...runtime, environment: "LOCAL", runtimeStatus: "PENDING" } as unknown as TelegramBotRuntimeSummary;
+    render(<RuntimeDetails runtime={inactiveLocal} appType="NONE" botId="b" hideEnvironmentLabel ru />);
+    expect(document.body.textContent).toMatch(/Запустите pnpm dev:bots на этом компьютере/);
+    expect(document.body.textContent).not.toMatch(/Run pnpm dev:bots/);
+  });
+
+  it("keeps the English warning states in classic", () => {
+    const notOwner = { ...runtime, isProcessOwner: false } as TelegramBotRuntimeSummary;
+    const { unmount } = render(<RuntimeDetails runtime={notOwner} appType="NONE" botId="b" hideEnvironmentLabel />);
+    expect(screen.getByText(/not running in this API process/)).toBeInTheDocument();
+    unmount();
+    const inactiveProd = { ...runtime, runtimeStatus: "PENDING" } as unknown as TelegramBotRuntimeSummary;
+    const prod = render(<RuntimeDetails runtime={inactiveProd} appType="NONE" botId="b" hideEnvironmentLabel />);
+    expect(screen.getByText(/is saved\. Deploy/)).toBeInTheDocument();
+    prod.unmount();
+    const inactiveLocal = { ...runtime, environment: "LOCAL", runtimeStatus: "PENDING" } as unknown as TelegramBotRuntimeSummary;
+    render(<RuntimeDetails runtime={inactiveLocal} appType="NONE" botId="b" hideEnvironmentLabel />);
+    expect(document.body.textContent).toMatch(/Run pnpm dev:bots on this computer/);
+  });
 });

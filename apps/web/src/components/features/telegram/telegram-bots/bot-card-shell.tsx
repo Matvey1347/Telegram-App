@@ -296,30 +296,36 @@ export function RuntimeDetails({
       </div>
       {!runtime.isProcessOwner ? (
         <p className="mt-2 rounded-lg border border-neutral-700 bg-neutral-900/60 p-2 text-xs text-neutral-300">
-          {hideEnvironmentLabel
-            ? "This bot is"
-            : `${runtime.environment === "LOCAL" ? "Local" : "Production"} runtime is`}{" "}
-          not running in this API process. Its saved webhook is not treated as
-          live.
+          {ru
+            ? `${hideEnvironmentLabel ? "Бот" : runtime.environment === "LOCAL" ? "Локальная версия" : "Рабочая версия"} не запущена в этом процессе API. Сохранённый webhook не считается активным.`
+            : `${hideEnvironmentLabel ? "This bot is" : `${runtime.environment === "LOCAL" ? "Local" : "Production"} runtime is`} not running in this API process. Its saved webhook is not treated as live.`}
         </p>
       ) : null}
       {runtime.isProcessOwner &&
       runtime.environment === "PRODUCTION" &&
       runtime.runtimeStatus !== "ACTIVE" ? (
         <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-100">
-          {hideEnvironmentLabel ? "Token" : "Production token"} is saved. Deploy
-          the production API with its public webhook URL to activate this
-          runtime.
+          {ru
+            ? "Токен сохранён. Разверните рабочий API с публичным webhook URL, чтобы активировать этот runtime."
+            : `${hideEnvironmentLabel ? "Token" : "Production token"} is saved. Deploy the production API with its public webhook URL to activate this runtime.`}
         </p>
       ) : null}
       {runtime.isProcessOwner &&
       runtime.environment === "LOCAL" &&
       runtime.runtimeStatus !== "ACTIVE" ? (
         <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-100">
-          {hideEnvironmentLabel ? "Token" : "Local token"} is saved. Run{" "}
-          <code className="rounded bg-amber-950/40 px-1">pnpm dev:bots</code> on
-          this computer to start the local API, web app and ngrok; the reachable
-          webhook is then registered automatically.
+          {ru ? (
+            <>
+              Токен сохранён. Запустите <code className="rounded bg-amber-950/40 px-1">pnpm dev:bots</code> на этом компьютере, чтобы поднять локальный API, веб-приложение и ngrok; доступный webhook тогда зарегистрируется автоматически.
+            </>
+          ) : (
+            <>
+              {hideEnvironmentLabel ? "Token" : "Local token"} is saved. Run{" "}
+              <code className="rounded bg-amber-950/40 px-1">pnpm dev:bots</code> on
+              this computer to start the local API, web app and ngrok; the reachable
+              webhook is then registered automatically.
+            </>
+          )}
         </p>
       ) : null}
       {runtime.lastRuntimeError || runtime.lastErrorMessage ? (
