@@ -17,6 +17,7 @@ const sale = {
       plannedDeleteAt: new Date('2026-10-03T10:00:00.000Z'),
       telegramChannelId: 'test-channel',
       managedPost: {
+        telegramChannelId: 'test-channel',
         status: 'SCHEDULED',
         title: 'Перевірка публікації',
         telegramMessageUrls: [],

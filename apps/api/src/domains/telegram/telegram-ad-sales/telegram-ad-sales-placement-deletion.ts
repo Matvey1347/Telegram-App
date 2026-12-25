@@ -106,14 +106,6 @@ export async function deletePublishedPlacement(
   }
 
   await operations.prisma.$transaction([
-    ...(placement.managedPost
-      ? [
-          operations.prisma.telegramManagedPost.update({
-            where: { id: placement.managedPost.id },
-            data: completedAdvertisingPostUpdate(placement, new Date()),
-          }),
-        ]
-      : []),
     operations.prisma.telegramAdSalePlacement.update({
       where: { id: placement.id },
       data: {
@@ -129,6 +121,21 @@ export async function deletePublishedPlacement(
         actualCpm: metrics.actualCpm,
       },
     }),
+    ...(placement.managedPost
+      ? [
+          // A post that left meanwhile is not the one that was removed, even
+          // when it came back. After the placement, as everybody locks them.
+          operations.prisma.telegramManagedPost.updateMany({
+            where: {
+              id: placement.managedPost.id,
+              workspaceId,
+              telegramChannelId: placement.telegramChannelId,
+              adSalePlacements: { some: { id: placement.id } },
+            },
+            data: completedAdvertisingPostUpdate(placement, new Date()),
+          }),
+        ]
+      : []),
   ]);
   if (options.notifyScheduler !== false) {
     operations.notifyAdDeletionDueWorkChanged();

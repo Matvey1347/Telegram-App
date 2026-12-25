@@ -159,6 +159,7 @@ const SALE_LIST_SELECT = {
       managedPost: {
         select: {
           workspaceId: true,
+          telegramChannelId: true,
           status: true,
           publishedAt: true,
           lastError: true,
@@ -170,6 +171,7 @@ const SALE_LIST_SELECT = {
       telegramPost: {
         select: {
           workspaceId: true,
+          telegramChannelId: true,
           id: true,
           telegramMessageId: true,
           viewsCount: true,

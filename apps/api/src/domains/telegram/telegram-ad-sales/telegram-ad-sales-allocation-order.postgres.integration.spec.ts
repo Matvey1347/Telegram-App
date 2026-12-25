@@ -154,7 +154,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
             telegramAdSaleId: saleId,
           },
           include: {
-            managedPost: { select: { workspaceId: true, status: true, scheduledAt: true } }, telegramPost: { select: { workspaceId: true } },
+            managedPost: { select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true } }, telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
           },
         }),
       mapPlacement: (value: unknown) =>

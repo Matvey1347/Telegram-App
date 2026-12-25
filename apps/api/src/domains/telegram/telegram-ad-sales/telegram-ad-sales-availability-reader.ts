@@ -54,6 +54,13 @@ export class TelegramAdSalesAvailabilityReader {
   ) {
     const from = new Date(dto.from);
     const to = new Date(dto.to);
+    // An ad of another channel does not make a post an ad.
+    const organic = {
+      OR: channelIds.map((telegramChannelId) => ({
+        telegramChannelId,
+        adSalePlacements: { none: { workspaceId, telegramChannelId } },
+      })),
+    };
     const channels = await this.prisma.telegramChannel.findMany({
       where: { workspaceId, id: { in: channelIds } },
       include: {
@@ -110,12 +117,13 @@ export class TelegramAdSalesAvailabilityReader {
         },
         include: {
           managedPost: {
-            select: { workspaceId: true, telegramMessageIds: true },
+            select: { workspaceId: true, telegramChannelId: true, telegramMessageIds: true },
           },
           telegramPost: {
             select: {
               id: true,
               workspaceId: true,
+              telegramChannelId: true,
               telegramMessageId: true,
               viewsCount: true,
               forwardsCount: true,
@@ -132,7 +140,7 @@ export class TelegramAdSalesAvailabilityReader {
           telegramChannelId: { in: channelIds },
           postDate: { gte: historyFrom, lte: extendedTo },
           excludeFromAnalytics: false,
-          adSalePlacements: { none: {} },
+          AND: [organic],
         },
         select: {
           id: true,
@@ -151,7 +159,7 @@ export class TelegramAdSalesAvailabilityReader {
               TelegramManagedPostStatus.PUBLISHED,
             ],
           },
-          adSalePlacements: { none: {} },
+          AND: [organic],
           OR: [
             { scheduledAt: { gte: historyFrom, lte: extendedTo } },
             { publishedAt: { gte: historyFrom, lte: extendedTo } },

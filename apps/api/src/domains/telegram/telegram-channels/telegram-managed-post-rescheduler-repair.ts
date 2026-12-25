@@ -240,7 +240,8 @@ export function ordinaryScheduledPostWhere(
     telegramChannelId,
     status: 'SCHEDULED',
     postBatchDelivery: { is: null },
-    adSalePlacements: { none: {} },
+    // An ad of another channel does not make a post an ad.
+    adSalePlacements: { none: { workspaceId, telegramChannelId } },
     mutualPromotionDelivery: { is: null },
     ...(postIds ? { id: { in: postIds } } : {}),
   };

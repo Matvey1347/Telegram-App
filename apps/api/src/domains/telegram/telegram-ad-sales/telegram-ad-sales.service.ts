@@ -256,9 +256,9 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       },
       include: {
         managedPost: {
-          select: { workspaceId: true, status: true, scheduledAt: true },
+          select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true },
         },
-        telegramPost: { select: { workspaceId: true } },
+        telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
       },
     });
     if (!placement)

@@ -243,6 +243,7 @@ export function workspaceExportDealSelect(workspaceId: string) {
         managedPost: {
           select: {
             workspaceId: true,
+            telegramChannelId: true,
             title: true,
             text: true,
             status: true,
@@ -252,6 +253,7 @@ export function workspaceExportDealSelect(workspaceId: string) {
         telegramPost: {
           select: {
             workspaceId: true,
+            telegramChannelId: true,
             telegramMessageId: true,
             text: true,
             postDate: true,

@@ -854,7 +854,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
             {
               where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
               include: {
-                managedPost: { select: { workspaceId: true, status: true, scheduledAt: true } }, telegramPost: { select: { workspaceId: true } },
+                managedPost: { select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true } }, telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
               },
             },
           );
