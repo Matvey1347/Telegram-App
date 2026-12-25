@@ -167,7 +167,7 @@ describe('TelegramAdvertiserPhotoService', () => {
       'sync',
       expect.any(Function),
     );
-    expect(resolve).toHaveBeenCalledWith('dima');
+    expect(resolve).toHaveBeenCalledWith('dima', { requirePhoto: true });
     expect(calls(prisma.telegramAdvertiser.updateMany)[0][0]).toMatchObject({
       where: { id: 'client-1', workspaceId: 'workspace-1' },
       data: { telegramPhotoCheckedAt: now },
@@ -297,5 +297,24 @@ describe('TelegramAdvertiserPhotoService', () => {
       Array<{ where: { id: unknown } }>
     >;
     expect(query.where.id).toEqual({ in: ['client-1'] });
+  });
+
+  it('writes a looked-up photo only while the client still has that username', async () => {
+    const resolve = jest
+      .fn()
+      .mockResolvedValue({ telegramUserId: '7', photoUrl: WEBP });
+    const { prisma, service } = setup({
+      rows: [row({ crmPeers: [{ telegramUserId: '7', photoUrl: null }] })],
+      account: { id: 'account-1' },
+      resolve,
+    });
+    // The username changed while Telegram was answering: nothing matches.
+    prisma.telegramAdvertiser.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    await service.fill('workspace-1', ['client-1'], now);
+    for (const [call] of calls(prisma.telegramAdvertiser.updateMany))
+      expect(call.where).toMatchObject({ telegramUsername: 'dima' });
+    expect(prisma.telegramCrmPeer.updateMany).not.toHaveBeenCalled();
   });
 });

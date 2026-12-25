@@ -1,5 +1,6 @@
 "use client";
 
+import { crmClientPhotoUrl } from "./crm-client-photo";
 import { type ReactNode } from "react";
 import Link from "@/components/navigation/link";
 import { deriveCrmBoardStatus } from "@telegram-system/shared";
@@ -99,13 +100,11 @@ export function CrmContactCard({
             {contact.avatarPresentation ? (
               <IconAvatar icon={contact.avatarPresentation} label={contact.displayName} size="sm" />
             ) : <TelegramEntityAvatar
-              imageUrl={
-                contact.peer?.photoUrl ??
-                contact.photoUrl ??
-                (telegramUsername
-                  ? `https://t.me/i/userpic/320/${telegramUsername}.jpg`
-                  : undefined)
-              }
+              imageUrl={crmClientPhotoUrl(
+                contact.peer?.photoUrl,
+                contact.photoUrl,
+                telegramUsername,
+              )}
               alt={contact.displayName}
               kind="person"
               size="sm"

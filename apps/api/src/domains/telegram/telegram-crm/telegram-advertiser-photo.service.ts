@@ -141,7 +141,7 @@ export class TelegramAdvertiserPhotoService {
             (peer) => nick(peer.username) === nick(row.telegramUsername),
           );
       const photo = same.find((peer) => stored(peer.photoUrl))?.photoUrl;
-      if (photo) await this.save(workspaceId, row.id, photo);
+      if (photo) await this.save(workspaceId, row, photo);
       else if (
         !row.telegramPhotoCheckedAt ||
         row.telegramPhotoCheckedAt < cutoff
@@ -172,6 +172,7 @@ export class TelegramAdvertiserPhotoService {
         where: {
           id: row.id,
           workspaceId,
+          telegramUsername: row.telegramUsername,
           telegramPhotoUrl: null,
           OR: [
             { telegramPhotoCheckedAt: null },
@@ -187,7 +188,9 @@ export class TelegramAdvertiserPhotoService {
           account.id,
           'sync',
           (handle) =>
-            handle.resolvePrivatePeerReference(nick(row.telegramUsername)!),
+            handle.resolvePrivatePeerReference(nick(row.telegramUsername)!, {
+              requirePhoto: true,
+            }),
         );
         const known = row.crmPeers.map(({ telegramUserId }) => telegramUserId);
         // Only downloaded bytes count: the public userpic address exists even when there is no photo.
@@ -195,9 +198,9 @@ export class TelegramAdvertiserPhotoService {
           stored(peer.photoUrl) &&
           (!known.length || known.includes(peer.telegramUserId))
         ) {
-          await this.save(workspaceId, row.id, peer.photoUrl!);
+          const saved = await this.save(workspaceId, row, peer.photoUrl!);
           // The CRM chat and lists read the peer: give it the real picture too.
-          if (known.length)
+          if (saved.count && known.length)
             await this.prisma.telegramCrmPeer.updateMany({
               where: { workspaceId, telegramUserId: peer.telegramUserId },
               data: { photoUrl: peer.photoUrl },
@@ -210,7 +213,11 @@ export class TelegramAdvertiserPhotoService {
         )
           continue;
         await this.prisma.telegramAdvertiser.updateMany({
-          where: { id: row.id, workspaceId },
+          where: {
+            id: row.id,
+            workspaceId,
+            telegramUsername: row.telegramUsername,
+          },
           data: { telegramPhotoCheckedAt: row.telegramPhotoCheckedAt },
         });
         next = now.getTime() + TELEGRAM_FAILURE_PAUSE_MS;
@@ -221,9 +228,15 @@ export class TelegramAdvertiserPhotoService {
     wait(next);
   }
 
-  private save(workspaceId: string, id: string, telegramPhotoUrl: string) {
+  /** Only while the client still has the username the photo was found by. */
+  private save(
+    workspaceId: string,
+    row: { id: string; telegramUsername: string | null },
+    telegramPhotoUrl: string,
+  ) {
+    const { id, telegramUsername } = row;
     return this.prisma.telegramAdvertiser.updateMany({
-      where: { id, workspaceId, telegramPhotoUrl: null },
+      where: { id, workspaceId, telegramUsername, telegramPhotoUrl: null },
       data: { telegramPhotoUrl },
     });
   }
