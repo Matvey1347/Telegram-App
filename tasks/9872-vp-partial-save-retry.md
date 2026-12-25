@@ -3,7 +3,7 @@ id: 9872
 title: "ВП: после частичного сохранения окно остаётся открытым для повтора"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9872
 depends: [9715]
 links: "#2031"
@@ -24,3 +24,5 @@ estimate: 1
 Приёмка: регрессионный тест в фоновом режиме падает без правки: ответ с частичным `saveReport` оставляет окно
 открытым, данные на месте, повтор отправляет те же данные; полный успех закрывает окно и очищает черновик, как
 раньше. Оба дизайна. Регрессии ВП из `docs/telegram/PUBLICATION_RELIABILITY.md` зелёные.
+
+Локальная приёмка: partial/retry проверены в классическом окне, V2 PromotionWizard и редакторе VP из календаря. В каждом окне данные остаются доступными для повтора с тем же payload; полный успех закрывает окно и очищает черновик. Также прошли регрессии due scheduler, managed reconciliation, VP lifecycle, publication send journal и Telegram transport из `PUBLICATION_RELIABILITY.md`. Статус accepting до проверки после деплоя.

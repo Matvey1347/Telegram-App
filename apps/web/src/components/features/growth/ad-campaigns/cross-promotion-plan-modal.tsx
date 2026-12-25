@@ -452,7 +452,8 @@ export function CrossPromotionPlanModal({
     const workspaceId = background?.workspaceId || localStorage.getItem("selected-workspace-id") || undefined;
     setSubmittingSchedule(true);
     try {
-      const execute = async () => {
+      // Resolves true only when every channel was confirmed by Telegram.
+      const execute = async (): Promise<boolean> => {
       setShowValidationErrors(false);
       setError("");
       const advertiserId =
@@ -587,13 +588,19 @@ export function CrossPromotionPlanModal({
         // same save can be repeated for the rest.
         const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
         if (report.partial) {
-          problem = { message: `Telegram did not confirm ${report.failed} of ${report.total} channel changes.` };
-          return;
+          problem = fail(`Telegram did not confirm ${report.failed} of ${report.total} channel changes.`);
+          return false;
         }
       }
       drafts.clearCurrentDraft();
+      return true;
       };
-      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => { await execute(); background.close(); });
+      // The window closes only after a full save; a partial one stays open with the entered data.
+      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => {
+        const complete = await execute();
+        if (complete) background.close();
+        return complete;
+      });
       else await execute();
     } catch (cause) {
       problem = fail(
