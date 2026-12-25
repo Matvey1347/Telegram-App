@@ -106,6 +106,12 @@ describe("v2 Analytics", () => {
     expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(/all time1,245 ₴/);
   });
 
+  it.each([["0.015", "0.04"], ["0.014", "0.02"], ["18102.385", "36,204.78"]])("rounds each investor's %s like the team page before adding", async (amount, total) => {
+    investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount, currency: "UAH" }) });
+    show();
+    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(`all time${total} ₴`);
+  });
+
   it("keeps /new when the investors row opens the team page", async () => {
     investors({ Ann: 1000 });
     show(<NewDesignNavigation active>{page}</NewDesignNavigation>);

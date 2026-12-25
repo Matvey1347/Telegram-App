@@ -48,7 +48,8 @@ export function AnalyticsInvestors() {
     return [{ id: memberId, name: member.user.name || member.user.email, invested: investments.total, money }];
   }).sort((a, b) => b.invested - a.invested);
   if (!investors.length) return null;
-  const total = investors.reduce((sum, { money }) => sum + Number(money.amount), 0);
+  // Each amount is rounded first, as its card on the team page shows it, so the row equals the sum of the cards.
+  const cents = investors.reduce((sum, { money }) => sum + Math.round(Number((Number(money.amount) * 100).toPrecision(15))), 0);
   const names = investors.map(({ name }) => name);
   const content = <>
     <span>
@@ -60,7 +61,7 @@ export function AnalyticsInvestors() {
         {names.length > FACES && `+${names.length - FACES} `}{ru ? "за всё время" : "all time"}
       </span>
     </span>
-    <b><Amount money={{ ...investors[0].money, amount: String(Math.round(total * 100) / 100) }} /></b>
+    <b><Amount money={{ ...investors[0].money, amount: String(cents / 100) }} /></b>
   </>;
   const className = `${styles.card} ${styles.investors}`;
   return workspacePathIsAllowed(TEAM, access)
