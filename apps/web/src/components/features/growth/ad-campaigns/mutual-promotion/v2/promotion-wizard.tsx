@@ -152,7 +152,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
       <PublisherChannels channels={channels} networks={networks} value={exits.publisherIds} onChange={act(setPublishers)} />
       {whenStep}
       <h4 className={styles.title}>{say("Пост партнёра", "The partner post")}</h4>
-      <PostStep exits={exits} mode={postMode} channel={channels.find(({ id }) => id === exits.publisherIds[0])} bot={wizardBot}
+      <PostStep exits={exits} mode={postMode} channel={channels.find(({ id }) => id === exits.publisherIds[0])} bot={wizardBot} timezone={timezone}
         onMode={act(setMode)} onPost={act((post) => setExits(withPost(exits, post)))} onExits={change} />
     </>,
     validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? (hasPost || postMode === "later" ? null : postMode === "bot"

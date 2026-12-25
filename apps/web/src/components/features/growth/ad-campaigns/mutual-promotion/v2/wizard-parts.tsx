@@ -67,3 +67,15 @@ export function Warning({ title, children, action, onAction }: { title: string; 
     {action && <div><button type="button" onClick={onAction}>{action}</button></div>}
   </div>;
 }
+
+/** Saved slots as chips inside a chip row: a taken one is shown but cannot be chosen. */
+export function SlotChips({ options, value, onPick }: {
+  options: readonly { time: string; taken: boolean; title: string }[]; value: string; onPick: (time: string) => void;
+}) {
+  const { say } = useCopy();
+  return <>{options.map(({ time, taken, title }) => {
+    const state = taken ? say("занят", "taken") : say("свободен", "free");
+    return <button key={time} type="button" aria-label={`${time}, ${state}`} aria-pressed={time === value} disabled={taken}
+      title={title || undefined} onClick={() => onPick(time)}>{time}<small>{state}</small></button>;
+  })}</>;
+}

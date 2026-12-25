@@ -80,7 +80,7 @@ function renderWhen(repeatable = true, locale: "en" | "ru" = "en", early: "AVAIL
 it("shows only slots free in every channel and offers to move from a taken one", async () => {
   const user = userEvent.setup(), last = renderWhen();
   expect(await screen.findByRole("alert")).toHaveTextContent("Sample ad");
-  expect(screen.getByRole("button", { name: "18:00" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^18:00/ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "Move to 20:00" }));
   expect(exitSlots(last()).map(({ time }) => time)).toEqual(["20:00", "20:00"]);
   expect(screen.getByText("The time is free.")).toBeVisible();
@@ -105,7 +105,7 @@ it("replaces the day and asks for no format when own channels are promoted", asy
 it("never offers a time that has passed, even if its slot is free", async () => {
   vi.setSystemTime(new Date("2030-01-10T19:00:00Z"));
   renderWhen(true, "en", "AVAILABLE");
-  expect(await screen.findByRole("button", { name: "20:00" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^20:00/ })).toBeVisible();
   // The chosen 18:00 is shown as an own time with a warning, not among the slots.
   expect(screen.queryByRole("button", { name: "Custom" })).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent("This time has passed");
@@ -129,4 +129,14 @@ it("shows the avatar of every channel in the per-channel settings", async () => 
   const headers = screen.getAllByText(/^Channel [ab]$/).map((title) => title.closest("header")).filter(Boolean);
   expect(headers).toHaveLength(2);
   for (const header of headers) expect(header!.querySelector("[aria-hidden]")).toHaveTextContent(/^C[AB]$/);
+});
+
+it("marks every saved slot free or taken and never lets a taken one be chosen", async () => {
+  const user = userEvent.setup(), last = renderWhen();
+  const free = await screen.findByRole("button", { name: /^20:00/ }), taken = screen.getByRole("button", { name: /^18:00/ });
+  expect(taken).toBeDisabled();
+  expect(taken).toHaveTextContent("taken");
+  expect(free).toHaveTextContent("free");
+  await user.click(free);
+  expect(exitSlots(last()).map(({ time }) => time)).toEqual(["20:00", "20:00"]);
 });

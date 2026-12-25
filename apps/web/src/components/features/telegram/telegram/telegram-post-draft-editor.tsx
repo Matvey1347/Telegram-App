@@ -62,6 +62,7 @@ export function TelegramPostDraftEditor({
   mediaNotice,
   mediaFooter,
   titleField = "visible",
+  previewFooter,
   textPlaceholder = "Write or edit the Telegram post…",
   previewDraft,
   onPreviewTextChange,
@@ -78,6 +79,8 @@ export function TelegramPostDraftEditor({
   mediaNotice?: string;
   mediaFooter?: ReactNode;
   titleField?: "visible" | "hidden";
+  /** Shown right under the preview, in its column. */
+  previewFooter?: ReactNode;
   textPlaceholder?: string;
   previewDraft?: TelegramSystemBotPostDraft;
   onPreviewTextChange?: (text: string) => void;
@@ -165,6 +168,7 @@ export function TelegramPostDraftEditor({
   return (
     <TelegramPostDraftEditorLayout
       preview={
+        <>
         <TelegramPostPreview
           channelTitle={channelTitle}
           channelPhotoUrl={channelPhotoUrl}
@@ -179,6 +183,8 @@ export function TelegramPostDraftEditor({
           captionLengthMax={4_096}
           messageLengthMax={4_096}
         />
+        {previewFooter}
+        </>
       }
       editor={
         <>

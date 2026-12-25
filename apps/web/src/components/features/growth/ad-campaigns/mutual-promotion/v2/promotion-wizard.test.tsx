@@ -206,17 +206,17 @@ it("starts from a free slot instead of the current minute and keeps a time chose
   const user = userEvent.setup();
   open("OWN_CHANNELS");
   await toTime(user, ["c"]);
-  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^21:01/ })).toHaveAttribute("aria-pressed", "true"));
   const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
   await user.click(days()[2]);
   // The suggestion follows the day while nobody chose a time.
-  await waitFor(() => expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "true"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^18:01/ })).toHaveAttribute("aria-pressed", "true"));
   await user.click(days()[1]);
-  await user.click(await screen.findByRole("button", { name: "21:01" }));
+  await user.click(await screen.findByRole("button", { name: /^21:01/ }));
   await user.click(days()[2]);
-  await waitFor(() => expect(screen.queryAllByRole("button", { name: "21:01" })).toHaveLength(1));
-  expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "false");
+  await waitFor(() => expect(screen.queryAllByRole("button", { name: /^21:01/ })).toHaveLength(1));
+  expect(screen.getByRole("button", { name: /^21:01/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^18:01/ })).toHaveAttribute("aria-pressed", "false");
 });
 
 it("offers the last free slot even when the time the form was created at is a free slot itself", async () => {
@@ -225,7 +225,7 @@ it("offers the last free slot even when the time the form was created at is a fr
   const user = userEvent.setup();
   open("OWN_CHANNELS");
   await toTime(user, ["c"]);
-  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^21:01/ })).toHaveAttribute("aria-pressed", "true"));
 });
 
 it("keeps the time and the per-channel times of a reopened draft", async () => {
@@ -245,8 +245,8 @@ it("keeps the time and the per-channel times of a reopened draft", async () => {
   await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await next(user, "Next: 1 channel");
   await next(user, "Next: 2 channels");
-  expect(await screen.findByRole("button", { name: "23:58" })).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByRole("button", { name: time })).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("button", { name: /^23:58/ })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: new RegExp(`^${time}`) })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByText("Different per channel"));
   expect(screen.getByLabelText("Time: Channel b")).toHaveValue(time);
   expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
@@ -258,11 +258,11 @@ it("stops suggesting once one channel got a time of its own", async () => {
   const user = userEvent.setup();
   open("OWN_CHANNELS");
   await toTime(user, ["b", "c"]);
-  await waitFor(() => expect(screen.getByRole("button", { name: "21:01" })).toHaveAttribute("aria-pressed", "true"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^21:01/ })).toHaveAttribute("aria-pressed", "true"));
   await user.click(screen.getByText("Different per channel"));
   fireEvent.change(screen.getByLabelText("Time: Channel c"), { target: { value: "09:15" } });
   await user.click(within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[2]);
-  expect(await screen.findByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "false");
+  expect(await screen.findByRole("button", { name: /^18:01/ })).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByLabelText("Time: Channel c")).toHaveValue("09:15");
 });
 
@@ -283,7 +283,9 @@ async function withRepeatByHand(user: UserEvent) {
   await suggests("21:01");
 }
 const day = (index: number) => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button")[index];
-const suggests = (time: string) => waitFor(() => expect(screen.getByRole("button", { name: time })).toHaveAttribute("aria-pressed", "true"));
+/** The time of the main publication: every repeat lists the slots of its own day below. */
+const main = () => within(screen.getByRole("group", { name: "Time" }));
+const suggests = (time: string) => waitFor(() => expect(main().getByRole("button", { name: new RegExp(`^${time}`) })).toHaveAttribute("aria-pressed", "true"));
 
 it("never moves the time of a repeat set by hand, even after the suggestion was the same", async () => {
   const user = userEvent.setup();
@@ -304,8 +306,8 @@ it("keeps the time set by hand when the repeat takes the place of the first day"
   await user.click(day(1));
   await user.click(day(4));
   await waitFor(() => expect(screen.getByText("Goes out on these days: 3")).toBeVisible());
-  expect(await screen.findByRole("button", { name: "12:01" })).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByRole("button", { name: "18:01" })).toHaveAttribute("aria-pressed", "true");
+  expect(await main().findByRole("button", { name: /^12:01/ })).toHaveAttribute("aria-pressed", "false");
+  expect(main().getByRole("button", { name: /^18:01/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("keeps the time copied from the last promotion although another slot is free", async () => {
@@ -313,6 +315,6 @@ it("keeps the time copied from the last promotion although another slot is free"
   const user = userEvent.setup();
   open("DIRECT_MUTUAL");
   await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
-  expect(await screen.findByRole("button", { name: "23:58" })).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByRole("button", { name: "12:00" })).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("button", { name: /^23:58/ })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: /^12:00/ })).toHaveAttribute("aria-pressed", "true");
 });
