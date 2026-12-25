@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Money } from "./v2/money";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
@@ -391,20 +391,24 @@ function useFinanceOverview(v2: boolean) {
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
     transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
     setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
-    settings, editor, deleting, remove, transactionMembers, saving, submit,
+    settings, editor, deleting, remove, transactionMembers, saving, submit, displayCurrency,
   };
 }
 
 export type FinanceOverview = ReturnType<typeof useFinanceOverview>;
 
-export function InternalFinanceOverview() {
+export type SaleWindowProps = { saleId: string; onClose: () => void; fallback: ReactNode };
+/** `saleWindow` comes from the host page, so Finance does not depend on Sales; it shows `fallback` for a deal that cannot be opened. */
+export type InternalFinanceOverviewProps = { saleWindow?: ComponentType<SaleWindowProps> };
+
+export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewProps) {
   const v2 = useIsV2();
   const model = useFinanceOverview(v2);
   const { editor, timezone, saving, categoryType, settings, allAccounts, accounts, categories, transactionMembers,
     setEditor, submit, deleting, setDeleting, remove } = model;
   return (
     <>
-      {v2 ? <Money model={model} /> : <ClassicOverview model={model} />}
+      {v2 ? <Money model={model} saleWindow={saleWindow} /> : <ClassicOverview model={model} />}
       <FinanceOverviewEditors
         v2={v2}
         editor={editor}

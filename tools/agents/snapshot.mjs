@@ -57,6 +57,18 @@ export function pruneSnapshots(dir, keep) {
     if (f.endsWith(".json") && !keep.includes(f)) unlinkSync(join(dir, f));
 }
 
+// Keeps only the newest stored snapshot (names sort by time) and the site data that matches it.
+// Run after a successful publish: the published file is the newest one, also when a pending
+// snapshot was published instead of a new one.
+export function keepNewestSnapshot(snapDir, siteData) {
+  if (!existsSync(snapDir)) return null;
+  const newest = readdirSync(snapDir).filter((f) => f.endsWith(".json")).sort().at(-1);
+  if (!newest) return null;
+  pruneSnapshots(snapDir, [newest]);
+  pruneSnapshots(siteData, [newest, "index.json"]);
+  return newest;
+}
+
 export function saveSnapshot(snap, dir = SNAP_DIR, { keep = [] } = {}) {
   mkdirSync(dir, { recursive: true });
   const name = `${snap.at.replaceAll(":", "-")}.json`;

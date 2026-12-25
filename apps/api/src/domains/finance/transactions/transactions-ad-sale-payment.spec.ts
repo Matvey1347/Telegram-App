@@ -110,6 +110,111 @@ function serviceFixture() {
 }
 
 describe('linked ad sale transactions', () => {
+  it('tells a deal without a name from a deal named «Ad sale»', () => {
+    const { transaction, payment } = fixture();
+    payment.sale.title = 'Ad sale';
+    expect(
+      getTransactionAdSalePayment(transaction as never),
+    ).not.toHaveProperty('untitled');
+    payment.sale.title = null as never;
+    expect(getTransactionAdSalePayment(transaction as never)).toMatchObject({
+      saleTitle: 'Ad sale',
+      untitled: true,
+    });
+  });
+
+  describe('client in the list', () => {
+    const view = 'adSales.sales.view';
+    const own = 'adSales.sales.editOwn';
+    const any = 'adSales.sales.editAny';
+    async function listed(
+      permissions: string[],
+      sale: Record<string, unknown> = {},
+      reversal = false,
+    ) {
+      const { transaction, payment } = fixture();
+      Object.assign(payment.sale, {
+        dealKind: 'LEADS',
+        advertiserNameSnapshot: '@Anna K.',
+        advertiserName: '@Anna old',
+        assignedMemberId: 'me',
+        ...sale,
+      });
+      if (reversal)
+        Object.assign(transaction, {
+          type: 'expense',
+          telegramAdSalePayment: null,
+          telegramAdSalePaymentReversal: payment,
+        });
+      const service = new TransactionsService(
+        {
+          transaction: { findMany: jest.fn(), count: jest.fn() },
+          $transaction: jest.fn().mockResolvedValue([[transaction], 1]),
+          $queryRaw: jest.fn().mockResolvedValue([]),
+        } as never,
+        {} as never,
+        {} as never,
+        { ensureSystemCategories: jest.fn() } as never,
+        {
+          require: jest
+            .fn()
+            .mockResolvedValue({ workspaceId: 'workspace', memberId: 'me' }),
+          can: jest.fn((_user: string, key: string) =>
+            Promise.resolve(permissions.includes(key)),
+          ),
+        } as never,
+      );
+      const item = (await service.findAll('user')).items[0];
+      return { item, whole: JSON.stringify(item) };
+    }
+
+    it.each([
+      ['a viewer of all sales', [view], 'other'],
+      ['an editor of any sale', [view, own, any], 'other'],
+      ['the member of the deal', [view, own], 'me'],
+    ])('is named for %s', async (_, permissions, assignedMemberId) => {
+      const { item } = await listed(permissions, { assignedMemberId });
+      expect(item.adSalePayment).toMatchObject({
+        client: 'Anna K.',
+        dealKind: 'LEADS',
+      });
+    });
+
+    it.each([
+      ['without access to sales', [], 'me', false],
+      ["for another member's deal", [view, own], 'other', false],
+      ['for a deal without a member', [view, own], null, false],
+      ["for a reversal of another member's deal", [view, own], 'other', true],
+    ])(
+      'is nowhere in the operation %s',
+      async (_, permissions, assignedMemberId, reversal) => {
+        const { item, whole } = await listed(
+          permissions,
+          { assignedMemberId },
+          reversal,
+        );
+        expect(item.adSalePayment?.kind).toBe(
+          reversal ? 'reversal' : 'payment',
+        );
+        expect(item.adSalePayment).not.toHaveProperty('dealKind');
+        expect(whole).not.toMatch(/anna/i);
+      },
+    );
+
+    it.each([
+      ['  ', 'Anna old'],
+      ['@@', 'Anna old'],
+      [null, 'Anna old'],
+      [' @ Anna K. ', 'Anna K.'],
+    ])(
+      'reads the saved name %p as %s',
+      async (advertiserNameSnapshot, client) => {
+        const { item } = await listed([view], { advertiserNameSnapshot });
+        expect(item.adSalePayment?.client).toBe(client);
+      },
+    );
+  });
+
   it('values linked allocations by payment date and unrecognized cash by ledger date', async () => {
     const { transaction, payment } = fixture();
     transaction.date = new Date('2026-10-24T12:00:00Z');
@@ -129,7 +234,16 @@ describe('linked ad sale transactions', () => {
       { require: async () => ({ workspaceId: 'workspace' }), can: async () => false } as never,
     );
 
+    Object.assign(transaction, {
+      description: 'Sales commission paid to Mary',
+      member: { user: { name: 'Mary' } },
+      mutualPromotionParticipant: null,
+      memberCompensationSettlement: { notes: null },
+    });
     const page = await service.findAll('user', { displayCurrency: 'UAH' });
+    expect(page.items[0].systemDescription).toBe(true);
+    expect(page.items[0]).not.toHaveProperty('memberCompensationSettlement');
+    expect(page.items[0]).not.toHaveProperty('mutualPromotionParticipant');
     expect(page.items[0].displayAmount).toEqual({ amount: '6600', currency: 'UAH' });
     expect(page.items[0].adSalePayment?.allocations[0]).toMatchObject({
       amount: 200, currency: 'PLN', displayAmount: { amount: '2000', currency: 'UAH' },

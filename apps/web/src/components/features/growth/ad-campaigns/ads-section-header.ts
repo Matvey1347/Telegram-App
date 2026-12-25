@@ -38,6 +38,13 @@ const headers: Record<
   },
 };
 
-export function adsSectionHeader(key: AdsSectionHeaderKey) {
-  return headers[key];
+const promotionRu = {
+  title: "ВП",
+  subtitle: "Взаимопиар с партнёрами, реклама своих каналов и папки.",
+  actionLabel: "Новое ВП",
+};
+
+/** `v2Ru`: the new design in Russian. The classic page keeps its header as it was. */
+export function adsSectionHeader(key: AdsSectionHeaderKey, v2Ru = false) {
+  return v2Ru && (key === "mutual-promotion" || key === "own-promotion") ? promotionRu : headers[key];
 }

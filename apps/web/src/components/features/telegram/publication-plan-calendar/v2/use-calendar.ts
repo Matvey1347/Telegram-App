@@ -12,7 +12,7 @@ import { combineCalendar, paymentOf, requestRanges, type Channel } from "./calen
 
 const staleTime = 300_000;
 
-export function useCalendar(days: string[], scheduleId: string) {
+export function useCalendar(days: string[], selected?: string) {
   const { workspace } = useAuth();
   const id = workspace?.id ?? "";
   const zone = useWorkspaceTimezone();
@@ -21,9 +21,12 @@ export function useCalendar(days: string[], scheduleId: string) {
   const channels = useQuery({
     queryKey: telegramChannelKeys.select(), queryFn: () => telegramChannelsApi.select(), staleTime, enabled: !!id,
   });
-  const plans = (schedules.data ?? []).filter(s => !scheduleId || s.id === scheduleId);
+  const options = schedules.data ?? [];
+  const main = options.find(s => s.isDefault) ?? [...options].sort((a,b) => b.assignedChannelsCount-a.assignedChannelsCount)[0];
+  const scheduleId = selected === "" ? "" : options.find(s => s.id === selected)?.id ?? main?.id ?? "";
+  const plans = options.filter(s => !scheduleId || s.id === scheduleId);
   const assigned = new Set(plans.flatMap(s => s.assignedChannelIds));
-  const visible: Channel[] = (channels.data ?? []).filter(c => scheduleId ? assigned.has(c.id) : c.isActive);
+  const visible: Channel[] = (schedules.data ? channels.data ?? [] : []).filter(c => scheduleId ? assigned.has(c.id) : c.isActive);
   const ids = visible.map(c => c.id).sort();
   const calendar = useQueries({
     queries: plans.filter(s => s.assignedChannelsCount > 0).flatMap(s =>
@@ -72,9 +75,9 @@ export function useCalendar(days: string[], scheduleId: string) {
     q.data?.slots.flatMap(({existingPlacement:a}) => {
       const payment = a && paymentOf(a);
       return payment ? [[a.id,payment] as const] : [];
-    }) ?? [])));
+    }) ?? [])), "overview");
   return {
-    result, channels: visible, allChannels: channels.data ?? [], schedules: schedules.data ?? [], displayCurrency, zone,
+    result, channels: visible, allChannels: channels.data ?? [], schedules: options, scheduleId, displayCurrency, zone,
     loading: all.some(q => q.isLoading), failed, partial: !failed && all.some(q => q.isError),
     refresh: () => [...all,...payments.filter(q=>q.isEnabled)].forEach(q => void q.refetch()),
   };

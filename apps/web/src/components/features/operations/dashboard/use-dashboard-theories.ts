@@ -12,6 +12,7 @@ import {
   getDashboardIntakeTest,
   getDashboardTheories,
   getDashboardTheoryEvidence,
+  reopenDashboardTheory,
   setDashboardTheoryStart,
 } from "@/lib/api";
 import { dashboardKeys } from "@/lib/query-keys";
@@ -34,9 +35,11 @@ function subscribeToMinutes(notify: () => void) {
 }
 
 /** Theory tests, the evidence of the selected one and its actions; shared by both designs. */
-export function useDashboardTheories({ evidence, period }: {
+export function useDashboardTheories({ evidence, period, latestWhenIdle = false }: {
   evidence?: Comparison["postcardTheory"];
   period: DashboardPeriod;
+  /** Without a running test, select the one that ended last instead of nothing. */
+  latestWhenIdle?: boolean;
 }) {
   const client = useQueryClient();
   const workspaceContext = useAppShellWorkspace();
@@ -53,12 +56,15 @@ export function useDashboardTheories({ evidence, period }: {
     queryFn: getDashboardTheories,
     staleTime: 300_000,
   });
-  const current = query.data?.tests.filter(
-    (t) => !t.endedOn && (!query.data.vpTestId || t.id === query.data.vpTestId),
-  ) ?? [];
+  // Every running test, or a reopened one would be in neither list. The VP test stays the default.
+  const vpFirst = (test: DashboardTheoryTests["tests"][number]) => Number(test.id !== query.data?.vpTestId);
+  const current = query.data?.tests.filter((t) => !t.endedOn).sort((a, b) => vpFirst(a) - vpFirst(b)) ?? [];
   const completed = query.data?.tests.filter((t) => t.endedOn) ?? [];
   const rows = tab === "active" ? current : completed;
-  const selected = rows.find((test) => test.id === selectedId) ?? rows[0];
+  const latest = latestWhenIdle && !current.length
+    ? completed.reduce<(typeof completed)[number] | undefined>((last, test) => !last || test.endedOn! > last.endedOn! ? test : last, undefined)
+    : undefined;
+  const selected = rows.find((test) => test.id === selectedId) ?? rows[0] ?? latest;
   const dateFrom = selected?.startedOn ?? period.dateFrom;
   const dateTo = selected?.endedOn ?? (selected ? today : period.dateTo);
   const different = dateFrom !== period.dateFrom || dateTo !== period.dateTo;
@@ -107,9 +113,19 @@ export function useDashboardTheories({ evidence, period }: {
       setTab("completed");
     },
   });
-  const busy = complete.isPending || save.isPending;
+  const reopen = useMutation({
+    mutationFn: (id: string) => reopenDashboardTheory(id),
+    onMutate: () => ({ workspaceId: workspace() }),
+    onSuccess: (test, _input, context) => {
+      if (workspace() !== context.workspaceId) return;
+      replaceTest(test);
+      setSelectedId(test.id);
+      setTab("active");
+    },
+  });
+  const busy = complete.isPending || save.isPending || reopen.isPending;
   return {
     query, today, tab, setTab, setSelectedId, end, setEnd, current, completed, rows, selected,
-    isVp, needsSelection, selection, selectedEvidence, start, setDraft, save, complete, busy,
+    isVp, needsSelection, selection, selectedEvidence, start, setDraft, save, complete, reopen, busy,
   };
 }
