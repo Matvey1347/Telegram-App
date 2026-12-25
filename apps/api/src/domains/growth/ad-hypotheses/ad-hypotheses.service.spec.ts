@@ -33,6 +33,7 @@ describe('AdHypothesesService', () => {
     $transaction: transaction,
     $queryRaw: queryRaw,
     adCampaignInviteLinkWindow: { findMany: windowFindMany },
+    adCampaignBotInviteLink: { findMany: async () => [] },
   };
 
   const workspaceService = {

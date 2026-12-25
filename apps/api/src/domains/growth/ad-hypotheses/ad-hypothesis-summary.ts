@@ -66,6 +66,7 @@ function campaignPending(campaign: any) {
       requestedCount:
         nullableNumber(campaign.analytics?.requestedCount) ??
         campaign.requestedCount,
+      botRequests: campaign.botRequests,
     }),
   );
 }
@@ -81,6 +82,7 @@ export function campaignAttributed(campaign: any) {
       requestedCount:
         nullableNumber(campaign.analytics?.requestedCount) ??
         campaign.requestedCount,
+      botRequests: campaign.botRequests,
       newSubscribers: campaign.newSubscribers,
     }),
   );

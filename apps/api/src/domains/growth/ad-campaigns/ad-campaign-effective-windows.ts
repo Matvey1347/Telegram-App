@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
+import { campaignBotRequestShares } from './bot-request-share';
 
 const startOf = (alias: Prisma.Sql) =>
   Prisma.sql`COALESCE(${alias}."startedAt", ${alias}."placementDate", ${alias}."createdAt")`;
@@ -56,6 +57,8 @@ type CampaignWithLinks = {
 export type CountedCampaign = {
   joinedCount?: number;
   requestedCount?: number;
+  /** Requests the system bot brought: they have no link of the campaign, so they are added on top. */
+  botRequests?: number;
   /** An effective window cuts the numbers, so link history does not describe them. */
   linksNarrowed?: boolean;
   /** Some counter is not known yet: no cost per subscriber can be shown. */
@@ -67,13 +70,18 @@ export type CountedCampaign = {
  * member limits and unknown counters applied, and the stored campaign totals
  * replaced with their sum. Summaries that add up link counters pass their
  * campaigns through here. A campaign without links keeps its stored totals.
+ * Requests of the system bot come separately, in `botRequests`.
  */
 export async function countCampaignLinks<C extends CampaignWithLinks>(
   prisma: PrismaService,
+  workspaceId: string,
   campaigns: C[],
 ): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
-  const effective = await loadEffectiveWindowIds(prisma, [...new Set(linked.map(({ id }) => id))]);
+  const [effective, botShares] = await Promise.all([
+    loadEffectiveWindowIds(prisma, [...new Set(linked.map(({ id }) => id))]),
+    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
+  ]);
   const windows = effective.size ? await prisma.adCampaignInviteLinkWindow.findMany({
     where: { id: { in: [...effective] } },
     select: {
@@ -83,7 +91,8 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   }) : [];
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
   return campaigns.map((campaign) => {
-    if (!campaign.inviteLinks?.length) return campaign;
+    const botRequests = botShares.get(campaign.id) ?? 0;
+    if (!campaign.inviteLinks?.length) return { ...campaign, botRequests };
     const counted = campaign.inviteLinks.map((link) => {
       const window = byLink.get(`${campaign.id}:${link.id}`);
       const { joined, pending } = campaignInviteWindowMetrics(
@@ -93,6 +102,7 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
     });
     return {
       ...campaign,
+      botRequests,
       inviteLinks: counted.map(({ link }) => link),
       joinedCount: counted.reduce((sum, { link }) => sum + link.joinedCount, 0),
       requestedCount: counted.reduce((sum, { link }) => sum + link.requestedCount, 0),

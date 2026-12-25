@@ -312,14 +312,14 @@ export class DashboardService {
         const spend = displaySpend && !displaySpend.rateUnavailable
           ? Number(displaySpend.amount)
           : null;
-        // The campaign list's rule: the links' counters, else the stored total.
+        // The campaign list's rule: the links' counters, else the stored total, plus the bot's requests.
         const linked = campaign.inviteLinks.length > 0;
         const joinedCount = linked
           ? sumInviteLinkJoinedSubscribers(campaign.inviteLinks)
           : Number(campaign.joinedCount || 0);
         const attributedCount = campaign.countsUnavailable
           ? null
-          : linked ? sumInviteLinkAttributedSubscribers(campaign.inviteLinks) : joinedCount;
+          : (linked ? sumInviteLinkAttributedSubscribers(campaign.inviteLinks) : joinedCount) + (campaign.botRequests ?? 0);
         const cpa =
           attributedCount && spend !== null ? spend / attributedCount : null;
         const campaignCurrency = String(campaign.currency || '').toUpperCase();

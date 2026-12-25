@@ -208,7 +208,7 @@ export class AdSystemHypothesesService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
-    return { requestedChannelIds, channels, networks, campaigns: await countCampaignLinks(this.prisma, campaigns) };
+    return { requestedChannelIds, channels, networks, campaigns: await countCampaignLinks(this.prisma, workspaceId, campaigns) };
   }
 
   async listPage(
@@ -247,7 +247,7 @@ export class AdSystemHypothesesService {
       }),
       this.prisma.adHypothesis.count({ where }),
     ]);
-    const manualRows = await countHypothesisCampaigns(this.prisma, storedRows);
+    const manualRows = await countHypothesisCampaigns(this.prisma, workspaceId, storedRows);
     const manualValuation = await this.valueCampaigns(
       workspaceId,
       query.displayCurrency,
@@ -267,10 +267,11 @@ export class AdSystemHypothesesService {
 /** The campaigns of these hypotheses, counted the way the campaign list counts them. */
 export async function countHypothesisCampaigns<H extends { campaigns?: Array<{ adCampaign: any }> }>(
   prisma: PrismaService,
+  workspaceId: string,
   hypotheses: H[],
 ): Promise<H[]> {
   const stored: any[] = hypotheses.flatMap((row) => (row.campaigns ?? []).map(({ adCampaign }) => adCampaign));
-  const counted = new Map((await countCampaignLinks(prisma, stored)).map((row) => [row.id, row]));
+  const counted = new Map((await countCampaignLinks(prisma, workspaceId, stored)).map((row) => [row.id, row]));
   return hypotheses.map((row) => ({
     ...row,
     campaigns: (row.campaigns ?? []).map((link) => ({ ...link, adCampaign: counted.get(link.adCampaign.id) })),

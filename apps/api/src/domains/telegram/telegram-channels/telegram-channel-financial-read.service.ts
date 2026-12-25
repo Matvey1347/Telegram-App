@@ -195,6 +195,7 @@ export class TelegramChannelFinancialReadService {
     }
     const countedCampaigns = await countCampaignLinks(
       this.prisma,
+      workspaceId,
       campaigns.map((campaign) => ({ ...campaign, inviteLinks: linksByCampaign.get(campaign.id) ?? [] })),
     );
     let rateSourcePromise: ReturnType<

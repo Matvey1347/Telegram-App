@@ -180,4 +180,34 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
     expect(new Set(result.cpas)).toEqual(new Set([null]));
     expect(result.dashboard.averageCPA).toBeNull();
   });
+
+  it.each([
+    ['with an effective window', true],
+    ['without a window', false],
+  ])('adds the requests the system bot brought to a campaign %s', async (_name, windowed) => {
+    const tracked = await campaign('2026-11-12');
+    await db.adCampaign.update({
+      where: { id: tracked.id },
+      data: { startedAt: new Date('2026-11-12T00:00:00Z'), endedAt: new Date('2026-11-14T00:00:00Z'), sourcePostViews: 1_000 },
+    });
+    const own = await link(tracked.id, 'own', 400, 100);
+    if (windowed) await window(tracked.id, own.id, { joinedCount: 0, pendingCount: 100, currentRequests: true, configurationToken: 'by-hand' });
+    const bot = await db.telegramInviteLink.create({
+      data: { workspaceId, telegramChannelId: channelId, name: 'bot', url: `https://t.me/+bot${tracked.id}`, createsJoinRequest: true },
+    });
+    await db.adCampaignBotInviteLink.create({ data: { adCampaignId: tracked.id, inviteLinkId: bot.id } });
+    await db.telegramInviteLinkSnapshot.createMany({
+      data: [['2026-11-11', 10], ['2026-11-13', 60]].map(([date, requestedCount]) => ({
+        workspaceId, telegramChannelId: channelId, inviteLinkId: bot.id, joinedCount: 0,
+        requestedCount: Number(requestedCount), syncedAt: new Date(`${date}T12:00:00Z`),
+      })),
+    });
+
+    const result = await shown();
+    const expected = windowed ? 150 : 550;
+    expect(result.campaigns).toBe(expected);
+    expect(new Set(result.totals)).toEqual(new Set([expected]));
+    for (const cpa of result.cpas) expect(cpa).toBeCloseTo(9_000 / expected, 6);
+    expect(result.dashboard.averageCPA).toBeCloseTo(9_000 / expected, 6);
+  });
 });

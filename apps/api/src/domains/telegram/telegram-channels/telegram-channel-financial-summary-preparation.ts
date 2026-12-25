@@ -37,6 +37,7 @@ type Campaign = {
   /** Counters as the campaign list shows them (countCampaignLinks). */
   inviteLinks?: Array<{ joinedCount: number; requestedCount: number }>;
   requestedCount?: number;
+  botRequests?: number;
   countsUnavailable?: boolean;
 };
 

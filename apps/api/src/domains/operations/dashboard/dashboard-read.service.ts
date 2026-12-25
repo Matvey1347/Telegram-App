@@ -252,7 +252,7 @@ export class DashboardReadService {
               },
               promo: { select: { title: true } },
             },
-          }).then((rows) => countCampaignLinks(this.prisma, rows))
+          }).then((rows) => countCampaignLinks(this.prisma, workspaceId, rows))
         : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({

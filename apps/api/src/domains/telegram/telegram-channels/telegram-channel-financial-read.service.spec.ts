@@ -151,6 +151,7 @@ describe('TelegramChannelFinancialReadService', () => {
   it('uses linked ledger transactions for purchase price, ad spend, and revenue', async () => {
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValue([]),
+      adCampaignBotInviteLink: { findMany: async () => [] },
       adCampaign: {
         findMany: jest.fn().mockResolvedValue([
           {
