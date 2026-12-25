@@ -215,7 +215,7 @@ it("shows a channel as a circle: its photo alone, letters only while there is no
   expect(css).toMatch(/\.avatar > div \{[^}]*border-radius: 50%;/);
   // In every v2 avatar the placeholder goes away under a photo.
   const shared = readFileSync(resolve(__dirname, "../../../../../app/(internal)/nexeloq-v2/components.css"), "utf8");
-  expect(shared).toMatch(/\[data-entity-avatar="photo"\] \{ background: none; \}/);
+  expect(shared).toMatch(/\[data-entity-avatar="photo"\] \{ border: 0; background: none; \}/);
   expect(shared).toMatch(/\[data-entity-avatar="photo"\] > div \{ display: none; \}/);
 });
 
