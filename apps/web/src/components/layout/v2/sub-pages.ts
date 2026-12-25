@@ -11,11 +11,6 @@ export type SubPage = {
 
 /** Pages inside a menu section, keyed by the section route. Addresses are the ones the pages already use. */
 const SUB_PAGES: Record<string, readonly SubPage[]> = {
-  "/telegram-channels": [
-    { id: "channels", label: "navigation.sub.channels", href: "/telegram-channels?tab=channels" },
-    { id: "networks", label: "navigation.sub.networks", href: "/telegram-channels?tab=networks" },
-    { id: "accounts", label: "navigation.sub.accounts", href: "/telegram-channels?tab=accounts" },
-  ],
   "/telegram-posts": [
     { id: "ai-posting", label: "navigation.aiPosting", href: "/telegram-posts?postView=ai-posting" },
     { id: "calendar", label: "navigation.sub.postCalendar", href: "/telegram-posts?postView=calendar" },
@@ -34,6 +29,12 @@ const SUB_PAGES: Record<string, readonly SubPage[]> = {
   ],
 };
 
+/**
+ * Sections whose own tabs already give every page: one menu item, no list under it.
+ * The three tabs of the resources page share the access rule of the section, so its first tab opens for everyone who sees the item.
+ */
+export const SECTION_ENTRY: Readonly<Record<string, string>> = { "/telegram-channels": "/telegram-channels?tab=channels" };
+
 export const ADS_SECTION_IDS = ["campaigns", "hypotheses", "promo", "mutual-promotion", "own-promotion"] as const;
 
 export function subPagesFor(section: string, { effectivePermissionKeys }: NavigationAccess): readonly SubPage[] {
@@ -50,7 +51,6 @@ export function activeSubPage(
   params: Pick<URLSearchParams, "get">,
   rememberedAds: string,
 ): string | null {
-  if (section === "/telegram-channels") return pathname === section ? params.get("tab") ?? "channels" : null;
   if (section === "/ad-campaigns") {
     const ads = ADS_SECTION_IDS.find((id) => id === params.get("section")) ?? rememberedAds;
     return ads === "own-promotion" ? "mutual-promotion" : ads;

@@ -1,13 +1,17 @@
+"use client";
+
 import { Skeleton } from "@/components/ui/primitives";
+import { useWindowText } from "./use-window-text";
 
 export function ChannelDynamicsSkeleton() {
+  const { say } = useWindowText();
   return (
     <div
       role="status"
-      aria-label="Loading channel dynamics"
+      aria-label={say("channelWindows.loadingDynamics")}
       className="space-y-3"
     >
-      <span className="sr-only">Loading channel dynamics</span>
+      <span className="sr-only">{say("channelWindows.loadingDynamics")}</span>
       <div className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-3">
         <Skeleton className="h-3 w-28" />
         <Skeleton className="mt-3 h-5 w-36" />

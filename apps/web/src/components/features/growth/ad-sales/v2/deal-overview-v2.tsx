@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "@/components/navigation/link";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Trash2 } from "lucide-react";
 import { CrmClientField } from "@/components/features/growth/crm/crm-client-field";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -9,6 +10,8 @@ import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/v2/primitives";
+import { workspaceMembersApi } from "@/lib/api";
+import { memberKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AdSaleDealPlacementActions } from "../ad-sale-deal-placement-actions";
 import { useDealText } from "../../use-deal-text";
@@ -33,7 +36,20 @@ export function DealOverviewV2(props: DealOverviewProps) {
   const payments = useRef<HTMLDivElement>(null);
   // A sale is a list item with richer relations; the list helpers read only the shared fields.
   const listed = sale as unknown as Parameters<typeof adSaleClientLabel>[0];
-  const client = props.selectedClient?.displayName || adSaleClientLabel(listed);
+  // The head and the client row show what Save will write: the draft, not the stored deal.
+  const picked = props.pickedAdvertiser?.id === props.selectedAdvertiserId ? props.pickedAdvertiser : null;
+  const client = (() => {
+    const id = props.selectedAdvertiserId;
+    if (id && id === sale.advertiserId) return props.selectedClient?.displayName || adSaleClientLabel(listed);
+    if (id && picked) return picked.displayName || picked.telegramUsername || props.buyerContact;
+    const typed = props.buyerContact.trim().replace(/^@+/, "");
+    return typed || (sale.advertiserId ? (ru ? "Клиент не выбран" : "No client") : adSaleClientLabel(listed));
+  })();
+  const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
+  const storedSeller = sale.sellerMemberId ?? sale.assignedMemberId ?? "";
+  const seller = props.sellerMemberId === storedSeller
+    ? sale.sellerMember?.name ?? sale.assignedMember?.name
+    : members.data?.find((member) => member.id === props.sellerMemberId)?.user.name ?? (ru ? "без продавца" : "Unassigned");
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);
   const owed = !sale.financeSkipped && !props.freeDeal && sale.status !== "CANCELLED" && outstanding > 0;
@@ -56,7 +72,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
         <CrmClientField
           contact={props.buyerContact}
           selectedAdvertiserId={props.selectedAdvertiserId}
-          selectedClient={props.selectedClient}
+          selectedClient={picked ?? props.selectedClient}
           onContactChange={props.onBuyerContact}
           onTelegramChange={() => undefined}
           onSelect={props.onSelectAdvertiser}
@@ -73,7 +89,7 @@ export function DealOverviewV2(props: DealOverviewProps) {
       {/* Hidden, not unmounted: the payment form keeps its typed draft. */}
       <div hidden={editing} className="space-y-5">
         <header className="space-y-1 text-center">
-          <h3 className="text-[17px] font-[640]">{client}</h3>
+          <h3 className="text-[17px] font-[640] [overflow-wrap:anywhere]">{client}</h3>
           <p className="text-[32px] font-bold tabular-nums"><DisplayMoneyAmounts amounts={value} /></p>
           <PaymentStatus sale={listed} ru={ru} />
           {owed && received > 0 && <p className="text-sm text-neutral-500">
@@ -112,9 +128,9 @@ export function DealOverviewV2(props: DealOverviewProps) {
         <button type="button" onClick={() => setEditing(true)}
           className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-neutral-800 px-4 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block font-[640]">{ru ? "Клиент" : "Client"}: {client}</span>
+            <span className="block font-[640] [overflow-wrap:anywhere]">{ru ? "Клиент" : "Client"}: {client}</span>
             <span className="block text-sm text-neutral-500">
-              {[props.leadFields ? (ru ? "заявки" : "leads") : origin, sale.sellerMember?.name ?? sale.assignedMember?.name].filter(Boolean).join(" · ")}
+              {[props.leadFields ? (ru ? "заявки" : "leads") : origin, seller].filter(Boolean).join(" · ")}
             </span>
           </span>
           <ChevronRight size={18} aria-hidden="true" />

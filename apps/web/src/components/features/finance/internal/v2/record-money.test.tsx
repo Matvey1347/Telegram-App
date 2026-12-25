@@ -21,7 +21,8 @@ beforeEach(() => {
     <RecordMoney open accounts={accounts} members={[]} categories={loaded} onSubmit={submit} onClose={vi.fn()} />
   </QueryClientProvider>;
   const { rerender } = render(ui());
-  // The window opens before the categories arrive.
+  // The window opens before the categories arrive, with an empty amount instead of 0.
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
   type("Amount", "7");
   rerender(ui(categories));
 });
@@ -66,8 +67,10 @@ it("records an income without the expense's category, and a transfer into the in
   expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(50);
   fireEvent.click(screen.getByRole("button", { name: /Bank/ }));
   fireEvent.click(screen.getByRole("button", { name: "Record income" }));
-  expect(await screen.findByRole("alert")).toBeInTheDocument();
-  expect(submit).not.toHaveBeenCalled();
+  // An income starts with its own first category, never with the one left on the expense.
+  await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({
+    type: "income", amount: 50, accountId: "Bank", categoryId: "gift",
+  })));
 
   tab("Transfer");
   expect(pressed("To account")).toContain("Bank");
