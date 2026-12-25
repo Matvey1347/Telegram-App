@@ -57,6 +57,22 @@ export function nextPostImportStart(owner: string | symbol) {
   return () => starts.get(owner) === start;
 }
 
+const storedListeners = new Map<string, Set<() => void>>();
+
+/** Tells the windows that show `key` that an import was stored for it by a window that is not on the screen. */
+export function announceStoredPostImport(key: string) {
+  for (const listener of storedListeners.get(key) ?? []) listener();
+}
+
+export function onStoredPostImport(key: string, listener: () => void) {
+  const listeners = storedListeners.get(key) ?? new Set<() => void>();
+  storedListeners.set(key, listeners.add(listener));
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) storedListeners.delete(key);
+  };
+}
+
 /** Forgets the own imports of `owner` and of its parts ("owner:part"), stored or only being started. */
 export function forgetOwnPostImports(
   workspaceId: string,
