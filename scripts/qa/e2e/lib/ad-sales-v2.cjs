@@ -43,7 +43,7 @@ async function sellAdV2(ctx, { advertiser, channelTitles, dates, paidDay, total 
   await window.getByLabel('Payment time').fill('09:00');
   await next('Next');
   await question('Where is the post?');
-  await window.getByRole('radio', { name: /^Add later/ }).click();
+  // No post is taken: the sale is recorded without one and the post is added later in the deal.
   await next('Next');
   await next('Record the sale');
   const sale = await eventually(() => readSale(ctx, advertiser), (value) => value?.payments.length === 1, 'v2 checkout sale and receipt');
