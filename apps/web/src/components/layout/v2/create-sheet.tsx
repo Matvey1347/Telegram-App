@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import Link from "@/components/navigation/link";
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "@/providers/i18n-provider";
@@ -20,9 +20,9 @@ export function CreateSheet({ open, actions, onClose, id = "v2-create", title, c
   const { t } = useI18n();
   const openWindow = useCreateWindow();
   const heading = title ?? t("navigation.create");
-  // Declared before the panel takes the focus: this is the button that opened the menu.
+  // A layout effect runs before the panel takes the focus: this is still the button that opened the menu.
   const opener = useRef<HTMLElement | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }, [open]);
   const panelRef = useSlidePanel<HTMLDivElement>(open, onClose);
