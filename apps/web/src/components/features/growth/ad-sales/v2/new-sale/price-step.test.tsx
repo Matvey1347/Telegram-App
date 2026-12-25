@@ -1,6 +1,8 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
+import ruCommon from "@/i18n/locales/ru/common";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import type { AdSaleLeadPricing } from "../../ad-sale-lead-fields";
 import { LeadStep, PriceStep } from "./price-step";
@@ -59,6 +61,15 @@ it("asks for the sum when the price list has no price for the format", () => {
   renderWithI18n(<PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} onEdit={vi.fn()} />);
   expect(screen.getByText("The price list has no price for this format: enter the sum.")).toBeVisible();
   expect(screen.queryByText(/By the price list/)).toBeNull();
+});
+
+it("says in Russian that the price could not be counted, not the English text of the request", () => {
+  const sale = { advertiserContact: "", quotePreview: { hasResolvedQuote: false, errors: ["Could not refresh channel prices. Please try again."] }, paymentCurrency: "UAH", placements: [],
+    productsByChannelId: {}, commonFormats: [], networkPricing: { mode: "total", totalPrice: "", recommendedTotal: 0, setTotalPrice: vi.fn() } } as unknown as NewSale;
+  render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}>
+    <PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} onEdit={vi.fn()} /></I18nProvider>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Не удалось посчитать цену.");
+  expect(screen.queryByText(/Could not refresh/)).toBeNull();
 });
 
 it("reads hryvnias in the Russian review as «грн», for a regular sale and for leads", () => {
