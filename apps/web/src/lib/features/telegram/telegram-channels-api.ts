@@ -696,12 +696,17 @@ export function createTelegramChannelsApi({
               payload,
             )
           ).data,
-    /** `onlyUnpublished`: refuse if the post has gone out since the caller read it. */
-    deleteManagedPost: async (channelId: string, postId: string, options?: { onlyUnpublished?: boolean }) =>
+    deleteManagedPost: async (channelId: string, postId: string) =>
       (
         await api.delete<TelegramManagedPost>(
           `/telegram-channels/${channelId}/managed-posts/${postId}`,
-          { params: options },
+        )
+      ).data,
+    /** Refuses a post that has gone out. An API without this address deletes nothing (404). */
+    deleteUnpublishedManagedPost: async (channelId: string, postId: string) =>
+      (
+        await api.delete<TelegramManagedPost>(
+          `/telegram-channels/${channelId}/managed-posts/${postId}/unpublished`,
         )
       ).data,
     deleteManagedPosts: async (

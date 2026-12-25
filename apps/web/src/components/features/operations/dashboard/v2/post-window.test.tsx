@@ -5,7 +5,7 @@ import type { DayItem } from "./day-calendar-model";
 import { PostWindow } from "./post-window";
 
 const access = vi.hoisted(() => ({ isOwner: true, permissionKeys: [] as string[] }));
-const api = vi.hoisted(() => ({ managedPost: vi.fn(), scheduleManagedPost: vi.fn(), deleteManagedPost: vi.fn() }));
+const api = vi.hoisted(() => ({ managedPost: vi.fn(), scheduleManagedPost: vi.fn(), deleteUnpublishedManagedPost: vi.fn() }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws", access } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => null, useI18n: () => ({ t: (key: string) => key, locale: "en", ensureNamespaces: async () => undefined }) }));
 vi.mock("@/lib/api", () => ({ telegramChannelsApi: api, telegramAdSalesApi: {} }));
@@ -29,7 +29,7 @@ beforeEach(() => {
   Object.assign(access, { isOwner: true, permissionKeys: [] });
   api.managedPost.mockReset().mockResolvedValue({ id: "p1", text: "Green tea at five", imageUrls: [], mediaItems: [] });
   api.scheduleManagedPost.mockReset().mockResolvedValue({});
-  api.deleteManagedPost.mockReset().mockResolvedValue({});
+  api.deleteUnpublishedManagedPost.mockReset().mockResolvedValue({});
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -49,10 +49,10 @@ describe("post window of the day board", () => {
   it("deletes only after a second press", async () => {
     const close = show();
     fireEvent.click(screen.getByRole("button", { name: "Delete post" }));
-    expect(api.deleteManagedPost).not.toHaveBeenCalled();
+    expect(api.deleteUnpublishedManagedPost).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     await waitFor(() => expect(close).toHaveBeenCalled());
-    expect(api.deleteManagedPost).toHaveBeenCalledWith("city", "p1", { onlyUnpublished: true });
+    expect(api.deleteUnpublishedManagedPost).toHaveBeenCalledWith("city", "p1");
   });
 
   it("stays open and says why when the move is refused", async () => {

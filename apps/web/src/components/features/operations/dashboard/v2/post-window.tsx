@@ -66,7 +66,7 @@ export function PostWindow({ item, channel, timezone, now, ru, close }: {
   const remove = useMutation({
     retry: false,
     // The board may be old: the server keeps the row of a post that has gone out meanwhile.
-    mutationFn: () => telegramChannelsApi.deleteManagedPost(channelId, postId, { onlyUnpublished: true }),
+    mutationFn: () => telegramChannelsApi.deleteUnpublishedManagedPost(channelId, postId),
     onSuccess: close,
     onSettled: settle,
   });
