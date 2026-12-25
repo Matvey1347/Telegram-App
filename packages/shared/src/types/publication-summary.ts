@@ -4,6 +4,7 @@ export type PublicationSummaryChannel = {
   title: string;
   photoUrl: string | null;
   currentSubscribersCount: number | null;
+  isTest: boolean;
   /** Its publications open only when the workspace can post there. */
   canPostMessages: boolean;
   drafts: number;

@@ -29,7 +29,7 @@ vi.mock("@/providers/i18n-provider", () => {
 });
 
 const channel = (id: string, over: Partial<PublicationSummaryChannel> = {}): PublicationSummaryChannel => ({
-  id, title: `Канал ${id}`, photoUrl: null, currentSubscribersCount: 1, canPostMessages: true,
+  id, title: `Канал ${id}`, photoUrl: null, currentSubscribersCount: 1, canPostMessages: true, isTest: false,
   drafts: 0, scheduledByBot: 0, scheduledByBotUntil: null, scheduledInTelegram: 0, scheduledUnknown: 0, ...over,
 });
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -105,6 +105,15 @@ describe("publications summary", () => {
       show({ channels: [channel("a", { currentSubscribersCount: 9 }), channel("b", { currentSubscribersCount: 5 }), channel("c")] });
       expect((await rows()).map((text) => text?.match(/Канал (\w)/)?.[1])).toEqual(["c", "b", "a"]);
     } finally { shared.mockImplementation(real); }
+  });
+
+  it("keeps test channels from changing the order of the channels on Today", async () => {
+    mocks.listOptions.mockResolvedValue([
+      { id: "a", channels: [{ id: "x" }, { id: "test" }] },
+      { id: "b", channels: [{ id: "y" }] },
+    ]);
+    show({ channels: [channel("x", { currentSubscribersCount: 100 }), channel("test", { currentSubscribersCount: 1000, isTest: true }), channel("y", { currentSubscribersCount: 500 })] });
+    expect((await rows()).map((text) => text?.match(/Канал (\w+)/)?.[1])).toEqual(["y", "x", "test"]);
   });
 
   it("hides the prices once the right is taken away, also when the refresh fails", async () => {

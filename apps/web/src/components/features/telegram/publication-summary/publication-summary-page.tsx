@@ -85,7 +85,10 @@ function PublicationSummary() {
   });
   const online = useSyncExternalStore(watchOnline, isOnline, () => true);
   const loaded = summary.data?.channels;
-  const { channels, settling } = useChannelOrder(useMemo(() => loaded ?? [], [loaded]));
+  const normal = useMemo(() => (loaded ?? []).filter((channel) => !channel.isTest), [loaded]);
+  const tests = useMemo(() => (loaded ?? []).filter((channel) => channel.isTest), [loaded]);
+  const { channels: ordered, settling } = useChannelOrder(normal);
+  const channels = [...ordered, ...tests];
   // Prices need the right as it is now and a server that can still take them back: offline, a paused
   // or a failed refresh would leave them on screen for as long as the page stays open.
   const fresh = online && summary.fetchStatus !== "paused" && !summary.isError;

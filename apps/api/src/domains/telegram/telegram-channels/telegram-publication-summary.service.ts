@@ -85,6 +85,7 @@ export class TelegramPublicationSummaryService {
           title: channel.title,
           photoUrl: channel.photoUrl ?? null,
           currentSubscribersCount: channel.currentSubscribersCount ?? null,
+          isTest: channel.isTest,
           canPostMessages: channel.canPostMessages,
           drafts: row?.drafts ?? 0,
           scheduledByBot: row?.scheduledByBot ?? 0,
