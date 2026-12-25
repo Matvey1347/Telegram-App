@@ -65,3 +65,15 @@ export function localStandTelegramApp(
     apiHash: environment.TELEGRAM_API_HASH?.trim(),
   };
 }
+
+/**
+ * Whether any account is named at all, however the rest of the settings look. What closes because of the list
+ * must not reopen when the stand itself is described wrongly.
+ */
+export function localReadonlyMtprotoConfigured(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return Boolean(
+    environment.TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS?.trim(),
+  );
+}

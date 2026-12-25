@@ -95,4 +95,22 @@ describe('Telegram transport guard', () => {
         }),
       ).toThrow(ServiceUnavailableException);
   });
+
+  it.each([
+    ['no DATABASE_ENV', {}],
+    ['a remote database', { DATABASE_URL: 'postgresql://db.example/x' }],
+    ['a list without numeric ids', { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '@name' }],
+  ])('keeps the dev bot silent while accounts are listed, also with %s', (_name, change) => {
+    expect(() =>
+      assertTelegramTransportEnabled(
+        {
+          TELEGRAM_TRANSPORT_DISABLED: 'true',
+          TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot',
+          TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001',
+          ...change,
+        },
+        { token: 'local-bot', method: 'sendMessage', chatId: '42' },
+      ),
+    ).toThrow(ServiceUnavailableException);
+  });
 });
