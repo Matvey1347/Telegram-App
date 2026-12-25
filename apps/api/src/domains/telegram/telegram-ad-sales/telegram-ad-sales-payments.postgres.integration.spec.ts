@@ -19,8 +19,9 @@ import { TelegramAdSalePaymentDeletionService } from './telegram-ad-sale-payment
 import { payLeads } from './telegram-ad-sales-lead-payments';
 import { updatePlacement } from './telegram-ad-sales-placement-editing';
 import { updatePaymentNotes } from './telegram-ad-sale-payment-write';
+import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 
-const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
+const connectionString = resolveAdSalesTestDatabaseUrl();
 const integration = connectionString ? describe : describe.skip;
 
 function rendezvous(total = 2) {

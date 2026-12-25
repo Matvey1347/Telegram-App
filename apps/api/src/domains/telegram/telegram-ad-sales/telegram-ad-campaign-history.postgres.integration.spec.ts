@@ -1,9 +1,8 @@
 import { Client } from 'pg';
 import { readCampaignHistory } from './telegram-ad-campaign-history';
+import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 
-const databaseUrl =
-  process.env.AD_SALES_TEST_DATABASE_URL ??
-  (process.env.CI === 'true' ? process.env.DATABASE_URL : undefined);
+const databaseUrl = resolveAdSalesTestDatabaseUrl();
 const integration = databaseUrl ? describe : describe.skip;
 
 integration('PostgreSQL advertiser campaign history', () => {
