@@ -271,8 +271,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
 
 const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
 
-// Claude Code writes these when connectors finish loading.
-const TOOL_LIST = new Set(["deferred_tools_delta", "mcp_instructions_delta"]);
+// Claude Code writes this when the connector tools finish loading.
+const TOOL_LIST = "deferred_tools_delta";
 export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
@@ -286,8 +286,8 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
     // The size of the first request in the file, or of the second one when the list
     // of connector tools arrived between them: it adds about 32k to every thread
     // before any work (#10000). A compaction or a resume goes on in the same file, so
-    // this stays the session's real start. 0 when the first request has no usage: a
-    // later, larger one must not stand in for it.
+    // this stays the session's real start. 0 when the request it is taken from has no
+    // usage: another one must not stand in for it.
     let start = null;
     let firstId = null;
     let toolsArrived = false;
@@ -297,14 +297,14 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       if (!prompt && j.type === "user") prompt = firstText(j.message?.content).slice(0, 2500);
       const u = j.message?.usage;
       // Read before the date filter: a long session starts outside the period.
-      if (!started && start !== null && j.type === "attachment" && TOOL_LIST.has(j.attachment?.type)) toolsArrived = true;
+      if (!started && start !== null && j.type === "attachment" && j.attachment?.type === TOOL_LIST) toolsArrived = true;
       if (!started && j.type === "assistant" && j.message?.model !== "<synthetic>") {
         const size = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
         const request = j.message?.id ?? j.uuid;
         if (start === null) [start, firstId] = [size, request];
         else if (request !== firstId) {
           started = true;
-          if (toolsArrived && start > 0) start = Math.max(start, size);
+          if (toolsArrived && start > 0) start = size;
         }
       }
       if (j.type !== "assistant" || !u) continue;

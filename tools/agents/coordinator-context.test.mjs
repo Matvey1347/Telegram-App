@@ -147,12 +147,14 @@ test("the start is taken once the tool list has arrived, whichever command asks"
   // The evening of 2026-12-25: coordinators were told to hand off at 163k after 8 and 16 minutes.
   assert.deepEqual(limits(tools(), request(1, 52_000), tools(), request(2, 95_000), request(3, 163_000)), []);
   assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 80_000), request(3, 181_000)), [180_000]);
-  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), request(2, 80_000), request(3, 181_000)), [180_000]);
+  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), request(2, 80_000), request(3, 181_000)), [152_000], "connector instructions alone are not the tool list");
+  assert.deepEqual(limits(request(1, 52_000), tools("mcp_instructions_delta"), tools(), request(2, 80_000), request(3, 181_000)), [180_000]);
   assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), request(3, 181_000)), [152_000], "files read at once are work, not start");
   assert.deepEqual(limits(request(1, 52_000), request(2, 80_000), tools(), request(3, 120_000), request(4, 181_000)), [152_000], "a later list does not move the start");
   assert.deepEqual(limits(request(1, 52_000), request(1, 52_000), tools(), request(1, 52_000), request(2, 80_000), request(3, 181_000)), [180_000], "one request is written as several lines");
   assert.deepEqual(limits(request(1, 0), tools(), request(2, 120_000), request(3, 150_000)), [100_000], "an unknown first request stays unknown");
-  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 0), request(3, 160_000)), [152_000]);
+  assert.deepEqual(limits(request(1, 52_000), tools(), request(2, 0), request(3, 151_000)), [100_000], "an unknown second request leaves the start unknown");
+  assert.deepEqual(limits(request(1, 80_000), tools(), request(2, 60_000), request(3, 170_000)), [160_000], "the second request is the start even when it is smaller");
 });
 
 test("a first request of unknown size is not replaced by a later one: the plain limit stays", (t) => {
