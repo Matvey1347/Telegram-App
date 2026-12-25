@@ -40,6 +40,10 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
+import {
+  currentAdSalesProduct,
+  soldAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -443,13 +447,13 @@ export class TelegramAdSalesCheckoutService {
     }
 
     const productById = new Map(
-      products.map((item) => [item.id, item] as const),
+      products.map((item) => [item.id, currentAdSalesProduct(item)] as const),
     );
     const postById = new Map(posts.map((item) => [item.id, item] as const));
     const networkById = new Map(
       networks.map((item) => [item.id, item] as const),
     );
-    for (const placement of dto.placements) {
+    const soldProducts = dto.placements.map((placement) => {
       const product = placement.telegramAdProductId
         ? productById.get(placement.telegramAdProductId)
         : null;
@@ -486,7 +490,8 @@ export class TelegramAdSalesCheckoutService {
           'Selected network does not contain chosen channel',
         );
       }
-    }
+      return soldAdSalesProduct(product, placement.topDurationMinutes);
+    });
 
     const agreedPrices = checkoutAgreedPrices(dto);
     if (payment) assertFitsMoneyColumns([payment.amount]);
@@ -617,9 +622,7 @@ export class TelegramAdSalesCheckoutService {
 
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
-            const product = input.telegramAdProductId
-              ? productById.get(input.telegramAdProductId)
-              : null;
+            const product = soldProducts[inputIndex];
             const scheduledAt = new Date(input.scheduledAt);
             const linkedPublishedAt = input.telegramPostId
               ? (postById.get(input.telegramPostId)?.postDate ?? null)
