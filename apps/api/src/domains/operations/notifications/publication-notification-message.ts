@@ -218,6 +218,8 @@ export function manualGenerationReportLines(
 
 /** Telegram drops entities after the hundredth: a longer list keeps channel avatars and loses the line icons. */
 const MAX_CHANNELS_WITH_ICONS = 9;
+/** Beyond this even a heading and a quote per channel are too many: one line per channel. */
+const MAX_CHANNELS_WITH_QUOTES = 17;
 
 /** One report for several channels: totals on top, then every channel with its own expandable quote. */
 export function autopilotCombinedReportLines(
@@ -257,7 +259,14 @@ export function autopilotCombinedReportLines(
           line(`Общее планирование · ${reportCost(money((m) => m.costBreakdown?.shared), sum((m) => m.costBreakdown?.unknownByBucket.shared ?? 0))}`),
         ]
       : []),
-    ...items.flatMap(({ channel, metrics, postsHref }) => [
+    ...items.flatMap(({ channel, metrics, postsHref }) => items.length > MAX_CHANNELS_WITH_QUOTES ? [{
+      text: `${channel.title} · ${metrics.generated} · +${metrics.scheduled} в расписании · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`,
+      quote: true,
+      parts: [
+        { text: channel.title, href: postsHref },
+        { text: ` · ${metrics.generated} · +${metrics.scheduled} в расписании · ${reportCost(metrics.totalCost, metrics.unknownCosts)}` },
+      ],
+    }] : [
       // The combined report never links the channel itself (its invite can carry an access token): only «Посты» is a link.
       channelHeading({ ...channel, href: undefined }, postsHref),
       // A collapsed quote shows its first three lines: what was made, planned and paid.

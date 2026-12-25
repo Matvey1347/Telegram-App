@@ -28,7 +28,7 @@ function memoryReportStore() {
     (typeof where.runId !== 'string' || row.runId === where.runId) &&
     (!where.postId || where.postId.in.includes(row.postId)) &&
     (!where.stage || row.stage === where.stage) &&
-    (!where.status || row.status === where.status) &&
+    (!where.status || (where.status.in ? where.status.in.includes(row.status) : row.status === where.status)) &&
     (!where.metadata || row.metadata?.[where.metadata.path[0]] === where.metadata.equals) &&
     (!where.id || where.id.in.includes(row.id)) &&
     (!where.startedAt || row.startedAt <= where.startedAt.lte) &&
@@ -132,9 +132,24 @@ describe('AI Posting Autopilot combined report through the system task', () => {
       $queryRaw: jest.fn().mockResolvedValue([]),
       aiOperation: { findMany: jest.fn().mockResolvedValue([]) },
       telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
-      $transaction: jest.fn(async (work: (tx: unknown) => unknown) =>
-        work(prisma),
-      ),
+      // Like the database: what a failed transaction changed is undone.
+      $transaction: jest.fn(async (work: (tx: unknown) => unknown) => {
+        const undo: (() => void)[] = [];
+        const updateMany = async (args: any) => {
+          const before = store.stages.map((row) => ({ row, copy: { ...row } }));
+          const done = await store.stage.updateMany(args);
+          for (const { row, copy } of before)
+            if (row.startedAt !== copy.startedAt || row.status !== copy.status || row.metadata !== copy.metadata)
+              undo.push(() => Object.assign(row, copy));
+          return done;
+        };
+        try {
+          return await work({ ...prisma, telegramAiPostingAutopilotStage: { ...store.stage, updateMany } });
+        } catch (error) {
+          undo.reverse().forEach((step) => step());
+          throw error;
+        }
+      }),
     };
     const notify = jest.fn();
     const channel = {
@@ -494,6 +509,65 @@ describe('AI Posting Autopilot combined report through the system task', () => {
       clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 60 * 60_000 + 1);
       await outbox.flush();
       expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('joins channels that finished together in different batches', async () => {
+      const { emit, outbox, store, busy } = start();
+      busy(false);
+      await finished(store, 'a1', result('FULL'));
+      await finished(store, 'b1', result('FULL'));
+      await store.updateRun({ where: { id: 'run-b1' }, data: { telegramChannelId: 'b' } });
+      await outbox.flush();
+      expect(emit.mock.calls.map(([, items]) => items.length)).toEqual([2]);
+    });
+
+    it('keeps the day limit of the oldest channel when newer ones keep arriving', async () => {
+      const { emit, finish, busy } = start();
+      busy(true);
+      const begin = Date.now();
+      let now = begin;
+      clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+      await finish('a', 'a1', result('FULL'));
+      for (let n = 1; now - begin < 24 * 60 * 60_000 + REPORT_WAIT_MS; n++) {
+        now += 10 * 60_000;
+        await finish(`c${n}`, `c${n}`, result('FULL'));
+      }
+      expect(emit.mock.calls[0][1][0].channelId).toBe('a');
+    });
+
+    it('takes nothing when another sender already owns a part of the group', async () => {
+      const { emit, finish, busy, store, outbox } = start();
+      busy(true);
+      await finish('a', 'a1', result('FULL'));
+      busy(false);
+      await finished(store, 'b1', result('FULL'));
+      const own = store.stages.find((row) => row.runId === 'run-b1')!;
+      const read = store.stage.findMany.getMockImplementation()!;
+      store.stage.findMany.mockImplementation(async (args: any) => {
+        const rows = await read(args);
+        // The other sender claims the parked channel right after this one has read it.
+        if (args.where.status === 'PENDING' && args.where.run)
+          Object.assign(store.stages[0], { startedAt: new Date(Date.now() + 60_000), metadata: { sendId: 'other' } });
+        return rows;
+      });
+      await outbox.flush();
+      expect(emit).not.toHaveBeenCalled();
+      expect(own.metadata.sendId).toBeUndefined();
+      store.stage.findMany.mockImplementation(read);
+      await outbox.flush();
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not park a report another sender has just claimed', async () => {
+      const { emit, prisma, store, outbox } = start();
+      await finished(store, 'a1', result('FULL'));
+      prisma.telegramAiPostingSettings.findFirst.mockImplementation(async () => {
+        Object.assign(store.stages[0], { startedAt: new Date(Date.now() + 60_000), metadata: { sendId: 'other' } });
+        return { id: 'x' };
+      });
+      await outbox.flush();
+      expect(store.stages[0].metadata).toEqual({ sendId: 'other' });
+      expect(emit).not.toHaveBeenCalled();
     });
 
     it('never holds a report that needs the owner', async () => {

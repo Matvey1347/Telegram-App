@@ -55,6 +55,8 @@ type ReportRow = {
   run: { workspaceId: string; telegramChannelId: string; summary: unknown };
 };
 
+class ReportClaimLost extends Error {}
+
 function openStages() {
   return {
     stage: REPORT_STAGE,
@@ -99,6 +101,8 @@ export class AutopilotReportOutbox {
     const groups = new Map<string, typeof rows>();
     for (const row of rows) {
       const meta = row.metadata as ReportMeta | null;
+      // Each parked row keeps its own check time: a newer one never delays an older one.
+      if (meta?.parked && +row.startedAt > Date.now()) continue;
       const key = `${row.run.workspaceId}:${meta?.sendId ?? (meta?.parked ? 'parked' : meta?.batchId)}`;
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
@@ -177,16 +181,21 @@ export class AutopilotReportOutbox {
 
   /** Another channel of the workspace is running now or is still filling its stock. */
   private async othersBusy(workspaceId: string, own: string[]) {
-    const unfinished = await this.prisma.telegramAiPostingAutopilotStage.findMany({
+    const open = await this.prisma.telegramAiPostingAutopilotStage.findMany({
       where: {
         stage: REPORT_STAGE,
-        status: 'DEFERRED',
+        status: { in: ['DEFERRED', 'PENDING'] },
         createdAt: { gte: new Date(Date.now() - TOP_UP_REPORT_MAX_WAIT_MS) },
         run: { workspaceId, telegramChannelId: { notIn: own } },
       },
       take: 500,
-      select: { run: { select: { telegramChannelId: true } } },
+      select: reportRowSelect,
     });
+    // A pending unfinished top-up is about to be deferred by its own turn.
+    const unfinished = open.filter(({ status, metadata, createdAt, run }) =>
+      status === 'DEFERRED' ||
+      (!(metadata as ReportMeta | null)?.sendId && run.summary &&
+        holdsTopUpReport(run.summary as RunNotificationSummary, createdAt)));
     const busy = await this.prisma.telegramAiPostingSettings.findFirst({
       where: {
         workspaceId,
@@ -222,7 +231,8 @@ export class AutopilotReportOutbox {
       ready.some(({ createdAt }) => Date.now() - +createdAt >= TOP_UP_REPORT_MAX_WAIT_MS);
     if (!expired && (await this.othersBusy(workspaceId, own))) {
       await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-        where: { id: { in: ready.map(({ id }) => id) }, status: 'PENDING' },
+        // A claim moves startedAt ahead, so a row another sender took meanwhile is left alone.
+        where: { id: { in: ready.map(({ id }) => id) }, status: 'PENDING', startedAt: { lte: new Date() } },
         data: {
           startedAt: new Date(Date.now() + REPORT_WAIT_MS),
           metadata: { parked: true },
@@ -230,21 +240,24 @@ export class AutopilotReportOutbox {
       });
       return null;
     }
-    const parked = await this.prisma.telegramAiPostingAutopilotStage.findMany({
-      where: {
-        stage: REPORT_STAGE,
-        status: 'PENDING',
-        metadata: { path: ['parked'], equals: true },
-        run: { workspaceId },
-      },
+    // Read after the lease check: a channel stores its result together with giving up the lease.
+    const pending = await this.prisma.telegramAiPostingAutopilotStage.findMany({
+      where: { stage: REPORT_STAGE, status: 'PENDING', run: { workspaceId } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 500,
       select: reportRowSelect,
     });
     const known = new Set(ready.map(({ id }) => id));
-    const joined: ReportRow[] = parked.filter(({ id }) => !known.has(id));
-    for (const row of joined)
-      row.run.summary = await readRunSummary(this.prisma, { ...row.run, runId: row.runId });
+    const joined: ReportRow[] = [];
+    for (const row of pending) {
+      const meta = row.metadata as ReportMeta | null;
+      if (known.has(row.id) || meta?.sendId || meta?.release) continue;
+      if (!meta?.parked && +row.startedAt > Date.now()) continue;
+      const summary = await readRunSummary(this.prisma, { ...row.run, runId: row.runId });
+      // Unfinished top-ups and reports for the owner keep their own rules.
+      if (summary.topUpPending || needsOwnerNow(summary)) continue;
+      joined.push({ ...row, run: { ...row.run, summary } });
+    }
     return [...joined, ...ready].sort((a, b) => +a.createdAt - +b.createdAt);
   }
 
@@ -297,7 +310,8 @@ export class AutopilotReportOutbox {
           metadata: { batchId: meta?.batchId, sendId },
         },
       });
-      if (claim.count !== ids.length) return false;
+      // Another sender owns part of the group: undo the claim, the next flush sees the new state.
+      if (claim.count !== ids.length) throw new ReportClaimLost();
       if (!meta?.sendId)
         for (const { run, createdAt } of ready)
           await tx.telegramAiPostingAutopilotStage.updateMany({
@@ -310,6 +324,9 @@ export class AutopilotReportOutbox {
             data: { status: 'ATTACHED', metadata: { sendId } },
           });
       return true;
+    }).catch((error: unknown) => {
+      if (error instanceof ReportClaimLost) return false;
+      throw error;
     });
     if (!claimed) return;
     const byChannel = new Map<string, { runId: string; summaries: RunNotificationSummary[] }>();
