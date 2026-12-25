@@ -29,7 +29,8 @@ export const telegramChannelKeys = {
       params?.owned ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
-  publicationSummary: () => ["telegram-channels", "publication-summary"] as const,
+  /** `cost`: whether the reader may see AI prices, so an answer with them is never reused without the right. */
+  publicationSummary: (cost: boolean) => ["telegram-channels", "publication-summary", cost] as const,
   detail: (channelId: string) =>
     ["telegram-channels", "detail", channelId] as const,
   analytics: (channelId: string) =>

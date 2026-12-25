@@ -1,13 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PublicationSummary, PublicationSummaryChannel } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import navigation from "@/i18n/locales/ru/navigation";
 import posts from "@/i18n/locales/ru/telegram/posts/common";
 import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
+import { useChannelOrder } from "@/components/features/operations/dashboard/v2/use-channel-order";
 import { PublicationSummaryPage } from "./publication-summary-page";
 
-const mocks = vi.hoisted(() => ({ design: "v2", get: vi.fn(), listOptions: vi.fn(), replace: vi.fn() }));
+const reader = { isOwner: false, permissionKeys: ["operations.viewAiUsage"] };
+const mocks = vi.hoisted(() => ({ access: {} as object, design: "v2", get: vi.fn(), listOptions: vi.fn(), replace: vi.fn() }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws", access: mocks.access } }) }));
+// The real hook, wrapped so that one test can stand in for it.
+vi.mock("@/components/features/operations/dashboard/v2/use-channel-order", async (original) => {
+  const { useChannelOrder: real } = await original<typeof import("@/components/features/operations/dashboard/v2/use-channel-order")>();
+  return { useChannelOrder: vi.fn(real) };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => mocks }));
 vi.mock("@/lib/api", () => ({ api: { get: mocks.get }, telegramChannelNetworksApi: { listOptions: mocks.listOptions } }));
 vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "Europe/Kyiv" }));
@@ -24,18 +32,23 @@ const channel = (id: string, over: Partial<PublicationSummaryChannel> = {}): Pub
   id, title: `Канал ${id}`, photoUrl: null, currentSubscribersCount: 1, canPostMessages: true,
   drafts: 0, scheduledByBot: 0, scheduledByBotUntil: null, scheduledInTelegram: 0, scheduledUnknown: 0, ...over,
 });
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const page = (client: QueryClient) => <QueryClientProvider client={client}><PublicationSummaryPage /></QueryClientProvider>;
 const show = (summary: PublicationSummary) => {
   mocks.get.mockResolvedValue({ data: summary });
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PublicationSummaryPage /></QueryClientProvider>,
-  );
+  return render(page(newClient()));
 };
+const priced: PublicationSummary = {
+  cost: { currency: "USD", days: 30 }, channels: [channel("a", { postCost: { generated: 4, average: "0.05341" } })],
+};
+const price = /Цена поста|0,0534/;
 const rows = async () => (await screen.findAllByRole("listitem")).map((row) => row.textContent);
 
 describe("publications summary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.design = "v2";
+    mocks.access = reader;
     mocks.listOptions.mockResolvedValue([]);
   });
 
@@ -53,7 +66,9 @@ describe("publications summary", () => {
     expect(first).toMatch(/Канал aЧерновики 7Через бота 12 до 3 \p{L}+Цена поста, 30 дней 0,0534\s\$/u);
     expect(second).toContain("Черновики нетЧерез бота нетЦена поста, 30 дней не у всех постов есть цена");
     expect(third).toContain("нет данных");
+    // Two reads in all: the summary and the networks the order needs.
     expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(mocks.listOptions).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the order of Today and opens the channel's publications", async () => {
@@ -73,6 +88,56 @@ describe("publications summary", () => {
     expect(first).toMatch(/Через бота нет ещё 12 в самом Telegram$/);
     expect(second).toMatch(/Через бота нет ещё 1 в самом Telegram · ещё 5 без отправителя$/);
     expect(third).toMatch(/Через бота нет$/);
+  });
+
+  it("takes the order from the hook Today uses", async () => {
+    const shared = vi.mocked(useChannelOrder);
+    const real = shared.getMockImplementation()!;
+    shared.mockImplementation(((channels: PublicationSummaryChannel[]) => ({ channels: [...channels].reverse(), settling: false })) as typeof useChannelOrder);
+    try {
+      show({ channels: [channel("a", { currentSubscribersCount: 9 }), channel("b", { currentSubscribersCount: 5 }), channel("c")] });
+      expect((await rows()).map((text) => text?.match(/Канал (\w)/)?.[1])).toEqual(["c", "b", "a"]);
+    } finally { shared.mockImplementation(real); }
+  });
+
+  it("hides the prices once the right is taken away, also when the refresh fails", async () => {
+    const client = newClient();
+    mocks.get.mockResolvedValue({ data: priced });
+    const view = render(page(client));
+    expect((await rows())[0]).toMatch(price);
+    // The right goes while the page is open and the server cannot be reached.
+    mocks.access = { isOwner: false, permissionKeys: [] };
+    mocks.get.mockRejectedValue(new Error("offline"));
+    view.rerender(page(client));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(price)).toBeNull();
+    // A later visit: nothing of the priced answer was kept.
+    view.unmount();
+    render(page(client));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(price)).toBeNull();
+    // An answer that still carries prices is not shown without the right either.
+    mocks.get.mockResolvedValue({ data: priced });
+    fireEvent.click(screen.getByRole("button"));
+    expect((await rows())[0]).not.toMatch(price);
+    expect(screen.queryByText(price)).toBeNull();
+  });
+
+  it("drops the prices when a refresh fails, and keeps none for the next visit", async () => {
+    const client = newClient();
+    mocks.get.mockResolvedValue({ data: priced });
+    const view = render(page(client));
+    expect((await rows())[0]).toMatch(price);
+    // The browser still believes in the right, but the server may already refuse the price.
+    mocks.get.mockRejectedValue(new Error("offline"));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(screen.queryByText(price)).toBeNull());
+    expect((await rows())[0]).toContain("Канал a");
+    view.unmount();
+    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: ["telegram-channels", "publication-summary"] })).toHaveLength(0));
+    render(page(client));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(price)).toBeNull();
   });
 
   it("has no price column when the server sends no price", async () => {

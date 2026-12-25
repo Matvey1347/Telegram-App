@@ -4,11 +4,17 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
+import { useChannelOrder } from "./use-channel-order";
 import { useDayCalendar } from "./use-day-calendar";
 
 const read = vi.hoisted(() => vi.fn(() => ({})));
 const listOptions = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ telegramChannelNetworksApi: { listOptions } }));
+// The real hook, wrapped so that one test can stand in for it.
+vi.mock("./use-channel-order", async (original) => {
+  const { useChannelOrder: real } = await original<typeof import("./use-channel-order")>();
+  return { useChannelOrder: vi.fn(real) };
+});
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws" } }) }));
 vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
 vi.mock("@/lib/features/telegram/use-dashboard-calendar", () => ({ useDashboardCalendar: read }));
@@ -97,6 +103,32 @@ describe("board channels", () => {
       expect(result.current.loading).toBeFalsy();
       expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
     } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps the order it opened with when the networks answer late", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer = (_: unknown) => {};
+      listOptions.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      const { result } = board();
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+      await act(async () => {
+        answer([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }] }]);
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("takes the order from the hook the publications summary uses", () => {
+    const shared = vi.mocked(useChannelOrder);
+    const real = shared.getMockImplementation()!;
+    shared.mockImplementation(((channels: Array<{ id: string }>) => ({ channels: [...channels].reverse(), settling: false })) as typeof useChannelOrder);
+    try {
+      listOptions.mockResolvedValue([]);
+      expect(board().result.current.channels.map(({ id }) => id)).toEqual(["town", "sea", "city"]);
+    } finally { shared.mockImplementation(real); }
   });
 
   it("moves to the next slot's time by one timer, with no repeated work in between", () => {

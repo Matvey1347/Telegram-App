@@ -105,6 +105,15 @@ describe("workspace query isolation", () => {
     );
   });
 
+  it("never persists the publications summary, which carries AI prices", () => {
+    expect(
+      isPersistedQuery(["telegram-channels", "publication-summary", true]),
+    ).toBe(false);
+    expect(isPersistedQuery(["telegram-channels", "select", null, true])).toBe(
+      true,
+    );
+  });
+
   it("never persists manual communication history", () => {
     expect(
       isPersistedQuery(["crm-manual", "workspace-one", "workflow", "contact"]),

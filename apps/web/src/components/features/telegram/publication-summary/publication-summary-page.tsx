@@ -8,9 +8,11 @@ import Link from "@/components/navigation/link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { aiPermissions } from "@/components/features/operations/ai/ai-format";
 import { useChannelOrder } from "@/components/features/operations/dashboard/v2/use-channel-order";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
 import { PageHeader } from "@/components/ui/v2/primitives";
+import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { readPublicationSummary } from "@/lib/features/telegram/publication-summary-api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
@@ -36,7 +38,7 @@ function Fact({ label, muted, note, children }: { label: string; muted: boolean;
   );
 }
 
-function ChannelRow({ channel, days }: { channel: PublicationSummaryChannel; days?: number }) {
+function ChannelRow({ channel, costDays }: { channel: PublicationSummaryChannel; costDays?: number }) {
   const { t, locale } = useI18n();
   const timeZone = useWorkspaceTimezone();
   const { drafts, scheduledByBot, scheduledByBotUntil, scheduledInTelegram, scheduledUnknown, postCost } = channel;
@@ -52,8 +54,8 @@ function ChannelRow({ channel, days }: { channel: PublicationSummaryChannel; day
     <Fact label={t("telegram.posts.summary.bot")} muted={!scheduledByBot} note={others}>
       {date ? t("telegram.posts.summary.until", { count: scheduledByBot, date }) : t("telegram.posts.summary.none")}
     </Fact>
-    {postCost ? (
-      <Fact label={t("telegram.posts.summary.cost", { days: days ?? 30 })} muted={postCost.average === null}>
+    {postCost && costDays ? (
+      <Fact label={t("telegram.posts.summary.cost", { days: costDays })} muted={postCost.average === null}>
         {postCost.average !== null ? aiPostingMoney(postCost.average, locale === "ru")
           : t(postCost.generated ? "telegram.posts.summary.costPartial" : "telegram.posts.summary.costNone")}
       </Fact>
@@ -68,15 +70,19 @@ function ChannelRow({ channel, days }: { channel: PublicationSummaryChannel; day
 /** Every channel at once: what is in stock, until when the bot has posts, and what a post costs. */
 function PublicationSummary() {
   const { t } = useI18n();
+  const canSeeCost = aiPermissions(useAuth().workspace?.access).view;
   const summary = useQuery({
-    queryKey: telegramChannelKeys.publicationSummary(),
+    queryKey: telegramChannelKeys.publicationSummary(canSeeCost),
     queryFn: ({ signal }) => readPublicationSummary(signal),
-    // The numbers change with every draft and scheduled post, so each visit reads them again.
-    refetchOnMount: "always",
+    // Each visit reads the numbers again and keeps nothing of the visit before: they change with every post,
+    // and a price must not outlive the right to see it.
+    gcTime: 0,
+    placeholderData: undefined,
   });
   const loaded = summary.data?.channels;
   const { channels, settling } = useChannelOrder(useMemo(() => loaded ?? [], [loaded]));
-  const cost = summary.data?.cost;
+  // Prices need the right as it is now and an answer the last refresh did not fail to replace.
+  const cost = canSeeCost && !summary.isError ? summary.data?.cost : undefined;
   if (summary.isPending || (settling && channels.length > 1)) return <LoadingState />;
   if (!loaded) return <ErrorState text={t("telegram.posts.summary.error")} onRetry={() => void summary.refetch()} />;
   if (!channels.length) return <EmptyState text={t("telegram.posts.summary.empty")} />;
@@ -88,7 +94,7 @@ function PublicationSummary() {
         <span>{t("telegram.posts.summary.bot")}</span>
         {cost ? <span>{t("telegram.posts.summary.cost", { days: cost.days })}</span> : null}
       </div>
-      <ul>{channels.map((channel) => <li key={channel.id}><ChannelRow channel={channel} days={cost?.days} /></li>)}</ul>
+      <ul>{channels.map((channel) => <li key={channel.id}><ChannelRow channel={channel} costDays={cost?.days} /></li>)}</ul>
     </div>
   );
 }
