@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
@@ -29,6 +29,7 @@ let clock = 0;
 
 beforeEach(() => {
   localStorage.clear();
+  vi.useFakeTimers({ now: new Date("2030-01-10T08:00:00Z"), toFake: ["Date"] });
   editor.changes = [];
   editor.drafts = [];
   vi.spyOn(performance, "now").mockImplementation(() => clock += 1000);
@@ -40,7 +41,7 @@ beforeEach(() => {
   vi.spyOn(crossPromotionPlansApi, "listAll").mockResolvedValue([last]);
   vi.spyOn(promosApi, "listPage").mockResolvedValue({ items: [], pagination: { hasNextPage: false, totalPages: 1 } } as never);
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 async function writeHere(user: UserEvent) {
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -88,8 +89,11 @@ it("does not give a removed publication's picture to a repeat moved onto the sam
   await user.click(screen.getByRole("button", { name: "Another post: One more post 1" }));
   act(() => editor.changes.at(-1)!(written("Second")));
   await user.click(screen.getByRole("button", { name: "Done" }));
-  const main = new Date(Date.parse((screen.getByLabelText("Date: One more post 1") as HTMLInputElement).value) - 86_400_000).toISOString().slice(0, 10);
-  fireEvent.change(screen.getByLabelText("Date: One more post 1"), { target: { value: main } });
+  // The repeat moves onto the day of the main publication, picked in the calendar as a person would.
+  const day = first.match(/\d+/)![0];
+  await user.click(screen.getByRole("button", { name: "Select Date: One more post 1" }));
+  await user.click(screen.getByRole("button", { name: day }));
+  expect((screen.getByLabelText("Date: One more post 1") as HTMLInputElement).value).toMatch(new RegExp(`-${day.padStart(2, "0")}$`));
   await user.click(days().find((chip) => chip.textContent === first)!);
   expect(editor.drafts.at(-1)!.text).toBe("Second");
   act(() => uploaded(written("First picture")));
