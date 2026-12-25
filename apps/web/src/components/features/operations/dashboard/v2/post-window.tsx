@@ -103,6 +103,10 @@ export function PostWindow({ item, channel, timezone, now, ru, close }: {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {photo && <img src={photo} alt="" loading="lazy" />}
       </div>
+      {post.data?.lastError?.startsWith("REPLACEMENT_UNCONFIRMED") && <p role="alert" className={styles.failure}>
+        {t("Замена прервалась, и в Telegram неясно, стоит ли этот пост в очереди. Проверьте очередь и канал: сам он не отправится, пока это не ясно.",
+          "The replacement was interrupted, and it is unclear whether Telegram still has this post. Check the queue and the channel: it is not sent until this is clear.")}
+      </p>}
       {post.data && action("preview", Eye, t("Посмотреть превью", "See the preview"))}
       {open === "preview" && post.data && <TelegramPostPreview compact channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl}
         text={post.data.text ?? ""} imageUrls={post.data.imageUrls ?? []} mediaItems={post.data.mediaItems} buttonRows={post.data.buttonRows ?? undefined} />}

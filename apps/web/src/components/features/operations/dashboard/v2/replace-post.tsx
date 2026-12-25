@@ -7,6 +7,7 @@ import { TelegramPostPreview } from "@/components/features/telegram/telegram/tel
 import { Button } from "@/components/ui/v2/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/http/api-client";
+import { isAnsweredRefusal } from "@/lib/http/api-progress";
 import { telegramPostKeys } from "@/lib/query-keys";
 import styles from "./post-window.module.css";
 
@@ -32,9 +33,13 @@ export function ReplacePost({ postId, channelId, at, channel, ru, onBusy, onSett
       try {
         await telegramChannelsApi.replaceScheduledPost(channelId, postId, { draftId: draft.id, draftUpdatedAt: draft.updatedAt, scheduledAt: at });
       } catch (error) {
-        // The answer may be lost on the way: the new post could already stand here.
-        const post = await telegramChannelsApi.managedPost(channelId, draft.id).catch(() => null);
-        if (!post || !["SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(post.status) || Date.parse(post.scheduledAt ?? "") !== Date.parse(at)) throw error;
+        if (isAnsweredRefusal(error)) throw error;
+        // The answer was lost. Only both halves together are a finished replacement: someone else
+        // could have put this draft here, and an interrupted one still has the old post scheduled.
+        const [post, old] = await Promise.all([draft.id, postId].map((id) => telegramChannelsApi.managedPost(channelId, id).catch(() => null)));
+        const stands = post && ["SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(post.status) && Date.parse(post.scheduledAt ?? "") === Date.parse(at);
+        if (!stands || old?.status !== "DRAFT")
+          throw new Error(t("Ответ сервера не пришёл, замена не подтверждена. Проверьте пост на доске.", "The server did not answer, so the replacement is not confirmed. Check the post on the board."));
       }
     },
     onSuccess: onDone,
@@ -42,15 +47,18 @@ export function ReplacePost({ postId, channelId, at, channel, ru, onBusy, onSett
   });
   if (read.isError) return <p role="alert" className={styles.failure}>{apiErrorMessage(read.error)}</p>;
   if (!read.data) return <p role="status">{t("Ищу готовые посты…", "Looking for ready posts…")}</p>;
-  if (!draft) return <p>{read.data.sameTypeSkipped
+  const skipped = read.data.withButtonsSkipped;
+  const buttons = !!skipped && <p>{t(`Посты с кнопками не показаны (${skipped}): их нельзя поставить на замену.`, `Posts with buttons are not shown (${skipped}): they cannot be a replacement.`)}</p>;
+  if (!draft) return <div className={styles.channel}>{(!skipped || !!read.data.sameTypeSkipped) && <p>{read.data.sameTypeSkipped
     ? t("Нет подходящего поста: готовые того же типа, что соседние.", "No suitable post: the ready ones are of the same type as those next to it.")
-    : t("Нет готовых постов.", "No ready posts.")}</p>;
+    : t("Нет готовых постов.", "No ready posts.")}</p>}{buttons}</div>;
   return <div className={styles.channel}>
     <TelegramPostPreview compact channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} text={draft.text ?? ""}
       imageUrls={draft.imageUrls} mediaItems={draft.mediaItems} buttonRows={draft.buttonRows ?? undefined} />
     {drafts.length > 1 && <Button variant="secondary" disabled={replace.isPending} onClick={() => { replace.reset(); setTurn(turn + 1); }}>
       {t("Другой вариант", "Another one")}
     </Button>}
+    {buttons}
     <p>{t("Этот пост встанет на то же время, а прежний вернётся в черновики.", "This post takes the same time, and the old one returns to drafts.")}</p>
     {replace.error && <p role="alert" className={styles.failure}>{reason(replace.error)}</p>}
     <Button loading={replace.isPending} onClick={() => replace.mutate()}>{t("Заменить", "Replace")}</Button>

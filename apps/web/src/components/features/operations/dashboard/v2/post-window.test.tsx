@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiStreamError } from "@/lib/http/api-progress";
 import type { DayItem } from "./day-calendar-model";
 import { PostWindow } from "./post-window";
 
@@ -61,18 +62,45 @@ describe("post window of the day board", () => {
     expect(api.replaceScheduledPost.mock.calls).toEqual([["city", "p1", { draftId: "d2", draftUpdatedAt: "2026-12-20T09:00:00.000Z", scheduledAt: item.at }]]);
   });
 
-  it("says why the replacement is refused, and closes when only its answer was lost", async () => {
-    api.replaceScheduledPost.mockRejectedValue(new Error("Already going out"));
+  const refusal = (text: string) => Object.assign(new Error(text), { answered: true });
+  const lost = new TypeError("Failed to fetch");
+  const here = { status: "SCHEDULED", scheduledAt: item.at };
+  const draftState = { status: "DRAFT", scheduledAt: null };
+  it.each([
+    ["someone else put the same draft here", refusal("Already going out"), here, here, "Already going out"],
+    ["the answer is lost and the old post is still scheduled", lost, here, here, "not confirmed"],
+    ["the answer is lost and nothing took the place yet", lost, draftState, here, "not confirmed"],
+    ["the server failed after the cancellation", new ApiStreamError("Bad gateway", { status: 502 }), draftState, here, "not confirmed"],
+    ["the answer is lost after a finished replacement", lost, here, draftState, null],
+  ])("a replacement when %s", async (_name, error, fresh, old, shown) => {
+    api.replaceScheduledPost.mockRejectedValue(error);
     const close = show();
     press("Replace with another post");
     await screen.findByText("Text of d1");
-    api.managedPost.mockResolvedValue({ status: "DRAFT", scheduledAt: null });
+    api.managedPost.mockImplementation(async (_channel: string, id: string) => (id === "d1" ? fresh : old));
     press("Replace");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Already going out");
+    if (!shown) return waitFor(() => expect(close).toHaveBeenCalled());
+    expect(await screen.findByRole("alert")).toHaveTextContent(shown);
     expect(close).not.toHaveBeenCalled();
-    api.managedPost.mockResolvedValue({ status: "SCHEDULED", scheduledAt: item.at });
-    press("Replace");
-    await waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
+  it("asks to look into Telegram when an interrupted replacement is unclear", async () => {
+    api.managedPost.mockResolvedValue({ id: "p1", text: "Tea", imageUrls: [], mediaItems: [], lastError: "REPLACEMENT_UNCONFIRMED: check" });
+    show();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the queue and the channel");
+  });
+
+  it("says why ready posts with buttons are missing", async () => {
+    api.slotDrafts.mockResolvedValue({ drafts: [draft("d1")], sameTypeSkipped: 0, withButtonsSkipped: 2 });
+    show();
+    press("Replace with another post");
+    expect(await screen.findByText("Posts with buttons are not shown (2): they cannot be a replacement.")).toBeInTheDocument();
+    cleanup();
+    api.slotDrafts.mockResolvedValue({ drafts: [], sameTypeSkipped: 0, withButtonsSkipped: 1 });
+    show();
+    press("Replace with another post");
+    expect(await screen.findByText(/Posts with buttons are not shown \(1\)/)).toBeInTheDocument();
+    expect(screen.queryByText("No ready posts.")).toBeNull();
   });
 
   it("does not offer a replacement without the right to edit posts", () => {
