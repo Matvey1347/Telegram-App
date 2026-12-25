@@ -134,6 +134,10 @@ export function toggleDay(exits: Exits, date: string, id: string): Exits {
   return exits.date ? addExit(exits, date, id) : withDay(exits, date);
 }
 
+/** A result that arrives late belongs to the publication of `day`: once another one took its place, it is dropped. */
+export const withPostOn = (exits: Exits, day: string, post: TelegramSystemBotPostDraft) =>
+  !day || exits.date === day ? withPost(exits, post) : exits;
+
 /** Repeats follow the main post until one of them gets a text of its own. */
 export function withPost(exits: Exits, post: TelegramSystemBotPostDraft): Exits {
   return {
