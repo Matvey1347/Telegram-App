@@ -524,14 +524,20 @@ export function readT3Spend(home = HOME) {
   }
 }
 
-export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {} } = {}) {
+// `base` is an earlier collect() result: its spend is reused as is (reading every
+// transcript takes about half a minute), while limits are read again, so they are
+// the same as after a full read.
+export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {}, base = null } = {}) {
   // Dollars are kept for the whole history the agents left on disk.
-  const since = now - 120 * 24 * 3600 * 1000;
+  const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
-  const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
+  for (const [id, prior] of Object.entries(base?.codexAccounts ?? {}))
+    if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
+  const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
-  return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
+  const { perTask, coordination, otherProjects, unassignedDev } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), perTask, coordination, otherProjects, unassignedDev };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an
