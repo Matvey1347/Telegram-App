@@ -3,10 +3,10 @@ id: 9814
 title: "Аналитика v2: «Открыть снова» у завершённого теста"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9813]
-links: "PR #2054"
+links: "PR #2092"
 origin: owner
 estimate: 2
 ---

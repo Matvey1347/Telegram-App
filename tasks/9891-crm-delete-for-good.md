@@ -3,7 +3,7 @@ id: 9891
 title: "CRM: удалённая переписка не возвращается сама"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9891
 depends: []
 links: ""
