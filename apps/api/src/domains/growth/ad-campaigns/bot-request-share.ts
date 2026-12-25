@@ -32,13 +32,31 @@ function mergePeriods(windows: Window[]) {
 }
 
 /**
- * Bot requests credited to each campaign. For every bot link tracked by
- * campaigns, tracked windows are merged into periods; the requests that came
- * through the link in a period (the same snapshot reader the dashboard uses)
- * are split by reach between ALL sources live in that period on the link's
- * channel: every ad of the channel (post views) and every published VP
- * delivery (post views). Ads of other periods do not take part. One shared
- * formula for list and detail; untracked campaigns are absent from the result.
+ * The channel bot link collects requests from every source. Attached to an ad
+ * as an ordinary link it is still not the ad's own: its requests reach the ad
+ * only through the reach split below.
+ */
+export function withoutBotLink<T extends { id: string }>(
+  links: T[],
+  botInviteLinkId: string | null | undefined,
+): T[] {
+  return botInviteLinkId
+    ? links.filter((link) => link.id !== botInviteLinkId)
+    : links;
+}
+
+/**
+ * Bot requests credited to each campaign. A bot link is the channel's own bot
+ * link (`TelegramChannel.botInviteLinkId`, the same rule the dashboard uses),
+ * tracked by every ad of the channel, plus legacy `AdCampaignBotInviteLink`
+ * rows, tracked only by their ads. For every bot link the windows of its
+ * tracking ads are merged into periods; the requests that came through the
+ * link in a period (the same snapshot reader the dashboard uses) are split by
+ * reach between ALL sources live in that period on the channel: every ad
+ * (post views) and every published VP delivery (post views). Ads of other
+ * periods and ads that have not started yet do not take part. One shared
+ * formula for list and detail; the result does not depend on which ads of a
+ * period were requested.
  */
 export async function campaignBotRequestShares(
   prisma: PrismaService,
@@ -53,81 +71,85 @@ export async function campaignBotRequestShares(
     options.readPeriod ??
     ((ws, ids, from, to) =>
       readInviteLinkPeriodActivity(prisma, ws, ids, from, to));
-  const own = await prisma.adCampaignBotInviteLink.findMany({
-    where: { adCampaignId: { in: campaignIds }, adCampaign: { workspaceId } },
-    select: { inviteLinkId: true },
-  });
-  const linkIds = [...new Set(own.map((row) => row.inviteLinkId))];
-  if (!linkIds.length) return shares;
-  const rows = await prisma.adCampaignBotInviteLink.findMany({
-    where: {
-      inviteLinkId: { in: linkIds },
-      adCampaign: { workspaceId, excludeFromAnalytics: false },
-    },
+  // One read: the channels of the requested ads with all their ads.
+  const channels = await prisma.telegramChannel.findMany({
+    where: { workspaceId, adCampaigns: { some: { id: { in: campaignIds } } } },
     select: {
-      adCampaignId: true,
-      inviteLinkId: true,
-      inviteLink: { select: { telegramChannelId: true } },
-      adCampaign: { select: { startedAt: true, endedAt: true } },
+      id: true,
+      botInviteLinkId: true,
+      adCampaigns: {
+        where: { workspaceId, excludeFromAnalytics: false },
+        select: {
+          id: true,
+          sourcePostViews: true,
+          startedAt: true,
+          placementDate: true,
+          createdAt: true,
+          endedAt: true,
+          botInviteLinks: {
+            where: { kind: 'BOT' },
+            select: { inviteLinkId: true },
+          },
+        },
+      },
     },
   });
-  for (const linkId of linkIds) {
-    const onLink = rows.filter((row) => row.inviteLinkId === linkId);
-    const channelId = onLink[0]?.inviteLink.telegramChannelId;
-    const tracked: Window[] = onLink.flatMap((row) =>
-      row.adCampaign.startedAt
-        ? [
-            {
-              id: row.adCampaignId,
-              from: row.adCampaign.startedAt,
-              to: row.adCampaign.endedAt ?? now,
-            },
-          ]
-        : [],
-    );
-    for (const period of mergePeriods(tracked)) {
-      const [activity, ads, deliveries] = await Promise.all([
-        readPeriod(workspaceId, [linkId], period.from, period.to),
-        prisma.adCampaign.findMany({
-          where: {
-            workspaceId,
-            telegramChannelId: channelId,
-            excludeFromAnalytics: false,
-            startedAt: { lte: period.to },
-            OR: [{ endedAt: null }, { endedAt: { gte: period.from } }],
-          },
-          select: { id: true, sourcePostViews: true },
-        }),
-        prisma.mutualPromotionPostDelivery.findMany({
-          where: {
-            workspaceId,
-            telegramChannelId: channelId,
-            status: 'PUBLISHED',
-            publishedAt: { gte: period.from, lte: period.to },
-          },
-          select: {
-            id: true,
-            managedPost: {
-              select: { telegramPost: { select: { viewsCount: true } } },
-            },
-          },
-        }),
-      ]);
-      const total = (activity ?? []).reduce(
-        (sum, item) => sum + Number(item.requests ?? 0),
-        0,
+  const wanted = new Set(campaignIds);
+  for (const { id: channelId, botInviteLinkId: channelLinkId, adCampaigns } of channels) {
+    // The app sets placementDate, not startedAt; a future start is not live yet.
+    const ads = adCampaigns
+      .map((ad) => ({
+        id: ad.id,
+        reach: ad.sourcePostViews,
+        from: ad.startedAt ?? ad.placementDate ?? ad.createdAt,
+        to: ad.endedAt ?? now,
+        legacyLinkIds: ad.botInviteLinks.map((link) => link.inviteLinkId),
+      }))
+      .filter((ad) => ad.from <= ad.to);
+    const linkIds = new Set([
+      ...(channelLinkId ? [channelLinkId] : []),
+      ...ads.flatMap((ad) => ad.legacyLinkIds),
+    ]);
+    for (const linkId of linkIds) {
+      const tracking = ads.filter(
+        (ad) => linkId === channelLinkId || ad.legacyLinkIds.includes(linkId),
       );
-      const split = splitBotRequestsByReach(total, [
-        ...ads.map((ad) => ({ id: `ad:${ad.id}`, reach: ad.sourcePostViews })),
-        ...deliveries.map((d) => ({
-          id: `vp:${d.id}`,
-          reach: d.managedPost?.telegramPost?.viewsCount,
-        })),
-        // Tracked campaigns always take part, even if the ad query missed them.
-        ...period.ids.map((id) => ({ id: `ad:${id}`, reach: 0 })),
-      ]);
-      for (const id of period.ids) {
-        shares.set(id, (shares.get(id) ?? 0) + (split.get(`ad:${id}`) ?? 0));
+      for (const period of mergePeriods(tracking)) {
+        const credited = period.ids.filter((id) => wanted.has(id));
+        if (!credited.length) continue;
+        const [activity, deliveries] = await Promise.all([
+          readPeriod(workspaceId, [linkId], period.from, period.to),
+          prisma.mutualPromotionPostDelivery.findMany({
+            where: {
+              workspaceId,
+              telegramChannelId: channelId,
+              status: 'PUBLISHED',
+              publishedAt: { gte: period.from, lte: period.to },
+            },
+            select: {
+              id: true,
+              managedPost: {
+                select: { telegramPost: { select: { viewsCount: true } } },
+              },
+            },
+          }),
+        ]);
+        const total = (activity ?? []).reduce(
+          (sum, item) => sum + Number(item.requests ?? 0),
+          0,
+        );
+        const split = splitBotRequestsByReach(total, [
+          ...ads
+            .filter((ad) => ad.from <= period.to && ad.to >= period.from)
+            .map((ad) => ({ id: `ad:${ad.id}`, reach: ad.reach })),
+          ...deliveries.map((d) => ({
+            id: `vp:${d.id}`,
+            reach: d.managedPost?.telegramPost?.viewsCount,
+          })),
+        ]);
+        for (const id of credited) {
+          shares.set(id, (shares.get(id) ?? 0) + (split.get(`ad:${id}`) ?? 0));
+        }
       }
     }
   }

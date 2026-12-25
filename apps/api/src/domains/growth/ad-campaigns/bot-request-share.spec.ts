@@ -7,39 +7,46 @@ const now = d(30);
 type Camp = {
   id: string;
   views: number | null;
-  from: Date;
-  to: Date | null;
-  tracked?: boolean;
+  /** `startedAt`; the app leaves it empty for new ads and sets `placement`. */
+  from?: Date | null;
+  placement?: Date | null;
+  to?: Date | null;
+  /** Old `AdCampaignBotInviteLink` row; the app no longer writes them. */
+  legacy?: boolean;
 };
 type Delivery = { id: string; views: number | null; at: Date };
 
-/** In-memory prisma that applies the same filters as the real queries. */
-function fakePrisma(camps: Camp[], deliveries: Delivery[]) {
+/** In-memory prisma: ads of channel `ch`, whose bot link is `botLinkId`. */
+function fakePrisma(
+  camps: Camp[],
+  deliveries: Delivery[],
+  botLinkId: string | null = 'bot-link',
+) {
   return {
-    adCampaignBotInviteLink: {
-      findMany: jest.fn(async (args: { where: { adCampaignId?: unknown } }) =>
-        camps
-          .filter((c) => c.tracked)
-          .map((c) => ({
-            adCampaignId: c.id,
-            inviteLinkId: 'bot-link',
-            inviteLink: { telegramChannelId: 'ch' },
-            adCampaign: { startedAt: c.from, endedAt: c.to },
-          }))
-          .filter((row) => !args.where.adCampaignId || true),
-      ),
-    },
-    adCampaign: {
+    telegramChannel: {
       findMany: jest.fn(
         async (args: {
-          where: { startedAt: { lte: Date }; OR: { endedAt: unknown }[] };
-        }) => {
-          const to = args.where.startedAt.lte;
-          const from = (args.where.OR[1].endedAt as { gte: Date }).gte;
-          return camps
-            .filter((c) => c.from <= to && (!c.to || c.to >= from))
-            .map((c) => ({ id: c.id, sourcePostViews: c.views }));
-        },
+          where: { adCampaigns: { some: { id: { in: string[] } } } };
+        }) =>
+          camps.some((c) => args.where.adCampaigns.some.id.in.includes(c.id))
+            ? [
+                {
+                  id: 'ch',
+                  botInviteLinkId: botLinkId,
+                  adCampaigns: camps.map((c) => ({
+                    id: c.id,
+                    sourcePostViews: c.views,
+                    startedAt: c.from ?? null,
+                    placementDate: c.placement ?? null,
+                    createdAt: d(1),
+                    endedAt: c.to ?? null,
+                    botInviteLinks: c.legacy
+                      ? [{ inviteLinkId: 'legacy-link' }]
+                      : [],
+                  })),
+                },
+              ]
+            : [],
       ),
     },
     mutualPromotionPostDelivery: {
@@ -64,11 +71,89 @@ const sum = (m: Map<string, number>, ids: string[]) =>
 const readPeriod = (requests: number) => async () => [{ requests }];
 
 describe('campaignBotRequestShares', () => {
+  it('splits the channel bot link between ads created by the app and a VP', async () => {
+    // Regression: ads created through the app have no tracking rows and no
+    // startedAt, so their share was always 0 and the formula never ran.
+    const prisma = fakePrisma(
+      [
+        { id: 'ad1', views: 1000, placement: d(1), to: d(10) },
+        { id: 'ad2', views: 3000, placement: d(2), to: d(9) },
+      ],
+      [{ id: 'vp1', views: 6000, at: d(5) }],
+    );
+    const read = jest.fn(async () => [{ requests: 219 }]);
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['ad1', 'ad2'],
+      { now, readPeriod: read },
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith('w', ['bot-link'], d(1), d(10));
+    expect([shares.get('ad1'), shares.get('ad2')]).toEqual([22, 66]);
+    expect(sum(shares, ['ad1', 'ad2']) + 131).toBe(219); // 131 is the VP share
+    expect(shares.get('ad2')! / shares.get('ad1')!).toBe(3); // reach 3000 : 1000
+  });
+
+  it('gives the same share when only one ad of the period is requested', async () => {
+    const prisma = fakePrisma(
+      [
+        { id: 'ad1', views: 100, placement: d(1), to: d(10) },
+        { id: 'ad2', views: 119, placement: d(1), to: d(10) },
+      ],
+      [],
+    );
+    const shares = await campaignBotRequestShares(prisma as never, 'w', ['ad1'], {
+      now,
+      readPeriod: readPeriod(219),
+    });
+    expect([...shares]).toEqual([['ad1', 100]]);
+  });
+
+  it('keeps an ad that has not started yet out of the split', async () => {
+    const prisma = fakePrisma(
+      [
+        { id: 'ad1', views: 100, placement: d(1) },
+        { id: 'planned', views: 900, placement: new Date(+now + 86_400_000) },
+      ],
+      [],
+    );
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['ad1', 'planned'],
+      { now, readPeriod: readPeriod(40) },
+    );
+    expect(shares.get('ad1')).toBe(40);
+    expect(shares.get('planned') ?? 0).toBe(0);
+  });
+
+  it('still splits a legacy tracked link between all ads of its period', async () => {
+    const prisma = fakePrisma(
+      [
+        { id: 'ad1', views: 100, from: d(1), to: d(10), legacy: true },
+        { id: 'other', views: 300, from: d(2), to: d(9) },
+      ],
+      [],
+      null,
+    );
+    const read = jest.fn(async () => [{ requests: 40 }]);
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['ad1', 'other'],
+      { now, readPeriod: read },
+    );
+    expect(read).toHaveBeenCalledWith('w', ['legacy-link'], d(1), d(10));
+    expect(shares.get('ad1')).toBe(10);
+    expect(shares.get('other') ?? 0).toBe(0); // not tracked by that link
+  });
+
   it('splits bot requests between two ads and a real VP delivery of one period, no loss', async () => {
     const prisma = fakePrisma(
       [
-        { id: 'ad1', views: 1000, from: d(1), to: d(10), tracked: true },
-        { id: 'ad2', views: 3000, from: d(2), to: d(9), tracked: true },
+        { id: 'ad1', views: 1000, from: d(1), to: d(10) },
+        { id: 'ad2', views: 3000, from: d(2), to: d(9) },
       ],
       [{ id: 'vp1', views: 6000, at: d(5) }],
     );
@@ -90,7 +175,7 @@ describe('campaignBotRequestShares', () => {
   it('ignores VP deliveries and ads of other periods', async () => {
     const prisma = fakePrisma(
       [
-        { id: 'ad1', views: 100, from: d(1), to: d(3), tracked: true },
+        { id: 'ad1', views: 100, from: d(1), to: d(3) },
         { id: 'late', views: 100000, from: d(20), to: d(25) },
       ],
       [{ id: 'vp-late', views: 100000, at: d(22) }],
@@ -109,7 +194,7 @@ describe('campaignBotRequestShares', () => {
 
   it('handles zero reach and duplicate deliveries without losing requests', async () => {
     const prisma = fakePrisma(
-      [{ id: 'ad1', views: 0, from: d(1), to: d(3), tracked: true }],
+      [{ id: 'ad1', views: 0, from: d(1), to: d(3) }],
       [
         { id: 'vp1', views: 0, at: d(2) },
         { id: 'vp1', views: 0, at: d(2) },
@@ -127,13 +212,15 @@ describe('campaignBotRequestShares', () => {
     expect(shares.get('ad1')).toBe(5); // two unique sources (ad, vp), even split
   });
 
-  it('is empty for campaigns without a tracked bot link', async () => {
-    const prisma = {
-      adCampaignBotInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
-    };
-    expect(
-      (await campaignBotRequestShares(prisma as never, 'w', ['x'])).size,
-    ).toBe(0);
+  it('is empty when the channel has no bot link', async () => {
+    const prisma = fakePrisma([{ id: 'x', views: 5, placement: d(1) }], [], null);
+    const read = jest.fn();
+    const shares = await campaignBotRequestShares(prisma as never, 'w', ['x'], {
+      now,
+      readPeriod: read,
+    });
+    expect(shares.size).toBe(0);
+    expect(read).not.toHaveBeenCalled();
   });
 });
 
@@ -142,8 +229,8 @@ describe('campaignDetailMetrics bot requests', () => {
     const prisma = {
       ...fakePrisma(
         [
-          { id: 'ad1', views: 100, from: d(1), to: d(10), tracked: true },
-          { id: 'ad2', views: 119, from: d(1), to: d(10), tracked: true },
+          { id: 'ad1', views: 100, from: d(1), to: d(10) },
+          { id: 'ad2', views: 119, from: d(1), to: d(10) },
         ],
         [],
       ),
@@ -165,7 +252,7 @@ describe('campaignDetailMetrics bot requests', () => {
 
   it('shows the bot share as its own row so link rows add up to the panel', async () => {
     const prisma = {
-      ...fakePrisma([{ id: 'ad1', views: 100, from: d(1), to: d(10), tracked: true }], []),
+      ...fakePrisma([{ id: 'ad1', views: 100, from: d(1), to: d(10) }], []),
       adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockResolvedValue([{ requests: 7 }]),
@@ -179,5 +266,30 @@ describe('campaignDetailMetrics bot requests', () => {
     const rows = analytics.linkFunnels;
     expect(analytics.funnel.requests).toBe(52);
     expect(rows.map((r) => [r.requests, r.subscribers])).toEqual([[45, 20], [7, null]]);
+  });
+
+  it('splits a bot link attached to the ad as an ordinary link instead of crediting it whole', async () => {
+    const prisma = {
+      ...fakePrisma(
+        [
+          { id: 'ad1', views: 100, placement: d(1), to: d(10) },
+          { id: 'ad2', views: 119, placement: d(1), to: d(10) },
+        ],
+        [],
+      ),
+      adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ requests: 219 }]),
+    };
+    const { analytics } = await campaignDetailMetrics(prisma as never, {
+      id: 'ad1',
+      workspaceId: 'w',
+      telegramChannel: { botInviteLinkId: 'bot-link' },
+      inviteLinks: [
+        { id: 'bot-link', name: 'bot', joinedCount: 0, requestedCount: 219, lastSyncedAt: d(2) },
+      ],
+      price: 0,
+    });
+    expect(analytics.requestedCount).toBe(100);
   });
 });

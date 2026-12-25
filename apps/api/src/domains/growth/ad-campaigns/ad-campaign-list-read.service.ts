@@ -9,7 +9,7 @@ import {
   createPaginatedResponse,
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
-import { campaignBotRequestShares } from './bot-request-share';
+import { campaignBotRequestShares, withoutBotLink } from './bot-request-share';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { valueCampaignResults } from './ad-campaign-result-money';
@@ -55,6 +55,7 @@ const CAMPAIGN_LIST_SELECT = {
       username: true,
       photoUrl: true,
       presentationIcon: true,
+      botInviteLinkId: true,
       currentSubscribersCount: true,
       kpiCurrency: true,
       adBaseCurrency: true,
@@ -356,9 +357,11 @@ export class AdCampaignListReadService {
     ]);
     const attributionCount =
       row.advertisingTelegramChannels.length + row.advertisingChannels.length;
-    const counts = campaignInviteWindowMetrics(row.inviteLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
+    const { presentationIcon, botInviteLinkId, ...channel } = row.telegramChannel;
+    const ownLinks = withoutBotLink(row.inviteLinks, botInviteLinkId);
+    const counts = campaignInviteWindowMetrics(ownLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
     const unavailable = counts.joined == null || counts.pending == null;
-    const effectiveJoined = row.inviteLinks.length ? counts?.joined ?? null : row.joinedCount;
+    const effectiveJoined = ownLinks.length ? counts?.joined ?? null : row.joinedCount;
     const requestedCount = counts.pending == null ? null : counts.pending + botShare;
     const attributedCount = effectiveJoined == null || requestedCount == null
       ? null : effectiveJoined + requestedCount;
@@ -370,7 +373,6 @@ export class AdCampaignListReadService {
       requests: totalApplications(requestedCount, subscribers),
       subscribers,
     };
-    const { presentationIcon, ...channel } = row.telegramChannel;
     return {
       ...row,
       telegramChannel: {

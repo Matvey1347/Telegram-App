@@ -17,7 +17,7 @@ describe('creativeVerdicts', () => {
     };
     const prisma = {
       adCampaign: { findMany: async () => [campaign], groupBy: async () => [] },
-      adCampaignBotInviteLink: { findMany: async () => [] },
+      telegramChannel: { findMany: async () => [] },
     };
     const result = await creativeVerdicts(prisma as never, 'workspace', ['creative']);
     expect(result.get('creative')?.verdict).toBe('good');
@@ -33,7 +33,7 @@ describe('creativeVerdicts', () => {
     };
     const prisma = {
       adCampaign: { findMany: async () => [campaign], groupBy: async () => [] },
-      adCampaignBotInviteLink: { findMany: async () => [] },
+      telegramChannel: { findMany: async () => [] },
     };
     const shares = jest.spyOn(botShare, 'campaignBotRequestShares').mockResolvedValue(new Map([['ad1', 170]]));
     const result = await creativeVerdicts(prisma as never, 'workspace', ['creative']);
