@@ -28,10 +28,20 @@ function toTransfer({ transaction, transfer }: MoneyValues, entered: MoneyValues
 /** What both forms ask for moves with the member; what only one of them has waits there for the way back. */
 function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values: MoneyValues }): MoneyValues {
   const transfer = from.kind === "transfer" ? left.transfer : toTransfer(left, from.values.transaction);
-  if (to === "transfer") return { ...left, transfer };
+  const chosen = { from: false, to: false, ...left.chosen };
+  const transaction = left.transaction;
+  if (from.kind !== "transfer" && transaction?.accountId &&
+      (!left.transfer || transaction.accountId !== from.values.transaction?.accountId)) {
+    const side = transaction.type === "income" ? "to" : "from";
+    const other = side === "from" ? "to" : "from";
+    chosen[side] = true;
+    if (!transfer?.[side === "from" ? "toAccountId" : "fromAccountId"]) chosen[other] = false;
+  }
+  if (to === "transfer") return { ...left, transfer, chosen };
   const { [SIDES[to].account]: accountId, date, description } = transfer ?? {};
   const amount = transfer?.[SIDES[to].amount] || transfer?.fromAmount || 0;
-  return { transfer, transaction: { ...left.transaction, type: to, accountId: accountId || left.transaction?.accountId || "", amount, date, description } };
+  const selected = chosen[to === "expense" ? "from" : "to"] ? accountId : undefined;
+  return { transfer, chosen, transaction: { ...left.transaction, type: to, accountId: selected || left.transaction?.accountId || "", amount, date, description } };
 }
 
 /** "Finance" of the "＋" menu: expense, income and transfer in one window, starting with an expense. */

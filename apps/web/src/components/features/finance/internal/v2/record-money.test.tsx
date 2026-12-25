@@ -114,6 +114,27 @@ it.each([
   })));
 });
 
+it("keeps the automatic destination when returning to a transfer", () => {
+  tab("Transfer");
+  expect(pressed("To account")).toContain("Wallet");
+  fireEvent.click(group("From account").getByRole("button", { name: /Euro/ }));
+  tab("Income");
+  tab("Transfer");
+  expect(pressed("From account")).toContain("Euro");
+  expect(pressed("To account")).toContain("Wallet");
+});
+
+it("keeps the first foreign-currency income on the received side", () => {
+  type("Amount", "");
+  tab("Transfer");
+  tab("Income");
+  fireEvent.click(screen.getByRole("button", { name: /Euro/ }));
+  type("Amount", "90");
+  tab("Transfer");
+  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
+  expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(90);
+});
+
 describe("a transfer between currencies", () => {
   const amount = (name: string) => screen.getByRole("spinbutton", { name });
   const save = () => fireEvent.click(screen.getAllByRole("button", { name: "Transfer" }).at(-1)!);

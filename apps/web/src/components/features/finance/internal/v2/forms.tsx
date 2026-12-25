@@ -20,7 +20,7 @@ import { categoryNames } from "./names";
 import styles from "./forms.module.css";
 
 export type MoneyKind = "expense" | "income" | "transfer";
-export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues> };
+export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues>; chosen?: { from: boolean; to: boolean } };
 /** Set when the form is one tab of the "Finance" window: `values` start the form, `leave` takes them to another tab. */
 export type MoneyTab = { values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
@@ -216,7 +216,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   useEffect(() => { if (firstFrom) setValue("fromAccountId", firstFrom); }, [firstFrom, setValue]);
   useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
   // Defaults are useful within the transfer, but must not overwrite an account carried from another tab.
-  const [chosen, setChosen] = useState({ from: Boolean(tab?.values.transfer?.fromAccountId), to: Boolean(tab?.values.transfer?.toAccountId) });
+  const [chosen, setChosen] = useState(tab?.values.chosen ?? { from: false, to: false });
   const different = fromCurrency !== toCurrency;
   // A saved fee or FX conversion is already an explicit receipt.
   const [manualReceipt, setManualReceipt] = useState(Boolean(tab?.values.transfer?.toAmount || initial && (initial.fromCurrency !== initial.toCurrency ||
@@ -228,8 +228,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
     tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
-      transfer: { ...getValues(), fromAccountId: chosen.from ? getValues("fromAccountId") : "",
-        toAccountId: chosen.to ? getValues("toAccountId") : "", toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
+      chosen, transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
     action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
       <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
