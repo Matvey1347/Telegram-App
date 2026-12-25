@@ -20,6 +20,7 @@ function setup(input: {
     },
     telegramCrmPeer: {
       findMany: jest.fn().mockResolvedValue(input.peers ?? []),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     telegramUserAccountIntegration: {
       findFirst: jest.fn().mockResolvedValue(input.account ?? null),
@@ -59,10 +60,13 @@ describe('advertiserPhotoUrl', () => {
   it('prefers the linked CRM peer photo and falls back to the stored one', () => {
     expect(
       advertiserPhotoUrl({
-        crmPeers: [{ photoUrl: null }, { photoUrl: 'peer' }],
+        crmPeers: [
+          { photoUrl: null },
+          { photoUrl: 'data:image/webp;base64,peer' },
+        ],
         telegramPhotoUrl: 'own',
       }),
-    ).toBe('peer');
+    ).toBe('data:image/webp;base64,peer');
     expect(
       advertiserPhotoUrl({
         crmPeers: [{ photoUrl: null }],
@@ -96,6 +100,35 @@ describe('TelegramAdvertiserPhotoService', () => {
       prisma.telegramUserAccountIntegration.findFirst,
     ).not.toHaveBeenCalled();
     expect(runtime.withAccountHandle).not.toHaveBeenCalled();
+  });
+
+  it('treats a public userpic address as no photo: loads the real one and puts it on the linked peer', async () => {
+    const url = 'https://t.me/i/userpic/320/dima.jpg';
+    expect(
+      advertiserPhotoUrl({
+        crmPeers: [{ photoUrl: url }],
+        telegramPhotoUrl: WEBP,
+      }),
+    ).toBe(WEBP);
+    expect(advertiserPhotoUrl({ crmPeers: [{ photoUrl: url }] })).toBe(url);
+    const resolve = jest
+      .fn()
+      .mockResolvedValue({ telegramUserId: '7', photoUrl: WEBP });
+    const { prisma, service } = setup({
+      rows: [row({ crmPeers: [{ telegramUserId: '7', photoUrl: url }] })],
+      account: { id: 'account-1' },
+      resolve,
+    });
+    service.request('workspace-1', [
+      { id: 'client-1', telegramUsername: 'dima', photoUrl: url },
+    ]);
+    await new Promise((done) => setImmediate(done));
+    await new Promise((done) => setImmediate(done));
+    expect(saved(prisma)).toEqual([WEBP]);
+    expect(prisma.telegramCrmPeer.updateMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'workspace-1', telegramUserId: '7' },
+      data: { photoUrl: WEBP },
+    });
   });
 
   it('does not take a same-username peer when the client already has a Telegram id', async () => {

@@ -46,8 +46,10 @@ describe('advertiser Telegram identity (task 9889)', () => {
     expect(stored).not.toHaveProperty('telegramPhotoCheckedAt');
     const linked = map({
       ...base,
-      crmPeers: [{ telegramUserId: '7', photoUrl: 'peer' }],
+      crmPeers: [
+        { telegramUserId: '7', photoUrl: 'data:image/webp;base64,peer' },
+      ],
     });
-    expect(linked.photoUrl).toBe('peer');
+    expect(linked.photoUrl).toBe('data:image/webp;base64,peer');
   });
 });

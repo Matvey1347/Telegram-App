@@ -24,16 +24,21 @@ export type AdvertiserPhotoClient = {
 const nick = (value?: string | null) =>
   value?.trim().replace(/^@+/, '').toLowerCase() || null;
 
-/** The photo every screen shows for a client: the linked CRM peer first, then the client's own stored one. */
+/** Real bytes; a public `t.me/i/userpic` address may answer with no picture at all. */
+const stored = (url?: string | null) => Boolean(url?.startsWith('data:image/'));
+
+/** The photo every screen shows for a client: the linked CRM peer's, then the client's own, then a peer's public address. */
 export function advertiserPhotoUrl(
   advertiser?: {
     crmPeers?: ReadonlyArray<{ photoUrl: string | null }> | null;
     telegramPhotoUrl?: string | null;
   } | null,
 ) {
+  const peers = advertiser?.crmPeers ?? [];
   return (
-    advertiser?.crmPeers?.find((peer) => peer.photoUrl)?.photoUrl ??
+    peers.find((peer) => stored(peer.photoUrl))?.photoUrl ??
     advertiser?.telegramPhotoUrl ??
+    peers.find((peer) => peer.photoUrl)?.photoUrl ??
     null
   );
 }
@@ -69,7 +74,7 @@ export class TelegramAdvertiserPhotoService {
       ...new Set(
         clients.flatMap((client) =>
           client.id &&
-          !client.photoUrl &&
+          !stored(client.photoUrl) &&
           !client.avatarPresentation &&
           nick(client.telegramUsername) &&
           (this.quietUntil.get(client.id) ?? 0) <= now
@@ -104,7 +109,7 @@ export class TelegramAdvertiserPhotoService {
       },
     });
     const open = rows.filter(
-      (row) => nick(row.telegramUsername) && !advertiserPhotoUrl(row),
+      (row) => nick(row.telegramUsername) && !stored(advertiserPhotoUrl(row)),
     );
     // A username identifies the person only while no Telegram id is known.
     const nicks = [
@@ -135,9 +140,7 @@ export class TelegramAdvertiserPhotoService {
         : peers.filter(
             (peer) => nick(peer.username) === nick(row.telegramUsername),
           );
-      const photo = (
-        same.find((peer) => peer.photoUrl?.startsWith('data:image/')) ?? same[0]
-      )?.photoUrl;
+      const photo = same.find((peer) => stored(peer.photoUrl))?.photoUrl;
       if (photo) await this.save(workspaceId, row.id, photo);
       else if (
         !row.telegramPhotoCheckedAt ||
@@ -189,10 +192,17 @@ export class TelegramAdvertiserPhotoService {
         const known = row.crmPeers.map(({ telegramUserId }) => telegramUserId);
         // Only downloaded bytes count: the public userpic address exists even when there is no photo.
         if (
-          peer.photoUrl?.startsWith('data:image/') &&
+          stored(peer.photoUrl) &&
           (!known.length || known.includes(peer.telegramUserId))
-        )
-          await this.save(workspaceId, row.id, peer.photoUrl);
+        ) {
+          await this.save(workspaceId, row.id, peer.photoUrl!);
+          // The CRM chat and lists read the peer: give it the real picture too.
+          if (known.length)
+            await this.prisma.telegramCrmPeer.updateMany({
+              where: { workspaceId, telegramUserId: peer.telegramUserId },
+              data: { photoUrl: peer.photoUrl },
+            });
+        }
       } catch (error) {
         if (
           error instanceof BadRequestException ||
