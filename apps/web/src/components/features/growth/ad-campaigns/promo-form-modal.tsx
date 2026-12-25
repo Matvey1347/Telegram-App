@@ -32,12 +32,15 @@ import {
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
 
+import { useAppearance } from "@/providers/appearance-provider";
 import {
   emptyPromoPost as emptyPost,
   emptyPromoModalDraft,
   isMeaningfulPromoModalDraft,
   normalizePromoModalDraft,
   postFromPromo,
+  promoPayloadOwner,
+  type PromoClient,
   type PromoFormPayload,
   type PromoModalDraft,
 } from "./promo-form-model";
@@ -68,7 +71,10 @@ export function PromoFormModal({
   const [iconId, setIconId] = useState<string | null>(null);
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
   const [channelId, setChannelId] = useState("");
+  const [client, setClient] = useState<PromoClient | null>(null);
   const [isClient, setIsClient] = useState(defaultIsClient);
+  // Picking a client belongs to the new design; the classic window stays as it was.
+  const v2 = useAppearance().appearance.design === "v2";
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -92,6 +98,7 @@ export function PromoFormModal({
       initial?.assignedMemberId ?? initial?.assignedMember?.id ?? null,
     );
     setChannelId(initial?.telegramChannelId ?? "");
+    setClient(initial?.advertiser ?? null);
     setIsClient(initial?.isClient ?? defaultIsClient);
     setTitleValue(initial?.title ?? "");
     setPost(postFromPromo(initial));
@@ -106,11 +113,12 @@ export function PromoFormModal({
       iconId,
       assignedMemberId,
       channelId,
+      client,
       isClient,
       title: titleValue,
       post,
     }),
-    [assignedMemberId, channelId, iconId, isClient, post, titleValue],
+    [assignedMemberId, channelId, client, iconId, isClient, post, titleValue],
   );
   const draftPreview = useMemo(
     () => ({
@@ -143,6 +151,7 @@ export function PromoFormModal({
       manualIconRef.current = Boolean(draft.iconId);
       setAssignedMemberId(draft.assignedMemberId);
       setChannelId(draft.channelId);
+      setClient(draft.client ?? null);
       setIsClient(draft.isClient);
       setTitleValue(draft.title);
       setPost(draft.post);
@@ -276,7 +285,9 @@ export function PromoFormModal({
     );
     try {
       await onSubmit({
-        telegramChannelId: channelId || null,
+        ...(botAdsScope || !v2
+          ? { telegramChannelId: channelId || null }
+          : promoPayloadOwner({ isClient, channelId, client, initial })),
         assignedMemberId,
         iconId,
         title: titleValue.trim(),
@@ -315,6 +326,8 @@ export function PromoFormModal({
         }
         assignedMemberId={assignedMemberId}
         channelId={channelId}
+        client={client}
+        onClientPick={setClient}
         isClient={isClient}
         post={post}
         renderedPost={postWithLegacyLink}
